@@ -12,25 +12,39 @@ more platforms than just Javascript. I want to target:
 
 * Javascript
 * Native executable (x86, arm) on Linux, MacOS, and Windows
+* Native embedded library
 * The Erlang BEAM
 * Eventually, WASM
+
+Platforms:
 
 Targeting the BEAM is a major goal for me, as is native executables. Keeping
 Javascript is nice too. I want BEAM because I want to write distributed
 programs on the BEAM, and I'd love to do it in a Gren-like syntax.
+
+Native executables are also very imporant. I want people to see fast
+execution, and work in a Linux/x86 environment, so it has to work there.
+
+I found a functional programming language called gluon (here in the
+vendor/gluon directory) which is meant to be embedded in other exeutables, like
+Lua. That's very cool.
+
+Javascript is there because that's Gren's and Elm's heritage, and it's
+useful. Both nodejs (CLI) and in the browser.
+
 WASM is on the list because someone will want it in the future; for me it's
 not a priority, but we should take it into consideration for the design.
 
 I know that supporting such a diverse set of platforms is going to cause
 use to consider some difficult decisionss.
 
-At this point, I won't change anything in the Gren syntax other than things
+Changes:
+
+At this point, I won't change much in the Gren syntax other than things
 necessary to support the diverse platforms. We might need extra syntax to
 support the BEAM, for example. We might soon need new types (Uint64, Int32, for
 example) to support native executables.  I do have some idea for grammar
 changes, but all that will happen after Geng starts to work.
-
-Good things and bad things:
 
 I really enjoy the simple syntax of Gren and the fact it's a pure functional language.
 I like having no exceptions, and doing all the non-pure things outside the
@@ -39,10 +53,12 @@ language.
 I want protobufs to be easily supported, and the docs for elm-protobuf say that
 they had to do some special things because Elm doesn't have nested packages.
 Gren is like Elm. As we explore that we may need to re-think namespaces / packaging.
+While protobufs are not a "platform", they are ubiquitous and if we need
+to adjust the language to better suppor them, we should.
 
-We need to think about "ports" on the native platforms? Or even on JS.
-Do we stay with the port system, or provide an FFI? For pureness, I think
-ports are the answer.
+We need to think about "ports" vs FFI on the native platforms. Maybe on
+Javascript oo. Do we stay with the port system, or provide an FFI? That's
+something to think about.
 
 I continue to find bugs frequently in Gren; in Geng I want lots of tests, and
 a useful test harness by default. I want to provide more developer tools.
@@ -63,21 +79,49 @@ For native exectuables, we can leverage LLVM just like rustc does.
 
 The design:
 
-We will need to spend a lot of time iterating on the design.
+We will need to spend a lot of time iterating on the design. There are
+no design decisions in this document. However, once we come up with a
+design, or a high-level plan at least, then how to proceed?
 
-My thoughts on the order of work:
+Like this, I think:
 
-1. Fix the known issues in compiler-common and core that have affected
-gren-format, which means they will affect a Gren-based compiler.
+Geng 0.0.1 will be a Gren-based compiler (not Haskell) that supports
+all the syntax changes we are making at this stage, which should be
+very few.
 
-2. Port the Haskell-based compiler to Gren.
+This is a big change as Gren is still using its Haskell-based compiler,
+not a Gren-based one. It's compiler-common parser (Gren based) has
+many bugs filed against it which we will need to fix.
 
-3. Now with a completely Gren-based compiler, begin to extend the
-compilation stages and intermediate representations to support the
-various platforms we need.
+1. Clone all the gren-lang repos we need for Geng 0.0.1. Make a "geng" branch
+   in them.
 
-4. This also means extending the syntax if we decided we need to do
-that for certain platforms.
+2. Fix the known issues in compiler-common and core that have affected
+    gren-format, which means they will affect a Gren-based compiler. We can use
+    our findings in gren-format-lib to create unit tests to exercises these
+    bugs.
 
-5. We now have the first Geng compiler.
+3. Port the Haskell-based compiler to Gren.
 
+4. Extending the Gren syntax accoriding to our design doc.
+
+5. Now with a completely Gren-based compiler, begin to extend the
+    compilation stages and intermediate representations to support the
+    various platforms we need to target.
+
+6. Once we can build a "Hello World" on all the targeted platforms,
+    we now have the first Geng compiler, 0.0.1
+
+More changes will come in 0.0.2; not planned yet. But maybe:
+
+* Rename core packages from '.gren' suffixes to '.geng' suffixes.
+
+* Move from JSON config files (gren.json) to TOML (geng.toml)
+
+We don't have to plan these yet.
+
+Note that I have written various gren packages according to my preferences
+and needs, and will look to use these:
+* gilramir/gren-argparse
+* gilramir/gren-unit-node
+* gilramir/gren-toml (and its dependencies)
