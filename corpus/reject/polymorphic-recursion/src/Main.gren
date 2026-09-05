@@ -1,0 +1,17 @@
+module Main exposing (main)
+
+-- Classic polymorphic recursion: a nested (non-regular) datatype.
+-- `depth` calls itself at `Nested (Array a)` while its parameter is `Nested a`.
+type Nested a
+    = Nil
+    | Cons { head : a, rest : Nested (Array a) }
+
+depth : Nested a -> Int
+depth n =
+    when n is
+        Nil -> 0
+        Cons r -> 1 + depth r.rest
+
+main : String
+main =
+    String.fromInt (depth Nil)
