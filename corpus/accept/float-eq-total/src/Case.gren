@@ -1,0 +1,53 @@
+module Case exposing (results)
+
+{-| A2: all NaNs are one equivalence class, sorting after `Infinity`, and
+`a == b` holds exactly when `compare a b` is `EQ` — with no exception.
+
+The `1.0 nan` / `nan 1.0` pair is the row to watch. Stock Gren answers `GT` to
+both, which is not an order at all, and `Dict` and `Set` are built on `compare`
+alone: an antisymmetry failure there does not raise, it silently loses keys.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "nan == nan", value = bool (nan == nan) }
+    , { name = "nan /= nan", value = bool (nan /= nan) }
+    , { name = "compare nan nan", value = order (compare nan nan) }
+    , { name = "compare nan 1.0", value = order (compare nan 1.0) }
+    , { name = "compare 1.0 nan", value = order (compare 1.0 nan) }
+    , { name = "compare nan inf", value = order (compare nan inf) }
+    , { name = "compare inf nan", value = order (compare inf nan) }
+    , { name = "-0.0 == 0.0", value = bool (-0.0 == 0.0) }
+    , { name = "compare -0.0 0.0", value = order (compare -0.0 0.0) }
+    ]
+
+
+nan : Float
+nan =
+    0 / 0
+
+
+inf : Float
+inf =
+    1 / 0
+
+
+bool : Bool -> String
+bool b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+order : Order -> String
+order o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"

@@ -1,0 +1,142 @@
+# The differential harness
+
+`./harness/run.py` runs the conformance corpus against a target and reports one
+line per case. `DESIGN.md` §8: one corpus program, every backend, compare
+observable output, so that every backend audits every other and "supported
+platform" has a definition rather than a vibe.
+
+```bash
+./harness/run.py                        # every target this machine can run
+./harness/run.py -t stock-gren -j 8
+./harness/run.py -t geng-hs -f arith    # cases whose id contains "arith"
+./harness/run.py --list-targets
+./harness/run.py --list
+```
+
+Exit status is non-zero if any case-run is `FAIL` or `STALE`.
+
+## Targets
+
+A target is a (compiler, backend, runtime) triple, not just a backend.
+
+| Target | What it is |
+|---|---|
+| `stock-gren` | The published `gren` 0.6.6 from devbox → JS → node. The pre-fork baseline. |
+| `geng-hs` | The Haskell fork in `vendor/gren-lang/compiler` on the `geng` branch → JS → node. |
+
+`geng-hs` needs `devbox run build` in that checkout first; `--list-targets`
+says so when it is missing. `scripts/vendor.sh` sets the checkouts up.
+
+The BEAM, native and WASM targets join the table as they are written. Each one
+needs its own runner — the wrapper that turns a case's pure `results` into
+bytes on stdout — which is why the corpus source contains no runtime code at
+all.
+
+## Case layout
+
+```
+corpus/accept/<name>/
+    case.json          metadata (see below)
+    src/Case.gren      module Case exposing (results)
+    expected.txt       the specified output, authored by hand
+    divergence.txt     optional: what named targets do instead, and why
+
+corpus/reject/<name>/
+    case.json
+    src/Main.gren      must fail to compile
+    expected.txt       the compiler's error, for the compilers named in case.json
+```
+
+There is no `gren.json` in a case. The harness generates the project shell, so
+the corpus's package pins live in one place (`PROJECT_SHELL` in `run.py`) and a
+version bump is one edit rather than one edit per case.
+
+### `accept` cases
+
+The case exposes a pure value and nothing else:
+
+```gren
+module Case exposing (results)
+
+results : Array { name : String, value : String }
+```
+
+The harness supplies the runner, which prints `<name> = <value>` per row. Two
+consequences worth stating: the corpus never depends on a platform package or
+an effect system, and one case can carry a whole table of rows with a per-row
+diff when it fails.
+
+`expected.txt` is that output, **authored from the specification** — from
+`docs/arithmetic.md` and its siblings — and never captured from a run (D68).
+Stock Gren is a valid oracle only until M1b, where D2, D8 and the class
+signatures deliberately diverge; after that, cross-backend agreement is all the
+harness proves, and four backends agreeing on a wrong answer is a passing test.
+
+### `reject` cases
+
+The case must fail to compile. That much is the specification and every target
+is held to it.
+
+The error *wording* is not: Geng's `Reporting/` will not phrase these the way
+stock Gren does. So `expected.txt` is compared only against the targets named in
+`case.json`'s `error-recorded-for`, and every other target is asked only to
+reject. This is the one expectation in the corpus that is a recording rather
+than an authored answer — inventing exact error text by hand would test nothing.
+
+### `case.json`
+
+| Key | Meaning |
+|---|---|
+| `title` | One line, for a human reading the listing. |
+| `backs` | The decision or table row this case is evidence for (`A3`, `D9`, …). |
+| `spec` | Where that decision is written down. |
+| `requires` | Language features the case needs; see below. |
+| `root-module` | Default `Case` for accept, `Main` for reject. |
+| `error-recorded-for` | reject only: targets whose error text `expected.txt` records. |
+
+### `requires` and the feature vocabulary
+
+Most of the specification does not exist yet. A case naming a feature the
+target does not provide is reported `skip`, never `pass` — the corpus is
+written against the specification, so it necessarily runs ahead of every
+compiler in the table.
+
+Each target declares the features it implements (`Target.features` in
+`run.py`); today both declare none, because neither is Geng yet. Feature names
+are introduced as the cases that need them are written, so that the vocabulary
+stays a record of real work rather than a plan.
+
+### `divergence.txt`
+
+A target that answers a case differently, on purpose or not, is held to a
+written record instead of being excused:
+
+```
+# targets: stock-gren, geng-hs
+# why: <what the target does and why it is not the specified answer>
+# resolved-by: M1b (A3)
+# exit: 0
+# stderr-first-line: Error: Cannot perform mod 0. Division by zero error.
+<the output those targets produce>
+```
+
+- `targets` names who is excused. A target not listed is not excused — a new
+  backend has to be added by hand, which is the point.
+- `exit` and `stderr-first-line` are optional and let a case record a *crash*
+  as the observable outcome. Only the first line of stderr is compared; a stack
+  trace carries absolute paths.
+- Matching neither the spec nor the record is a failure: something moved that
+  nobody has looked at.
+- Matching the spec while a record still names you is `STALE`, also a failure.
+  A divergence file that outlives its divergence quietly excuses the next one.
+
+A divergence record is the M1b work list, written in a form that changes colour
+the day the work lands.
+
+## Where the work happens
+
+`.harness-work/<target>/w<n>/` is a reused project shell per worker, so package
+extraction happens once rather than once per case. It is git-ignored and safe to
+delete. Each workspace is warmed with a trivial compile at startup so that no
+case run ever sees the download chatter in the middle of the output it is
+comparing.

@@ -14,14 +14,43 @@ stated stock compiler version and re-checked when that version moves.
 
 | Path | Meaning |
 |---|---|
-| `reject/<name>/` | Must **fail** to compile. `expected.txt` is the error, ANSI stripped. |
+| `reject/<name>/` | Must **fail** to compile. |
 | `accept/<name>/` | Must compile and run; output compared across every backend. |
 
-Each case is a self-contained project with a pinned `gren.json`.
-`gren_packages/` and `.gren/` are git-ignored — the pins make re-download
-deterministic.
+A case is source and expectations, not a project: `src/`, `case.json`,
+`expected.txt`, and an optional `divergence.txt`. The harness generates the
+project shell around it, so the package pins live in one place
+(`harness/run.py`) rather than once per case, and so an accept case's source
+stays free of any platform package — the BEAM and native targets have no
+`gren.json` to pin.
+
+`harness/README.md` has the full layout, the `case.json` keys, and what a
+`divergence.txt` means.
+
+## Running it
+
+```bash
+./harness/run.py                     # every target this machine can run
+./harness/run.py -t stock-gren -j 8
+```
 
 ## Entries
+
+The table is the index; each case's `case.json` says what decision it backs.
+
+| Case | Backs | State against stock Gren |
+|---|---|---|
+| `reject/polymorphic-recursion` | D9 | rejected, error text recorded |
+| `accept/int-division-by-zero` | A3 | passes |
+| `accept/int-remainder-by-zero` | A3 | diverges — `NaN` in an `Int` |
+| `accept/int-mod-by-zero` | A3 | diverges — crashes, and exits 0 |
+| `accept/float-eq-total` | A2 | diverges — `Ord Float` is not antisymmetric |
+| `accept/int-wrapping` | D2, A6 | diverges — `Int` is a double |
+| `accept/pow-negative-exponent` | A7 | diverges — `0.5` and `Infinity` in an `Int` |
+
+Five of the six accept cases diverge, which is the point: they are the M1b work
+list written as tests that change colour when the work lands. Three of the five
+are not design divergences at all but stock defects, filed in `docs/upstream/`.
 
 ### `reject/polymorphic-recursion`
 

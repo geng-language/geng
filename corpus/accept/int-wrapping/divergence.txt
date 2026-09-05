@@ -1,0 +1,15 @@
+# targets: stock-gren, geng-hs
+# why: stock `Int` is a JS double, exact to 2^53 and unbounded beyond that
+# through `Number`, so nothing wraps at the 32-bit boundary. This is D2's
+# deliberate divergence, not a defect — it is here so that the day `Int`
+# becomes 32-bit has a test that changes colour.
+#
+# `-2147483648 // -1` already answers the way Geng specifies, for an unrelated
+# reason: `//` ends in a `|0` coercion, which wraps.
+# resolved-by: M1b (D2)
+2147483647 + 1 = 2147483648
+-2147483648 - 1 = -2147483649
+2147483647 * 2 = 4294967294
+negate -2147483648 = 2147483648
+abs -2147483648 = 2147483648
+-2147483648 // -1 = -2147483648

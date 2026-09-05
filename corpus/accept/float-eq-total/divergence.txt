@@ -1,0 +1,15 @@
+# targets: stock-gren, geng-hs
+# why: stock `==` on floats is JS `===`, so `nan == nan` is False, while
+# `compare` orders NaN as greater than everything — including another NaN, and
+# including in both directions. So today `Ord Float` is neither antisymmetric
+# nor consistent with `Eq Float`.
+# resolved-by: M1b (A2)
+nan == nan = False
+nan /= nan = True
+compare nan nan = GT
+compare nan 1.0 = GT
+compare 1.0 nan = GT
+compare nan inf = GT
+compare inf nan = GT
+-0.0 == 0.0 = True
+compare -0.0 0.0 = EQ

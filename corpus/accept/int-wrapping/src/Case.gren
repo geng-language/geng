@@ -1,0 +1,24 @@
+module Case exposing (results)
+
+import Math
+
+{-| D2 makes `Int` 32-bit and A6 makes every integer operation wrap.
+
+`abs minInt` is negative and `negate minInt` is itself. That is the price of
+"every integer operation wraps, without exception" being one rule rather than
+one rule with a two-input carve-out — and of `negate x` agreeing with `0 - x`,
+which already wraps.
+
+`minInt // -1` is the coupled case: the true quotient `2147483648` is not
+representable, so it wraps back to `minInt`. C leaves this undefined, so the
+native backend has to guard it explicitly.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "2147483647 + 1", value = String.fromInt (2147483647 + 1) }
+    , { name = "-2147483648 - 1", value = String.fromInt (-2147483648 - 1) }
+    , { name = "2147483647 * 2", value = String.fromInt (2147483647 * 2) }
+    , { name = "negate -2147483648", value = String.fromInt (negate -2147483648) }
+    , { name = "abs -2147483648", value = String.fromInt (Math.abs -2147483648) }
+    , { name = "-2147483648 // -1", value = String.fromInt (-2147483648 // -1) }
+    ]

@@ -1,0 +1,11 @@
+# targets: stock-gren, geng-hs
+# why: stock `^` is JS `**` with no integer case, so an `Int`-typed expression
+# evaluates to `0.5` and to `Infinity`. Like `remainderBy 0`, this is an `Int`
+# holding something that is not an integer, and it is reachable from a computed
+# exponent with no cast, no `Float` and no warning.
+# resolved-by: M1b (A7)
+2 ^ -1 = 0.5
+1 ^ -5 = 1
+-1 ^ -3 = -1
+-1 ^ -4 = 1
+0 ^ -1 = Infinity
