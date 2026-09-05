@@ -15,7 +15,7 @@ corpus entry changes colour on its own.
 | `core-compare-float-is-not-an-order.md` | `gren-lang/core` | `accept/float-eq-total`, `accept/float-nan-dict-key` | [core#139](https://github.com/gren-lang/core/issues/139) |
 | `compiler-crashing-program-exits-zero.md` | `gren-lang/compiler` | `accept/int-mod-by-zero` | [compiler#385](https://github.com/gren-lang/compiler/issues/385) |
 | `core-remainder-by-zero-is-nan.md` | `gren-lang/core` | `accept/int-remainder-by-zero` | not yet |
-| `core-pow-negative-exponent.md` | `gren-lang/core` | `accept/pow-negative-exponent` | not yet |
+| `core-pow-negative-exponent.md` | `gren-lang/core` | `accept/pow-negative-exponent` | [core#140](https://github.com/gren-lang/core/issues/140) |
 
 All four were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22.
