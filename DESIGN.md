@@ -4,7 +4,10 @@ Status: **draft for discussion.** SEED.md states the goals; this document is a
 first pass at the shape of the thing, and at the decisions that have to be made
 *before* code, because they are the ones that are catastrophic to change later.
 
-Nothing here is settled. Section 10 lists what I need from you.
+Nothing here is settled. Reviewed 2026-09-05; the review's findings are folded
+into the sections they concern, and §10's register was **reopened** — the
+earlier "all questions answered" was wrong. §10 lists what is decided, what was
+amended, and what still has to be written before code.
 
 Background already on disk: `/home/gram/prj/gren-beam/docs/` (survey of eleven
 BEAM languages) and `prototype.md` (a decided BEAM implementation plan). This
@@ -120,6 +123,36 @@ so backends can compute layout. Patterns are preserved.
 This is more work than reusing `Opt.Expr`, and it is the difference between
 "we got BEAM working" and "we have a multi-target compiler."
 
+### 2.2 What Core still lacks — open (O1)
+
+§2.1 says what Core must preserve; it does not say what Core *is*. Before any
+code, the following need writing down:
+
+- **A grammar.** Node list, type representation, datatype declarations,
+  patterns, primitives, source spans. "GHC Core shaped" is a direction, not a
+  definition.
+- **A naming discipline.** "Byte-identical Core" is only a usable gate if fresh
+  variables and type variables are canonical — de Bruijn indices or ordered
+  renumbering — and if the frontend's own iteration order (every `Map` walk in
+  the Haskell) is deterministic. Otherwise the golden test is noise.
+- **A wire format.** The M2 backend is Geng reading Core produced by Haskell,
+  and a later native backend may be Rust. Defining Core's schema in `.proto`
+  serves all three, gives version stamping for free (a lesson `gren-beam`
+  recorded from Hamler's unstamped `.info` sidecars), and exercises the
+  protobuf support SEED.md wants.
+- **Which Core the golden test compares.** Pre-pass, presumably — but then the
+  shared Core→Core passes in the diagram above live in one program, in one
+  language, and their output is a *second* serialized artifact that backends
+  consume. Decide where that program lives.
+- **Whether `Array` is a Core primitive.** It must be — literal syntax and
+  patterns need it — with a per-backend representation and a *published
+  complexity contract*. `gren-beam/docs/openQuestions.md` §1.1 calls the BEAM
+  representation "the single biggest open question," and this document had
+  not carried it forward.
+- **`Char`.** Never mentioned. A codepoint (`Int32`-sized) is the natural
+  choice; it changes the JS representation, where `Char` is today a one- or
+  two-unit string.
+
 ---
 
 ## 3. Semantics that must be frozen before any backend is written
@@ -145,8 +178,8 @@ gains explicit sized types — `Int64`, `UInt32`, `UInt64`, `Float32`.**
 
 Reasoning:
 - It is *within* Gren's documented contract, so it is a specification tightening
-  rather than a breaking change on paper (code that relied on >2^31 was already
-  undefined).
+  on paper (code that relied on >2^31 was already undefined). **In practice it
+  is a breaking change to `core` itself** — see "What D2 breaks" below.
 - Cheap on JS (`|0`, `Math.imul`) and free on native.
 - Costs a mask on BEAM after arithmetic, since Erlang integers are bignums.
   That is the one real price; `erlc` optimizes small-integer paths well and I
@@ -159,6 +192,58 @@ The alternative — `Int` = 64-bit — makes native and BEAM natural and forces 
 onto `BigInt` or lo/hi pairs, which is a large, permanent JS performance loss on
 the heritage platform. Rejected on that basis.
 
+#### What D2 breaks — open until the migration list exists (O5)
+
+`core/src/Time.gren:68` is `type Posix = Posix Int`, and `posixToMillis :
+Posix -> Int`. Milliseconds since the epoch passed 2^31 in January 1970. Under a
+32-bit `Int`, `Time` is wrong on every platform on day one. So D2 requires a
+**list of which `core` (and `node`) APIs move to `Int64`**, and the register
+cannot call D2 closed until that list is written. Candidates:
+
+- `Time` — `Posix` and everything that touches it;
+- `Bytes` lengths and offsets, and file sizes / offsets in the node package;
+- `Random` seeds and internal state;
+- anything protobuf-shaped by construction.
+
+Also needed: the rule for `Array.length` and `String.length`. "They stay `Int`;
+arrays over 2^31 elements are unsupported" is an acceptable answer, but it has
+to be said.
+
+**Measure the BEAM mask before freezing.** The one real price of D2 is a `band`
+after every integer operation on BEAM, and D2 is listed as catastrophic to
+change. Ten lines of Erlang and a benchmark settle whether that is a 10% cost
+or a 3× cost, and the number should exist before the decision is final.
+
+#### The arithmetic semantic table — open (O2), and the real content of M0
+
+Every operation below behaves differently on at least two backends today, and
+nothing in this document specifies which behaviour is Geng's:
+
+| operation | JS today | BEAM | C |
+|---|---|---|---|
+| `x // 0` | `Math.trunc(x / 0)` = `Infinity`, not an `Int` (`Gren/Kernel/Basics.js:19`) | `badarith` | SIGFPE |
+| `1.0 / 0.0` | `Infinity` | **`badarith` — Erlang floats have no `Infinity`** | `inf` |
+| `0.0 / 0.0` | `NaN` | **`badarith` — no `NaN` either** | `nan` |
+| `compare` on `NaN` | not a total order | unrepresentable | not a total order |
+| shift past width | count masked to 5 bits | unbounded | undefined behaviour |
+| `Int` overflow | float64 drift | bignum | wraps (D2) |
+| `^` with negative `Int` exponent | fractional result | — | — |
+
+The BEAM rows are the serious ones. `docs/classes.md` §1.2 puts `isNaN` and
+`isInfinite` in `Fractional` and assumes IEEE semantics; **Erlang cannot
+represent either value.** The options are all unpleasant and one has to be
+chosen deliberately: box floats on BEAM with a NaN/Infinity sentinel; guard
+every float division and produce a tagged value; or specify that NaN and
+Infinity are unsupported on BEAM and a producing operation crashes. This is a
+language decision, not a backend one.
+
+**Required before Core exists:** a table, per operation, per numeric type, per
+backend, covering integer division and remainder by zero, float division by
+zero, NaN in `compare` and as a `Dict` key (a real `Ord Float` is not a total
+order), `^` on integers, shifts at and past width, the wrap rule for every
+sized type, and every conversion in the §4 family of `docs/classes.md`. Each
+row is a conformance-corpus entry (§8).
+
 ### 3.2 Strings
 
 Gren's `String` is a JS UTF-16 string. The public API is codepoint-oriented,
@@ -169,12 +254,28 @@ represented by a 16-bit value."*
 BEAM binaries are UTF-8. Native and WASM want UTF-8. Those five functions are
 unimplementable off JS without a representation change or an O(n) transcode.
 
-**DECIDED: `String` is UTF-8 everywhere, opaque, codepoint-indexed.**
-Drop the `*Units` family from the portable API; if UTF-16 code units are needed
-for browser interop, they belong in a `target = "js"` package. Add explicit
-`Bytes` conversions and a grapheme API. JS pays for this (either a wrapper type
-or transcoding at the FFI boundary) — that is the right direction to push the
-cost, because the alternative poisons the other three targets permanently.
+**DECIDED, as amended: `String` is opaque, and the portable API is codepoint-
+and grapheme-oriented. The encoding is per backend.** Drop the `*Units` family
+from the portable API; if UTF-16 code units are needed for browser interop, they
+belong in a `target = "js"` package. Add explicit `Bytes` conversions and a
+grapheme API.
+
+The first draft of this decision read "UTF-8 everywhere," with JS paying via a
+wrapper type or transcoding at the FFI boundary. That was reviewed and
+withdrawn: a `Uint8Array`-backed `String` on JS transcodes on every DOM call,
+JSON decode, string literal, concat and comparison, and reimplements by hand
+what the engine does natively — a larger permanent JS regression than the
+`BigInt` cost §3.1 rejected for a 64-bit `Int`. What actually has to be
+portable is the **API**, not the encoding. So: UTF-8 on BEAM and native, engine
+strings on JS, and the API never exposes the difference. The one observable
+encoding leak is `String.toBytes`, which is specified as UTF-8 on every target.
+
+Consequences:
+- `String.length` and indexing are specified as O(n); the JS backend may do
+  better but may not be relied on.
+- `docs/classes.md` §2.2's "free byte-order compare" holds only on the UTF-8
+  backends. JS needs a codepoint-aware compare, because UTF-16 code-unit order
+  differs from codepoint order for astral characters. Corpus entry.
 
 ### 3.3 The magic polymorphic primitives
 
@@ -361,6 +462,19 @@ termination questions yet. Opening it later is purely additive.
   path (`Opt.GlobalGraph` is whole-program), but it interacts with shipping a
   precompiled polymorphic library under D7 — either witnesses are retained in
   the artifact, or specialization happens at final link.
+- **Representation policy per backend — open (O6).** Any polymorphic function
+  that survives specialization needs a uniform boxed representation. On native
+  that means two layouts for every type, or a rule. Proposed rule: **native is
+  always whole-program monomorphized; a `.so` under D7 exports only monomorphic
+  entry points; a uniform boxed representation exists only on JS and BEAM.**
+  Gren's extensible records (`{ r | x : Int }`) are the same question in
+  another guise — row-polymorphic functions specialize only when every call
+  site is known — and this document had not mentioned row polymorphism at all.
+- **`inspect` output must be specified, not merely "unstable".** §8's
+  differential harness compares program output across backends; any corpus
+  program that calls `inspect` needs the format identical on all four. So the
+  format is pinned per compiler version even though it is unstable across
+  versions. Those are compatible, but only the second had been written down.
 
 #### Convergence with D2
 
@@ -392,6 +506,28 @@ I would keep this entirely out of the first backend milestone, as
 it determines what `core` may contain and therefore what "portable package"
 means.
 
+**This section is a proposal, not a decision, and the register had been
+counting it as closed.** What M0 actually needs is not the scheduler but the
+*boundary* (O3):
+
+- **A module list.** Which `core` modules are `runtime = "any"`. Is `Task` a
+  core type with portable combinators and a runtime-supplied interpreter? Are
+  `Process`, `Cmd`, `Sub`, `Platform.worker` and effect managers in `core` or
+  in per-runtime packages? An afternoon's work, and it defines "portable
+  package."
+- **No target-specific syntax.** BEAM capabilities such as `receive`,
+  `spawn`, links and monitors are packages behind the §3.5 FFI, never language
+  constructs. `gren-beam/docs/hamlerVsPurescript.md` documents Hamler freezing
+  itself out of every other target by putting `receive` in the language.
+  SEED.md still says "we might need extra syntax to support the BEAM"; this
+  document takes the opposite position and the two should agree. **DECIDED
+  (D17): no target-specific syntax; Core is uniform across targets.**
+- **Native has no I/O story at M3 without this.** D15 sidesteps effects for
+  *embedding*, but a native *executable* with no effect layer is a calculator.
+  **DECIDED (D18): M3's native runtime interprets `Task` synchronously with
+  blocking I/O, single-threaded.** Concurrency on native is a later runtime,
+  not a precondition for M3.
+
 ### 3.5 Ports vs FFI — and killing the kernel splicer
 
 Today, kernel code is JS text with a magic comment header, spliced by
@@ -418,6 +554,25 @@ FFI, with different jobs.**
 This lets `core` be written once, in Geng, with a handful of FFI declarations
 whose implementations are supplied per target — rather than four forks of
 `core`.
+
+**What is still missing is the design (O4).** "Declaration in Geng,
+implementation per target" is a direction. Needed before M2, which is where the
+kernel splicer dies:
+
+- the declaration syntax;
+- which types may cross the boundary, and the marshalling for records, custom
+  types, closures and `Array`;
+- the ownership and lifetime rule for anything the other side retains;
+- the per-target implementation file convention.
+
+This is the same type↔host mapping that D7 says it shares, so one document
+covers both directions; writing them separately is how they diverge.
+
+It is also on the critical path for **M4**, not just M2: `Type/UnionFind.hs`
+needs mutable arrays and Gren has none. The self-hosted typechecker either uses
+a persistent union-find (slower, and the solver is the compiler's performance
+floor) or reaches mutable storage through this FFI. That choice should be made
+before M4 is assumed to be mechanical.
 
 ---
 
@@ -524,6 +679,12 @@ the option that would turn a later collector swap into a rewrite. The live
 choice is trampoline vs. `musttail`, and both keep allocation behind a
 `geng_alloc()` seam.
 
+**Deep non-tail recursion.** Traversals over recursive custom types use the C
+stack. JS throws a `RangeError`; C delivers SIGSEGV, which is an unacceptable
+failure mode for a language that advertises no exceptions. **DECIDED (D19): a
+large main stack, a guard page, and a signal handler that reports a Geng-shaped
+"stack exhausted" crash.** A deep-recursion case goes in the corpus.
+
 **(c) Memory management.** This, not codegen, is the hard part of a native
 functional language, which allocates constantly.
 
@@ -604,6 +765,21 @@ stack (Go's stacks move; cgo calls run on a system stack). The handle discipline
 above is what makes it work: Geng owns all Geng memory, and only handles and
 copied bytes cross. If the design survives Go, C and Python are easy.
 
+**Two rules D7 needs that were missing.**
+
+1. **Single entry, global lock.** Boehm scans only the threads it has
+   registered, and a Python or Go host will call in from whichever thread it
+   likes. **DECIDED (D20): the v1 embedded runtime is single-entry behind a
+   global lock, like Lua.** Re-entrancy and multi-threaded hosts are a later
+   extension.
+2. **No entry point may abort.** `Debug.todo`, stack exhaustion and any other
+   crash cannot `abort()` inside a host process. **DECIDED (D21): every
+   exported entry point returns a status; the runtime unwinds to the boundary
+   via `longjmp` and reports the crash through it.** This reshapes the
+   "generated natural signatures" row below — `int32_t mypkg_fib(int32_t n)`
+   has nowhere to report a crash, so the natural form is an out-parameter or a
+   status-returning wrapper. The exact shape is part of O4.
+
 **Two ABI layers, not one.**
 
 | | shape | for |
@@ -682,13 +858,26 @@ SEED.md Milestone 1 is: port the Haskell compiler to Geng, targeting JS,
 **DECIDED: the alternative ordering below.** Core IR first, self-hosting later,
 gated on byte-identical Core.
 
-- **M0 · Freeze semantics.** §3.1–3.5. Cheap now, catastrophic later. Includes
-  fixing the known `compiler-common`/`core` bugs you've been hitting via
-  `gren-format`, with tests, since that code is the seed of the Geng frontend.
-- **M1 · Core IR in the Haskell fork.** Define typed Core, lower `Canonical` →
-  Core, serialize it, and **re-target the JS backend onto Core**. Ship the
+- **M0 · Freeze semantics.** §3.1–3.5, which now means writing the open items
+  O1–O6 in §10. Catastrophic to change later — but not cheap: it is the `Int`
+  and `String` rework across `core`, the class signatures, the arithmetic
+  table and the portable-module boundary. Includes fixing the known
+  `compiler-common`/`core` bugs you've been hitting via `gren-format`, with
+  tests, since that code is the seed of the Geng frontend.
+- **M1a · Core IR in the Haskell fork.** Define typed Core, lower `Canonical` →
+  Core, serialize it, and **re-target the JS backend onto Core** with `==`,
+  `compare` and `number` still magic and `core` signatures unchanged. Ship the
   conformance corpus and the differential harness. Success = existing JS test
-  suite passes with the JS backend reading Core.
+  suite passes with the JS backend reading Core. **Includes a Core → C spike**:
+  ints, floats, records, custom types, closures, one trampoline. A week of
+  work that tells us whether Core carries enough for layout *before* BEAM
+  consumes it — otherwise nothing validates the native premise, which is the
+  whole argument for a typed Core, until M3.
+- **M1b · Classes in the Haskell fork.** Parse `Eq a =>` constraints, elaborate
+  witnesses, derive instances structurally, replace the `SuperType` enum with
+  closed `Num` / `Integral` / `Fractional`, implement the defaulting rule, and
+  specialize (or emit dictionary code) for JS. Rewrite `core` against the new
+  signatures, `Int`, and `String`. `core` is not published until M1b lands.
 - **M2 · Second backend from Core — BEAM.** Written in Geng, consuming
   serialized Core. Proves the IR boundary is real, and builds the self-hosting
   muscle on 4k lines instead of 38k.
@@ -701,6 +890,22 @@ The trade, accepted knowingly: this route keeps a Haskell dependency around
 longer than SEED.md wants. What it buys is that the restructuring happens once,
 the self-hosting port has a machine-checkable oracle, and we find out whether
 the design works at M2 instead of after M1's grind.
+
+**Why M1 is split (D22).** The first draft described M1 as "re-target the JS
+backend with no regressions," and D10 as "signatures now, resolution later."
+Together those understated M1 badly: writing `core` against constrained
+signatures requires the Haskell frontend to accept and elaborate constraints,
+which is typechecker surgery in `Type/Type.hs`, `Type/Constrain/`,
+`Type/Solve.hs` and much of `Reporting/`, plus the D2/D8 rework across `core`.
+M1a is the IR milestone; M1b is the language milestone. The cost of the split
+is that `core` stays unpublished through M1a, which is acceptable.
+
+**Gren package compatibility ends at the fork (D23).** Changed `==` and `Dict`
+signatures, dropped `++` and `*Units`, a 32-bit `Int`, and `geng.toml` together
+mean no existing Gren package typechecks against Geng. That is the right call
+and it is being made on purpose, but SEED.md reads as if the ecosystem carries
+over, and nothing had said that it does not. Your own packages
+(`gren-argparse`, `gren-unit-node`, `gren-toml`) are ported by hand at M1b.
 
 ---
 
@@ -737,7 +942,14 @@ Things worth designing together, since they interact:
 - module re-export / aliasing, so generated code can present a tree;
 - whether a repo may publish multiple packages;
 - a specified mangling for generated code;
-- `geng.toml` replacing `gren.json`, carrying the `target`/`runtime` axes.
+- `geng.toml` replacing `gren.json`, carrying the `target`/`runtime` axes;
+- the compiled package artifact: today's `.gri` interface must grow class sets
+  (`docs/classes.md` §2.4), instances, FFI declarations and the two platform
+  axes, and the artifact must carry serialized Core per module for
+  cross-package specialization. "What is a compiled package" deserves its own
+  answer.
+
+None of this is decided (O8).
 
 Sized integer types (§3.1) remove the other half of the protobuf problem.
 
@@ -766,6 +978,15 @@ don't have — worth building the harness early, given SEED.md's emphasis:
    errors are poor largely because that provenance is discarded before
    reporting. This is a constraint on the solver's design, so it has to be a
    goal before the checker is written, not a reporting pass bolted on after.
+7. **Arithmetic edge cases.** Every row of the §3.1 semantic table: integer and
+   float division by zero, NaN and Infinity on every backend, shifts at and
+   past width, wrap on every sized type, `^` with negative exponents.
+8. **`Time` past 2^31 milliseconds**, which is every timestamp since 1970.
+9. **Deep non-tail recursion** produces a Geng-shaped crash, not a signal.
+10. **String ordering on astral characters** agrees between the UTF-8 backends
+    and JS.
+11. **`inspect` output is byte-identical across backends** for every corpus
+    type.
 
 ---
 
@@ -791,13 +1012,13 @@ Independent of how §5's ordering question resolves:
 | # | Decision | Where |
 |---|---|---|
 | D1 | Build order: **Core IR first**, JS backend re-targeted onto it, then BEAM, self-host later gated on byte-identical Core | §5 |
-| D2 | `Int` = **32-bit signed, wrapping**, plus `Int64` / `UInt32` / `UInt64` / `Float32` | §3.1 |
+| D2 | `Int` = **32-bit signed, wrapping**, plus `Int64` / `UInt32` / `UInt64` / `Float32`. *Amended:* a breaking change to `core` in practice (`Time`); not final until the `Int64` migration list (O5) and the BEAM mask benchmark exist | §3.1 |
 | D3 | Native codegen: **C**, with LLVM IR kept open as a later *additive* backend | §4.3a |
 | D4 | C backend is **two stages** — Core → `Low` → printer — so D3's option stays cheap | §4.3a |
 | D5 | GC: **Boehm now**, revisit before wasm is a release target | §4.3c |
 | D6 | **Cheney-on-the-MTA ruled out** for tail calls; it would make D5's revisit a rewrite | §4.3b |
 | D7 | Embedding: **AOT, loadable from C / Python / Go**. Runtime source loading rejected. Implies a mandatory handle table and one type↔C mapping shared with the §3.5 FFI | §4.3d |
-| D8 | `String` is **UTF-8 everywhere**, opaque, codepoint-indexed; the `*Units` API leaves `core` for a `target = "js"` package | §3.2 |
+| D8 | `String` is **opaque with a codepoint/grapheme API; encoding is per backend** (UTF-8 on BEAM and native, engine strings on JS); the `*Units` API leaves `core` for a `target = "js"` package. *Amended* from "UTF-8 everywhere," which was a JS regression larger than the one D2 rejected | §3.2 |
 | D9 | **Monomorphization terminates** — verified against stock gren 0.6.6: polymorphic recursion is rejected even when annotated. Goes in the conformance corpus | §3.3 |
 | D10 | **Typeclasses are the direction.** Surface and witness encoding designed now so `core` carries constrained signatures; resolution implemented later, closed (compiler-derived) instance set in the interim. Opening it is additive | §3.3 |
 | D11 | Typeclass design is constrained to the tractable subset: **single-parameter classes, enforced orphan rule, Paterson-style termination, numeric literals on a closed mechanism with one fixed defaulting rule** — *amended*: "no defaulting" proved unachievable under D2, see `docs/classes.md` §0 | §3.3 |
@@ -805,10 +1026,38 @@ Independent of how §5's ordering question resolves:
 | D13 | `comparable` → an ordinary **`Ord` class**; the **`appendable` overload is dropped**. Two of four `SuperType` cases disappear; only closed `Num` remains | §3.3 |
 | D14 | Tail calls: **trampoline now**, `musttail` only if measured. Self tail calls are already loops, so only mutual/general calls pay | §4.3b |
 | D15 | Embedding v1 exposes **synchronous, pure entry points only**. Host-stepped scheduling is the later extension; an embedded runtime with its own thread is rejected | §4.3d |
-| D16 | Derived stringification is **`inspect`, available in optimized builds and in packages**, format documented as unstable. Elm's dev-only restriction was an artifact of the runtime walker and does not survive §3.3. `Debug.todo` stays dev-only | §3.3, `docs/classes.md` |
+| D16 | Derived stringification is **`inspect`, available in optimized builds and in packages**, format documented as unstable across versions but **pinned per version** so §8's differential harness can compare it. `Debug.todo` stays dev-only | §3.3, `docs/classes.md` |
+| D17 | **No target-specific syntax.** BEAM processes, `receive`, links etc. are packages behind the FFI; Core is uniform across targets. Supersedes SEED.md's "we might need extra syntax for the BEAM" | §3.4 |
+| D18 | M3's native runtime interprets **`Task` synchronously with blocking I/O**, single-threaded. Native concurrency is a later runtime | §3.4 |
+| D19 | Native stack exhaustion: **large stack, guard page, signal handler** reporting a Geng-shaped crash, never a bare SIGSEGV | §4.3b |
+| D20 | Embedded runtime v1 is **single-entry behind a global lock**, like Lua | §4.3d |
+| D21 | **No exported entry point may abort**: every entry returns a status, the runtime `longjmp`s to the boundary. Shapes the natural C signatures | §4.3d |
+| D22 | **M1 is split**: M1a re-targets JS onto Core with `==`/`compare`/`number` still magic and includes a Core → C spike; M1b adds classes, D2, D8 and rewrites `core` | §5 |
+| D23 | **Gren package compatibility ends at the fork.** No compatibility layer; own packages ported by hand at M1b | §5 |
 
-**Open**
+**Amended:** D2, D8, D16 (see their rows). D11 was amended earlier
+(`docs/classes.md` §0).
 
-All questions in this document are answered. The class hierarchy that D10 and
-D13 require of `core` is specified in **`docs/classes.md`**, which carries its
-own open sub-decisions.
+**Open — must be written before code**
+
+These are the deliverables of M0. Each is a short document, and together they
+are what "done enough to prototype" means. **The working checklist, with the
+sub-items each one has to answer, is `docs/open-items.md`.** When an item
+closes, its decision becomes a `D` row here and the `O` row is struck.
+
+| # | Question | Where | Unblocks |
+|---|---|---|---|
+| O1 | **Core grammar**, naming discipline for golden comparison, wire format (`.proto` proposed), which Core the golden test compares and where the Core→Core passes live, `Array` as a primitive with a complexity contract, `Char` | §2.2 | M1a |
+| O2 | **Arithmetic semantic table** per op / type / backend — division by zero, NaN and Infinity (unrepresentable on BEAM), shifts, wrap, `^`, conversions, `Ord Float` | §3.1 | M0, corpus |
+| O3 | **Portable `core` boundary**: the `runtime = "any"` module list and the type-level surface of `Task` / `Process` / `Cmd` / `Sub` | §3.4 | M0, M2 |
+| O4 | **FFI and embedding type mapping**, one document for both directions: declaration syntax, which types cross, marshalling, ownership, per-target file convention, status-returning entry shape (D21), and whether the self-hosted solver reaches mutable storage through it | §3.5, §4.3d | M2, M3, M4 |
+| O5 | **D2 migration list** — which `core`/`node` APIs move to `Int64` (`Time` first); rule for `Array.length` / `String.length`; BEAM mask benchmark | §3.1 | M1b |
+| O6 | **Representation policy per backend** — proposed: native always whole-program monomorphized, `.so` exports monomorphic entries only, uniform boxing only on JS/BEAM; extensible records under specialization | §3.3 | M1a spike, M3 |
+
+**Open — deferred on purpose**
+
+| # | Question | Where |
+|---|---|---|
+| O7 | WASM position: linear memory, WasmGC, or both; re-verify WasmGC-through-LLVM status before deciding | §4.4 |
+| O8 | Packaging: nested/re-exported modules, multi-package repos, generated-code mangling, the compiled package artifact format | §7 |
+| O9 | `docs/classes.md` §6 sub-decisions: numeric conversion family, `^` in `Num`, `remainderBy`/`modBy` on unsigned types, instance/deriving syntax | `docs/classes.md` |

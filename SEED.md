@@ -1,5 +1,10 @@
 My plan:
 
+> **Status note (2026-09-05).** This is the original statement of goals and is
+> kept as written. Where it conflicts with `DESIGN.md`, DESIGN.md wins; the
+> conflicts are marked inline with *[DESIGN:]* notes. The open work that has to
+> finish before implementation starts is the checklist in `docs/open-items.md`.
+
 I want to fork the Gren language and start creating my own language, because I
 want to take it in directions that will be hard for the Gren team to accept,
 and because they have a "no AI" policy which means they fix bugs very slowly,
@@ -50,6 +55,14 @@ support the BEAM, for example. We might soon need new types (Uint64, Int32, for
 example) to support native executables.  I do have some idea for grammar
 changes, but all that will happen after Geng starts to work.
 
+*[DESIGN: superseded by D17 — there is **no** target-specific syntax. BEAM
+capabilities (processes, `receive`, links) are packages behind the typed FFI
+(§3.5), and Core is uniform across targets. The sized numeric types are D2
+(`Int` becomes 32-bit; `Int64`, `UInt32`, `UInt64`, `Float32` are added), and
+the "not much syntax change" expectation no longer holds: typeclass constraints
+in signatures (D10), the loss of `++` (D13), and the `Int`/`String` rework are
+all visible to every program. See DESIGN.md §3.]*
+
 I really enjoy the simple syntax of Gren and the fact it's a pure functional language.
 I like having no exceptions, and doing all the non-pure things outside the
 language.
@@ -73,6 +86,10 @@ In /home/gram/prj/gren-beam I did a lot of analysis of what it would take to
 make Gren run on the BEAM. Regarding support for a typed languge on the BEAM,
 we were going to follow the Gleam model. Now that I'm going to fork, we have
 much more liberty to change things. We can add supporting syntax where needed.
+
+*[DESIGN: the liberty is used for language-wide changes (§3), not BEAM-specific
+syntax (D17). Most of `gren-beam/prototype.md` survives, except its choice of
+`AST.Optimized` as the IR, which DESIGN.md §2.1 replaces with a typed Core.]*
 
 Gren can create node programs; they need to acquire permissions when they
 start, like for reading the filesystem. I believe this is a node-thing, and
@@ -98,6 +115,12 @@ no design decisions in this document. However, once we come up with a
 design, or a high-level plan at least, then how to proceed?
 
 Like this, I think:
+
+*[DESIGN: the milestone list below is superseded by D1 and D22 (DESIGN.md §5).
+Self-hosting moves to M4, gated on byte-identical Core against the Haskell
+frontend; the Core IR comes first (M1a), then classes and the `core` rewrite
+(M1b), then BEAM (M2) and native (M3). Steps 1 and 2 below survive unchanged as
+DESIGN.md §9's first actions.]*
 
 Milestone 1 - a Gren-based compiler for Gren, without Haskell,
     compiling to Javascript, as normal
@@ -135,3 +158,7 @@ and needs, and will look to use these:
 * gilramir/gren-argparse
 * gilramir/gren-unit-node
 * gilramir/gren-toml (and its dependencies)
+
+*[DESIGN: D23 — Gren package compatibility ends at the fork. No existing Gren
+package typechecks against Geng, these three included; they are ported by hand
+at M1b.]*
