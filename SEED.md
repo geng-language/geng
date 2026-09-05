@@ -7,12 +7,16 @@ while I work very quickly and find bugs very often.  I also want to have a highe
 focus on quality, with loads of unit tests on all the pieces, because I keep
 finding bugs in Gren.
 
+At first I will target more platforms, and then later I will tweak libraries
+and change or add language features. I will have an AI positive policy,
+but require lots of automted tests.
+
 I've been thinking about this for a while, mostly because I want to target
 more platforms than just Javascript. I want to target:
 
 * Javascript
 * Native executable (x86, arm) on Linux, MacOS, and Windows
-* Native embedded library
+* Native library for embeddeding in other applications (like Lua does)
 * The Erlang BEAM
 * Eventually, WASM
 
@@ -26,7 +30,7 @@ Native executables are also very imporant. I want people to see fast
 execution, and work in a Linux/x86 environment, so it has to work there.
 
 I found a functional programming language called gluon (here in the
-vendor/gluon directory) which is meant to be embedded in other exeutables, like
+vendor/gluon directory) which is meant to be embedded in other executables, like
 Lua. That's very cool.
 
 Javascript is there because that's Gren's and Elm's heritage, and it's
@@ -77,6 +81,16 @@ starting up on different platformfs (JS vs WASM vs BEAM vs native)
 
 For native exectuables, we can leverage LLVM just like rustc does.
 
+For the support for various platforms, we can get insipiration from the Go
+compiler, since it targets native executables, Javascript, and WASM, too,
+but not the BEAM.
+
+Future:
+We don't need to plan this now, but eventually I will explore doing
+CSP (like Go) in Geng, and having an actor model inside Geng (inside a
+single instance of a program, different from a Geng program being an
+actor on the BEAM).
+
 The design:
 
 We will need to spend a lot of time iterating on the design. There are
@@ -85,9 +99,8 @@ design, or a high-level plan at least, then how to proceed?
 
 Like this, I think:
 
-Geng 0.0.1 will be a Gren-based compiler (not Haskell) that supports
-all the syntax changes we are making at this stage, which should be
-very few.
+Milestone 1 - a Gren-based compiler for Gren, without Haskell,
+    compiling to Javascript, as normal
 
 This is a big change as Gren is still using its Haskell-based compiler,
 not a Gren-based one. It's compiler-common parser (Gren based) has
@@ -103,22 +116,19 @@ many bugs filed against it which we will need to fix.
 
 3. Port the Haskell-based compiler to Gren.
 
-4. Extending the Gren syntax accoriding to our design doc.
+Milestone 2 - support for new syntax (if any) required to support
+    the platforms we want to support. This is yet to be designed.
 
-5. Now with a completely Gren-based compiler, begin to extend the
-    compilation stages and intermediate representations to support the
-    various platforms we need to target.
+Milestone 3a - support platform A (which ever one we decide to do first)
+Milestone 3b - support platform B
+etc.
 
-6. Once we can build a "Hello World" on all the targeted platforms,
-    we now have the first Geng compiler, 0.0.1
 
-More changes will come in 0.0.2; not planned yet. But maybe:
+More changes will come in later; not planned yet. But maybe:
 
 * Rename core packages from '.gren' suffixes to '.geng' suffixes.
 
 * Move from JSON config files (gren.json) to TOML (geng.toml)
-
-We don't have to plan these yet.
 
 Note that I have written various gren packages according to my preferences
 and needs, and will look to use these:
