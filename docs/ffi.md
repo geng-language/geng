@@ -1,0 +1,400 @@
+# FFI and embedding — one type↔host mapping, both directions
+
+Status: **decided.** This is the O4 deliverable from `docs/open-items.md`.
+It covers Geng calling **out** (`DESIGN.md` §3.5) and a host calling **in**
+(§4.3d) in one document, because they are the same type↔host mapping and
+writing them separately is how they diverge.
+
+Governing decisions: **D7** (embedding is AOT, loadable from C / Python / Go;
+mandatory handle table), **D15** (v1 exposes synchronous pure entry points
+only), **D17** (no target-specific syntax), **D20** (single entry behind a
+global lock), **D21** (no exported entry point may abort). Companion:
+`representation.md` (R2, the value representations this mapping rests on),
+`portable-core.md` (P3, which makes the FFI load-bearing for subscriptions).
+
+---
+
+## F1 · Declaration syntax — **DECIDED**
+
+**A per-target attribute on an ordinary declaration.** The binding, its type
+signature and its documentation stay exactly where they always were.
+
+```gren
+{-| Milliseconds since the Unix epoch. -}
+@extern(js,      "geng_time", "now")
+@extern(erlang,  "geng_time", "now")
+@extern(c,       "geng_time_now")
+now : {} -> Task x Posix
+```
+
+- One attribute per target. `js` and `erlang` take a module and a name; `c`
+  takes a symbol.
+- The declared Geng type is the contract. An extern that performs an effect
+  returns `Task x a` and its implementation produces one through the runtime's
+  task protocol; an extern declared to return a plain value is claiming purity
+  and the compiler believes it.
+- Attributes are new syntax, which Gren has none of, so the parser, formatter
+  and docs tool each grow one construct. That is the accepted cost.
+- **This is not target-specific syntax under D17.** D17 forbids language
+  constructs that exist only on one target — `receive` in the language. Naming a
+  target inside an FFI declaration is the mechanism by which everything else
+  stays uniform.
+
+Rejected: a distinct top-level `extern` declaration form (a second declaration
+kind covering the same ground, and it moves the signature out of its usual
+position); a sibling-file convention with no target named in source (gating
+becomes implicit in which files happen to exist, and a misspelled name is a
+link failure rather than a compile error).
+
+### Gating — **DECIDED**
+
+**The set of `@extern` targets on a module *is* its `target` constraint.** A
+module with only `@extern(js, …)` forces `target = "js"` in `geng.toml`, and a
+BEAM build that imports it fails at dependency resolution with a message naming
+the module and the missing target. There is no separate field to keep in sync,
+so the two cannot drift.
+
+A declaration with attributes for every target is `target = "any"`.
+
+### Implementation file convention — **DECIDED**
+
+| target | file | note |
+|---|---|---|
+| js | `src/Ext/<Name>.js` | an ES module exporting the named functions |
+| erlang | `src/Ext/<name>.erl` | an ordinary Erlang module, compiled by `erlc` |
+| c | `src/Ext/<name>.c` + `<name>.h` | compiled and linked into the binary or `.so` |
+
+Nothing resembling the kernel splicer: these are ordinary files in their own
+languages, compiled by their own compilers, with no preprocessing and no magic
+comment header.
+
+### How arity and types are checked — **DECIDED**
+
+**Each target's own toolchain does the checking; the compiler generates the
+artifact that makes that possible.**
+
+| target | mechanism | when |
+|---|---|---|
+| c | the compiler emits a header declaring the expected prototype, and the implementation file must include it | compile time, by the C compiler |
+| erlang | the compiler emits an `-export` assertion and checks `module_info(exports)` for the declared arity | link time |
+| js | the compiler emits a load-time arity assertion (`fn.length`) and a wrapper enforcing the normalization rules of F3 | program start |
+
+C gets a real static check, Erlang gets an arity check, and JS gets the best
+available — which is more than the kernel splicer offers today, where nothing is
+checked at all.
+
+## F2 · Which types cross — **DECIDED**
+
+> **On JS and the BEAM the representation is shared, so marshalling is the
+> identity. On C, scalars pass by value and everything else is an opaque
+> handle.**
+
+This is not a new design; it falls out of `representation.md` R2. A Geng record
+*is* a JS object and *is* an Erlang map. A custom type *is* a tagged tuple. An
+`Array` *is* a tuple (`core.md` C7). There is nothing to marshal.
+
+| Geng type | JS | Erlang | C |
+|---|---|---|---|
+| `Int` | `number` (int32) | `integer()`, masked | `int32_t` |
+| `Int64`, `UInt32`, `UInt64` | `BigInt` / `number` per width | `integer()`, masked | `int64_t`, `uint32_t`, `uint64_t` |
+| `Float` | `number` | `float() \| 'nan' \| 'infinity' \| 'neg_infinity'` (A1) | `double` |
+| `Float32` | `number`, always `Math.fround`ed | as above, 32-bit rounded | `float` |
+| `Bool` | `boolean` | `true` / `false` | `bool` |
+| `Char` | `number`, a codepoint (C8) | `integer()` | `int32_t` |
+| `String` | JS string | UTF-8 `binary()` | handle + `geng_string_to_utf8` |
+| `Bytes` | `Uint8Array` | `binary()` | handle + borrowed pointer |
+| record | JS object, named properties | `map()`, atom keys | handle + generated accessors |
+| custom type | tagged object | tagged tuple, atom head | handle + generated accessors |
+| `Array a` | JS array | tuple | handle + indexed accessors |
+| `Maybe`, `Result` | tagged object | `{just, X}` / `nothing` | handle, or a generated status shape |
+| closure | function (dual-entry, C3) | `fun/N` (dual-entry) | handle + `geng_call` |
+
+Rejected: narrow on every host (one rule everywhere, but it throws away the free
+identity marshalling R2 hands us, so every DOM call and every OTP interop call
+would encode and decode structures already in the host's native shape); wide on
+every host including generated C structs (most ergonomic, but a large per-target
+specification, and closure lifetime becomes a first-class problem on every
+target rather than only where the handle table already solves it).
+
+## F3 · Inbound normalization — **DECIDED**, and the sharp edge
+
+Shared representation means marshalling is free **outbound**. It does not mean
+the boundary is free **inbound**: a host function can return something no Geng
+value ever is. Every extern's generated wrapper normalizes its results.
+
+| type | inbound rule |
+|---|---|
+| `Int` | masked to 32 bits, per D2's wrapping rule |
+| `Int64`, `UInt32`, `UInt64` | masked to width |
+| `Float` on BEAM | a bare Erlang `float()` is accepted; the A1 sentinels are accepted; anything else is a boundary crash |
+| `Float32` | rounded through `fround` / `<<X:32/float>>` |
+| `String` | validated as well-formed UTF-8 (BEAM, native) or well-formed UTF-16 with no lone surrogates (JS) |
+| `Char` | rejected if a surrogate or above `0x10FFFF` |
+| record | required fields present; **extra fields dropped**, since a Geng record is exact |
+| custom type | tag must be a declared constructor of the declared type; arity must match |
+| `Array` | element normalization applied elementwise |
+
+**This is the sharp edge of F2 and it is stated as one.** Omitting a
+normalization is a silent correctness bug rather than a crash — an unmasked
+`Int` from JS is a value that no Geng expression can produce and that every
+subsequent operation assumes cannot exist. The normalizers are compiler-generated
+from the declared type, never hand-written, precisely so that "forgetting" is not
+possible.
+
+`corpus/accept/ffi-normalization` covers one violating return per row.
+
+## F4 · Ownership and lifetime — **DECIDED**
+
+**Geng owns all Geng memory. Only handles and copied bytes cross to C.**
+
+On JS and the BEAM this is automatic: a Geng value retained by the host is
+retained by the host's own collector, which is the same collector.
+
+On C it is not, and D5 makes it worse rather than better. Boehm is
+*conservative*: it finds roots by scanning the C stack and static data. A Geng
+pointer held by a Python object on Python's heap, or by a Go value, is invisible
+to it and gets collected. So:
+
+```c
+typedef uint64_t geng_handle;
+
+void geng_release(geng_handle h);
+```
+
+- The host receives an **opaque integer handle**, never a pointer.
+- The library keeps a handle table, registered with `GC_add_roots`.
+- `geng_release(h)` drops the entry. Releasing an unknown or already-released
+  handle returns `GENG_INVALID_HANDLE` rather than crashing.
+- Handles are **not** pointers and must not be dereferenced, arithmetic'd or
+  compared for ordering. Generation counters in the high bits make
+  use-after-release detectable rather than silent.
+
+**Go is the hardest of the three hosts and is the one to prove against**, not
+the one to reach last. cgo forbids passing Go pointers that C retains, and a Go
+process runs two collectors with two notions of the stack. The handle discipline
+is exactly what makes it work; if the design survives Go, C and Python are easy.
+
+### Callbacks — the case P3 depends on
+
+A Geng closure handed to the host and retained by it is the one place lifetime
+is genuinely bidirectional.
+
+| host | mechanism |
+|---|---|
+| JS | the closure is a JS function; the JS collector roots it |
+| BEAM | the closure is a `fun/N`; the process holding it roots it |
+| C | a handle; the host must `geng_release` it, and the runtime cannot know when the host is done |
+
+`portable-core.md` P3 removed `effect module` and replaced it with "a package
+that owns a long-lived subscription registers a source through the FFI." That
+mechanism is this: an extern taking a Geng closure, which the runtime retains
+and invokes. It is specified here because P3 depends on it existing.
+
+```gren
+@extern(js,     "geng_runtime", "subscribe")
+@extern(erlang, "geng_runtime", "subscribe")
+subscribe : (event -> {}) -> Task x Subscription
+
+unsubscribe : Subscription -> Task x {}
+```
+
+`Subscription` is abstract and its release is explicit, because on C the
+runtime cannot observe that the host has dropped the callback. Making it
+explicit on every target keeps one rule.
+
+## F5 · The embedding ABI — **DECIDED**
+
+Two layers, as `DESIGN.md` §4.3d sets out, now with D21's shape applied.
+
+### Layer 0 — lifecycle, and D20's global lock
+
+```c
+typedef enum {
+    GENG_OK = 0,
+    GENG_CRASH,             /* Debug.todo, incomplete match, stack exhausted */
+    GENG_INVALID_HANDLE,
+    GENG_TYPE_ERROR,        /* a handle of the wrong type */
+    GENG_NOT_INITIALIZED,
+    GENG_REENTRANT          /* D20: a call from inside a call */
+} geng_status;
+
+geng_status geng_init(void);
+geng_status geng_shutdown(void);
+geng_status geng_last_error(const char **msg, size_t *len);
+```
+
+**D20 written into the contract:** the v1 embedded runtime is single-entry
+behind a global lock, like Lua. Every exported entry point acquires the lock on
+entry and releases it on return. A call made from inside a Geng callback returns
+`GENG_REENTRANT` rather than deadlocking or corrupting the heap. Boehm scans only
+threads it has registered and a Python or Go host will call in from whichever
+thread it likes, which is what makes this mandatory rather than a simplification.
+
+### Layer 1 — generated natural signatures, status-returning
+
+**D21: no exported entry point may abort.** `DESIGN.md` §4.3d noted that
+`int32_t mypkg_fib(int32_t n)` has nowhere to report a crash. The resolved shape
+is an out-parameter with a status return:
+
+```c
+/* Geng:  fib : Int -> Int  */
+geng_status mypkg_fib(int32_t n, int32_t *out);
+```
+
+The runtime `longjmp`s to the boundary on a crash and reports it through the
+status; `geng_last_error` carries the message and source span. This works on
+Windows, where `longjmp` interacts with structured exception handling —
+one more reason D14's trampoline default holds, since MSVC has no `musttail`.
+
+### Layer 2 — the handle API
+
+```c
+void        geng_release(geng_handle h);
+geng_status geng_call(geng_handle fn, const geng_handle *args, size_t nargs,
+                      geng_handle *out);
+geng_status geng_string_from_utf8(const uint8_t *p, size_t n, geng_handle *out);
+geng_status geng_string_to_utf8(geng_handle s, const uint8_t **p, size_t *n);
+geng_status geng_bytes_from(const uint8_t *p, size_t n, geng_handle *out);
+```
+
+Pointers returned by `geng_string_to_utf8` are **borrowed** and valid only until
+the next call into the library or `geng_release` on that handle, whichever comes
+first. A host that needs the bytes longer copies them. This is the Lua rule and
+it is the only one that works under a moving-or-collecting heap.
+
+### A generated header — one record
+
+```gren
+type alias Point = { x : Int, y : Float }
+
+translate : Point -> Point -> Point
+```
+
+Fields are alphabetical per R2 and `classes.md` §2.2, so accessors are ordered:
+
+```c
+/* mypkg.h — generated, do not edit */
+
+geng_status mypkg_Point_new(int32_t x, double y, geng_handle *out);
+geng_status mypkg_Point_x(geng_handle p, int32_t *out);
+geng_status mypkg_Point_y(geng_handle p, double *out);
+
+geng_status mypkg_translate(geng_handle a, geng_handle b, geng_handle *out);
+```
+
+`Point` has a direct C representation field-for-field, but it is **not** passed
+by value: a struct crossing by value would be a Geng pointer the host retains,
+which is exactly what F4 forbids under Boehm. Records cross as handles, always.
+
+### A generated header — one closure
+
+```gren
+applyTwice : (Int -> Int) -> Int -> Int
+```
+
+```c
+/* the callback the host supplies */
+typedef geng_status (*mypkg_i32_i32)(void *ctx, int32_t arg, int32_t *out);
+
+geng_status mypkg_fn_of_i32_i32(mypkg_i32_i32 f, void *ctx, geng_handle *out);
+geng_status mypkg_applyTwice(geng_handle f, int32_t n, int32_t *out);
+```
+
+The host wraps a C function pointer plus a context into a Geng closure handle,
+then passes the handle in. The callback returns `geng_status` for the same
+reason entry points do: a host callback that fails must be able to say so
+without aborting inside Geng code. Releasing the closure handle is the host's
+job; the runtime drops its reference to `ctx` at that point and never touches it
+again.
+
+### What v1 refuses
+
+Per D15, exported entry points are **synchronous and pure**. There is no
+scheduler in the embedded runtime, so no exported function returns a `Task` or
+performs I/O — the host acts, Geng computes. `geng_step()`-style host-driven
+scheduling is the natural later extension once `portable-core.md` §3.4 is
+settled; an embedded runtime owning its own thread stays rejected.
+
+## F6 · `Type/UnionFind.hs` at M4 — **RESOLVED, no new mechanism**
+
+O4 asks whether the self-hosted solver uses a persistent union-find or reaches
+mutable storage through this FFI. **Neither.** `core.md` C7's transient is O(1)
+`get` and `set` on JS and native, which is exactly union-find's access pattern
+including path compression, and it threads linearly through the solver the way a
+state-passing solver already threads state.
+
+So the compiler's performance floor is a flat array with in-place update, not a
+tree and not an FFI escape. The BEAM's O(log n) transient row does not apply: a
+BEAM-hosted compiler is not a goal.
+
+If linear threading through `Type/Solve.hs` turns out to be too invasive in
+practice, the fallback is an FFI mutable array on the `os` runtime — but that is
+a fallback with a measurement behind it, not the plan.
+
+## F7 · The kernel splicer dies at M1b — **DECIDED**
+
+`Gren/Kernel.hs` is 293 lines of chunk-granularity preprocessing over JS text
+(`GrenVar`, `JsVar`, `GrenField`, `JsEnum`, `__Debug_crash`), with no arity or
+type checking on any of it, restricted by policy to packages in the `gren`
+GitHub organization. It is deleted at **M1b**, when `core` is rewritten anyway
+for D2, D8 and the class signatures. Writing that rewrite against the splicer
+and then again against the FFI is the one duplication worth refusing.
+
+Rejected: M2 as `DESIGN.md` §3.5 proposed (validates the FFI against two targets
+before committing, but rewrites every surviving kernel module twice); M1a
+(earliest validation, but puts FFI implementation inside the milestone whose only
+job is proving Core is sufficient).
+
+### What `core`'s kernel looks like the day after
+
+`core` has 3,942 lines of kernel JS today. Most of it does not become FFI — it
+is **deleted** by decisions already made:
+
+| file | lines | fate |
+|---|---|---|
+| `Crypto.js` | 905 | leaves `core` for the `geng/crypto` package (P1) |
+| `Platform.js` | 615 | roughly two-thirds deleted with effect managers (P3); the rest is the JS runtime's private business |
+| `Json.js` | 431 | candidate to become ordinary portable Geng source |
+| `Debug.js` | 318 | mostly deleted — the `toString` walker dies with D10 |
+| `Stream.js` | 290 | leaves `core` for the `geng/stream` package (P1) |
+| `String.js` | 275 | **survives as FFI**, reduced by D8 dropping the `*Units` family |
+| `Array.js` | 247 | **survives as FFI** — `Array` and the C7 transient |
+| `Scheduler.js` | 212 | the JS runtime's `Task` interpreter; private, not a language contract |
+| `Utils.js` | 182 | deleted — `_Utils_eq` and `cmp` die with the runtime type walk (D10) |
+| `Bytes.js` | 175 | **survives as FFI** |
+| `Regex.js` | 88 | leaves `core` for the `geng/regex` package (P1) |
+| `Math.js` | 49 | deleted — becomes the fdlibm port in Geng (A9) |
+| `Basics.js` | 48 | mostly deleted — arithmetic becomes Core primitives |
+| `Time.js` | 44 | **survives as FFI**, small |
+| `Bitwise.js` | 33 | deleted — becomes `Bits` primitives in Core (A5) |
+| `Process.js` | 17 | leaves `core` (P1) |
+| `Char.js` | 13 | deleted — a codepoint is an `Int32` (C8) |
+
+Roughly two thousand lines are gone before anyone writes an `extern`. What
+remains to be written as FFI is on the order of 1,500 lines, concentrated in
+`String`, `Array`, `Bytes` and `Time`.
+
+**And the `gren` organization restriction goes with it.** Kernel code is
+restricted today because it is unchecked JS text splicing. An `@extern` is
+type-checked against a declared signature, gated on the `target` axis, and
+normalized at the boundary — so any package may declare one. That is a policy
+change, and it is deliberate.
+
+## F8 · Corpus and follow-on obligations
+
+- `corpus/accept/ffi-normalization` — one violating host return per F3 row.
+- `corpus/accept/ffi-roundtrip` — every F2 row crosses out and back unchanged,
+  on every target that supports it.
+- `corpus/accept/ffi-arity-mismatch` — a declaration whose implementation has
+  the wrong arity is rejected, with the check happening at the point F1 says.
+- `corpus/reject/extern-target-gating` — a BEAM build importing a `js`-only
+  module fails at resolution, naming the module and the missing target.
+- `corpus/accept/embed-crash` — `Debug.todo` inside an exported entry returns
+  `GENG_CRASH` and never aborts the host (D21).
+- `corpus/accept/embed-reentrant` — a call made from inside a Geng callback
+  returns `GENG_REENTRANT` (D20).
+- `corpus/accept/embed-handle-lifetime` — a released handle used again returns
+  `GENG_INVALID_HANDLE` rather than crashing.
+- **A Go host** exercising the handle table under `GOGC=1`, per F4. This is the
+  proof obligation for the whole embedding design and it belongs early, not at
+  the end of M3.

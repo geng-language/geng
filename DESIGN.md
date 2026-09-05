@@ -4,10 +4,17 @@ Status: **draft for discussion.** SEED.md states the goals; this document is a
 first pass at the shape of the thing, and at the decisions that have to be made
 *before* code, because they are the ones that are catastrophic to change later.
 
-Nothing here is settled. Reviewed 2026-09-05; the review's findings are folded
-into the sections they concern, and §10's register was **reopened** — the
-earlier "all questions answered" was wrong. §10 lists what is decided, what was
-amended, and what still has to be written before code.
+Reviewed 2026-09-05, and §10's register was reopened at that review. **M0 is
+now closed**: O1–O6 are answered, each as a document under `docs/`, and their
+decisions are D25–D45 in §10. Where a section below is superseded by one of
+those, it carries an **Amended by M0** note pointing at the document — the
+original text is kept so the reasoning that led there survives.
+
+The M0 documents: `docs/core.md` (O1), `docs/arithmetic.md` (O2),
+`docs/portable-core.md` (O3), `docs/ffi.md` (O4),
+`docs/int64-migration.md` (O5), `docs/representation.md` (O6).
+`docs/open-items.md` records what closing them changed, and what is still
+open (O7–O9).
 
 Background already on disk: `/home/gram/prj/gren-beam/docs/` (survey of eleven
 BEAM languages) and `prototype.md` (a decided BEAM implementation plan). This
@@ -148,7 +155,15 @@ so backends can compute layout. Patterns are preserved.
 This is more work than reusing `Opt.Expr`, and it is the difference between
 "we got BEAM working" and "we have a multi-target compiler."
 
-### 2.2 What Core still lacks — open (O1)
+### 2.2 What Core still lacks — **closed, see `docs/core.md`**
+
+> **Amended by M0.** The list below is answered in full by `docs/core.md`
+> (D38–D41). Three answers were not anticipated here: Core is **n-ary**
+> rather than curried, protobuf's **non-determinism** had to be pinned with a
+> canonical encoding profile before "byte-identical Core" was a usable gate,
+> and the `Array` question dissolved rather than being answered — nothing walks
+> values at runtime once `Eq`, `Ord` and `inspect` are monomorphized, so a
+> plain BEAM tuple works.
 
 §2.1 says what Core must preserve; it does not say what Core *is*. Before any
 code, the following need writing down:
@@ -217,7 +232,14 @@ The alternative — `Int` = 64-bit — makes native and BEAM natural and forces 
 onto `BigInt` or lo/hi pairs, which is a large, permanent JS performance loss on
 the heritage platform. Rejected on that basis.
 
-#### What D2 breaks — open until the migration list exists (O5)
+#### What D2 breaks — **closed; D2 is final, see `docs/int64-migration.md`**
+
+> **Amended by M0.** The migration list exists and both benchmarks were run
+> (`bench/`). BEAM masking costs ~1.5× on arithmetic-dominated code and ~1.1×
+> where 32-bit semantics are wanted, where it beats the `rem` an Erlang
+> programmer would write. On JS `|0` is a **third faster** than float64 — the
+> claim below was understated — and the float64 baseline returns wrong answers
+> while being slower. D2 stands (D30).
 
 `core/src/Time.gren:68` is `type Posix = Posix Int`, and `posixToMillis :
 Posix -> Int`. Milliseconds since the epoch passed 2^31 in January 1970. Under a
@@ -239,7 +261,13 @@ after every integer operation on BEAM, and D2 is listed as catastrophic to
 change. Ten lines of Erlang and a benchmark settle whether that is a 10% cost
 or a 3× cost, and the number should exist before the decision is final.
 
-#### The arithmetic semantic table — open (O2), and the real content of M0
+#### The arithmetic semantic table — **closed, see `docs/arithmetic.md`**
+
+> **Amended by M0.** Every row below is answered (D25–D29). The BEAM rows
+> resolved toward uniformity: `Float` is IEEE on every target, with the BEAM
+> paying for it via a tagged representation. Two rows were missing here — bitwise
+> operations had no home under D2's four integer types, and transcendentals are
+> not bit-reproducible across host libms for `Float`, not only `Float32`.
 
 Every operation below behaves differently on at least two backends today, and
 nothing in this document specifies which behaviour is Geng's:
@@ -496,7 +524,13 @@ termination questions yet. Opening it later is purely additive.
   path (`Opt.GlobalGraph` is whole-program), but it interacts with shipping a
   precompiled polymorphic library under D7 — either witnesses are retained in
   the artifact, or specialization happens at final link.
-- **Representation policy per backend — open (O6).** Any polymorphic function
+- **Representation policy per backend — closed, see `docs/representation.md`.**
+  *Amended:* the rule proposed in this bullet is adopted for native and `.so`,
+  but the JS half is reversed — **every** backend monomorphizes by default
+  (D31), because the choice is unobservable under D9 and so is a code-size knob
+  rather than a design decision. Original text follows.
+
+  Any polymorphic function
   that survives specialization needs a uniform boxed representation. On native
   that means two layouts for every type, or a rule. Proposed rule: **native is
   always whole-program monomorphized; a `.so` under D7 exports only monomorphic
@@ -540,9 +574,14 @@ I would keep this entirely out of the first backend milestone, as
 it determines what `core` may contain and therefore what "portable package"
 means.
 
-**This section is a proposal, not a decision, and the register had been
-counting it as closed.** What M0 actually needs is not the scheduler but the
-*boundary* (O3):
+**This section was a proposal, not a decision.** It is now closed by
+`docs/portable-core.md` (D34–D37), and the answer went further than the
+boundary: **`Cmd`, `Sub`, `Platform.worker` and `effect module` leave the
+language**, `main : Task x {}` on every runtime, and TEA is demoted to a
+package. `core` keeps `Task` plus exactly four mandatory effects. Original
+text follows.
+
+What M0 actually needs is not the scheduler but the *boundary* (O3):
 
 - **A module list.** Which `core` modules are `runtime = "any"`. Is `Task` a
   core type with portable combinators and a runtime-supplied interpreter? Are
@@ -596,7 +635,13 @@ This lets `core` be written once, in Geng, with a handful of FFI declarations
 whose implementations are supplied per target — rather than four forks of
 `core`.
 
-**What is still missing is the design (O4).** "Declaration in Geng,
+**The design — closed, see `docs/ffi.md`** (D42–D45). *Amended:* the splicer
+dies at **M1b**, not M2 — `core` is rewritten there anyway for D2, D8 and the
+class signatures, and doing the kernel twice is the one duplication worth
+refusing. Roughly two thousand of `core`'s 3,942 kernel lines are *deleted* by
+decisions already made rather than ported. Original text follows.
+
+"Declaration in Geng,
 implementation per target" is a direction. Needed before M2, which is where the
 kernel splicer dies:
 
@@ -1086,21 +1131,38 @@ Independent of how §5's ordering question resolves:
 **Amended:** D2, D8, D16, D18, D19 (see their rows). D11 was amended earlier
 (`docs/classes.md` §0).
 
-**Open — must be written before code**
+**Decided at M0 — the O1–O6 documents**
 
-These are the deliverables of M0. Each is a short document, and together they
-are what "done enough to prototype" means. **The working checklist, with the
-sub-items each one has to answer, is `docs/open-items.md`.** When an item
-closes, its decision becomes a `D` row here and the `O` row is struck.
+O1–O6 are closed. Each is a document in `docs/`; the rows below index their
+decisions. `docs/open-items.md` records what closing them changed.
 
-| # | Question | Where | Unblocks |
-|---|---|---|---|
-| O1 | **Core grammar**, naming discipline for golden comparison, wire format (`.proto` proposed), which Core the golden test compares and where the Core→Core passes live, `Array` as a primitive with a complexity contract, `Char` | §2.2 | M1a |
-| O2 | **Arithmetic semantic table** per op / type / backend — division by zero, NaN and Infinity (unrepresentable on BEAM), shifts, wrap, `^`, conversions, `Ord Float` | §3.1 | M0, corpus |
-| O3 | **Portable `core` boundary**: the `runtime = "any"` module list and the type-level surface of `Task` / `Process` / `Cmd` / `Sub`; plus the `runtime = "os"` API surface, which must not assume POSIX (D24) | §3.4, §1 | M0, M2 |
-| O4 | **FFI and embedding type mapping**, one document for both directions: declaration syntax, which types cross, marshalling, ownership, per-target file convention, status-returning entry shape (D21), and whether the self-hosted solver reaches mutable storage through it | §3.5, §4.3d | M2, M3, M4 |
-| O5 | **D2 migration list** — which `core`/`node` APIs move to `Int64` (`Time` first); rule for `Array.length` / `String.length`; BEAM mask benchmark | §3.1 | M1b |
-| O6 | **Representation policy per backend** — proposed: native always whole-program monomorphized, `.so` exports monomorphic entries only, uniform boxing only on JS/BEAM; extensible records under specialization | §3.3 | M1a spike, M3 |
+| # | Decision | Where |
+|---|---|---|
+| D25 | `Float` is **uniform IEEE 754 on every target**. The BEAM, which cannot hold a non-finite float, represents it as `float() \| 'nan' \| 'infinity' \| 'neg_infinity'` with guarded primitives. ~2× on BEAM float arithmetic, accepted | `arithmetic.md` A1 |
+| D26 | **`Float` is lawful and IEEE equality is given up**: `nan == nan`, `-0.0 == 0.0`, all NaNs one equivalence class sorting last. `Eq`/`Ord` agree with no exception, so `Dict Float v` is correct | `arithmetic.md` A2 |
+| D27 | **Arithmetic is total; arithmetic wraps and conversions saturate.** `n // 0 == 0`, `remainderBy 0 n == n`; shift counts clamp to `[0, width]`; `abs minInt == minInt`; lossy conversions saturate. A `checked*` family returns `Maybe` throughout | `arithmetic.md` A3, A4, A6, A7, A10 |
+| D28 | A closed **`Bits`** class joins `Num`/`Integral`/`Fractional`; `divFloor` joins `Integral` so each remainder has a matching division | `arithmetic.md` A5, A11 |
+| D29 | **Transcendentals and float formatting are implemented once in Geng** — an fdlibm port and a Ryu port — and are bit-identical on every backend. Neither is bit-reproducible across host libms, which would have holed §8's harness | `arithmetic.md` A9, `representation.md` R5 |
+| D30 | **D2 is final.** Measured: BEAM masking costs ~1.5× on arithmetic-dominated code and ~1.1× where 32-bit semantics are wanted; on JS `\|0` is a *third faster* than float64, which is also producing wrong answers. Width rule: an index into memory is `Int`, a size outside the process is `Int64`. `Posix` widens to `Int64` millis and gains `Duration`; `Random` becomes `UInt32` | `int64-migration.md` |
+| D31 | **Every backend monomorphizes whole-program by default.** *Amends §3.3's* "selective specialization on JS": the choice is unobservable under D9, so it is a code-size knob revisitable per version. Witness passing stays in Core as the semantics, on no default path | `representation.md` R1 |
+| D32 | **Records are Erlang maps on the BEAM**; constructors are tagged tuples. Structural records *are* maps, and maps are what OTP speaks | `representation.md` R2 |
+| D33 | The **`inspect` format is written out and pinned**: single-line, alphabetical record fields, suffixes on non-default numeric types, shortest-round-trip floats. Extends D16 from "pinned" to specified | `representation.md` R5 |
+| D34 | **`core` is pure computation, `Task`, and four mandatory effects** — wall clock, monotonic clock, OS entropy, stdout/stderr. `Crypto`, `String.Regex`, `Stream` and `Process` leave; `String.Regex` was baking JS regex dialect into the language spec | `portable-core.md` P1, P2 |
+| D35 | **`main : Task x {}` on every runtime.** `Cmd`, `Sub`, `Platform.worker` and **`effect module` leave the language**; TEA is demoted to a package. Eleven effect managers are rewritten and ports are rebuilt on the replacement | `portable-core.md` P3 |
+| D36 | **Capabilities are opaque tokens on every runtime**, generalizing Gren's node `Permission` pattern. A signature states what a function can reach — the property D7's embedding and any sandbox want | `portable-core.md` P4 |
+| D37 | **`Path` is abstract** with platform-defined `Eq`/`Ord`. Structural equality on a path is wrong on two of three target platforms | `portable-core.md` P6 |
+| D38 | **Core is n-ary** in lambdas and applications, not curried; backends emit the dual-entry scheme (direct `name/N` plus a synthesized curried entry) | `core.md` C3 |
+| D39 | **`Array` is flat and dense** — O(1) `get`, O(n) `set` — and `Array.Builder` becomes a **full transient** with `set`/`get`, closing the O(n²) index-wise construction gap. `Char` is an `Int32` codepoint. BEAM `Array` is a plain tuple; `gren-beam`'s "single biggest open question" dissolves | `core.md` C7, C8 |
+| D40 | Core's wire format is a **versioned `.proto` with a pinned canonical encoding profile** and a serializer conformance test, because protobuf is not deterministic by specification and byte-identical Core is D1's gate | `core.md` C10 |
+| D41 | **Core→Core passes are Haskell through M1b, then a standalone Geng program at M2**; the golden test compares **pre-pass** Core. Cost accepted: specialization is written twice | `core.md` C11 |
+| D42 | An **`extern` is a per-target attribute** on an ordinary declaration, and the set of declared targets **is** the module's `target` constraint — no separate field to drift | `ffi.md` F1 |
+| D43 | **FFI marshalling is the identity on JS and the BEAM** (the representation is shared, per D32) and **handles on C**. Inbound normalization is compiler-generated from the declared type, never hand-written | `ffi.md` F2, F3 |
+| D44 | The **embedding ABI**: status-returning entries with out-parameters (D21), a handle table with generation counters (D7), borrowed string pointers, and D20's global lock written into the contract. Go is the host to prove against, early | `ffi.md` F5 |
+| D45 | **The kernel splicer dies at M1b**, not M2 — `core` is rewritten there anyway and doing it twice is the one duplication worth refusing. The `gren`-organization restriction on kernel code goes with it: an `@extern` is type-checked, gated and normalized, so any package may declare one | `ffi.md` F7 |
+
+**Amended by M0:** D2 (now final, D30), D11 (`Bits` added, D28), D16 (format
+specified, D33), and §3.3's specialization policy (D31), §3.4's `Cmd`/`Sub`
+proposal (D35), §3.5's "the splicer dies at M2" (D45).
 
 **Open — deferred on purpose**
 
