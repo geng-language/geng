@@ -1224,6 +1224,7 @@ additive.
 | D60 | **`@extern` implies a `Task` return; `@externPure` is a distinct, greppable opt-in**, with its count and names published in the package interface. *Amends F1 and F7*, which left purity unchecked while removing the restriction that existed for it — and under R1 a lying pure extern is a miscompile, not merely an impurity | `syntax.md` S2 |
 | D61 | **Keywords are added as needed, at major versions, with a migration tool** — no reserved list (`await` is already a `Task` function, which is how badly that bet goes) and no attributes-only policy (do-notation cannot be an attribute). The migration tool becomes an obligation that must exist *before* the first such version | `syntax.md` S3 |
 | D62 | **`geng fmt` is canonical, zero-option and ships at M1a**, seeded from the existing `gren-format`. Its one spec-level rule: where a construct may be flat or expanded, **the author's choice is preserved** and everything else is normalized. Not compiler-enforced — a formatter bug must not be a compiler bug | `syntax.md` S4 |
+| D64 | **`import X exposing (..)` is forbidden**; `exposing (Type(..))` and the implicit default-import preamble are unaffected. The argument is not readability: combined with D63's ban on shadowing, `(..)` turns a *non-breaking* upstream release into a downstream compile error, so the names in scope depend on a dependency's version. `core`'s uses are dominated by a `Basics` import redundant with the preamble, so the migration there is ~zero | `syntax.md` S6 |
 | D63 | **Small specifications pinned**: strict left-to-right evaluation of arguments, record fields and array literals; an out-of-range integer literal is a compile error rather than a wrap; shadowing stays forbidden; source escapes match R5's `inspect` set; top-level recursive value bindings are rejected | `syntax.md` S5 |
 
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
@@ -1239,7 +1240,7 @@ still worth holding to.
 Nothing in this register. What remains is execution: `DESIGN.md` §9's four first
 actions, the corpus obligations named across the `docs/` documents, the frontend
 determinism audit (`core.md` C6), a Go host for the embedding handle table
-(`ffi.md` F8), the `import X exposing (..)` question (`syntax.md` S6), and the
+(`ffi.md` F8), the `module X exposing (..)` question (`syntax.md` S7), and the
 five constraints M3 must not spoil if SEED.md's
 CSP/actor goal is to stay reachable (`concurrency-native.md` §N7).
 `docs/open-items.md` tracks them.

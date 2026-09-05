@@ -115,9 +115,10 @@ evidence.
 - [ ] **A source-to-source migration tool** must exist and be trusted *before*
       the first keyword-adding major version, not at it (D61). The parser
       round-trip property of `DESIGN §8` item 3 is its correctness argument.
-- [ ] **`import X exposing (..)`** — forbid it or keep it (`syntax.md` S6).
-      Forbidding is additive to reverse, but it is a real ergonomic change
-      rather than a tidy-up, so it wants a deliberate call.
+- [ ] **`module X exposing (..)`** — the export side, still open
+      (`syntax.md` S7). The import side is forbidden (D64); this one is a
+      different question, since it concerns what a module publishes rather than
+      what it consumes.
 - [ ] **Specialization is written twice**, once in Haskell at M1b and once in
       Geng at M2 (`core.md` C11). The one accepted duplication in the plan.
 

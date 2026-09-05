@@ -190,15 +190,72 @@ that becomes the specification by accident.
 | **escape sequences** | Source escapes are exactly `representation.md` R5's set: `\\`, `\"`, `\'`, `\n`, `\r`, `\t`, and `\u{XXXX}` with uppercase hex and no leading zeros. One set for reading and writing |
 | **recursive value bindings** | `x = x + 1` at the top level is a compile error, not a hang. Strictness makes bad recursion a non-termination bug that the frontend can and should catch |
 
-## S6 · Still open
+## S6 · `import X exposing (..)` is forbidden — **DECIDED**
 
-- **`import X exposing (..)`.** Forbidding it now is additive to reverse and
-  makes every name's origin local; `import Html exposing (..)` is also extremely
-  common in Elm and Gren, so this is a real ergonomic change rather than a
-  tidy-up. Not decided here — it wants a deliberate call rather than being
-  folded into S5.
+> **A written import must list what it brings into scope.
+> `import X exposing (..)` is rejected.**
 
-## S7 · Corpus obligations
+Two things are explicitly *not* affected.
+
+**`exposing (Type(..))` stays.** `import Maybe exposing (Maybe(..))` is a
+different `(..)`: it is bounded by the type's own definition, and adding a
+constructor to a type is *already* a breaking change, so nothing can arrive
+behind your back. It is also the common case — in `core` today, `Type(..)`
+imports outnumber module-level `(..)` imports 38 to 21.
+
+**The implicit default-import preamble stays.** `Basics` and the other default
+imports are brought into scope by the compiler, not by a written `exposing
+(..)`, and they are unaffected. `1 + 2` still works in an empty module. This
+is consistent with S1, where the operators are compiler-known anyway.
+
+### Why, precisely
+
+The readability argument is the usual one and is not the strongest. The sharp
+argument is that **`(..)` interacts with D63's ban on shadowing to turn a
+non-breaking upstream release into a downstream compile error.**
+
+An upstream package adds an export — a minor version under any semver rule.
+Every downstream module that wrote `import Upstream exposing (..)` now has that
+name in scope. If it collides with a local definition, shadowing is forbidden,
+so the module **fails to compile**. The downstream author did nothing, the
+upstream author did nothing wrong, and the build breaks.
+
+`(..)` is therefore not a style preference; it is a mechanism by which the set
+of names in a module depends on a dependency's *version*. K1's re-export makes
+the exposed surface larger and the hazard correspondingly worse.
+
+Precedent runs one way: Go has no unqualified imports at all — every use is
+`pkg.Name`. Python's `from x import *` and Haskell's unqualified imports are
+allowed and universally discouraged. Geng's explicit `exposing` list is the
+middle ground, and `(..)` is the hole in it.
+
+### The migration is smaller than it looks
+
+`core`'s 21 module-level `(..)` imports are dominated by `import Basics
+exposing (..)` (`Set.gren:45`, `Time.gren:46`, `Result.gren:36`, `Maybe.gren:25`,
+`Bytes.gren:34`, `Array.gren:52`, `Json/Encode.gren:30`, and more), which is
+**redundant with the implicit preamble** — those lines simply delete. A couple
+more are inside doc comments. The real migration cost in `core` is close to
+zero.
+
+For applications, `import Html exposing (..)` is the case that hurts, and
+expanding `(..)` to the set actually used is exactly a source-to-source
+transform. It is a good first customer for D61's migration tool, and the kind of
+edit an LSP does on demand.
+
+Cost, accepted: `import Html exposing (..)` is a real convenience in view code,
+and losing it is the most visible day-to-day change in this document.
+
+## S7 · Still open
+
+- **`module X exposing (..)`** — the *export* side. A different question: it
+  concerns what a module publishes rather than what it consumes, so the
+  version-skew argument above does not apply. It has its own hazard (adding a
+  helper silently publishes it) and its own defence (harmless in an application's
+  `Main`). Rare in practice — one instance in all of `node`
+  (`node/src/Sqlite.gren:1`). Not decided.
+
+## S8 · Corpus obligations
 
 - `corpus/reject/infix-declaration` — an `infix` declaration is rejected, in a
   first-party package as well as a third-party one.
@@ -212,3 +269,6 @@ that becomes the specification by accident.
 - `corpus/reject/literal-out-of-range` — `2147483648 : Int`.
 - `corpus/accept/format-idempotent` — `geng fmt` is idempotent over the corpus,
   and preserves flat-versus-expanded choices.
+- `corpus/reject/import-exposing-all` — `import X exposing (..)` is rejected,
+  while `import X exposing (Type(..))` compiles and the implicit preamble still
+  puts `Basics` in scope.
