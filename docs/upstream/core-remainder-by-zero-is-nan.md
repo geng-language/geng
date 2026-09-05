@@ -80,8 +80,20 @@ finished.
 
 ## The `modBy` half is quieter than it looks
 
-Put the `modBy 0` in the program's *first* effect instead, and the message does
-appear, still on exit `0`:
+Put the `modBy 0` in the program's *first* effect instead — the same program,
+with `emit` shortened to a single write:
+
+```gren
+emit : Node.Environment -> Task Never {}
+emit env =
+    Stream.writeLineAsBytes
+        ("modBy 0 7 = " ++ String.fromInt (Math.modBy zero 7))
+        env.stdout
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+```
+
+and the message does appear, still on exit `0`:
 
 ```console
 $ node app
