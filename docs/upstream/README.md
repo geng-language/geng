@@ -16,7 +16,7 @@ corpus entry changes colour on its own.
 | `compiler-crashing-program-exits-zero.md` | `gren-lang/compiler` | `accept/int-mod-by-zero` | [compiler#385](https://github.com/gren-lang/compiler/issues/385) |
 | `core-remainder-by-zero-is-nan.md` | `gren-lang/core` | `accept/int-remainder-by-zero` | [core#141](https://github.com/gren-lang/core/issues/141) |
 | `core-pow-negative-exponent.md` | `gren-lang/core` | `accept/pow-negative-exponent` | [core#140](https://github.com/gren-lang/core/issues/140) |
-| `core-stream-write-swallows-exceptions.md` | `gren-lang/core` | — | not yet |
+| `core-stream-write-swallows-exceptions.md` | `gren-lang/core` | — | [core#142](https://github.com/gren-lang/core/issues/142) |
 
 All five were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22.
