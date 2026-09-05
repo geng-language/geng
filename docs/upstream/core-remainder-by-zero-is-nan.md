@@ -1,4 +1,4 @@
-# `remainderBy 0` puts `NaN` in an `Int`, while its sibling `modBy 0` crashes
+# `remainderBy 0` puts `NaN` in an `Int`, while its sibling `modBy 0` kills the program
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
@@ -12,7 +12,7 @@ answers:
 |---|---|---|
 | `7 // 0` | `0` | a number |
 | `Math.remainderBy 0 7` | `NaN` | not an `Int` |
-| `Math.modBy 0 7` | *program dies* | a runtime exception |
+| `Math.modBy 0 7` | *program stops* | a runtime exception, sometimes silent |
 
 `remainderBy` is the one to fix first. Its type is `Int -> Int -> Int`, and it
 returns a value that is not an integer, with no error, no `Maybe`, and no note
@@ -22,25 +22,107 @@ and it corrupts any `Int` accumulator it reaches.
 
 ## Reproduction
 
-The divisor is computed, so this is not constant folding:
+One program asks both siblings, in order. The divisor is computed, so neither
+is constant-folded:
 
 ```gren
+module Main exposing (main)
+
+import Init
+import Math
+import Node
+import Stream
+import Task exposing (Task)
+
+
 zero : Int
 zero =
     String.count "ab" - String.count "ab"
 
 
-r : Int
-r =
-    Math.remainderBy zero 7
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env -> Node.endSimpleProgram (emit env))
+
+
+emit : Node.Environment -> Task Never {}
+emit env =
+    Stream.writeLineAsBytes
+        ("remainderBy 0 7 = " ++ String.fromInt (Math.remainderBy zero 7))
+        env.stdout
+        |> Task.andThen
+            (\out ->
+                Stream.writeLineAsBytes
+                    ("modBy 0 7 = " ++ String.fromInt (Math.modBy zero 7))
+                    out
+            )
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
 ```
 
-| expression | result |
-|---|---|
-| `String.fromInt r` | `NaN` |
-| `r == 0` | `False` |
-| `r == r` | `False` |
-| `toFloat r` | `NaN` |
+```console
+$ gren make Main --output=app
+$ node app
+remainderBy 0 7 = NaN
+$ echo $?
+0
+```
+
+The first line is the bug this report is about: an `Int`-typed expression
+printed as `NaN`. Bind it — `r = Math.remainderBy zero 7` — and it keeps
+answering as a float: `r == 0` is `False`, `r == r` is `False`, and `toFloat r`
+is `NaN`.
+
+The second line never prints. stderr is empty — zero bytes — and the exit
+status is `0`, so the program that died looks exactly like the program that
+finished.
+
+## The `modBy` half is quieter than it looks
+
+Put the `modBy 0` in the program's *first* effect instead, and the message does
+appear, still on exit `0`:
+
+```console
+$ node app
+Error: Cannot perform mod 0. Division by zero error.
+    at _Debug_crash (app:1049:13)
+    …
+    at _Scheduler_step (app:295:23)
+    at _Platform_dispatchEffects (app:1384:5)
+$ echo $?
+0
+```
+
+The difference is where the crash lands. `Generate/Node.hs` wraps the program
+in a `try`/`catch` that prints and does not set a status — that is
+gren-lang/compiler#385, filed separately — and that `catch` is still on the
+stack during the first synchronous `_Platform_dispatchEffects`.
+
+One write later it is not, and `_Stream_write` in
+`core/src/Gren/Kernel/Stream.js` catches the exception instead:
+
+```js
+      .then(() => {
+        callback(__Scheduler_succeed(stream));
+      })
+      .catch((err) => {
+        callback(
+          __Scheduler_fail(__Stream_Cancelled(_Stream_cancellationErrorString(err))),
+        );
+      });
+```
+
+The `.then` hands control to the scheduler, the scheduler runs the
+continuation, the continuation throws, and the `.catch` on the same chain takes
+it — relabels a division-by-zero as a stream cancellation, then calls
+`callback` a second time on a binding that has already resolved, where it is
+dropped. `Task.onError` does not see it either; the crash stays silent with the
+`onError` placed downstream of it.
+
+So `modBy 0` reached from anywhere after a write is not a loud failure at all.
+That swallowing is its own defect and worth a separate report, but it changes
+what "the sibling crashes" means here: neither function tells you anything.
 
 ## Cause
 
@@ -74,9 +156,9 @@ options, in the order I would rank them:
    define division this way for the same reason. This is what Geng does, and
    the value of it is that no arithmetic expression in the language has a
    non-answer.
-2. **Both crash.** Consistent with today's `modBy`, and at least the failure is
-   loud — but it puts a second runtime exception into a language that
-   advertises none, and `//` would have to join them to be consistent.
+2. **Both crash.** Consistent with today's `modBy` — but it puts a second
+   runtime exception into a language that advertises none, `//` would have to
+   join them to be consistent, and as above the crash is not reliably audible.
 3. **`Maybe`-returning siblings**, with the plain names doing (1).
 
 What should not stay is the current state, where the sibling functions
