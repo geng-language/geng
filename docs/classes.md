@@ -356,10 +356,15 @@ will be asked for immediately and repeatedly.
   change than `Eq`/`Ord` — Elm refuses them deliberately, and `Maybe.andThen` /
   `Result.andThen` exist *because* of that refusal. Out of scope here, and a
   separate decision with its own design work.
-- **User-written instances** (D10 — later, additive). *Amended by M0:*
-  instance **declarations** land at M1b, restricted to first-party packages, so
-  `core`'s abstract types get ordinary instances rather than a hardcoded list
-  (§8.3). What stays deferred is lifting that restriction.
+- **User-written classes and instances** (D10 — later, additive). *Amended:*
+  class and instance **declarations** land at M1b, restricted to first-party
+  packages, so `core`'s abstract types get ordinary instances rather than a
+  hardcoded list (§8.4). What stays deferred is lifting that restriction, and
+  when it lifts it lifts for both (§8.3).
+
+  Note that `Functor` / `Applicative` / `Monad` above are refused by the **kind
+  system**, not by that restriction: Gren has no higher-kinded type variables, so
+  they are not expressible even once anyone may declare a class.
 - **Superclasses** (§1.3 — later, non-breaking).
 - **Multi-parameter classes, functional dependencies, associated types** (D11).
 - **A `Display` / `Show` class** distinct from `Inspect`. When it arrives it is
@@ -465,7 +470,52 @@ grouping. A declaration form is the shape that survives.
 Cost, accepted: one new declaration form with its own layout rules, in a
 language whose aesthetic is minimal syntax.
 
-### 8.3 What M1b implements — **DECIDED**
+### 8.3 Who may declare a class — **DECIDED**
+
+**Class declarations and instance declarations are gated together, always.**
+
+They have to be. A user-declared class with no instances is inert: structural
+derivation (§2.1) is defined only for `Eq`, `Ord` and `Inspect`, so a
+hypothetical `class Hashable a` would have no instances at all until someone
+could write one. Opening one capability without the other buys nothing.
+
+So: **first-party only at M1b** (§8.4), and **open to everyone when D10 opens** —
+classes and instances in the same step.
+
+#### Why opening classes is less risky than it looks
+
+§5 refuses `Functor`, `Applicative` and `Monad` as too large an identity change.
+That refusal does **not** depend on this gate: **Gren has no higher-kinded type
+variables.** `f a` where `f` is a variable is not expressible, so
+
+```gren
+class Functor f where
+    map : (a -> b) -> f a -> f b
+```
+
+cannot be written no matter who is allowed to declare classes. The non-goal is
+enforced by the kind system. What user classes actually admit is kind-`*`
+abstractions — `Hashable`, `Monoid`, `ToJson`, `Default` — which are bounded and
+useful.
+
+The incremental machinery is small too. D11's orphan rule and Paterson
+termination are required for user *instances* regardless; user *classes* add the
+declaration syntax and an entry in the package interface (`packaging.md` K4) and
+little else.
+
+Cost, accepted: the constraint vocabulary becomes unbounded, and that vocabulary
+is the main input to D12's error quality. `No instance for (Eq Foo)` is the
+archetype of a bad Haskell error, and a fixed seven-class universe was the
+cheapest possible mitigation. It is given up deliberately.
+
+Rejected: seven classes forever (keeps the vocabulary tiny and the class system
+exactly what it was introduced to be — a fix for `comparable` / `appendable` /
+`number` — but gives up user abstraction entirely, so the typeclass investment
+buys only derivation and numeric overloading); deferring the question (it is
+D55-shaped, so the default drifts — `core` gets written against seven classes and
+the path of least resistance later is whatever is already there).
+
+### 8.4 What M1b implements — **DECIDED**
 
 **Real instance declarations, restricted to first-party packages.**
 
@@ -481,9 +531,10 @@ So M1b implements:
 - enough resolution to discharge recursive instances like `Eq a => Eq (Array a)`;
 - D11's Paterson-style termination check, with no escape hatch.
 
-and rejects instance declarations outside first-party packages. When D10 opens,
-**the restriction simply lifts** — the orphan rule (D11) is the remaining piece,
-and it is a check on the declaration site rather than new machinery.
+and rejects **class and instance declarations** outside first-party packages
+(§8.3). When D10 opens, **the restriction simply lifts** — the orphan rule (D11)
+is the remaining piece, and it is a check on the declaration site rather than
+new machinery.
 
 Cost, accepted: M1b absorbs a real slice of D10 — a resolver and a termination
 checker — on top of classes, D2, D8 and the `core` rewrite it already carries.
@@ -491,7 +542,7 @@ The alternative was writing the table twice, once hardcoded and again as
 declarations, and leaving `core` unable to serve as the example of how instances
 are written.
 
-### 8.4 Corpus obligations
+### 8.5 Corpus obligations
 
 - `corpus/accept/derive-abstract` — an abstract type with `@derive(Ord)` works
   as a `Dict` key; one without it does not, and the error says so rather than
@@ -505,3 +556,7 @@ are written.
 - `corpus/reject/instance-third-party` — an instance declared outside a
   first-party package is rejected at M1b, with an error that says it is a
   restriction rather than an error in the code.
+- `corpus/reject/class-third-party` — likewise for a class declaration (§8.3).
+- `corpus/reject/higher-kinded-class` — `class Functor f where map : (a -> b) ->
+  f a -> f b` is rejected as a **kind** error, not a policy error, and stays
+  rejected after D10 opens.
