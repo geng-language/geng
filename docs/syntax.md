@@ -246,16 +246,68 @@ edit an LSP does on demand.
 Cost, accepted: `import Html exposing (..)` is a real convenience in view code,
 and losing it is the most visible day-to-day change in this document.
 
-## S7 · Still open
+## S7 · `module X exposing (..)` is forbidden too — **DECIDED**
 
-- **`module X exposing (..)`** — the *export* side. A different question: it
-  concerns what a module publishes rather than what it consumes, so the
-  version-skew argument above does not apply. It has its own hazard (adding a
-  helper silently publishes it) and its own defence (harmless in an application's
-  `Main`). Rare in practice — one instance in all of `node`
-  (`node/src/Sqlite.gren:1`). Not decided.
+> **Every module lists what it exports.** `module X exposing (..)` is rejected,
+> in applications as well as packages.
 
-## S8 · Corpus obligations
+`exposing (Type(..))` in an export list stays, for D64's reason: it is bounded
+by the type's own definition.
+
+### Why, and it is not the same reason as D64
+
+D64's argument was version skew, and it does not apply here — what a module
+publishes does not change when a dependency is upgraded. This one has two
+different arguments.
+
+**It defeats unused-code reporting.** Under R1 everything is whole-program
+monomorphized, so a private helper that nothing calls is *detectable*. With
+`exposing (..)` there are no private helpers: everything is public, nothing is
+ever provably unused, and the warning can never be issued. Core-level DCE will
+still delete the code, silently — so the cost is not bytes, it is that the
+compiler cannot tell you about work you no longer need. That applies to
+applications exactly as much as to packages, which is why there is no
+application exemption.
+
+**An export list is an API decision, and `(..)` is the absence of one.** Adding
+a helper to a package module publishes it, which makes it semver-relevant
+without anyone choosing that. `classes.md` §2.4 already makes the published
+class set a versioned property; the published *name* set should not be an
+accident.
+
+### Two costs, one of which needs an answer
+
+**Test modules.** The common idiom is `module SomeTest exposing (..)` so a
+runner can discover tests by reflection over the exposed values. Requiring an
+explicit list means adding a test and forgetting to export it — a test that
+silently never runs, which is the worst failure mode a test framework has.
+
+**The answer is that `geng test` defines the convention**: a module contributes
+tests through **one exported value** of a known type, and adding a test edits
+that value rather than an export list. SEED.md asks for `geng test` to be
+shipped alongside the compiler, so the convention is ours to set rather than a
+package's to guess. This has to land with the runner, not after it.
+
+**Internal application modules.** `module Page.Home exposing (..)` while
+splitting an app is genuinely convenient and now has to be a list. Accepted;
+it is the same trade as D64 and the same tools help.
+
+### Migration
+
+One instance in all of `node` (`node/src/Sqlite.gren:1`). Application code is
+where it lives.
+
+D61's migration tool can expand `(..)` into the module's actual top-level
+definitions, which **preserves behaviour but not intent** — it exports
+everything, because that is what `(..)` meant. Narrowing the list afterwards is
+a human judgement the tool must not pretend to make. Worth saying plainly, so
+nobody expects the tool to produce a good API.
+
+## S8 · Still open
+
+Nothing here.
+
+## S9 · Corpus obligations
 
 - `corpus/reject/infix-declaration` — an `infix` declaration is rejected, in a
   first-party package as well as a third-party one.
@@ -272,3 +324,6 @@ and losing it is the most visible day-to-day change in this document.
 - `corpus/reject/import-exposing-all` — `import X exposing (..)` is rejected,
   while `import X exposing (Type(..))` compiles and the implicit preamble still
   puts `Basics` in scope.
+- `corpus/reject/module-exposing-all` — `module X exposing (..)` is rejected in
+  an application as well as a package, while `module X exposing (Type(..), f)`
+  compiles.

@@ -115,10 +115,11 @@ evidence.
 - [ ] **A source-to-source migration tool** must exist and be trusted *before*
       the first keyword-adding major version, not at it (D61). The parser
       round-trip property of `DESIGN §8` item 3 is its correctness argument.
-- [ ] **`module X exposing (..)`** — the export side, still open
-      (`syntax.md` S7). The import side is forbidden (D64); this one is a
-      different question, since it concerns what a module publishes rather than
-      what it consumes.
+- [ ] **`geng test` must define a single-exported-value convention for test
+      discovery** (D65). Forbidding `module X exposing (..)` removes the
+      reflect-over-exports idiom, and a test that silently never runs because
+      someone forgot an export is the worst failure a test framework has. This
+      lands *with* the runner, not after it.
 - [ ] **Specialization is written twice**, once in Haskell at M1b and once in
       Geng at M2 (`core.md` C11). The one accepted duplication in the plan.
 

@@ -1225,6 +1225,7 @@ additive.
 | D61 | **Keywords are added as needed, at major versions, with a migration tool** — no reserved list (`await` is already a `Task` function, which is how badly that bet goes) and no attributes-only policy (do-notation cannot be an attribute). The migration tool becomes an obligation that must exist *before* the first such version | `syntax.md` S3 |
 | D62 | **`geng fmt` is canonical, zero-option and ships at M1a**, seeded from the existing `gren-format`. Its one spec-level rule: where a construct may be flat or expanded, **the author's choice is preserved** and everything else is normalized. Not compiler-enforced — a formatter bug must not be a compiler bug | `syntax.md` S4 |
 | D64 | **`import X exposing (..)` is forbidden**; `exposing (Type(..))` and the implicit default-import preamble are unaffected. The argument is not readability: combined with D63's ban on shadowing, `(..)` turns a *non-breaking* upstream release into a downstream compile error, so the names in scope depend on a dependency's version. `core`'s uses are dominated by a `Basics` import redundant with the preamble, so the migration there is ~zero | `syntax.md` S6 |
+| D65 | **`module X exposing (..)` is forbidden too**, in applications as well as packages; `exposing (Type(..))` stays. Different argument from D64: under R1 it defeats unused-code *reporting*, because with no private helpers nothing is ever provably unused — DCE still deletes the code, but the compiler can never tell you about it. Requires `geng test` to define a single-exported-value convention so a forgotten export cannot silently disable a test | `syntax.md` S7 |
 | D63 | **Small specifications pinned**: strict left-to-right evaluation of arguments, record fields and array literals; an out-of-range integer literal is a compile error rather than a wrap; shadowing stays forbidden; source escapes match R5's `inspect` set; top-level recursive value bindings are rejected | `syntax.md` S5 |
 
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
@@ -1240,7 +1241,6 @@ still worth holding to.
 Nothing in this register. What remains is execution: `DESIGN.md` §9's four first
 actions, the corpus obligations named across the `docs/` documents, the frontend
 determinism audit (`core.md` C6), a Go host for the embedding handle table
-(`ffi.md` F8), the `module X exposing (..)` question (`syntax.md` S7), and the
-five constraints M3 must not spoil if SEED.md's
+(`ffi.md` F8), and the five constraints M3 must not spoil if SEED.md's
 CSP/actor goal is to stay reachable (`concurrency-native.md` §N7).
 `docs/open-items.md` tracks them.
