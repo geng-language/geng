@@ -43,8 +43,8 @@ elm-protobuf limitation SEED.md cites).
 ## K2 · Multiple packages per repository — **DECIDED: yes**
 
 A package is a directory containing `geng.toml`. A repository may contain any
-number of them, each versioned independently. A package identifier is
-`owner/repo` plus a path.
+number of them, each versioned independently. A package identifier is the
+repository's URL path plus the path within it (K7, as amended by D78).
 
 Nothing forces this — a large `.proto` tree fits comfortably in one package with
 hierarchical modules. It is decided **now because it is cheap now and expensive
@@ -63,7 +63,7 @@ everywhere.
 
 ```toml
 [package]
-name    = "geng-lang/core"
+name    = "github.com/geng-lang/platforms/browser"   # the full identifier, host included (K7)
 version = "0.1.0"
 license = "BSD-3-Clause"
 
@@ -75,7 +75,8 @@ runtime = "any"          # required; not derivable
 exposed = ["Basics", "Array", "Dict", "..."]
 
 [dependencies]
-"geng-lang/json" = "1.0.0 <= v < 2.0.0"
+"gitlab.com/acme/tooling/argparse" = "1.0.0 <= v < 2.0.0"
+# `core` is implied and never listed (K7)
 ```
 
 **`runtime` is declared** because nothing in the source implies it: a package
@@ -167,39 +168,62 @@ K2 decided multiple packages per repository *because* the identifier lands in
 every dependency specification forever, and then did not write the identifier.
 It is:
 
-> **`owner/repo` for a package at the repository root; `owner/repo/path`
-> for a package in a subdirectory, the path taken literally, forward slashes,
-> no `.` or `..` segments, and no trailing slash.**
+> **A package identifier is a URL path: the host, then the path to the
+> package within the repository, forward slashes, no `.` or `..` segments, no
+> scheme, no trailing slash.** Go's module path, taken as is.
 
 ```toml
 [dependencies]
-"geng-lang/core"                  = "1.0.0 <= v < 2.0.0"   # repository root
-"geng-lang/platforms/browser"     = "1.0.0 <= v < 2.0.0"   # platforms/browser/geng.toml
-"gilramir/gren-toml"              = "2.0.0 <= v < 3.0.0"
+"github.com/geng-lang/platforms/browser" = "1.0.0 <= v < 2.0.0"   # platforms/browser/geng.toml in that repo
+"gitlab.com/acme/tooling/argparse"       = "2.0.0 <= v < 3.0.0"   # nested GitLab group
+"git.corp.example/team/billing-proto"    = "0.4.0 <= v < 0.5.0"   # a company's own git server
+"codeberg.org/someone/toml"              = "1.0.0 <= v < 2.0.0"
 ```
+
+*Amended from the first draft, which wrote `owner/repo` and thereby baked
+GitHub into every dependency specification forever — exactly the property
+K2 was decided to avoid.* The first draft's `owner/repo` was Gren's model,
+and Gren requires a package to be on GitHub and in a central index. Geng
+does neither (K9): a package lives wherever a git server is, including
+behind a firewall.
 
 The rules that follow from it:
 
-- The `name` in a package's `geng.toml` **is** its identifier, path included,
-  and the compiler checks it against the directory the manifest sits in when
-  the package is built from a repository. A mismatch is an error, so the
+- **The first path element is a hostname**, recognised by containing a dot.
+  An identifier whose first element has *no* dot is **toolchain-distributed**
+  — Go's rule for distinguishing the standard library from modules — and
+  there is exactly one such package: **`core`**. It ships with the compiler,
+  versions with the compiler, and needs no host because `@prim` (C13) ties
+  it to one compiler version anyway. Every other package, first-party
+  included, is an ordinary hosted package: `github.com/geng-lang/…` resolves
+  exactly like `gitlab.com/acme/…`, which is D59's "no privileged packages"
+  applied to distribution.
+- The `name` in a package's `geng.toml` **is** its full identifier, host
+  included, and the compiler checks the part after the repository root
+  against the directory the manifest sits in. A mismatch is an error, so the
   identifier cannot drift from the layout.
 - A version tag on a multi-package repository is **`<path>/v<semver>`** —
   `platforms/browser/v1.2.0` — and plain `v<semver>` for a root package. That
   is what lets two packages in one repository version independently (K2)
-  through the git tags Gren already uses for resolution.
-- The identifier is case-sensitive and ASCII; owner and repo follow GitHub's
-  rules, the path follows the filesystem's minus the two dot segments.
+  through git tags alone, with no registry to hold the mapping.
+- The identifier is case-sensitive and ASCII below the host; the host is
+  case-insensitive as DNS is, and is stored lower-case.
 - The **module namespace is flat and separate** from the identifier: two
-  packages may not both expose `Foo.Bar`, exactly as in Gren, and the path
-  segment does not become a module prefix. Nesting is a repository layout
+  packages may not both expose `Foo.Bar`, exactly as in Gren, and neither the
+  host nor the path becomes a module prefix. Nesting is a repository layout
   choice, not a naming one.
+- **Moving hosts is a rename**, and a package that moves from
+  `github.com/x/y` to `gitlab.com/x/y` is a new identifier. That is the cost
+  Go pays too, and the `[sources]` override in K9 is the escape hatch for a
+  mirror or a migration period.
 
-Rejected: a registry-assigned short name (a registry is not decided, K8, and
-an identifier that needs one to resolve cannot be used before it exists);
+Rejected: `owner/repo` with GitHub implied (above); a registry-assigned short
+name (needs the registry K9 refuses, and cannot be used before it exists);
 `owner/repo#path` or `owner/repo:path` (a second separator to escape in every
 shell and every URL, for no gain over `/`); making the path a module prefix
-(a package moving directories would rename every module in it).
+(a package moving directories would rename every module in it); an explicit
+scheme in the identifier (`https://…` — how to *reach* a host is K9's
+business and may differ per machine, while the identifier must not).
 
 ## K8 · The application manifest and the lock file — **DECIDED (D76)**
 
@@ -214,8 +238,12 @@ target  = "js"                     # chosen: js | beam | native | wasm
 runtime = "node"                   # chosen: a leaf or interior of D24's hierarchy
 
 [dependencies]
-"geng-lang/core"       = "1.0.0 <= v < 2.0.0"
-"geng-lang/platforms/node" = "1.0.0 <= v < 2.0.0"
+"github.com/geng-lang/platforms/node" = "1.0.0 <= v < 2.0.0"
+"gitlab.com/acme/tooling/argparse"    = "2.0.0 <= v < 3.0.0"
+# `core` is never listed: it is toolchain-distributed and implied (K7)
+
+[sources]                                   # optional; see K9
+"git.corp.example/" = "ssh://git@git.corp.example/"
 ```
 
 - A package *declares* the most general `runtime` it works on and *derives*
@@ -237,11 +265,98 @@ runtime = "node"                   # chosen: a leaf or interior of D24's hierarc
   checks, so a package written for a later compiler is rejected with a
   message rather than a parse error.
 
-**Not decided here, on purpose:** where packages come from. Gren resolves
-through GitHub plus a package index repository, and nothing in K7 or K8
-depends on which registry, mirror or vendoring scheme Geng ends up with. That
-is a tooling decision with no D55 shape — it can change — and it is not
-reopened.
+Where the packages in `[dependencies]` come from is K9.
+
+## K9 · Where packages come from — **DECIDED (D78)**
+
+> **There is no registry. A package is fetched from the git server its
+> identifier names, over `https://` or `ssh://`, and the lock file pins the
+> commit.** Go's model: `github.com`, `gitlab.com`, a Gitea behind a
+> firewall, and a bare `git daemon` on a developer's machine are all the same
+> thing to the resolver.
+
+Gren requires a package to be hosted on GitHub *and* registered in a central
+index before anyone can depend on it. Both requirements are refused here, and
+the refusal is D55-shaped in the other direction: a language that starts with
+a registry never loses it, because every identifier ends up assuming it.
+
+### Resolution
+
+Given an identifier `host/a/b/c` and a version constraint:
+
+1. **Repository root.** The resolver needs to know where the repository ends
+   and the in-repository path begins. In order:
+   - a `[sources]` entry whose key is a prefix of the identifier (below)
+     says so explicitly;
+   - a path element ending in **`.git`** marks the root
+     (`git.corp.example/team/pkg.git/sub` — Go's rule, and the one to use
+     when a server is not on the list below);
+   - for **well-known hosts** — `github.com`, `bitbucket.org`, `codeberg.org`,
+     `sr.ht` — the root is the first three elements; `gitlab.com` allows
+     nested groups, so it falls through to probing;
+   - otherwise the resolver **probes**: `git ls-remote` on `host/a`, then
+     `host/a/b`, then `host/a/b/c`, shortest first, and the first that
+     answers is the root. Probing happens once per identifier and the answer
+     is recorded in `geng.lock`, so it is paid at `geng add`, not at every
+     build.
+2. **Transport.** `https://<root>` first, then `ssh://git@<host>/<root path>`
+   if that fails. `[sources]` overrides both.
+3. **Versions** are the repository's tags, `v<semver>` at the root or
+   `<path>/v<semver>` for a sub-package (K7), listed with `git ls-remote
+   --tags`. No tag, no version: an untagged commit can be depended on only
+   through a `[sources]` pin, and the lock file records that it was.
+4. **Pinning.** `geng.lock` stores, per package, the resolved version **and
+   the commit hash it pointed at.** A tag that later moves is detected as a
+   mismatch and refused rather than silently followed. This is what stands in
+   for Go's checksum database: without a central party, the lock file is the
+   only witness, so it witnesses the commit, not the tag.
+5. **Fetch** is a shallow clone of the one tag into the user's package cache,
+   keyed by identifier and commit.
+
+### `[sources]`
+
+An optional table in the application manifest (never honoured from a
+dependency's manifest), mapping an identifier *prefix* to where to get it:
+
+```toml
+[sources]
+"git.corp.example/"                    = "ssh://git@git.corp.example/"     # transport for a whole host
+"github.com/geng-lang/platforms"       = "https://mirror.corp.example/geng-platforms.git"   # a mirror; also names the root
+"gitlab.com/acme/tooling/argparse"     = { path = "../argparse" }         # local checkout, Cargo's `path`
+"codeberg.org/someone/toml"            = { git = "https://…/toml.git", rev = "3f2a…" }    # an untagged commit
+```
+
+The same table in `~/.config/geng/config.toml` applies to every build on the
+machine, which is how a company points every developer at its mirror without
+touching any manifest. It is Go's `GOPRIVATE` + `replace` and Cargo's
+`[patch]` + `[source]` in one place.
+
+### What a registry would have provided, and what replaces it
+
+| registry job | replaced by |
+|---|---|
+| name → location | the identifier *is* the location (K7) |
+| version list | git tags |
+| integrity | commit hash in `geng.lock` |
+| availability when the origin is down | a mirror via `[sources]`, or vendoring the cache |
+| search and discovery | **a website**, if someone builds one — an index that *reads* git servers is a convenience, not infrastructure, and nothing in the toolchain depends on it existing |
+| API-diff enforcement at publish (`gren publish` refuses a bad bump) | `geng bump` and `geng diff` run locally (K4), and CI runs them; the tag is the publish. Nothing can *prevent* a mis-tagged release, and that is accepted — Go accepts it too |
+
+Cost, accepted: two things Gren's model gives cheaply. **Uniqueness by
+construction** — two people cannot both claim `owner/pkg` on one registry,
+but they can on two hosts; the host in the identifier is what keeps that from
+being a collision. **A publishing gate** — the last row above. Neither is
+worth a mandatory central party for a language whose stated use includes
+packages that never leave a company's network.
+
+Rejected: a central index as Gren has (refused above); a Go-style proxy and
+checksum database as *required* infrastructure (the right thing at Go's scale,
+and a `[sources]` mirror plus a commit-pinning lock file covers the
+availability and integrity cases without a service to run — a proxy can be
+added later as one more `[sources]` shape, additively); Go's HTTPS
+`?go-get=1` meta-tag discovery (needs the host to serve HTML at the package
+path, which a plain git server does not; the `.git` marker and probing cover
+the same ground without it).
 
 ## K6 · Corpus and follow-on obligations
 
@@ -266,3 +381,13 @@ reopened.
   at resolution, naming the package (K8, D77).
 - `corpus/accept/lock-file-roundtrip` — `geng.lock` is regenerated identically
   from an unchanged manifest, and a constraint change regenerates it (K8).
+- `corpus/accept/resolve-non-github` — a dependency on a package served by a
+  local `git daemon` with a nested path resolves by probing, and the same
+  package with a `.git` marker resolves without probing (K9).
+- `corpus/reject/moved-tag` — a tag re-pointed after `geng.lock` was written
+  is refused with a message naming the package and both commits (K9).
+- `corpus/accept/sources-override` — a `[sources]` `path` entry shadows the
+  hosted package, and a `[sources]` entry in a *dependency's* manifest is
+  ignored (K9).
+- `corpus/reject/core-in-dependencies` — listing `core` under
+  `[dependencies]` is an error saying it is toolchain-distributed (K7).

@@ -17,7 +17,7 @@ questions as O10–O12, and those are now closed as D75–D77.
 | ~~O8~~ | Packaging, namespaces, protobuf | `docs/packaging.md` | D48–D52 |
 | ~~O9~~ | Instance and deriving syntax | `docs/classes.md` §8 | D53, D54 |
 | ~~O10~~ | Unicode-dependent operations, and float parsing | `docs/unicode.md` | D75 |
-| ~~O11~~ | Package identifier, application manifest, lock file | `docs/packaging.md` K7–K8 | D76 |
+| ~~O11~~ | Package identifier, application manifest, lock file, and where packages come from | `docs/packaging.md` K7–K9 | D76, D78 |
 | ~~O12~~ | `wasm` on the extern axis | `docs/ffi.md` F1, `docs/wasm.md` W6 | D77 |
 
 Conventions: `DESIGN §n` is `DESIGN.md`; paths under `core/` and `compiler/`
@@ -48,6 +48,14 @@ Three things, the first of which reversed the review's own estimate.
 Plus one thing K7 forced: a package's `name` is checked against its directory,
 and multi-package repositories tag as `<path>/v<semver>`, which is what makes
 K2's independent versioning real through git tags rather than a registry.
+
+4. **The identifier was GitHub in disguise, and there is no registry** (D78).
+   D76's first draft wrote `owner/repo`, which is Gren's model and implies
+   one host and one index. Reversed to Go's: the identifier is a URL path,
+   `core` is the one toolchain-distributed package (no dot in the first
+   element, Go's stdlib rule), and everything else is fetched from whatever
+   git server the identifier names, with the commit hash pinned in
+   `geng.lock` in place of a checksum database (`packaging.md` K7, K9).
 
 ---
 

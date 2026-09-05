@@ -74,14 +74,15 @@ is deliberately available to everyone and merely *visible*.
 
 1. **It holds once D10 opens, not at M1b.** D54 and D70 restrict `class` and
    `instance` declarations to first-party packages until then, and that gate
-   needs exactly the check `Pkg.isKernel` was: **"first-party" means a package
-   whose `geng.toml` name has the owner `geng-lang`.** The check is temporary
+   needs exactly the check `Pkg.isKernel` was: **"first-party" means the
+   toolchain-distributed `core` or a package whose identifier begins with
+   `github.com/geng-lang/`** (`packaging.md` K7). The check is temporary
    and lifts with D10; it is named here so it is not rediscovered as a
    contradiction.
 2. **`@prim` is `core`-only, permanently** (`core.md` C13). That is not a
    package capability — a primitive is the language, and the compiler checks
    the declaration against its own table — but it is a thing only
-   `geng-lang/core` may write, and honesty requires saying so.
+   `core` may write, and honesty requires saying so.
 
 ### S1.2 · Binop resolution stops being a pass
 

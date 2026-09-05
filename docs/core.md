@@ -431,7 +431,8 @@ Three corollaries:
 addInt : Int -> Int -> Int
 ```
 
-`@prim` is accepted only in the `geng-lang/core` package. This is not a
+`@prim` is accepted only in `core`, the one toolchain-distributed package
+(`packaging.md` K7). This is not a
 package capability of the kind D59 removes — a primitive *is* the language,
 and unlike `@extern` both sides are compiler-known: the compiler checks the
 declared type against its own table and rejects a mismatch. The class
@@ -517,7 +518,7 @@ checked against `core` at M1b. The M1a Core → C spike (D22) is where the
 - `corpus/accept/prim-coverage` — one program per C13 group, so a new backend
   that has not implemented a group fails here before it fails anywhere subtle.
 - `corpus/reject/prim-outside-core` — `@prim` in any package other than
-  `geng-lang/core` is rejected; a `@prim` whose declared type disagrees with
+  `core` is rejected; a `@prim` whose declared type disagrees with
   the table is rejected in `core` itself.
 - `corpus/accept/intrinsic-agreement` — every `core` function a backend
   replaces with an intrinsic is exercised against its Geng-source result on a
