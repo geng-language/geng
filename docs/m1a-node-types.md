@@ -218,6 +218,11 @@ and pushing inwards is mechanical: `PCtor` already caches a `Type` per argument
 (`PatternCtorArg._type`), a record pattern's fields come from the record type,
 an array pattern's elements from the element type.
 
+*(Correction, from building it: the type cached on a constructor argument is
+the one the constructor was **declared** with — `Just`'s is `a` — so it has to
+be instantiated from the type the pattern is matching before it is pushed
+further in. See `m1a-lowering.md` L6.)*
+
 **One gap: an untyped `Can.Def` in a `let`.** `Def name args body` has no
 recorded type and no id, so its argument patterns have no root to push from.
 The type exists — `constrainDef` builds it as `tipe` and puts it in the `CLet`

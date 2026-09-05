@@ -163,6 +163,18 @@ from a run.
       check on.* The frontend determinism audit below is the other half and is
       still open; both are edits to the same phases.
 
+### M1a — the lowering
+
+- [x] **Lower `Canonical` → Core** (`docs/core.md` C2). *Done 2026-09-05:
+      `Core.Lower.Type`, `Core.Lower.Literal`, `Core.Lower.Expression` and
+      `Core.Lower.Module`. `GENG_DUMP_CORE=<dir>` writes every module's Core as
+      it compiles; 116 modules across `core`, `node`, `url`, `test`,
+      `test-runner-node`, `compiler-common` and an app all lower, and two runs
+      from separate cold caches agree byte for byte.* What the lowering does
+      **not** produce, and why, is `docs/m1a-lowering.md` — type abstraction,
+      partial application, `EPrim`, `ECrash Todo`, ports and effect managers
+      are all M1b, and the file table holds module names rather than paths.
+
 ### Named risks
 
 - [ ] **`Source` (D71) at M1b on JS.** `portable-core.md` P3 removed
