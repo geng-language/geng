@@ -83,7 +83,12 @@ Done when `docs/portable-core.md` lists every `core` module with its
 - [ ] What `main` looks like on each runtime (`DESIGN §1` table), and what the
       node permission acquisition becomes.
 - [ ] The M3 synchronous native `Task` interpreter (D18): which effects it
-      supports in v1 (stdin/stdout/files/exit) and what it refuses.
+      supports in v1 (stdin/stdout/files/exit) and what it refuses. Linux
+      only at M3.
+- [ ] The `runtime = "os"` API surface (D24): portable over Linux, macOS and
+      Windows even though only Linux is implemented at M3. No file
+      descriptors, signal numbers or `errno` values in any signature; paths
+      are an abstract type, not `String`, or the Windows port pays for it.
 - [ ] Confirm D17 holds against the BEAM package design: every OTP feature
       wanted for v1 is expressible as an FFI package with no new syntax.
       (`gren-beam/docs/concurrency.md` is the input.)

@@ -25,7 +25,7 @@ five targets:
 | | browser | node | BEAM | native exe | native lib | wasm |
 |---|---|---|---|---|---|---|
 | **codegen backend** | JS | JS | Erlang | machine code | machine code | wasm |
-| **runtime / capabilities** | DOM, fetch | fs, net, proc | OTP, processes | POSIX | host-driven | host-driven |
+| **runtime / capabilities** | DOM, fetch | fs, net, proc | OTP, processes | `os` (fs, net, proc) | host-driven | host-driven |
 | **entry point** | `Browser.*` | `main` + perms | escript / OTP app | `main` | C ABI exports | exported funcs |
 | **scheduler** | event loop | event loop | BEAM processes | our own | host's | host's |
 
@@ -39,7 +39,32 @@ capabilities.
 both. A package can be `target = "any"` / `runtime = "any"` (today's `common`),
 or pin either axis — a package of BEAM bit-syntax helpers is `target = "beam",
 runtime = "any"`; a package wrapping `epoll` is `target = "native", runtime =
-"posix"`.
+"linux"`.
+
+**The runtime axis is a hierarchy, not a flat enum.** The first draft wrote the
+native runtime as "POSIX". SEED.md lists Windows as a native target, and Windows
+is not POSIX: no `fork`, no POSIX signals, `HANDLE`s rather than file
+descriptors, UTF-16 paths with drive letters. Go and Rust never expose POSIX to
+the user; each ships a portable OS layer (`os`/`net`/`time`; `std::sys::unix` and
+`std::sys::windows`) with a per-OS implementation underneath. Geng does the same:
+the native runtime value is **`os`** — a portable file, network, process,
+environment and clock API, implemented once in the C runtime with per-OS source
+files. Below it sit `linux`, `darwin` and `windows` for packages that reach raw
+system calls, and `any` sits above everything:
+
+```
+any ─┬─ browser
+     ├─ node ─────────── (a node package that shells out to `ls` is node-on-linux)
+     ├─ beam
+     ├─ os ───┬─ linux
+     │        ├─ darwin
+     │        └─ windows
+     └─ host
+```
+
+A package declares the *most general* runtime it works on; a build is compatible
+with a package when the build's runtime is at or below the package's declared
+runtime. Go's `GOOS` build tags are the flat version of this rule. (D24)
 
 This matters immediately because it decides what `core` is allowed to contain.
 
@@ -284,7 +309,16 @@ three different ways today:
 
 - **`==`** is `a -> a -> Bool`, implemented as a universal runtime walker
   (`_Utils_eq` in `Gren/Kernel/Utils.js`) that inspects `$` tags and `typeof`.
-  It **crashes at run time on functions**.
+  It **crashes at run time on functions**. Reproduced on stock gren 0.6.6 /
+  core 7.4.2, dev and `--optimize` builds alike: `inc == dec` on two distinct
+  top-level functions typechecks and then throws `Trying to use (==) on
+  functions`. This is *documented* behaviour, not a bug to file — the doc
+  comment on `Basics.eq` says "It will crash if possible" and promises a
+  compile-time check "in a future release," text inherited unchanged from Elm.
+  Two details worth knowing: `inc == inc` returns `True` because the walker's
+  `x === y` fast path runs before the function check, so the crash depends on
+  reference identity; and the generated `app` wrapper catches the throw and
+  exits 0, so a crashed program reports success to the shell.
 - **`compare`** is constrained by a hardcoded supertype enum —
   `Type/Type.hs:110` is literally `data SuperType = Number | Comparable |
   Appendable | CompAppend`. This is why `Dict` and `Set` keys are restricted.
@@ -525,8 +559,15 @@ counting it as closed.** What M0 actually needs is not the scheduler but the
 - **Native has no I/O story at M3 without this.** D15 sidesteps effects for
   *embedding*, but a native *executable* with no effect layer is a calculator.
   **DECIDED (D18): M3's native runtime interprets `Task` synchronously with
-  blocking I/O, single-threaded.** Concurrency on native is a later runtime,
-  not a precondition for M3.
+  blocking I/O, single-threaded, and targets Linux only.** Concurrency on
+  native is a later runtime, not a precondition for M3. macOS and Windows are
+  follow-ups to M3, not part of it: SEED.md names Linux/x86 as the environment
+  that must work, and the blocking-I/O runtime is exactly where a POSIX
+  assumption would first leak into the `os` layer (§1). The rule for keeping
+  the follow-ups cheap is that the `os` API is designed portable from the
+  start — no integer file descriptors, no signal numbers, no `errno` values in
+  any `runtime = "os"` signature — and only its Linux implementation is
+  written at M3.
 
 ### 3.5 Ports vs FFI — and killing the kernel splicer
 
@@ -683,7 +724,13 @@ choice is trampoline vs. `musttail`, and both keep allocation behind a
 stack. JS throws a `RangeError`; C delivers SIGSEGV, which is an unacceptable
 failure mode for a language that advertises no exceptions. **DECIDED (D19): a
 large main stack, a guard page, and a signal handler that reports a Geng-shaped
-"stack exhausted" crash.** A deep-recursion case goes in the corpus.
+"stack exhausted" crash.** A deep-recursion case goes in the corpus. The
+signal handler is the Unix mechanism; on Windows the same design is a guard
+page via `SetThreadStackGuarantee` and a vectored exception handler. Both live
+in the per-OS part of the runtime, so `Low` sees one "stack exhausted" crash
+path regardless. Windows lands with the post-M3 port (D18). Related: D21's
+`longjmp` works on Windows but interacts with structured exception handling,
+and MSVC has no `musttail` — one more reason D14's trampoline default holds.
 
 **(c) Memory management.** This, not codegen, is the hard part of a native
 functional language, which allocates constantly.
@@ -1028,14 +1075,15 @@ Independent of how §5's ordering question resolves:
 | D15 | Embedding v1 exposes **synchronous, pure entry points only**. Host-stepped scheduling is the later extension; an embedded runtime with its own thread is rejected | §4.3d |
 | D16 | Derived stringification is **`inspect`, available in optimized builds and in packages**, format documented as unstable across versions but **pinned per version** so §8's differential harness can compare it. `Debug.todo` stays dev-only | §3.3, `docs/classes.md` |
 | D17 | **No target-specific syntax.** BEAM processes, `receive`, links etc. are packages behind the FFI; Core is uniform across targets. Supersedes SEED.md's "we might need extra syntax for the BEAM" | §3.4 |
-| D18 | M3's native runtime interprets **`Task` synchronously with blocking I/O**, single-threaded. Native concurrency is a later runtime | §3.4 |
-| D19 | Native stack exhaustion: **large stack, guard page, signal handler** reporting a Geng-shaped crash, never a bare SIGSEGV | §4.3b |
+| D18 | M3's native runtime interprets **`Task` synchronously with blocking I/O**, single-threaded, **Linux only**; macOS and Windows are post-M3 ports, kept cheap by designing the `os` API portable from the start | §3.4 |
+| D19 | Native stack exhaustion: **large stack, guard page, signal handler** reporting a Geng-shaped crash, never a bare SIGSEGV. On Windows the same design via `SetThreadStackGuarantee` and a vectored exception handler, in the per-OS runtime | §4.3b |
 | D20 | Embedded runtime v1 is **single-entry behind a global lock**, like Lua | §4.3d |
 | D21 | **No exported entry point may abort**: every entry returns a status, the runtime `longjmp`s to the boundary. Shapes the natural C signatures | §4.3d |
 | D22 | **M1 is split**: M1a re-targets JS onto Core with `==`/`compare`/`number` still magic and includes a Core → C spike; M1b adds classes, D2, D8 and rewrites `core` | §5 |
 | D23 | **Gren package compatibility ends at the fork.** No compatibility layer; own packages ported by hand at M1b | §5 |
+| D24 | The **runtime axis is a hierarchy**: `any` ⊃ `os` ⊃ `linux` / `darwin` / `windows`. Native runtime is portable **`os`**, not "POSIX" — Windows is a SEED.md target and is not POSIX. Compatibility = build runtime at or below the package's declared runtime | §1 |
 
-**Amended:** D2, D8, D16 (see their rows). D11 was amended earlier
+**Amended:** D2, D8, D16, D18, D19 (see their rows). D11 was amended earlier
 (`docs/classes.md` §0).
 
 **Open — must be written before code**
@@ -1049,7 +1097,7 @@ closes, its decision becomes a `D` row here and the `O` row is struck.
 |---|---|---|---|
 | O1 | **Core grammar**, naming discipline for golden comparison, wire format (`.proto` proposed), which Core the golden test compares and where the Core→Core passes live, `Array` as a primitive with a complexity contract, `Char` | §2.2 | M1a |
 | O2 | **Arithmetic semantic table** per op / type / backend — division by zero, NaN and Infinity (unrepresentable on BEAM), shifts, wrap, `^`, conversions, `Ord Float` | §3.1 | M0, corpus |
-| O3 | **Portable `core` boundary**: the `runtime = "any"` module list and the type-level surface of `Task` / `Process` / `Cmd` / `Sub` | §3.4 | M0, M2 |
+| O3 | **Portable `core` boundary**: the `runtime = "any"` module list and the type-level surface of `Task` / `Process` / `Cmd` / `Sub`; plus the `runtime = "os"` API surface, which must not assume POSIX (D24) | §3.4, §1 | M0, M2 |
 | O4 | **FFI and embedding type mapping**, one document for both directions: declaration syntax, which types cross, marshalling, ownership, per-target file convention, status-returning entry shape (D21), and whether the self-hosted solver reaches mutable storage through it | §3.5, §4.3d | M2, M3, M4 |
 | O5 | **D2 migration list** — which `core`/`node` APIs move to `Int64` (`Time` first); rule for `Array.length` / `String.length`; BEAM mask benchmark | §3.1 | M1b |
 | O6 | **Representation policy per backend** — proposed: native always whole-program monomorphized, `.so` exports monomorphic entries only, uniform boxing only on JS/BEAM; extensible records under specialization | §3.3 | M1a spike, M3 |
