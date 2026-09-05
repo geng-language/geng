@@ -145,6 +145,19 @@ backends agreeing on a wrong answer is a passing test — so every expected outp
 is written from `docs/arithmetic.md` and the other specifications, not recorded
 from a run.
 
+### M1a — before the lowering
+
+- [ ] **Per-node types in the type checker** (`docs/m1a-node-types.md`). Core
+      is typed at every node and `core.md` C1 lowers it from "Canonical plus
+      the solved type annotations" — but the frontend produces one annotation
+      per top-level definition and nothing else, and `AST.Optimized` is
+      untyped, so nothing downstream ever needed more. Regions cannot stand in
+      for node identity: `detectCycles` gives every nested `Let` in a `let`
+      block the same region. So M1a opens with node identity plus per-node type
+      recording in `Type/Constrain/*` and `Type/Solve.hs`, not with the
+      lowering. It pairs with the frontend determinism audit below, since both
+      are edits to the same phases.
+
 ### Named risks
 
 - [ ] **`Source` (D71) at M1b on JS.** `portable-core.md` P3 removed
