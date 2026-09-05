@@ -1,0 +1,147 @@
+# Unicode — what `core` knows, and from which version
+
+Status: **decided.** This is the O10 deliverable from `docs/open-items.md`,
+reopened by the 2026-09-05 review. It is `arithmetic.md` A9's problem in
+another guise: hosts disagree, so anything host-supplied holes the harness.
+
+Governing decisions: **D8** (`String` is opaque, codepoint- and
+grapheme-oriented), **D29** (transcendentals and float formatting are
+implemented once, in Geng), **D68** (corpus outputs are authored from the
+specification), **C13** (the intrinsics rule), **R1** (whole-program DCE).
+
+---
+
+## U1 · The surface that is actually Unicode-dependent
+
+Smaller than the review's list, and worth being exact about, because it sizes
+everything below. Checked against `vendor/gren-lang/core/src`:
+
+| function | today | depends on |
+|---|---|---|
+| `Char.isUpper`, `isLower`, `isAlpha`, `isAlphaNum`, `isDigit`, `isOctDigit`, `isHexDigit` | **ASCII ranges**, in Geng (`Char.gren:101-235`); Elm's definition | nothing |
+| `Char.toUpper`, `toLower` | **do not exist** in Gren | — |
+| `String.toUpper`, `toLower` | JS `toUpperCase()` / `toLowerCase()` (`Kernel/String.js:130-134`) | **full case mapping**, engine's Unicode version |
+| `String.trim`, `trimLeft`, `trimRight`, `words` | JS `trim()` and `/\s+/` (`Kernel/String.js:109-122`) | the **`White_Space`** property |
+| `String.lines` | `\r\n` / `\n` split | nothing |
+| grapheme API (D8) | does not exist yet | **UAX #29** extended grapheme cluster boundaries |
+| `inspect` on `String` (R5) | — | R5 says "any other non-printable" escapes as `\u{…}` |
+
+So there is no `Char` table problem at all, and the `String` problem is three
+tables.
+
+## U2 · The rule — **DECIDED (D75)**
+
+> **Every Unicode-dependent operation in `core` is implemented once, in Geng,
+> over property tables generated from a pinned Unicode version that is part of
+> the language version. No host Unicode facility is used, and the intrinsics
+> rule does not apply to them.**
+
+Concretely:
+
+| operation | specification | table |
+|---|---|---|
+| `String.toUpper`, `toLower` | full, **non-locale** case mapping: `UnicodeData.txt` simple mappings plus the unconditional entries of `SpecialCasing.txt` (`ß` → `SS`, final sigma **not** applied — that is a locale/context rule) | case mapping |
+| `String.trim*`, `words` | `White_Space` — 25 codepoints, a literal array | none worth the name |
+| `String.graphemes : String -> Array String`, `String.graphemeLength`, and a fold | UAX #29 extended grapheme clusters, including the emoji and Indic conjunct rules of the pinned version | `Grapheme_Cluster_Break`, `Extended_Pictographic`, `Indic_Conjunct_Break` |
+| R5's "non-printable" | **defined as**: `Cc`, `Cf`, `Cs`, `Co`, `Cn`, `Zl`, `Zp`, and `Zs` other than U+0020 | general category, restricted to those classes |
+| `Char` predicates | **stay ASCII**, as Gren and Elm define them, and the documentation says so. A `Char.isUnicodeLetter`-style family belongs to the package below | none |
+
+**The intrinsics rule is switched off here**, explicitly. C13 lets a backend
+replace Geng source with a native implementation when the corpus cannot tell
+the difference. For these functions the corpus *can* tell, because
+`String.prototype.toUpperCase` uses whatever Unicode version V8 shipped with
+and `string:uppercase/1` uses whatever OTP shipped with, and the whole point
+is that those drift. The reference implementation is the only
+implementation.
+
+**Table format.** Generated Geng source, checked in, with the generator script
+alongside: sorted codepoint-range arrays, looked up by binary search over the
+C7 `Array` (O(log n) `get` is O(1) here). No compression scheme beyond ranges;
+the tables are small enough that a two-stage trie would be an optimization
+without a measurement behind it.
+
+**Size.** Estimated, not measured — an R1 obligation, like the bundle size
+itself:
+
+| table | entries | estimate |
+|---|---|---|
+| case mapping, both directions | ~1,450 simple pairs + ~100 special | ~10 KB minified |
+| grapheme break properties | ~1,400 ranges | ~10 KB |
+| general category, `C*`/`Z*` classes only | ~700 ranges | ~4 KB |
+
+Under R1 a program that never calls `toUpper` ships no case table, so the
+cost lands only where the function is used.
+
+## U3 · The Unicode version
+
+> **`core` pins one Unicode version. It is bumped at a minor version of the
+> language, never at a patch version, and every corpus entry whose expected
+> output changes is listed in the release notes.**
+
+A Unicode bump changes program behaviour — a new script gains case mappings,
+a new emoji sequence becomes one grapheme — so it cannot be a patch. It is
+also not a *breaking* change in the semver sense that D51's `geng diff` polices,
+because no signature moves; a major version for every yearly Unicode release
+would make majors meaningless. Minor, with the corpus diff published, is the
+honest middle. The pinned version is a constant, `Unicode.version : String`,
+so a program can say what it was built against.
+
+## U4 · What is not in `core`
+
+- **Normalization** (NFC, NFD, NFKC, NFKD). The composition and decomposition
+  tables are several times the size of everything above, and most programs
+  never normalize. A `geng/unicode` package, written to the same rule.
+- **Locale-aware anything**: Turkish dotless-i casing, final sigma, collation,
+  locale-sensitive width. `core` has no notion of locale, and `String.toUpper`
+  is documented as the locale-independent mapping. Same package.
+- **Unicode-aware `Char` predicates** (`isLetter` over all scripts, `isMark`,
+  script and block lookups). Same package. `Char.isAlpha` staying ASCII will
+  surprise people, and the documentation says where the other one lives.
+- **Bidi, line breaking (UAX #14), word segmentation (UAX #29 words).** Same
+  package, when someone needs them.
+
+`String.words` splitting on `White_Space` rather than UAX #29 word boundaries is
+deliberate: it is what Gren does today, it is what people expect from a
+function named `words`, and it needs no table.
+
+## U5 · Decimal-to-float parsing — **DECIDED, with D75**
+
+The review put this under O10 because it has the same shape. R5 pins the
+*printing* side with a Ryu port; the parsing side — `String.toFloat`,
+`Json.Decode.float` and `syntax.md` S5's float literals — needs a **correctly
+rounded** decimal → binary conversion, and nothing had said so.
+
+> **Correct rounding is the specification. The reference implementation is a
+> Geng port of Eisel–Lemire with the arbitrary-precision fallback for the
+> cases it cannot decide, and it is the implementation the frontend uses for
+> literals.** Backends may substitute the host parser under C13's intrinsics
+> rule, because ECMAScript's `Number()`, glibc's and musl's `strtod`, and OTP's
+> `list_to_float/1` are correctly rounded and the corpus can hold them to it.
+
+That is the opposite of U2's stance and the difference is principled: the
+hosts *agree* on float parsing because IEEE 754 specifies it, and they
+*disagree* on case mapping because nothing pins a Unicode version. The
+intrinsics rule exists for exactly the first situation.
+
+`corpus/accept/float-parse` carries the classic hard cases — halfway values
+near 2^53, the 17-significant-digit round trips, `2.2250738585072012e-308`,
+subnormals, and `inspect (parse s) == s` over R5's vector set.
+
+## U6 · Corpus obligations
+
+- `corpus/accept/string-case-mapping` — `toUpper`/`toLower` over ASCII, Latin
+  Extended, Greek (including that `Σ` uppercases and `σ` is *not* given final-
+  sigma treatment), Cyrillic, `ß` → `SS`, `ǅ` titlecase digraphs, and a
+  character assigned in the pinned version's most recent release.
+- `corpus/accept/string-trim-whitespace` — every `White_Space` codepoint is
+  trimmed; U+200B (zero-width space, *not* `White_Space`) is not.
+- `corpus/accept/graphemes` — the UAX #29 test file for the pinned version,
+  `GraphemeBreakTest.txt`, run in full. This is the one place a published
+  conformance suite exists, and it is used verbatim.
+- `corpus/accept/inspect-nonprintable` — one character from each U2 class
+  escapes; U+0020 and a printable astral character do not.
+- `corpus/accept/char-predicates-ascii` — `Char.isAlpha 'é'` is `False`, on
+  every backend, and the documentation is what says so.
+- `corpus/accept/float-parse` — per U5.
+- **Bundle-size measurement** of the three tables under R1, recorded in
+  `representation.md` R1's open number when M1b ships.

@@ -85,8 +85,9 @@ from D24's hierarchy — `any`, `browser`, `node`, `beam`, `os`, `linux`,
 `darwin`, `windows`, `host` — and compatibility is "the build's runtime is at or
 below the declared one."
 
-**`target` is derived.** `ffi.md` F1 makes the set of `@extern` targets across a
-package's modules *be* its target constraint, precisely so the two cannot drift.
+**`target` is derived.** `ffi.md` F1 makes the set of `@extern` *languages*
+across a package's modules determine its target constraint (`js` covers the
+`js` and `wasm` targets, D77), precisely so the two cannot drift.
 It may be declared anyway, purely so the package registry can index it without
 building; a declaration that disagrees with the derived value is a compile
 error, not a warning.
@@ -160,6 +161,88 @@ convention, and it is one more thing to install before generated code works); a
 namespacing *was* protobuf, and unowned the spec drifts from what any generator
 emits).
 
+## K7 · The package identifier — **DECIDED (D76)**
+
+K2 decided multiple packages per repository *because* the identifier lands in
+every dependency specification forever, and then did not write the identifier.
+It is:
+
+> **`owner/repo` for a package at the repository root; `owner/repo/path`
+> for a package in a subdirectory, the path taken literally, forward slashes,
+> no `.` or `..` segments, and no trailing slash.**
+
+```toml
+[dependencies]
+"geng-lang/core"                  = "1.0.0 <= v < 2.0.0"   # repository root
+"geng-lang/platforms/browser"     = "1.0.0 <= v < 2.0.0"   # platforms/browser/geng.toml
+"gilramir/gren-toml"              = "2.0.0 <= v < 3.0.0"
+```
+
+The rules that follow from it:
+
+- The `name` in a package's `geng.toml` **is** its identifier, path included,
+  and the compiler checks it against the directory the manifest sits in when
+  the package is built from a repository. A mismatch is an error, so the
+  identifier cannot drift from the layout.
+- A version tag on a multi-package repository is **`<path>/v<semver>`** —
+  `platforms/browser/v1.2.0` — and plain `v<semver>` for a root package. That
+  is what lets two packages in one repository version independently (K2)
+  through the git tags Gren already uses for resolution.
+- The identifier is case-sensitive and ASCII; owner and repo follow GitHub's
+  rules, the path follows the filesystem's minus the two dot segments.
+- The **module namespace is flat and separate** from the identifier: two
+  packages may not both expose `Foo.Bar`, exactly as in Gren, and the path
+  segment does not become a module prefix. Nesting is a repository layout
+  choice, not a naming one.
+
+Rejected: a registry-assigned short name (a registry is not decided, K8, and
+an identifier that needs one to resolve cannot be used before it exists);
+`owner/repo#path` or `owner/repo:path` (a second separator to escape in every
+shell and every URL, for no gain over `/`); making the path a module prefix
+(a package moving directories would rename every module in it).
+
+## K8 · The application manifest and the lock file — **DECIDED (D76)**
+
+K3 showed `geng.toml` for a package. An application is the same file with a
+different top-level table, and the difference is what it *chooses* rather
+than what it *declares*:
+
+```toml
+[application]
+geng    = "0.1.0 <= v < 0.2.0"     # compiler version constraint, as gren.json's gren-version
+target  = "js"                     # chosen: js | beam | native | wasm
+runtime = "node"                   # chosen: a leaf or interior of D24's hierarchy
+
+[dependencies]
+"geng-lang/core"       = "1.0.0 <= v < 2.0.0"
+"geng-lang/platforms/node" = "1.0.0 <= v < 2.0.0"
+```
+
+- A package *declares* the most general `runtime` it works on and *derives*
+  its `target` (K3, F1). An application *chooses* both, and every dependency
+  is checked against the choice: the build fails at resolution, naming the
+  package, when the chosen runtime is not at or below the package's declared
+  one, or when the chosen target is not in the package's extern-language set
+  (`ffi.md` F1, as amended by D77).
+- `geng build --target beam` overrides the manifest for the one build. The
+  manifest holds the default, so `geng build` with no flags means something.
+- **Dependencies are constraints in both kinds of manifest, and the resolved
+  set lives in `geng.lock`**, generated, committed for applications and
+  ignored for packages — Cargo's and npm's convention. Gren's `gren.json`
+  instead has the application list *exact* versions for direct and indirect
+  dependencies by hand; a generated lock file is the same information
+  without the hand maintenance, and TOML makes it a natural second file
+  rather than a second section.
+- A `[package]` manifest carries `geng` too, as a constraint the resolver
+  checks, so a package written for a later compiler is rejected with a
+  message rather than a parse error.
+
+**Not decided here, on purpose:** where packages come from. Gren resolves
+through GitHub plus a package index repository, and nothing in K7 or K8
+depends on which registry, mirror or vendoring scheme Geng ends up with. That
+is a tooling decision with no D55 shape — it can change — and it is not
+reopened.
+
 ## K6 · Corpus and follow-on obligations
 
 - `corpus/accept/reexport` — a re-exported custom type is usable with its
@@ -174,3 +257,12 @@ emits).
 - `corpus/accept/proto-mangling` — one entry per K5 row.
 - **`geng diff` teaching**: adding a function field to a transparent record is
   reported as a breaking change to its class set (`classes.md` §7).
+- `corpus/reject/package-name-mismatch` — a `geng.toml` whose `name` path does
+  not match its directory in the repository is rejected (K7).
+- `corpus/accept/multi-package-tags` — two packages in one repository resolve
+  to different versions through `<path>/v<semver>` tags (K7).
+- `corpus/reject/application-target-mismatch` — an application choosing
+  `target = "beam"` with a dependency whose only extern language is `js` fails
+  at resolution, naming the package (K8, D77).
+- `corpus/accept/lock-file-roundtrip` — `geng.lock` is regenerated identically
+  from an unchanged manifest, and a constraint change regenerates it (K8).

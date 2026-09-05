@@ -1,9 +1,9 @@
 # Open items
 
-Status: **O1–O9 closed; O10–O12 reopened by the 2026-09-05 review.** O1–O6
-were M0; O7–O9 were deferred on purpose and answered. The review then decided
-four blocking gaps (D71–D74), corrected two rationales (D59, D64), and left
-three non-blocking questions open below. None of the three blocks M1a.
+Status: **the register is empty again.** O1–O6 were M0; O7–O9 were deferred
+on purpose and answered. The 2026-09-05 review decided four blocking gaps
+(D71–D74), corrected two rationales (D59, D64), reopened three non-blocking
+questions as O10–O12, and those are now closed as D75–D77.
 
 | | Question | Deliverable | Decisions |
 |---|---|---|---|
@@ -16,68 +16,38 @@ three non-blocking questions open below. None of the three blocks M1a.
 | ~~O7~~ | WASM position | `docs/wasm.md` | D46, D47 |
 | ~~O8~~ | Packaging, namespaces, protobuf | `docs/packaging.md` | D48–D52 |
 | ~~O9~~ | Instance and deriving syntax | `docs/classes.md` §8 | D53, D54 |
-
-| O10 | Unicode-dependent operations | — | **open** |
-| O11 | Package identifier syntax and the application manifest | — | **open** |
-| O12 | The `wasm` name on the extern target axis | — | **open** |
+| ~~O10~~ | Unicode-dependent operations, and float parsing | `docs/unicode.md` | D75 |
+| ~~O11~~ | Package identifier, application manifest, lock file | `docs/packaging.md` K7–K8 | D76 |
+| ~~O12~~ | `wasm` on the extern axis | `docs/ffi.md` F1, `docs/wasm.md` W6 | D77 |
 
 Conventions: `DESIGN §n` is `DESIGN.md`; paths under `core/` and `compiler/`
 are the Gren checkout in `vendor/gren-lang/`.
 
 ---
 
-## Reopened by the review
+## What closing O10–O12 changed
 
-### O10 · Unicode-dependent operations — **open, needed by M1b's `core` rewrite**
+Three things, the first of which reversed the review's own estimate.
 
-`Char.toUpper`, `Char.isAlpha` and the rest of the `Char` predicates,
-`String.toUpper`/`toLower`, the grapheme API D8 promises, and R5's
-"non-printable" all depend on Unicode property tables. Today they are JS
-`toUpperCase()` and friends; on native they would be the libc or ICU the box
-has, and on the BEAM `string:uppercase/1`'s tables. Those disagree by Unicode
-version, so this is `arithmetic.md` A9's hazard again: a corpus program that
-uppercases a string can differ across backends, which holes `DESIGN §8`'s
-harness.
+1. **The Unicode surface is three tables, not a `Char` module.** The review
+   listed `Char.toUpper` and `Char.isAlpha` as hazards; Gren has no
+   `Char.toUpper` and its predicates are ASCII by definition (`Char.gren`),
+   so they stay ASCII and need nothing. What actually depends on host tables
+   is `String.toUpper`/`toLower`, `trim*`/`words`, the grapheme API and R5's
+   "non-printable" — and R5's term had never been defined (`unicode.md` U1,
+   U2).
+2. **The intrinsics rule got its first exception and its first justification
+   in the same document.** It is switched off for Unicode-table functions,
+   because host tables are the divergence, and it is explicitly *on* for float
+   parsing, because IEEE 754 pins the hosts to one answer (U2, U5).
+3. **`@extern` names a language, not a target.** Asking where `wasm` sits on
+   the axis showed that the axis was mislabelled: `js` externs serve two
+   targets. F1 is amended and the wasm backend needs no second implementation
+   file from any browser package (D77).
 
-Recommendation: the A9 answer. Tables generated from a **pinned Unicode
-version** into Geng source, shipped in `core`, with `String.toUpper` and
-grapheme segmentation implemented once over them; the Unicode version is part
-of the language version and bumps deliberately. The intrinsics rule
-(`core.md` C13) lets the JS backend keep `toUpperCase` *only* where the corpus
-proves agreement, which for case mapping it will not. Cost: table size in the
-JS bundle, which R1 already flagged as unmeasured. Not decided here because
-the table size is the kind of number that should exist first.
-
-Also under this item: `String.toFloat`, JSON number decoding and S5's float
-literals need a **correctly rounded** decimal → binary parser, stated as a
-requirement. ECMAScript, glibc and musl `strtod` and Erlang's
-`list_to_float` are all correctly rounded in practice, so this may need only
-a corpus entry rather than a port; R5 pins the printing side and should say
-which.
-
-### O11 · Package identifier and application manifest — **open, needed before any package is published**
-
-K2 decided multiple packages per repository *because* the identifier format
-lands in every dependency specification forever — and then did not write the
-format. `name = "geng-lang/core"` has no path segment. `geng.toml` in K3 is a
-package manifest; an application has to *choose* a `target` and a `runtime`,
-and nothing says where.
-
-Recommendation: `owner/repo` for a package at the repository root and
-`owner/repo/path/to/dir` otherwise, with the path taken literally; an
-application manifest is the same file with `[application]` in place of
-`[package]`, carrying `target` and `runtime` as chosen values rather than
-declared constraints. Cheap, but it is the user's identifier format and should
-be chosen rather than defaulted.
-
-### O12 · `wasm` on the extern target axis — **open, decide before M5 but reserve the name now**
-
-D46 makes WasmGC a fourth backend, and F1's `@extern` targets are `js`,
-`erlang` and `c`. A WasmGC module in the browser reaches the host through JS
-imports, so either `@extern(js, …)` is honoured by the wasm backend or there
-is an `@extern(wasm, …)` with its own implementation-file convention. The
-enum value is in every manifest and every package interface, so the *name*
-`wasm` is reserved now even though the rule is M5's.
+Plus one thing K7 forced: a package's `name` is checked against its directory,
+and multi-package repositories tag as `<path>/v<semver>`, which is what makes
+K2's independent versioning real through git tags rather than a registry.
 
 ---
 
@@ -154,6 +124,7 @@ Each document ends with its own obligations. Collected:
 | `classes.md` | §7 and §8.5 |
 | `syntax.md` | §S10 |
 | `core.md` §C13, `representation.md` §R2.1 | review additions, listed in §C12 and §R6 |
+| `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
 The corpus today holds one entry: `corpus/reject/polymorphic-recursion`, the D9
@@ -181,6 +152,11 @@ from a run.
 - [ ] **The `@prim` type table** (`core.md` C13), one entry per primitive,
       checked against `core` at M1b. The M1a Core → C spike is where the
       numeric, `str_*` and `arr_*` groups are first exercised.
+- [ ] **The Unicode table generator** (`unicode.md` U2) and the bundle-size
+      measurement of its three tables under R1, at M1b with the `core`
+      rewrite. `GraphemeBreakTest.txt` for the pinned version runs in full.
+- [ ] **`geng.lock` and the `name`-against-directory check** (D76) land with
+      the package manager, before the first package is published.
 - [ ] **JS bundle size under R1.** Monomorphizing everywhere is unmeasured until
       M1b ships and may need a fast follow. Accepted knowingly rather than
       mitigated in advance.

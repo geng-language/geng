@@ -115,6 +115,16 @@ conversion and a calling convention) → direct wasm emission → `wasm-opt`. Th
 `Low` sharing is worth checking at design time rather than assuming, since
 WasmGC's typed heap may want layout decisions made earlier than C does.
 
+## W6 · Externs on wasm — **DECIDED (D77)**
+
+The wasm backend honours **`@extern(js, …)`**; there is no `wasm` extern
+language. `ffi.md` F1 (as amended) holds the language → target table, where
+`js` serves both `js` and `wasm`. The `src/Ext/<Name>.js` module a package
+already ships is the WasmGC module's import object, so a browser package
+written for the JS backend runs on the wasm backend with no second
+implementation file. F3's inbound normalization applies at the import
+boundary exactly as it does on JS.
+
 ## W5 · Corpus obligations
 
 Deferred to M5 with the backend, but named now so they are not rediscovered:
@@ -124,3 +134,6 @@ Deferred to M5 with the backend, but named now so they are not rediscovered:
   to JS and back as host objects rather than marshalled copies.
 - `corpus/accept/deep-recursion` on wasm uses native tail calls, not D14's
   trampoline, and still reports a Geng-shaped crash when genuinely exhausted.
+- `corpus/accept/wasm-js-extern` — a package with only `@extern(js, …)`
+  declarations builds and runs on the wasm target with the same `Ext/*.js`
+  file (W6).

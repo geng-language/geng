@@ -16,7 +16,7 @@ global lock), **D21** (no exported entry point may abort). Companion:
 
 ## F1 · Declaration syntax — **DECIDED**
 
-**A per-target attribute on an ordinary declaration.** The binding, its type
+**A per-language attribute on an ordinary declaration** (D77 amended "per-target": the attribute names the implementation *language*, and a compiler-held table maps languages to targets — see Gating). The binding, its type
 signature and its documentation stay exactly where they always were.
 
 ```gren
@@ -27,7 +27,7 @@ signature and its documentation stay exactly where they always were.
 now : {} -> Task x Posix
 ```
 
-- One attribute per target. `js` and `erlang` take a module and a name; `c`
+- One attribute per implementation language. `js` and `erlang` take a module and a name; `c`
   takes a symbol.
 - **`@extern` implies a `Task` return.** An extern whose declared type is not a
   `Task` is rejected. Claiming purity requires `@externPure`, spelled
@@ -49,15 +49,33 @@ position); a sibling-file convention with no target named in source (gating
 becomes implicit in which files happen to exist, and a misspelled name is a
 link failure rather than a compile error).
 
-### Gating — **DECIDED**
+### Gating — **DECIDED, amended by D77**
 
-**The set of `@extern` targets on a module *is* its `target` constraint.** A
-module with only `@extern(js, …)` forces `target = "js"` in `geng.toml`, and a
-BEAM build that imports it fails at dependency resolution with a message naming
-the module and the missing target. There is no separate field to keep in sync,
-so the two cannot drift.
+**An `@extern` names an implementation *language*, not a codegen target, and
+the compiler holds a fixed table from language to the targets it serves:**
 
-A declaration with attributes for every target is `target = "any"`.
+| extern language | serves targets | why |
+|---|---|---|
+| `js` | `js`, **`wasm`** | a WasmGC module in the browser reaches the host through its JS import object, which is exactly an ES module of named functions (below) |
+| `erlang` | `beam` | |
+| `c` | `native` | |
+
+**The set of `@extern` languages on a module determines its `target`
+constraint** through that table. A module with only `@extern(js, …)` is
+compatible with `js` and `wasm` builds; a BEAM build that imports it fails at
+dependency resolution with a message naming the module and the missing
+language. There is no separate field to keep in sync, so the two cannot
+drift. A declaration with attributes for every language is `target = "any"`.
+
+*Why there is no `wasm` extern language (O12, D77).* The first draft named
+targets in the attribute, which left D46's WasmGC backend needing either its
+own `@extern(wasm, …)` or an unstated rule. A separate language would force
+every browser package to ship two identical JS files, one per target, and the
+`wasm` backend's runtime is the browser (and, later, node), which are JS
+hosts. So the wasm backend honours `js` externs: the `src/Ext/<Name>.js`
+module *is* the import object. A WasmGC host with no JS — a future
+`runtime` on D24's axis — would need its own extern language, and adding one
+is additive. Nothing is reserved.
 
 ### Implementation file convention — **DECIDED**
 

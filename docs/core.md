@@ -421,7 +421,8 @@ Three corollaries:
    Geng source with a native implementation, provided the corpus cannot tell
    the difference. `String.split` via JS `split` is the motivating case. Geng
    source is the specification; an intrinsic is an optimization, and a
-   disagreement is a backend bug.
+   disagreement is a backend bug. **Switched off** for the Unicode-table
+   functions of `unicode.md` U2, where the host's tables are the divergence.
 
 ### How `core` names a primitive
 
