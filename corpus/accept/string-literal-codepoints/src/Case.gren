@@ -1,0 +1,29 @@
+module Case exposing (results)
+
+{-| C8: a `Char` is a Unicode scalar value, so a string literal written with a
+`\u{...}` escape holds exactly the code point that escape names — one code
+point, with that code.
+
+The rows to watch are U+FFFF and its neighbours. It is the last code point of
+the Basic Multilingual Plane, so it is the boundary between the literals a
+UTF-16 representation stores directly and the ones it stores as a surrogate
+pair, and an off-by-one at that boundary is invisible everywhere else.
+-}
+results : Array { name : String, value : String }
+results =
+    [ row "\\u{FFFD}" "\u{FFFD}"
+    , row "\\u{FFFE}" "\u{FFFE}"
+    , row "\\u{FFFF}" "\u{FFFF}"
+    , row "\\u{10000}" "\u{10000}"
+    , row "\\u{10FFFF}" "\u{10FFFF}"
+    ]
+
+
+row : String -> String -> { name : String, value : String }
+row name text =
+    { name = name
+    , value =
+        String.toArray text
+            |> Array.map (\char -> String.fromInt (Char.toCode char))
+            |> String.join "+"
+    }

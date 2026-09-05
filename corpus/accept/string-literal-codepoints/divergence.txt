@@ -1,0 +1,14 @@
+# targets: stock-gren, geng-hs
+# why: `Gren.String.writeChunks` sends a `\u{...}` escape down the surrogate-pair
+# path when `code >= 0xFFFF` rather than `code >= 0x10000`, so U+FFFF alone is
+# split as if it were astral. The arithmetic then runs on a negative number and
+# produces U+D7FF and U+DFFF — not even a well-formed pair, and U+D7FF is not a
+# surrogate at all. Every other code point on both sides of the boundary is
+# correct.
+# Reported upstream: docs/upstream/compiler-u-ffff-becomes-a-surrogate-pair.md
+# resolved-by: upstream, or the Core literal lowering (C8)
+\u{FFFD} = 65533
+\u{FFFE} = 65534
+\u{FFFF} = 55295+57343
+\u{10000} = 65536
+\u{10FFFF} = 1114111
