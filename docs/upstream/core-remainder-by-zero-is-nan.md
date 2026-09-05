@@ -106,35 +106,16 @@ $ echo $?
 0
 ```
 
-The difference is where the crash lands. `Generate/Node.hs` wraps the program
-in a `try`/`catch` that prints and does not set a status — that is
-gren-lang/compiler#385, filed separately — and that `catch` is still on the
-stack during the first synchronous `_Platform_dispatchEffects`.
+The difference is where the crash lands, and it has nothing to do with `modBy`.
+In the program's first synchronous effect the exception is still inside the
+`try`/`catch` that `Generate/Node.hs` wraps around the program, which prints it
+without setting a status — that is gren-lang/compiler#385. One write later that
+`catch` is gone, and core's own stream kernel takes the exception instead,
+relabels it a stream cancellation and stops the scheduler; that is a separate
+defect, reported in `core-stream-write-swallows-exceptions.md`.
 
-One write later it is not, and `_Stream_write` in
-`core/src/Gren/Kernel/Stream.js` catches the exception instead:
-
-```js
-      .then(() => {
-        callback(__Scheduler_succeed(stream));
-      })
-      .catch((err) => {
-        callback(
-          __Scheduler_fail(__Stream_Cancelled(_Stream_cancellationErrorString(err))),
-        );
-      });
-```
-
-The `.then` hands control to the scheduler, the scheduler runs the
-continuation, the continuation throws, and the `.catch` on the same chain takes
-it — relabels a division-by-zero as a stream cancellation, then calls
-`callback` a second time on a binding that has already resolved, where it is
-dropped. `Task.onError` does not see it either; the crash stays silent with the
-`onError` placed downstream of it.
-
-So `modBy 0` reached from anywhere after a write is not a loud failure at all.
-That swallowing is its own defect and worth a separate report, but it changes
-what "the sibling crashes" means here: neither function tells you anything.
+Either way the status is `0`. So "the sibling crashes" is too generous:
+depending on where `modBy 0` is reached from, it may say nothing at all.
 
 ## Cause
 
