@@ -114,3 +114,25 @@ evidence.
       proved against early, not the one reached last.
 - [ ] **Specialization is written twice**, once in Haskell at M1b and once in
       Geng at M2 (`core.md` C11). The one accepted duplication in the plan.
+
+### M3 constraints — keeping SEED.md's CSP/actor goal reachable
+
+Not scheduled work, but constraints on scheduled work.
+`docs/concurrency-native.md` §N7 has the reasoning; the obligations are:
+
+- [ ] **The C7 transient carries its owning thread**, and a push, set or
+      `toArray` from any other thread takes the copy path. It is the only
+      mutable value in the language and therefore the only data race Geng could
+      have. Free to implement at M3, where the comparison always succeeds;
+      awkward to retrofit once transients are in every array-building loop.
+- [ ] **D18's interpreter is a scheduler with one process**, not a direct
+      recursive evaluator over `Task`. M:N is then an extension rather than a
+      rewrite, and `Gren/Kernel/Scheduler.js` is the working reference.
+- [ ] **`Task.concurrent`'s sequential order at M3 stays unspecified** — an
+      implementation, not a semantics. Nothing in the corpus or the docs may
+      assert it, or real concurrency becomes a breaking change (P7).
+- [ ] **Cross-process ordering of the four mandatory `core` effects is
+      documented as unspecified** from the start (P1).
+- [ ] **§4.3c's two reversibility conditions hold**: all allocation behind
+      `geng_alloc()`, and D6's ban on Cheney-on-the-MTA. These are now what keep
+      D5's *successor* trigger — a multi-threaded native runtime — affordable.

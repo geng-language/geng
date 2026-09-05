@@ -1203,9 +1203,19 @@ O7–O9 were deferred on purpose and are now answered.
 and `divFloor` added), §2.5 (syntax settled; privileged list replaced by D54),
 §6 (all four sub-decisions closed).
 
+**D5's successor revisit trigger.** D47 retired "wasm becomes a release
+target," leaving D5 with no scheduled reason to be revisited.
+`docs/concurrency-native.md` §N4 supplies the successor: **a multi-threaded
+native runtime**, motivated by performance rather than portability — Boehm stops
+the world across every thread, which is the ceiling on a CSP or actor runtime.
+§4.3c's two reversibility conditions are what keep that swap affordable and are
+still worth holding to.
+
 **Still open**
 
 Nothing in this register. What remains is execution: `DESIGN.md` §9's four first
-actions, the corpus obligations named across the nine `docs/` documents, the
-frontend determinism audit (`core.md` C6), and a Go host for the embedding
-handle table (`ffi.md` F8). `docs/open-items.md` tracks them.
+actions, the corpus obligations named across the `docs/` documents, the frontend
+determinism audit (`core.md` C6), a Go host for the embedding handle table
+(`ffi.md` F8), and the five constraints M3 must not spoil if SEED.md's
+CSP/actor goal is to stay reachable (`concurrency-native.md` §N7).
+`docs/open-items.md` tracks them.

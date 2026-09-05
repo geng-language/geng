@@ -1,0 +1,241 @@
+# Native concurrency — CSP and actors
+
+Status: **not scheduled, and not a decision record.** SEED.md's "Future"
+section names CSP-like channels and an in-process actor model as things to
+explore eventually. This document exists to answer one question — *is that still
+reachable from where the design now stands?* — and then to write down the small
+number of things M3 must not spoil to keep it cheap.
+
+Nothing here is committed. §N7 is the part with teeth: it constrains M3, which
+*is* scheduled.
+
+Governing decisions: **D5** (Boehm, now permanent per D47), **D14**
+(trampoline tail calls), **D15/D20** (the embedded runtime is pure,
+synchronous, single-entry), **D17** (no target-specific syntax), **D18** (M3's
+native runtime is synchronous, blocking, single-threaded, Linux only), **P1/P3**
+(`main : Task x {}`; `Process` is a runtime package), **C7** (the `Array`
+transient). Background: `gren-beam/docs/concurrency.md`.
+
+---
+
+## N1 · The answer: yes, and three decisions actively help
+
+**`main : Task x {}` with `Process` outside `core`** (P1, P3) is the enabling
+one. Concurrency lives in a runtime package, so a future multi-threaded `os`
+runtime adds processes and channels without touching the language, `core`, Core,
+or any other backend. D17's "no target-specific syntax" is not an obstacle here;
+it is the reason this stays a package rather than becoming a fork of the
+language.
+
+**The machinery already exists in miniature.** `Gren/Kernel/Scheduler.js` is a
+green-thread interpreter with a run queue and per-process mailboxes —
+`gren-beam/docs/concurrency.md` §2 calls it, correctly, "a small BEAM." A
+`Task` is a reified tree of `SUCCEED` / `FAIL` / `BINDING` / `AND_THEN` /
+`ON_ERROR` / `RECEIVE` nodes stepped by a scheduler. That is the seed of a
+native scheduler, not something to invent.
+
+**D14's trampoline is a preemption point.** Mutual and general tail calls
+already bounce through an indirection, so a scheduler can check a preempt flag
+there for very close to nothing. That is the BEAM's reduction counter, arriving
+free from a decision made for entirely unrelated reasons.
+
+## N2 · Purity buys something here that it buys nowhere else
+
+Go needs channels *because* memory is shared and mutable; the channel is the
+discipline that makes the sharing safe. In Geng, values are immutable, so
+sharing across threads is safe by construction — there is no data race available
+on Geng data.
+
+Combined with D5's single shared heap, that has a consequence worth stating
+plainly:
+
+> **Sending a large `Array`, `Dict` or record over a native channel is a pointer
+> copy — O(1).**
+
+On the BEAM the same send is O(n), because messages are copied between per-process
+heaps (`gren-beam/docs/openQuestions.md` §1.1 and `concurrency.md` Q4.4; large
+binaries are the refcounted exception). So a native CSP runtime would **beat the
+BEAM** on message-heavy workloads. That is not the outcome anyone would predict
+from "the BEAM is the concurrency platform," and it falls out of decisions
+already made.
+
+The corresponding cost is §N4's, and the two are the same trade seen from both
+ends: one shared heap gives cheap sends and a global pause; per-process heaps
+give expensive sends and independent collection.
+
+**This is a per-runtime complexity divergence and would have to be published**,
+exactly like C7's transient table. Message-send cost is O(1) on `os` and O(n) on
+`beam`.
+
+## N3 · Obstacle 1 — stacks, and why Go's model is unavailable
+
+Goroutines are cheap because a goroutine stack starts small and is **copied**
+when it grows. Copying requires precise pointer maps, so the runtime knows what
+to relocate. **A conservative collector cannot move a stack**, because it cannot
+distinguish a pointer from an integer that looks like one, and must not rewrite
+either. So Go's model is unavailable while D5 stands, and D19's guard-page
+design is a per-thread mechanism that does not scale to a hundred thousand
+processes.
+
+The four candidates:
+
+| | scales to | preemption | needs |
+|---|---|---|---|
+| one OS thread per process | thousands | OS | nothing new |
+| fixed-size stacks | ~10⁵ at 64 KB = 6.4 GB | guard page per stack | nothing new |
+| segmented stacks | high | prologue check | a stack-limit check in every C function prologue; Go abandoned these in 1.3 over the hot-split problem |
+| **interpreted `Task`, process as a heap object** | millions | at task steps, plus §N1's trampoline hook | nothing new |
+
+**The last is the answer, and it is continuous with what already exists.** A
+process is a heap object rather than an OS stack, so there is nothing to grow
+and nothing to move; the scheduler then runs M:N across OS threads for real
+parallelism. It also makes `Process.kill` trivially correct — dropping a heap
+object — which dissolves `gren-beam` Q4.1's worry about killing a task that has
+become a call stack.
+
+Its one weakness is that a long *pure* computation between task steps is not
+preemptible. Two mitigations, both cheap and both precedented:
+
+1. the trampoline preempt check of §N1;
+2. a Core→Core pass inserting yield checks in loops — the BEAM's reduction
+   counting, and Go's own pre-1.14 cooperative preemption.
+
+## N4 · Obstacle 2 — the global GC pause, and D5's next revisit trigger
+
+Boehm stops the world across every registered thread, so pause time scales with
+live heap. Boehm's thread support is mature and it has parallel marking, so this
+*works* — it is the ceiling, not a blocker. But the BEAM's per-process heaps and
+Go's concurrent collector both exist specifically to avoid it, and a server
+running many small processes is exactly the workload that notices.
+
+D47 retired D5's revisit trigger, on the grounds that WasmGC needs no collector
+of ours and portability therefore no longer forces a change. That left D5 with
+no scheduled reason to be revisited. This supplies the successor:
+
+> **"A multi-threaded native runtime" is D5's next revisit trigger**, replacing
+> "wasm becomes a release target." The motivation is performance rather than
+> portability, which is exactly the kind D47 said remains live.
+
+`DESIGN.md` §4.3c's two reversibility conditions are what keep that swap
+affordable, and they were already worth holding to:
+
+1. all allocation behind a single `geng_alloc()` seam — no direct Boehm calls in
+   emitted code, no Boehm types in `Low`;
+2. D6's ban on Cheney-on-the-MTA, which would fuse the collector into the
+   calling convention.
+
+The candidates when it is revisited are unchanged: precise collection with a
+shadow stack, or refcounting with reuse analysis. The second acquires a second
+argument at that point, since `core.md` C7 rejected refcount reuse partly for
+lack of a reason to pay for it.
+
+## N5 · Obstacle 3 — blocking FFI on an M:N scheduler
+
+A blocking syscall parks a carrier thread. Go solves this with the netpoller
+plus a handoff to a fresh thread; the BEAM uses dirty schedulers. Geng would
+need one of: non-blocking I/O in the `os` runtime with the scheduler as an event
+loop, a handoff pool for blocking calls, or both.
+
+D18 deliberately defers all of this — M3 is blocking and single-threaded — and
+nothing about `portable-core.md` P5's `os` API forecloses it. `Os.File` is an
+opaque handle rather than a file descriptor precisely so that the runtime can
+change what sits behind it.
+
+## N6 · What it looks like in the language
+
+No syntax. D17 forbids it and it is not needed:
+
+```gren
+Process.spawn   : Task x a -> Task y (Process a)
+Process.kill    : Process a -> Task x {}
+
+Channel.new     : Int -> Task x (Channel a)          -- capacity
+Channel.send    : Channel a -> a -> Task x {}
+Channel.receive : Channel a -> Task x a
+Channel.select  : Array (SelectCase msg) -> Task x msg
+```
+
+`select` is the one place Go's syntax genuinely buys something, because its
+cases are heterogeneous in type and mix sends with receives. In a typed
+functional language that becomes a `SelectCase` sum type — more verbose, and
+more honest about what is being matched.
+
+Actors and CSP are then two packages over one scheduler, since a mailbox is a
+channel with a fixed owner and a channel is a mailbox with several readers.
+Whether they are really two APIs or one is a genuine question, and deferring it
+costs nothing.
+
+**Two runtimes, not one.** D15 and D20 keep the *embedded* runtime pure,
+synchronous and single-entry behind a global lock. A multi-threaded standalone
+executable and an embedded `.so` are different runtimes on D24's axis (`os`
+versus `host`), and the axis already separates them. Host-stepped scheduling
+(`geng_step()`) stays the later extension for the embedded side; it does not
+have to arrive together with this.
+
+## N7 · What M3 must not spoil
+
+This is the part that constrains work already scheduled.
+
+### 1. The transient must be thread-confined — **the only race Geng could have**
+
+`core.md` C7's transient is the single mutable value in the language, and its
+`finalized` flag is a plain non-atomic write (`Gren/Kernel/Array.js:207-211`).
+A transient escaping to another thread is a data race, and it is the *only* one
+available, because every other Geng value is immutable.
+
+The fix is cheap designed in and awkward retrofitted, once transients are in
+every array-building loop in the ecosystem:
+
+> **A transient carries its owning thread. A push, set or `toArray` from any
+> other thread takes the copy path**, exactly as a non-linear use already does.
+
+That is a thread-local read and a comparison on the hot path, not an atomic
+operation. It is also *correct today* on a single-threaded runtime, where the
+comparison always succeeds — so M3 can implement it now and pay nothing.
+
+### 2. D18's interpreter must be a scheduler with one thread, not an evaluator
+
+The synchronous blocking interpreter is the natural place to write a direct
+recursive evaluator over `Task`. **Don't.** Write it as a scheduler with a run
+queue holding exactly one process, stepping a reified `Task`. M:N is then an
+extension of the same structure rather than a rewrite of it, and the JS
+scheduler is a working reference for the shape.
+
+### 3. `Task.concurrent`'s sequential order at M3 must stay *unspecified*
+
+`portable-core.md` P7 runs `Task.concurrent` sequentially on native at M3.
+That is an implementation, not a semantics. If corpus entries or documentation
+assert the order, programs will come to depend on it, and real concurrency
+becomes a breaking change. P7 already says the differential harness must not
+assert on effect interleaving; this is the reason it matters.
+
+### 4. Hold `DESIGN.md` §4.3c's two reversibility conditions
+
+Per §N4. They are cheap now and expensive to retrofit, and they are what keep
+the collector swap a change in `Low` rather than a rewrite of emitted code.
+
+### 5. The four mandatory effects must have unspecified cross-process ordering
+
+`Console.write`, `Time.now`, `Time.monotonic` and `Random.seedFromEntropy`
+(P1) are the only effects in `core`. Their *within-process* ordering is
+sequential and specified. Their ordering *across* processes must be documented
+as unspecified from the start, or the first multi-threaded run breaks a
+guarantee nobody meant to make.
+
+## N8 · What is genuinely open
+
+Left open on purpose, because none of it has to be answered to keep the door
+open:
+
+- Whether the scheduler is work-stealing, and its process-to-thread policy.
+- Whether actors and CSP are one package or two, and whether the mailbox or the
+  channel is primitive.
+- Structured concurrency. `Task.concurrent` already has the shape of a nursery,
+  and a pure language with no ambient mutable state is unusually well suited to
+  it — worth considering *before* an unstructured `spawn` sets the idiom.
+- Whether the BEAM runtime's `Process` and the `os` runtime's `Process` are the
+  same API. They should be if the semantics can be made to agree; §N2's
+  message-cost divergence is the main thing arguing they cannot.
+- Distribution. SEED.md wants distributed programs, and on the BEAM that is
+  OTP's, reachable through the FFI. Whether native ever grows an equivalent is a
+  much later question and probably a different answer.
