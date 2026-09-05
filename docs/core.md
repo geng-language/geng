@@ -1,0 +1,403 @@
+# The Core IR
+
+Status: **decided.** This is the O1 deliverable from `docs/open-items.md`.
+A reader should be able to write a backend from this.
+
+Governing decisions: **D1** (Core first, self-hosting gated on byte-identical
+Core), **D9** (monomorphization terminates), **D10/D11** (witnesses in Core,
+single-parameter classes), **D12** (constraint provenance), **D16**
+(`inspect`), **D17** (Core is uniform across targets), **D22** (M1a/M1b split).
+Companion documents: `arithmetic.md` (O2), `portable-core.md` (O3),
+`int64-migration.md` (O5), `representation.md` (O6).
+
+---
+
+## C1 · Shape and position
+
+Core is a **typed, explicit-datatype IR** lowered from `Canonical` plus the
+solved type annotations — GHC Core / OCaml Lambda shaped, not STG shaped. Every
+binder and every node carries a type and a source span. Datatype declarations
+and patterns are preserved.
+
+```
+source ─▶ parse ─▶ canonicalize ─▶ typecheck ─▶ CORE ─▶ passes ─▶ CORE' ─▶ backends
+                                                 ▲                   ▲
+                                    golden test compares this    backends read this
+```
+
+## C2 · Grammar
+
+Notation: `[X]` is an ordered sequence. Every `Expr` node carries `{ type : Type,
+span : Span }`; every `Binder` carries `{ name : Name, type : Type, span : Span }`.
+
+### Types
+
+```
+Type ::= TVar    Name
+       | TCon    QualName [Type]              -- Int, Array a, Dict k v, MyType a b
+       | TFun    [Type] Type                  -- n-ary; see C3
+       | TRecord [(Field, Type)] (Maybe Name) -- closed, or open with a row variable
+       | TForall [Name] [Constraint] Type     -- quantification and its constraints
+
+Constraint ::= CClass QualName Type           -- single-parameter only (D11)
+```
+
+`TRecord`'s optional trailing `Name` is the row variable: `{ x : Int }` is
+`TRecord [("x", Int)] Nothing`; `{ r | x : Int }` is
+`TRecord [("x", Int)] (Just "r")`. Fields are stored **alphabetically**, which
+matches `classes.md` §2.2's derived `Ord` and is what makes structural record
+types compare canonically.
+
+### Declarations
+
+```
+DataDecl ::= { name         : QualName
+             , params       : [Name]
+             , transparency : Transparent | Abstract      -- classes.md §2.5
+             , ctors        : [{ name : QualName, tag : Int, fields : [Type] }]
+             , classes      : [QualName]                  -- the published class set
+             }
+
+ClassDecl    ::= { name : QualName, param : Name, openness : Open | Closed
+                 , methods : [(Name, Type)] }
+InstanceDecl ::= { class : QualName, head : Type, origin : Derived | Written
+                 , methods : [(Name, Expr)] }
+```
+
+`transparency` and `classes` are preserved because backends need layout and
+because the class set is a published, semver-relevant property
+(`classes.md` §2.4). `openness` distinguishes `Eq`/`Ord`/`Inspect` from the
+closed `Num`/`Integral`/`Fractional`/`Bits`, whose membership is a table lookup.
+
+### Expressions
+
+```
+Expr ::= EVar     Name                    -- local
+       | EGlobal  QualName                -- top-level or imported
+       | ELit     Literal
+       | ELam     [Binder] Expr           -- n-ary
+       | EApp     Expr [Expr]             -- n-ary
+       | ELet     [Bind] Expr
+       | ELetRec  [Bind] Expr
+       | ECase    Expr [Alt] (Maybe Expr) -- patterns preserved; fallback is the
+                                          --   incomplete-match crash
+       | ECtor    QualName Int [Expr]     -- saturated; Int is the tag
+       | ERecord  [(Field, Expr)]         -- fields alphabetical
+       | EUpdate  Expr [(Field, Expr)]
+       | EAccess  Expr Field
+       | EArray   [Expr]                  -- Array literal; primitive, see C7
+       | EPrim    PrimOp [Expr]           -- saturated
+       | ETyLam   [Name] Expr             -- type abstraction     ⎫ erased by
+       | ETyApp   Expr [Type]             -- type application     ⎬ specialization
+       | EWitLam  [Binder] Expr           -- witness abstraction  ⎪ (R1)
+       | EWitApp  Expr [Expr]             -- witness application  ⎭
+       | ECrash   CrashKind               -- see C5
+
+Alt     ::= { pattern : Pattern, body : Expr }
+Bind    ::= { binder : Binder, value : Expr }
+Pattern ::= PVar Binder | PWild | PLit Literal
+          | PCtor QualName Int [Pattern]
+          | PRecord [(Field, Pattern)]
+          | PArray [Pattern] (Maybe Binder)   -- optional tail binder
+          | PAs Binder Pattern
+
+Literal ::= LInt Int32 | LInt64 Int64 | LUInt32 UInt32 | LUInt64 UInt64
+          | LFloat Float64 | LFloat32 Float32
+          | LChar Int32                       -- a codepoint, see C8
+          | LString Bytes                     -- UTF-8 in the wire format
+```
+
+Type and witness abstraction/application are **separate nodes**, not folded into
+`ELam`/`EApp`, because R1's specialization pass erases exactly these four and
+nothing else. After specialization a well-formed Core module contains none of
+them.
+
+## C3 · Arity is explicit; lambdas and applications are n-ary — **DECIDED**
+
+GHC Core is unary and recovers arity by analysis. Core is **n-ary**, because
+every one of our backends has fixed-arity functions: Erlang funs are `fun/N`, C
+functions have a fixed parameter list, and JS is happier with them.
+`gren-beam/prototype.md` §6.2 found compiler-absorbed arity to be the
+highest-leverage decision for the BEAM backend, and it generalizes.
+
+Consequences, following `gren-beam/docs/openQuestions.md` §1.1's currying row
+and the three precedents it cites:
+
+- A known function of arity *n* applied to *n* arguments is one `EApp` and
+  compiles to a direct `f/N` call.
+- Partial application is explicit in Core — an `ELam` closing over the supplied
+  arguments — so it is visible rather than inferred.
+- Backends emit the **dual-entry scheme**: a direct `name/N` entry holding the
+  body, plus a curried entry synthesized from it. This is Elchemy's scheme
+  arrived at from the Elm side, and it is what buys Caramel's free
+  higher-order OTP interop without Caramel's cliff — `lists:foldl/3` gets the
+  `name/3` entry it wants, and a partially applied function still has a
+  representation. Hamler's arity-1-everywhere is the counter-example: a closure
+  per argument even on saturated calls, which is what makes it uncallable from
+  Erlang.
+
+## C4 · Patterns are preserved; decision trees are an optional pass — **DECIDED**
+
+`ECase` carries real patterns, not `Decider`/`Choice`. `Opt.Expr`
+(`compiler/src/AST/Optimized.hs`) lowers to decision trees before the backend
+sees anything, which is why `gren-beam/prototype.md` §12 lists "pattern
+reconstruction from `Canonical`" as deferred work.
+
+Decision-tree construction is a **Core→Core pass**:
+
+| backend | runs it | why |
+|---|---|---|
+| JS | yes | no native multi-clause dispatch |
+| C / native | yes | same |
+| BEAM | **no** | emits real `case … of` clauses and multi-clause function heads |
+
+The pass's output is still Core — a nested `ECase` on scrutinee subterms — so
+there is no second IR and backends that skip it lose nothing.
+
+Exhaustiveness is checked in the frontend. `ECase`'s optional fallback carries
+`ECrash IncompleteMatch` when the frontend could not prove exhaustiveness of a
+literal or array pattern set.
+
+## C5 · Spans, and crashes — **DECIDED**
+
+**Every node carries a span**, not only the ones that can fail. Spans feed error
+messages, D12's constraint provenance, `Debug.todo`, D19's stack-exhaustion
+report and future debug info. In the wire format a span is a `(fileId, start,
+end)` triple with `fileId` indexing an interned table, so the cost is three
+varints per node.
+
+```
+CrashKind ::= Todo Text | IncompleteMatch | StackExhausted | Unreachable
+```
+
+`ECrash` is a node rather than a call so that backends can emit their own crash
+path — D19's guard-page handler on native, an Erlang `error/1` on the BEAM —
+and so type checking of the surrounding expression is unaffected.
+
+## C6 · Naming discipline — **DECIDED**
+
+**Ordered renumbering, not de Bruijn.** A binder keeps its source name where one
+exists, plus a deterministic disambiguating index assigned in a fixed traversal
+order. Fresh binders and fresh type variables are numbered in the same
+traversal.
+
+De Bruijn indices would make alpha-equivalence free, and are rejected anyway:
+Core is dumped for debugging, feeds error messages, and carries D12's provenance
+and D19's crash reporting — all materially worse with indices. Byte-determinism
+comes from fixing traversal order, which every `Map` walk in the Haskell
+frontend has to do regardless.
+
+**The frontend obligation:** every `Map`/`Set` traversal that can affect Core
+output is replaced by an ordered traversal. This is a real audit of
+`compiler/src/`, not a note, and it is part of M1a.
+
+## C7 · `Array` is a Core primitive — **DECIDED**
+
+`EArray` and `PArray` are primitive because array literals and array patterns
+are surface syntax.
+
+### Contract
+
+`Array` is **flat and dense**. Published complexity, on every backend:
+
+| operation | complexity |
+|---|---|
+| `get`, `length` | O(1) |
+| iteration (`foldl`, `map`, …) | O(n), contiguous |
+| `set`, `insert`, `remove`, `pushLast`, `pushFirst`, splice | **O(n)** |
+| `slice` | O(n) — copies |
+
+Gren publishes no complexity contract at all today (`Array.gren` has none), so
+this is a free choice rather than a break. The implementation it describes is
+Gren's existing one: `Gren/Kernel/Array.js` uses `.with()` and `.toSpliced()`.
+
+### The transient
+
+Efficient construction is a **separate transient type** — today's
+`Array.Builder` (`core/src/Array/Builder.gren`) extended with `set`, `get` and
+`length`, and renamed accordingly, since it is no longer only a builder.
+
+Gren's existing mechanism is already a transient and a good one: a `Builder`
+holds a real mutable array plus a `finalized` flag, mutates in place on first
+use and copies on any later use of the same value
+(`Gren/Kernel/Array.js:199-247`). Linear use is O(1) amortized; non-linear use
+stays correct; nothing observable is impure. It is Clojure's transient idiom
+arrived at independently, done dynamically rather than with uniqueness types.
+
+Extending it with `set` closes the one real gap: `Array.set` in a loop is
+O(n²) today with no escape hatch anywhere in the language, which is every
+sieve, DP table, grid and sort scratch buffer.
+
+| transient operation | JS | native | BEAM |
+|---|---|---|---|
+| `pushLast` | O(1) amortized | O(1) amortized | O(1) |
+| `set` | O(1) | O(1) | **O(log n)** |
+| `get` | O(1) | O(1) | O(log n) |
+| `toArray` | O(1) | O(1) | **O(n)** |
+| `fromArray` | O(1) | O(1) | O(n) |
+
+**The BEAM rows are unavoidable, not a defect.** Erlang terms cannot be mutated
+and there is no per-term mutable slot, so the transient sits on a tree
+internally and is flattened once at `toArray`. Every mutation-based mechanism in
+the design space has this property; it is not specific to this one.
+
+### Per-backend representation
+
+| backend | `Array` | note |
+|---|---|---|
+| JS | dense JS array | unchanged |
+| native | flat heap block, header + elements | monomorphized element type, so unboxed where the element is |
+| BEAM | **plain tuple** | `element/2` O(1), `setelement/3` O(n) |
+
+`gren-beam/docs/openQuestions.md` §1.1 calls the BEAM representation "the single
+biggest open question", on the grounds that a tuple cannot be told apart from a
+constructor at runtime. **That dissolves.** Under R2 constructors are tagged
+tuples with an atom head and records are maps; under D10 and R1 nothing walks
+values at runtime, because `Eq`, `Ord` and `inspect` are monomorphized. Nothing
+ever needs to discriminate an `Array` from a constructor, so no wrapper tag is
+needed. `DESIGN.md` §3.3 predicted this and it holds.
+
+A flat `Array` also means BEAM `Array` **is** an Erlang tuple, readable by OTP
+code with no marshalling — which matters more under `portable-core.md` §P3,
+where FFI is how every BEAM capability is reached.
+
+### Rejected
+
+- **RRB persistent vector** (Elm, Clojure, Scala): O(log₃₂ n) `get` and `set`
+  uniformly on every backend, no transient needed, no per-backend table. Costs
+  tree-walk constants on *every* traversal on *every* backend, reverses Gren's
+  deliberate move off Elm's tree, and makes BEAM `Array` a Geng-private
+  structure no Erlang library can read.
+- **Refcount reuse analysis** (Roc, Lean, Perceus): the most elegant surface —
+  `Array.set` is simply O(1) when uniquely owned, with no transient type and no
+  new API. Reopens D5 (Boehm → refcounting, `DESIGN.md` §4.3c's most-work row)
+  and delivers nothing on JS or BEAM, so `set` would be O(1) on native and O(n)
+  on the heritage platform. The worst divergence of any option considered.
+- **`ST`-style scoped mutation** (`runSTArray`): **foreclosed by an existing
+  decision.** It needs rank-2 polymorphism, and `DESIGN.md` §3.3 names the
+  absence of higher-rank types as one of the three properties that make
+  monomorphization decidable under D9. Recorded because it is the first thing a
+  Haskell reader reaches for.
+- **Uniqueness or linear types**: the principled answer for a pure language, but
+  a large type-system feature landing exactly where D11 constrained the design
+  to a tractable subset, and it buys nothing on the BEAM.
+
+### Worth taking regardless
+
+A **static last-use analysis** as a Core→Core pass: under R1 everything is
+whole-program monomorphized and there is no higher-rank polymorphism, so proving
+"this array is dead after the `set`" is tractable for the shapes that matter — a
+fold accumulator, a local rebound in a loop. Free where it fires, no API and no
+GC change, helps JS and native. It cannot be *relied* on, so it does not
+substitute for the transient.
+
+## C8 · `Char` is a codepoint — **DECIDED**
+
+`Char` is a Unicode scalar value, `Int32`-sized, in Core and on every backend.
+Gren never specified it; JS represents it as a one- or two-unit string
+(`gren-beam/docs/openQuestions.md` §1.1 asks the question and leaves it open).
+
+Consequences:
+
+- **On JS, `Char` becomes a number**, not a string. `String.toArray` /
+  `fromArray`, `String.foldl` and every `Char` predicate change shape in the JS
+  backend. This is a real cost on the heritage platform and is accepted: a
+  `Char` that is sometimes one and sometimes two UTF-16 units is a
+  representation leak D8 already removed from `String`.
+- Surrogate code points are **not** valid `Char` values. `Char.fromCode` on a
+  surrogate returns `Nothing`.
+- It falls out of D8: `String` is opaque with a codepoint API, so `Char` being a
+  codepoint is the only consistent choice.
+
+## C9 · What `Opt.Expr` concepts do not survive — **DECIDED**
+
+| `Opt.Expr` concept | In Core |
+|---|---|
+| `Opt.Case` + `Decider` / `Choice` | **dropped from Core**; becomes the optional pass of C4 |
+| `_g_fields` record-field frequency table | **dropped entirely.** It exists only to shorten JS property names. Under R2 records are JS objects, Erlang maps or monomorphized structs, so field-name shortening is a JS-backend-local minification decision, not an IR concept |
+| `Opt.TailCall` / `Opt.TailDef` | **become a pass, not a node.** Core has ordinary recursive calls. A Core→Core pass identifies self tail calls and rewrites them to a loop form; JS and C run it, the BEAM skips it and relies on native TCO. Mutual and general tail calls are D14's trampoline, in `Low` |
+| `Opt.GlobalGraph` pre-DCE | **not inherited.** DCE is a Core→Core pass over the whole program, after specialization |
+| `Box` / `Enum` constructor optimizations | **backend-local.** Core keeps `ECtor` with its tag; unwrapping a single-constructor single-field type and integer-encoding a nullary-only type are `Low`/backend decisions, since they depend on the target's representation |
+
+## C10 · Wire format — **DECIDED**
+
+**A versioned `.proto` schema, plus a pinned canonical encoding profile.**
+
+The `.proto` gives schema, version stamping and a single definition serving the
+Haskell frontend, the Geng passes and backends, and any later Rust component. It
+also makes Core the first customer of the protobuf support SEED.md wants. The
+version stamp is a direct lesson from `gren-beam`'s note about Hamler's
+unstamped `.info` sidecars.
+
+**The hazard, which the checklist did not name: protobuf is not deterministic by
+specification.** Field ordering, packed-encoding choices, non-minimal varints
+and unknown-field handling all vary by implementation, and the Haskell and Geng
+frontends would use different libraries. "Byte-identical Core" is the gate for
+the entire self-hosting plan (D1, M4), so the encoding is pinned:
+
+1. Fields serialized in ascending tag order.
+2. Minimal varint encoding; no redundant leading continuation bytes.
+3. `repeated` scalar fields always packed.
+4. **No `map` fields.** Maps are `repeated` key-value messages sorted by key.
+5. Optional fields absent, never present-with-default.
+6. Unknown fields are a hard error on read, not preserved.
+7. No `Any`, no extensions.
+
+**A conformance test asserts that the Haskell and Geng serializers produce
+byte-identical output for the whole corpus.** That test is the real guarantee;
+the profile is how it is achieved.
+
+Rejected: a purpose-built binary format (trivially deterministic and ~200 lines
+per language, but hand-builds version stamping, schema evolution and every
+cross-language reader, and gives up the protobuf exercise); comparing structure
+rather than bytes (removes the hazard but weakens the gate, retires
+`DESIGN.md`'s "byte-identical Core", and makes a serializer bug invisible to the
+golden test).
+
+## C11 · Which Core the golden test compares, and where the passes live — **DECIDED**
+
+**The golden test compares pre-pass Core** — the direct lowering of `Canonical`
+plus solved types, before any Core→Core pass. That is the artifact the two
+frontends must agree on, and it is the narrowest possible gate.
+
+**The passes live in Haskell through M1b, then move to a standalone Geng program
+at M2.**
+
+| milestone | passes | language |
+|---|---|---|
+| M1a | **none** — lower to Core, serialize, JS backend reads Core | — |
+| M1b | specialization, DCE, decision trees, tail-call rewrite | Haskell, in the frontend |
+| M2 | the same passes, as a standalone program consuming and producing serialized Core, shared by the JS and BEAM backends | **Geng** |
+| M4 | unchanged | Geng |
+
+M1b's specialization is entangled with the elaborator, which is Haskell, so
+writing it in Geng first would mean bootstrapping a Geng-hosted pass program
+during M1a — the riskiest milestone — in the pre-M1b language.
+
+**Cost, accepted: specialization is written once in Haskell and once in Geng.**
+That is the one real duplication in the plan. It is bounded, and the
+byte-identical-Core gate covers the port the same way it covers the frontend.
+
+Rejected: a standalone Geng pass program from M1a (a much stronger M1a gate —
+Haskell writes Core, Geng transforms it, the Haskell JS backend reads it back —
+but it front-loads bootstrapping onto the riskiest milestone); Haskell passes
+permanently (no duplication, but a permanent Haskell dependency in the middle of
+the pipeline, which is the thing SEED.md wants gone).
+
+## C12 · Corpus and follow-on obligations
+
+- **Golden Core** for every corpus entry, byte-compared (`DESIGN.md` §8 item 2).
+- **Serializer conformance**: Haskell and Geng produce byte-identical Core for
+  the whole corpus (C10).
+- `corpus/accept/array-transient-set` — index-wise construction through the
+  transient produces the same array on all four backends.
+- `corpus/accept/array-aliasing` — a transient used non-linearly copies rather
+  than mutating, and both resulting arrays are correct.
+- `corpus/accept/char-astral` — a `Char` above the BMP round-trips through
+  `String`, and `Char.fromCode` on a surrogate is `Nothing`.
+- `corpus/accept/pattern-shapes` — every `Pattern` form, on all four backends,
+  with and without the decision-tree pass.
+- `corpus/accept/partial-application` — a partially applied function of each
+  arity crosses a module boundary and is called.
+- **Frontend audit**: every `Map`/`Set` traversal in `compiler/src/` that can
+  affect Core output becomes an ordered traversal (C6). Part of M1a.
