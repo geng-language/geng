@@ -67,7 +67,7 @@ program prints `before`, then `later`, so the background process is well-formed
 and its timer does fire; the raise is what kills it.
 
 A `Math.modBy` with a zero divisor in that position behaves identically, which
-is how this was found — see `core-remainder-by-zero-is-nan.md`.
+is how this was found — see gren-lang/core#141.
 
 Note the two `Task.onError`s. Neither sees anything: this is not an error being
 handled quietly, it is an error going nowhere.

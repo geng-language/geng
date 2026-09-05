@@ -111,8 +111,9 @@ In the program's first synchronous effect the exception is still inside the
 `try`/`catch` that `Generate/Node.hs` wraps around the program, which prints it
 without setting a status — that is gren-lang/compiler#385. One write later that
 `catch` is gone, and core's own stream kernel takes the exception instead,
-relabels it a stream cancellation and stops the scheduler; that is a separate
-defect, reported in `core-stream-write-swallows-exceptions.md`.
+relabels it a stream cancellation and stops the scheduler. That is a defect in
+its own right and is reported on its own —
+`core-stream-write-swallows-exceptions.md` here, issue link to follow.
 
 Either way the status is `0`. So "the sibling crashes" is too generous:
 depending on where `modBy 0` is reached from, it may say nothing at all.
