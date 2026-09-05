@@ -58,7 +58,7 @@ scheduler. A host build may name `Time.now` and never execute it.
 | `Math` | shrinks and changes character — see below |
 | `Random` | pure generators; `Seed` becomes `UInt32`-based (`int64-migration.md` §M4) |
 | `Time` | `Posix` on `Int64` millis, plus `Duration` (`int64-migration.md` §M3) |
-| `Task` | the type and its combinators; no interpreter |
+| `Task` | the type and its combinators, **plus `bracket` and `finally`** (`concurrency-native.md` §N9.4); no interpreter |
 | `Debug` | `Debug.todo` only, dev-only per D16. `Debug.toString` is gone; `inspect` is an `Inspect` method in `Basics` |
 
 **`Math` is now two different things merged.** Its `round`, `floor`, `ceiling`,
@@ -72,6 +72,19 @@ it, on every backend.
 ### The four mandatory effects
 
 Declared in `core`, interpreted per runtime:
+
+**`Task` also gains resource safety at M1b.** Gren's `Task` has no `bracket`,
+no `finally` and nothing like them, which means P7's `os` file API would open
+files at M3 with no way to close them on the failure path — in a runtime with no
+concurrency at all. So:
+
+```gren
+Task.bracket : Task x r -> (r -> Task Never {}) -> (r -> Task x a) -> Task x a
+Task.finally : Task Never {} -> Task x a -> Task x a
+```
+
+Release runs on success, on failure, and on cancellation. See
+`concurrency-native.md` §N9.4; this is scheduled M1b work, not future work.
 
 ```gren
 Time.now       : Task x Posix          -- wall clock, Int64 milliseconds
@@ -93,7 +106,7 @@ in a package.
 | `Crypto` | `geng/crypto` package | it is WebCrypto behind a `SecureContext` (`core/src/Crypto.gren:2`, `:443`). Portable *API*, per-runtime implementation via FFI: WebCrypto in the browser, `node:crypto`, OTP's `crypto`, libcrypto or a portable implementation on `os` |
 | `String.Regex` | `geng/regex` package | today it is JS `RegExp`, which bakes JS regex **dialect and semantics** into the language spec — the differential harness would fail on it the first day. Reimplemented portably in Geng |
 | `Stream`, `Stream.Log` | `geng/stream` package | Web Streams. A runtime that has streams provides them; `Console` covers the universal case |
-| `Process` | per-runtime package | see P4 |
+| `Process` | the concurrency package | see P4. *Amended:* `Process.Id`, `spawn` and `kill` do not survive — concurrency is structured, with `Nursery`, `Fiber` and `cancel` (`concurrency-native.md` §N9) |
 | `Platform`, `Platform.Cmd`, `Platform.Sub` | the TEA package | see P3 |
 
 ## P3 · `main`, TEA, and the death of `effect module` — **DECIDED**

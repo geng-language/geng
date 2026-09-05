@@ -165,6 +165,10 @@ channel with a fixed owner and a channel is a mailbox with several readers.
 Whether they are really two APIs or one is a genuine question, and deferring it
 costs nothing.
 
+**How fibers are spawned is *not* deferred — see §N9.** It is the one part of
+this document that is decided, because it is the part that cannot be changed
+later.
+
 **Two runtimes, not one.** D15 and D20 keep the *embedded* runtime pure,
 synchronous and single-entry behind a global lock. A multi-threaded standalone
 executable and an embedded `.so` are different runtimes on D24's axis (`os`
@@ -209,12 +213,21 @@ assert the order, programs will come to depend on it, and real concurrency
 becomes a breaking change. P7 already says the differential harness must not
 assert on effect interleaving; this is the reason it matters.
 
-### 4. Hold `DESIGN.md` §4.3c's two reversibility conditions
+### 4. Cancellation must run `bracket` release handlers
+
+§N9 puts `Task.bracket` in `core` at **M1b**, before any scheduler exists. Its
+contract is that release runs on success, on failure *and on cancellation*. M3's
+single-threaded interpreter has no cancellation, so the third case is
+unreachable there — and the interpreter must still be written so that adding it
+is not a redesign. Concretely: release handlers hang off the process's state,
+not off the C stack.
+
+### 5. Hold `DESIGN.md` §4.3c's two reversibility conditions
 
 Per §N4. They are cheap now and expensive to retrofit, and they are what keep
 the collector swap a change in `Low` rather than a rewrite of emitted code.
 
-### 5. The four mandatory effects must have unspecified cross-process ordering
+### 6. The four mandatory effects must have unspecified cross-process ordering
 
 `Console.write`, `Time.now`, `Time.monotonic` and `Random.seedFromEntropy`
 (P1) are the only effects in `core`. Their *within-process* ordering is
@@ -230,12 +243,179 @@ open:
 - Whether the scheduler is work-stealing, and its process-to-thread policy.
 - Whether actors and CSP are one package or two, and whether the mailbox or the
   channel is primitive.
-- Structured concurrency. `Task.concurrent` already has the shape of a nursery,
-  and a pure language with no ambient mutable state is unusually well suited to
-  it — worth considering *before* an unstructured `spawn` sets the idiom.
+- ~~Structured concurrency.~~ **Decided — see §N9.**
 - Whether the BEAM runtime's `Process` and the `os` runtime's `Process` are the
   same API. They should be if the semantics can be made to agree; §N2's
   message-cost divergence is the main thing arguing they cannot.
 - Distribution. SEED.md wants distributed programs, and on the BEAM that is
   OTP's, reachable through the FFI. Whether native ever grows an equivalent is a
   much later question and probably a different answer.
+
+---
+
+## N9 · Structured concurrency — **DECIDED**
+
+This is the one decided part of this document, and it is decided now because it
+is the part that cannot be decided later: **once `spawn` is in the tutorials it
+is unremovable**, while adding it later is purely additive. Same asymmetry D10
+uses for typeclasses.
+
+> **All concurrency is structured. There is no unstructured `spawn` in the
+> portable API.**
+
+### N9.1 · The argument is Geng-specific, not borrowed
+
+Gren already has both mechanisms, on opposite sides of the line:
+
+```gren
+concurrent : Array (Task x a) -> Task x (Array a)   -- Task.gren:222
+spawn      : Task x a -> Task y Id                  -- Process.gren:81
+```
+
+`concurrent` *is* a nursery with a fixed child set — `_Scheduler_concurrent`
+spawns one process per task, propagates the first failure and kills the
+siblings. It is structured concurrency, already shipping, already the default
+way Gren programs do two things at once.
+
+`spawn` discards both `a` **and** `x`. That is the argument. Elm and Gren
+deleted exceptions so that errors would be values you cannot ignore, and `spawn`
+is the single construct in the language that ignores one: it takes a task that
+can fail and returns a handle that cannot tell you it did. `portable-core.md`
+P3 made this sharper rather than softer — with effect managers gone and
+`main : Task x {}` on every runtime, `Task` is now *the* effect vehicle
+everywhere, so every effect that can fail can be thrown into the void by one
+function.
+
+Note what does **not** carry over from the general case. Nathaniel Smith's
+argument for nurseries is substantially about resource lifetime and about
+reasoning locally over shared mutable state. Purity gives Geng the second half
+for free — no mutable state escapes a scope because there is none. What
+structured concurrency buys *here* is lifetime and **error propagation**, and
+the second is the one that matters, because it is the language's identity.
+
+### N9.2 · The API
+
+In `core`, per §N9.4:
+
+```gren
+Task.bracket : Task x r -> (r -> Task Never {}) -> (r -> Task x a) -> Task x a
+Task.finally : Task Never {} -> Task x a -> Task x a
+```
+
+In the concurrency package (`runtime` = `os`, `beam`, `node`, `browser`):
+
+```gren
+type Nursery x
+type Fiber x a
+type ScopeClosed = ScopeClosed
+
+scope  : (Nursery x -> Task x a) -> Task x a
+spawn  : Nursery x -> Task x a -> Task ScopeClosed (Fiber x a)
+await  : Fiber x a -> Task x a
+cancel : Fiber x a -> Task Never {}
+
+concurrent : Array (Task x a) -> Task x (Array a)   -- sugar over scope
+race       : Array (Task x a) -> Task x a           -- sugar over scope
+```
+
+**`Nursery` is indexed by the error type**, so every child of a scope shares the
+scope's error type. That is what makes propagation typed rather than erased; a
+child with a different error type is fitted with `Task.mapError`, visibly. It is
+a real constraint and it is the point.
+
+**`scope` does not complete until every fiber has finished.** `await` is for
+collecting results, not for handling errors — an unawaited failure cannot vanish,
+because §N9.3 propagates it regardless.
+
+`Process.Id` and `Process.kill` disappear; `Fiber` and `cancel` replace them.
+
+### N9.3 · Error and cancellation policy
+
+**First failure cancels the siblings and fails the scope.** This is Trio's
+default and it is what Gren's `concurrent` already does, so it is not a new
+behaviour to learn.
+
+Cancellation cascades: cancelling a fiber cancels its own scopes and their
+fibers, and every `bracket` release handler in between runs. A variant that
+collects outcomes rather than failing fast (`settled`-shaped) is a package-level
+addition, deliberately not the default.
+
+### N9.4 · `Task.bracket` lands in `core` at M1b — **and this is scheduled work**
+
+Gren's `Task` has no resource-safety combinator at all: no `bracket`, no
+`finally`, nothing. This was found while answering the concurrency question and
+**it is not a concurrency problem**. `portable-core.md` P7's `os` file API
+opens files at M3 with no way to close them on the failure path, in a
+single-threaded runtime with no concurrency anywhere.
+
+So `bracket` and `finally` join `core`'s `Task` at **M1b**, with the rest of the
+`core` rewrite, and `portable-core.md` P2's module table is amended
+accordingly. Release runs on success, on failure, and on cancellation — the
+third case being unreachable at M3 and a constraint on every later scheduler
+(§N7.4).
+
+Structured concurrency's resource guarantee — *children cannot outlive the scope
+that owns the open file* — is worth nothing without it, which is why the two are
+decided together even though only one of them is scheduled.
+
+### N9.5 · The wrinkle: a nursery can escape, and rank-2 would have stopped it
+
+`Task.scope (\n -> Task.succeed n)` hands back a nursery whose scope has closed.
+Haskell stops this with the `runST` rank-2 trick, and **we cannot**: `DESIGN.md`
+§3.3 names the absence of higher-rank types as one of the three properties that
+make monomorphization decidable under D9. This is the second time that absence
+has bitten — `core.md` C7 records the first, where it closed off `ST`-style
+scoped mutation.
+
+The resolution keeps it off the crash path and on the value path:
+
+```gren
+spawn : Nursery x -> Task x a -> Task ScopeClosed (Fiber x a)
+```
+
+Spawning into a closed scope is an ordinary typed failure, not a runtime abort.
+On-brand, and the only option available.
+
+### N9.6 · This does not fight the BEAM
+
+OTP supervision trees **are** structured concurrency — a supervisor owns its
+children's lifetimes — expressed at runtime through child specs rather than
+lexically through scopes. So `Task.scope` maps onto `spawn_link` plus monitors
+plus a wait, and a Geng program written with scopes runs on the BEAM unchanged.
+
+The relationship is one-way: scopes are *more* restrictive than OTP, so
+everything expressible in scopes is expressible in OTP. Genuine OTP supervision —
+restart strategies, `gen_server`, `application` — stays where D17 and P3 put it,
+in the BEAM FFI package, reachable when wanted and not part of the portable API.
+
+### N9.7 · The accepted cost
+
+A real constraint that will annoy people arriving from Go and Erlang, on a
+pattern they consider basic. A long-lived daemon — a connection pool, a metrics
+flusher, a logger — hoists its nursery up to `main` rather than being spawned
+wherever it is first needed. Trio considers that the point: the lifetime becomes
+visible in the program's structure instead of hidden in whichever function
+happened to start it.
+
+If that turns out to be wrong, adding an unstructured `spawn` is additive and
+breaks nothing.
+
+### N9.8 · Corpus obligations
+
+At M1b, for `bracket`:
+
+- `corpus/accept/bracket-release-on-failure` — the release handler runs when the
+  body fails, and the original error survives.
+- `corpus/accept/bracket-nested` — nested brackets release innermost-first.
+- `corpus/reject/no-file-leak` — an `os` program whose body fails closes its
+  file, on every backend.
+
+With the concurrency package:
+
+- `corpus/accept/scope-waits` — `scope` does not complete before its fibers do.
+- `corpus/accept/scope-first-failure` — one child failing cancels its siblings
+  and fails the scope with that child's error.
+- `corpus/accept/scope-cancel-runs-release` — cancellation runs every `bracket`
+  release handler between the fiber and the scope.
+- `corpus/accept/scope-closed` — spawning into an escaped nursery yields
+  `ScopeClosed` rather than crashing.

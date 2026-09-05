@@ -1203,6 +1203,17 @@ O7–O9 were deferred on purpose and are now answered.
 and `divFloor` added), §2.5 (syntax settled; privileged list replaced by D54),
 §6 (all four sub-decisions closed).
 
+**Decided while sketching native concurrency** — `docs/concurrency-native.md`
+is otherwise a not-scheduled design note, but §N9 had to be settled now, because
+once `spawn` is in the tutorials it is unremovable while adding it later is
+additive.
+
+| # | Decision | Where |
+|---|---|---|
+| D55 | **All concurrency is structured; there is no unstructured `spawn` in the portable API.** The argument is Geng-specific: `spawn : Task x a -> Task y Id` discards both the result *and* the error, in the language that deleted exceptions so errors would be values you cannot ignore — and P3 made `Task` the effect vehicle on every runtime. `Task.concurrent` is already a fixed-child-set nursery, so this generalizes what exists | `concurrency-native.md` §N9.1 |
+| D56 | The scope primitive is a **nursery indexed by the error type** — `scope : (Nursery x -> Task x a) -> Task x a` — with `concurrent` and `race` as sugar. First failure cancels siblings and fails the scope, as `_Scheduler_concurrent` already does. A nursery can escape its scope and rank-2 types would have stopped it (the second time D9's absence of higher-rank types has bitten, after `core.md` C7), so spawning into a closed scope is a typed `ScopeClosed` failure rather than a crash | `concurrency-native.md` §N9.2, §N9.5 |
+| D57 | **`Task.bracket` and `Task.finally` join `core` at M1b** — scheduled work, not future work. Gren's `Task` has no resource-safety combinator at all, so P7's `os` file API would open files at M3 with no way to close them on the failure path, in a runtime with no concurrency. Release runs on success, failure and cancellation; the third is unreachable at M3 and constrains every later scheduler. *Amends* `portable-core.md` P2 | `concurrency-native.md` §N9.4 |
+
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
 target," leaving D5 with no scheduled reason to be revisited.
 `docs/concurrency-native.md` §N4 supplies the successor: **a multi-threaded

@@ -115,6 +115,13 @@ evidence.
 - [ ] **Specialization is written twice**, once in Haskell at M1b and once in
       Geng at M2 (`core.md` C11). The one accepted duplication in the plan.
 
+### M1b — resource safety in `Task`
+
+- [ ] **`Task.bracket` and `Task.finally` in `core`** (D57,
+      `concurrency-native.md` §N9.4). Gren has no resource-safety combinator at
+      all; without one, M3's `os` programs leak every file handle on the failure
+      path. Release runs on success, failure and cancellation.
+
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
 Not scheduled work, but constraints on scheduled work.
@@ -133,6 +140,9 @@ Not scheduled work, but constraints on scheduled work.
       assert it, or real concurrency becomes a breaking change (P7).
 - [ ] **Cross-process ordering of the four mandatory `core` effects is
       documented as unspecified** from the start (P1).
+- [ ] **Release handlers hang off the process state, not the C stack**, so that
+      cancellation running `bracket` handlers (D57) is an extension rather than
+      a redesign. Unreachable at M3, where there is no cancellation.
 - [ ] **§4.3c's two reversibility conditions hold**: all allocation behind
       `geng_alloc()`, and D6's ban on Cheney-on-the-MTA. These are now what keep
       D5's *successor* trigger — a multi-threaded native runtime — affordable.
