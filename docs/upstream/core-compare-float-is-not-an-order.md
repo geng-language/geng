@@ -51,7 +51,7 @@ d1 =
 | expression | result | expected |
 |---|---|---|
 | `Dict.count d1` | `4` | 4 |
-| `Dict.keys d1` | `1,2,3,NaN` | — |
+| `Dict.keys d1` | `1,2,3,NaN` | `1,2,3,NaN` |
 | `Dict.get 1.0 d1` | `Just "one"` | `Just "one"` |
 | `Dict.get 2.0 d1` | `Just "two"` | `Just "two"` |
 | **`Dict.get 3.0 d1`** | **`Nothing`** | `Just "three"` |

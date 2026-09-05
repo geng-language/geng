@@ -1,0 +1,14 @@
+# targets: stock-gren, geng-hs
+# why: `_Utils_cmp` answers GT for every comparison involving NaN, in both
+# directions, so `Dict.set nan` is placed by a comparison that is not an order.
+# `3.0` was already in the tree, is still counted and still listed by `keys`,
+# and can no longer be retrieved; the NaN key cannot be retrieved either. No
+# exception is raised, so the loss surfaces as missing data somewhere else.
+# Reported upstream: docs/upstream/core-compare-float-is-not-an-order.md
+# resolved-by: M1b (A2)
+Dict.count d1 = 4
+Dict.keys d1 = 1,2,3,NaN
+Dict.get 1.0 d1 = Just "one"
+Dict.get 2.0 d1 = Just "two"
+Dict.get 3.0 d1 = Nothing
+Dict.get nan d1 = Nothing

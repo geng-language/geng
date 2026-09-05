@@ -1,0 +1,57 @@
+module Case exposing (results)
+
+import Dict
+
+{-| A2: `Dict Float v` is correct with a NaN key among the keys.
+
+Kept apart from `float-eq-total` on purpose. That case asks `compare` and `==`
+directly, which is where the defect lives; this one asks what the defect costs.
+`Dict` is a red-black tree that consults `compare` and nothing else, so a
+`compare` that answers `GT` in both directions does not fail loudly — it routes
+`Dict.set` down a branch that later lookups do not take, and the keys already
+sitting on the other side stop being reachable. `count` and `keys` keep
+reporting them.
+
+That gap between what the structure lists and what it will hand back is the
+reason A2 totalized `compare` rather than documenting it, so it is worth its own
+row in the corpus: the day `_Utils_cmp` is fixed but `Dict` is not, this case
+still fails.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "Dict.count d1", value = String.fromInt (Dict.count d1) }
+    , { name = "Dict.keys d1", value = String.join "," (Array.map String.fromFloat (Dict.keys d1)) }
+    , { name = "Dict.get 1.0 d1", value = maybe (Dict.get 1.0 d1) }
+    , { name = "Dict.get 2.0 d1", value = maybe (Dict.get 2.0 d1) }
+    , { name = "Dict.get 3.0 d1", value = maybe (Dict.get 3.0 d1) }
+    , { name = "Dict.get nan d1", value = maybe (Dict.get nan d1) }
+    ]
+
+
+nan : Float
+nan =
+    0 / 0
+
+
+{-| Three ordinary keys, inserted before the NaN arrives. -}
+d0 : Dict.Dict Float String
+d0 =
+    Dict.empty
+        |> Dict.set 1.0 "one"
+        |> Dict.set 2.0 "two"
+        |> Dict.set 3.0 "three"
+
+
+d1 : Dict.Dict Float String
+d1 =
+    Dict.set nan "nan" d0
+
+
+maybe : Maybe String -> String
+maybe m =
+    when m is
+        Just s ->
+            "Just \"" ++ s ++ "\""
+
+        Nothing ->
+            "Nothing"
