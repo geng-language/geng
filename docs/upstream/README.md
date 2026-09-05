@@ -18,14 +18,21 @@ corpus entry changes colour on its own.
 | `core-pow-negative-exponent.md` | `gren-lang/core` | `accept/pow-negative-exponent` | [core#140](https://github.com/gren-lang/core/issues/140) |
 | `core-stream-write-swallows-exceptions.md` | `gren-lang/core` | — | [core#142](https://github.com/gren-lang/core/issues/142) |
 | `compiler-u-ffff-becomes-a-surrogate-pair.md` | `gren-lang/compiler` | `accept/string-literal-codepoints` | already open as [compiler#384](https://github.com/gren-lang/compiler/issues/384) |
+| `compiler-artifact-cache-is-write-only.md` | `gren-lang/compiler` | — | not yet |
 
-All six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All seven were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a
 corpus case is `module Case exposing (results)` with no effects in it. It came
 out of writing the reproduction for `core-remainder-by-zero-is-nan.md`.
+
+`compiler-artifact-cache-is-write-only.md` has no corpus entry either, and for a
+sharper reason: a corpus case compares what a program *computes*, and this
+report is about what the compiler leaves on disk between two runs of the same
+program. It came out of the fork's own artifact-cache work
+(`docs/m1a-node-types.md` §N10), which had predicted the opposite problem.
 
 `compiler-u-ffff-becomes-a-surrogate-pair.md` was **not** filed: it had already
 been reported, as `compiler#384`, with the same cause and the same two-line

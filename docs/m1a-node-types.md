@@ -274,3 +274,73 @@ identity has to differ. That collides with `gren.json`'s `gren-version` check,
 which every existing project and every corpus case pins to `0.6.6`, so it is
 not a one-line change and it is not urgent — but it has to land **before** the
 first artifact-shape change, not with it.
+
+## N10a · What N10 got wrong, and what the fix turned out to be
+
+The paragraphs above are kept as written. Going to do the work found that the
+hazard they describe cannot happen, for a reason worth more than the hazard was.
+
+Two things were wrong. The smaller one: `~/.cache/gren/<version>/packages` holds
+*package sources* — git checkouts, and the `gren_packages/*.pkg.gz` bundles made
+from them — not compiled dependencies. Sources do not depend on the compiler that
+reads them, so sharing that directory is not a hazard, and the frontend and the
+backend both derive its name from the same version, so changing one half would
+only desynchronise them. It stays as it is.
+
+The larger one: **compiled dependencies are not cached anywhere.** Every build
+recompiles every exposed module of every dependency from source. The only
+compiled artifacts written to disk are the project's *own* modules, in
+`<project>/.gren/<version>/`, and nothing ever reads those back either — the
+reader for `d.dat` was removed upstream in June 2025 and the writer stayed, which
+also made the `.greni` and `.greno` readers unreachable, since `d.dat` is what
+carried the list of modules that could be reused. Measured: a 1201-module project
+rebuilds in 0.84 s with a full cache and 0.99 s with none, and the two-module
+corpus shell is 0.15 s either way. That is
+`docs/upstream/compiler-artifact-cache-is-write-only.md`.
+
+So the demonstration N10 predicted does not reproduce. Compile the
+`accept/string-literal-codepoints` case with stock in a directory, then with the
+fork in the same directory without touching a source file, and the fork answers
+`\u{FFFF} = 65535` over the top of stock's `55295+57343`: stock's artifacts are
+sitting right there and the fork does not look at them.
+
+### The fix, and why it is still worth landing
+
+What N10 was reaching for survives the correction, and gets sharper. The
+directory name is the *entire* guard on the artifact format — the files carry no
+version tag of their own, and `Data.Binary` will happily decode a record written
+by a different compiler into garbage rather than an error. Keying that name on
+the language version is keying it on the wrong thing: the language version is
+what a project's `gren-version` is checked against, and the fork answers that
+question the same way stock does **on purpose**, so that every existing project
+and every corpus case still compiles. Two compilers agreeing there says nothing
+about their artifacts. The fork is exactly that case.
+
+So `.gren/` is now keyed on the compiler *build*:
+
+```
+.gren/0.6.6/                        stock
+.gren/0.6.6-geng.b6a3e070c82cdbf1/  the fork
+```
+
+`Directories.artifactKey` is the language version, the fork's name, and a
+64-bit FNV-1a fingerprint of the backend executable — its canonical path, its
+size and its modification time. `V.compiler` is untouched at `0.6.6`, so nothing
+about `gren-version`, `gren init` or a package's constraint moves.
+
+Fingerprinting the binary rather than bumping a revision by hand is the whole
+point: every rebuild of the fork gets a fresh key, so an artifact can never
+outlive the compiler that wrote it. The alternative — a `-geng.1` bumped when
+someone remembers an artifact changed shape — fails silently in exactly the case
+that matters, and M1a is a milestone whose business is changing the IR. It costs
+nothing to be strict about: as measured above, there is no work to lose.
+
+This lands **before** the first artifact-shape change, as N10 asked, and it is
+now also a precondition for something N10 did not anticipate — turning the cache
+back *on*. Geng will want one: it has more passes than Gren, and a BEAM backend
+to come. Restoring a cache whose key names the language version would build the
+silent-mismatch bug in on day one.
+
+What is deliberately *not* done: the write-only cache is left alone. Deleting the
+dead writes, or reviving `d.dat`'s reader, is upstream's decision to make in
+upstream's shape, and the fork carrying a diff there buys nothing today.
