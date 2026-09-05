@@ -100,10 +100,12 @@ class Inspect a where
 `==` and `/=` desugar to `eq`; `<`, `>`, `<=`, `>=`, `max`, `min`, `clamp`
 desugar to `compare`.
 
-**`Inspect` is permanently derivation-only**, unlike `Eq` and `Ord`. Its output
-format is documented as unstable (D16), and a user-overridable instance would
-undercut that. Users wanting controlled output write an ordinary function; a
-separate `Display` class is a later decision, not this one.
+**`Inspect` is user-implementable, exactly like `Eq` and `Ord`.** Its output
+format is still documented as unstable (D16) — those two properties are
+independent, as Rust demonstrates: `Debug` is derivable, manually
+implementable, *and* explicitly unstable, and manual impls exist precisely so
+`HashMap` does not print its buckets. See §2.5 for why this is a correctness
+requirement rather than a convenience.
 
 ### 1.2 Closed classes — compiler-known membership
 
@@ -146,17 +148,18 @@ constraints from published signatures.
 
 ### 2.1 The rule
 
-Derivation is **implicit and structural**: a type derives `C` iff every
-component type derives `C`. No `deriving` clause is written.
+For **transparent** types, derivation is **implicit and structural**: a type
+derives `C` iff every component type derives `C`, and no `deriving` clause is
+written. Abstract types are the exception and are covered by §2.5.
 
 | Type | Derives `C` when |
 |---|---|
 | primitive (`Int`, `Float`, `String`, `Char`, `Bool`, sized ints) | compiler-provided instance |
 | record | every field type derives `C` |
-| custom type | every variant payload derives `C` |
+| custom type with exposed constructors | every variant payload derives `C` |
 | `Array a` | `a` derives `C` |
 | function | **never**, for `Eq`, `Ord`, `Inspect` |
-| opaque type from another package | the package publishes the derivation (§2.4) |
+| abstract type (constructors not exposed) | **never implicitly** — its module supplies instances (§2.5) |
 
 Recursive and mutually recursive types are handled coinductively — assume the
 group derives `C`, check the components, and the assumption stands if nothing
@@ -185,22 +188,88 @@ unboundedly, so structural derivation cannot diverge.
   excluded it. Harmless, and an improvement.
 - **Custom types and records become `Dict`/`Set` keys.** The headline win.
 
-### 2.4 Opaque types — the one place derivation is not automatic
+### 2.4 The class set is part of the published interface
 
-A package exposing `type Foo` without its constructors hides the structure, so
-downstream code cannot derive anything for it. The package must publish which
-classes `Foo` satisfies as part of its interface.
+Whatever instances a type ends up with — derived implicitly (§2.1) or supplied
+by its module (§2.5) — the resulting **class set is published with the type**.
+Downstream code needs it to know whether `Foo` can be a `Dict` key, and for an
+abstract type it is the *only* way to know.
 
-Since derivation is implicit (§2.1), the compiler can *compute* the class set
-from the underlying definition — no new syntax is needed at the definition site.
-The class set becomes part of the published package interface.
+**This makes the class set a semver-relevant property**, which is a feature. For
+a transparent type, adding a function field removes `Eq` from it, and that is a
+breaking change to every downstream `Dict Foo v`. Gren already has the machinery
+to catch this — `gren diff` / `gren bump` (`terminal/Package/Diff.hs`,
+`Bump.hs`) — and it must be taught to compare class sets.
 
-**This makes the derived class set a semver-relevant property**, which is a
-feature: adding a function field to a record inside an opaque type silently
-removes `Eq` from it, and that is a breaking change to every downstream
-`Dict Foo v`. Gren already has the machinery to catch this — `gren diff` /
-`gren bump` (`terminal/Package/Diff.hs`, `Bump.hs`) — and it must be taught to
-compare class sets.
+### 2.5 Abstract types do not implicitly derive
+
+**Structure is the meaning only when structure is public.** An abstract type — one
+whose constructors are not exposed — derives nothing implicitly. Its module
+either writes instances or publishes none.
+
+#### The evidence: Gren already needs this, and already does it by hand
+
+Two kernel workarounds are load-bearing in Gren today, both for `Dict` and `Set`:
+
+| Site | What it does | Why |
+|---|---|---|
+| `Gren/Kernel/Debug.js:90-107` | special-cases `Set_gren_builtin`, `RBNode_gren_builtin` so `toString` prints `Set [...]` / `Dict {...}` | the derived rendering would be red-black tree internals |
+| `Gren/Kernel/Utils.js:38-48` | special-cases the same tags in `_Utils_eqHelp`, converting both sides to content lists before comparing | **the derived answer is wrong** |
+
+The second is the important one. Two dictionaries with identical contents
+inserted in different orders have **different tree shapes**, so structural
+equality reports equal dictionaries as unequal. The special case exists to
+correct that, not to prettify it.
+
+Note also the `__PROD` variant of the equality hack: it cannot string-match,
+because constructor tags become integers under `--optimize`, so it tests
+`x.$ < 0`.
+
+Four consequences:
+
+1. This was never an `Inspect` concern — it hits `Eq` and `Ord` identically, on
+   the same types.
+2. It is a **correctness** requirement, not polish.
+3. It is already load-bearing, for the two most-used data structures in the
+   language.
+4. **The existing mechanism cannot survive our decisions.** It is
+   kernel-privileged and unavailable to any user package; §3.3 of `DESIGN.md`
+   removes the runtime walker it patches; §3.5 removes the kernel splicer that
+   injects it. There is no successor unless one is designed.
+
+#### The rule
+
+- **Transparent types** (records, custom types with exposed constructors) derive
+  implicitly, per §2.1. Their structure is public, so structural semantics are
+  the right default.
+- **Abstract types** derive nothing implicitly. The defining module supplies
+  instances, or the type has none and cannot be a `Dict` key, compared, or
+  inspected.
+- An abstract type whose structural derivation *is* correct
+  (`type UserId = UserId Int`) asks for it explicitly — one line, rather than
+  every abstract type having to remember to *suppress* a wrong one.
+- A manual instance in the type's **defining module** overrides the implicit
+  derivation. The orphan rule (D11) prevents anyone else from overriding.
+
+This kills the silently-wrong-instance hazard at the root. The alternative —
+implicit derivation everywhere plus an obligation to override — makes
+correctness the opt-out, and `Dict` is proof that people will miss it.
+
+#### Interim, under D10
+
+Until user-written instances are implemented, `core`'s abstract types
+(`Dict`, `Set`, and any others) get **compiler-provided instances from a
+privileged list**, exactly as the primitives do. Zero new machinery: the list
+already has to exist for `Int`, `String` and `Char`. It replaces Gren's
+tag-matching with something type-directed, and it becomes an ordinary
+user-written instance once D10 opens up.
+
+#### Syntax
+
+Left open. Whatever spells "this abstract type derives `Eq` structurally" and
+"here is my `Inspect` for it" — standalone deriving, a clause on the type, or
+instance declarations — is a surface question, not a semantic one, and it should
+be settled with the rest of the instance syntax when D10 is implemented.
 
 ---
 
@@ -258,7 +327,9 @@ will be asked for immediately and repeatedly.
 - **User-written instances** (D10 — later, additive).
 - **Superclasses** (§1.3 — later, non-breaking).
 - **Multi-parameter classes, functional dependencies, associated types** (D11).
-- **A `Display` / `Show` class** distinct from `Inspect` (§1.1).
+- **A `Display` / `Show` class** distinct from `Inspect`. When it arrives it is
+  **never derivable** — the Rust `Debug` / `Display` split. User-facing text is a
+  deliberate authoring act; debug rendering is not.
 - **Implicit numeric widening** (§4).
 
 ---
@@ -274,11 +345,9 @@ will be asked for immediately and repeatedly.
 3. **`remainderBy` / `modBy` on unsigned types** — the two differ only for
    negative operands, so on `UInt32`/`UInt64` they coincide. Keep both in
    `Integral` for uniformity, or expose one?
-4. **Does `Inspect` bottom out on opaque types it cannot see into?** A package
-   may want `inspect` on its opaque type to print something meaningful rather
-   than `<Foo>`. Since `Inspect` is permanently derivation-only (§1.1), the
-   package cannot supply one. This may be the one case that justifies an
-   exception — or the argument for a `Display` class after all.
+4. ~~Does `Inspect` bottom out on opaque types?~~ **Settled — see §2.5.**
+   `Inspect` is user-implementable, and abstract types derive nothing
+   implicitly. The surface syntax for both remains open and rides with D10.
 
 ---
 
@@ -298,5 +367,10 @@ Per `DESIGN.md` §8, these belong in the conformance corpus from the start:
 - `String` ordering agrees with codepoint order across multi-byte UTF-8.
 - The defaulting rule of §0: an exported polymorphic numeric constant with no
   concrete use compiles, and lands on `Int` / `Float` as specified.
-- Adding a function field to a record inside an opaque type is reported by
-  `geng diff` as a breaking change (§2.4).
+- Adding a function field to a transparent record is reported by `geng diff` as
+  a breaking change to its class set (§2.4).
+- **Two `Dict`s with identical contents built by different insertion orders
+  compare equal**, and inspect identically. This is the case Gren corrects by
+  hand in `_Utils_eqHelp`; it is the regression test for §2.5.
+- An abstract type with no declared instances cannot be used as a `Dict` key,
+  and the error says so rather than reporting a missing structural component.
