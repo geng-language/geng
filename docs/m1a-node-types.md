@@ -160,14 +160,92 @@ place to learn that code than doing it at M4 in Geng.
 
 ## N7 · Obligations
 
-- [ ] A node id on `Can.Expr`, assigned in canonicalization, deterministic in a
+- [x] A node id on `Can.Expr`, assigned in canonicalization, deterministic in a
       fixed traversal order — the same ordering discipline C6 requires of every
       `Map` traversal that can affect Core output, so the two audits are one
-      audit.
-- [ ] Per-node type recording in `Type/Constrain/*`, zonked in `Type/Solve.hs`,
+      audit. *(`Canonicalize.NodeId`, 2026-09-05.)*
+- [x] Per-node type recording in `Type/Constrain/*`, zonked in `Type/Solve.hs`,
       returned alongside the top-level annotations in `Compile.Artifacts`.
-- [ ] A test that every node of every corpus program gets a type, so that
-      "mostly typed" cannot pass. The lowering should not be able to construct
-      a Core node without one.
-- [ ] Measure the effect on `Type/Solve.hs`'s time and allocation before and
-      after, since it is the compiler's floor and this adds to it.
+      *(`CNode`, `Type.Solve.Solved`, 2026-09-05.)*
+- [x] A test that every node of every corpus program gets a type, so that
+      "mostly typed" cannot pass. *(`GENG_CHECK_NODE_TYPES=1`; every node of
+      `core`, `node`, `url` and a 40-module app has one.)*
+- [x] Measure the effect on `Type/Solve.hs`'s time and allocation before and
+      after. *(See N8.)*
+- [ ] Pattern binder types. See N9.
+
+## N8 · What it cost
+
+Compiling `compiler-common`'s 40-module test app on an `-O0` dev build:
+**1.35s → 1.86s, +38%.** Nothing consumes the types yet, so today that is pure
+overhead.
+
+Two parts of it are avoidable and neither is worth doing before there is a
+consumer to measure against:
+
+- Zonking into `Can.Type` is allocation-heavy, and the lowering could read the
+  constraint-level `Type` directly instead.
+- Every module is zonked, including dependencies. Only the module being lowered
+  needs it.
+
+And some of it is not overhead at all: Core needs those types, so the work moves
+rather than disappears once the lowering exists.
+
+Evidence that inference is unchanged: a ~40-module project compiled by stock
+`gren` 0.6.6 and by the fork produces **byte-identical JavaScript**, with the
+coverage check on. `CNode` unifies nothing and allocates no variable, which is
+what makes that possible; recording by converting the type to a variable at the
+current rank could have changed what generalization sees.
+
+## N9 · Patterns need types too, and mostly already have them
+
+Core's `Binder` carries a type, and binders come from patterns: `PVar`, `PAs`
+and `PArray`'s tail. Canonical patterns have no ids and no recorded types, so
+the same question arises one level down — but the answer is different, and
+cheaper.
+
+**Pattern types are derivable top-down** from the pattern's own type, which is
+known at every use site:
+
+| Where a pattern appears | Its type comes from |
+|---|---|
+| `Case scrutinee branches` | the scrutinee's node type |
+| `LetDestruct pattern value _` | the value's node type |
+| `Lambda args body` | the `Lambda` node's own type, which is a function type |
+| `TypedDef _ _ args _ _` | cached on the def already, one `Type` per argument |
+
+and pushing inwards is mechanical: `PCtor` already caches a `Type` per argument
+(`PatternCtorArg._type`), a record pattern's fields come from the record type,
+an array pattern's elements from the element type.
+
+**One gap: an untyped `Can.Def` in a `let`.** `Def name args body` has no
+recorded type and no id, so its argument patterns have no root to push from.
+The type exists — `constrainDef` builds it as `tipe` and puts it in the `CLet`
+header — it is just not recorded.
+
+The cheap fix is a `NodeId` on `Can.Def` and one more `CNode`, which is the
+same mechanism again and a much smaller blast radius than ids on every pattern
+(`Can.Pattern` is referenced in nine files, `Can.Def` in about six). Ids on
+patterns are the alternative and would be uniform, but they buy nothing the
+top-down derivation does not already give.
+
+## N10 · The fork shares stock's artifact cache
+
+Not about types, but found while measuring, and it will bite:
+
+`Directories.getCacheDir` keys the package artifact cache on
+`~/.cache/gren/<compilerVersion>/`, and the fork still reports `0.6.6`. So a
+project compiled by stock `gren` and then by the fork reuses the other's
+compiled dependencies.
+
+Harmless today — the two produce byte-identical output, which is exactly the
+property the fork point should have — and **dangerous the moment Core changes
+the shape of a compiled artifact**, which is M1a. At that point a stale
+artifact is not a wrong answer, it is a crash or a silent mismatch inside the
+compiler.
+
+The fix is that the fork's cache must be its own, which means the fork's
+identity has to differ. That collides with `gren.json`'s `gren-version` check,
+which every existing project and every corpus case pins to `0.6.6`, so it is
+not a one-line change and it is not urgent — but it has to land **before** the
+first artifact-shape change, not with it.
