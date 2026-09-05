@@ -32,11 +32,31 @@ Double)` declarations and the ambiguity machinery around them:
 > An unresolved `Num a` defaults to `Int`. An unresolved `Fractional a`
 > defaults to `Float`. There is no user-facing defaulting declaration.
 
-This is rare in practice — whole-program monomorphization from `main` resolves
-almost everything concretely, and Geng has no `read`-shaped function to generate
-Haskell's classic ambiguities (`String.toInt : String -> Maybe Int` is
-monomorphic). It is needed for exported polymorphic numeric constants and for
-REPL expressions.
+**Amended: the first draft of this section said "this is rare in practice" and
+gave the wrong two examples. Both claims are wrong.**
+
+It is not rare. A numeric type variable is ambiguous whenever it does not reach
+the result type, and that happens in utterly ordinary expressions:
+
+| expression | why ambiguous |
+|---|---|
+| `inspect (1 + 2)` | `Num a, Inspect a`; result is `String` |
+| `Array.length [ 1, 2, 3 ]` | `Num a`; result is `Int` |
+| `1 < 2` | `Num a, Ord a`; result is `Bool` |
+
+Whole-program monomorphization does not help, because it runs *after* type
+checking — the solver has to close `a` before any of it happens.
+
+The two examples originally given were both wrong. **Exported polymorphic
+numeric constants are not an ambiguity case at all**: `zero : Num a => a` is
+legitimately polymorphic and resolved at each use site. And **there is no REPL**
+— one is not planned and not wanted, so it cannot justify anything.
+
+Geng does still avoid Haskell's *worst* ambiguities, because it has no
+`read`-shaped function: `String.toInt : String -> Maybe Int` is monomorphic. But
+the defaulting rule is load-bearing on everyday code, not a corner case, which
+makes §0.1's rejection of "ambiguity is a hard error" firmer rather than
+weaker — that option would demand an annotation on `inspect (1 + 2)`.
 
 **D11 should be amended to "a closed mechanism with one fixed defaulting rule."**
 

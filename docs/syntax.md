@@ -303,11 +303,40 @@ everything, because that is what `(..)` meant. Narrowing the list afterwards is
 a human judgement the tool must not pretend to make. Worth saying plainly, so
 nobody expects the tool to produce a good API.
 
-## S8 · Still open
+## S8 · `Debug` is dev-only, and `Debug.log` is an optimization barrier — **DECIDED**
+
+`core/src/Debug.gren:55` is:
+
+```gren
+log : String -> a -> a
+```
+
+An impure function typed as pure — **exactly what S2 forbids**. It survives in
+Gren because nothing reorders it. Under R1 it would not: DCE, CSE and inlining
+may call it once instead of a thousand times, hoist it out of a loop, or delete
+it entirely, so `Debug.log` would stop working precisely in the situations you
+reach for it.
+
+The resolution keeps it and makes the compiler honour it:
+
+- **`Debug` stays dev-only**, as Gren already documents it — *"not available for
+  use in packages or production"* (`Debug.gren:3-4`). A `Debug` reference is
+  rejected in a package and in an optimized build.
+- **`Debug.log` is a Core primitive that passes may not touch.** It may not be
+  eliminated, duplicated, reordered with respect to another `Debug.log`, hoisted
+  out of a loop, or moved across a `Task` boundary. It is a barrier, and every
+  Core→Core pass must know it.
+- `Debug` exposes `log` and `todo` only. `Debug.toString` is gone — D16 replaced
+  it with `inspect`, which is total, available everywhere, and pure.
+
+This is the one sanctioned exception to S2, and it is affordable exactly because
+it cannot appear in a package or a release build.
+
+## S9 · Still open
 
 Nothing here.
 
-## S9 · Corpus obligations
+## S10 · Corpus obligations
 
 - `corpus/reject/infix-declaration` — an `infix` declaration is rejected, in a
   first-party package as well as a third-party one.
@@ -324,6 +353,10 @@ Nothing here.
 - `corpus/reject/import-exposing-all` — `import X exposing (..)` is rejected,
   while `import X exposing (Type(..))` compiles and the implicit preamble still
   puts `Basics` in scope.
+- `corpus/reject/debug-in-package` — a `Debug` reference in a package is
+  rejected, and so is one in an optimized build.
+- `corpus/accept/debug-log-barrier` — `Debug.log` inside a loop runs once per
+  iteration in a dev build, and is not hoisted or deduplicated.
 - `corpus/reject/module-exposing-all` — `module X exposing (..)` is rejected in
   an application as well as a package, while `module X exposing (Type(..), f)`
   compiles.

@@ -97,6 +97,13 @@ Each document ends with its own obligations. Collected:
 The corpus today holds one entry: `corpus/reject/polymorphic-recursion`, the D9
 evidence.
 
+**Expected outputs are authored, never captured** (D68). Stock Gren is a valid
+oracle only until M1b, where D2, D8 and the class signatures deliberately
+diverge. After that, cross-backend agreement is all the harness proves, and four
+backends agreeing on a wrong answer is a passing test — so every expected output
+is written from `docs/arithmetic.md` and the other specifications, not recorded
+from a run.
+
 ### Named risks
 
 - [ ] **The FFI subscription mechanism.** `portable-core.md` P3 removed

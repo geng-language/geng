@@ -1099,6 +1099,17 @@ don't have — worth building the harness early, given SEED.md's emphasis:
 11. **`inspect` output is byte-identical across backends** for every corpus
     type.
 
+**The corpus's expected outputs are the specification, and must be written by
+hand.** §9 item 2 has the harness run against stock Gren before the fork
+diverges, which is right — but D2, D8 and the class signatures *deliberately*
+diverge at M1b, so from that point stock Gren is no longer a valid oracle. What
+remains is cross-backend agreement, and four backends agreeing on a wrong answer
+is a passing test. So from M1b onward the oracle is `docs/arithmetic.md`'s tables
+and the corpus's own expected outputs, **authored from the specification and
+never captured from a backend run**. Capturing them is how the first backend to
+run silently becomes the specification — the same failure D63 exists to prevent,
+one level up.
+
 ---
 
 ## 9. What I'd do first, concretely
@@ -1226,6 +1237,10 @@ additive.
 | D62 | **`geng fmt` is canonical, zero-option and ships at M1a**, seeded from the existing `gren-format`. Its one spec-level rule: where a construct may be flat or expanded, **the author's choice is preserved** and everything else is normalized. Not compiler-enforced — a formatter bug must not be a compiler bug | `syntax.md` S4 |
 | D64 | **`import X exposing (..)` is forbidden**; `exposing (Type(..))` and the implicit default-import preamble are unaffected. The argument is not readability: combined with D63's ban on shadowing, `(..)` turns a *non-breaking* upstream release into a downstream compile error, so the names in scope depend on a dependency's version. `core`'s uses are dominated by a `Basics` import redundant with the preamble, so the migration there is ~zero | `syntax.md` S6 |
 | D65 | **`module X exposing (..)` is forbidden too**, in applications as well as packages; `exposing (Type(..))` stays. Different argument from D64: under R1 it defeats unused-code *reporting*, because with no private helpers nothing is ever provably unused — DCE still deletes the code, but the compiler can never tell you about it. Requires `geng test` to define a single-exported-value convention so a forgotten export cannot silently disable a test | `syntax.md` S7 |
+| D66 | **`Debug` is dev-only and `Debug.log` is an optimization barrier.** It is an impure function typed as pure — exactly what D60 forbids — and under R1 the passes would elide, hoist or deduplicate it. Kept as the one sanctioned exception, affordable only because `Debug` is rejected in packages and in optimized builds. `Debug.toString` is gone; D16 replaced it with `inspect` | `syntax.md` S8 |
+| D67 | **Geng is BSD-3-Clause**, carrying the upstream notices — Evan Czaplicki's and The Gren CONTRIBUTORS'. A fork-point decision with D55's asymmetry: relicensing once outside contributors exist is effectively impossible | `LICENSE` |
+| D68 | **The corpus's expected outputs are the specification and are authored, never captured.** Stock Gren stops being a valid oracle at M1b, where D2, D8 and the class signatures deliberately diverge; from there, cross-backend agreement alone would let four backends agree on a wrong answer | §8 |
+| D69 | **No REPL.** Not planned, not wanted. `classes.md` §0 cited REPL expressions as a justification for the defaulting rule; that justification is withdrawn, and the rule is *better* supported without it — ambiguity turns out to be common, not rare | `classes.md` §0 |
 | D63 | **Small specifications pinned**: strict left-to-right evaluation of arguments, record fields and array literals; an out-of-range integer literal is a compile error rather than a wrap; shadowing stays forbidden; source escapes match R5's `inspect` set; top-level recursive value bindings are rejected | `syntax.md` S5 |
 
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
