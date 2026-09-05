@@ -111,16 +111,29 @@ requirement rather than a convenience.
 
 ```gren
 class Num a          -- Int, Int64, UInt32, UInt64, Float, Float32
-    (+), (-), (*), negate, abs, (^)
+    (+), (-), (*), negate, abs, (^),
+    addChecked, subChecked, mulChecked, negateChecked, absChecked, powChecked
 
 class Integral a     -- Int, Int64, UInt32, UInt64
-    (//), remainderBy, modBy
+    (//), divFloor, remainderBy, modBy,
+    divChecked, remainderByChecked, modByChecked
 
 class Fractional a   -- Float, Float32
     (/), isNaN, isInfinite
+
+class Bits a         -- Int, Int64, UInt32, UInt64
+    and, or, xor, complement,
+    shiftLeftBy, shiftRightBy, shiftRightZfBy,
+    shiftLeftByChecked, shiftRightByChecked, shiftRightZfByChecked
 ```
 
 Membership is fixed by the compiler; users cannot add instances, now or later.
+
+**Amended by M0.** `Bits` was added because D2's four integer types left the
+bitwise operations with no home (`arithmetic.md` A5); `divFloor` was added so
+each remainder has a matching division and the names explain themselves
+(A11); the `checked*` family is the safety valve for total-but-wrapping
+arithmetic (A3, A6).
 
 **Closed classes pay no superclass cost.** `Integral a` implies `Num a` and
 `Fractional a` implies `Num a`, but because membership is known by construction
@@ -266,10 +279,9 @@ user-written instance once D10 opens up.
 
 #### Syntax
 
-Left open. Whatever spells "this abstract type derives `Eq` structurally" and
-"here is my `Inspect` for it" — standalone deriving, a clause on the type, or
-instance declarations — is a surface question, not a semantic one, and it should
-be settled with the rest of the instance syntax when D10 is implemented.
+**Settled — see §8.** `@derive(Eq, Ord, Inspect)` on the type declaration says
+"this abstract type derives structurally"; `instance Inspect Path where …` says
+"here is my `Inspect` for it".
 
 ---
 
@@ -324,7 +336,10 @@ will be asked for immediately and repeatedly.
   change than `Eq`/`Ord` — Elm refuses them deliberately, and `Maybe.andThen` /
   `Result.andThen` exist *because* of that refusal. Out of scope here, and a
   separate decision with its own design work.
-- **User-written instances** (D10 — later, additive).
+- **User-written instances** (D10 — later, additive). *Amended by M0:*
+  instance **declarations** land at M1b, restricted to first-party packages, so
+  `core`'s abstract types get ordinary instances rather than a hardcoded list
+  (§8.3). What stays deferred is lifting that restriction.
 - **Superclasses** (§1.3 — later, non-breaking).
 - **Multi-parameter classes, functional dependencies, associated types** (D11).
 - **A `Display` / `Show` class** distinct from `Inspect`. When it arrives it is
@@ -334,20 +349,22 @@ will be asked for immediately and repeatedly.
 
 ---
 
-## 6. Open sub-decisions
+## 6. Sub-decisions — **all closed at M0**
 
-1. **Numeric conversions** — per-module functions (`Int64.fromInt`) or a closed
-   `Convert` class? §4. Leaning per-module: it keeps D11's closure intact.
-2. **Is `^` really `Num`?** `pow` on integers with a negative exponent has no
-   good answer. Options: keep it in `Num` and define negative exponents as a
-   crash or as `0`; split into `Integral`-safe `powInt` plus `Fractional` `(**)`.
-   Gren currently ducks this by having `number` cover both.
-3. **`remainderBy` / `modBy` on unsigned types** — the two differ only for
-   negative operands, so on `UInt32`/`UInt64` they coincide. Keep both in
-   `Integral` for uniformity, or expose one?
+1. ~~**Numeric conversions** — per-module functions or a closed `Convert`
+   class?~~ **Per-module.** Forced rather than preferred: `Convert a b` is
+   multi-parameter, which D11 rules out, and the single-parameter workaround
+   needs one class per source type. `arithmetic.md` A10.
+2. ~~**Is `^` really `Num`?**~~ **Yes**, `Num a => a -> a -> a`, covering both
+   `2 ^ 3` and `2.0 ^ 0.5`. The integer case with a negative exponent truncates
+   toward zero: `0` for every base except `1` and `-1`. `arithmetic.md` A7.
+3. ~~**`remainderBy` / `modBy` on unsigned types** — keep both or expose one?~~
+   **Both**, and `divFloor` joins them so each pairing has its own division
+   identity. They coincide on unsigned types and compile to the same code; a
+   class member exists for every member type, so exposing one would mean
+   splitting `Integral`. `arithmetic.md` A11.
 4. ~~Does `Inspect` bottom out on opaque types?~~ **Settled — see §2.5.**
-   `Inspect` is user-implementable, and abstract types derive nothing
-   implicitly. The surface syntax for both remains open and rides with D10.
+   The surface syntax is now §8.
 
 ---
 
@@ -374,3 +391,97 @@ Per `DESIGN.md` §8, these belong in the conformance corpus from the start:
   hand in `_Utils_eqHelp`; it is the regression test for §2.5.
 - An abstract type with no declared instances cannot be used as a `Dict` key,
   and the error says so rather than reporting a missing structural component.
+
+---
+
+## 8. Instance and deriving syntax — **DECIDED**
+
+This was the last item in §6, and it acquired three customers during M0:
+`Dict`/`Set` (§2.5, where the derived answer is *wrong*), `Path`
+(`portable-core.md` P6, where equality is platform-defined), and every other
+abstract type in `core`.
+
+Two syntactic jobs, different in kind, and the split is Rust's.
+
+### 8.1 Derivation — an attribute
+
+```gren
+@derive(Eq, Ord, Inspect)
+type UserId = UserId Int
+```
+
+Only meaningful on an **abstract** type. Transparent types derive implicitly
+per §2.1, and `@derive` on one is a redundancy error rather than a no-op — the
+whole point of §2.5 is that structure is the meaning only when structure is
+public, and a transparent type has already said so.
+
+Attributes rather than a `deriving` clause on the declaration, for consistency:
+`ffi.md` F1 already establishes `@extern` as how this language annotates a
+declaration, and having two unrelated annotation mechanisms would be worse than
+the Haskell familiarity is worth.
+
+### 8.2 Hand-written instances — a declaration
+
+```gren
+instance Ord Path where
+    compare a b =
+        ...
+
+instance Inspect Path where
+    inspect p =
+        ...
+```
+
+Instances are **not named** and do not appear in `exposing`. They travel with
+the type as its published class set (§2.4), which is what makes the class set a
+semver-relevant property rather than an export decision.
+
+The tempting alternative was attributes for both — `@instance(Ord)` on an
+ordinary function. It works perfectly *today*, because all three open classes
+have exactly one method (`eq`, `compare`, `inspect`), and it falls apart the
+moment D10 opens and a user writes a class with four methods that need
+grouping. A declaration form is the shape that survives.
+
+Cost, accepted: one new declaration form with its own layout rules, in a
+language whose aesthetic is minimal syntax.
+
+### 8.3 What M1b implements — **DECIDED**
+
+**Real instance declarations, restricted to first-party packages.**
+
+§2.5 proposed a hardcoded privileged list for the interim, on the grounds that
+the list already exists for `Int`, `String` and `Char`. That is amended, because
+`core` needs `instance Eq a => Eq (Array a)` — a **recursive** instance, where
+dictionary construction itself recurses. A hardcoded list can only special-case
+that.
+
+So M1b implements:
+
+- instance declarations and `@derive`;
+- enough resolution to discharge recursive instances like `Eq a => Eq (Array a)`;
+- D11's Paterson-style termination check, with no escape hatch.
+
+and rejects instance declarations outside first-party packages. When D10 opens,
+**the restriction simply lifts** — the orphan rule (D11) is the remaining piece,
+and it is a check on the declaration site rather than new machinery.
+
+Cost, accepted: M1b absorbs a real slice of D10 — a resolver and a termination
+checker — on top of classes, D2, D8 and the `core` rewrite it already carries.
+The alternative was writing the table twice, once hardcoded and again as
+declarations, and leaving `core` unable to serve as the example of how instances
+are written.
+
+### 8.4 Corpus obligations
+
+- `corpus/accept/derive-abstract` — an abstract type with `@derive(Ord)` works
+  as a `Dict` key; one without it does not, and the error says so rather than
+  reporting a missing structural component (§7).
+- `corpus/reject/derive-transparent` — `@derive` on a transparent type is a
+  redundancy error.
+- `corpus/accept/instance-recursive` — `Eq a => Eq (Array a)` resolves at
+  several depths.
+- `corpus/reject/instance-nontermination` — an instance violating the Paterson
+  conditions is rejected, with an error naming the offending constraint.
+- `corpus/reject/instance-third-party` — an instance declared outside a
+  first-party package is rejected at M1b, with an error that says it is a
+  restriction rather than an error in the code.

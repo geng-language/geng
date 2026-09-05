@@ -10,11 +10,15 @@ decisions are D25–D45 in §10. Where a section below is superseded by one of
 those, it carries an **Amended by M0** note pointing at the document — the
 original text is kept so the reasoning that led there survives.
 
-The M0 documents: `docs/core.md` (O1), `docs/arithmetic.md` (O2),
+**O7–O9 are closed too**, as D46–D54. Nothing in the register is open; what
+remains is execution.
+
+The documents: `docs/core.md` (O1), `docs/arithmetic.md` (O2),
 `docs/portable-core.md` (O3), `docs/ffi.md` (O4),
-`docs/int64-migration.md` (O5), `docs/representation.md` (O6).
-`docs/open-items.md` records what closing them changed, and what is still
-open (O7–O9).
+`docs/int64-migration.md` (O5), `docs/representation.md` (O6),
+`docs/wasm.md` (O7), `docs/packaging.md` (O8), `docs/classes.md` §8 (O9).
+`docs/open-items.md` records what closing them changed and tracks what is left
+to do.
 
 Background already on disk: `/home/gram/prj/gren-beam/docs/` (survey of eleven
 BEAM languages) and `prototype.md` (a decided BEAM implementation plan). This
@@ -804,6 +808,14 @@ not a primary target for the first milestones, and Boehm is the fastest route to
 "it runs natively." The portable (precise, shadow-stack) collector is revisited
 when wasm matters for a public release.
 
+> **Amended by O7 (D47): the revisit trigger is retired.** It existed because
+> linear-memory wasm needs a collector Boehm cannot be. §4.4 is now decided as
+> **WasmGC only** (D46), and WasmGC needs no collector of ours at all — the host
+> VM owns the heap. So Boehm is the native collector, revisitable for
+> *performance* but no longer scheduled. The two reversibility conditions below
+> still hold and are still worth holding to, because a performance-motivated
+> swap remains possible.
+
 **What keeps that reversible.** The swap is a change in `Low` (§4.3a) rather
 than a change to emitted code everywhere, *provided* two things hold:
 
@@ -896,6 +908,13 @@ process is worst-case under D7's Go host and makes Boehm-in-a-host considerably
 harder.
 
 ### 4.4 WASM — two different targets wearing one name
+
+> **Closed by O7 — see `docs/wasm.md` (D46, D47).** Re-verified September 2026:
+> the analysis below holds, and LLVM still has no WasmGC path. **Position 2 is
+> taken: WasmGC only.** Position 1 was not the free option this section implies
+> — Boehm cannot find roots on wasm, so linear memory costs the D5 revisit, a
+> collector shipped in every module, *and* JS-boundary marshalling. Choosing
+> WasmGC also retires D5's revisit trigger (D47). Original text follows.
 
 There are two wasm stories and only one of them is reachable from §4.3.
 
@@ -1164,10 +1183,29 @@ decisions. `docs/open-items.md` records what closing them changed.
 specified, D33), and §3.3's specialization policy (D31), §3.4's `Cmd`/`Sub`
 proposal (D35), §3.5's "the splicer dies at M2" (D45).
 
-**Open — deferred on purpose**
+**Decided after M0 — the O7–O9 documents**
 
-| # | Question | Where |
+O7–O9 were deferred on purpose and are now answered.
+
+| # | Decision | Where |
 |---|---|---|
-| O7 | WASM position: linear memory, WasmGC, or both; re-verify WasmGC-through-LLVM status before deciding | §4.4 |
-| O8 | Packaging: nested/re-exported modules, multi-package repos, generated-code mangling, the compiled package artifact format | §7 |
-| O9 | `docs/classes.md` §6 sub-decisions: numeric conversion family, `^` in `Num`, `remainderBy`/`modBy` on unsigned types, instance/deriving syntax | `docs/classes.md` |
+| D46 | **WASM is WasmGC only.** Re-verified September 2026: LLVM still has no WasmGC path and no clear route to one; every toolchain that reaches it (Dart, Kotlin, J2Wasm, `wasm_of_ocaml`, Hoot) emits wasm directly and finishes with Binaryen. Linear memory is *not* free — Boehm cannot find roots on wasm — so it would cost the D5 revisit, a shipped collector per module, and JS-boundary marshalling | `wasm.md` W1, W2 |
+| D47 | **D5's revisit trigger is retired.** It existed because linear-memory wasm needs a collector Boehm cannot be; WasmGC needs no collector of ours. Boehm is now the native collector, revisitable for *performance* but no longer scheduled. §4.3c's two reversibility conditions still hold | `wasm.md` W3 |
+| D48 | **A module's `exposing` list may name imported values and types.** Re-exporting a type carries its constructors if they were exposed to the re-exporter. The `type alias` workaround does not work — aliases do not carry constructors, which is the elm-protobuf limitation SEED.md cites | `packaging.md` K1 |
+| D49 | **A repository may publish multiple packages**, each a directory with its own `geng.toml`, versioned independently. Nothing forces it; decided now because the identifier format is in every dependency spec forever | `packaging.md` K2 |
+| D50 | **`geng.toml` declares `runtime` and derives `target`.** The target axis is the set of `@extern` targets (D42), so it cannot drift; an optional declaration that disagrees is a compile error. TOML per SEED.md | `packaging.md` K3 |
+| D51 | The **package artifact** carries the interface, **class sets per type**, instance declarations, `@extern` declarations, both axes, and **serialized Core per module** — the last not optional, since R4 specializes at final link. `geng diff`/`bump` must compare class sets | `packaging.md` K4 |
+| D52 | **Protobuf: one Geng module per `.proto` file**, with a specified mangling, generated by a shipped **`geng protobuf`** subcommand. One module per *message* is forced out by mutual recursion, since Gren forbids circular imports and protoc already forbids circular file imports | `packaging.md` K5 |
+| D53 | **`@derive(Eq, Ord, Inspect)` for structural derivation on abstract types; `instance C T where` for hand-written ones** — Rust's split. Attributes-only was rejected: it works today only because all three open classes have one method each | `classes.md` §8.1, §8.2 |
+| D54 | **M1b implements real instance declarations**, restricted to first-party packages, plus enough resolution for recursive instances (`Eq a => Eq (Array a)`) and D11's Paterson termination check. *Amends* `classes.md` §2.5's hardcoded privileged list, which cannot express the recursive case. D10 opening is then just lifting the restriction | `classes.md` §8.3 |
+
+**Amended after M0:** D5 (no longer provisional, D47), `classes.md` §1.2 (`Bits`
+and `divFloor` added), §2.5 (syntax settled; privileged list replaced by D54),
+§6 (all four sub-decisions closed).
+
+**Still open**
+
+Nothing in this register. What remains is execution: `DESIGN.md` §9's four first
+actions, the corpus obligations named across the nine `docs/` documents, the
+frontend determinism audit (`core.md` C6), and a Go host for the embedding
+handle table (`ffi.md` F8). `docs/open-items.md` tracks them.
