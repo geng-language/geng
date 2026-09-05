@@ -172,7 +172,7 @@ place to learn that code than doing it at M4 in Geng.
       `core`, `node`, `url` and a 40-module app has one.)*
 - [x] Measure the effect on `Type/Solve.hs`'s time and allocation before and
       after. *(See N8.)*
-- [ ] Pattern binder types. See N9.
+- [x] Pattern binder types. See N9. *(A node id on `Can.Def`, 2026-09-05.)*
 
 ## N8 · What it cost
 
@@ -228,6 +228,26 @@ same mechanism again and a much smaller blast radius than ids on every pattern
 (`Can.Pattern` is referenced in nine files, `Can.Def` in about six). Ids on
 patterns are the alternative and would be uniform, but they buy nothing the
 top-down derivation does not already give.
+
+That is what was built. `Canonicalize.NodeId` numbers an untyped `Can.Def`
+before its body, out of the same counter the expression nodes come from, and
+`constrainDef` and `recDefsHelp` each record its `tipe` — the function type the
+solver builds from the argument patterns and the body — with the `CNode` the
+expression nodes already use. `Can.TypedDef` gets no id; its argument types are
+cached on it and the solver has nothing to add.
+
+The coverage check grew a second question, because for a definition presence is
+not the property that matters. `GENG_CHECK_NODE_TYPES=1` now also asserts that a
+definition of *n* arguments has a recorded type with at least *n* arrows, which
+is the invariant the top-down derivation actually rests on: recording the
+*body's* type instead of the function's would satisfy the old check and fail
+this one. Verified by doing exactly that on purpose — the check fires on
+`Dict.partition`'s helper.
+
+Cost: none that a stopwatch can see. Three runs of the 40-module app before and
+after, on the same `-O0` dev build, both sit at 1.9–2.0s; one `CNode` per
+untyped definition does not move a number that N8's whole-module recording
+moved by 38%.
 
 ## N10 · The fork shares stock's artifact cache
 

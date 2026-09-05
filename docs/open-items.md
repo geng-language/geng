@@ -147,16 +147,21 @@ from a run.
 
 ### M1a — before the lowering
 
-- [ ] **Per-node types in the type checker** (`docs/m1a-node-types.md`). Core
+- [x] **Per-node types in the type checker** (`docs/m1a-node-types.md`). Core
       is typed at every node and `core.md` C1 lowers it from "Canonical plus
-      the solved type annotations" — but the frontend produces one annotation
+      the solved type annotations" — but the frontend produced one annotation
       per top-level definition and nothing else, and `AST.Optimized` is
       untyped, so nothing downstream ever needed more. Regions cannot stand in
       for node identity: `detectCycles` gives every nested `Let` in a `let`
-      block the same region. So M1a opens with node identity plus per-node type
-      recording in `Type/Constrain/*` and `Type/Solve.hs`, not with the
-      lowering. It pairs with the frontend determinism audit below, since both
-      are edits to the same phases.
+      block the same region. So M1a opened with node identity plus per-node
+      type recording in `Type/Constrain/*` and `Type/Solve.hs`, not with the
+      lowering. *Done 2026-09-05: `Canonicalize.NodeId` numbers every
+      expression and every untyped `Can.Def`, `CNode` records a type for each,
+      and `GENG_CHECK_NODE_TYPES=1` asserts both that every node has one and
+      that a definition's is the function type. Inference is unchanged — a
+      40-module app compiles byte-identically against stock 0.6.6 with the
+      check on.* The frontend determinism audit below is the other half and is
+      still open; both are edits to the same phases.
 
 ### Named risks
 
