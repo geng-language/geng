@@ -42,6 +42,14 @@ synchronous pure entry points, so a host build has no scheduler and runs no
 and can be constructed purely on any runtime; only *running* one needs a
 scheduler. A host build may name `Time.now` and never execute it.
 
+**`Source` is in `core` and is not a fifth effect** (D71, `ffi.md` F4). It is
+the receive half of a mailbox — `Source.new`, `Source.next`, `Source.close` —
+and it is how every subscription reaches a `Task` now that `Sub` is gone.
+`next` blocks the process and `new` allocates, but neither reaches outside the
+process; they are scheduler primitives like `Task.andThen`, and every runtime
+that executes a `Task` already has a scheduler. So the mandate on a runtime is
+unchanged: four effects, plus a scheduler that can park a process on a queue.
+
 ## P2 · The module table
 
 ### Stays in `core`, `runtime = "any"`
@@ -58,8 +66,9 @@ scheduler. A host build may name `Time.now` and never execute it.
 | `Math` | shrinks and changes character — see below |
 | `Random` | pure generators; `Seed` becomes `UInt32`-based (`int64-migration.md` §M4) |
 | `Time` | `Posix` on `Int64` millis, plus `Duration` (`int64-migration.md` §M3) |
-| `Task` | the type and its combinators, **plus `bracket` and `finally`** (`concurrency-native.md` §N9.4); no interpreter |
-| `Debug` | `Debug.todo` only, dev-only per D16. `Debug.toString` is gone; `inspect` is an `Inspect` method in `Basics` |
+| `Task` | the type and its combinators — `andThen`, `map`, `onError`, `sequence`, **`concurrent`, `race`**, **`bracket` and `finally`** (`concurrency-native.md` §N9.4); no interpreter. `concurrent` and `race` stay here, where Gren has `concurrent` today, and are *specified* as a scope with a fixed child set; the general `scope`/`spawn` form is the concurrency package's (D56, amended in review) |
+| `Source` | `new`, `next`, `close` — the mailbox a `Task` reads events from (D71, `ffi.md` F4). Scheduler primitive, not an effect |
+| `Debug` | `Debug.todo` and `Debug.log`, dev-only per D16 and `syntax.md` S8 (`log` is an optimization barrier). `Debug.toString` is gone; `inspect` is an `Inspect` method in `Basics` |
 
 **`Math` is now two different things merged.** Its `round`, `floor`, `ceiling`,
 `truncate` move to the conversion family (`arithmetic.md` A10, as `Int.round`
@@ -111,8 +120,9 @@ in a package.
 
 ## P3 · `main`, TEA, and the death of `effect module` — **DECIDED**
 
-> **`main : Task x {}` is the entry point on every runtime. `Cmd`, `Sub`,
+> **`main : Task Never {}` is the entry point on every runtime. `Cmd`, `Sub`,
 > `Platform.worker` and the `effect module` construct leave the language.**
+> *(Amended from `Task x {}` by D72 — see P8.)*
 
 TEA is not removed — it is demoted from language to library. `Browser.*` and
 node's `defineProgram` keep the full Elm Architecture, built on `Task` plus a
@@ -129,11 +139,16 @@ rewritten. Ports are effect managers too (`_Platform_outgoingPort` /
 `_Platform_incomingPort` synthesize entries in `_Platform_effectManagers`), so
 the port mechanism is rebuilt on the same replacement.
 
-The replacement: a package that owns a long-lived subscription registers a
-source with its runtime through the §3.5 FFI, rather than through
-compiler-privileged `Router` / `sendToSelf` / `onSelfMsg`. This is a real risk
-and is recorded as one — every `Sub`-shaped program depends on that mechanism
-existing and working.
+The replacement: a package that owns a long-lived subscription takes a
+`Source msg` from the caller and has its host-side implementation *emit* into
+it through the §3.5 FFI; the program reads the source with `Source.next` in an
+ordinary `Task` loop. No compiler-privileged `Router` / `sendToSelf` /
+`onSelfMsg`. The shape is decided in `ffi.md` F4 (D71) — the first draft's
+callback sketch was type-broken, since a pure `event -> {}` can do nothing —
+and it lands at **M1b** on the JS runtime, because TEA in the browser and node
+packages is rebuilt on it the day `Sub` leaves. It remains the least-exercised
+mechanism in the design until then, and every `Sub`-shaped program depends on
+it.
 
 ### What it buys
 
@@ -234,7 +249,7 @@ harness ignores it.
 | `Os.Path` | the abstract `Path` type and its constructors, accessors and combinators (P6) |
 | `Os.File` | open, read, write, seek (`Int64`), truncate, close, stat |
 | `Os.Directory` | create, read, remove, rename, temp directory |
-| `Os.Env` | environment variables, program arguments, working directory |
+| `Os.Env` | environment variables, program arguments, working directory, and `exit : Int -> Task x Never` for a chosen exit status (P8) |
 | `Os.Process` | spawn, wait, exit status. **Not** `fork`; not Geng-level concurrency |
 | `Os.Net` | post-M3 |
 
@@ -278,12 +293,17 @@ Single-threaded, blocking, Linux only. What it supports at M3:
 | `Task.andThen`, `map`, `sequence`, `onError` | direct interpretation |
 | `Task.concurrent` | **runs sequentially** — see below |
 
-**`Task.concurrent` runs its tasks in order rather than being refused.** For
-pure tasks concurrency is unobservable except in timing, and this keeps
-`core`'s `Task` API genuinely portable instead of having a hole in it on one
-runtime. Interleaving of effects differs from JS and BEAM; that is documented,
-and it is the reason the differential harness must not assert on effect
-interleaving.
+**`Task.concurrent` runs its tasks sequentially, in an unspecified order,
+rather than being refused.** For pure tasks concurrency is unobservable except
+in timing, and this keeps `core`'s `Task` API genuinely portable instead of
+having a hole in it on one runtime. Interleaving of effects differs from JS and
+BEAM; that is documented, and it is the reason the differential harness must
+not assert on effect interleaving. The order is deliberately *not* stated here
+— an implementation, not a semantics (`concurrency-native.md` §N7.3).
+
+**`Source.next` on an empty source** with no pending emitter is a Geng-shaped
+crash at M3, "no event source can deliver", since nothing in a single-threaded
+blocking runtime could ever wake it (`ffi.md` F4).
 
 **Nothing needs to be *refused*.** This is the payoff of P1: `Process`,
 `Cmd`/`Sub`, sockets and timers are packages, and the `os` runtime at M3 simply
@@ -293,14 +313,36 @@ with a clear message, rather than typechecking and then hitting an
 
 macOS and Windows are post-M3 ports, and P5's rules are what keep them cheap.
 
-## P8 · `main` per runtime
+## P8 · `main` per runtime — **amended: `main : Task Never {}` (D72)**
+
+P3 wrote `main : Task x {}`, and that left the failure case unspecified: a
+`main` that fails with an `x` carrying no `Inspect` instance cannot be printed,
+and nothing said what the exit status was. D55's own argument decides it — this
+is the language that deleted exceptions so that errors would be values you
+cannot ignore, and `main` was the one place an error could still fall off the
+end of the program. So:
+
+> **`main : Task Never {}` on every executing runtime.** A program handles its
+> own errors before they reach `main`:
+> `main = run |> Task.onError (\e -> Console.writeErr (inspect e))`.
+
+Exit status is `0` when `main` completes, and non-zero on a crash
+(`Debug.todo`, incomplete match, stack exhaustion). A program that wants a
+chosen non-zero status uses its runtime package's explicit exit (node's
+`exitWithCode`, `Os.Env.exit` on `os`); `core` has no exit, because the browser
+has none.
+
+Rejected: `Inspect x => Task x {}` (prints an unstable format and picks an exit
+status on the program's behalf — the runtime deciding what an error means);
+keeping `Task x {}` and ignoring a failure (the erased error D55 exists to
+forbid).
 
 | runtime | `main` | notes |
 |---|---|---|
-| `browser` | `Task x {}`, produced by `Browser.element`/`document`/`application` | full TEA in the browser package |
-| `node` | `Task x {}`; TEA available via the node package's `defineProgram` | capability tokens acquired in the Task, replacing today's `Init.Task` (`node/src/Init.gren`) |
-| `beam` | `Task x {}` run inside a `gen_server` under a supervisor in an OTP `application` | OTP shapes reachable through the FFI |
-| `os` | `Task x {}`, interpreted synchronously (P7) | |
+| `browser` | `Task Never {}`, produced by `Browser.element`/`document`/`application` | full TEA in the browser package; never completes |
+| `node` | `Task Never {}`; TEA available via the node package's `defineProgram` | capability tokens acquired in the Task, replacing today's `Init.Task` (`node/src/Init.gren`) |
+| `beam` | `Task Never {}` run inside a `gen_server` under a supervisor in an OTP `application` | OTP shapes reachable through the FFI |
+| `os` | `Task Never {}`, interpreted synchronously (P7) | |
 | `host` | **no `main`** | D15: exported pure functions only; no scheduler, no `Task` executed |
 
 Node's permission acquisition — today `Init.await` threading `Init.Task` — is
@@ -320,5 +362,10 @@ constructors unexported.
 - The `geng/regex` package needs a portable engine written in Geng. Not M0
   work, but `String.Regex` leaves `core` at M1b regardless, so anything
   depending on it breaks at that point.
-- The FFI subscription-source mechanism that replaces `effect module` is an
-  **O4 obligation**: P3 depends on it and O4 must specify it.
+- ~~The FFI subscription-source mechanism that replaces `effect module` is an
+  **O4 obligation**: P3 depends on it and O4 must specify it.~~ Specified as
+  `Source` (`ffi.md` F4, D71); its corpus entries are in `ffi.md` F8.
+- `corpus/reject/main-error-type` — a `main : Task String {}` is rejected with
+  an error that names `Never` and suggests `Task.onError` (D72).
+- `corpus/accept/main-exit-status` — a completing `main` exits `0` on node,
+  BEAM and `os`; a crashing one exits non-zero.

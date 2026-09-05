@@ -68,6 +68,54 @@ handle — `prototype.md` §3.3's ambiguity reintroduced on purpose).
 Custom-type constructors are tagged tuples on the BEAM regardless. That is
 idiomatic Erlang and only records were ever in question.
 
+### R2.1 · Scalars, and `Int64` on JS — **DECIDED (D74)**
+
+| | JS | BEAM | native |
+|---|---|---|---|
+| `Int` | `number`, kept an int32 via `\|0` / `Math.imul` (D30) | masked integer | `int32_t` |
+| `UInt32` | `number`, kept unsigned via `>>> 0` | masked integer | `uint32_t` |
+| **`Int64`, `UInt64`** | **`BigInt`**, wrapped with `BigInt.asIntN(64, …)` / `asUintN(64, …)` | masked integer | `int64_t`, `uint64_t` |
+| `Float` | `number` | A1's tagged union | `double` |
+| `Float32` | `number`, always the image of `Math.fround` (A8) | A1, rounded through `<<X:32/float>>` | `float` |
+| `Char` | `number` (C8) | integer | `int32_t` |
+
+D30 measured `Int` and left `Int64` unmeasured, while `ffi.md` F2 said only
+"`BigInt` / `number` per width". Every `Time.Posix` is an `Int64`, so it is
+the most common wide value on the heritage platform and the question could
+not stay open. Three candidates, measured in `bench/js_int64.js` (node 22,
+20M iterations, best of 5):
+
+| workload | float64 (today; wrong past 2^53) | `BigInt` | lo/hi pair of int32 |
+|---|---|---|---|
+| timestamp mix: add a duration, compare, subtract | 3.1 ns/iter | 6.9 — **2.2×** | 7.4 — 2.4× |
+| bare additive loop | 0.6 | 20.2 — 33× | 3.1 — 5× |
+| 64-bit LCG | 1.2 (returns `Infinity`) | 26.1 — 22× | 7.0 — 6× |
+
+**`BigInt`.** The timestamp-shaped workload — which is what `Int64` is *for* on
+JS — pays about 2× either way, and the pair is no better there. Where the pair
+wins, on arithmetic-dominated 64-bit loops, it wins by being a Geng-private
+representation: an object every FFI call has to marshal, that no JS API
+produces or consumes, and that R2 refuses everywhere else. `BigInt` is the
+engine's own exact 64-bit integer; `asIntN` gives D2's wrapping with engine
+guarantees; `BigInt64Array`, `DataView.getBigInt64` and WebCrypto speak it
+directly, so F2's identity marshalling holds.
+
+Cost, accepted: **20–30× on arithmetic-dominated `Int64` loops on JS.** Two
+things bound it. First, the code that wants dense 64-bit arithmetic —
+hashing, LCGs, protobuf varints — is exactly the code D2 gave `Int` and
+`UInt32` for, at a *third faster* than today (D30); `Int64` is for values
+whose bound is set by the outside world (`int64-migration.md` §M1). Second,
+this is a per-backend representation choice that D9 makes unobservable from
+Geng code, so the JS backend may switch a hot path to a pair in a later
+version with zero breakage. What is pinned is the FFI boundary: an `Int64`
+crossing to JS is a `BigInt` (F2), and a `number` safe integer coming *back*
+is accepted and converted, because `Date.now()` returns one (F3).
+
+Rejected: float64 (D30 already showed it returning wrong answers, and above
+2^53 an `Int64` is wrong by construction); the lo/hi pair (above); `number`
+below 2^53 with `BigInt` above (two representations for one type, and
+whichever one a value has becomes observable at every FFI crossing).
+
 ## R3 · Extensible records under specialization — **DECIDED**
 
 Row polymorphism works on every backend, and there is no choice left in it once
@@ -190,3 +238,6 @@ decimal exponent is below −5 or above 20.
   fields in two different orders inspects and compares identically.
 - `corpus/accept/dict-insertion-order` — two `Dict`s with equal contents built
   in different orders inspect identically (`classes.md` §7).
+- `corpus/accept/int64-wrap` — `Int64` and `UInt64` arithmetic at and across
+  the 64-bit boundary, and across 2^53, is bit-identical on all four backends
+  (R2.1).

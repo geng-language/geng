@@ -112,6 +112,11 @@ Type and witness abstraction/application are **separate nodes**, not folded into
 nothing else. After specialization a well-formed Core module contains none of
 them.
 
+`EPrim`'s `PrimOp` is enumerated in C13. `Debug.log` (`syntax.md` S8) is the
+primitive `debug_log`, and it is the one primitive with a pass-visible
+property: it is a barrier no Core→Core pass may eliminate, duplicate, hoist or
+reorder against another `debug_log` or a `task_*` boundary.
+
 ## C3 · Arity is explicit; lambdas and applications are n-ary — **DECIDED**
 
 GHC Core is unary and recovers arity by analysis. Core is **n-ary**, because
@@ -384,6 +389,113 @@ but it front-loads bootstrapping onto the riskiest milestone); Haskell passes
 permanently (no duplication, but a permanent Haskell dependency in the middle of
 the pipeline, which is the thing SEED.md wants gone).
 
+## C13 · The primitive set — **DECIDED (D73)**
+
+C1 promises that a backend can be written from this document. Without this
+section it could not: `EPrim PrimOp [Expr]` named a set nobody had written
+down, and `ffi.md` F7 had `String`, `Array` and `Bytes` "surviving as FFI",
+which on C would have put `Array.get` behind the embedding ABI's handles.
+
+### The rule
+
+> **A primitive exists for an operation on a type whose representation the
+> backend owns** — the six numeric types, `Char`, `String`, `Bytes`, `Array`
+> and its transient — **and for the `Task` and `Source` nodes the scheduler
+> owns.** Everything else in `core` is Geng source.
+
+Three corollaries:
+
+1. **Semantics live in Geng wherever they can.** A primitive is the *raw*
+   operation — wrapping add, IEEE compare, truncating divide with a non-zero
+   divisor. A2's totalized `Eq Float`, A3's zero-divisor rule, A4's shift
+   clamping, A6's `checked*` family, A10's saturating conversions and A11's
+   `divFloor`/`modBy` are all Geng source over the raw primitives. One
+   implementation, and the four backends audit it rather than each
+   reimplementing it.
+2. **Preconditions are the frontend's problem, not the backend's.** Some
+   primitives have them: an in-range index, a non-zero divisor, a shift count
+   in `[0, width)`. User code cannot reach a primitive directly — only `core`
+   names them (below) — and `core`'s wrappers guard every precondition. A
+   backend may treat a violation as unreachable.
+3. **The intrinsics rule.** A backend may replace any `core` function that is
+   Geng source with a native implementation, provided the corpus cannot tell
+   the difference. `String.split` via JS `split` is the motivating case. Geng
+   source is the specification; an intrinsic is an optimization, and a
+   disagreement is a backend bug.
+
+### How `core` names a primitive
+
+```gren
+@prim("i32_add")
+addInt : Int -> Int -> Int
+```
+
+`@prim` is accepted only in the `geng-lang/core` package. This is not a
+package capability of the kind D59 removes — a primitive *is* the language,
+and unlike `@extern` both sides are compiler-known: the compiler checks the
+declared type against its own table and rejects a mismatch. The class
+instances in `Basics` are then ordinary Geng: `instance Num Int` binds `+` to
+`addInt`.
+
+### The table
+
+Names are `<type>_<op>`. Integer types are `i32`, `i64`, `u32`, `u64`; float
+types are `f64` and `f32`. About 150 primitives in total.
+
+| group | primitives | notes |
+|---|---|---|
+| **integer arithmetic**, each of the four | `add sub mul neg` | wrapping (A6) |
+| | `div rem` | truncating; precondition: divisor ≠ 0 and not (`minT`, −1). A3's zero rule and the `minInt // -1` wrap are in the Geng wrapper |
+| | `eq lt` | `compare`, `<=`, `max`, `min` are Geng |
+| | `and or xor not shl shr ushr` | precondition: count in `[0, width)`; A4's clamp is Geng. `shr` (arithmetic) is provided for signed types only — `Bits` on `u32`/`u64` binds both shifts to `ushr` (A11) |
+| **float arithmetic**, `f64` and `f32` | `add sub mul div neg abs sqrt floor ceil trunc` | IEEE correctly rounded; `f32` through `fround` (A8). `round` is Geng over `floor` (half away from zero); `pow` and every transcendental are the fdlibm port (A9) |
+| | `eq lt` | **IEEE**: NaN is unequal and unordered. A2's lawful `Eq`/`Ord` are Geng over these plus `isnan` |
+| | `isnan isinf` | per-backend by necessity (A1's sentinels on BEAM) |
+| **conversions** | `i32_to_i64 u32_to_i64 u32_to_u64 i64_to_i32 u64_to_u32` | sign-extend, zero-extend, low bits. Saturating and checked forms are Geng |
+| | `i32_as_u32 u32_as_i32 i64_as_u64 u64_as_i64` | same-width reinterpretation; identity on native and BEAM |
+| | `i32_to_f64 i64_to_f64 u64_to_f64` | exact; round-to-nearest-even above 2^53 (A10) |
+| | `f64_to_i32_trunc f64_to_i64_trunc` | precondition: finite and in range; A10's saturation and `NaN → 0` are Geng. Both exist so the common `Int` case on JS is `\|0`, not a `BigInt` round trip |
+| | `f32_to_f64 f64_to_f32` | exact; `fround` |
+| | `f64_bits f64_from_bits f32_bits f32_from_bits` | A9's requirement |
+| | `char_to_i32 i32_to_char` | identity; precondition: a scalar value, guarded by `Char.fromCode` |
+| **`str_`** | `length append slice eq cmp` | codepoint length and indices (D8); `cmp` is codepoint order. Precondition on `slice`: `0 ≤ i ≤ j ≤ length` |
+| | `foldl foldr` | codepoint iteration; the only higher-order primitives, and what keeps every traversal O(n) on UTF-8 |
+| | `to_codepoints from_codepoints` | `String ↔ Array Char` |
+| | `index_of` | substring search from an index; `-1` when absent, wrapped to `Maybe` in Geng |
+| | `to_utf8 from_utf8 utf8_valid` | D8's one encoding leak; `from_utf8` has `utf8_valid` as precondition |
+| **`bytes_`** | `length get_u8 slice append eq cmp to_array from_array` | precondition: in-range index; `from_array` elements in `0..255`. Multi-byte and float accessors are Geng over `get_u8` and `*_from_bits`, with the intrinsics rule covering `DataView` |
+| | `bt_new bt_set_u8 bt_to_bytes` | a bytes transient for `Bytes.Encode`, same linear-use semantics as `tr_*` |
+| **`arr_`** | `length get set slice append insert remove` | C7's contract; precondition: in-range index. `pushLast`, `pushFirst`, `map`, `foldl` and the rest are Geng, intrinsics permitted. Literals are `EArray` |
+| **`tr_`** | `new from_array push set get length to_array` | C7's transient, with the copy-on-non-linear-use rule and N7.1's owning-thread check |
+| **`task_`** | `succeed fail and_then on_error concurrent race bracket finally` | the reified `Task` tree the runtime steps; `map`, `sequence` and friends are Geng |
+| | `source_new source_next source_close` | D71's mailbox (`ffi.md` F4) |
+| **`debug_log`** | | the barrier; dev builds only (S8) |
+
+Not primitives, and worth saying so:
+
+- **The four mandatory effects** are `@extern` declarations in `core`
+  (`time_now`, `time_monotonic`, `entropy_seed`, `console_write`,
+  `console_write_err`), because they *do* reach outside the process and each
+  runtime supplies them the way it supplies any other extern.
+- **`inspect`** on every scalar: `String.fromInt` is a digit loop, floats are
+  the Ryu port (R5), strings escape in Geng.
+- **`Bool`**: `&&` and `||` are `ECase`; `not` is Geng; equality is structural
+  derivation over two constructors.
+- **Hashing, `Dict`, `Set`, `Json`, `Random`, `Math`**: Geng source, all of
+  it.
+
+### What this closes
+
+`ffi.md` F7 is amended: `String.js`, `Array.js` and `Bytes.js` become backend
+intrinsics behind these primitives, so `core` contains **no `@externPure`
+declarations at all**. That is what makes `syntax.md` S2's published count
+meaningful — the only package that could have needed hundreds of them has
+zero.
+
+The frontend obligation is the `@prim` type table, one entry per row above,
+checked against `core` at M1b. The M1a Core → C spike (D22) is where the
+`arr_*`, `str_*` and numeric groups are first exercised.
+
 ## C12 · Corpus and follow-on obligations
 
 - **Golden Core** for every corpus entry, byte-compared (`DESIGN.md` §8 item 2).
@@ -401,3 +513,11 @@ the pipeline, which is the thing SEED.md wants gone).
   arity crosses a module boundary and is called.
 - **Frontend audit**: every `Map`/`Set` traversal in `compiler/src/` that can
   affect Core output becomes an ordered traversal (C6). Part of M1a.
+- `corpus/accept/prim-coverage` — one program per C13 group, so a new backend
+  that has not implemented a group fails here before it fails anywhere subtle.
+- `corpus/reject/prim-outside-core` — `@prim` in any package other than
+  `geng-lang/core` is rejected; a `@prim` whose declared type disagrees with
+  the table is rejected in `core` itself.
+- `corpus/accept/intrinsic-agreement` — every `core` function a backend
+  replaces with an intrinsic is exercised against its Geng-source result on a
+  backend that does not replace it (C13, corollary 3).

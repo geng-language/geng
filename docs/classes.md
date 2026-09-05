@@ -32,6 +32,23 @@ Double)` declarations and the ambiguity machinery around them:
 > An unresolved `Num a` defaults to `Int`. An unresolved `Fractional a`
 > defaults to `Float`. There is no user-facing defaulting declaration.
 
+*Completed in review.* The rule as first written covered two of the four
+closed classes. In full:
+
+- A type variable is **defaultable** when it is unresolved after solving and
+  every constraint on it is either a closed numeric class (`Num`, `Integral`,
+  `Fractional`, `Bits`) or an open class that `Int` and `Float` both derive
+  (`Eq`, `Ord`, `Inspect`).
+- A defaultable variable becomes `Float` if `Fractional` is among its
+  constraints, and `Int` otherwise — so `inspect (7 // 2)` and
+  `inspect (and 1 2)` land on `Int`.
+- A variable constrained by both `Fractional` and `Integral` or `Bits` is a
+  **type error**, not a defaulting case: no type is in both.
+- A variable that is unresolved and *not* defaultable — `inspect []`, or a
+  user class alone once D10 opens — is an **ambiguity error** naming the
+  variable and the constraint that could not be discharged (D12).
+- A suffixed literal (`syntax.md` S5) is monomorphic and never defaults.
+
 **Amended: the first draft of this section said "this is rare in practice" and
 gave the wrong two examples. Both claims are wrong.**
 
@@ -532,9 +549,11 @@ So M1b implements:
 - D11's Paterson-style termination check, with no escape hatch.
 
 and rejects **class and instance declarations** outside first-party packages
-(§8.3). When D10 opens, **the restriction simply lifts** — the orphan rule (D11)
-is the remaining piece, and it is a check on the declaration site rather than
-new machinery.
+(§8.3). "First-party" is a package whose `geng.toml` name has the owner
+`geng-lang` — the same shape of check `Pkg.isKernel` was, kept only until D10
+opens (`syntax.md` S1.1). When D10 opens, **the restriction simply lifts** —
+the orphan rule (D11) is the remaining piece, and it is a check on the
+declaration site rather than new machinery.
 
 Cost, accepted: M1b absorbs a real slice of D10 — a resolver and a termination
 checker — on top of classes, D2, D8 and the `core` rewrite it already carries.

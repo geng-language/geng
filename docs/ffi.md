@@ -99,7 +99,8 @@ This is not a new design; it falls out of `representation.md` R2. A Geng record
 | Geng type | JS | Erlang | C |
 |---|---|---|---|
 | `Int` | `number` (int32) | `integer()`, masked | `int32_t` |
-| `Int64`, `UInt32`, `UInt64` | `BigInt` / `number` per width | `integer()`, masked | `int64_t`, `uint32_t`, `uint64_t` |
+| `UInt32` | `number`, kept unsigned via `>>> 0` | `integer()`, masked | `uint32_t` |
+| `Int64`, `UInt64` | **`BigInt`**, wrapped with `BigInt.asIntN(64, …)` / `asUintN` (D74, `representation.md` R2) | `integer()`, masked | `int64_t`, `uint64_t` |
 | `Float` | `number` | `float() \| 'nan' \| 'infinity' \| 'neg_infinity'` (A1) | `double` |
 | `Float32` | `number`, always `Math.fround`ed | as above, 32-bit rounded | `float` |
 | `Bool` | `boolean` | `true` / `false` | `bool` |
@@ -128,7 +129,9 @@ value ever is. Every extern's generated wrapper normalizes its results.
 | type | inbound rule |
 |---|---|
 | `Int` | masked to 32 bits, per D2's wrapping rule |
-| `Int64`, `UInt32`, `UInt64` | masked to width |
+| `UInt32` | masked to width |
+| `Int64`, `UInt64` on JS | a `BigInt` is masked to width; a `number` is accepted **only if it is a safe integer** and is converted, because that is what `Date.now()` and every other JS API hands back; anything else is a boundary crash |
+| `Int64`, `UInt64` elsewhere | masked to width |
 | `Float` on BEAM | a bare Erlang `float()` is accepted; the A1 sentinels are accepted; anything else is a boundary crash |
 | `Float32` | rounded through `fround` / `<<X:32/float>>` |
 | `String` | validated as well-formed UTF-8 (BEAM, native) or well-formed UTF-16 with no lone surrogates (JS) |
@@ -177,7 +180,7 @@ the one to reach last. cgo forbids passing Go pointers that C retains, and a Go
 process runs two collectors with two notions of the stack. The handle discipline
 is exactly what makes it work; if the design survives Go, C and Python are easy.
 
-### Callbacks — the case P3 depends on
+### Callbacks
 
 A Geng closure handed to the host and retained by it is the one place lifetime
 is genuinely bidirectional.
@@ -188,22 +191,98 @@ is genuinely bidirectional.
 | BEAM | the closure is a `fun/N`; the process holding it roots it |
 | C | a handle; the host must `geng_release` it, and the runtime cannot know when the host is done |
 
+Closures cross for the embedding case (F5) and for one-shot completions. They
+are **not** how subscriptions work — see the next section, which amends the
+first draft of this one.
+
+### Subscriptions are pull-based: `Source` — **DECIDED (D71)**
+
 `portable-core.md` P3 removed `effect module` and replaced it with "a package
-that owns a long-lived subscription registers a source through the FFI." That
-mechanism is this: an extern taking a Geng closure, which the runtime retains
-and invokes. It is specified here because P3 depends on it existing.
+that owns a long-lived subscription registers a source through the FFI." The
+first draft of this document sketched that as an extern taking a callback:
 
 ```gren
-@extern(js,     "geng_runtime", "subscribe")
-@extern(erlang, "geng_runtime", "subscribe")
-subscribe : (event -> {}) -> Task x Subscription
-
-unsubscribe : Subscription -> Task x {}
+subscribe : (event -> {}) -> Task x Subscription      -- WRONG, withdrawn
 ```
 
-`Subscription` is abstract and its release is explicit, because on C the
-runtime cannot observe that the host has dropped the callback. Making it
-explicit on every target keeps one rule.
+**That cannot work.** A function of type `event -> {}` is pure and returns
+unit, so the runtime invoking it accomplishes nothing. The only way a callback
+could act is by returning a `Task`, and a runtime that spawns that task outside
+any scope is the unstructured `spawn` D55 forbids, with the error type erased
+on top. The push shape is wrong for a pure language with structured
+concurrency, and it is replaced by the pull shape:
+
+> **Events are delivered into a mailbox that a `Task` reads.** The host pushes;
+> Geng pulls.
+
+```gren
+-- in core, alongside Task (portable-core.md P1)
+type Source msg                                    -- abstract; one reader
+
+Source.new  : Task x (Source msg)
+Source.next : Source msg -> Task x (Maybe msg)     -- blocks the process until
+                                                   -- an event arrives; Nothing
+                                                   -- once the source is closed
+Source.close : Source msg -> Task x {}
+```
+
+An extern that wants to deliver events **takes a `Source msg` argument**. On
+the host side the runtime hands the implementation a mailbox handle and two
+functions, `emit(handle, value)` and `close(handle)`; every emitted value goes
+through F3's inbound normalization for `msg` before it is enqueued. Nothing
+else is new: the extern is an ordinary `@extern` returning a `Task`, and how it
+stops delivering is the package's own business — a second extern that calls
+`removeEventListener`, `demonitor`, or whatever the host has.
+
+```gren
+@extern(js, "geng_dom", "onEvent")
+onEvent : Source msg -> (Event -> msg) -> String -> Element -> Task x Listener
+
+@extern(js, "geng_dom", "removeListener")
+removeListener : Listener -> Task x {}
+```
+
+**Fan-in is free**, and it is what TEA needs: many externs emit into one
+`Source msg`, and the update loop is one process doing `Source.next`. That is
+the whole of `Platform.Sub` — a mailbox and a loop — with no `Router`, no
+`sendToSelf` and no compiler privilege.
+
+Per runtime:
+
+| runtime | `Source` is |
+|---|---|
+| JS | a queue owned by `Scheduler.js`, read with its existing `RECEIVE` node; `emit` enqueues and wakes the reader |
+| BEAM | a `make_ref()`; `next` is `receive {geng, Ref, X} -> X end` — the selective receive P3 already describes, and `emit` is `!` |
+| `os` | a queue in the one-process scheduler (P7). At M3 no host thread can emit, so `next` on an empty source with nothing pending is reported as a Geng-shaped crash, "no event source can deliver", rather than a hang |
+| `host` | never executed (D15) |
+
+Rules:
+
+- **One reader.** Two processes calling `next` on the same source are served in
+  an unspecified order; the corpus may not assert on it (N7.6).
+- **Structured.** A source is a resource: `Task.bracket Source.new Source.close`
+  is the idiom, and a `Source` read inside a `scope` (D56) is closed by the
+  scope's cancellation running the bracket.
+- **Closed is a value.** `next` after `close` returns `Nothing`, never a crash;
+  `close` twice is a no-op.
+- **This is not a fifth effect.** `Source.new` allocates and `next` blocks, but
+  neither reaches outside the process; they are scheduler primitives, and they
+  join `Task.andThen` in `core.md` C13's `task_*` group. Every runtime that
+  executes a `Task` has a scheduler, so nothing is asked of a runtime that P1
+  did not already ask.
+
+Rejected: a callback returning a `Task` (the erased-error unstructured spawn
+above, plus an unspecified interleaving of concurrently delivered callbacks); a
+callback returning a `msg` that the runtime delivers to "the" mailbox (works
+for TEA and for nothing else, and the mailbox would then have to be
+compiler-known); keeping `Sub` (D35's reasons stand).
+
+**The scheduling consequence.** `Source` is needed the day `Cmd` and `Sub`
+leave, because the browser and node packages rebuild TEA on it. That is
+**M1b**, on the JS runtime, not the unscheduled native scheduler of
+`concurrency-native.md` §N6. `Scheduler.js` already has the mailbox and the
+`RECEIVE` node, so the M1b cost is the two runtime functions and the extern
+argument convention, not a scheduler.
 
 ## F5 · The embedding ABI — **DECIDED**
 
@@ -360,11 +439,11 @@ is **deleted** by decisions already made:
 | `Json.js` | 431 | candidate to become ordinary portable Geng source |
 | `Debug.js` | 318 | mostly deleted — the `toString` walker dies with D10 |
 | `Stream.js` | 290 | leaves `core` for the `geng/stream` package (P1) |
-| `String.js` | 275 | **survives as FFI**, reduced by D8 dropping the `*Units` family |
-| `Array.js` | 247 | **survives as FFI** — `Array` and the C7 transient |
-| `Scheduler.js` | 212 | the JS runtime's `Task` interpreter; private, not a language contract |
+| `String.js` | 275 | **becomes backend intrinsics** behind `core.md` C13's `str_*` primitives (D73), reduced by D8 dropping the `*Units` family |
+| `Array.js` | 247 | **becomes backend intrinsics** — the `arr_*` and `tr_*` primitives for `Array` and the C7 transient |
+| `Scheduler.js` | 212 | the JS runtime's `Task` interpreter; private, not a language contract. Its mailbox and `RECEIVE` node are what implement `Source` (F4) |
 | `Utils.js` | 182 | deleted — `_Utils_eq` and `cmp` die with the runtime type walk (D10) |
-| `Bytes.js` | 175 | **survives as FFI** |
+| `Bytes.js` | 175 | **becomes backend intrinsics** behind the `bytes_*` primitives |
 | `Regex.js` | 88 | leaves `core` for the `geng/regex` package (P1) |
 | `Math.js` | 49 | deleted — becomes the fdlibm port in Geng (A9) |
 | `Basics.js` | 48 | mostly deleted — arithmetic becomes Core primitives |
@@ -373,9 +452,18 @@ is **deleted** by decisions already made:
 | `Process.js` | 17 | leaves `core` (P1) |
 | `Char.js` | 13 | deleted — a codepoint is an `Int32` (C8) |
 
-Roughly two thousand lines are gone before anyone writes an `extern`. What
-remains to be written as FFI is on the order of 1,500 lines, concentrated in
-`String`, `Array`, `Bytes` and `Time`.
+Roughly two thousand lines are gone before anyone writes an `extern`.
+
+*Amended by D73.* The first draft had `String`, `Array` and `Bytes` "surviving
+as FFI", which under D60 would have meant on the order of 1,500 lines of
+`@externPure` inside `core` — and on C, an extern receives a *handle* (F2), so
+`Array.get` on the hot path would have gone through the embedding ABI. Those
+three are types whose representation the backend owns, so their operations are
+**primitives** (`core.md` C13), implemented in each backend's runtime and keyed
+by `PrimOp`, not FFI declarations in `core`. What `core` declares with
+`@extern` is then only the four mandatory effects (`Time`, entropy, `Console`),
+and the count of `@externPure` declarations in `core` is **zero** — which is
+what makes S2's published count meaningful for everyone else.
 
 **And the `gren` organization restriction goes with it.** Kernel code is
 restricted today because it is unchecked JS text splicing. An `@extern` is
@@ -409,6 +497,13 @@ here.
   returns `GENG_REENTRANT` (D20).
 - `corpus/accept/embed-handle-lifetime` — a released handle used again returns
   `GENG_INVALID_HANDLE` rather than crashing.
+- `corpus/accept/source-fan-in` — two externs emit into one `Source`, a single
+  reader receives every event, and `next` after `close` is `Nothing` (D71).
+- `corpus/accept/source-bracket` — a `Source` opened under `Task.bracket` is
+  closed when the body fails.
+- `corpus/accept/ffi-int64-boundary` — an `Int64` extern on JS returning a
+  `number` safe integer, a `BigInt`, and an unsafe `number`; the first two
+  normalize, the third is a boundary crash (D74).
 - **A Go host** exercising the handle table under `GOGC=1`, per F4. This is the
   proof obligation for the whole embedding design and it belongs early, not at
   the end of M3.

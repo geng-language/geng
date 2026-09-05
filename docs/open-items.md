@@ -1,8 +1,9 @@
-# Open items — closed
+# Open items
 
-Status: **the register is empty.** O1–O6 were M0; O7–O9 were deferred on
-purpose and are now answered too. Every question in `DESIGN.md` §10 has a
-decision and a document. What remains below is execution, not design.
+Status: **O1–O9 closed; O10–O12 reopened by the 2026-09-05 review.** O1–O6
+were M0; O7–O9 were deferred on purpose and answered. The review then decided
+four blocking gaps (D71–D74), corrected two rationales (D59, D64), and left
+three non-blocking questions open below. None of the three blocks M1a.
 
 | | Question | Deliverable | Decisions |
 |---|---|---|---|
@@ -16,8 +17,67 @@ decision and a document. What remains below is execution, not design.
 | ~~O8~~ | Packaging, namespaces, protobuf | `docs/packaging.md` | D48–D52 |
 | ~~O9~~ | Instance and deriving syntax | `docs/classes.md` §8 | D53, D54 |
 
+| O10 | Unicode-dependent operations | — | **open** |
+| O11 | Package identifier syntax and the application manifest | — | **open** |
+| O12 | The `wasm` name on the extern target axis | — | **open** |
+
 Conventions: `DESIGN §n` is `DESIGN.md`; paths under `core/` and `compiler/`
 are the Gren checkout in `vendor/gren-lang/`.
+
+---
+
+## Reopened by the review
+
+### O10 · Unicode-dependent operations — **open, needed by M1b's `core` rewrite**
+
+`Char.toUpper`, `Char.isAlpha` and the rest of the `Char` predicates,
+`String.toUpper`/`toLower`, the grapheme API D8 promises, and R5's
+"non-printable" all depend on Unicode property tables. Today they are JS
+`toUpperCase()` and friends; on native they would be the libc or ICU the box
+has, and on the BEAM `string:uppercase/1`'s tables. Those disagree by Unicode
+version, so this is `arithmetic.md` A9's hazard again: a corpus program that
+uppercases a string can differ across backends, which holes `DESIGN §8`'s
+harness.
+
+Recommendation: the A9 answer. Tables generated from a **pinned Unicode
+version** into Geng source, shipped in `core`, with `String.toUpper` and
+grapheme segmentation implemented once over them; the Unicode version is part
+of the language version and bumps deliberately. The intrinsics rule
+(`core.md` C13) lets the JS backend keep `toUpperCase` *only* where the corpus
+proves agreement, which for case mapping it will not. Cost: table size in the
+JS bundle, which R1 already flagged as unmeasured. Not decided here because
+the table size is the kind of number that should exist first.
+
+Also under this item: `String.toFloat`, JSON number decoding and S5's float
+literals need a **correctly rounded** decimal → binary parser, stated as a
+requirement. ECMAScript, glibc and musl `strtod` and Erlang's
+`list_to_float` are all correctly rounded in practice, so this may need only
+a corpus entry rather than a port; R5 pins the printing side and should say
+which.
+
+### O11 · Package identifier and application manifest — **open, needed before any package is published**
+
+K2 decided multiple packages per repository *because* the identifier format
+lands in every dependency specification forever — and then did not write the
+format. `name = "geng-lang/core"` has no path segment. `geng.toml` in K3 is a
+package manifest; an application has to *choose* a `target` and a `runtime`,
+and nothing says where.
+
+Recommendation: `owner/repo` for a package at the repository root and
+`owner/repo/path/to/dir` otherwise, with the path taken literally; an
+application manifest is the same file with `[application]` in place of
+`[package]`, carrying `target` and `runtime` as chosen values rather than
+declared constraints. Cheap, but it is the user's identifier format and should
+be chosen rather than defaulted.
+
+### O12 · `wasm` on the extern target axis — **open, decide before M5 but reserve the name now**
+
+D46 makes WasmGC a fourth backend, and F1's `@extern` targets are `js`,
+`erlang` and `c`. A WasmGC module in the browser reaches the host through JS
+imports, so either `@extern(js, …)` is honoured by the wasm backend or there
+is an `@extern(wasm, …)` with its own implementation-file convention. The
+enum value is in every manifest and every package interface, so the *name*
+`wasm` is reserved now even though the rule is M5's.
 
 ---
 
@@ -91,7 +151,9 @@ Each document ends with its own obligations. Collected:
 | `core.md` | §C12 |
 | `ffi.md` | §F8 |
 | `packaging.md` | §K6 |
-| `classes.md` | §7 and §8.4 |
+| `classes.md` | §7 and §8.5 |
+| `syntax.md` | §S10 |
+| `core.md` §C13, `representation.md` §R2.1 | review additions, listed in §C12 and §R6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
 The corpus today holds one entry: `corpus/reject/polymorphic-recursion`, the D9
@@ -106,10 +168,19 @@ from a run.
 
 ### Named risks
 
-- [ ] **The FFI subscription mechanism.** `portable-core.md` P3 removed
+- [ ] **`Source` (D71) at M1b on JS.** `portable-core.md` P3 removed
       `effect module` and every `Sub`-shaped program now depends on the
-      replacement in `ffi.md` F4 existing and working. This is the largest
-      unproven assumption in the design.
+      replacement in `ffi.md` F4. The review found F4's first sketch was
+      type-broken and replaced it with the pull-based `Source`; it is now
+      *specified* but still the least-exercised mechanism in the design, and
+      the browser and node TEA packages are its first customers.
+- [ ] **`geng protobuf` and a Geng protobuf runtime, in M1b.** M2's BEAM
+      backend is a Geng program reading serialized Core, and `core.md` C10
+      requires its serializer to be byte-identical to Haskell's. Both have to
+      exist before M2 starts and neither was scheduled.
+- [ ] **The `@prim` type table** (`core.md` C13), one entry per primitive,
+      checked against `core` at M1b. The M1a Core → C spike is where the
+      numeric, `str_*` and `arr_*` groups are first exercised.
 - [ ] **JS bundle size under R1.** Monomorphizing everywhere is unmeasured until
       M1b ships and may need a fast follow. Accepted knowingly rather than
       mitigated in advance.

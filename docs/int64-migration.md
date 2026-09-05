@@ -88,6 +88,14 @@ measured rather than asserted.
 ~1.1× on code that wants 32-bit semantics — nowhere near the 3× that would have
 reopened it — and the JS side is a correctness fix and a speedup at once.
 
+### JS `Int64` — measured in review
+
+This document left `Int64` on JS unmeasured. `bench/js_int64.js`
+(`devbox run bench:js64`) fills the gap and `representation.md` R2.1 records
+the decision (D74): **`BigInt`**, at ~2.2× on timestamp-shaped code against a
+float64 that is wrong past 2^53, and 20–30× on arithmetic-dominated 64-bit
+loops — which is the code §M1 gives `Int` and `UInt32` to.
+
 ## M3 · `Time` — the API that forced this
 
 `core/src/Time.gren:68` is `type Posix = Posix Int`, and epoch milliseconds

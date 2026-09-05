@@ -70,6 +70,19 @@ no capability available to a `gren`-org package that is unavailable to anyone
 else. `@externPure` (S2) is the one remaining privileged-feeling thing, and it
 is deliberately available to everyone and merely *visible*.
 
+*Amended in review — two caveats, so the claim above is not overstated.*
+
+1. **It holds once D10 opens, not at M1b.** D54 and D70 restrict `class` and
+   `instance` declarations to first-party packages until then, and that gate
+   needs exactly the check `Pkg.isKernel` was: **"first-party" means a package
+   whose `geng.toml` name has the owner `geng-lang`.** The check is temporary
+   and lifts with D10; it is named here so it is not rediscovered as a
+   contradiction.
+2. **`@prim` is `core`-only, permanently** (`core.md` C13). That is not a
+   package capability — a primitive is the language, and the compiler checks
+   the declaration against its own table — but it is a thing only
+   `geng-lang/core` may write, and honesty requires saying so.
+
 ### S1.2 · Binop resolution stops being a pass
 
 Elm and Gren resolve operator precedence during canonicalization, because
@@ -189,6 +202,10 @@ that becomes the specification by accident.
 | **shadowing** | Stays **forbidden**, as Gren has it (`Canonicalize/Environment.hs:139`). Allowing it later is additive |
 | **escape sequences** | Source escapes are exactly `representation.md` R5's set: `\\`, `\"`, `\'`, `\n`, `\r`, `\t`, and `\u{XXXX}` with uppercase hex and no leading zeros. One set for reading and writing |
 | **recursive value bindings** | `x = x + 1` at the top level is a compile error, not a hang. Strictness makes bad recursion a non-termination bug that the frontend can and should catch |
+| **negative literals** *(added in review)* | Gren parses `-1` as `Negate (Int 1)` (`Parse/Expression.hs:88`). The out-of-range check is applied to a literal **after folding a directly enclosing `Negate`**, so `-2147483648 : Int` compiles and `-(2147483648)` does not |
+| **suffixed literals** *(added in review)* | `42i64`, `42u32`, `42u64` and `1.5f32` are literal syntax, typed monomorphically and exempt from defaulting. `Int` and `Float` literals stay bare. This is R5's `inspect` rendering read back, so `inspect (parse s) == s` holds for every numeric literal, not only floats. The suffix does not change the range rule: `3000000000u32` is an error |
+| **unused bindings** *(added in review)* | Gren evaluates every `let` binding and every top-level value whether or not it is used; under R1's DCE an unused one disappears, and the difference is observable through the same crash path that motivates the evaluation-order row. Pinned as the weakest rule both satisfy: **a binding that is used is evaluated no later than its first use; whether an unused binding is evaluated is unspecified, and a crash inside one is not guaranteed to occur.** The corpus may not assert on it either way |
+| **local versus import** *(added in review)* | A local or top-level definition **silently shadows an unqualified import**, as Gren does (`Canonicalize/Environment.hs` `addLocalBoth`; `Environment/Local.hs:44`). The shadowing ban is between locals only. Two imports exposing the same name are an error at the use site, as today |
 
 ## S6 · `import X exposing (..)` is forbidden — **DECIDED**
 
@@ -208,21 +225,34 @@ imports are brought into scope by the compiler, not by a written `exposing
 (..)`, and they are unaffected. `1 + 2` still works in an empty module. This
 is consistent with S1, where the operators are compiler-known anyway.
 
-### Why, precisely
+### Why, precisely — *corrected in review*
 
 The readability argument is the usual one and is not the strongest. The sharp
-argument is that **`(..)` interacts with D63's ban on shadowing to turn a
-non-breaking upstream release into a downstream compile error.**
+argument is that **`(..)` makes the set of names in scope depend on a
+dependency's *version*, so a non-breaking upstream release can be a downstream
+compile error.**
 
-An upstream package adds an export — a minor version under any semver rule.
-Every downstream module that wrote `import Upstream exposing (..)` now has that
-name in scope. If it collides with a local definition, shadowing is forbidden,
-so the module **fails to compile**. The downstream author did nothing, the
-upstream author did nothing wrong, and the build breaks.
+The first draft of this section said the collision was with a *local*
+definition and that D63's shadowing ban made it fail. **That was wrong on
+stock Gren.** A local or top-level definition silently wins over an
+unqualified import: `Canonicalize/Environment.hs`'s `addLocalBoth` returns
+`Local` when the existing entry is `Foreign`, and `Environment/Local.hs:44`
+merges top-level names with a left-biased `Map.union`. The shadowing error is
+raised only between two locals. S5 now pins that rule for Geng too.
 
-`(..)` is therefore not a style preference; it is a mechanism by which the set
-of names in a module depends on a dependency's *version*. K1's re-export makes
-the exposed surface larger and the hazard correspondingly worse.
+The hazard that actually exists needs **two imports**. A module writes
+`import A exposing (..)` and either `import B exposing (..)` or
+`import B exposing (foo)`, and uses `foo` from `B`. `A` then adds a `foo` in a
+minor release. Every use of `foo` in the module is now `AMBIGUOUS NAME`
+(`Env.Ambiguous`, raised at the use site by `findVar`). The downstream author
+did nothing, the upstream author did nothing wrong, and the build breaks. It is
+a narrower trigger than the draft claimed, and it is still a mechanism by
+which the names in a module depend on a dependency's version, which is the
+property that matters. K1's re-export makes the exposed surface larger and the
+hazard correspondingly worse.
+
+The decision stands on that plus readability; it does not need the stronger
+claim, and the stronger claim is withdrawn.
 
 Precedent runs one way: Go has no unqualified imports at all — every use is
 `pkg.Name`. Python's `from x import *` and Haskell's unqualified imports are
@@ -360,3 +390,10 @@ Nothing here.
 - `corpus/reject/module-exposing-all` — `module X exposing (..)` is rejected in
   an application as well as a package, while `module X exposing (Type(..), f)`
   compiles.
+- `corpus/accept/negative-literal-min` — `-2147483648 : Int` compiles and
+  equals `minInt`; `corpus/reject/literal-out-of-range` gains `-(2147483648)`.
+- `corpus/accept/suffixed-literals` — each suffix parses, is typed
+  monomorphically, and round-trips through `inspect`.
+- `corpus/accept/local-shadows-import` — a top-level definition with the same
+  name as an unqualified import compiles and the local is the one used; the
+  same name from two imports is rejected at the use site.

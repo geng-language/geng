@@ -13,14 +13,14 @@ Governing decisions: **D5** (Boehm, now permanent per D47), **D14**
 (trampoline tail calls), **D15/D20** (the embedded runtime is pure,
 synchronous, single-entry), **D17** (no target-specific syntax), **D18** (M3's
 native runtime is synchronous, blocking, single-threaded, Linux only), **P1/P3**
-(`main : Task x {}`; `Process` is a runtime package), **C7** (the `Array`
+(`main : Task Never {}`; `Process` is a runtime package), **C7** (the `Array`
 transient). Background: `gren-beam/docs/concurrency.md`.
 
 ---
 
 ## N1 · The answer: yes, and three decisions actively help
 
-**`main : Task x {}` with `Process` outside `core`** (P1, P3) is the enabling
+**`main : Task Never {}` with `Process` outside `core`** (P1, P3) is the enabling
 one. Concurrency lives in a runtime package, so a future multi-threaded `os`
 runtime adds processes and channels without touching the language, `core`, Core,
 or any other backend. D17's "no target-specific syntax" is not an obstacle here;
@@ -282,7 +282,7 @@ deleted exceptions so that errors would be values you cannot ignore, and `spawn`
 is the single construct in the language that ignores one: it takes a task that
 can fail and returns a handle that cannot tell you it did. `portable-core.md`
 P3 made this sharper rather than softer — with effect managers gone and
-`main : Task x {}` on every runtime, `Task` is now *the* effect vehicle
+`main : Task Never {}` on every runtime, `Task` is now *the* effect vehicle
 everywhere, so every effect that can fail can be thrown into the void by one
 function.
 
@@ -314,9 +314,23 @@ spawn  : Nursery x -> Task x a -> Task ScopeClosed (Fiber x a)
 await  : Fiber x a -> Task x a
 cancel : Fiber x a -> Task Never {}
 
-concurrent : Array (Task x a) -> Task x (Array a)   -- sugar over scope
-race       : Array (Task x a) -> Task x a           -- sugar over scope
 ```
+
+*Amended in review.* `concurrent` and `race` are **in `core`'s `Task`**, not in
+this package — `portable-core.md` P2 and P7 already had them there, and M3's
+single-process interpreter runs them (sequentially, order unspecified). They are
+specified as *equivalent to* a `scope` with a fixed child set, so a program
+written with them behaves identically once the package exists:
+
+```gren
+Task.concurrent : Array (Task x a) -> Task x (Array a)   -- core; ≡ scope + spawn + await
+Task.race       : Array (Task x a) -> Task x a           -- core; ≡ scope + first result
+```
+
+Also in `core`, and the thing every event-driven program reads from:
+`Source msg` (D71, `ffi.md` F4) — a single-reader mailbox. A `Channel` in §N6
+is a `Source` with several writers and a capacity; whether it is a separate
+type or `Source` grown a `send` is one of the §N8 questions.
 
 **`Nursery` is indexed by the error type**, so every child of a scope shares the
 scope's error type. That is what makes propagation typed rather than erased; a

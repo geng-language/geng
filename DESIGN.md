@@ -10,8 +10,10 @@ decisions are D25–D45 in §10. Where a section below is superseded by one of
 those, it carries an **Amended by M0** note pointing at the document — the
 original text is kept so the reasoning that led there survives.
 
-**O7–O9 are closed too**, as D46–D54. Nothing in the register is open; what
-remains is execution.
+**O7–O9 are closed too**, as D46–D54. **Reviewed again 2026-09-05** (D71–D74
+and the amendments listed under "Decided in review" in §10): four gaps that
+would have blocked M1a/M1b are decided, two rationales were corrected, and
+three non-blocking items are reopened as O10–O12 in `docs/open-items.md`.
 
 The documents: `docs/core.md` (O1), `docs/arithmetic.md` (O2),
 `docs/portable-core.md` (O3), `docs/ffi.md` (O4),
@@ -581,8 +583,8 @@ means.
 **This section was a proposal, not a decision.** It is now closed by
 `docs/portable-core.md` (D34–D37), and the answer went further than the
 boundary: **`Cmd`, `Sub`, `Platform.worker` and `effect module` leave the
-language**, `main : Task x {}` on every runtime, and TEA is demoted to a
-package. `core` keeps `Task` plus exactly four mandatory effects. Original
+language**, `main : Task x {}` on every runtime (since narrowed to
+`Task Never {}` by D72), and TEA is demoted to a package. `core` keeps `Task` plus exactly four mandatory effects. Original
 text follows.
 
 What M0 actually needs is not the scheduler but the *boundary* (O3):
@@ -989,6 +991,12 @@ gated on byte-identical Core.
   closed `Num` / `Integral` / `Fractional`, implement the defaulting rule, and
   specialize (or emit dictionary code) for JS. Rewrite `core` against the new
   signatures, `Int`, and `String`. `core` is not published until M1b lands.
+  *Added in review:* M1b also carries **`Source` on the JS runtime** (D71),
+  because the browser and node packages rebuild TEA on it the day `Sub`
+  leaves; and **`geng protobuf` in the Haskell compiler plus a Geng protobuf
+  runtime library** (`packaging.md` K5), because M2's BEAM backend is a Geng
+  program that reads serialized Core and C10 requires its serializer to be
+  byte-identical to Haskell's. Neither was on the milestone list.
 - **M2 · Second backend from Core — BEAM.** Written in Geng, consuming
   serialized Core. Proves the IR boundary is real, and builds the self-hosting
   muscle on 4k lines instead of 38k.
@@ -1178,7 +1186,7 @@ decisions. `docs/open-items.md` records what closing them changed.
 | D32 | **Records are Erlang maps on the BEAM**; constructors are tagged tuples. Structural records *are* maps, and maps are what OTP speaks | `representation.md` R2 |
 | D33 | The **`inspect` format is written out and pinned**: single-line, alphabetical record fields, suffixes on non-default numeric types, shortest-round-trip floats. Extends D16 from "pinned" to specified | `representation.md` R5 |
 | D34 | **`core` is pure computation, `Task`, and four mandatory effects** — wall clock, monotonic clock, OS entropy, stdout/stderr. `Crypto`, `String.Regex`, `Stream` and `Process` leave; `String.Regex` was baking JS regex dialect into the language spec | `portable-core.md` P1, P2 |
-| D35 | **`main : Task x {}` on every runtime.** `Cmd`, `Sub`, `Platform.worker` and **`effect module` leave the language**; TEA is demoted to a package. Eleven effect managers are rewritten and ports are rebuilt on the replacement | `portable-core.md` P3 |
+| D35 | **`main : Task x {}` on every runtime** — *amended to `Task Never {}` by D72*. `Cmd`, `Sub`, `Platform.worker` and **`effect module` leave the language**; TEA is demoted to a package. Eleven effect managers are rewritten and ports are rebuilt on the replacement, which is D71's `Source` | `portable-core.md` P3 |
 | D36 | **Capabilities are opaque tokens on every runtime**, generalizing Gren's node `Permission` pattern. A signature states what a function can reach — the property D7's embedding and any sandbox want | `portable-core.md` P4 |
 | D37 | **`Path` is abstract** with platform-defined `Eq`/`Ord`. Structural equality on a path is wrong on two of three target platforms | `portable-core.md` P6 |
 | D38 | **Core is n-ary** in lambdas and applications, not curried; backends emit the dual-entry scheme (direct `name/N` plus a synthesized curried entry) | `core.md` C3 |
@@ -1231,18 +1239,31 @@ additive.
 | # | Decision | Where |
 |---|---|---|
 | D58 | **No user-defined operators, anywhere — including in `core`.** The operator table is fixed by the compiler and each operator desugars to a named function; `infix` leaves the language. Gren already gates `infix` on `isKernel`; this removes the gate *and* the capability rather than opening it, because D10 is about to create pressure for `<$>` and `>>=` that `classes.md` §5 refuses | `syntax.md` S1 |
-| D59 | **`isKernel` disappears entirely.** Its two parse-level uses are `infix` (D58) and `effect module` (D35); its three package-level uses are splicer machinery deleted by D45. No capability remains that a `gren`-org package has and others do not. Operator-precedence resolution also stops being a canonicalization pass, since a fixed table is known at parse time | `syntax.md` S1.1, S1.2 |
+| D59 | **`isKernel` disappears entirely.** Its two parse-level uses are `infix` (D58) and `effect module` (D35); its three package-level uses are splicer machinery deleted by D45. No capability remains that a `gren`-org package has and others do not — *amended in review:* true once D10 opens; until then D54/D70's first-party gate on `class`/`instance` is an owner check on `geng-lang`, and `@prim` (D73) is `core`-only permanently. Operator-precedence resolution also stops being a canonicalization pass, since a fixed table is known at parse time | `syntax.md` S1.1, S1.2 |
 | D60 | **`@extern` implies a `Task` return; `@externPure` is a distinct, greppable opt-in**, with its count and names published in the package interface. *Amends F1 and F7*, which left purity unchecked while removing the restriction that existed for it — and under R1 a lying pure extern is a miscompile, not merely an impurity | `syntax.md` S2 |
 | D61 | **Keywords are added as needed, at major versions, with a migration tool** — no reserved list (`await` is already a `Task` function, which is how badly that bet goes) and no attributes-only policy (do-notation cannot be an attribute). The migration tool becomes an obligation that must exist *before* the first such version | `syntax.md` S3 |
 | D62 | **`geng fmt` is canonical, zero-option and ships at M1a**, seeded from the existing `gren-format`. Its one spec-level rule: where a construct may be flat or expanded, **the author's choice is preserved** and everything else is normalized. Not compiler-enforced — a formatter bug must not be a compiler bug | `syntax.md` S4 |
-| D64 | **`import X exposing (..)` is forbidden**; `exposing (Type(..))` and the implicit default-import preamble are unaffected. The argument is not readability: combined with D63's ban on shadowing, `(..)` turns a *non-breaking* upstream release into a downstream compile error, so the names in scope depend on a dependency's version. `core`'s uses are dominated by a `Basics` import redundant with the preamble, so the migration there is ~zero | `syntax.md` S6 |
+| D64 | **`import X exposing (..)` is forbidden**; `exposing (Type(..))` and the implicit default-import preamble are unaffected. The argument is that `(..)` makes the names in scope depend on a dependency's version: with two imports exposing the same name, a *non-breaking* upstream release becomes a downstream `AMBIGUOUS NAME`. *Corrected in review:* the first draft said the collision was with a local definition under D63's shadowing ban; stock Gren lets a local silently win (`Environment.hs` `addLocalBoth`), and S5 now pins that rule. `core`'s uses are dominated by a `Basics` import redundant with the preamble, so the migration there is ~zero | `syntax.md` S6 |
 | D65 | **`module X exposing (..)` is forbidden too**, in applications as well as packages; `exposing (Type(..))` stays. Different argument from D64: under R1 it defeats unused-code *reporting*, because with no private helpers nothing is ever provably unused — DCE still deletes the code, but the compiler can never tell you about it. Requires `geng test` to define a single-exported-value convention so a forgotten export cannot silently disable a test | `syntax.md` S7 |
 | D66 | **`Debug` is dev-only and `Debug.log` is an optimization barrier.** It is an impure function typed as pure — exactly what D60 forbids — and under R1 the passes would elide, hoist or deduplicate it. Kept as the one sanctioned exception, affordable only because `Debug` is rejected in packages and in optimized builds. `Debug.toString` is gone; D16 replaced it with `inspect` | `syntax.md` S8 |
 | D67 | **Geng is BSD-3-Clause**, carrying the upstream notices — Evan Czaplicki's and The Gren CONTRIBUTORS'. A fork-point decision with D55's asymmetry: relicensing once outside contributors exist is effectively impossible | `LICENSE` |
 | D68 | **The corpus's expected outputs are the specification and are authored, never captured.** Stock Gren stops being a valid oracle at M1b, where D2, D8 and the class signatures deliberately diverge; from there, cross-backend agreement alone would let four backends agree on a wrong answer | §8 |
 | D69 | **No REPL.** Not planned, not wanted. `classes.md` §0 cited REPL expressions as a justification for the defaulting rule; that justification is withdrawn, and the rule is *better* supported without it — ambiguity turns out to be common, not rare | `classes.md` §0 |
 | D70 | **Class declarations and instance declarations are gated together** — first-party only at M1b, open to everyone when D10 opens. Forced: a user class with no instances is inert, since structural derivation is defined only for `Eq`/`Ord`/`Inspect`. Opening classes is less risky than it looks because `Functor`/`Monad` are blocked by the **kind system** — Gren has no higher-kinded type variables — not by the gate. Cost accepted: an unbounded constraint vocabulary, which is the main input to D12's error quality | `classes.md` §8.3 |
-| D63 | **Small specifications pinned**: strict left-to-right evaluation of arguments, record fields and array literals; an out-of-range integer literal is a compile error rather than a wrap; shadowing stays forbidden; source escapes match R5's `inspect` set; top-level recursive value bindings are rejected | `syntax.md` S5 |
+| D63 | **Small specifications pinned**: strict left-to-right evaluation of arguments, record fields and array literals; an out-of-range integer literal is a compile error rather than a wrap; shadowing stays forbidden; source escapes match R5's `inspect` set; top-level recursive value bindings are rejected. *Extended in review:* the range check folds a directly enclosing `Negate`, so `-2147483648 : Int` compiles; suffixed literals `42i64`/`42u32`/`42u64`/`1.5f32` exist and are monomorphic; whether an unused binding is evaluated is unspecified; a local silently shadows an unqualified import, as in Gren | `syntax.md` S5 |
+
+**Decided in review, 2026-09-05** — a pass over the register looking for
+decisions whose stated reasoning was wrong and for gaps that would block M1a
+or M1b. Four blocking ones were decided; the rest were folded into the
+documents as amendments (D59, D63, D64, `classes.md` §0) or reopened in
+`docs/open-items.md` (O10–O12).
+
+| # | Decision | Where |
+|---|---|---|
+| D71 | **Subscriptions are pull-based: `Source msg` in `core`** — `new`, `next : Source msg -> Task x (Maybe msg)`, `close`. An extern that delivers events takes a `Source` argument and its host side *emits* into it; F3 normalizes each event. F4's first sketch, a callback `event -> {}`, was type-broken (a pure unit-returning function can do nothing) and a callback returning a `Task` would be D55's unstructured spawn with the error erased. Fan-in is free, which is all `Sub` ever was. Not a fifth effect: a scheduler primitive beside `Task.andThen`. **Lands at M1b on JS**, on `Scheduler.js`'s existing mailbox, not with the unscheduled native scheduler | `ffi.md` F4, `portable-core.md` P1–P3 |
+| D72 | **`main : Task Never {}`** on every executing runtime. `Task x {}` left a failed `main` with an unprintable `x` and an unspecified exit status; D55's own argument — errors are values you cannot ignore — closes it. Exit `0` on completion, non-zero on a crash; a chosen status is the runtime package's `exit` | `portable-core.md` P8 |
+| D73 | **The primitive set is written down** (~150 `PrimOp`s): a primitive exists for an operation on a type whose representation the backend owns — the six numerics, `Char`, `String`, `Bytes`, `Array` and its transient — plus the `task_*`/`source_*` nodes. Raw semantics only; A2/A3/A4/A6/A10/A11 are Geng source over them, and a backend may replace Geng-source `core` functions with intrinsics when the corpus cannot tell. `core` names them with `@prim`, `core`-only. *Amends F7:* `String`/`Array`/`Bytes` are intrinsics, not FFI, so `core` has **zero** `@externPure` | `core.md` C13 |
+| D74 | **`Int64`/`UInt64` are `BigInt` on JS**, wrapped with `asIntN`/`asUintN`; `UInt32` is a `number` via `>>> 0`. Measured (`bench/js_int64.js`): timestamp-shaped code pays ~2.2× against a float64 that is wrong past 2^53, and a lo/hi pair is no better there while being a Geng-private representation every FFI call would marshal. Cost accepted: 20–30× on arithmetic-dominated `Int64` loops, which is the code D2 gave `Int`/`UInt32` for. Unobservable from Geng under D9, so revisitable per version; the FFI boundary is what is pinned | `representation.md` R2.1, `ffi.md` F2/F3 |
 
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
 target," leaving D5 with no scheduled reason to be revisited.
@@ -1254,9 +1275,16 @@ still worth holding to.
 
 **Still open**
 
-Nothing in this register. What remains is execution: `DESIGN.md` §9's four first
-actions, the corpus obligations named across the `docs/` documents, the frontend
-determinism audit (`core.md` C6), a Go host for the embedding handle table
-(`ffi.md` F8), and the five constraints M3 must not spoil if SEED.md's
-CSP/actor goal is to stay reachable (`concurrency-native.md` §N7).
-`docs/open-items.md` tracks them.
+Three items, reopened by the review and tracked in `docs/open-items.md` as
+O10–O12: **Unicode-dependent operations** (`Char.toUpper`, `isAlpha`, the
+grapheme API, R5's "non-printable" — A9's hazard again, since hosts disagree by
+Unicode version), **the package identifier and application manifest** (K2 was
+decided for the identifier's sake and the identifier is not written; `geng.toml`
+is shown for packages only), and **the `wasm` name on the extern axis** (D46's
+backend needs either its own `@extern` target or a rule that it borrows `js`;
+the enum is in every manifest forever). None blocks M1a. The rest is
+execution: `DESIGN.md` §9's four first actions, the corpus obligations named
+across the `docs/` documents, the frontend determinism audit (`core.md` C6), a
+Go host for the embedding handle table (`ffi.md` F8), and the six constraints
+M3 must not spoil if SEED.md's CSP/actor goal is to stay reachable
+(`concurrency-native.md` §N7).
