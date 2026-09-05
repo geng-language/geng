@@ -1,0 +1,100 @@
+module Case exposing (results)
+
+import Dict
+
+{-| D8: `String` is opaque with a codepoint API, and its ordering is codepoint
+order (`docs/classes.md` §2.2, `docs/core.md` C13's `str_ cmp`).
+
+The rows to watch straddle U+FFFF, and for the same reason
+`string-literal-codepoints` does: it is the boundary between what a UTF-16
+representation stores in one code unit and what it stores as a surrogate pair.
+A comparison that walks code units rather than codepoints puts every astral
+character *below* U+E000–U+FFFF, because a lead surrogate is 0xD800–0xDBFF and
+those are smaller than 0xFFFE. Nothing else in the language shows it: the rest of
+the `String` API counts and indexes codepoints, so a program can hold the right
+characters, report the right length, and still sort them into an order no part of
+the specification asks for.
+
+The consequences are not confined to `compare`. `Array.sort`, `Dict` and `Set`
+all consult it and nothing else, so a `Dict String v` iterates its keys in that
+order too. That last one reaches further than it looks: Core orders a record's
+fields by field name, and a frontend written in Gren that reached for a
+`Dict String` would order them the other way round from the Haskell one, which
+is a byte-identical-Core problem and not only a sorting one.
+
+Reported as `docs/upstream/core-string-compare-is-utf16-order.md`.
+
+`compare "a" "b"` is here as a control: ASCII, and both orders agree, which is
+why this is invisible in ordinary use.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "compare U+FFFE U+10000", value = order (compare bmp astral) }
+    , { name = "compare U+10000 U+FFFE", value = order (compare astral bmp) }
+    , { name = "compare U+0041 U+FFFE", value = order (compare ascii bmp) }
+    , { name = "compare \"a\" \"b\"", value = order (compare "a" "b") }
+    , { name = "sorted", value = codes (Array.sort unsorted) }
+    , { name = "Dict.keys", value = codes (Dict.keys asKeys) }
+    ]
+
+
+{-| One codepoint each, written as escapes so that the case says which
+codepoint it means rather than relying on a reader's font. U+FFFF itself is
+deliberately not used: stock Gren miscompiles that one literal
+(`corpus/accept/string-literal-codepoints`), and one bug per case.
+-}
+ascii : String
+ascii =
+    "\u{0041}"
+
+
+bmp : String
+bmp =
+    "\u{FFFE}"
+
+
+astral : String
+astral =
+    "\u{10000}"
+
+
+topmost : String
+topmost =
+    "\u{10FFFF}"
+
+
+unsorted : Array String
+unsorted =
+    [ astral, bmp, topmost, ascii ]
+
+
+asKeys : Dict.Dict String Int
+asKeys =
+    Array.foldl (\key dict -> Dict.set key 0 dict) Dict.empty unsorted
+
+
+{-| The codepoint of each string's one character, so that the row is legible
+and a diff points at a number rather than at an invisible character. -}
+codes : Array String -> String
+codes strings =
+    strings
+        |> Array.map
+            (\s ->
+                String.toArray s
+                    |> Array.map (\c -> String.fromInt (Char.toCode c))
+                    |> String.join "+"
+            )
+        |> String.join ","
+
+
+order : Order -> String
+order o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"

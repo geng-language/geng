@@ -19,8 +19,9 @@ corpus entry changes colour on its own.
 | `core-stream-write-swallows-exceptions.md` | `gren-lang/core` | — | [core#142](https://github.com/gren-lang/core/issues/142) |
 | `compiler-u-ffff-becomes-a-surrogate-pair.md` | `gren-lang/compiler` | `accept/string-literal-codepoints` | already open as [compiler#384](https://github.com/gren-lang/compiler/issues/384) |
 | `compiler-artifact-cache-is-write-only.md` | `gren-lang/compiler` | — | not yet |
+| `core-string-compare-is-utf16-order.md` | `gren-lang/core` | `accept/string-compare-codepoint-order` | not yet |
 
-All seven were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All eight were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
