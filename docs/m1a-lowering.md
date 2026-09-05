@@ -103,9 +103,9 @@ Two consequences worth stating:
   undecoded form into Core is a type error rather than something to remember.
 
 Reading `Gren/String.hs` closely enough to write the decoder turned up a real
-bug in it, filed as
+bug in it, written up as
 `docs/upstream/compiler-u-ffff-becomes-a-surrogate-pair.md` and fixed in the
-fork.
+fork. It was already known upstream, as `gren-lang/compiler#384`.
 
 ## L6 · Constructor argument types are declared, not instantiated
 

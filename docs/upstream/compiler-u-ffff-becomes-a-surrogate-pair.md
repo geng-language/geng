@@ -2,6 +2,10 @@
 
 **Repository:** `gren-lang/compiler`
 **Found against:** `gren` 0.6.6, node 22
+**Not filed:** already open as
+[compiler#384](https://github.com/gren-lang/compiler/issues/384), which names
+the same two comparisons and the same fix. Written before that was known; kept
+because `corpus/accept/string-literal-codepoints` needs an explanation.
 
 ## Summary
 
