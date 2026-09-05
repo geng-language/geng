@@ -1214,6 +1214,18 @@ additive.
 | D56 | The scope primitive is a **nursery indexed by the error type** — `scope : (Nursery x -> Task x a) -> Task x a` — with `concurrent` and `race` as sugar. First failure cancels siblings and fails the scope, as `_Scheduler_concurrent` already does. A nursery can escape its scope and rank-2 types would have stopped it (the second time D9's absence of higher-rank types has bitten, after `core.md` C7), so spawning into a closed scope is a typed `ScopeClosed` failure rather than a crash | `concurrency-native.md` §N9.2, §N9.5 |
 | D57 | **`Task.bracket` and `Task.finally` join `core` at M1b** — scheduled work, not future work. Gren's `Task` has no resource-safety combinator at all, so P7's `os` file API would open files at M3 with no way to close them on the failure path, in a runtime with no concurrency. Release runs on success, failure and cancellation; the third is unreachable at M3 and constrains every later scheduler. *Amends* `portable-core.md` P2 | `concurrency-native.md` §N9.4 |
 
+**Surface-language decisions that cannot be unmade** —
+`docs/syntax.md`, written by asking which remaining choices have D55's shape.
+
+| # | Decision | Where |
+|---|---|---|
+| D58 | **No user-defined operators, anywhere — including in `core`.** The operator table is fixed by the compiler and each operator desugars to a named function; `infix` leaves the language. Gren already gates `infix` on `isKernel`; this removes the gate *and* the capability rather than opening it, because D10 is about to create pressure for `<$>` and `>>=` that `classes.md` §5 refuses | `syntax.md` S1 |
+| D59 | **`isKernel` disappears entirely.** Its two parse-level uses are `infix` (D58) and `effect module` (D35); its three package-level uses are splicer machinery deleted by D45. No capability remains that a `gren`-org package has and others do not. Operator-precedence resolution also stops being a canonicalization pass, since a fixed table is known at parse time | `syntax.md` S1.1, S1.2 |
+| D60 | **`@extern` implies a `Task` return; `@externPure` is a distinct, greppable opt-in**, with its count and names published in the package interface. *Amends F1 and F7*, which left purity unchecked while removing the restriction that existed for it — and under R1 a lying pure extern is a miscompile, not merely an impurity | `syntax.md` S2 |
+| D61 | **Keywords are added as needed, at major versions, with a migration tool** — no reserved list (`await` is already a `Task` function, which is how badly that bet goes) and no attributes-only policy (do-notation cannot be an attribute). The migration tool becomes an obligation that must exist *before* the first such version | `syntax.md` S3 |
+| D62 | **`geng fmt` is canonical, zero-option and ships at M1a**, seeded from the existing `gren-format`. Its one spec-level rule: where a construct may be flat or expanded, **the author's choice is preserved** and everything else is normalized. Not compiler-enforced — a formatter bug must not be a compiler bug | `syntax.md` S4 |
+| D63 | **Small specifications pinned**: strict left-to-right evaluation of arguments, record fields and array literals; an out-of-range integer literal is a compile error rather than a wrap; shadowing stays forbidden; source escapes match R5's `inspect` set; top-level recursive value bindings are rejected | `syntax.md` S5 |
+
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
 target," leaving D5 with no scheduled reason to be revisited.
 `docs/concurrency-native.md` §N4 supplies the successor: **a multi-threaded
@@ -1227,6 +1239,7 @@ still worth holding to.
 Nothing in this register. What remains is execution: `DESIGN.md` §9's four first
 actions, the corpus obligations named across the `docs/` documents, the frontend
 determinism audit (`core.md` C6), a Go host for the embedding handle table
-(`ffi.md` F8), and the five constraints M3 must not spoil if SEED.md's
+(`ffi.md` F8), the `import X exposing (..)` question (`syntax.md` S6), and the
+five constraints M3 must not spoil if SEED.md's
 CSP/actor goal is to stay reachable (`concurrency-native.md` §N7).
 `docs/open-items.md` tracks them.

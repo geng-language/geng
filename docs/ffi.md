@@ -29,10 +29,13 @@ now : {} -> Task x Posix
 
 - One attribute per target. `js` and `erlang` take a module and a name; `c`
   takes a symbol.
-- The declared Geng type is the contract. An extern that performs an effect
-  returns `Task x a` and its implementation produces one through the runtime's
-  task protocol; an extern declared to return a plain value is claiming purity
-  and the compiler believes it.
+- **`@extern` implies a `Task` return.** An extern whose declared type is not a
+  `Task` is rejected. Claiming purity requires `@externPure`, spelled
+  differently on purpose — see `syntax.md` S2. *Amended:* F1 originally said the
+  declared type was the contract and the compiler believed it, which left a hole
+  that F7 then widened by lifting the `gren`-org restriction. Under R1 a lying
+  pure extern is not merely impure; DCE, CSE and inlining may call it zero times
+  or hoist it out of a loop, which is a miscompile.
 - Attributes are new syntax, which Gren has none of, so the parser, formatter
   and docs tool each grow one construct. That is the accepted cost.
 - **This is not target-specific syntax under D17.** D17 forbids language
@@ -379,6 +382,17 @@ restricted today because it is unchecked JS text splicing. An `@extern` is
 type-checked against a declared signature, gated on the `target` axis, and
 normalized at the boundary — so any package may declare one. That is a policy
 change, and it is deliberate.
+
+*Amended:* type-checked is not purity-checked, and the restriction existed
+partly for that. The gap is closed by `@externPure` (`syntax.md` S2) rather than
+by keeping the restriction: purity is claimed in a distinct, greppable spelling
+whose count and names are published in the package interface, so it is auditable
+by anyone rather than reserved to one GitHub organization.
+
+`syntax.md` S1.1 shows that `isKernel` then has **no remaining users at all** —
+its two parse-level uses are `infix` (gone under S1) and `effect module` (gone
+under D35), and its three package-level uses are the splicer machinery deleted
+here.
 
 ## F8 · Corpus and follow-on obligations
 

@@ -1,0 +1,214 @@
+# Surface language — the decisions that cannot be unmade
+
+Status: **decided**, except where marked. These are the surface-language
+questions that pass the D55 test — *adding it later is additive; removing it
+later is impossible* — plus the small specifications that will otherwise be set
+by whatever the JS backend happens to do.
+
+Governing decisions: **D10/D11** (typeclasses, tractable subset), **D13**
+(`++` dropped), **D35** (`effect module` leaves the language), **D45** (the
+kernel splicer dies at M1b), **D53** (`@derive` and `instance`), **F1**
+(`@extern` attributes).
+
+---
+
+## S1 · No user-defined operators, anywhere — **DECIDED**
+
+> **The operator table is fixed by the compiler. `infix` leaves the language,
+> including from `core`.**
+
+Gren already forbids user-defined operators: `Parse/Module.hs:75` parses `infix`
+declarations only when `isKernel projectType`, which is why `Basics.gren:61-79`
+is the entire operator set in the language. This goes further — **`Basics` does
+not declare them either.** The compiler knows the operators, their precedence
+and their associativity, and each desugars to a named function:
+
+| operator | desugars to | notes |
+|---|---|---|
+| `<\|`, `\|>` | `Basics.apL`, `Basics.apR` | |
+| `\|\|`, `&&` | `Basics.or`, `Basics.and` | |
+| `==`, `/=` | `Eq.eq` and its negation | class method (`classes.md` §1.1) |
+| `<`, `>`, `<=`, `>=` | `Ord.compare` | class method |
+| `+`, `-`, `*` | `Num` methods | closed class |
+| `/` | `Fractional./` | closed class |
+| `//` | `Integral.//` | closed class |
+| `^` | `Num.^` | `arithmetic.md` A7 |
+| `<<`, `>>` | `Basics.composeL`, `composeR` | |
+| ~~`++`~~ | — | dropped by D13 |
+
+Rationale: allowing them later is purely additive, forbidding them later is not,
+and D10 is about to create real pressure for `<$>`, `<*>` and `>>=` — which
+`classes.md` §5 already refuses along with do-notation. An unconstrained
+operator namespace is the largest single driver of unreadable third-party code
+in Haskell, and Elm 0.19 removed user operators for that reason.
+
+Cost, accepted: a parser-combinator library, a lens-style API or a vector-math
+package cannot define an operator. This is the most common complaint about Elm
+0.19 and it is being adopted deliberately, not inherited by accident.
+
+Rejected: keeping the `isKernel` gate so first-party packages may define
+operators (an arbitrary line — the same capability granted or withheld by who
+wrote the package, which is exactly the criticism that motivated lifting the
+kernel-code restriction in D45).
+
+### S1.1 · `isKernel` disappears entirely
+
+`Parse/Module.isKernel` has exactly two uses, and **both are already gone**:
+
+| use | fate |
+|---|---|
+| `Parse/Module.hs:75` — `chompInfixes` | S1 |
+| `Parse/Module.hs:122` — `effect module` (`Src.Manager`) | D35 |
+
+`Pkg.isKernel` (`author == "gren"`) has three, all kernel-splicing machinery
+that D45 deletes at M1b: `Canonicalize/Expression.hs:571` (kernel variable
+references), `Canonicalize/Environment/Foreign.hs:66,72` (kernel module imports)
+and `Gren/Kernel.hs:221`. `Data/Name.isKernel` goes with them.
+
+So **"some packages are more equal than others" leaves the language**. There is
+no capability available to a `gren`-org package that is unavailable to anyone
+else. `@externPure` (S2) is the one remaining privileged-feeling thing, and it
+is deliberately available to everyone and merely *visible*.
+
+### S1.2 · Binop resolution stops being a pass
+
+Elm and Gren resolve operator precedence during canonicalization, because
+fixity comes from imported packages and so is unknown at parse time. That is
+`Src.Binops`, `Env.findBinop`, `canonicalizeBinops` and `runBinopStepper`
+(`Canonicalize/Expression.hs:151-205`), `AST/Utils/Binop.hs`, and fixity
+entries threaded through `AST/Source.hs`, `Canonicalize/Environment.hs`,
+`Canonicalize/Module.hs`, `Canonicalize/Environment/Foreign.hs`,
+`Parse/Declaration.hs`, `Parse/Expression.hs`, `Parse/Module.hs` and
+`Gren/Docs.hs`.
+
+With a fixed table, **precedence is known at parse time and the parser builds
+the tree directly.** The pass, the AST node, the environment entries and the
+`Binop` error class all disappear, and the package interface (D51) never carries
+fixity.
+
+## S2 · `@externPure` — **DECIDED**
+
+F1 said an extern declaring a non-`Task` return type "is claiming purity and the
+compiler believes it," and D45 then lifted the `gren`-org restriction on the
+grounds that an `@extern` is type-checked. **Type-checked is not
+purity-checked**, and the restriction existed precisely because of that hole.
+
+It matters more here than it did in Gren. Under R1's whole-program
+monomorphization, plus DCE, CSE and inlining, a lying pure extern is not merely
+impure — the compiler is entitled to call it zero times, once instead of a
+thousand times, or hoisted out of a loop. That is a miscompile.
+
+So:
+
+- **`@extern` implies a `Task` return.** An extern whose declared type is not a
+  `Task` is rejected.
+- **`@externPure` is the opt-in**, spelled differently so it is greppable and
+  visible in review.
+- **The count and the names are published in the package interface** (D51), so
+  tooling can report *"this dependency declares 3 pure externs"* without
+  building it.
+
+Available to everyone. The philosophy is P4's: make the dangerous thing visible
+in the interface rather than restrict who may write it.
+
+Cost, accepted: the hole still exists. A wrong `@externPure` is still a
+miscompile; it is merely auditable.
+
+Rejected: forbidding pure externs outside first-party packages (a package
+wrapping a genuinely pure C library — a hash, a parser — would have to return
+`Task` and infect every caller); trusting the declared type, as F1 stood (the
+hazard that justified Gren's whole kernel restriction, kept while the
+restriction is removed).
+
+## S3 · Language evolution — **DECIDED**
+
+> **New keywords are added as needed, at major versions, with a migration tool.**
+
+No reserved-word list, and no policy that everything future must be an
+attribute.
+
+Reserving a forward-looking list looks cheap and is a bad bet: `await` is an
+obvious word to reserve and is **already a function** in Gren's `Task`. Guessing
+correctly is unlikely, and every reserved word never used is a permanent small
+tax on identifiers.
+
+Routing everything through `@attribute` is tempting — `@extern` and `@derive`
+(D53) already establish the namespace — but it forecloses more than it looks:
+do-notation cannot be an attribute, and neither can most syntax worth adding.
+
+**The obligation this creates:** a migration tool has to exist and be trusted
+before the first keyword-adding major version, not at it. It is the same
+mechanical, testable shape as the rest of the tooling — source → source, with
+the parser round-trip property of `DESIGN.md` §8 item 3 as its correctness
+argument.
+
+Keywords added so far: `class`, `instance`, `where` (`classes.md` §8).
+
+## S4 · `geng fmt` — **DECIDED**
+
+> **Canonical, zero options, shipped at M1a.**
+
+Available before an ecosystem exists, with a `--check` mode for CI. gofmt's
+lesson is the cleanest instance of the D55 test in the whole design: a canonical
+format cannot be introduced after styles exist.
+
+**Not a research project — `gren-format` already exists** (`/home/gram/prj/
+gren-format`, with `-design`, `-preview` and `-research` alongside). It is a
+canonical formatter for Gren, written by the project author, and it is the seed.
+`DESIGN.md` §9 already calls for its findings to become regression tests in
+`compiler-common`; this makes the tool itself an M1a deliverable rather than
+only a source of bug reports.
+
+**The one formatting rule worth stating in the language spec**, because it is a
+semantic choice rather than a layout detail:
+
+> Where a construct may be written flat or expanded vertically, **the author's
+> choice is preserved** — and then formatted properly within that choice. The
+> formatter does not decide whether a record, an `Array` literal, a `when`
+> branch or an argument list is one line or many; it decides everything else.
+
+This is what makes a canonical formatter tolerable in a language with
+expression-shaped layout, and it is why `gren-format` is the right starting
+point rather than a from-scratch pretty-printer over `Low`-style boxes.
+
+Not compiler-enforced. Unformatted source compiles; `geng fmt --check` fails.
+Coupling the compiler to the formatter would mean a formatter bug is a compiler
+bug.
+
+## S5 · Small specifications — **DECIDED**
+
+These are not contentious; they are written down because otherwise the
+differential harness silently canonizes whatever the JS backend does, and
+that becomes the specification by accident.
+
+| | Rule |
+|---|---|
+| **evaluation order** | Strict, **left to right**, for function arguments, record fields, `Array` literals and constructor arguments. The order is observable through `Debug.todo`, `ECrash` and D19's stack exhaustion, so it is specified rather than left to each backend |
+| **integer literals** | A literal outside its type's range is a **compile error**, never a wrap. `2147483648 : Int` does not compile. D27's wrapping applies to arithmetic, not to literals |
+| **float literals** | Parsed with the same shortest-round-trip correspondence R5 pins for printing, so `inspect (parse s) == s` for every literal in source |
+| **shadowing** | Stays **forbidden**, as Gren has it (`Canonicalize/Environment.hs:139`). Allowing it later is additive |
+| **escape sequences** | Source escapes are exactly `representation.md` R5's set: `\\`, `\"`, `\'`, `\n`, `\r`, `\t`, and `\u{XXXX}` with uppercase hex and no leading zeros. One set for reading and writing |
+| **recursive value bindings** | `x = x + 1` at the top level is a compile error, not a hang. Strictness makes bad recursion a non-termination bug that the frontend can and should catch |
+
+## S6 · Still open
+
+- **`import X exposing (..)`.** Forbidding it now is additive to reverse and
+  makes every name's origin local; `import Html exposing (..)` is also extremely
+  common in Elm and Gren, so this is a real ergonomic change rather than a
+  tidy-up. Not decided here — it wants a deliberate call rather than being
+  folded into S5.
+
+## S7 · Corpus obligations
+
+- `corpus/reject/infix-declaration` — an `infix` declaration is rejected, in a
+  first-party package as well as a third-party one.
+- `corpus/accept/operator-precedence` — the fixed table, exercised at every
+  precedence level and associativity, parsed identically with no imports in
+  scope.
+- `corpus/reject/extern-impure-type` — an `@extern` with a non-`Task` return
+  type is rejected; the same declaration with `@externPure` compiles.
+- `corpus/accept/evaluation-order` — argument, record-field and array-literal
+  evaluation order is observable and identical on all four backends.
+- `corpus/reject/literal-out-of-range` — `2147483648 : Int`.
+- `corpus/accept/format-idempotent` — `geng fmt` is idempotent over the corpus,
+  and preserves flat-versus-expanded choices.

@@ -112,8 +112,21 @@ evidence.
 - [ ] **A Go host** exercising the embedding handle table under `GOGC=1`
       (`ffi.md` F8). Go is the hardest of the three hosts and should be the one
       proved against early, not the one reached last.
+- [ ] **A source-to-source migration tool** must exist and be trusted *before*
+      the first keyword-adding major version, not at it (D61). The parser
+      round-trip property of `DESIGN §8` item 3 is its correctness argument.
+- [ ] **`import X exposing (..)`** — forbid it or keep it (`syntax.md` S6).
+      Forbidding is additive to reverse, but it is a real ergonomic change
+      rather than a tidy-up, so it wants a deliberate call.
 - [ ] **Specialization is written twice**, once in Haskell at M1b and once in
       Geng at M2 (`core.md` C11). The one accepted duplication in the plan.
+
+### M1a — the formatter
+
+- [ ] **`geng fmt`, canonical and zero-option** (D62), seeded from the existing
+      `gren-format`. This is the one deliverable that *must* ship before an
+      ecosystem exists, because a canonical format cannot be introduced after
+      styles do.
 
 ### M1b — resource safety in `Task`
 
