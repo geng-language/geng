@@ -1,0 +1,933 @@
+#!/usr/bin/env python3
+"""The Core wire format's gate. `docs/m1a-wire.md` §B12.
+
+    ./harness/wire.py                  # every check
+    ./harness/wire.py -f pattern       # only cases whose name contains "pattern"
+    ./harness/wire.py --reports        # print the generated reports and stop
+
+`docs/core.md` C10 wants one thing above everything: that two independently
+written frontends produce **byte-identical** Core for the same program. There is
+one frontend today, so that test cannot run. What can run is the half of it that
+does not need a second *frontend* — a second **codec**.
+
+So this file is one. It parses `schema/geng/core/v1.proto` and drives a
+protobuf encoder and decoder from the schema alone, in a different language,
+written to a different strategy: the Haskell reader walks the schema's fields in
+order and takes each one if it is next (which is how it enforces rule 1 for
+free), while this one reads records in stream order and checks the ordering
+afterwards. Two implementations that agree by construction would prove nothing;
+these do not.
+
+Five checks, and two of them are reports rather than pass/fail:
+
+  1. **Schema agreement.** Every `.corepb` the fork writes decodes here, using
+     the schema and nothing else. A tag that drifted between `v1.proto` and
+     `Core.Wire.Encode` fails here and nowhere else — there is no `protoc` in
+     the toolchain and D88 says there will not be one, so this parser is what
+     keeps the schema from becoming a document nothing reads.
+  2. **Canonical form.** What decodes is re-encoded and byte-compared. This is
+     the check structural equality cannot make: a field written at the wrong
+     position round-trips through equality perfectly.
+  3. **The reader refuses.** A table of authored malformed files — §B7's list,
+     one entry per rule — fed to *both* readers. The Haskell one through
+     `GENG_WIRE_READ`, which is a debug hook in the shape `GENG_DUMP_LINK`
+     already has; this one directly. Both must refuse, and the Haskell one must
+     say why. These are **authored, not captured** (D68): the bytes are written
+     out here as the specification of §B7, not recorded from a run.
+  4. **Where the bytes go** (`harness/wire/SIZES.txt`). D89 built the flat
+     encoding first precisely so that §B6's interning would be decided by a
+     measurement, and this is the measurement: bytes attributed to the message
+     that owns them, and — the decisive row — the share of an `Expr` spent on
+     its type.
+  5. **What the corpus encoded** (`harness/wire/COVERAGE.txt`). Which of Core's
+     21 expression nodes, 7 pattern forms and 9 literal constructors actually
+     appear. `Core.Lower.Expression` emits no `EPrim` and none of the four
+     specialization nodes, so "the round-trip passes" must not be read as "the
+     codec is exercised" — this report is what stops it being.
+
+The whole-program half of the serializer's gate is not here: it is
+`harness/run.py`'s `geng-hs-wire` target (D90), which runs the corpus through
+the bytes and fails on a program that computes a different answer.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import importlib.util
+import json
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+from dataclasses import dataclass, field as dcfield
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+SCHEMA = REPO / "schema" / "geng" / "core" / "v1.proto"
+OUT = HERE / "wire"
+WORK = Path(tempfile.gettempdir()) / "geng-wire"
+
+MAGIC = b"GENGCORE"
+SCHEMA_VERSION = 1
+
+
+# --------------------------------------------------------------------------
+# the schema
+#
+# A parser for the dialect `v1.proto` uses and no more: message, enum, oneof,
+# optional, repeated, and comments. It is deliberately strict -- an unexpected
+# line is an error rather than something skipped -- because a schema this file
+# silently half-understood would make check 1 a check of nothing.
+
+
+SCALARS = {
+    "string": "bytes",
+    "bool": "varint",
+    "uint32": "varint",
+    "uint64": "varint",
+    "sint32": "varint",
+    "sint64": "varint",
+    "double": "fixed64",
+    "float": "fixed32",
+}
+
+DEFAULTS = {
+    "string": b"",
+    "bool": False,
+    "uint32": 0,
+    "uint64": 0,
+    "sint32": 0,
+    "sint64": 0,
+    "double": 0.0,
+    "float": 0.0,
+}
+
+
+@dataclass
+class Field:
+    name: str
+    tag: int
+    type_name: str
+    label: str  # "single" | "optional" | "repeated"
+    oneof: str | None
+
+    @property
+    def is_scalar(self) -> bool:
+        return self.type_name in SCALARS
+
+
+@dataclass
+class Message:
+    name: str
+    fields: list[Field] = dcfield(default_factory=list)
+
+    def by_tag(self) -> dict[int, Field]:
+        return {f.tag: f for f in self.fields}
+
+
+@dataclass
+class Schema:
+    messages: dict[str, Message]
+    enums: dict[str, dict[int, str]]
+
+    def wire_of(self, f: Field) -> str:
+        if f.is_scalar:
+            return SCALARS[f.type_name]
+        if f.type_name in self.enums:
+            return "varint"
+        return "bytes"
+
+
+FIELD_RE = re.compile(
+    r"^(?:(optional|repeated)\s+)?([A-Za-z_][A-Za-z0-9_.]*)\s+([a-z_][a-z0-9_]*)\s*=\s*(\d+)\s*;$"
+)
+ENUM_VALUE_RE = re.compile(r"^([A-Z][A-Z0-9_]*)\s*=\s*(\d+)\s*;$")
+
+
+def parse_schema(path: Path) -> Schema:
+    messages: dict[str, Message] = {}
+    enums: dict[str, dict[int, str]] = {}
+
+    stack: list[tuple[str, str]] = []  # ("message"|"enum"|"oneof", name)
+    current: Message | None = None
+    current_enum: dict[int, str] | None = None
+
+    for n, raw in enumerate(path.read_text().splitlines(), 1):
+        line = raw.split("//", 1)[0].strip()
+        if not line:
+            continue
+        if line.startswith("syntax") or line.startswith("package"):
+            continue
+
+        if line == "}":
+            if not stack:
+                raise SystemExit(f"{path}:{n}: a closing brace with nothing open")
+            kind, _ = stack.pop()
+            if kind == "message":
+                current = None
+            elif kind == "enum":
+                current_enum = None
+            continue
+
+        m = re.match(r"^message\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{\s*\}$", line)
+        if m:
+            messages[m.group(1)] = Message(m.group(1))
+            continue
+
+        m = re.match(r"^message\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{$", line)
+        if m:
+            current = Message(m.group(1))
+            messages[m.group(1)] = current
+            stack.append(("message", m.group(1)))
+            continue
+
+        m = re.match(r"^enum\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{$", line)
+        if m:
+            current_enum = {}
+            enums[m.group(1)] = current_enum
+            stack.append(("enum", m.group(1)))
+            continue
+
+        m = re.match(r"^oneof\s+([a-z_][a-z0-9_]*)\s*\{$", line)
+        if m:
+            stack.append(("oneof", m.group(1)))
+            continue
+
+        if current_enum is not None:
+            m = ENUM_VALUE_RE.match(line)
+            if not m:
+                raise SystemExit(f"{path}:{n}: not an enum value: {line}")
+            current_enum[int(m.group(2))] = m.group(1)
+            continue
+
+        m = FIELD_RE.match(line)
+        if m and current is not None:
+            label, type_name, name, tag = m.groups()
+            in_oneof = stack[-1][1] if stack and stack[-1][0] == "oneof" else None
+            current.fields.append(
+                Field(
+                    name=name,
+                    tag=int(tag),
+                    type_name=type_name,
+                    label=label or "single",
+                    oneof=in_oneof,
+                )
+            )
+            continue
+
+        raise SystemExit(f"{path}:{n}: this parser does not understand: {line}")
+
+    if stack:
+        raise SystemExit(f"{path}: {len(stack)} unclosed block(s)")
+    return Schema(messages, enums)
+
+
+# --------------------------------------------------------------------------
+# the wire, decoding
+#
+# Generic over the schema, and it enforces the whole canonical profile: rules
+# 1, 2, 4, 5 and 6 each have a raise below. Rule 3 has none, and cannot: only
+# numeric scalars can be packed and this schema has no repeated numeric scalar
+# field at all. Rule 7 has nothing to do.
+
+
+class Invalid(Exception):
+    """A file that is not canonical Core. The message is the specification."""
+
+
+def read_varint(data: bytes, i: int) -> tuple[int, int]:
+    shift = 0
+    acc = 0
+    start = i
+    while True:
+        if i >= len(data):
+            raise Invalid(f"byte {start}: the varint runs off the end")
+        b = data[i]
+        i += 1
+        acc |= (b & 0x7F) << shift
+        if b & 0x80:
+            if shift >= 63:
+                raise Invalid(f"byte {start}: varint is longer than ten bytes")
+            shift += 7
+        else:
+            if shift > 0 and (b & 0x7F) == 0:
+                raise Invalid(f"byte {start}: varint is not minimally encoded")
+            return acc, i
+
+
+def unzigzag(n: int) -> int:
+    return (n >> 1) ^ -(n & 1)
+
+
+@dataclass
+class Census:
+    """Where the bytes went, and what the corpus encoded.
+
+    __Every byte is charged to exactly one message__, which is the only
+    attribution that adds up: a message is charged its own key and length
+    prefix, its scalar fields, and nothing that belongs to a submessage. Summing
+    `own` over every message gives the file back, less the magic and the version
+    stamp. A subtree total would double-count everything nested, and an `Expr`
+    contains `Expr`s.
+
+    The charge is split by whether the bytes sit under a `Type`, because that is
+    the question D89 is waiting on and it cannot be read off the message name: a
+    `QualName` is a `TCon`'s head and it is also an `EGlobal`, and those are
+    different bytes for different reasons.
+    """
+
+    own: dict[str, int] = dcfield(default_factory=dict)
+    own_in_type: dict[str, int] = dcfield(default_factory=dict)
+    oneofs: dict[str, dict[str, int]] = dcfield(default_factory=dict)
+
+    def add_own(self, message: str, n: int, in_type: bool) -> None:
+        where = self.own_in_type if in_type else self.own
+        where[message] = where.get(message, 0) + n
+
+    def saw(self, message: str, member: str) -> None:
+        seen = self.oneofs.setdefault(message, {})
+        seen[member] = seen.get(member, 0) + 1
+
+    def total(self) -> int:
+        return sum(self.own.values()) + sum(self.own_in_type.values())
+
+    def type_bytes(self) -> int:
+        return sum(self.own_in_type.values())
+
+
+TYPE_MESSAGES = {"Type", "TCon", "TFun", "TRecord", "TForall", "FieldType", "Constraint"}
+
+
+def decode_message(
+    schema: Schema,
+    name: str,
+    data: bytes,
+    base: int,
+    census: Census,
+    prefix: int = 0,
+    in_type: bool = False,
+) -> dict:
+    """One message. `base` is the absolute offset, for error text only.
+
+    `prefix` is the key and length bytes the parent wrote for this message, so
+    that they are charged here rather than lost between the two.
+    """
+    in_type = in_type or name in TYPE_MESSAGES
+    msg = schema.messages.get(name)
+    if msg is None:
+        raise SystemExit(f"the schema has no message {name}")
+    by_tag = msg.by_tag()
+
+    out: dict = {}
+    seen_oneof: dict[str, str] = {}
+    previous = 0
+    sub_bytes = 0
+    i = 0
+
+    while i < len(data):
+        at = base + i
+        key_at = i
+        key, i = read_varint(data, i)
+        key_size = i - key_at
+        tag, wire_code = key >> 3, key & 7
+        f = by_tag.get(tag)
+        if f is None:
+            raise Invalid(f"byte {at}: {name} has no field {tag}")
+        if tag < previous:
+            raise Invalid(f"byte {at}: {name} field {tag} is out of ascending order")
+        if tag == previous and f.label != "repeated":
+            raise Invalid(f"byte {at}: {name} field {tag} appears twice")
+        previous = tag
+
+        want = schema.wire_of(f)
+        if WIRE_CODES[want] != wire_code:
+            raise Invalid(f"byte {at}: {name} field {tag} has the wrong wire type")
+
+        if f.oneof is not None:
+            if f.oneof in seen_oneof:
+                raise Invalid(f"byte {at}: {name}.{f.oneof} has two members set")
+            seen_oneof[f.oneof] = f.name
+            census.saw(name, f.name)
+
+        value, i, consumed = read_value(
+            schema, name, f, data, i, base, census, in_type, key_size
+        )
+        if f.type_name in schema.messages:
+            sub_bytes += i - (at - base)
+
+        if f.label == "single" and f.oneof is None and f.is_scalar:
+            if value == DEFAULTS[f.type_name]:
+                raise Invalid(
+                    f"byte {at}: {name} field {tag} is present holding its default"
+                )
+        if f.type_name in schema.enums and f.label == "single" and f.oneof is None:
+            if value == 0:
+                raise Invalid(
+                    f"byte {at}: {name} field {tag} is present holding its default"
+                )
+            if value not in schema.enums[f.type_name]:
+                raise Invalid(f"byte {at}: {name} field {tag} has no such enum value")
+
+        if f.label == "repeated":
+            out.setdefault(f.name, []).append(value)
+        else:
+            out[f.name] = value
+        del consumed
+
+    for f in msg.fields:
+        required = (
+            f.label == "single"
+            and f.oneof is None
+            and f.type_name in schema.messages
+        )
+        if required and f.name not in out:
+            raise Invalid(f"byte {base}: {name} is missing field {f.name}")
+    for one in {f.oneof for f in msg.fields if f.oneof}:
+        if one not in seen_oneof:
+            raise Invalid(f"byte {base}: {name}.{one} has no member set")
+
+    census.add_own(name, prefix + len(data) - sub_bytes, in_type)
+    return out
+
+
+WIRE_CODES = {"varint": 0, "fixed64": 1, "bytes": 2, "fixed32": 5}
+
+
+def read_value(
+    schema: Schema,
+    owner: str,
+    f: Field,
+    data: bytes,
+    i: int,
+    base: int,
+    census: Census,
+    in_type: bool,
+    key_size: int,
+):
+    want = schema.wire_of(f)
+    if want == "varint":
+        n, i = read_varint(data, i)
+        if f.type_name in ("sint32", "sint64"):
+            return unzigzag(n), i, None
+        if f.type_name == "bool":
+            if n > 1:
+                raise Invalid(f"byte {base + i}: {owner}.{f.name} is not a boolean")
+            return bool(n), i, None
+        return n, i, None
+    if want == "fixed64":
+        raw, i = data[i : i + 8], i + 8
+        return struct.unpack("<d", raw)[0], i, None
+    if want == "fixed32":
+        raw, i = data[i : i + 4], i + 4
+        return struct.unpack("<f", raw)[0], i, None
+
+    length_at = i
+    n, i = read_varint(data, i)
+    prefix = key_size + (i - length_at)
+    payload, i = data[i : i + n], i + n
+    if len(payload) != n:
+        raise Invalid(f"byte {base + i}: {owner}.{f.name} is truncated")
+    if f.is_scalar:
+        try:
+            payload.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise Invalid(f"byte {base + i}: {owner}.{f.name} is not valid UTF-8") from exc
+        return payload, i, None
+    return (
+        decode_message(
+            schema, f.type_name, payload, base + i - n, census, prefix, in_type
+        ),
+        i,
+        None,
+    )
+
+
+def decode_file(schema: Schema, data: bytes, census: Census) -> dict:
+    if not data.startswith(MAGIC):
+        raise Invalid("byte 0: not a Core file: it does not start with GENGCORE")
+    version, i = read_varint(data, len(MAGIC))
+    if version != SCHEMA_VERSION:
+        raise Invalid(f"byte {len(MAGIC)}: schema version {version}, expected {SCHEMA_VERSION}")
+    return decode_message(schema, "Module", data[i:], i, census)
+
+
+# --------------------------------------------------------------------------
+# the wire, encoding
+#
+# The other half of check 2. It writes what the profile says and nothing else,
+# so "the bytes came back identical" means "the fork's writer is canonical" and
+# not "the two agree about a shared mistake".
+
+
+def put_varint(n: int) -> bytes:
+    if n < 0:
+        raise SystemExit(f"a negative varint: {n}")
+    out = bytearray()
+    while True:
+        b = n & 0x7F
+        n >>= 7
+        if n:
+            out.append(b | 0x80)
+        else:
+            out.append(b)
+            return bytes(out)
+
+
+def zigzag(n: int) -> int:
+    return (n << 1) ^ (n >> 63) if n < 0 else n << 1
+
+
+def encode_message(schema: Schema, name: str, value: dict) -> bytes:
+    msg = schema.messages[name]
+    out = bytearray()
+    for f in msg.fields:  # the schema's order is the tag order, which is rule 1
+        if f.name not in value:
+            continue
+        if f.label == "repeated":
+            for item in value[f.name]:
+                out += encode_field(schema, f, item)
+        else:
+            out += encode_field(schema, f, value[f.name])
+    return bytes(out)
+
+
+def encode_field(schema: Schema, f: Field, item) -> bytes:
+    want = schema.wire_of(f)
+    key = put_varint((f.tag << 3) | WIRE_CODES[want])
+    if want == "varint":
+        if f.type_name in ("sint32", "sint64"):
+            return key + put_varint(zigzag(item))
+        if f.type_name == "bool":
+            return key + put_varint(1 if item else 0)
+        return key + put_varint(item)
+    if want == "fixed64":
+        return key + struct.pack("<d", item)
+    if want == "fixed32":
+        return key + struct.pack("<f", item)
+    payload = item if f.is_scalar else encode_message(schema, f.type_name, item)
+    return key + put_varint(len(payload)) + payload
+
+
+def encode_file(schema: Schema, module: dict) -> bytes:
+    return MAGIC + put_varint(SCHEMA_VERSION) + encode_message(schema, "Module", module)
+
+
+# --------------------------------------------------------------------------
+# check 3: what the readers must refuse
+#
+# Authored, never captured (D68). Each entry is bytes written here on purpose,
+# and the text is what `Core.Wire.Decode` has to say about them. This table is
+# the executable form of §B7.
+
+
+def valid_minimum() -> bytes:
+    """The smallest well-formed Core file: a module with an empty name."""
+    return MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x0A, 0x00])
+
+
+MALFORMED: list[tuple[str, bytes, str]] = [
+    (
+        "bad-magic",
+        b"NOTACORE" + bytes([1, 0x0A, 0x00]),
+        "not a Core file",
+    ),
+    (
+        "future-version",
+        MAGIC + bytes([2, 0x0A, 0x00]),
+        "schema version 2",
+    ),
+    (
+        "non-minimal-varint",
+        MAGIC + bytes([0x81, 0x00, 0x0A, 0x00]),
+        "not minimally encoded",
+    ),
+    (
+        "unknown-field",
+        MAGIC + bytes([1, 0x0A, 0x00, 0x62, 0x00]),
+        "unknown field 12",
+    ),
+    (
+        # name (1), then an empty Main (11), then an empty RecGroup (7). All
+        # three are well-formed on their own; only the order is wrong.
+        #
+        # The direction matters, and it is a property of the sequential reader
+        # rather than an accident: a field that arrives too *late* is an
+        # unexpected tag at the end of the message and says so, while one that
+        # arrives too *early* is simply not there when its turn comes and is
+        # reported as missing. Both are refusals, which is what B7 asks for.
+        "out-of-order",
+        MAGIC + bytes([1, 0x0A, 0x00, 0x5A, 0x00, 0x3A, 0x00]),
+        "out of order",
+    ),
+    (
+        "repeated-singular",
+        MAGIC + bytes([1, 0x0A, 0x00, 0x0A, 0x00]),
+        "out of order or repeated",
+    ),
+    (
+        "present-with-default",
+        MAGIC + bytes([1, 0x0A, 0x02, 0x0A, 0x00]),
+        "holding its default",
+    ),
+    (
+        "wrong-wire-type",
+        MAGIC + bytes([1, 0x08, 0x00]),
+        "wrong wire type",
+    ),
+    (
+        "missing-required",
+        MAGIC + bytes([1]),
+        "is missing",
+    ),
+    (
+        "truncated-submessage",
+        MAGIC + bytes([1, 0x0A, 0x04, 0x0A, 0x01]),
+        "bytes",
+    ),
+]
+
+
+# --------------------------------------------------------------------------
+# producing the files
+
+
+def load_run():
+    spec = importlib.util.spec_from_file_location("run", HERE / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["run"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class Compiler:
+    """One warm project shell, and a `.corepb` dump per case."""
+
+    def __init__(self, harness) -> None:
+        self.harness = harness
+        self.target = harness.TARGETS["geng-hs"]
+        self.env = dict(self.target.env())
+        self.dir = WORK / "w"
+        shutil.rmtree(self.dir, ignore_errors=True)
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / "gren.json").write_text(
+            json.dumps(harness.PROJECT_SHELL, indent=4) + "\n"
+        )
+
+    def dump(self, case, out: Path, extra: dict[str, str] | None = None) -> None:
+        src = self.dir / "src"
+        shutil.rmtree(src, ignore_errors=True)
+        shutil.copytree(case.path / "src", src)
+        runner = src / "Harness"
+        runner.mkdir(parents=True, exist_ok=True)
+        (runner / "Runner.gren").write_text(self.harness.JS_RUNNER)
+
+        env = dict(self.env)
+        env["GENG_DUMP_WIRE"] = str(out)
+        env["GENG_DUMP_PROGRAM_CORE"] = str(out)
+        env.update(extra or {})
+        proc = subprocess.run(
+            self.target.compile_cmd("Harness.Runner", "app"),
+            cwd=self.dir,
+            env=env,
+            capture_output=True,
+            timeout=600,
+        )
+        if proc.returncode != 0:
+            out_text = (proc.stderr + proc.stdout).decode("utf-8", "replace")
+            raise RuntimeError(f"{case.name} did not compile:\n{out_text}")
+
+
+def gren_reads(path: Path) -> tuple[int, str]:
+    """What the Haskell reader says about a file, through `GENG_WIRE_READ`."""
+    root = REPO / "vendor" / "gren-lang" / "compiler"
+    proc = subprocess.run(
+        [str(root / "gren")],
+        env={"GENG_WIRE_READ": str(path), "PATH": "/usr/bin:/bin"},
+        capture_output=True,
+        timeout=120,
+    )
+    return proc.returncode, proc.stderr.decode("utf-8", "replace").strip()
+
+
+# --------------------------------------------------------------------------
+# the reports
+
+
+def write_sizes(census: Census, modules: int, text_bytes: int) -> str:
+    total = census.total()
+    types = census.type_bytes()
+    lines = [
+        "Where the bytes go in the Core wire format.",
+        "",
+        "Generated by harness/wire.py; do not edit. `docs/m1a-wire.md` B12 check 4 is",
+        "what this is for, and D89 is the decision waiting on it: the flat encoding was",
+        "built first so that B6's interning would be settled by a measurement instead of",
+        "by the arithmetic in B3.",
+        "",
+        "Every byte is charged to exactly one message -- its own key and length prefix,",
+        "its scalar fields, and nothing belonging to a submessage -- because that is the",
+        "only attribution that adds up. A subtree total would double-count everything",
+        "nested, and an Expr contains Exprs.",
+        "",
+        f"{modules} modules.",
+        f"  encoded                                    {total:>12} bytes",
+        f"  the same modules as Core.Pretty text,",
+        f"  with types and spans elided                {text_bytes:>12} bytes",
+        "",
+        "-- the answer D89 is waiting for " + "-" * 36,
+        "",
+        f"  under a Type                               {types:>12}  {pct(types, total)}",
+        f"  everything else                            {total - types:>12}  {pct(total - types, total)}",
+        "",
+        "-- bytes by message, under a Type " + "-" * 35,
+        "",
+    ]
+    lines += table(census.own_in_type, total)
+    lines += ["", "-- bytes by message, everywhere else " + "-" * 32, ""]
+    lines += table(census.own, total)
+    return "\n".join(lines) + "\n"
+
+
+def pct(n: int, total: int) -> str:
+    return f"{100 * n / (total or 1):5.1f}%"
+
+
+def table(counts: dict[str, int], total: int) -> list[str]:
+    rows = [(k, v) for k, v in sorted(counts.items(), key=lambda kv: -kv[1]) if v]
+    return [f"  {name:<24} {n:>12}  {pct(n, total)}" for name, n in rows]
+
+
+# What has no producer at M1a, and why. A node the corpus does not happen to
+# build is a different fact from a node nothing in the compiler can emit, and a
+# report that shows them the same way is worse than no report.
+NO_PRODUCER = {
+    "prim": "D81 keeps @prim out of M1a; Core.Lower.Expression emits no EPrim",
+    "ty_lam": "specialization is M1b's; the frontend emits no type abstraction",
+    "ty_app": "specialization is M1b's",
+    "wit_lam": "specialization is M1b's; there are no witnesses yet",
+    "wit_app": "specialization is M1b's",
+    "i32": "D2's 32-bit Int is M1b's; every integer literal is int_legacy today",
+    "i64": "D2 is M1b's",
+    "u32": "D2 is M1b's",
+    "u64": "D2 is M1b's",
+    "f32": "Float32 is M1b's; every float literal is f64 today",
+}
+
+# Nodes whose producer is a Core->Core pass, which C11 gives M1a none of by
+# default -- and which this report could not see even with them on, because the
+# bytes come from `Generate.programCore` and that is pre-pass Core by C11.
+NOT_IN_A_PRE_PASS_DUMP = {
+    "join": "C15's producer is Core.Pass.Case or Core.Pass.TailCall; C11 dumps pre-pass Core",
+    "jump": "the same",
+}
+
+CORE_NODES = [
+    "var", "global", "lit", "lam", "app", "let", "letrec", "case", "ctor",
+    "record", "update", "access", "array", "prim", "join", "jump", "ty_lam",
+    "ty_app", "wit_lam", "wit_app", "crash",
+]
+CORE_PATTERNS = ["var", "wild", "lit", "ctor", "record", "array", "named"]
+CORE_LITERALS = ["i32", "i64", "u32", "u64", "f64", "f32", "char", "str", "int_legacy"]
+
+
+def write_coverage(census: Census, modules: int) -> str:
+    lines = [
+        "What the corpus actually encoded.",
+        "",
+        "Generated by harness/wire.py; do not edit. `docs/m1a-wire.md` B12 check 5.",
+        "",
+        "A round-trip that passes says nothing about a node the corpus never built, so",
+        "this is what stops \"the round-trip passes\" being read as \"the codec is",
+        "exercised\". The tags of everything below are pinned by the schema either way.",
+        "",
+        "Three different facts, kept apart:",
+        "",
+        "  (blank)  the corpus encoded it",
+        "  ?        nothing in the compiler can emit it yet, and why is said",
+        "  *        it has a producer and the corpus did not build one",
+        "",
+        f"Over {modules} modules.",
+        "",
+        "Everything marked below is round-tripped by hand instead, in the fork's",
+        "tests/Core/WireSpec.hs: a module built in Haskell holding every constructor of",
+        "Expr_, Pattern, Literal and CrashKind, plus Manager, Port and Main. That is",
+        "coverage of the codec; this is coverage by the corpus, and they are different",
+        "claims.",
+        "",
+    ]
+    for title, message, member_list in [
+        ("Expr.node", "Expr", CORE_NODES),
+        ("Pattern.pattern", "Pattern", CORE_PATTERNS),
+        ("Literal.literal", "Literal", CORE_LITERALS),
+    ]:
+        seen = census.oneofs.get(message, {})
+        covered = sum(1 for m in member_list if seen.get(m))
+        absent = sum(
+            1
+            for m in member_list
+            if not seen.get(m) and (m in NO_PRODUCER or m in NOT_IN_A_PRE_PASS_DUMP)
+        )
+        lines.append(
+            f"-- {title}: {covered} of {len(member_list)} encoded, "
+            f"{absent} the corpus cannot reach " + "-" * 6
+        )
+        lines.append("")
+        for m in member_list:
+            n = seen.get(m, 0)
+            if n:
+                mark = " "
+                why = ""
+            elif m in NOT_IN_A_PRE_PASS_DUMP:
+                mark = "?"
+                why = "  " + NOT_IN_A_PRE_PASS_DUMP[m]
+            elif m in NO_PRODUCER:
+                mark = "?"
+                why = "  " + NO_PRODUCER[m]
+            else:
+                mark = "*"
+                why = ""
+            lines.append(f"  {mark} {m:<12} {n:>8}{why}")
+        lines.append("")
+    return "\n".join(lines) + "\n"
+
+
+# --------------------------------------------------------------------------
+# main
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("-f", "--filter", default="")
+    parser.add_argument("--reports", action="store_true", help="print the reports and stop")
+    args = parser.parse_args()
+
+    if args.reports:
+        for name in ("SIZES.txt", "COVERAGE.txt"):
+            path = OUT / name
+            print(path.read_text() if path.exists() else f"{path} has not been generated")
+        return 0
+
+    schema = parse_schema(SCHEMA)
+    print(
+        f"schema: {len(schema.messages)} messages, {len(schema.enums)} enums, "
+        f"{sum(len(m.fields) for m in schema.messages.values())} fields"
+    )
+
+    harness = load_run()
+    problem = harness.TARGETS["geng-hs"].available()
+    if problem:
+        print(f"geng-hs is not available: {problem}")
+        return 2
+
+    target = harness.TARGETS["geng-hs"]
+    cases = []
+    skipped = []
+    for c in harness.load_cases(["accept"]):
+        if args.filter not in c.name:
+            continue
+        missing = [f for f in c.requires if f not in target.features]
+        if missing:
+            # `run.py`'s rule, and for the same reason: a case that names a
+            # feature no compiler has yet is not a failure of this one.
+            skipped.append(f"{c.name} (requires {', '.join(missing)})")
+        else:
+            cases.append(c)
+    if not cases:
+        print("no cases")
+        return 2
+
+    census = Census()
+    failures: list[str] = []
+    seen_digests: set[str] = set()
+    modules = 0
+    text_bytes = 0
+
+    compiler = Compiler(harness)
+    for case in cases:
+        out = WORK / "dump" / case.name
+        shutil.rmtree(out, ignore_errors=True)
+        compiler.dump(case, out)
+
+        for path in sorted(out.glob("*.corepb")):
+            data = path.read_bytes()
+            digest = hashlib.sha256(data).hexdigest()
+            if digest in seen_digests:
+                continue
+            seen_digests.add(digest)
+            modules += 1
+            try:
+                decoded = decode_file(schema, data, census)
+            except Invalid as exc:
+                failures.append(f"{case.name}/{path.name}: {exc}")
+                continue
+            text = path.with_suffix(".core")
+            if text.exists():
+                text_bytes += len(text.read_bytes())
+            again = encode_file(schema, decoded)
+            if again != data:
+                failures.append(
+                    f"{case.name}/{path.name}: re-encoding changed {len(data)} bytes into {len(again)}"
+                )
+        print(f"[  ok  ] {case.name}  ({len(list(out.glob('*.corepb')))} modules)")
+
+    for why in skipped:
+        print(f"[ skip ] {why}")
+
+    print()
+    print(f"{modules} distinct modules decoded and re-encoded")
+
+
+    # check 3
+    bad = WORK / "malformed"
+    bad.mkdir(parents=True, exist_ok=True)
+    ok, _ = gren_reads_bytes(bad / "valid.corepb", valid_minimum())
+    if ok != 0:
+        failures.append("the minimal valid file was refused by the Haskell reader")
+    try:
+        decode_file(schema, valid_minimum(), Census())
+    except Invalid as exc:
+        failures.append(f"the minimal valid file was refused by this reader: {exc}")
+
+    for name, data, expected in MALFORMED:
+        code, said = gren_reads_bytes(bad / f"{name}.corepb", data)
+        if code == 0:
+            failures.append(f"malformed/{name}: the Haskell reader accepted it")
+        elif expected not in said:
+            failures.append(
+                f"malformed/{name}: the Haskell reader said {said!r}, wanted {expected!r}"
+            )
+        try:
+            decode_file(schema, data, Census())
+            failures.append(f"malformed/{name}: this reader accepted it")
+        except Invalid:
+            pass
+        except Exception as exc:  # noqa: BLE001 - a crash is a failure, not a refusal
+            failures.append(f"malformed/{name}: this reader crashed rather than refusing: {exc}")
+    print(f"{len(MALFORMED)} malformed files refused by both readers")
+
+    # the reports
+    OUT.mkdir(parents=True, exist_ok=True)
+    (OUT / "SIZES.txt").write_text(write_sizes(census, modules, text_bytes))
+    (OUT / "COVERAGE.txt").write_text(write_coverage(census, modules))
+    print("the reports are in harness/wire/")
+
+    if failures:
+        print()
+        for f in failures:
+            print(f"[ FAIL ] {f}")
+        return 1
+    return 0
+
+
+def gren_reads_bytes(path: Path, data: bytes) -> tuple[int, str]:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    return gren_reads(path)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

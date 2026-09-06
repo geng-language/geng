@@ -672,3 +672,121 @@ helper, which returns the default when the field is absent and then rejected the
 default as not being `true`. Every port and every `Program` main has a converter,
 so the very first real program failed — at `Module.main.Main.flags.Converter`,
 byte 16505, which is the error path working exactly as §B7 wanted it to.
+
+## B18 · The gate, and what it found
+
+`harness/wire.py` is the sixth gate, 933 lines, and most of it is **a second
+codec**. It parses `schema/geng/core/v1.proto` — 52 messages, 6 enums, 166
+fields — and drives a protobuf encoder and decoder from the schema alone.
+
+That is the closest thing to C10's conformance test that M1a can run. The real
+one compares two *frontends* and the Geng one waits on `geng protobuf` at M1b;
+this compares two *codecs*, and it is worth having because the two are not
+written to the same strategy. `Core.Wire.Decode` walks the schema's fields in
+order and takes each one if it is next, which is how it gets rule 1 for free;
+`harness/wire.py` reads records in stream order and checks the ordering
+afterwards. Two implementations that agreed by construction would prove nothing.
+
+**Five checks, run over every accept case compiled as a whole program** — 63
+distinct modules after de-duplication, `char-fromcode-invalid` skipped for the
+`requires` reason `run.py` skips it for:
+
+1. every `.corepb` decodes using the schema and nothing else;
+2. re-encoding it reproduces the bytes exactly;
+3. ten authored malformed files are refused by *both* readers, and the Haskell
+   one is checked against the error it must give;
+4. `harness/wire/SIZES.txt`;
+5. `harness/wire/COVERAGE.txt`.
+
+The Haskell reader is fed those files through `GENG_WIRE_READ`, a debug hook in
+the shape `GENG_DUMP_LINK` and `GENG_SPIKE_C` already have: a measurement hung
+off the binary, needing no project and no subcommand.
+
+### What the second codec found immediately
+
+**The schema version's varint was not held to rule 2.** It is written and read
+*outside* the `Module` message — that is the whole point of a version stamp —
+and so outside `Core.Wire.Decode`, in a nine-line reader in `Core.Wire` that
+did not check minimal encoding. `MAGIC 0x81 0x00 …` was accepted as version 1.
+Nothing else in the format has a second reader and nothing else had the bug.
+That is the argument for a second implementation, arriving on its first run.
+
+### D89's answer
+
+`harness/wire/SIZES.txt`, generated. 63 modules, **3,088,805 bytes** encoded.
+
+| | bytes | |
+|---|---|---|
+| under a `Type` | 2,476,979 | **80.2%** |
+| everything else | 611,826 | 19.8% |
+
+Every byte is charged to exactly one message — its own key and length prefix,
+its scalar fields, and nothing belonging to a submessage — because that is the
+only attribution that adds up. A subtree total would double-count everything
+nested, and an `Expr` contains `Expr`s. The charged total plus nine bytes of
+magic and version per file is the size on disk, exactly.
+
+**§B3's arithmetic was right about the conclusion and wrong about the reason.**
+It expected per-node types to dominate, and they do — 80% of the file. But the
+largest single line is not type *structure*:
+
+| message | bytes | share of the file |
+|---|---|---|
+| `ModuleName`, under a `Type` | 1,408,021 | 45.6% |
+| `QualName`, under a `Type` | 484,751 | 15.7% |
+| `Type`, `TCon`, `TFun`, `TRecord`, `TForall`, `FieldType` | 584,207 | 18.9% |
+| `Span` | ~193,000 | 6.3% |
+
+**Names are 69% of the file and type structure is 19%.** A `TCon`'s head is a
+`QualName`, which is a `ModuleName`, which is `gren-lang` + `core` + `Basics`
+written out — three length-delimited strings, about twenty bytes, tens of
+thousands of times.
+
+That refines §B6 rather than confirming it. **A string table alone recovers
+most of what there is to recover**; a type table is a second and much smaller
+win, and hash-consing types would have been a third smaller one still — which is
+the ordering §B6 guessed at and could not have known. Spans, which §B3 worried
+about, are 6%.
+
+The tables themselves stay as §B6 specified: sorted by their own encoded bytes,
+so that the one new order a wire format introduces is not a traversal order.
+
+### What the corpus does not reach
+
+`harness/wire/COVERAGE.txt`, generated. **13 of 21 expression nodes, 7 of 7
+pattern forms, 4 of 9 literals.** The report keeps three facts apart, because
+showing them the same way would be worse than not showing them:
+
+- **Seven nodes nothing can emit yet.** `EPrim` (D81 keeps `@prim` out of M1a);
+  the four specialization nodes (R1 is M1b's); and `EJoin`/`EJump`, which have
+  producers — `Core.Pass.Case` and `Core.Pass.TailCall` — but which **a pre-pass
+  dump cannot contain by C11**, whatever `GENG_CORE_PASSES` is set to. The same
+  goes for five of the nine literals: D2's sized integers and `Float32` arrive at
+  M1b, so every integer literal in the corpus is an `LIntLegacy` and every float
+  an `LFloat`.
+- **One node with a producer that the corpus simply does not build**: `ECrash`.
+  No corpus program writes `Debug.todo`.
+- Everything else, with counts.
+
+**The eight the corpus cannot reach are round-tripped by hand instead**, in
+`tests/Core/WireSpec.hs`: a module built in Haskell holding every constructor of
+`Expr_`, `Pattern`, `Literal` and `CrashKind`, plus the three declarations C17,
+C18 and C19 added after C10 was written — `Manager`, `Port` and `Main`, including
+C18's input-less task port. That is coverage of the *codec*; the report is
+coverage by the *corpus*, and they are different claims.
+
+Two of those tests exist because structural equality cannot make them:
+`-0.0 == 0.0` is `True` for `Double` and therefore for `Literal`, so a
+round-trip that dropped the sign bit would pass. The bytes are compared instead —
+which is the same reason C10 compares bytes.
+
+The fork's suite is **215 examples, 0 failures**.
+
+### The direction of an ordering error
+
+Check 3's `out-of-order` case took two tries, and the reason is worth keeping.
+The sequential reader reports a field that arrives **too late** as an unexpected
+tag at the end of its message, and one that arrives **too early** as *missing* —
+because it is simply not there when its turn comes. Both are refusals, which is
+what §B7 asks for, but the message differs by direction and a test that does not
+know which it is testing will assert the wrong string.

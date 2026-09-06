@@ -65,5 +65,8 @@ afterwards. Write down what was measured, not what is hoped.
 `./harness/run.py` is the criterion: one corpus program, every target, compare
 observable output. `./harness/core-golden.py` pins the Core the fork emits,
 `./harness/repl.py` does for a REPL session what `run.py` does for a program,
-and `./harness/fmt.py` says the formatter does not change one. A change that
-moves any of them without an explanation in the same commit is not finished.
+`./harness/fmt.py` says the formatter does not change one, `./harness/spike.py`
+runs the Core → C spike and regenerates its finding, and `./harness/wire.py`
+holds the Core wire format to C10's canonical profile with a second codec built
+from the schema. A change that moves any of them without an explanation in the
+same commit is not finished.

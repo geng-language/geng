@@ -396,9 +396,9 @@ from a run.
       the depth is ten million now, which is SIGSEGV without and constant stack
       with.*
 
-### M1a — the Core wire format (decided, being built)
+### M1a — the Core wire format (built)
 
-- [ ] **C10's serializer** — M1a's last unbuilt deliverable. `DESIGN.md`'s M1a
+- [x] **C10's serializer** — M1a's last unbuilt deliverable, and it is built. `DESIGN.md`'s M1a
       is "define typed Core, lower `Canonical` → Core, __serialize it__, and
       re-target the JS backend onto Core"; three of the four verbs are done.
       *Brief written 2026-09-06: `docs/m1a-wire.md` §B1–§B14, in the shape §J,
@@ -439,7 +439,46 @@ from a run.
       *And what M1a cannot deliver: C10's conformance test itself. It compares
       two serializers and the Geng one waits on `geng protobuf` at M1b. M1a
       delivers what that test will compare — a pinned schema, a pinned
-      encoding, and a digest per module (§B13).*
+      encoding, and a second codec to compare against (§B13, §B18).*
+
+      *Built 2026-09-06, §B17–§B18. `Core.Wire` and three modules under it,
+      1,682 lines in the fork; `harness/wire.py`, 933 lines here, most of which
+      is a second codec driven by the schema alone. Six gates now:
+      `run.py` is 80 case-runs with `geng-hs-wire`, `repl.py` 15/15, and
+      `wire.py` decodes and re-encodes 63 distinct modules and refuses ten
+      authored malformed files with both readers.*
+
+      *__D89's answer, and it refines §B6 rather than confirming it.__ 3,088,805
+      bytes for 63 modules, of which __80.2% sits under a `Type`__ — §B3 called
+      that and was right. But the largest line is not type structure: it is
+      `ModuleName` at __45.6% of the whole file__, because a `TCon`'s head is a
+      `QualName` is a `ModuleName` is `gren-lang` + `core` + `Basics` written
+      out, tens of thousands of times. __Names are 69% of the file and type
+      structure is 19%__, so a string table alone recovers most of what there is
+      to recover and a type table is a second, smaller win. Spans, which §B3
+      worried about, are 6%.*
+
+      *__What the second codec found on its first run__: the schema version's
+      varint was not held to rule 2. It is written and read outside the `Module`
+      message — the point of a version stamp — and so outside
+      `Core.Wire.Decode`, in a nine-line reader that did not check minimal
+      encoding. Nothing else in the format has a second reader and nothing else
+      had the bug.*
+
+      *__What the corpus cannot reach__ (`harness/wire/COVERAGE.txt`): 13 of 21
+      expression nodes, 7 of 7 patterns, 4 of 9 literals. Seven nodes have no
+      producer at M1a — `EPrim` per D81, the four specialization nodes per R1,
+      and `EJoin`/`EJump`, which have producers but which a __pre-pass dump
+      cannot contain by C11__ whatever `GENG_CORE_PASSES` says. `ECrash` has a
+      producer the corpus does not use. All eight are round-tripped by hand in
+      `tests/Core/WireSpec.hs` instead, which also covers `Manager`, `Port` and
+      `Main` — the three declarations C17, C18 and C19 added after C10 was
+      written. The fork's suite is 215 examples.*
+
+      *Still open behind it, and neither is C10's: __the interning decision__,
+      which now has its measurement and needs taking (§B6, D89); and __the
+      artifact cache__, whose four comments in the fork now have the file format
+      they were waiting on and still no `d.dat` reader.*
 
 ### M1b — resource safety in `Task`
 
