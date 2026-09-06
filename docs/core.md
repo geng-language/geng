@@ -10,6 +10,13 @@ single-parameter classes), **D12** (constraint provenance), **D16**
 Companion documents: `arithmetic.md` (O2), `portable-core.md` (O3),
 `int64-migration.md` (O5), `representation.md` (O6).
 
+**A note on `Opt.*`, `Optimize.*` and `AST.Optimized`.** They appear throughout
+this document, and they no longer exist: `m1a-js-on-core.md` §J18 retired the
+pipeline they belonged to, and Core is the compiler's only IR. The references
+stay because most of them are the argument — nearly every decision here was taken
+by comparison with what that pipeline did, and "the same thing, differently" is
+what makes a choice reviewable. Read them in the past tense.
+
 ---
 
 ## C1 · Shape and position
@@ -174,8 +181,10 @@ there is no second IR and backends that skip it lose nothing.
 the same paper behind them. Its tests are one level deep and its leaves rebind
 the branch's own variables from the scrutinee; a body reached from more than one
 leaf becomes C15's join point. The corpus runs with it and without it — the
-`geng-core-js` and `geng-core-js-passes` targets — which is C12's obligation on
-`accept/pattern-shapes` and the reason the switch exists.
+`geng-hs` and `geng-hs-passes` targets — which is C12's obligation on
+`accept/pattern-shapes` and the reason the switch exists. They were
+`geng-core-js` and `geng-core-js-passes` until §J18 retired the old pipeline and
+six targets became three.
 
 Exhaustiveness is checked in the frontend. `ECase`'s optional fallback carries
 `ECrash IncompleteMatch` when the frontend could not prove exhaustiveness of a
@@ -899,7 +908,7 @@ binding**, exactly as C17 records a manager's and C18 a port's:
       | MainProgram !Converter
 
 The `Converter` is the flags decoder as ordinary Core, and it is the same
-function a port's payload gets: `Optimize.Port.toFlagsDecoder` is *defined* as
+function a port's payload gets: `Optimize.Port.toFlagsDecoder` was *defined* as
 `toDecoder`, so `Core.Lower.Port.decoder` is both. Nothing new was written for
 this — which is the argument for taking it now rather than later.
 
@@ -947,8 +956,7 @@ has to be told which kind it is.
   with and without the decision-tree pass. *Done: 29 rows, one per surface
   pattern form in a position where it matches and one where it does not, each
   nested inside another pattern at least once. The two-ways half is the
-  `geng-core-js` and `geng-core-js-passes` targets, which answer every case
-  identically.*
+  `geng-hs` and `geng-hs-passes` targets, which answer every case identically.*
 - `corpus/accept/partial-application` — a partially applied function of each
   arity crosses a module boundary and is called. *Done: arities two to five,
   split at every point, plus held in a binding, a record field, an array, a

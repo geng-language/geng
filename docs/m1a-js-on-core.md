@@ -1330,3 +1330,118 @@ The old pipeline's deletion is now blocked on the differential targets and on
 nothing else. `Details.Result`'s `RLocal` is still strict in its
 `Opt.LocalGraph`, so `Optimize.*` still runs during every build; what has gone,
 everywhere and not just in `make`, is the *read*.
+
+## J18 · The old pipeline is retired
+
+§J17 left the deletion blocked on the differential targets and on nothing else,
+which is to say: on deciding that the comparison had stopped paying for itself.
+It had. `Optimize.*`, `AST.Optimized`, `Generate.FromCore` and the
+graph-walking `Generate.JavaScript` are gone, and so are the two switches that
+chose between them.
+
+**4,315 lines deleted against 404 added**, over three commits, with the corpus
+green at each.
+
+### The switch was the point, and then it wasn't
+
+`GENG_JS_NATIVE` and `GENG_JS_FROM_CORE` were never modes. They existed so that
+one compiler would answer every corpus case twice, once through `Optimize.*` and
+once through Core, and a disagreement would be a two-line diff rather than an
+argument. That is what made §J1–§J17 measured rather than asserted, and it found
+real things — a linker under-linking by 40% (§J13), two ordering bugs and
+`compiler#387` (§J15), a load-time read inside a kernel cycle.
+
+What ends it is not confidence. It is that the old path stopped being an
+*independent* answer: after §J14 `main` was Core's, after §J16 the native path
+read nothing out of the graph, and after §J17 neither did the REPL. A
+differential between two things where one is derived from the other measures the
+derivation, and the derivation was gone.
+
+`stock-gren` is what remains of the comparison, and it is the half that was
+always the oracle — it predates the fork (`DESIGN.md` §9 item 2). Six corpus
+targets become three: `stock-gren`, `geng-hs`, and `geng-hs-passes`, the last of
+which is the C12 obligation and the only one of the four `geng-*` targets that
+was ever about Core rather than about the migration.
+
+### The one thing the old pipeline owned
+
+`Optimize.Module` was not only building a graph. On the way past it made three
+user-facing rejections, and nothing else in the compiler made them:
+
+| | when | error |
+|---|---|---|
+| `BAD MAIN TYPE` | a `main` the platform cannot run | `E.BadType` |
+| `BAD FLAGS` | a `Platform.Program` whose flags cannot come from JavaScript | `E.BadFlags` |
+| `BAD MAIN` | a `main` inside a recursive group | `E.BadCycle` |
+
+Deleting the module without moving them would have deleted three diagnostics
+silently, so they moved **first**, into `Nitpick.Main`, while both pipelines were
+still in the binary and the corpus could watch. Three reject cases —
+`main-bad-type`, `main-bad-flags`, `main-in-a-cycle` — record the wording against
+stock 0.6.6 and match it byte for byte.
+
+`Nitpick.Main` states no rule of its own, and that is the point. There were **two
+classifications of `main`** in the compiler — `Core.Lower.Module.mainOf` and
+`Optimize.Module.addDefHelp`, agreeing case for case by inspection, which §J14
+noted and which nobody could check. `mainOf` is now total: its `MainOf` answers
+every case rather than `Just`/`Nothing`, `lower` keeps `IsMain`, and
+`Nitpick.Main` turns the last two into errors and supplies the region a type
+alone does not have. One classification, two readers.
+
+`main-in-a-cycle` pins an order as much as a message. Canonicalization rejects a
+cycle of plain values on its own, so the check is only reachable through a cycle
+of *functions* — legal Gren — whose `main` also has a type no platform can run.
+Which of the two rejections wins is a property of the walk, and now it is a case.
+
+### What went, and what stayed
+
+Deleted: `AST.Optimized` (the IR), `Optimize.Module`, `.Expression`, `.Case`,
+`.Names`, `.Port` (1,582 lines between them), `Generate.FromCore`,
+`Generate.JavaScript` and `Generate.JavaScript.Expression`. With them: the
+`Objects` loading in `Generate`, the `.greno` file and the `o.dat` beside it, and
+`Generate.Mode.shortenFieldNames`.
+
+Stayed, and worth saying why:
+
+- **`Optimize.DecisionTree`.** It is not part of the old pipeline; it is the
+  pattern-match compilation algorithm, and `Core.Pass.Case` is its second caller.
+  The name is now the only thing about it that says `Optimize`.
+- **`Generate.JavaScript.Builder`, `.Name`, `.Functions`, `.Literal`.** These are
+  JavaScript the language rather than a backend, and both backends always shared
+  them. `Generate.JavaScript` itself is gone, so the directory now has no module
+  above it — which is honest about what is in it.
+- **`Generate.CoreJS`, under that name.** It could be renamed to
+  `Generate.JavaScript` now that there is nothing to distinguish it from, and it
+  is not: §J13–§J17 are written about `Generate.CoreJS`, and a rename would make
+  every one of those references stale to buy a word.
+
+Three things moved rather than went. `GeneratedResult` and the REPL's printer
+into `Generate.CoreJS`, which is the only thing that produces either now; and
+`Gren.Compiler.Type.Extract` off `Opt.Global` onto `Core.QualName`, which it was
+only ever using as an ordered `(home, name)` pair. `Make`'s "does this root have
+a `main`" is asked of `Core._moduleMain` (C19) rather than of an
+`Opt.LocalGraph`'s `main` field.
+
+### One diagnostic really did become unreachable
+
+`Reporting.Warning.MissingTypeAnnotation` had exactly one producer,
+`Optimize.Module.addDef`, and it is gone. Nothing is lost that was reaching a
+user: `Compile.compile` takes `snd` of the `Reporting.Result` and discards the
+warnings, so the value was already unreachable — `Reporting.Warning` is rendered
+by a module an editor integration would call and this compiler does not. It is
+written down here rather than deleted, because the constructor and its renderer
+are what a future `geng` language server would want back.
+
+### `Details.Result` is no longer strict in a graph
+
+The line §J16 and §J17 both ended on. `RLocal` held a `!Opt.LocalGraph`, so
+`Optimize.*` ran during every build whether or not anything read the result;
+§J16 removed the *read* and this removes the *run*. Nothing in the corpus times
+it, so the claim here is structural rather than measured: the pass is not in the
+binary.
+
+### What is left of M1a
+
+Not the pipeline. `geng fmt` (D62), the Core → C spike (D22), and the wire
+format (C10) — which is now also what the artifact cache is waiting on, since a
+module's `.greni` has no Core beside it and `.greno` is not coming back.

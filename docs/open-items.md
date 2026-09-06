@@ -224,14 +224,25 @@ from a run.
       (`Generate.JavaScript.Literal`, with the U+FFFF case as a unit test). It
       found two ordering bugs, both the linker's: a load-time read inside a cycle
       (C14 now orders a group by the strict relation) and `compiler#387` again,
-      which is why a runtime's kernel module is an edge and not a root. What is
-      left is the switch — both pipelines are in the binary so that the corpus is
-      a differential test, and `Optimize.*`, `AST.Optimized` and
-      `Generate.FromCore` come out when the Core path answers everything. §J16
+      which is why a runtime's kernel module is an edge and not a root. §J16
       then removed the native path's last three graph reads, and §J17 the REPL's,
       which was the last one outside a fallback branch: `Generate.repl` links Core
       and `harness/repl.py` is the gate for it, since nothing in the corpus is a
       REPL session.
+
+- [x] **Retire the old pipeline.** *Done 2026-09-06, `m1a-js-on-core.md` §J18:
+      **4,315 lines deleted against 404 added**. `Optimize.*`, `AST.Optimized`,
+      `Generate.FromCore` and the graph-walking `Generate.JavaScript` are gone,
+      and so are `GENG_JS_NATIVE` and `GENG_JS_FROM_CORE` — which were never
+      modes but a differential, and stopped paying for themselves when the old
+      path stopped being an independent answer. Six corpus targets become three;
+      `stock-gren` is what remains of the comparison and is the half that was
+      always the oracle. The work was not the deletion: `Optimize.Module` made
+      three user-facing rejections nobody else made, so those moved first, into
+      `Nitpick.Main` reading the one classification of `main` that C19 states,
+      with `reject/main-bad-type`, `reject/main-bad-flags` and
+      `reject/main-in-a-cycle` recording the wording against stock 0.6.6 before
+      anything was deleted.*
 
 - [x] **The last dangling names in a linked program**: `Task.command`,
       `Time.subscription` and eight more. *Done 2026-09-06, `m1a-js-on-core.md`
@@ -241,15 +252,17 @@ from a run.
       system.*
 
 - [x] **The dependency-set gap `keepDeps` was hiding.** *Done 2026-09-06,
-      `m1a-js-on-core.md` §J10: `harness/deps-gap.py` measures it and fails on
+      `m1a-js-on-core.md` §J10: `harness/deps-gap.py` measured it and failed on
       anything unaccounted for. One real hole — the kernel `Utils` module behind
-      a character literal — and the union is now `main`'s flags decoder alone.
-      `./harness/run.py --optimize` is what makes that trustworthy.*
+      a character literal — and the union came down to `main`'s flags decoder
+      alone, then to nothing (§J14). Both the union and the script that watched
+      it went with the old pipeline (§J18).*
 
 - [x] **The Core→Core passes M1a's own work needed**: `Core.Pass.Case`
       (decision trees, C4) and `Core.Pass.TailCall` (self tail calls, C9), both
-      behind `GENG_CORE_PASSES` and both exercised by the corpus through the
-      `geng-core-js-passes` target. *Done 2026-09-05, `m1a-js-on-core.md` §J9.*
+      behind `GENG_CORE_PASSES` and both exercised by the corpus through what is
+      now the `geng-hs-passes` target. *Done 2026-09-05, `m1a-js-on-core.md`
+      §J9.*
       The second one closed a real regression: the Core path grew the JS stack
       where the `Optimize` path did not.
 

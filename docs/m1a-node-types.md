@@ -39,8 +39,9 @@ The solver runs over a constraint graph whose type variables are mutable
 `IORef`s in a union-find. When it finishes, it generalizes and zonks exactly the
 top-level definitions and lets everything else go. There is nowhere a per-node
 type is written down, because nothing downstream ever wanted one:
-`AST.Optimized`'s `Expr` carries regions and no types at all, and the JS backend
-never asks.
+`AST.Optimized`'s `Expr` carried regions and no types at all, and the JS backend
+never asked. (That IR is gone — `m1a-js-on-core.md` §J18 — which changes the
+history and not the conclusion: nothing before Core computed a per-node type.)
 
 So the input a typed Core lowering needs is not merely un-plumbed. It is not
 computed.
