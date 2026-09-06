@@ -255,12 +255,40 @@ class GengPasses(GengHaskell):
         return e
 
 
+class GengWire(GengHaskell):
+    """The fork with every module put through the Core wire format.
+
+    `docs/core.md` C10 is the wire format and D90 is why this target exists: a
+    codec that nothing calls is a codec whose bugs are found at M2. With
+    `GENG_WIRE=1` set, `Generate.programCore` encodes each module, decodes the
+    bytes back and hands the backend what came out — so every case here answers
+    from Core that has been through the bytes, and a codec that drops a field
+    fails on a program computing a different answer rather than on an assertion.
+
+    It is the whole-program half of the serializer's gate. `harness/wire.py` is
+    the other half, and it asks the questions a running program cannot: whether
+    the bytes are in canonical form, and whether a second implementation reading
+    the schema alone agrees about them.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-wire"
+        self.description = "the geng fork, Core through the wire format -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_WIRE"] = "1"
+        return e
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
         StockGren(),
         GengHaskell(),
         GengPasses(),
+        GengWire(),
     ]
 }
 

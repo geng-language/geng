@@ -590,3 +590,85 @@ this file uses — message, enum, `oneof`, `optional`, `repeated`, comments — 
 that parser is what makes the anti-drift check possible: the codec declares the
 field table it implements, and the gate compares it against the schema. A `.proto`
 that nothing reads is a `.proto` that drifts.
+
+## B17 · The codec, built 2026-09-06
+
+Four modules in the fork, 1,682 lines, and a corpus program goes out through the
+bytes and back and computes the same answers.
+
+| module | lines | what |
+|---|---|---|
+| `Core.Wire.Protobuf` | 139 | wire types, tag packing, zigzag, varint sizing, `Error` |
+| `Core.Wire.Encode` | 445 | `Core.Module` → bytes |
+| `Core.Wire.Decode` | 966 | bytes → `Core.Module`, enforcing the profile |
+| `Core.Wire` | 132 | the file: magic, version, and the two directions |
+
+Plus `Data.Utf8.fromByteString`, which is 12 lines and did not exist: a
+length-delimited field arrives as a slice of the input and `fromChars` would
+have decoded it to `[Char]` only to encode the same bytes back.
+
+**Three things worth not rediscovering.**
+
+**The profile makes the decoder shorter, not longer.** Rule 1 says fields arrive
+in ascending tag order, so a message is read by walking the schema's fields in
+order and taking each one *if it is next*. That walk is rule 1's check: a field
+out of position is simply not there when its turn comes, and is an unexpected tag
+at the end of the message. There is no dispatch table, no accumulator record and
+no post-hoc ordering check anywhere in `Core.Wire.Decode` — the strictness paid
+for itself.
+
+**Rule 3 is vacuous for this schema.** "`repeated` scalar fields always packed"
+applies to numeric scalars, and there is not one repeated numeric scalar field in
+`v1.proto`: every repeated field is a message or a string, neither of which can
+be packed. So the rule has no instance to enforce and §B12's malformed corpus has
+no case for it. Written down rather than quietly dropped, because the day someone
+adds `repeated uint32` the rule wakes up.
+
+**Sizes are arithmetic, not a second pass.** `Enc` carries the byte count beside
+the builder, so a length-delimited submessage knows its own length without being
+rendered and measured. The naive encoder renders every nesting level once per
+level; a Core expression tree is ten to twenty deep, so that is ten to twenty
+copies of every subtree.
+
+### D89's number
+
+`accept/pattern-shapes` compiled with `GENG_DUMP_WIRE`, 48 modules:
+
+|  | bytes |
+|---|---|
+| `.corepb`, flat | **2,931,450** |
+| `.core` text, types and spans elided | 530,761 |
+
+The comparison is indicative and not the answer, because the text dump elides
+exactly what the wire format is heavy with. `String.Parser.Advanced` is 469,905
+bytes encoded against 85,034 printed; `Crypto` is 329,978 against 64,511. **What
+D89 actually wants is where those bytes go**, and that is §B12's check 4 — a
+per-message attribution, which `harness/wire.py` produces from the schema rather
+than from a Haskell instrumentation, and which is what decides whether §B6's
+tables are worth their second layer.
+
+### D90 in place
+
+`GENG_WIRE=1` makes `Generate.programCore` encode every module and decode the
+bytes back, and the backend is handed what came out. It sits in `programCore`
+rather than beside the emitter so that one switch covers a build, an
+`--optimize` build and a `GENG_DUMP_PROGRAM_CORE` dump; `linkReplCore` has its
+own assembly and calls it too, which is why `harness/repl.py` went from 10
+comparisons to 15 without being touched.
+
+`harness/run.py` grew `geng-hs-wire` and is **80 case-runs**, all accounted for:
+39 pass, 37 known divergences, 4 skips. The nine M1b divergences gained the new
+target in their `divergence.txt`, which is correct rather than a concession —
+the divergence is a property of the compiler and this target is the compiler.
+
+**A failure fails the run, which was checked rather than assumed.** A deliberate
+break in the decode branch was built and run: `geng make` exits 1 and writes no
+output file. Without that check D90 would be decoration, since a compiler that
+reports a crash and still writes a correct `app` is a gate that passes.
+
+**One bug, and the round-trip found it on the first program.** `Converter.bytes`
+is the schema's only `bool`, and the decoder read it through the implicit-presence
+helper, which returns the default when the field is absent and then rejected the
+default as not being `true`. Every port and every `Program` main has a converter,
+so the very first real program failed — at `Module.main.Main.flags.Converter`,
+byte 16505, which is the error path working exactly as §B7 wanted it to.
