@@ -1,0 +1,44 @@
+module Case exposing (results)
+
+{-| C8: surrogate codepoints are **not** valid `Char` values, and
+`Char.fromCode` on one returns `Nothing`.
+
+Today `Char.fromCode : Int -> Char` and there is nothing it can refuse: hand it
+0xD800 and you get a `Char` holding a lone surrogate, hand it 0x110000 and you
+get whatever the host does with a number that is not a codepoint. The `Maybe`
+return is the signature change C8 asks for, so this case names
+`char-fromcode-maybe` in its `requires` and every compiler in the table skips it
+until one of them has it.
+
+It is written now rather than with the change, because the corpus is written from
+the specification and a case that only appears once it passes is a case that
+never had a chance to fail. The rows are the whole boundary: the two ends of the
+surrogate block, the two ends of the valid range, and the first number past it.
+-}
+results : Array { name : String, value : String }
+results =
+    [ row "fromCode 0" (Char.fromCode 0)
+    , row "fromCode 65" (Char.fromCode 65)
+    , row "fromCode 0xD7FF" (Char.fromCode 0xD7FF)
+    , row "fromCode 0xD800 (lead surrogate)" (Char.fromCode 0xD800)
+    , row "fromCode 0xDBFF (lead surrogate)" (Char.fromCode 0xDBFF)
+    , row "fromCode 0xDC00 (trail surrogate)" (Char.fromCode 0xDC00)
+    , row "fromCode 0xDFFF (trail surrogate)" (Char.fromCode 0xDFFF)
+    , row "fromCode 0xE000" (Char.fromCode 0xE000)
+    , row "fromCode 0x10FFFF" (Char.fromCode 0x10FFFF)
+    , row "fromCode 0x110000 (past the end)" (Char.fromCode 0x110000)
+    , row "fromCode -1" (Char.fromCode -1)
+    ]
+
+
+row : String -> Maybe Char -> { name : String, value : String }
+row name maybeChar =
+    { name = name
+    , value =
+        when maybeChar is
+            Just c ->
+                "Just " ++ String.fromInt (Char.toCode c)
+
+            Nothing ->
+                "Nothing"
+    }

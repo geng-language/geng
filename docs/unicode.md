@@ -132,7 +132,13 @@ subnormals, and `inspect (parse s) == s` over R5's vector set.
 - `corpus/accept/string-case-mapping` — `toUpper`/`toLower` over ASCII, Latin
   Extended, Greek (including that `Σ` uppercases and `σ` is *not* given final-
   sigma treatment), Cyrillic, `ß` → `SS`, `ǅ` titlecase digraphs, and a
-  character assigned in the pinned version's most recent release.
+  character assigned in the pinned version's most recent release. *Done except
+  the last row, which needs the pinned version to exist. Final sigma is the one
+  divergence and it is the corpus's first that is not a defect in stock Gren:
+  JavaScript's `toLowerCase` applies `SpecialCasing.txt`'s `Final_Sigma`
+  condition, correctly, and U2 gives up the conditional mappings on purpose.
+  Everything else — `ß` → `SS`, the ǅ digraph, the ﬁ ligature — the host already
+  gets right.*
 - `corpus/accept/string-trim-whitespace` — every `White_Space` codepoint is
   trimmed; U+200B (zero-width space, *not* `White_Space`) is not.
 - `corpus/accept/graphemes` — the UAX #29 test file for the pinned version,
@@ -141,7 +147,9 @@ subnormals, and `inspect (parse s) == s` over R5's vector set.
 - `corpus/accept/inspect-nonprintable` — one character from each U2 class
   escapes; U+0020 and a printable astral character do not.
 - `corpus/accept/char-predicates-ascii` — `Char.isAlpha 'é'` is `False`, on
-  every backend, and the documentation is what says so.
+  every backend, and the documentation is what says so. *Done, and it passes
+  today: what it protects is the answer already given, against a backend that
+  reaches for its host's `isLetter`.*
 - `corpus/accept/float-parse` — per U5.
 - **Bundle-size measurement** of the three tables under R1, recorded in
   `representation.md` R1's open number when M1b ships.

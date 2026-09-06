@@ -1,0 +1,44 @@
+module Case exposing (results)
+
+{-| C8: a `Char` is a Unicode scalar value, `Int32`-sized, on every backend.
+
+The rows are all about the same thing from four directions: a codepoint above
+U+FFFF is *one* `Char`, not a pair of anything. On a UTF-16 representation that
+is the claim most likely to leak — an astral character is two code units there,
+so a `Char` that were a code unit would make `count` say 2, `toArray` yield two
+elements, and a round trip through `Char.fromCode` lose half the character.
+
+`Char.fromCode` on a surrogate or an out-of-range number is the other half of C8
+and is not here: it needs the `Maybe` return C8 specifies, which is an M1b
+signature change, so it has a case of its own that every compiler skips
+(`corpus/accept/char-fromcode-invalid`).
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "toCode of an astral literal", value = String.fromInt (Char.toCode grin) }
+    , { name = "toCode of the last scalar", value = String.fromInt (Char.toCode last) }
+    , { name = "count of one astral char", value = String.fromInt (String.count (String.fromChar grin)) }
+    , { name = "toArray of one astral char", value = codes (String.fromChar grin) }
+    , { name = "fromCode round trip", value = codes (String.fromChar (Char.fromCode 128512)) }
+    , { name = "count of an astral pair", value = String.fromInt (String.count (String.fromChar grin ++ String.fromChar last)) }
+    ]
+
+
+{-| U+1F600 GRINNING FACE, written as an escape so the case says which codepoint
+it means without depending on a reader's font. -}
+grin : Char
+grin =
+    '\u{1F600}'
+
+
+{-| U+10FFFF, the last codepoint there is. -}
+last : Char
+last =
+    '\u{10FFFF}'
+
+
+codes : String -> String
+codes s =
+    String.toArray s
+        |> Array.map (\c -> String.fromInt (Char.toCode c))
+        |> String.join "+"

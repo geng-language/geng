@@ -1,0 +1,42 @@
+module Case exposing (results)
+
+{-| U2, last row: the `Char` predicates **stay ASCII**, as Gren and Elm define
+them, and the documentation is what says so. A `Char.isUnicodeLetter`-style
+family belongs in a package, not in `core`.
+
+This case exists because that decision is invisible in the code — `isAlpha` is
+two range checks and looks like an oversight rather than a choice — and because
+the alternative is the kind of thing a well-meaning backend "fixes". A backend
+that reached for its host's `isLetter` would pass every other Unicode case in
+the corpus and fail this one, which is the point.
+
+It is deliberately a case that passes today: what it protects is the answer
+already given, on every backend that comes later.
+-}
+results : Array { name : String, value : String }
+results =
+    [ row "isAlpha 'a'" (Char.isAlpha 'a')
+    , row "isAlpha 'Z'" (Char.isAlpha 'Z')
+    , row "isAlpha 'é'" (Char.isAlpha 'é')
+    , row "isAlpha 'ａ' (fullwidth)" (Char.isAlpha '\u{FF41}')
+    , row "isUpper 'Σ'" (Char.isUpper '\u{03A3}')
+    , row "isLower 'π'" (Char.isLower '\u{03C0}')
+    , row "isAlphaNum 'é'" (Char.isAlphaNum 'é')
+    , row "isDigit '3'" (Char.isDigit '3')
+    , row "isDigit '٣' (arabic-indic)" (Char.isDigit '\u{0663}')
+    , row "isDigit '３' (fullwidth)" (Char.isDigit '\u{FF13}')
+    , row "isHexDigit 'f'" (Char.isHexDigit 'f')
+    , row "isHexDigit 'g'" (Char.isHexDigit 'g')
+    ]
+
+
+row : String -> Bool -> { name : String, value : String }
+row name flag =
+    { name = name
+    , value =
+        if flag then
+            "True"
+
+        else
+            "False"
+    }

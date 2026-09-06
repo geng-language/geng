@@ -1,0 +1,116 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, text ->
+    record
+      .name =
+        name
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              String.toArray
+              text
+            app
+              Array.map
+              \c ->
+                app
+                  String.fromInt
+                  app
+                    Char.toCode
+                    c
+          app
+            String.join
+            "+"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "toUpper "abc""
+      app
+        String.toUpper
+        "abc"
+    app
+      Case.row
+      "toLower "ABC""
+      app
+        String.toLower
+        "ABC"
+    app
+      Case.row
+      "toUpper "ß""
+      app
+        String.toUpper
+        "ß"
+    app
+      Case.row
+      "toUpper "straße""
+      app
+        String.toUpper
+        "straße"
+    app
+      Case.row
+      "toUpper "é""
+      app
+        String.toUpper
+        "é"
+    app
+      Case.row
+      "toUpper "σ""
+      app
+        String.toUpper
+        "σ"
+    app
+      Case.row
+      "toLower "Σ""
+      app
+        String.toLower
+        "Σ"
+    app
+      Case.row
+      "toLower "ΑΣ" (no final sigma)"
+      app
+        String.toLower
+        "ΑΣ"
+    app
+      Case.row
+      "toLower "ΟΔΟΣ" (no final sigma)"
+      app
+        String.toLower
+        "ΟΔΟΣ"
+    app
+      Case.row
+      "toUpper "привет""
+      app
+        String.toUpper
+        "привет"
+    app
+      Case.row
+      "toUpper "ǅ" (titlecase digraph)"
+      app
+        String.toUpper
+        "ǅ"
+    app
+      Case.row
+      "toLower "ǅ" (titlecase digraph)"
+      app
+        String.toLower
+        "ǅ"
+    app
+      Case.row
+      "toUpper "ﬁ" (ligature)"
+      app
+        String.toUpper
+        "ﬁ"
+

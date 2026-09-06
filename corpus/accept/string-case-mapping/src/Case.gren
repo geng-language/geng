@@ -1,0 +1,43 @@
+module Case exposing (results)
+
+{-| U2 and U6: `String.toUpper`/`toLower` are **full, non-locale** case mapping —
+`UnicodeData.txt`'s simple mappings plus the unconditional entries of
+`SpecialCasing.txt`, so `ß` uppercases to `SS`; and final sigma is **not**
+applied, because that is a context rule and D75 says `core` implements the
+context-free mapping.
+
+Every row is written as codepoints, both because the answers include characters
+no font shows the same way twice and because "did the length change" is half of
+what full case mapping means: `ß` is one character that uppercases to two.
+
+Not here: "a character assigned in the pinned version's most recent release",
+which U6 also asks for. There is no pinned Unicode version yet — that is the
+table work at M1b — and a row whose answer depends on the host's Unicode version
+is the opposite of what U2 decided.
+-}
+results : Array { name : String, value : String }
+results =
+    [ row "toUpper \"abc\"" (String.toUpper "abc")
+    , row "toLower \"ABC\"" (String.toLower "ABC")
+    , row "toUpper \"ß\"" (String.toUpper "\u{00DF}")
+    , row "toUpper \"straße\"" (String.toUpper "stra\u{00DF}e")
+    , row "toUpper \"é\"" (String.toUpper "\u{00E9}")
+    , row "toUpper \"σ\"" (String.toUpper "\u{03C3}")
+    , row "toLower \"Σ\"" (String.toLower "\u{03A3}")
+    , row "toLower \"ΑΣ\" (no final sigma)" (String.toLower "\u{0391}\u{03A3}")
+    , row "toLower \"ΟΔΟΣ\" (no final sigma)" (String.toLower "\u{039F}\u{0394}\u{039F}\u{03A3}")
+    , row "toUpper \"привет\"" (String.toUpper "\u{043F}\u{0440}\u{0438}\u{0432}\u{0435}\u{0442}")
+    , row "toUpper \"ǅ\" (titlecase digraph)" (String.toUpper "\u{01C5}")
+    , row "toLower \"ǅ\" (titlecase digraph)" (String.toLower "\u{01C5}")
+    , row "toUpper \"ﬁ\" (ligature)" (String.toUpper "\u{FB01}")
+    ]
+
+
+row : String -> String -> { name : String, value : String }
+row name text =
+    { name = name
+    , value =
+        String.toArray text
+            |> Array.map (\c -> String.fromInt (Char.toCode c))
+            |> String.join "+"
+    }

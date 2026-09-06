@@ -510,14 +510,23 @@ checked against `core` at M1b. The M1a Core → C spike (D22) is where the
 ## C12 · Corpus and follow-on obligations
 
 - **Golden Core** for every corpus entry, byte-compared (`DESIGN.md` §8 item 2).
+  *Done: `harness/core-golden.py`, one file per module per case plus a digest per
+  dependency module.*
 - **Serializer conformance**: Haskell and Geng produce byte-identical Core for
-  the whole corpus (C10).
+  the whole corpus (C10). *Half of it exists: the goldens above are what the
+  second frontend will be compared against, `--gren-bin` is how, and
+  `docs/m1a-determinism.md` §T2 and §T4 are the two orders that have to be
+  specified first.*
 - `corpus/accept/array-transient-set` — index-wise construction through the
   transient produces the same array on all four backends.
 - `corpus/accept/array-aliasing` — a transient used non-linearly copies rather
   than mutating, and both resulting arrays are correct.
 - `corpus/accept/char-astral` — a `Char` above the BMP round-trips through
-  `String`, and `Char.fromCode` on a surrogate is `Nothing`.
+  `String`, and `Char.fromCode` on a surrogate is `Nothing`. *Done, as two
+  cases: `char-astral` passes today, and the `fromCode` half is
+  `char-fromcode-invalid`, which needs C8's `Maybe` return and so names
+  `char-fromcode-maybe` in its `requires` and is skipped by every compiler until
+  one has it.*
 - `corpus/accept/pattern-shapes` — every `Pattern` form, on all four backends,
   with and without the decision-tree pass.
 - `corpus/accept/partial-application` — a partially applied function of each

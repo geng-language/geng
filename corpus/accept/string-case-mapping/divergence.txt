@@ -1,0 +1,29 @@
+# targets: stock-gren, geng-hs
+# why: `String.toLower` is JavaScript `toLowerCase()`, which applies the
+# `Final_Sigma` conditional mapping from `SpecialCasing.txt`: a Σ at the end of a
+# word lowercases to ς (U+03C2) rather than σ (U+03C3). That is correct
+# ECMAScript and correct Unicode; it is not what D75 chose. U2 implements the
+# context-free mapping only, because the context rules are the ones that need a
+# word-boundary notion and start reaching for locales, and a `core` that answers
+# differently depending on where a character sits in a string is a `core` whose
+# answer no backend can reproduce without the same word-boundary code.
+#
+# So this is the first divergence in the corpus that is not a defect in stock
+# Gren. Nothing is reported upstream: Gren never specified case mapping, and
+# every other row here — `ß` to `SS`, the ǅ digraph, the ﬁ ligature — shows that
+# the host does full mapping correctly. The one Geng gives up is the conditional.
+# resolved-by: M1b (D75) — case mapping over the pinned Unicode tables, where the
+# unconditional entries are implemented and the conditional ones are not
+toUpper "abc" = 65+66+67
+toLower "ABC" = 97+98+99
+toUpper "ß" = 83+83
+toUpper "straße" = 83+84+82+65+83+83+69
+toUpper "é" = 201
+toUpper "σ" = 931
+toLower "Σ" = 963
+toLower "ΑΣ" (no final sigma) = 945+962
+toLower "ΟΔΟΣ" (no final sigma) = 959+948+959+962
+toUpper "привет" = 1055+1056+1048+1042+1045+1058
+toUpper "ǅ" (titlecase digraph) = 452
+toLower "ǅ" (titlecase digraph) = 454
+toUpper "ﬁ" (ligature) = 70+73

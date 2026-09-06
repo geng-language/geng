@@ -101,6 +101,12 @@ def collect(harness) -> list[Item]:
         if not (case / "case.json").is_file():
             continue
         meta = json.loads((case / "case.json").read_text())
+        if meta.get("requires"):
+            # A case naming a feature no compiler has does not compile, which is
+            # the point of `requires` (`harness/README.md`) and is not something
+            # a golden can hold. The harness reports it as a skip; here it is
+            # simply not an item.
+            continue
         items.append(Item("accept", case.name, case / "src", meta.get("root-module", "Case")))
     probes = GOLDEN / "probe"
     if probes.is_dir():
