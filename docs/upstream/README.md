@@ -20,8 +20,9 @@ corpus entry changes colour on its own.
 | `compiler-u-ffff-becomes-a-surrogate-pair.md` | `gren-lang/compiler` | `accept/string-literal-codepoints` | already open as [compiler#384](https://github.com/gren-lang/compiler/issues/384) |
 | `compiler-artifact-cache-is-write-only.md` | `gren-lang/compiler` | — | [compiler#386](https://github.com/gren-lang/compiler/issues/386) |
 | `core-string-compare-is-utf16-order.md` | `gren-lang/core` | `accept/string-compare-codepoint-order` | [core#143](https://github.com/gren-lang/core/issues/143) |
+| `compiler-a-port-is-emitted-before-its-kernel.md` | `gren-lang/compiler` | — | not yet filed |
 
-All eight were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All nine were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
@@ -34,6 +35,14 @@ sharper reason: a corpus case compares what a program *computes*, and this
 report is about what the compiler leaves on disk between two runs of the same
 program. It came out of the fork's own artifact-cache work
 (`docs/m1a-node-types.md` §N10), which had predicted the opposite problem.
+
+`compiler-a-port-is-emitted-before-its-kernel.md` has no corpus entry, for the
+same reason `compiler-crashing-program-exits-zero.md` nearly did not: a corpus
+case is `module Case exposing (results)` with no effects in it, and a port needs
+a program with a runtime under it. `bench/ports/src/Ordering.gren` is the
+reproduction, kept there because it has to be a whole program; the fork carries
+the one-line fix, because both pipelines `bench/ports` compares go through the
+same emitter and a program that trips this never reaches either of them.
 
 `compiler-u-ffff-becomes-a-surrogate-pair.md` was **not** filed: it had already
 been reported, as `compiler#384`, with the same cause and the same two-line

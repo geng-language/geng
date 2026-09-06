@@ -352,7 +352,7 @@ Consequences:
 | `Kernel [K.Chunk]` / `VarKernel` | **not inherited, and not carried beside Core either** (C16). Kernel JavaScript stays in the build system, where `Gren.Kernel` already splices it and where `ffi.md`'s splicer lives; a Core-based JS emitter reads Gren code from Core and chunks from the same graph the builder assembles. `ffi.md` F7 deletes them at M1b |
 | `Box` / `Enum` constructor optimizations | **backend-local.** Core keeps `ECtor` with its tag; unwrapping a single-constructor single-field type and integer-encoding a nullary-only type are `Low`/backend decisions, since they depend on the target's representation |
 | `Manager` / `$fx$` and its `Link`s | **a declaration, not a node and not an expression** (C17). `command` and `subscription` are ordinary bindings — `Platform.leaf "<module>"` — and `_moduleManager` names the kind and the five functions a runtime assembles. Registering one is a load-time effect on the runtime's own dictionary, which is not a value Core has any business writing. `portable-core.md` P3 deletes the construct at M1b |
-| `PortIncoming` / `PortOutgoing` / `PortTask` | **not inherited, and not lowered at M1a** (C17). A port is a generated JSON encoder or decoder, `Optimize/Port.hs`'s subsystem; no package M1a builds against declares one, and P3 rebuilds the mechanism on `ffi.md` F4 |
+| `PortIncoming` / `PortOutgoing` / `PortTask` | **a declaration, with the converter as ordinary Core** (C18). `Optimize/Port.hs`'s encoder and decoder are ordinary applications of `Json.Encode`, `Json.Decode` and `Maybe`, so Core carries them — `Core.Lower.Port`. Assembling the runtime's port constructor around one is not a value: it is a raw uncurried kernel function and, for an input-less task port, a JavaScript `null`. `_modulePorts` names the pieces and each backend builds the call. `portable-core.md` P3 rebuilds the mechanism on `ffi.md` F4 at M1b |
 
 ## C10 · Wire format — **DECIDED**
 
@@ -747,18 +747,103 @@ not the record the runtime stores. What the parenthetical was right about is
 that a manager is *made of* ordinary things; what it missed is that assembling
 them is the runtime's business.
 
-**Ports stay unlowered.** No package M1a builds against declares one — eleven
-`effect module`s across `core` and `node`, and not a single `port` — and
-`Optimize/Port.hs` turns one into a generated JSON encoder or decoder, which is
-a subsystem rather than a shape. `portable-core.md` P3 rebuilds the whole port
-mechanism on `ffi.md` F4 at M1b, so lowering it now would be writing something
-to delete with nothing exercising it in between. `Core.Lower.Module.unloweredEffects`
-still reports a port, and the per-module dump still says so.
+**Ports were left unlowered here, and are lowered at C18 (D84).** The argument
+for leaving them was that no package M1a builds against declares one — eleven
+`effect module`s across `core` and `node`, and not a single `port` — so a
+lowering would be written with nothing to exercise it. What changed is that
+`bench/ports` exercises it: the thing that was missing was a program, not a
+reason. The split C18 arrives at is this section's, with the halves in different
+places — a port's converter *is* ordinary Core, and only the call around it is
+the runtime's.
 
 **All of this is scaffolding with a deletion date.** P3 takes `Cmd`, `Sub` and
 `effect module` out of the language, and `_moduleManager` goes with them. It is
 here because M1a's gate is a *linked* program and today's `core` cannot produce
 one without it.
+
+## C18 · A port is a declaration; its converter is Core — **DECIDED (D84)**
+
+A `port` was the last thing M1a's Core could not express. C17 left it
+deliberately — nothing declared one, and P3 deletes the construct at M1b — and
+building it settled a question C17 had only half-answered: *which* half of an
+effect is a value.
+
+**A port is a declaration that defines a name.** `Core.AST.Port` carries the
+binder, the direction, the bytes flag, and the converters:
+
+```
+port out toHost : { count : Int, label : String, ok : Bool } -> Cmd msg
+  encoder =
+    \$ -> Json.Encode.object [ { key = "count", value = Json.Encode.int $.count }, … ]
+```
+
+### The converter is ordinary Core, and that is most of the work
+
+`Optimize/Port.hs` derives a JSON encoder or decoder from the payload type, and
+every line of it is an ordinary application of an ordinary `core` function —
+`Json.Encode.object`, `Json.Decode.andThen`, `Maybe.destruct`. Nothing about it
+is JavaScript, so Core carries it and `Core.Lower.Port` is that file written
+against `Core.AST`. C10's second frontend has to produce the same expression,
+byte for byte, which it could not do if the converter were a per-backend blob.
+
+One thing changed in the port. `Optimize/Port.hs` builds a `Maybe` decoder as
+`oneOf [ null Nothing, map Just d ]`; the Core lowering writes
+`Json.Decode.nullable d`, which is how `core` defines `nullable` — the same
+expression, named instead of re-derived. The reason is not economy: a module
+being lowered sees its own declarations and not `core`'s, so it has no way to
+know `Maybe`'s constructor *tags*, and `Core.AST.ECtor` needs one. Naming the
+function is what keeps a per-module lowering from needing a program-wide table.
+
+### Assembling the port is not a value, for a reason C17 did not have
+
+C17 refused to write `_Platform_createManager`'s record in Core because its
+fields are the runtime's. A port's refusal is sharper and is a fact about the
+generated code rather than a matter of taste:
+
+- **The runtime's port constructors are raw, uncurried JavaScript functions.**
+  `_Platform_incomingPort(name, converter, isBytes)` has no `F3` wrapper, so the
+  `A3` that `Opt.Call` would emit falls through to `f(a)(b)(c)` and crashes.
+  There is no application in Core that compiles to the call the runtime needs;
+  the dedicated `Opt` node exists precisely because there is not.
+- **An input-less task port passes a JavaScript `null`, twice.** `port ticks :
+  Task Value Int` becomes
+  `_Platform_taskPort('ticks', null, decoder, false, false)(null)`. Neither
+  `null` is a Gren value — one says "there is no encoder", the other "there is no
+  input" — and giving Core a way to write either would be giving it a way to
+  write JavaScript. `PortTask (Maybe Converter) Converter` carries the *absence*
+  and each backend spells it.
+
+So Core names the pieces and the backend assembles, exactly as for a manager.
+
+### Where a port differs from a manager: it is reached
+
+The rule that keeps a manager alive is an edge, because nothing refers to
+`$fx$`. **A port needs no rule at all.** A program refers to a port by name, and
+the declaration defines that name, so `Core.Program` links it the way it links a
+binding: the port's dependencies are what its converters refer to, and a port
+that nothing reaches is dropped like anything else. Ports are ordered *with* the
+bindings rather than after them, so a backend emitting one has already emitted
+the converter's dependencies.
+
+The consequence is that `_progMissing` has no `value` line left for any reason,
+and `Core.Lower.Module.unloweredEffects` — the function that reported what a
+module declared and Core dropped — is deleted, because the answer is now always
+empty.
+
+**Rejected: three new primitives.** C13's table is for operations on types whose
+representation a backend owns. A port is a subsystem, not an operation, and it
+has a deletion date; adding to a table that is meant to be permanent and short
+would have been the wrong kind of debt.
+
+**Rejected: naming the converters as generated top-level bindings** — the way a
+manager names `init` and the other four. That would put invented names such as
+`toHost$encoder` into the linked namespace and into every golden, to buy nothing:
+a manager names functions that the *user* wrote, and these are generated, so the
+declaration may as well hold them.
+
+**This is scaffolding with a deletion date**, like C17's. P3 takes ports out of
+the language and `Core.Lower.Port` goes with them. It is here because M1a's gate
+is a linked program and a linked program with a port in it did not exist.
 
 ## C12 · Corpus and follow-on obligations
 

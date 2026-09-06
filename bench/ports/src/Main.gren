@@ -1,0 +1,165 @@
+port module Main exposing (main)
+
+-- A program with one of every kind of `port` and one of every payload shape,
+-- so that the Core port lowering (`docs/core.md` C18,
+-- `docs/m1a-js-on-core.md` §J12) is exercised by something that runs.
+--
+-- Nothing in `core`, `node` or `url` declares a port — §J7 counted them and
+-- found zero — so this program is the only exercise `Core.Lower.Port` has, and
+-- it is written to reach every branch of it: the two records below carry a
+-- field of every payload type a port may take, and the two `Bytes` ports carry
+-- the one payload that does not go through JSON at all.
+--
+-- `Platform.worker` rather than `Node.defineProgram`, because node's generated
+-- wrapper calls `init({})` and throws the result away, and the ports are on the
+-- result. `run.js` is the host: it subscribes to the outgoing ports, sends on
+-- the incoming ones and registers the two task-port handlers.
+
+import Bytes exposing (Bytes)
+import Json.Encode
+import Maybe
+import Platform
+import Task exposing (Task)
+
+
+type alias Out =
+    { count : Int
+    , extra : Json.Encode.Value
+    , label : String
+    , note : Maybe String
+    , ok : Bool
+    , ratio : Float
+    , tags : Array String
+    }
+
+
+type alias In =
+    { flag : Bool
+    , items : Array (Maybe Float)
+    , name : String
+    , raw : Json.Encode.Value
+    , size : Int
+    }
+
+
+-- An outgoing port with a record payload, which is the encoder branch with the
+-- most in it: one `Json.Encode.object` entry per field, fields ascending, each
+-- one an encoder applied to a field access. Between them the seven fields reach
+-- every branch `toEncoder` has except `Bytes`.
+port toHost : Out -> Cmd msg
+
+
+-- The same for the decoder, in the other direction. `items` is nested twice —
+-- `Array (Maybe Float)` — and the `Maybe` inside it is where the Core lowering
+-- names `Json.Decode.nullable` instead of re-deriving it out of `Maybe`'s
+-- constructors.
+port fromHost : (In -> msg) -> Sub msg
+
+
+-- `Bytes` is the payload that crosses without JSON, and the two directions are
+-- not symmetric. An outgoing `Bytes` port *applies* its converter and then
+-- takes the result's buffer, so `Basics.identity` there is load-bearing; an
+-- incoming one never calls it at all. Both carry the bytes flag, and a port at
+-- the top level is the only place a `Bytes` payload is sound — inside a record
+-- its encoder would have to produce a JSON value and cannot.
+port toHostBytes : Bytes -> Cmd msg
+
+
+port fromHostBytes : (Bytes -> msg) -> Sub msg
+
+
+-- A task port *with* an input: an encoder and a decoder on the same port.
+port shout : String -> Task Json.Encode.Value String
+
+
+-- A task port with *no* input, which is the one shape whose runtime call Core
+-- cannot write as an expression: the JS runtime passes a `null` where the
+-- encoder would go and another where the input would go, and neither is a Gren
+-- value. `Core.AST.PortTask` carries the absence instead, and the backend
+-- spells it.
+port ticks : Task Json.Encode.Value Int
+
+
+type alias Model =
+    { got : Maybe In
+    , bytes : Int
+    , shouted : String
+    , ticks : Int
+    }
+
+
+type Msg
+    = Got In
+    | GotBytes Bytes
+    | Shouted (Result Json.Encode.Value String)
+    | Ticked (Result Json.Encode.Value Int)
+
+
+main : Program {} Model Msg
+main =
+    Platform.worker
+        { init = init
+        , update = update
+        , subscriptions = \_ -> Sub.batch [ fromHost Got, fromHostBytes GotBytes ]
+        }
+
+
+init : {} -> { model : Model, command : Cmd Msg }
+init _ =
+    { model = { got = Nothing, bytes = -1, shouted = "", ticks = 0 }
+    , command = toHost (out 2 "hello" Nothing)
+    }
+
+
+out : Int -> String -> Maybe String -> Out
+out count label note =
+    { count = count
+    , extra = Json.Encode.string "e"
+    , label = label
+    , note = note
+    , ok = True
+    , ratio = 1.5
+    , tags = [ "a", "b" ]
+    }
+
+
+update : Msg -> Model -> { model : Model, command : Cmd Msg }
+update msg model =
+    when msg is
+        Got incoming ->
+            { model = { model | got = Just incoming }
+            , command = toHostBytes (Bytes.fromString "abc")
+            }
+
+        GotBytes raw ->
+            { model = { model | bytes = Bytes.length raw }
+            , command = Task.attempt Shouted (shout "again")
+            }
+
+        Shouted result ->
+            { model = { model | shouted = Result.withDefault "?" result }
+            , command = Task.attempt Ticked ticks
+            }
+
+        Ticked result ->
+            let
+                next =
+                    { model | ticks = Result.withDefault -1 result }
+
+                incoming =
+                    Maybe.withDefault
+                        { flag = False, items = [], name = "?", raw = Json.Encode.null, size = 0 }
+                        next.got
+            in
+            { model = next
+            , command =
+                toHost
+                    { count = Array.length incoming.items
+                    , extra = incoming.raw
+                    , label = next.shouted ++ ":" ++ String.fromInt next.ticks
+                    , note = Just (String.fromInt next.bytes)
+                    , ok = Array.member Nothing incoming.items && incoming.flag
+                    , ratio = Maybe.withDefault 0 (Maybe.andThen identity (Array.first incoming.items))
+                    , tags = [ incoming.name ]
+                    }
+            }

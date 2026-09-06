@@ -132,7 +132,7 @@ So the tags are a constant, and every `True` or `False` **pattern** checks the
 constant against the union it came from. A reordering of `type Bool = True |
 False` in `core` is then a loud failure rather than silently swapped branches.
 
-## L8 · Effect managers are lowered; ports are not
+## L8 · Effect managers and ports are both lowered
 
 **Managers, since 2026-09-06** (`core.md` C17, D83). An `effect module` used to
 become a manager node with no Core counterpart at all, and the ten names that
@@ -153,18 +153,35 @@ manager is two kinds of thing:
 `Task.command` is what makes the `Task` manager live — the rule the old pipeline
 gets from its `Opt.Link` to `$fx$`.
 
-**Ports, still not.** A `port` becomes a generated JSON encoder or decoder in
-`Optimize/Port.hs`, which is a subsystem rather than a shape, and
-`portable-core.md` P3 rebuilds the whole port mechanism on `ffi.md` F4 at M1b.
-**No package M1a builds against declares one** — eleven `effect module`s across
-`core` and `node` and not a single `port` — so lowering it now would mean
-writing something to delete with nothing exercising it in between.
+**Ports, since 2026-09-06** (`core.md` C18, D84), and they split the same way
+with the halves the other way round:
 
-The lowering therefore still says what it drops: `unloweredEffects` reports what
-a module declares that Core does not carry, and the dump writes it at the end
-of the module. A quietly shorter list of definitions is the wrong way to find
-that out. What it reports now is ports only, which across `core`, `node`, `url`,
-`test`, `test-runner-node` and `compiler-common` is nothing at all.
+- The **converter** — the JSON encoder or decoder `Optimize/Port.hs` derives from
+  the payload type — is ordinary Core. It is applications of `Json.Encode`,
+  `Json.Decode` and `Maybe` and nothing else, and `Core.Lower.Port` is that file
+  written against `Core.AST`.
+- The **call around it** is not. `_Platform_incomingPort` and its two siblings
+  are raw uncurried JavaScript functions with no `F3` wrapper, so no Core
+  application compiles to the call; and an input-less task port passes a
+  JavaScript `null` where the encoder goes and another where the input goes.
+  `Core._modulePorts` names the pieces, `PortTask` carries the absent input as a
+  `Maybe`, and each backend assembles what its runtime wants.
+
+A port needs no rule to keep it alive, unlike a manager: a program refers to it
+by name and the declaration defines that name, so `Core.Program` links it the
+way it links a binding.
+
+One thing changed in the port. A `Maybe` payload decodes with
+`Json.Decode.nullable`, which `core` defines as the very expression
+`Optimize/Port.hs` inlines — `oneOf [ null Nothing, map Just d ]`. Naming the
+function rather than re-deriving it is what keeps `Maybe`'s constructor *tags*
+out of a pass that sees one module's declarations and not `core`'s.
+
+**Nothing is dropped any more,** so `unloweredEffects` and the dump's `-- not
+lowered:` trailer are both gone. They existed so that a quietly shorter list of
+definitions could not pass for a complete one; a function whose answer is always
+empty reads as though something is still being checked, which is worse than no
+function.
 
 ## L9 · Obligations
 
@@ -174,8 +191,12 @@ that out. What it reports now is ports only, which across `core`, `node`, `url`,
 - [x] Effect managers (L8). *Done, 2026-09-06: `core.md` C17 (D83). A manager
       is a Core declaration and `command`/`subscription` are ordinary bindings,
       which is what took the last `MissingValue` out of a linked program.*
-- [ ] Ports, or their removal (L8). Nothing declares one, and P3 rebuilds the
-      mechanism at M1b, so this waits for the removal rather than the lowering.
+- [x] Ports (L8). *Done, 2026-09-06: `core.md` C18 (D84). A port is a
+      declaration whose converters are Core, and `bench/ports` is the program
+      that exercises it — nothing in `core`, `node` or `url` declares a port, so
+      the thing that had been missing was a program rather than a reason. It
+      found an upstream ordering bug on the way,
+      `docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md`.*
 - [x] The frontend determinism audit (`core.md` C6). *Done, 2026-09-05:
       `docs/m1a-determinism.md`.* `Map` does not happen to iterate — `Data.Map`
       is an ordered tree — so the evidence was better than it looked and the

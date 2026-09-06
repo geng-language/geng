@@ -1,0 +1,110 @@
+# A port's definition can be emitted before the kernel code it calls
+
+**Repository:** `gren-lang/compiler`
+**Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
+
+## Summary
+
+A `port` compiles to a `var` whose initializer calls `_Platform_incomingPort`,
+`_Platform_outgoingPort` or `_Platform_taskPort`. All three read module-level
+`var`s that live in the same kernel chunk — `_Platform_effectManagers` and
+`_Platform_taskPorts` — so that chunk has to have run first.
+
+Nothing makes it run first. `Optimize.Module.addPort` records only the
+*converter's* dependencies on the port's graph node:
+
+```haskell
+Can.Incoming _ payloadType _ ->
+  let (deps, fields, decoder) = Names.run (Port.toDecoder payloadType)
+      node = Opt.PortIncoming (Port.isBytes payloadType) decoder deps
+   in addToGraph (Opt.Global home name) node fields graph
+```
+
+`deps` is what `Json.Decode.string` and friends need. The kernel `Platform`
+module — which `Generate.JavaScript.generatePort` is about to emit a call
+into — is not in it, so `Generate.JavaScript` is free to emit the port's `var`
+before the chunk that defines what the call reads.
+
+Whether it does depends on the rest of the program, because the emission order
+is a traversal of the dependency graph and the port is being ordered against
+edges it has no place in. When it goes the wrong way the program does not
+start:
+
+```
+TypeError: Cannot read properties of undefined (reading 'inp')
+    at _Platform_checkPortName (min.js:2113:31)
+    at _Platform_incomingPort (min.js:2189:3)
+    at min.js:1790:32
+```
+
+`--optimize` makes no difference; the graph is the same.
+
+## Reproduction
+
+`gren.json` is an ordinary `browser` application depending only on
+`gren-lang/core` 7.4.2. The file is kept in this repository as
+`bench/ports/src/Ordering.gren`; with the module renamed it is:
+
+```gren
+port module Main exposing (main)
+
+import Platform
+
+
+port inp : (String -> msg) -> Sub msg
+
+
+main : Program {} {} String
+main =
+    Platform.worker
+        { init = \_ -> { model = {}, command = Cmd.none }
+        , update = \_ model -> { model = model, command = Cmd.none }
+        , subscriptions = \_ -> inp identity
+        }
+```
+
+```console
+$ gren make Main --output=min.js
+Success! Compiled 1 module.
+
+$ node -e "require('./min.js')"
+TypeError: Cannot read properties of undefined (reading 'inp')
+```
+
+Loading the bundle is enough; nothing has to call `init`. In the emitted file:
+
+```console
+$ grep -n "var _Platform_effectManagers\|incomingPort('inp'" min.js
+1790:var $author$project$Main$inp = _Platform_incomingPort('inp', $gren_lang$core$Json$Decode$string, false);
+2113:var _Platform_effectManagers = {};
+```
+
+The port is 323 lines above the object it registers itself in.
+
+The bug is not universal, because the order is a traversal of the whole
+program's graph and a bigger program is likely to reach the kernel chunk down
+some other edge first. Replacing the incoming port with an outgoing one — `port
+out : String -> Cmd msg`, sent from `init` — comes out in the working order, and
+so does `bench/ports/src/Main.gren`, which has six ports in it. Which way it
+goes is not the port's to choose either way.
+
+## The fix
+
+Record the kernel module the generated call lands in, alongside the converter's
+dependencies. In `compiler/src/Optimize/Module.hs`:
+
+```haskell
+withPlatform :: Set.Set Opt.Global -> Set.Set Opt.Global
+withPlatform = Set.insert (Opt.toKernelGlobal Name.platform)
+```
+
+and wrap the `deps` of all four `addPort` branches in it. With that edge in the
+graph the chunk is emitted first, the reproduction above loads, and the ports
+work.
+
+`Opt.Manager` has the same shape of omission — `generateManager` emits calls to
+`_Platform_leaf` and `_Platform_createManager` and the node carries no
+dependency on the kernel `Platform` module either. It has not been observed to
+misorder, because a manager is only ever reached through `core` code that names
+that module anyway, but the edge is missing there for the same reason and adding
+it would cost nothing.

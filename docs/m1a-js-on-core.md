@@ -95,10 +95,10 @@ The dependencies are real, so the order is nearly forced.
    exceeded`; after it, the generated function is the same
    `label: while (true) … continue label` the `Optimize` path emits (D82).
 
-5. **Ports and effect managers** (§L8). *Managers done — see §J11; ports
-   deliberately not, and nothing declares one.* Unlowered, and `core`'s `Task`,
-   `Time`, `Random` and seven `node` modules declare a manager, so no real
-   program links without them. §J7 counts the surface: **ten names**, one
+5. **Ports and effect managers** (§L8). *Both done — managers in §J11, ports in
+   §J12.* Both were unlowered, and `core`'s `Task`, `Time`, `Random` and seven
+   `node` modules declare a manager, so no real program links without them. §J7
+   counts the surface: **ten names**, one
    `command` or `subscription` per manager, and no ports at all in `core`,
    `node` or `url`. `portable-core.md` P3 and `ffi.md` F4 remove them at M1b —
    which means M1a either lowers them or M1a's gate cannot be met with today's
@@ -107,7 +107,9 @@ The dependencies are real, so the order is nearly forced.
    the lowering. **Half of that sketch was wrong** and D83 says which half:
    `command` is an ordinary binding, but nothing refers to `$fx$` and the record
    it would hold is the runtime's rather than Gren's, so the manager is a
-   declaration.
+   declaration. A port splits the same way with the halves the other way round
+   (D84): its converter is ordinary Core and the runtime call around it is not,
+   and because a port is *referred to* it needs no rule to keep it alive.
 
 6. **The JS emitter itself.** *Done, in the form §J8 describes — and it did not
    need 2, 3, 4 or 5 first.*
@@ -686,17 +688,131 @@ test of whether the lowering is honest.
   managers were already being emitted correctly; what changed is that Core now
   says so too.
 
-### What is deliberately not done
+### What was deliberately not done here, and is done in §J12
 
-**Ports.** `Optimize/Port.hs` turns one into a generated JSON encoder or
-decoder, which is a subsystem rather than a shape, and **no package M1a builds
-against declares a single one** — §J7 counted them and found zero across `core`,
-`node` and `url`. `portable-core.md` P3 rebuilds the whole port mechanism on
-`ffi.md` F4 at M1b, so lowering it now would mean writing something to delete
-with nothing exercising it in between. `Core.Lower.Module.unloweredEffects` no
-longer reports a manager and still reports a port, and the per-module dump still
-carries the `-- not lowered:` trailer when it does, so the gap stays visible
-rather than becoming a shorter list of definitions.
+**Ports.** The argument for leaving them was that `Optimize/Port.hs` is a
+subsystem rather than a shape and that **no package M1a builds against declares
+a single one** — §J7 counted them and found zero across `core`, `node` and
+`url` — so a lowering would be written with nothing exercising it before
+`portable-core.md` P3 deletes the mechanism at M1b.
 
-That leaves M1a's Core with exactly one thing it cannot express, and it is one
-nothing exercises.
+What that argument was missing is that the thing absent was a *program*, not a
+reason, and `bench/ports` is now that program. §J12 and `core.md` C18 (D84) are
+the result, and the split they arrive at is this section's: a port's converter is
+ordinary Core, and only the runtime call around it is not.
+
+## J12 · Step 5's other half, done: ports are Core — **DECIDED (D84)**
+
+§J11 closed the ten dangling names an `effect module` left and said what it was
+not doing: ports. `Core.Lower.Module.unloweredEffects` still reported one, the
+per-module dump still carried a `-- not lowered:` trailer, and the reason given
+was that nothing declared a port so nothing would exercise a lowering.
+
+That reason was about the *evidence*, not about the work, and the way to answer
+it was to write the program that was missing. `bench/ports` is that program.
+`core.md` C18 (D84) is the decision it produced.
+
+### What a port turned out to be
+
+Two halves, in different places, and §J3 item 5's mistake about managers was the
+mirror image of the mistake available here.
+
+**The converter is ordinary Core.** `Optimize/Port.hs` derives a JSON encoder or
+decoder from the payload type, and every line of it is an application of an
+ordinary `core` function. `Core.Lower.Port` is that file against `Core.AST`,
+about the same length, and the only thing it needed that the original did not is
+a type on every node — written down rather than solved, since the expression has
+no source to have been inferred from.
+
+**The call around it is not.** Two things make it impossible to write as a Core
+expression, and both are facts about the emitted JavaScript rather than
+preferences:
+
+- `_Platform_incomingPort(name, converter, isBytes)` is a **raw uncurried
+  function**. It has no `F3` wrapper, so `A3(...)` — which is what `Opt.Call`
+  emits for a three-argument call — falls through to `f(a)(b)(c)` and crashes.
+  The dedicated `Opt.PortIncoming` node exists because no ordinary application
+  compiles to that call.
+- An input-less task port is
+  `_Platform_taskPort('ticks', null, decoder, false, false)(null)`. **Two
+  JavaScript `null`s**, one meaning "no encoder" and one meaning "no input".
+  Neither is a Gren value.
+
+So a port is a declaration: `Core.AST.Port` names the direction, the bytes flag
+and the converters, `PortTask` carries the missing input as a `Maybe`, and
+`Generate.FromCore.definePort` builds the same `Opt` node `Optimize.Module`
+built — from a different converter.
+
+### The rule a port does not need
+
+A manager needed one: nothing refers to `$fx$`, so §J11 gave `Core.Program` an
+edge from each entry to the five functions. A port needs nothing, because a
+program refers to a port by *name* and the declaration defines that name. The
+linker treats it as a definition site whose dependencies are the converters'
+references, orders it with the bindings, and drops it when nothing reaches it.
+
+`Core.Lower.Module.unloweredEffects` is deleted, and so is the `-- not lowered:`
+trailer in the per-module dump. Its answer is now always empty, and a function
+that always answers nothing is worse than no function: it reads as though
+something is still being checked.
+
+### The evidence
+
+- **`bench/ports`** — six ports, and between them every branch of
+  `Core.Lower.Port`: a record payload with a field of each JSON type on the way
+  out, the same on the way in with `Array (Maybe Float)` nested twice, `Bytes`
+  in both directions, and both task-port shapes. Eight builds — the `Optimize`
+  path, Core, Core with both passes, and stock, each in dev and `--optimize` —
+  print the same line, and the line has a field in it from every port.
+- **The link summary reports `ports 6` and no `missing` line of kind `value`.**
+  §J11 got the `value` count to zero for programs that declare no port; this is
+  the other half, and it is the same golden rather than a claim.
+- **`GENG_DEPS_GAP` over the bench** measures the two pipelines' dependency sets
+  for each port node. Five of the six agree exactly. The sixth differs by one
+  thing and only one:
+
+  ```
+  author/project:Main.fromHost was port
+    only-old  ctor     gren-lang/core:Maybe.Just
+    only-old  ctor     gren-lang/core:Maybe.Nothing
+    only-old  define   gren-lang/core:Json.Decode.map
+    only-old  define   gren-lang/core:Json.Decode.null
+    only-old  define   gren-lang/core:Json.Decode.oneOf
+    only-core define   gren-lang/core:Json.Decode.nullable
+  ```
+
+  which is the one deliberate difference: `core` defines `nullable` as
+  `oneOf [ null Nothing, map Just d ]`, so the Core lowering names the function
+  where `Optimize/Port.hs` inlines its body. It names it because a module being
+  lowered cannot know `Maybe`'s constructor tags, and `ECtor` needs one.
+- **Six unit tests** in `tests/Core/ProgramSpec.hs`, for the parts a running
+  program cannot show: that an unreached port is dropped, that the edge to the
+  converter is what keeps the encoder alive, that a port is ordered after its
+  converter's dependencies, that a port is not a `MissingValue`, and that a task
+  port takes one converter or two according to whether it has an input.
+- **The corpus and the Core goldens, unchanged.** Nothing in `core`, `node` or
+  `url` declares a port, so every per-module golden is byte-identical and the
+  only movement in the link goldens is one new `ports 0` line. That is the check
+  that the lowering costs nothing where there is nothing to lower.
+
+### What it found upstream
+
+Stock 0.6.6 can emit a port's `var` *above* the kernel `var
+_Platform_effectManagers = {}` that the port registers itself in, because
+`Optimize.Module.addPort` records only the converter's dependencies and not the
+kernel module the generated call lands in. When the traversal goes that way the
+bundle throws on load, before anything calls `init`.
+`docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md` is the report and
+`bench/ports/src/Ordering.gren` is the reproduction; the fork carries the fix on
+both paths, because a program that trips it never reaches either pipeline's
+output. On the Core path the edge is added by the JS backend rather than by the
+lowering, which is C16 exactly: which kernel function a port's call lands in is
+the backend's business and Core names none.
+
+### What this closes
+
+M1a's Core now expresses everything a module can declare. The list of things it
+carries beside Core is one item long and it is a decision rather than a gap:
+kernel JavaScript, which C16 (D81) put in the build system on purpose. What is
+left of §J3 is item 6's successor — dropping the `Opt` hop — which M1a's
+criterion does not need.

@@ -1,0 +1,115 @@
+# Every kind of port, running
+
+A program the corpus cannot hold. A corpus case is `module Case exposing
+(results)` with no effects in it, and a `port` needs a program with a runtime
+under it and a host on the other side of the boundary — so nothing in `corpus/`
+exercises `docs/core.md` C18 or `docs/m1a-js-on-core.md` §J12 at all.
+
+It also cannot be exercised by accident, the way `Task`'s effect manager is:
+**no package declares a port.** §J7 counted them across `core`, `node` and
+`url` and found zero. This program is the only thing `Core.Lower.Port` has ever
+run on.
+
+## What it reaches
+
+`src/Main.gren` declares six ports, and between them they reach every branch of
+the lowering:
+
+| port | shape | what it covers |
+|---|---|---|
+| `toHost` | `Out -> Cmd msg` | the encoder: `Int`, `Float`, `Bool`, `String`, `Array`, `Maybe`, `Json.Encode.Value`, and the record that holds them |
+| `fromHost` | `(In -> msg) -> Sub msg` | the decoder, the same list, with `Array (Maybe Float)` nested two deep |
+| `toHostBytes` | `Bytes -> Cmd msg` | a payload that crosses without JSON, in the direction that **applies** the identity converter |
+| `fromHostBytes` | `(Bytes -> msg) -> Sub msg` | the same payload in the direction that never calls it |
+| `shout` | `String -> Task Value String` | a task port with an input: an encoder and a decoder on one port |
+| `ticks` | `Task Value Int` | a task port with **no** input |
+
+`ticks` is the shape C18 is really about. Its runtime call is
+`_Platform_taskPort('ticks', null, decoder, false, false)(null)` — two JavaScript
+`null`s, neither of them a Gren value and neither writable in Core. The
+declaration carries the absence and the backend spells it, and `run.js` checks
+that the handler really is called with `null`.
+
+A `Bytes` payload is only sound at the top level of a port. Inside a record its
+encoder would have to produce a JSON value and `Basics.identity` does not, so
+there is no `Bytes` field in `Out`.
+
+## Running it
+
+`run.js` is the host: it registers the two task-port handlers at `init`,
+subscribes to both outgoing ports, and sends one value into each incoming one.
+From this directory, with the fork built (`devbox run build` in
+`vendor/gren-lang/compiler`):
+
+```bash
+export GREN_BIN=../../vendor/gren-lang/compiler/gren
+APP=../../vendor/gren-lang/compiler/app
+
+node $APP make Main --output=out-hs.js                                   # Optimize path
+GENG_JS_FROM_CORE=1 node $APP make Main --output=out-core.js             # Core
+GENG_JS_FROM_CORE=1 GENG_CORE_PASSES=case,tailcall \
+    node $APP make Main --output=out-passes.js                           # Core, both passes
+gren make Main --output=out-stock.js                                     # stock 0.6.6
+```
+
+Each of those again with `--optimize`, and `node run.js out-*.js` for all eight:
+
+```
+toHost {"count":2,"extra":"e","label":"hello","note":null,"ok":true,"ratio":1.5,"tags":["a","b"]} | toHostBytes 3 [97,98,99] | ticks input=null | toHost {"count":3,"extra":{"deep":[1,2]},"label":"AGAIN:7","note":"4","ok":true,"ratio":3.25,"tags":["world"]}
+```
+
+Every field of the second `toHost` came back through a port: `count` and `ratio`
+out of the decoded array, `extra` is a raw `Value` that made the round trip,
+`note` is the length of the `Bytes` the host sent, `tags` holds the decoded
+`name`, and `label` is the two task ports' answers.
+
+The link summary is the other half of the evidence:
+
+```bash
+GENG_DUMP_LINK=link.txt GENG_JS_FROM_CORE=1 node $APP make Main --output=out.js
+```
+
+```
+ports 6
+  Main.fromHost in json
+  Main.fromHostBytes in bytes
+  Main.shout task json -> json
+  Main.ticks task () -> json
+  Main.toHostBytes out bytes
+  Main.toHost out json
+```
+
+That is link order, not alphabetical: `toHostBytes`'s converter is
+`Basics.identity` and `toHost`'s pulls in half of `Json.Encode`, so the one with
+less under it is ready first. And there is no `missing` line of kind `value`: a
+port used to be one line each, and closing them is the half of §J3 item 5 that
+§J11 left open.
+
+## The upstream bug this found
+
+`src/Ordering.gren` is a second, tiny program, and it is here rather than in
+`corpus/` for the same reason `Main.gren` is: it has to be a whole program.
+Stock 0.6.6 emits its port's `var` above the kernel `var _Platform_effectManagers
+= {}` that the port registers itself in, so *loading* the bundle throws before
+anything calls `init`:
+
+```bash
+gren make Ordering --output=ordering-stock.js
+node -e "require('./ordering-stock.js')"   # TypeError: Cannot read properties of undefined
+```
+
+The fork does not, on either path.
+`docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md` is the report;
+the fix is one edge in the graph, and `Main.gren` does not need it — a bigger
+program reaches the kernel chunk down some other edge first, which is exactly
+why the bug had not been noticed.
+
+## What it cannot show
+
+**That the two pipelines emit the same JavaScript.** They do not, in one place:
+a `Maybe` payload decodes with `Json.Decode.nullable` on the Core path and with
+`oneOf [ null Nothing, map Just d ]` inlined on the `Optimize` path. `core`
+defines `nullable` as exactly that expression, so it is the same value —
+`GENG_DEPS_GAP` measures the difference and finds nothing else — but §J4 already
+says byte-identical JavaScript is not the gate, and this is the shape of thing
+it meant.

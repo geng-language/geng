@@ -1,0 +1,35 @@
+port module Ordering exposing (main)
+
+-- The reproduction for
+-- `docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md`, kept here
+-- because it has no corpus entry: a corpus case is `module Case exposing
+-- (results)` with no effects in it, and this one has to be a whole program.
+--
+-- Stock 0.6.6 emits `var Ordering$inp = _Platform_incomingPort(…)` above `var
+-- _Platform_effectManagers = {}`, so *loading* the bundle throws before
+-- anything calls `init`. The fork records the port's dependency on the kernel
+-- `Platform` module — `Optimize.Module.withPlatform`, and
+-- `Generate.FromCore.definePort` on the Core path — and the order comes out
+-- right.
+--
+--     gren make Ordering --output=ordering-stock.js     # stock 0.6.6
+--     node -e "require('./ordering-stock.js')"          # TypeError
+--
+-- `Main.gren` does not trip it: the order is a traversal of the whole
+-- program's graph, and that one happens to reach the kernel first. Which way it
+-- goes is not the port's to choose either way, which is the bug.
+--
+
+import Platform
+
+
+port inp : (String -> msg) -> Sub msg
+
+
+main : Program {} {} String
+main =
+    Platform.worker
+        { init = \_ -> { model = {}, command = Cmd.none }
+        , update = \_ model -> { model = model, command = Cmd.none }
+        , subscriptions = \_ -> inp identity
+        }

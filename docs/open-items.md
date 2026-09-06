@@ -172,8 +172,9 @@ from a run.
       `test-runner-node`, `compiler-common` and an app all lower, and two runs
       from separate cold caches agree byte for byte.* What the lowering does
       **not** produce, and why, is `docs/m1a-lowering.md` — type abstraction,
-      partial application, `EPrim`, `ECrash Todo`, ports and effect managers
-      are all M1b, and the file table holds module names rather than paths.
+      partial application, `EPrim` and `ECrash Todo` are M1b, and the file
+      table holds module names rather than paths. Ports and effect managers
+      were on that list and have since come off it (C17, C18).
 
 - [x] **Re-target the JS backend onto Core** (D1, D22 — M1a's stated criterion).
       *Done 2026-09-05, in three steps: Core reaches the backend, `Core.Program`
@@ -185,19 +186,28 @@ from a run.
       managers have since landed too (§J9, §J11); what is left there is
       dropping the `Opt` hop, which M1a's criterion does not need.
 
-- [x] **The five decisions M1a raised**: the order of a list of Core bindings
+- [x] **The six decisions M1a raised**: the order of a list of Core bindings
       (C14/D79), join points (C15/D80), where kernel JavaScript lives (C16/D81),
-      what a loop is in Core (D82), and what an effect manager is in Core
-      (C17/D83). Each had a brief with measurements before it was taken —
-      `m1a-determinism.md` §T2, `m1a-js-on-core.md` §J6, §J7, §J9 and §J11.
+      what a loop is in Core (D82), what an effect manager is in Core (C17/D83)
+      and what a port is (C18/D84). Each had a brief with measurements before it
+      was taken — `m1a-determinism.md` §T2, `m1a-js-on-core.md` §J6, §J7, §J9,
+      §J11 and §J12.
+
+- [x] **Ports in Core**, the half of §J3 item 5 §J11 left open. *Done
+      2026-09-06, `m1a-js-on-core.md` §J12 (C18, D84): the converter is ordinary
+      Core and the runtime call around it is not, so a port is a declaration
+      that defines a name. `bench/ports` is the program that exercises it —
+      nothing in `core`, `node` or `url` declares a port, so what had been
+      missing was a program and not a reason. With it, M1a's Core expresses
+      everything a module can declare, and the one thing carried beside Core is
+      kernel JavaScript, which C16 put in the build system on purpose.*
 
 - [x] **The last dangling names in a linked program**: `Task.command`,
       `Time.subscription` and eight more. *Done 2026-09-06, `m1a-js-on-core.md`
       §J11 (C17, D83): a manager is a Core declaration and `command` and
       `subscription` are ordinary bindings. Every `missing` line in every link
       golden is now `kernel`, which C16 already decided stays in the build
-      system.* Ports are the one thing M1a's Core still cannot express, and
-      nothing declares one.
+      system.*
 
 - [x] **The dependency-set gap `keepDeps` was hiding.** *Done 2026-09-06,
       `m1a-js-on-core.md` §J10: `harness/deps-gap.py` measures it and fails on
