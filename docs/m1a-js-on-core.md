@@ -85,7 +85,7 @@ The dependencies are real, so the order is nearly forced.
    (fast, and it puts JavaScript inside the IR's program representation), or
    finish enough of C13's `@prim` table that the kernel functions Core needs
    become `EPrim` (slower, and it is M1b's work brought forward). **§J7 measures
-   how big each of those is.**
+   both, and finds a third way that needs neither.**
 
 4. **Tail calls.** `Opt` marks self-tail-calls and the JS backend turns them into
    a loop; without it, `core` recurses itself to death on any large input. Either
@@ -303,3 +303,35 @@ surface:
 One `command` or `subscription` per effect manager, and **no ports anywhere** in
 the three packages. So "lower a manager as ordinary Core" is ten bindings, not a
 subsystem.
+
+### The third way: the kernel is the build system's, not the IR's
+
+Both options in item 3 assume the backend can only learn about kernel JavaScript
+through Core. It cannot only learn it that way, and it does not have to: the
+chunks are in the `Opt.GlobalGraph` the builder already hands to `Generate`, put
+there by `Gren.Kernel` from `core`'s `Gren/Kernel/*.js`. A Core-based emitter can
+read Gren code from Core and kernel chunks from that same graph.
+
+That is not the blob option in disguise. The blob option puts JavaScript inside
+the IR's program representation, where a second frontend and every non-JS backend
+would have to carry it; this leaves it where it already is — in the build system,
+per backend, which is exactly where `ffi.md`'s splicer lives. **Core stays clean,
+`core` stays untouched, C13's `@prim` table stays M1b's work, and M1a's gate
+becomes reachable without any of the three.**
+
+Two caveats, both measured, both small:
+
+1. **Kernel JavaScript calls back into Gren**, so the linker's roots must include
+   what it calls or DCE will drop it. Across the 26 kernel files of `core` and
+   `node` there are 123 distinct `__Module_name` references, and only **18 of them
+   are Gren globals** — `Maybe.Just`, `Result.Ok`, `Dict.set`, `Json.Decode`'s
+   error printer and eleven modules' worth of similar. The other 105 are
+   kernel-to-kernel. `Opt.Kernel` already carries those 18 as its dependency set,
+   so the linker takes them as extra roots and nothing else changes.
+2. **Kernel JavaScript names record fields** — 113 distinct ones — so
+   `--optimize`'s field shortening needs them in `_progFields`. Same source, same
+   fix: read them off the kernel chunks.
+
+So item 3's decision is still a decision, and it is no longer on M1a's critical
+path. What it decides is when `core` stops having a kernel at all, which is
+`portable-core.md` and `ffi.md` F7's business at M1b.
