@@ -1,0 +1,14 @@
+# Sources `geng fmt` cannot parse today, and why.
+#
+# The same discipline a `corpus/**/divergence.txt` has, and for the same reason:
+# a known failure that is silently skipped excuses the next one. A file listed
+# here is reported as `known` rather than as a failure — and if it *starts*
+# parsing, the run fails as STALE, because the entry has become a lie.
+#
+# A listed file is passed through to the Core comparison unformatted, so nothing
+# here can turn into a false pass: what is compared is the original source, and
+# the golden it is compared against is the same one `core-golden.py` uses.
+#
+# Format: <path under corpus/, probe/ or bench/> <TAB> <issue> <TAB> <why>
+
+probe/record-field-order/src/RecordFieldOrder.gren	gren-lang/core#138	An identifier outside the BMP. `String.Parser.Advanced.isSubChar` decodes the surrogate pair into `uniChar` and then tests the undecoded `unit` anyway, so every predicate is handed the lead surrogate and every astral letter is rejected. The Haskell parser accepts these (`Parse/Variable.hs` decodes 4-byte sequences and asks `Char.isAlpha`), which is what makes this a two-parser divergence (D86) rather than a shared limit. Filed upstream 2026-09-03; verified here 2026-09-06 by asking `chompIf` which codepoint its predicate sees — 0xD835, not 0x1D41A.

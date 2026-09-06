@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Clone the gren-lang repos Geng forks from, at pinned upstream commits, and
-# cut the `geng` branch in each. DESIGN.md §9 item 1 / SEED.md step 1.
+# Clone the repos Geng forks from, at pinned commits, and cut the `geng` branch
+# in each. DESIGN.md §9 item 1 / SEED.md step 1.
 #
 # `vendor/` is git-ignored: the forks are separate git repositories with their
 # own history, and this script plus PINS is the only thing this repository
@@ -11,13 +11,25 @@
 # column of PINS. That work exists in no other place — not here, not upstream —
 # so where a backup is named this script restores `geng` from it rather than
 # cutting an empty branch at the fork point.
+#
+# The first PINS column may be `owner/repo`; a bare `repo` means `gren-lang`.
+# The two are not the same relationship and the pin does not mean the same
+# thing in each (`docs/m1a-fmt.md` §F4):
+#
+#   * `gren-lang/*` — upstream is someone else's. The pin is a fork point on
+#     their `main`, and `geng` diverges from it. Work on `geng` lives nowhere
+#     but here, which is what the backup column is for.
+#   * anything else — the owner is the user, so origin already holds the
+#     history and `geng` is pushed there. The pin is a commit on that repo's own
+#     `main`, and no backup column is needed.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-dest="$root/vendor/gren-lang"
+dest="$root/vendor"
 
-# repo <TAB> pinned upstream commit (the fork point, on the repo's `main`)
-#            <TAB> backup remote URL, for repos with commits on `geng`
+# [owner/]repo <TAB> pinned commit (a fork point on upstream's `main`, or for a
+#                    repo the user owns, a commit on its own `main`)
+#                    <TAB> backup remote URL, for repos with commits on `geng`
 pins="$root/scripts/vendor-pins.tsv"
 
 # The name given to the backup remote in each checkout.
@@ -27,18 +39,23 @@ mkdir -p "$dest"
 
 declare -A geng_from
 
-while IFS=$'\t' read -r repo commit backup; do
-    case "$repo" in ''|'#'*) continue ;; esac
-    dir="$dest/$repo"
+while IFS=$'\t' read -r slug commit backup; do
+    case "$slug" in ''|'#'*) continue ;; esac
+    case "$slug" in
+        */*) owner="${slug%%/*}"; repo="${slug##*/}" ;;
+        *)   owner="gren-lang";   repo="$slug" ;;
+    esac
+    dir="$dest/$owner/$repo"
 
     if [ ! -d "$dir/.git" ]; then
-        echo "==> cloning $repo"
-        git clone "https://github.com/gren-lang/$repo.git" "$dir"
+        echo "==> cloning $owner/$repo"
+        mkdir -p "$(dirname "$dir")"
+        git clone "https://github.com/$owner/$repo.git" "$dir"
     fi
 
     have="$(git -C "$dir" rev-parse HEAD)"
     if [ "$have" != "$commit" ] && ! git -C "$dir" merge-base --is-ancestor "$commit" HEAD 2>/dev/null; then
-        echo "==> fetching $repo for $commit"
+        echo "==> fetching $slug for $commit"
         git -C "$dir" fetch origin
     fi
 
@@ -46,46 +63,50 @@ while IFS=$'\t' read -r repo commit backup; do
         if git -C "$dir" remote get-url "$backup_remote" >/dev/null 2>&1; then
             git -C "$dir" remote set-url "$backup_remote" "$backup"
         else
-            echo "==> $repo: adding remote $backup_remote -> $backup"
+            echo "==> $slug: adding remote $backup_remote -> $backup"
             git -C "$dir" remote add "$backup_remote" "$backup"
         fi
     fi
 
     if git -C "$dir" show-ref --verify --quiet refs/heads/geng; then
-        echo "==> $repo: geng branch already exists, leaving it alone"
-        geng_from[$repo]="already here"
+        echo "==> $slug: geng branch already exists, leaving it alone"
+        geng_from[$slug]="already here"
     elif [ -n "$backup" ] \
         && git -C "$dir" fetch --quiet "$backup_remote" 2>/dev/null \
         && git -C "$dir" show-ref --verify --quiet "refs/remotes/$backup_remote/geng"; then
-        echo "==> $repo: restoring geng from $backup_remote"
+        echo "==> $slug: restoring geng from $backup_remote"
         git -C "$dir" branch --track geng "$backup_remote/geng"
-        geng_from[$repo]="$backup_remote"
+        geng_from[$slug]="$backup_remote"
         if ! git -C "$dir" merge-base --is-ancestor "$commit" geng; then
-            echo "!!! $repo: the restored geng does not descend from the pinned"
+            echo "!!! $slug: the restored geng does not descend from the pinned"
             echo "!!! fork point $commit. PINS and the backup disagree; one of"
             echo "!!! them is stale."
         fi
     else
         if [ -n "$backup" ]; then
-            echo "!!! $repo: cannot reach $backup_remote ($backup)."
+            echo "!!! $slug: cannot reach $backup_remote ($backup)."
             echo "!!! Cutting an EMPTY geng at the fork point instead. This repo"
             echo "!!! has commits on geng that live nowhere else — do not commit"
             echo "!!! onto this branch until the backup has been restored."
-            geng_from[$repo]="pin — BACKUP UNREACHABLE"
+            geng_from[$slug]="pin — BACKUP UNREACHABLE"
         else
-            geng_from[$repo]="pin"
+            geng_from[$slug]="pin"
         fi
-        echo "==> $repo: cutting geng at $commit"
+        echo "==> $slug: cutting geng at $commit"
         git -C "$dir" branch geng "$commit"
     fi
 done < "$pins"
 
 echo
 echo "Fork points:"
-while IFS=$'\t' read -r repo commit backup; do
-    case "$repo" in ''|'#'*) continue ;; esac
-    printf '  %-16s %-10s %s\n' \
-        "$repo" \
-        "$(git -C "$dest/$repo" rev-parse --short geng)" \
-        "${geng_from[$repo]}"
+while IFS=$'\t' read -r slug commit backup; do
+    case "$slug" in ''|'#'*) continue ;; esac
+    case "$slug" in
+        */*) owner="${slug%%/*}"; repo="${slug##*/}" ;;
+        *)   owner="gren-lang";   repo="$slug" ;;
+    esac
+    printf '  %-28s %-10s %s\n' \
+        "$owner/$repo" \
+        "$(git -C "$dest/$owner/$repo" rev-parse --short geng)" \
+        "${geng_from[$slug]}"
 done < "$pins"

@@ -96,9 +96,19 @@ class Item:
         return GOLDEN / self.kind / self.name
 
 
-def collect(harness) -> list[Item]:
+def collect(harness, corpus: Path = None, probe_src: Path = None) -> list[Item]:
+    """The items, with their sources taken from wherever they are told to be.
+
+    The goldens stay under `GOLDEN` whatever `corpus`/`probe_src` say: what a
+    caller wants to vary is the *input*, so that the same recorded Core can be
+    demanded of a transformed copy of the same programs. `harness/fmt.py` is the
+    caller that does — it formats a mirror of both trees and asks for the same
+    bytes back (`docs/m1a-fmt.md` §F6).
+    """
+    corpus = corpus or REPO / "corpus"
+    probe_src = probe_src or GOLDEN / "probe"
     items: list[Item] = []
-    for case in sorted((REPO / "corpus" / "accept").iterdir()):
+    for case in sorted((corpus / "accept").iterdir()):
         if not (case / "case.json").is_file():
             continue
         meta = json.loads((case / "case.json").read_text())
@@ -112,7 +122,7 @@ def collect(harness) -> list[Item]:
     probes = GOLDEN / "probe"
     if probes.is_dir():
         for probe in sorted(probes.iterdir()):
-            src = probe / "src"
+            src = probe_src / probe.name / "src"
             if not src.is_dir():
                 continue
             modules = sorted(src.glob("*.gren"))
@@ -300,7 +310,25 @@ def main() -> int:
         action="store_true",
         help="skip the compile that checks what reaches the backend",
     )
+    ap.add_argument(
+        "--corpus",
+        type=Path,
+        help="take accept-case sources from here instead of corpus/",
+    )
+    ap.add_argument(
+        "--probe-src",
+        type=Path,
+        help="take probe sources from here instead of harness/core-golden/probe/",
+    )
     args = ap.parse_args()
+
+    if (args.corpus or args.probe_src) and args.update:
+        print(
+            "--update writes goldens and must read the real sources; "
+            "it cannot be combined with --corpus/--probe-src",
+            file=sys.stderr,
+        )
+        return 2
 
     harness = load_harness()
     why = harness.TARGETS["geng-hs"].available()
@@ -308,7 +336,7 @@ def main() -> int:
         print(f"geng-hs is unavailable: {why}", file=sys.stderr)
         return 2
 
-    items = collect(harness)
+    items = collect(harness, args.corpus, args.probe_src)
     if args.filter:
         items = [i for i in items if args.filter in i.id]
     if not items:

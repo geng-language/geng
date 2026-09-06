@@ -190,9 +190,20 @@ This is what makes a canonical formatter tolerable in a language with
 expression-shaped layout, and it is why `gren-format` is the right starting
 point rather than a from-scratch pretty-printer over `Low`-style boxes.
 
-Not compiler-enforced. Unformatted source compiles; `geng fmt --check` fails.
-Coupling the compiler to the formatter would mean a formatter bug is a compiler
-bug.
+**Shipped in the binary, and not compiler-enforced. These are two different
+things and neither implies the other** *(clarified in review)*:
+
+- **Shipped** — `geng fmt` is a subcommand of the one binary, not a tool to
+  install separately. That is the whole of gofmt's lesson, which is about
+  *distribution*: a formatter people may or may not have is how styles
+  proliferate, and D55 says that cannot be fixed afterwards.
+- **Not enforced** — unformatted source compiles; `geng fmt --check` fails.
+  Coupling the compiler to the formatter would mean a formatter bug is a
+  compiler bug.
+
+`go build` does not care whether you ran gofmt, and they ship in the same
+distribution. `gren-format` stays a separate tool for stock Gren regardless;
+the two diverge the moment Geng's syntax does, which is what D86 is about.
 
 ## S5 · Small specifications — **DECIDED**
 

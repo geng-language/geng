@@ -63,7 +63,7 @@ afterwards. Write down what was measured, not what is hoped.
 ## The gate
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
-observable output. `./harness/core-golden.py` pins the Core the fork emits, and
-`./harness/repl.py` does for a REPL session what `run.py` does for a program. A
-change that moves any of them without an explanation in the same commit is not
-finished.
+observable output. `./harness/core-golden.py` pins the Core the fork emits,
+`./harness/repl.py` does for a REPL session what `run.py` does for a program,
+and `./harness/fmt.py` says the formatter does not change one. A change that
+moves any of them without an explanation in the same commit is not finished.

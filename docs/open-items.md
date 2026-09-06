@@ -319,13 +319,23 @@ from a run.
 - [ ] **`geng fmt`, canonical and zero-option** (D62), seeded from the existing
       `gren-format`. This is the one deliverable that *must* ship before an
       ecosystem exists, because a canonical format cannot be introduced after
-      styles do. **The brief is written and three decisions are waiting on the
-      user: `docs/m1a-fmt.md`.** It found that the seed is not a Haskell tool to
-      port but a Gren package (`gilramir/gren-format-lib`) depending on the same
-      `compiler-common` the front-end already does, that upstream left a
-      `format` subcommand stubbed and commented out, and that formatting this
-      repository's whole corpus changes **no Core, byte for byte** — which is
-      what §F6 proposes as the gate.
+      styles do. **The brief is `docs/m1a-fmt.md` and its three decisions are
+      taken (2026-09-06).** The seed is not a Haskell tool to port but a Gren
+      package (`gilramir/gren-format-lib`) depending on the same
+      `compiler-common` the front-end already does, and upstream left a `format`
+      subcommand stubbed and commented out, so integration is a dependency line
+      and an uncommented block. `harness/fmt.py` is the gate and is in place
+      first, deliberately: formatting the whole corpus changes **no Core, byte
+      for byte**. What is left is the subcommand itself, plus `--check` (S4
+      requires it, it does not exist) and resolving `--remove-unused-imports`
+      against "zero options".
+
+- [x] **Geng parses its own syntax twice, and it is accepted** (D86). *Decided
+      2026-09-06, `m1a-fmt.md` §F5: the Haskell parser `geng make` compiles with
+      and the Gren one `geng fmt` reads with are 3,546 and 3,429 lines — two
+      parsers, not a parser and a helper — and the duplication is not
+      time-boxed. Affordable only because `harness/fmt.py` makes a disagreement
+      fail a run, which it did on its first one (§F8, `gren-lang/core#138`).*
 
 ### M1b — resource safety in `Task`
 

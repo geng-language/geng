@@ -420,8 +420,17 @@ writing it in Geng first would mean bootstrapping a Geng-hosted pass program
 during M1a — the riskiest milestone — in the pre-M1b language.
 
 **Cost, accepted: specialization is written once in Haskell and once in Geng.**
-That is the one real duplication in the plan. It is bounded, and the
-byte-identical-Core gate covers the port the same way it covers the frontend.
+It is bounded, and the byte-identical-Core gate covers the port the same way it
+covers the frontend.
+
+It is no longer the only one. **D86 accepts a second**: Geng parses its own
+syntax twice, in `compiler/src/Parse` (Haskell) and
+`compiler-common/src/Compiler/Parse` (Gren), because `geng fmt` needs comments
+and layout that `Src` discards. The two are not alike in shape — this one is
+*not* time-boxed, since it ends at M2's self-hosting or not at all, and it is
+affordable only because `harness/fmt.py` makes a disagreement fail a run.
+`m1a-fmt.md` §F5 is the argument and §F8 is the divergence it found on its first
+run.
 
 Rejected: a standalone Geng pass program from M1a (a much stronger M1a gate —
 Haskell writes Core, Geng transforms it, the Haskell JS backend reads it back —

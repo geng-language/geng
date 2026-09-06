@@ -54,6 +54,30 @@ fed to the REPL, one per line, and an optional `src/` beside it holds project
 modules the session imports. `:exit` is appended by the runner, so a session
 file does not write it — forgetting it would be a timeout rather than a failure.
 
+`./harness/fmt.py` is the formatter's gate (`docs/m1a-fmt.md` §F6, D86). Three
+checks over the corpus, the `core-golden` probes and the benches: every source
+**parses**, formatting is **idempotent**, and the formatted source compiles to
+**byte-identical Core** — the recorded bytes, not merely the same observable
+output, because a behavioural check would pass a formatter that reordered two
+independent bindings. It needs the vendored formatter built:
+
+```bash
+./scripts/vendor.sh && (cd vendor/gilramir/gren-format && ./build.sh)
+./harness/fmt.py                        # all three checks
+./harness/fmt.py --no-core              # just parse and idempotence
+./harness/fmt.py -f string -v
+```
+
+`harness/fmt-known.txt` is its `divergence.txt`: a source the formatter cannot
+parse yet, with the upstream issue that says why. A listed file is reported as
+`known` rather than failing, is passed through to the Core comparison
+unformatted so it cannot become a false pass, and turns the run **STALE** the
+day it starts parsing.
+
+Reject cases get the first two checks only. A reject case's `expected.txt` is
+the compiler's error report, which quotes source lines *by number*, so its
+expectation is coupled to its layout.
+
 ## Targets
 
 A target is a (compiler, backend, runtime) triple, not just a backend.
