@@ -1,0 +1,52 @@
+module Helper exposing (Pair(..), add2, add3, add4, add5, pair, tag)
+
+{-| The functions this case partially applies. They live in another module on
+purpose: C3 says a Core `EApp` of a *known* function to all of its arguments
+compiles to a direct call, and "known" is the part a module boundary tests. A
+backend that recovers arity from the definition it can see needs to answer the
+same way for one it cannot.
+-}
+
+
+add2 : Int -> Int -> Int
+add2 a b =
+    a + b
+
+
+add3 : Int -> Int -> Int -> Int
+add3 a b c =
+    a + b + c
+
+
+add4 : Int -> Int -> Int -> Int -> Int
+add4 a b c d =
+    a + b + c + d
+
+
+add5 : Int -> Int -> Int -> Int -> Int -> Int
+add5 a b c d e =
+    a + b + c + d + e
+
+
+{-| A constructor, which in Gren is a function of arity **one**: a variant takes
+at most one parameter, and more than one is a compile error telling you to use a
+record. So there is no such thing as a partially applied constructor here, which
+is worth a row rather than an omission — a backend recovering arity from a
+`Ctor` node never has to build a closure for one.
+-}
+type Pair
+    = Pair { a : Int, b : Int }
+
+
+{-| Returns a function, so that the difference between "arity two" and "arity one
+returning a function of one" is on the table. C3's maximal collapse says Core
+cannot tell them apart, and this row is why that has to be true rather than
+merely convenient. -}
+pair : Int -> (Int -> Pair)
+pair a =
+    \b -> Pair { a = a, b = b }
+
+
+tag : Pair -> String
+tag (Pair r) =
+    String.fromInt r.a ++ ":" ++ String.fromInt r.b

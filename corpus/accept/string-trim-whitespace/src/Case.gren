@@ -1,0 +1,78 @@
+module Case exposing (results)
+
+{-| U2: `String.trim` and its siblings are defined by the Unicode **`White_Space`**
+property — 25 codepoints, "a literal array" — and by nothing else. That is the
+whole specification, so the case is the whole property: one row per `White_Space`
+codepoint, and one per codepoint that looks like a space and is not.
+
+The four negative rows are the interesting ones. U+200B ZERO WIDTH SPACE is
+`White_Space`'s most famous non-member and U6 names it. U+FEFF is what a host
+usually adds on its own, because ECMAScript's own whitespace set includes it.
+U+180E lost the property in Unicode 6.3 and U+2060 never had it, and both are
+`Cf` — a backend deriving whitespace from a general category rather than from the
+property gets those two wrong.
+
+Each row trims `<c>x<c>` and reports the codepoints of what is left, so a row
+answers "was it trimmed" and "was anything else eaten" at the same time: 120 is
+`x` alone, and anything longer says which side survived.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "no whitespace", value = codes (String.trim "x") }
+    , ws "U+0009 TAB" "\u{0009}"
+    , ws "U+000A LF" "\u{000A}"
+    , ws "U+000B VT" "\u{000B}"
+    , ws "U+000C FF" "\u{000C}"
+    , ws "U+000D CR" "\u{000D}"
+    , ws "U+0020 SPACE" "\u{0020}"
+    , ws "U+0085 NEL" "\u{0085}"
+    , ws "U+00A0 NBSP" "\u{00A0}"
+    , ws "U+1680 OGHAM SPACE MARK" "\u{1680}"
+    , ws "U+2000 EN QUAD" "\u{2000}"
+    , ws "U+2001 EM QUAD" "\u{2001}"
+    , ws "U+2002 EN SPACE" "\u{2002}"
+    , ws "U+2003 EM SPACE" "\u{2003}"
+    , ws "U+2004 THREE-PER-EM" "\u{2004}"
+    , ws "U+2005 FOUR-PER-EM" "\u{2005}"
+    , ws "U+2006 SIX-PER-EM" "\u{2006}"
+    , ws "U+2007 FIGURE SPACE" "\u{2007}"
+    , ws "U+2008 PUNCTUATION SPACE" "\u{2008}"
+    , ws "U+2009 THIN SPACE" "\u{2009}"
+    , ws "U+200A HAIR SPACE" "\u{200A}"
+    , ws "U+2028 LINE SEPARATOR" "\u{2028}"
+    , ws "U+2029 PARAGRAPH SEPARATOR" "\u{2029}"
+    , ws "U+202F NARROW NBSP" "\u{202F}"
+    , ws "U+205F MEDIUM MATH SPACE" "\u{205F}"
+    , ws "U+3000 IDEOGRAPHIC SPACE" "\u{3000}"
+    , notWs "U+200B ZERO WIDTH SPACE" "\u{200B}"
+    , notWs "U+FEFF ZERO WIDTH NO-BREAK SPACE" "\u{FEFF}"
+    , notWs "U+180E MONGOLIAN VOWEL SEPARATOR" "\u{180E}"
+    , notWs "U+2060 WORD JOINER" "\u{2060}"
+    , { name = "trimLeft keeps the right", value = codes (String.trimLeft " x ") }
+    , { name = "trimRight keeps the left", value = codes (String.trimRight " x ") }
+    , { name = "inner whitespace survives", value = codes (String.trim " a b ") }
+    , { name = "all whitespace trims to nothing", value = codes (String.trim " \u{00A0}\u{2003} ") }
+    ]
+
+
+{-| A `White_Space` codepoint: `trim` removes it from both ends. -}
+ws : String -> String -> { name : String, value : String }
+ws name c =
+    { name = "trim " ++ name, value = codes (String.trim (c ++ "x" ++ c)) }
+
+
+{-| Not `White_Space`: `trim` leaves it alone, on both ends. -}
+notWs : String -> String -> { name : String, value : String }
+notWs name c =
+    { name = "keep " ++ name, value = codes (String.trim (c ++ "x" ++ c)) }
+
+
+codes : String -> String
+codes s =
+    if String.isEmpty s then
+        "(empty)"
+
+    else
+        String.toArray s
+            |> Array.map (\c -> String.fromInt (Char.toCode c))
+            |> String.join "+"

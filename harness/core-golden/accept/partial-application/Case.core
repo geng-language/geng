@@ -1,0 +1,324 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+wrap : ({ a : Basics.Int, b : Basics.Int } -> Helper.Pair)
+wrap =
+  \$0 ->
+    Helper.Pair#0
+      $0
+
+twice : ((Basics.Int -> Basics.Int), Basics.Int -> Basics.Int)
+twice =
+  \f, n ->
+    app
+      f
+      app
+        f
+        n
+
+record : { f : (Basics.Int -> Basics.Int) }
+record =
+  record
+    .f =
+      app
+        Helper.add2
+        100int
+
+plusOne : (Basics.Int -> Basics.Int)
+plusOne =
+  app
+    Basics.add
+    1int
+
+int : (Basics.Int -> String.String)
+int =
+  String.fromInt
+
+held : (Basics.Int -> Basics.Int)
+held =
+  app
+    Helper.add3
+    1int
+    2int
+
+applyEach : (Basics.Int -> Basics.Int)
+applyEach =
+  \n ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        array
+          app
+            Helper.add2
+            1int
+          app
+            Helper.add3
+            1int
+            2int
+        app
+          Array.map
+          \f ->
+            app
+              f
+              n
+      app
+        Array.foldl
+        \a, b ->
+          app
+            Basics.add
+            a
+            b
+        0int
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "arity 2, all at once"
+      .value =
+        app
+          Case.int
+          app
+            Helper.add2
+            1int
+            2int
+    record
+      .name =
+        "arity 2, one then one"
+      .value =
+        app
+          Case.int
+          app
+            app
+              Helper.add2
+              1int
+            2int
+    record
+      .name =
+        "arity 3, all at once"
+      .value =
+        app
+          Case.int
+          app
+            Helper.add3
+            1int
+            2int
+            3int
+    record
+      .name =
+        "arity 3, one then two"
+      .value =
+        app
+          Case.int
+          app
+            app
+              Helper.add3
+              1int
+            2int
+            3int
+    record
+      .name =
+        "arity 3, two then one"
+      .value =
+        app
+          Case.int
+          app
+            app
+              Helper.add3
+              1int
+              2int
+            3int
+    record
+      .name =
+        "arity 4, two then two"
+      .value =
+        app
+          Case.int
+          app
+            app
+              Helper.add4
+              1int
+              2int
+            3int
+            4int
+    record
+      .name =
+        "arity 4, one at a time"
+      .value =
+        app
+          Case.int
+          app
+            app
+              app
+                app
+                  Helper.add4
+                  1int
+                2int
+              3int
+            4int
+    record
+      .name =
+        "arity 5, three then two"
+      .value =
+        app
+          Case.int
+          app
+            app
+              Helper.add5
+              1int
+              2int
+              3int
+            4int
+            5int
+    record
+      .name =
+        "arity 5, one at a time"
+      .value =
+        app
+          Case.int
+          app
+            app
+              app
+                app
+                  app
+                    Helper.add5
+                    1int
+                  2int
+                3int
+              4int
+            5int
+    record
+      .name =
+        "held in a binding"
+      .value =
+        app
+          Case.int
+          app
+            Case.held
+            10int
+    record
+      .name =
+        "held in a record field"
+      .value =
+        app
+          Case.int
+          app
+            access .f
+              Case.record
+            10int
+    record
+      .name =
+        "held in an array"
+      .value =
+        app
+          Case.int
+          app
+            Case.applyEach
+            10int
+    record
+      .name =
+        "passed to a higher-order function"
+      .value =
+        app
+          Case.int
+          app
+            Case.twice
+            app
+              Helper.add2
+              5int
+            1int
+    record
+      .name =
+        "composed left to right"
+      .value =
+        app
+          Case.int
+          app
+            app
+              Basics.composeR
+              app
+                Helper.add2
+                1int
+              app
+                Helper.add2
+                2int
+            3int
+    record
+      .name =
+        "composed right to left"
+      .value =
+        app
+          Case.int
+          app
+            app
+              Basics.composeL
+              app
+                Helper.add2
+                1int
+              app
+                Helper.add2
+                2int
+            3int
+    record
+      .name =
+        "constructor, its one argument"
+      .value =
+        app
+          Helper.tag
+          Helper.Pair#0
+            record
+              .a =
+                1int
+              .b =
+                2int
+    record
+      .name =
+        "constructor through a binding"
+      .value =
+        app
+          Helper.tag
+          app
+            Case.wrap
+            record
+              .a =
+                1int
+              .b =
+                2int
+    record
+      .name =
+        "returns a function, called in one step"
+      .value =
+        app
+          Helper.tag
+          app
+            Helper.pair
+            1int
+            2int
+    record
+      .name =
+        "returns a function, called in two"
+      .value =
+        app
+          Helper.tag
+          app
+            app
+              Helper.pair
+              1int
+            2int
+    record
+      .name =
+        "operator, partially applied"
+      .value =
+        app
+          Case.int
+          app
+            Case.plusOne
+            41int
+

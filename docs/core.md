@@ -528,9 +528,17 @@ checked against `core` at M1b. The M1a Core → C spike (D22) is where the
   `char-fromcode-maybe` in its `requires` and is skipped by every compiler until
   one has it.*
 - `corpus/accept/pattern-shapes` — every `Pattern` form, on all four backends,
-  with and without the decision-tree pass.
+  with and without the decision-tree pass. *Written: 29 rows, one per surface
+  pattern form in a position where it matches and one where it does not, each
+  nested inside another pattern at least once. The two-ways half waits for the
+  decision-tree pass to exist (`m1a-js-on-core.md` §J3 item 2).*
 - `corpus/accept/partial-application` — a partially applied function of each
-  arity crosses a module boundary and is called.
+  arity crosses a module boundary and is called. *Done: arities two to five,
+  split at every point, plus held in a binding, a record field, an array, a
+  composition and a higher-order argument. It also found the answer to a question
+  C3 leaves open — a Gren variant takes **at most one** parameter, so a
+  constructor is a function of arity one and there is no such thing as a
+  partially applied one.*
 - **Frontend audit**: every `Map`/`Set` traversal in `compiler/src/` that can
   affect Core output becomes an ordered traversal (C6). Part of M1a. *Done:
   `docs/m1a-determinism.md`, with `harness/core-golden.py` as its regression

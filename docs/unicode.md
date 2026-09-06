@@ -140,7 +140,12 @@ subnormals, and `inspect (parse s) == s` over R5's vector set.
   Everything else — `ß` → `SS`, the ǅ digraph, the ﬁ ligature — the host already
   gets right.*
 - `corpus/accept/string-trim-whitespace` — every `White_Space` codepoint is
-  trimmed; U+200B (zero-width space, *not* `White_Space`) is not.
+  trimmed; U+200B (zero-width space, *not* `White_Space`) is not. *Done, and it
+  measures the gap: 23 of the 25 `White_Space` codepoints and three of the four
+  lookalikes are already right on JavaScript. The two that are not are U+0085
+  NEL, which is `White_Space` and ECMAScript does not trim, and U+FEFF, which is
+  not and ECMAScript does. So "three tables" is right and this one is two
+  codepoints wide.*
 - `corpus/accept/graphemes` — the UAX #29 test file for the pinned version,
   `GraphemeBreakTest.txt`, run in full. This is the one place a published
   conformance suite exists, and it is used verbatim.

@@ -1,0 +1,489 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Shape
+  | 0 Case.Dot
+  | 1 Case.Line Basics.Int
+  | 2 Case.Box { h : Basics.Int, w : Basics.Int }
+  | 3 Case.Group (Array.Array Case.Shape)
+
+
+word : (String.String -> String.String)
+word =
+  \s ->
+    case
+      s
+    of
+      "" ->
+        "empty"
+      "yes" ->
+        "yes"
+      _ ->
+        "other"
+
+
+rec shape : (Case.Shape -> String.String)
+shape =
+  \s ->
+    case
+      s
+    of
+      Case.Dot#0 ->
+        "dot"
+      (Case.Line#1 n) ->
+        app
+          Basics.append
+          "line "
+          app
+            String.fromInt
+            n
+      (Case.Box#2 { h = h, w = 0int }) ->
+        app
+          Basics.append
+          "box flat "
+          app
+            String.fromInt
+            h
+      (Case.Box#2 { h = h, w = w }) ->
+        app
+          Basics.append
+          "box "
+          app
+            Basics.append
+            app
+              String.fromInt
+              w
+            app
+              Basics.append
+              "x"
+              app
+                String.fromInt
+                h
+      (Case.Group#3 []) ->
+        "group empty"
+      (Case.Group#3 [(Case.Line#1 n)]) ->
+        app
+          Basics.append
+          "group one line "
+          app
+            String.fromInt
+            n
+      (Case.Group#3 [inner]) ->
+        app
+          Basics.append
+          "group one "
+          app
+            Case.shape
+            inner
+      (Case.Group#3 _) ->
+        "group many"
+
+
+point : ({ x : Basics.Int, y : Basics.Int } -> String.String)
+point =
+  \p ->
+    case
+      p
+    of
+      { x = 0int, y = y } ->
+        app
+          Basics.append
+          "on the axis at "
+          app
+            String.fromInt
+            y
+      { x = x, y = y } ->
+        app
+          Basics.append
+          "at "
+          app
+            Basics.append
+            app
+              String.fromInt
+              x
+            app
+              Basics.append
+              ","
+              app
+                String.fromInt
+                y
+
+
+number : (Basics.Int -> String.String)
+number =
+  \n ->
+    case
+      n
+    of
+      0int ->
+        "zero"
+      1int ->
+        "one"
+      _ ->
+        "many"
+
+
+maybeToString : (Maybe.Maybe Basics.Int -> String.String)
+maybeToString =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 n) ->
+        app
+          Basics.append
+          "Just "
+          app
+            String.fromInt
+            n
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+letter : (Char.Char -> String.String)
+letter =
+  \c ->
+    case
+      c
+    of
+      char#97 ->
+        "a"
+      char#128512 ->
+        "grin"
+      _ ->
+        "other"
+
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \xs ->
+    case
+      xs
+    of
+      [] ->
+        "none"
+      [a] ->
+        app
+          Basics.append
+          "one "
+          app
+            String.fromInt
+            a
+      [a, b] ->
+        app
+          Basics.append
+          "two "
+          app
+            String.fromInt
+            app
+              Basics.add
+              a
+              b
+      _ ->
+        "more"
+
+
+ignored : (Case.Shape -> String.String)
+ignored =
+  \s ->
+    case
+      s
+    of
+      (Case.Line#1 _) ->
+        "a line of some length"
+      _ ->
+        "something else"
+
+
+flag : (Basics.Bool -> String.String)
+flag =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "true"
+      Basics.False#1 ->
+        "false"
+
+
+aliased : (Maybe.Maybe Basics.Int -> String.String)
+aliased =
+  \m ->
+    case
+      m
+    of
+      ((Maybe.Just#0 n) as whole) ->
+        app
+          Basics.append
+          app
+            String.fromInt
+            n
+          app
+            Basics.append
+            " from "
+            app
+              Case.maybeToString
+              whole
+      (other as whole) ->
+        app
+          Basics.append
+          app
+            Case.maybeToString
+            other
+          app
+            Basics.append
+            "/"
+            app
+              Case.maybeToString
+              whole
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "ctor, no arguments"
+      .value =
+        app
+          Case.shape
+          Case.Dot#0
+    record
+      .name =
+        "ctor, one argument"
+      .value =
+        app
+          Case.shape
+          Case.Line#1
+            3int
+    record
+      .name =
+        "ctor, record argument matched"
+      .value =
+        app
+          Case.shape
+          Case.Box#2
+            record
+              .h =
+                7int
+              .w =
+                0int
+    record
+      .name =
+        "ctor, record argument fallthrough"
+      .value =
+        app
+          Case.shape
+          Case.Box#2
+            record
+              .h =
+                7int
+              .w =
+                2int
+    record
+      .name =
+        "ctor, empty array argument"
+      .value =
+        app
+          Case.shape
+          Case.Group#3
+            array
+    record
+      .name =
+        "ctor, one-element array argument"
+      .value =
+        app
+          Case.shape
+          Case.Group#3
+            array
+              Case.Dot#0
+    record
+      .name =
+        "ctor, nested ctor in an array"
+      .value =
+        app
+          Case.shape
+          Case.Group#3
+            array
+              Case.Line#1
+                9int
+    record
+      .name =
+        "ctor, array of two"
+      .value =
+        app
+          Case.shape
+          Case.Group#3
+            array
+              Case.Dot#0
+              Case.Dot#0
+    record
+      .name =
+        "int literal matched"
+      .value =
+        app
+          Case.number
+          0int
+    record
+      .name =
+        "int literal, second branch"
+      .value =
+        app
+          Case.number
+          1int
+    record
+      .name =
+        "int literal, fallthrough"
+      .value =
+        app
+          Case.number
+          42int
+    record
+      .name =
+        "char literal matched"
+      .value =
+        app
+          Case.letter
+          char#97
+    record
+      .name =
+        "char literal, astral"
+      .value =
+        app
+          Case.letter
+          char#128512
+    record
+      .name =
+        "char literal, fallthrough"
+      .value =
+        app
+          Case.letter
+          char#113
+    record
+      .name =
+        "string literal matched"
+      .value =
+        app
+          Case.word
+          "yes"
+    record
+      .name =
+        "string literal, empty"
+      .value =
+        app
+          Case.word
+          ""
+    record
+      .name =
+        "string literal, fallthrough"
+      .value =
+        app
+          Case.word
+          "maybe"
+    record
+      .name =
+        "bool literal, True"
+      .value =
+        app
+          Case.flag
+          Basics.True#0
+    record
+      .name =
+        "bool literal, False"
+      .value =
+        app
+          Case.flag
+          Basics.False#1
+    record
+      .name =
+        "array, empty"
+      .value =
+        app
+          Case.ints
+          array
+    record
+      .name =
+        "array, one"
+      .value =
+        app
+          Case.ints
+          array
+            5int
+    record
+      .name =
+        "array, two"
+      .value =
+        app
+          Case.ints
+          array
+            5int
+            6int
+    record
+      .name =
+        "array, fallthrough"
+      .value =
+        app
+          Case.ints
+          array
+            5int
+            6int
+            7int
+    record
+      .name =
+        "record, field literal matched"
+      .value =
+        app
+          Case.point
+          record
+            .x =
+              0int
+            .y =
+              4int
+    record
+      .name =
+        "record, field binder"
+      .value =
+        app
+          Case.point
+          record
+            .x =
+              3int
+            .y =
+              4int
+    record
+      .name =
+        "alias over a ctor"
+      .value =
+        app
+          Case.aliased
+          Maybe.Just#0
+            8int
+    record
+      .name =
+        "alias over a wildcard"
+      .value =
+        app
+          Case.aliased
+          Maybe.Nothing#1
+    record
+      .name =
+        "wildcard"
+      .value =
+        app
+          Case.ignored
+          Case.Line#1
+            1int
+    record
+      .name =
+        "named wildcard"
+      .value =
+        app
+          Case.ignored
+          Case.Dot#0
+

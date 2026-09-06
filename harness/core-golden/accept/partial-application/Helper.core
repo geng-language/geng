@@ -1,0 +1,100 @@
+module Helper
+
+-- exports
+  Helper.add2
+  Helper.add3
+  Helper.add4
+  Helper.add5
+  Helper.pair
+  Helper.tag
+
+-- files
+  0 Helper
+
+data Helper.Pair
+  | 0 Helper.Pair { a : Basics.Int, b : Basics.Int }
+
+
+tag : (Helper.Pair -> String.String)
+tag =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 r) ->
+        app
+          Basics.append
+          app
+            String.fromInt
+            access .a
+              r
+          app
+            Basics.append
+            ":"
+            app
+              String.fromInt
+              access .b
+                r
+
+
+pair : (Basics.Int, Basics.Int -> Helper.Pair)
+pair =
+  \a ->
+    \b ->
+      Helper.Pair#0
+        record
+          .a =
+            a
+          .b =
+            b
+
+add5 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+add5 =
+  \a, b, c, d, e ->
+    app
+      Basics.add
+      app
+        Basics.add
+        app
+          Basics.add
+          app
+            Basics.add
+            a
+            b
+          c
+        d
+      e
+
+add4 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+add4 =
+  \a, b, c, d ->
+    app
+      Basics.add
+      app
+        Basics.add
+        app
+          Basics.add
+          a
+          b
+        c
+      d
+
+add3 : (Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+add3 =
+  \a, b, c ->
+    app
+      Basics.add
+      app
+        Basics.add
+        a
+        b
+      c
+
+add2 : (Basics.Int, Basics.Int -> Basics.Int)
+add2 =
+  \a, b ->
+    app
+      Basics.add
+      a
+      b
+

@@ -1,0 +1,71 @@
+module Case exposing (results)
+
+import Helper exposing (Pair(..))
+
+{-| C3: applications and lambdas are n-ary in Core, and a partial application is
+an `ELam` in Core rather than something a backend infers. Every row here is a
+function reaching its arguments in a different number of steps, so a backend that
+gets the arity wrong somewhere gets one row wrong rather than all of them.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "arity 2, all at once", value = int (Helper.add2 1 2) }
+    , { name = "arity 2, one then one", value = int ((Helper.add2 1) 2) }
+    , { name = "arity 3, all at once", value = int (Helper.add3 1 2 3) }
+    , { name = "arity 3, one then two", value = int ((Helper.add3 1) 2 3) }
+    , { name = "arity 3, two then one", value = int ((Helper.add3 1 2) 3) }
+    , { name = "arity 4, two then two", value = int ((Helper.add4 1 2) 3 4) }
+    , { name = "arity 4, one at a time", value = int ((((Helper.add4 1) 2) 3) 4) }
+    , { name = "arity 5, three then two", value = int ((Helper.add5 1 2 3) 4 5) }
+    , { name = "arity 5, one at a time", value = int (((((Helper.add5 1) 2) 3) 4) 5) }
+    , { name = "held in a binding", value = int (held 10) }
+    , { name = "held in a record field", value = int (record.f 10) }
+    , { name = "held in an array", value = int (applyEach 10) }
+    , { name = "passed to a higher-order function", value = int (twice (Helper.add2 5) 1) }
+    , { name = "composed left to right", value = int ((Helper.add2 1 >> Helper.add2 2) 3) }
+    , { name = "composed right to left", value = int ((Helper.add2 1 << Helper.add2 2) 3) }
+    , { name = "constructor, its one argument", value = Helper.tag (Pair { a = 1, b = 2 }) }
+    , { name = "constructor through a binding", value = Helper.tag (wrap { a = 1, b = 2 }) }
+    , { name = "returns a function, called in one step", value = Helper.tag (Helper.pair 1 2) }
+    , { name = "returns a function, called in two", value = Helper.tag ((Helper.pair 1) 2) }
+    , { name = "operator, partially applied", value = int (plusOne 41) }
+    ]
+
+
+held : Int -> Int
+held =
+    Helper.add3 1 2
+
+
+{-| A constructor as a value, which is all the partial application Gren allows
+one: a variant takes at most one parameter. -}
+wrap : { a : Int, b : Int } -> Pair
+wrap =
+    Pair
+
+
+plusOne : Int -> Int
+plusOne =
+    (+) 1
+
+
+record : { f : Int -> Int }
+record =
+    { f = Helper.add2 100 }
+
+
+applyEach : Int -> Int
+applyEach n =
+    [ Helper.add2 1, Helper.add3 1 2 ]
+        |> Array.map (\f -> f n)
+        |> Array.foldl (\a b -> a + b) 0
+
+
+twice : (Int -> Int) -> Int -> Int
+twice f n =
+    f (f n)
+
+
+int : Int -> String
+int =
+    String.fromInt

@@ -1,0 +1,193 @@
+module Case exposing (results)
+
+{-| C4: patterns are preserved into Core, and compiling them to a decision tree
+is an optional Core→Core pass. So there are two ways to run every pattern form —
+with the pass and without it — and both have to give the same answers.
+
+This case is the input to that comparison, and it is deliberately exhaustive over
+the *forms* rather than over interesting programs: one row per surface pattern
+(`AST.Source.Pattern_`), each in a position where it matches and a position where
+it does not, and each nested inside another pattern at least once. A decision
+tree is where nesting and fallthrough turn into tests and jumps, so a form that
+appears only at the top level is a form the pass is not being asked about.
+
+The answers are ordinary pattern semantics, so every compiler should agree; what
+this protects is the day one of them stops agreeing with itself.
+-}
+type Shape
+    = Dot
+    | Line Int
+    | Box { w : Int, h : Int }
+    | Group (Array Shape)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "ctor, no arguments", value = shape Dot }
+    , { name = "ctor, one argument", value = shape (Line 3) }
+    , { name = "ctor, record argument matched", value = shape (Box { w = 0, h = 7 }) }
+    , { name = "ctor, record argument fallthrough", value = shape (Box { w = 2, h = 7 }) }
+    , { name = "ctor, empty array argument", value = shape (Group []) }
+    , { name = "ctor, one-element array argument", value = shape (Group [ Dot ]) }
+    , { name = "ctor, nested ctor in an array", value = shape (Group [ Line 9 ]) }
+    , { name = "ctor, array of two", value = shape (Group [ Dot, Dot ]) }
+    , { name = "int literal matched", value = number 0 }
+    , { name = "int literal, second branch", value = number 1 }
+    , { name = "int literal, fallthrough", value = number 42 }
+    , { name = "char literal matched", value = letter 'a' }
+    , { name = "char literal, astral", value = letter '\u{1F600}' }
+    , { name = "char literal, fallthrough", value = letter 'q' }
+    , { name = "string literal matched", value = word "yes" }
+    , { name = "string literal, empty", value = word "" }
+    , { name = "string literal, fallthrough", value = word "maybe" }
+    , { name = "bool literal, True", value = flag True }
+    , { name = "bool literal, False", value = flag False }
+    , { name = "array, empty", value = ints [] }
+    , { name = "array, one", value = ints [ 5 ] }
+    , { name = "array, two", value = ints [ 5, 6 ] }
+    , { name = "array, fallthrough", value = ints [ 5, 6, 7 ] }
+    , { name = "record, field literal matched", value = point { x = 0, y = 4 } }
+    , { name = "record, field binder", value = point { x = 3, y = 4 } }
+    , { name = "alias over a ctor", value = aliased (Just 8) }
+    , { name = "alias over a wildcard", value = aliased Nothing }
+    , { name = "wildcard", value = ignored (Line 1) }
+    , { name = "named wildcard", value = ignored Dot }
+    ]
+
+
+{-| Constructor patterns, including a record pattern and an array pattern nested
+inside one, and a constructor nested inside that array. -}
+shape : Shape -> String
+shape s =
+    when s is
+        Dot ->
+            "dot"
+
+        Line n ->
+            "line " ++ String.fromInt n
+
+        Box { w = 0, h = h } ->
+            "box flat " ++ String.fromInt h
+
+        Box { w = w, h = h } ->
+            "box " ++ String.fromInt w ++ "x" ++ String.fromInt h
+
+        Group [] ->
+            "group empty"
+
+        Group [ Line n ] ->
+            "group one line " ++ String.fromInt n
+
+        Group [ inner ] ->
+            "group one " ++ shape inner
+
+        Group _ ->
+            "group many"
+
+
+number : Int -> String
+number n =
+    when n is
+        0 ->
+            "zero"
+
+        1 ->
+            "one"
+
+        _ ->
+            "many"
+
+
+letter : Char -> String
+letter c =
+    when c is
+        'a' ->
+            "a"
+
+        '\u{1F600}' ->
+            "grin"
+
+        _ ->
+            "other"
+
+
+word : String -> String
+word s =
+    when s is
+        "" ->
+            "empty"
+
+        "yes" ->
+            "yes"
+
+        _ ->
+            "other"
+
+
+flag : Bool -> String
+flag b =
+    when b is
+        True ->
+            "true"
+
+        False ->
+            "false"
+
+
+ints : Array Int -> String
+ints xs =
+    when xs is
+        [] ->
+            "none"
+
+        [ a ] ->
+            "one " ++ String.fromInt a
+
+        [ a, b ] ->
+            "two " ++ String.fromInt (a + b)
+
+        _ ->
+            "more"
+
+
+point : { x : Int, y : Int } -> String
+point p =
+    when p is
+        { x = 0, y = y } ->
+            "on the axis at " ++ String.fromInt y
+
+        { x = x, y = y } ->
+            "at " ++ String.fromInt x ++ "," ++ String.fromInt y
+
+
+{-| An alias binds the whole pattern as well as its parts, so the row can show
+both halves and a wildcard alias can show that the name is bound either way. -}
+aliased : Maybe Int -> String
+aliased m =
+    when m is
+        (Just n) as whole ->
+            String.fromInt n ++ " from " ++ maybeToString whole
+
+        other as whole ->
+            maybeToString other ++ "/" ++ maybeToString whole
+
+
+maybeToString : Maybe Int -> String
+maybeToString m =
+    when m is
+        Just n ->
+            "Just " ++ String.fromInt n
+
+        Nothing ->
+            "Nothing"
+
+
+{-| `_` and a named wildcard, which Gren spells `_name`. -}
+ignored : Shape -> String
+ignored s =
+    when s is
+        Line _ ->
+            "a line of some length"
+
+        _unused ->
+            "something else"
