@@ -41,6 +41,9 @@ The table is the index; each case's `case.json` says what decision it backs.
 | Case | Backs | State against stock Gren |
 |---|---|---|
 | `reject/polymorphic-recursion` | D9 | rejected, error text recorded |
+| `reject/main-bad-type` | C19, D85 | rejected, error text recorded |
+| `reject/main-bad-flags` | C19, D85 | rejected, error text recorded |
+| `reject/main-in-a-cycle` | C19, D85 | rejected, error text recorded |
 | `accept/int-division-by-zero` | A3 | passes |
 | `accept/int-remainder-by-zero` | A3 | diverges — `NaN` in an `Int` |
 | `accept/int-mod-by-zero` | A3 | diverges — crashes, and exits 0 |
@@ -51,6 +54,26 @@ The table is the index; each case's `case.json` says what decision it backs.
 Five of the six accept cases diverge, which is the point: they are the M1b work
 list written as tests that change colour when the work lands. Three of the five
 are not design divergences at all but stock defects, filed in `docs/upstream/`.
+
+### The three `reject/main-*` cases
+
+**Back C19 and D85.** Verified against **stock `gren 0.6.6`**, whose wording
+they record, and against the fork.
+
+They are the only user-facing rejections the *old* pipeline owned.
+`Optimize.Module` made all three on its way to building a graph — a `main` the
+platform cannot run (`BAD MAIN TYPE`), a `Platform.Program` whose flags cannot
+come from JavaScript (`BAD FLAGS`), and a `main` inside a recursive group
+(`BAD MAIN`) — so retiring that pipeline had to move them somewhere that is
+about the question rather than about the graph. These three cases are what says
+the wording did not move with them; `Nitpick.Main` is where they went, reading
+the one classification of `main` that `Core.Lower.Module.mainOf` states (C19).
+
+`main-in-a-cycle` is the subtle one. Canonicalization rejects a cycle of plain
+values on its own, so the check is only reachable through a cycle of
+*functions*, which is legal Gren — `main s = helper s` and `helper s = main s`.
+Its `main` also has a type no platform can run, so the case pins the *order* of
+two rejections as much as either one.
 
 ### `reject/polymorphic-recursion`
 

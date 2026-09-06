@@ -1,0 +1,17 @@
+module Main exposing (main)
+
+-- A `Platform.Program` whose flags cannot come from JavaScript. A function
+-- would smuggle side effects and exceptions across the boundary, so the flags
+-- decoder cannot be built and the program is rejected rather than given one
+-- that fails at run time.
+
+import Platform
+
+
+main : Platform.Program (Int -> Int) {} {}
+main =
+    Platform.worker
+        { init = \_ -> { model = {}, command = Cmd.none }
+        , update = \_ model -> { model = model, command = Cmd.none }
+        , subscriptions = \_ -> Sub.none
+        }
