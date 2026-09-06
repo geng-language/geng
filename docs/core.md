@@ -368,6 +368,13 @@ Consequences:
 
 **A versioned `.proto` schema, plus a pinned canonical encoding profile.**
 
+*`docs/m1a-wire.md` is the brief that executes this, written 2026-09-06 and
+unbuilt. It reopens nothing here; what it adds is the two things this section
+does not say — who writes the encoder (§B4: not a library, because rule 6 below
+contradicts the proto3 specification) and what the message graph looks like
+(§B6: a sorted string table and a sorted type table, because every one of a
+program's ~15,000 expression nodes carries a type).*
+
 The `.proto` gives schema, version stamping and a single definition serving the
 Haskell frontend, the Geng passes and backends, and any later Rust component. It
 also makes Core the first customer of the protobuf support SEED.md wants. The

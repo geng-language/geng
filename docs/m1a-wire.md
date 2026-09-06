@@ -1,0 +1,480 @@
+# The Core wire format
+
+Status: **brief, written 2026-09-06. Nothing is built.** §B1–§B14 are what is
+proposed and are meant to be left as written once the proposals in §B14 are
+taken; what happens then goes below them, the way `m1a-c-spike.md` §X12 does.
+
+C10's serializer is **M1a's last unbuilt deliverable**. `DESIGN.md`'s M1a is
+"define typed Core, lower `Canonical` → Core, **serialize it**, and re-target
+the JS backend onto Core"; the lowering is done, the backend reads Core, the
+Core → C spike is built, and this is the remaining verb.
+
+Governing decisions: **C10** (a versioned `.proto`, a pinned canonical encoding
+profile, and a serializer conformance test), **C11** (the golden test compares
+pre-pass Core), **D1** and `DESIGN.md` §8 (byte-identical Core is the gate for
+the whole self-hosting plan), **K5** (`geng protobuf` at M1b generates the Geng
+side from this same `.proto`), **C5** (every node carries a span), **C6** and
+**C14** (the orders that make Core reproducible), **D2** (`Int` becomes 32-bit
+at M1b, which moves a `Literal` constructor).
+
+**What the deliverable is.** Not "Core can be written to a file" — Core can
+already be written to a file, as text, and `harness/core-golden.py` pins 20 of
+them. It is **a format that two independently written frontends can be held to
+byte-for-byte**, because that comparison is the only machine-checkable oracle
+M4's self-hosting port has. Everything below is chosen to keep that property
+reachable by a frontend nobody has written yet.
+
+---
+
+## B1 · What C10 already decided, and the two words it left open
+
+C10 is decided and this brief does not reopen it. It fixes:
+
+- a versioned `.proto` schema, one definition serving the Haskell frontend, the
+  Geng passes and backends, and any later Rust component;
+- seven canonical-encoding rules — ascending tag order, minimal varints, packed
+  repeated scalars, no `map` fields, absent rather than present-with-default,
+  unknown fields a hard error, no `Any` and no extensions;
+- a conformance test asserting that the Haskell and Geng serializers produce
+  byte-identical output for the whole corpus.
+
+What it does not say is **who writes the encoder** and **what the message
+graph looks like**. Those are §B4 and §B6, and they are the two that cost
+something.
+
+It also, read carefully, contains a contradiction with itself that §B5 has to
+resolve. `Core.Pretty`'s header says "It is __not__ the golden-test artifact.
+That is the serialized form (C10), byte-compared" — but `harness/core-golden.py`
+already exists, already byte-compares, and compares *text*. One of the two is
+wrong about what the goldens are for.
+
+## B2 · What is on disk
+
+`Core.AST` is 543 lines and complete: 21 expression nodes, 7 pattern forms, 9
+literal constructors, 5 type forms, and eight declaration types —
+`DataDecl`, `Ctor`, `ClassDecl`, `InstanceDecl`, `Manager`, `Port`,
+`Converter` and `Main`. C17, C18 and C19 each added one of the last four during
+§J13–§J14, which is why the register's note on C10 says the `.proto` must carry
+`Port`, `PortFlow`, `Converter`, `Manager` **and `Main`**: they were decided
+after C10 was written.
+
+Two things are already done that would otherwise be part of this work.
+
+**The primitive codes are pinned.** `Core.Prim` has `allPrims`, `primCode` and
+`primFromCode`, and its comment already says what a wire format needs it to
+say: "Every primitive, in the order that defines their wire codes. __Append
+only.__ A primitive's code is its index here, so inserting one in the middle
+renumbers everything after it and silently reinterprets every previously
+serialized module." So `EPrim` costs one varint and no schema surface.
+
+**The orders are specified.** C14 fixes the order of a list of bindings and
+`Core.Order` implements it; C6 fixes naming; `docs/m1a-determinism.md` is the
+audit and `harness/core-golden.py` is its regression net. A wire format
+inherits all of that: it serializes a list in the order the list is in, and the
+list is in a specified order already. **The wire format adds no ordering
+question except the ones it introduces itself**, which is §B6's tables.
+
+One thing is *not* done and is the reason to be careful about what gets pinned:
+**`Core.Lower.Expression` emits no `EPrim`, `ETyLam`, `ETyApp`, `EWitLam` or
+`EWitApp` today** (D81 keeps `@prim` out of M1a; specialization is M1b's). Five
+of the 21 expression nodes have no producer, so the corpus cannot exercise
+them and a round-trip gate will not cover them. §B12 says what to do about it.
+
+## B3 · What was measured, 2026-09-06
+
+One corpus program — `accept/pattern-shapes` staged the way `run.py` stages it,
+compiled to JavaScript with `GENG_DUMP_PROGRAM_CORE` set — is **48 modules**
+and **530,761 bytes** of text Core.
+
+That number is the floor and not the estimate, because the text dump elides the
+two things every node carries. `Core.Pretty`'s `defaultOptions` sets
+`_showTypes = False` and `_showSpans = False`, in its own words because "every
+node carries one, so printing them all turns a readable dump into a wall". The
+wire format has no such option: C5 is explicit that every node carries a span,
+and C2 that every node carries a type.
+
+**About 15,000 expression nodes.** 16,608 indented lines across the 48 modules,
+1,432 of which are structural (a `.field`, an `of`, a fallback arm, a comment),
+leaves 15,176 — near enough one node per line, since `Core.Pretty` starts every
+expression on its own line.
+
+**A qualified name appears six times for each distinct one.** In the largest
+module, `String.Parser.Advanced`, 985 qualified-name occurrences and 151
+distinct; in `Dict`, 433 and 66. That is in the dump *with types elided* — a
+`QualName` in a type is not counted, and `TCon` is the common type form.
+
+**A `QualName` is four strings.** `ModuleName.Canonical` is a `Pkg.Name` and a
+module name, and `Pkg.Name` is an author and a project. So
+`gren-lang/core:Basics.add` written out is `gren-lang`, `core`, `Basics`,
+`add` — about 30 bytes with four length prefixes, and it is the *smallest*
+thing a type can be.
+
+**The estimate, stated as an estimate.** 15,000 nodes × a type written inline
+is the dominant term in the file and nothing else comes close: at ~35 bytes for
+the cheapest possible type and more for anything with an argument, per-node
+types alone are on the order of 500 KB to 1 MB for a program whose entire
+type-elided text dump is 530 KB. Spans are ~5 varints each, call it 90 KB, and
+they are not the problem. **This is arithmetic, not a measurement, and §B12
+makes measuring it part of the deliverable** — the encoder must be able to run
+with interning off so that the ratio is a number in a file rather than a
+sentence here.
+
+## B4 · The schema is protobuf; the codec is ours
+
+**Proposal: the `.proto` is the schema of record, and the encoder and decoder
+are hand-written in each language against it.** This is not a retreat from
+C10 — the bytes on disk are protobuf and any protobuf tool can read them — and
+it is not chosen for packaging convenience. It is forced by rule 6.
+
+**Rule 6 contradicts the proto3 specification.** "Unknown fields are a hard
+error on read, not preserved" is the opposite of what a conforming proto3
+implementation does: preserving unknown fields is required behaviour, and it is
+required *because* it is what makes schema evolution work in a world of mixed
+versions. A conforming library cannot be configured to violate its own
+specification, and a library that could would not be worth depending on. So the
+reader is ours whatever else happens.
+
+Rules 1 and 2 are the same shape from the other side. Ascending tag order and
+minimal varints are what every sane writer happens to do and what no reader
+*checks*; the profile's value is that a violation is caught, and catching it is
+reader-side work no library offers.
+
+The rest is corroboration rather than argument:
+
+- The fork's toolchain is `ghc`, `cabal-install`, `nodejs` and `ormolu`
+  (`devbox.json`). Every Haskell protobuf library worth using — `proto-lens`,
+  `proto3-suite` — needs `protoc` and a code-generation step in the build.
+  That is a new binary in the toolchain and a generated-source stage in a cabal
+  file that currently has neither.
+- There is precedent inside the compiler: `.greni` is hand-written `binary`
+  instances, and `Data.Utf8` already carries its own `putUnder256` /
+  `getVeryLong` pair.
+- The profile is small. Varint, tag, length-delimited, fixed64 — the primitives
+  are on the order of 120 lines, and the C10 rules are then properties of a
+  hundred-line `Core/Wire/Encode.hs` rather than a configuration nobody can
+  check.
+
+**What this costs, and it is real.** K5 ships `geng protobuf` at M1b, which
+generates a Geng codec from a `.proto` — so at M1b there will be a *generated*
+Geng reader and a *hand-written* Haskell reader for the same schema, and C10's
+conformance test is exactly the thing that catches them disagreeing. That is
+the intended shape, not an accident: **the generator's output must satisfy the
+profile too**, which makes the profile a constraint on K5 and is worth writing
+into `packaging.md` when this lands.
+
+Rejected: `proto3-wire` or a similar low-level library, which would supply the
+varint primitives and none of the rules — it is the 120 lines, as a dependency
+with a version bound, and it still leaves every rule to be implemented by hand.
+
+## B5 · The unit is a module, and the goldens keep their text
+
+**Proposal: one file per `Core.Module`.** It is the unit the frontend produces,
+the unit `Core.Dump` already writes, the unit `.greni` is written in, and the
+unit `Details.Cores` is keyed by. Nothing else is a candidate.
+
+**The linked `Core.Program` is not serialized.** It is derived — `link` is a
+pure function of the module set, the roots and the `Backend` — and the
+`Backend` half is names the build system knows and Core deliberately does not
+(C16). Serializing a program would put the build system's knowledge into the
+IR, which is the thing C16 exists to prevent.
+
+**Proposal: the byte form joins the text goldens rather than replacing them,
+and `Core.Pretty`'s header is corrected.** Text goldens are 348 KB of
+reviewable diff and their whole value is that a human reads them; `git diff` on
+45 KB of protobuf is not a review. The byte form gets what the dependency
+modules already get in `core-golden.py` — **a digest per module**, in
+`wire.sha256` beside `deps.sha256` — which fails the day the encoding changes
+and costs nothing to carry.
+
+**Proposal: the extension is `.corepb`**, beside `.core` in the same dump
+directory, so the two forms of one module sort together and `Core.Dump.fileName`
+is reused unchanged.
+
+## B6 · Two tables, and the order that makes them reproducible
+
+This is the decision with the largest consequences and the one §B14 most wants
+looked at.
+
+**Proposal: a module carries a string table and a type table, and every name
+and every type in the module is a varint index into one of them.**
+
+The string table is every `Name`, `Field`, author, project, module name and
+`Text` the module mentions. The type table is every distinct `Type`. A
+`QualName` becomes four string indices — or, since `ModuleName.Canonical`
+repeats far more than it varies, a small `QualName` table of its own is worth
+measuring against.
+
+Interning is not an optimization here so much as the difference between a
+format and a transcript: §B3's arithmetic says per-node types are most of the
+file, and 15,000 nodes referring to a few hundred distinct types by index is
+one to two bytes each.
+
+**The hazard interning introduces is a new order**, and C6's whole discipline
+is that an order which is not written down is a dependency on a container's
+implementation. A table built in traversal order is exactly that dependency:
+two frontends walking the same module in two different orders would produce two
+different tables and two different files, and C10's gate would fail for a
+reason that is not a bug in either.
+
+**Proposal: both tables are sorted by their own encoded bytes.**
+
+- The string table is sorted by UTF-8 byte order. That is a total order on the
+  content itself, reproducible from this sentence, and independent of every
+  traversal.
+- The type table is sorted by the bytes of each entry's own encoding — where an
+  entry's leaves are string indices, so the string table must be built first.
+
+The type table entries are **whole types, not hash-consed**. Hash-consing —
+where a `TFun` names its argument types by index into the same table — is
+tempting and is the wrong trade here: entries would reference one another, so
+the sort would have to respect a topological order as well (by height, then by
+bytes), and the reader would need two passes. Storing each type whole makes
+every entry independent, makes one sort key sufficient, and gives up only the
+sharing *inside* a type, which is small. The sharing that matters is between
+the 15,000 nodes and the few hundred types, and whole entries capture all of
+it.
+
+**What this costs the second implementation, stated plainly.** A generated Geng
+codec (K5) reads the `.proto`'s messages; turning indices back into a
+`Core.AST` is hand-written glue on top of it. So each side is two layers rather
+than one. Without interning the generated codec would map almost 1:1 onto Core
+and the glue would be thin — at the cost of a file several times larger whose
+dominant content is `Basics.Int` written out three thousand times. §B12 makes
+the encoder able to answer that trade with a number.
+
+## B7 · The reader enforces the profile
+
+**Proposal: the decoder rejects any file that is not in canonical form** —
+tags out of ascending order, a non-minimal varint, an unpacked repeated scalar,
+a field present with its default value, an unknown field, an unknown enum value.
+
+C10 writes the seven rules as properties of the writer. Making them properties
+of the *reader* as well is what turns them from a convention into a checkable
+one, and it is what gives the conformance test its third leg: not only "the two
+writers agree" but "each reader would have rejected the other's output if it
+had not". It also makes a subtle encoder bug — a field written at the wrong
+position, a `repeated` accidentally unpacked — a loud failure at the next read
+instead of a byte difference discovered at M4.
+
+The cost is that the format has no forward compatibility at all: a file written
+by a newer schema is an error, not a partially-understood file. That is C10's
+rule 6 already, and §B8 is why it is affordable.
+
+## B8 · The version stamp
+
+**Proposal: an eight-byte magic, then a varint schema version, then the
+message.** The magic makes a wrong file diagnosable rather than a varint
+parse error at offset 0 — the failure mode `.greni` has today, where a
+corrupted cache file reports "Byte Offset: 1 / Message: not enough bytes".
+
+**The version is the schema's, bumped by hand, and nothing else.** Not the
+compiler version, not a build hash, not a timestamp: byte-identical Core is the
+gate, and a stamp that varies between two builds of the same compiler would
+break it before the second frontend was ever written. The rule is that any
+change to the `.proto` that is not a pure addition at an unused tag bumps it.
+
+C10's reason for wanting a stamp at all is `gren-beam`'s note about Hamler's
+unstamped `.info` sidecars, and the failure it describes is a stale sidecar
+being read as a current one. A magic plus a version, checked before anything
+else, is the whole of the fix.
+
+## B9 · The four literals that need care
+
+`Literal` is nine constructors and five of them are uninteresting. Four are not.
+
+**`LFloat !Double` and `LFloat32 !Float`.** Encoded as their IEEE 754 bits,
+fixed64 and fixed32 — protobuf's `double` and `float` already are exactly that.
+The hazard is NaN: a `Double` NaN is many bit patterns, and two frontends
+producing different payloads would differ byte-for-byte while agreeing about
+the value. It is not reachable — a Gren float literal is written by a human and
+there is no way to write NaN as one, so the frontend never constructs one — but
+it must be *written down*, because "no literal is NaN" is a property of the
+lowering that a second frontend has to know it is expected to preserve.
+`-0.0` is reachable, is a distinct bit pattern, and is a distinct value; the
+bits carry it correctly and nothing needs doing.
+
+**`LString !Text`.** `Text` is `Utf8.Utf8 CORE_TEXT`, and `Core.AST`'s comment
+already explains why it is not `Gren.String`: the latter holds JavaScript
+string-literal *source* with escapes unresolved, so `"A"` and `"\u{41}"` would
+be two different values standing for one string, and "C10's byte-identical Core
+cannot rest on a representation where that is true". The phantom type is what
+makes putting the wrong one here a type error. On the wire it is
+length-delimited UTF-8 and there is nothing else to decide — the decision was
+taken when `Core.Lower.Literal` was written.
+
+**`LIntLegacy !Integer`.** Unbounded, and protobuf has no bignum. It is also
+the spike's one absent entry: `harness/spike/FINDING.txt` records that an M1a
+integer literal carries neither its width nor its type, so the `2` in `x / 2`
+over `Float` is an integer literal in Core.
+
+**Proposal: `sint64`, and a value outside its range is a hard error naming the
+literal.** The constructor exists because real programs hold literals past
+`Int32` — every millisecond timestamp since 1970 — and `Int` is a JS double
+today, exact to 2⁵³. `sint64` covers that with three orders of magnitude to
+spare, and a literal beyond it is a program that is already broken under the
+backend it is compiled for. The alternative — two's-complement bytes, so the
+format can carry a bignum — is schema surface built for a constructor D2
+deletes at M1b.
+
+## B10 · Tag policy, and the constructor that is going to move
+
+The spike went before the serializer deliberately, and §X15 gives the reason:
+its most valuable possible outcome was "Core needs a new node", and pinning a
+wire format before hearing that is the expensive order. **It heard the
+opposite.** 17 things `Low` derived from Core, 2 it computed itself, 1 Core
+could not say — and the one is `LIntLegacy`'s missing width, which is D2's
+known M1b change and not a new node.
+
+So the node set is safe to pin, and exactly one constructor is known to be
+moving.
+
+**Proposal: `Literal`'s tags are allocated with D2 in mind now.** `LIntLegacy`
+takes a tag that is `reserved` the day it is deleted, and `LInt`'s
+successor — D2's 32-bit `Int` literal, which will carry a width — is left an
+unused tag beside the others rather than being given `LIntLegacy`'s. Reusing a
+tag across a schema version is the one thing protobuf's evolution story asks
+you not to do, and this is the case it was written for.
+
+**Proposal: every enumeration gets its wire codes from a table in the source,
+the way `Core.Prim.allPrims` already does, with the same append-only comment.**
+That covers `Transparency`, `Openness`, `Origin`, `ManagerKind`, `CrashKind`
+and `Main`'s three kinds. The alternative is deriving `Enum` and trusting
+constructor order, which makes reordering a data declaration — an edit no
+reviewer would stop — silently reinterpret every previously serialized module.
+
+## B11 · Where the bytes go, and the three latent holes
+
+There are three places in the fork that say the same thing in three comments,
+and all three are waiting on this work:
+
+- `Build.Module`'s `Cached` constructor has no `Core.Module` field, because
+  "a cached module's artifacts come from `.greni`, which holds an interface and
+  no Core";
+- `Generate.programCore` says a `Build.Cached` module contributes nothing, so a
+  restored cache would silently produce a smaller program;
+- `Generate.ownCore` adds the second consequence — a cached module's `Debug`
+  use would go unreported, which is `--optimize`'s check.
+
+`Details.loadCores`' `ArtifactsCached` branch is the fourth.
+
+All four are unreachable today for one upstream reason: nothing reads `d.dat`
+back, so every module is `Fresh`
+(`docs/upstream/compiler-artifact-cache-is-write-only.md`).
+
+**Proposal: this work does not restore the cache.** Restoring it is fixing an
+upstream bug — a removed `d.dat` reader, and `.greni`/`.greno` readers left
+stranded behind it — and it is a different piece of work with a different gate.
+What C10 owes those four comments is the *file format* they are waiting on, and
+what this brief should leave behind is the comments updated to say "the format
+exists; the cache is what is missing" rather than the other way round.
+
+**But the serializer must be load-bearing at M1a, not merely present.** A codec
+that nothing calls is a codec whose bugs are found at M2. So:
+
+**Proposal: `GENG_WIRE=1` makes `Generate` encode every module and decode it
+back before linking**, so the program the JS backend is handed has been through
+the bytes. That is a switch in the shape `GENG_CORE_PASSES` already has, and it
+makes a fourth harness target — `geng-hs-wire` — which runs the whole corpus
+through the serializer and compares observable output against the same
+expectations as every other target. **20 more case-runs on every `run.py`** is a far
+better test of a codec's totality than any round-trip unit test, because it
+fails on the thing that actually matters: a program that computes a different
+answer.
+
+**Proposal: `GENG_DUMP_WIRE=<dir>` writes the `.corepb` files**, the way
+`GENG_DUMP_CORE` writes the text, so the goldens have something to digest.
+
+## B12 · The gate
+
+**Proposal: a sixth gate, `harness/wire.py`, with five checks.**
+
+1. **Round-trip.** For every module of every corpus case and every dependency,
+   `decode (encode m) == m` — a structural comparison, which `Core.Module`'s
+   derived `Eq` already supports.
+2. **Canonical form is a fixed point.** `encode (decode (encode m)) == encode m`,
+   byte-compared. This is the check that covers what structural equality cannot:
+   a field written at the wrong position round-trips through `Eq` perfectly.
+3. **The reader rejects what §B7 says it rejects.** A small corpus of
+   hand-made malformed files — an unknown field, a non-minimal varint, tags out
+   of order, an unpacked repeated scalar, a field present with its default, a
+   bad magic, a future version — each with the error it must produce. These are
+   authored, not captured: they are the specification of §B7 rather than a
+   recording of an implementation.
+4. **The size measurement.** Encoded size per module with interning on and off,
+   written to a generated file the way `harness/spike/FINDING.txt` is generated.
+   §B3's estimate becomes a number here or §B6 was decided on a guess.
+5. **The node coverage report**, also generated: which of Core's 21 expression
+   nodes, 7 pattern forms and 9 literal constructors the corpus actually
+   encoded. §B2 says five nodes have no producer today; a report that says so
+   out loud is what stops "the round-trip passes" from being read as "the
+   codec is exercised". The five uncovered nodes get hand-built `Core.Module`
+   values in the Haskell test suite instead — `tests/Core/WireSpec.hs`, beside
+   the seven `Core.*Spec` files already there.
+
+And **one line added to `core-golden.py`**: `wire.sha256`, a digest per module
+of the encoded bytes, regenerated by `--update` and read the same way
+`deps.sha256` is — a diff means the encoding changed, and the commit had better
+say why.
+
+## B13 · What M1a's C10 is not
+
+Three things, so that "the serializer is done" is not read as more than it is.
+
+**The conformance test cannot run.** C10's real guarantee is that the Haskell
+and Geng serializers agree byte-for-byte over the corpus. There is no Geng
+serializer and there will not be one until M1b ships `geng protobuf` and M2
+writes a backend that reads Core. What M1a can deliver is **the thing that test
+will compare** — a pinned schema, a pinned encoding, and a digest per module —
+which is exactly the position `core-golden.py` is already in and describes
+itself as being in: "the goldens above are what the second frontend will be
+compared against".
+
+**Five expression nodes stay untested by the corpus** (§B2), and the schema
+pins them anyway. That is correct — a format that only covers what today's
+lowering emits would need a version bump the day `@prim` lands — but it means
+the tags for `EPrim`, `ETyLam`, `ETyApp`, `EWitLam` and `EWitApp` are asserted
+rather than exercised, and §B12's checks 3 and 5 are what keep that honest.
+
+**The artifact cache stays broken** (§B11). This work removes the reason it
+*cannot* be fixed and does not fix it.
+
+## B14 · Proposals, and the questions handed back
+
+**Proposals**, each of which becomes a decision if taken:
+
+1. **The `.proto` is the schema of record and both codecs are hand-written**
+   against it, because rule 6 contradicts the proto3 specification and no
+   conforming library can implement it (§B4).
+2. **The unit is a module; the linked program is not serialized** (§B5).
+3. **The byte form joins the text goldens rather than replacing them**, as a
+   digest per module, and `Core.Pretty`'s header is corrected (§B5).
+4. **A module carries a sorted string table and a sorted type table**, both
+   sorted by their own encoded bytes; type entries are whole, not hash-consed
+   (§B6).
+5. **The reader enforces the canonical profile**, so a non-canonical file is an
+   error rather than a file that reads (§B7).
+6. **Magic, then a hand-bumped schema version, and nothing that varies between
+   two builds of one compiler** (§B8).
+7. **`LIntLegacy` is `sint64` and out-of-range is a hard error** (§B9).
+8. **Every enumeration's wire codes come from an append-only table in the
+   source**, as `Core.Prim.allPrims` already does (§B10).
+9. **The serializer is load-bearing at M1a through `GENG_WIRE=1` and a fourth
+   harness target**, not merely present (§B11).
+10. **`harness/wire.py` is a sixth gate**, and two of its five checks are
+    generated reports rather than pass/fail (§B12).
+
+**Questions this brief hands back**, because they are trades rather than
+derivations:
+
+- **Is §B6's interning worth the second layer it puts on K5's generated Geng
+  codec?** The proposal says yes on §B3's arithmetic, and proposal 10's check 4
+  is designed to replace that arithmetic with a measurement — but the
+  measurement arrives *after* the schema is written. The alternative order is to
+  build the flat encoding first, measure it, and then intern; that is honest and
+  it is a week rather than a day.
+- **Should the wire round-trip be a corpus target or a separate gate?** A
+  fourth `geng-*` target takes `run.py` from 60 case-runs to 80, which is the
+  strongest available check and a real addition to the time every run costs. The proposal takes it; a `--target wire` opt-in is the cheaper answer.
+- **Is `LIntLegacy` as `sint64` too narrow to be worth a hard error?** The
+  proposal says the constructor is transitional and D2 deletes it. If M1b slips,
+  the error is user-facing, and its message has to be one.

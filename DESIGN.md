@@ -1327,7 +1327,8 @@ Nothing in this register. O10–O12, reopened by the review, are closed as
 D75–D77 (`unicode.md`, `packaging.md` K7–K8, `ffi.md` F1 / `wasm.md` W6), and
 the five questions M1a raised are closed as D79–D83. **The Core → C spike this
 section names is built** (`docs/m1a-c-spike.md`), which was M1a's last unbuilt
-deliverable; M1a's remaining item is C10's serializer. What remains is
+deliverable; **M1a's remaining item is C10's serializer**, whose brief is
+`docs/m1a-wire.md` (§B1–§B14, written 2026-09-06 and unbuilt). What remains is
 execution:
 `DESIGN.md` §9's four first actions, the corpus obligations named across the
 `docs/` documents, a Go host for the embedding handle table (`ffi.md` F8), the

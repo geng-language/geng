@@ -110,10 +110,17 @@ mutual recursion rather than by taste (`packaging.md` K5).
 
 ### Before any fork diverges — `DESIGN §9`
 
-- [ ] Clone the `gren-lang` repos and cut the `geng` branch.
-- [ ] Differential harness runs against **stock Gren**. It is the baseline, and
-      it is only trustworthy if it predates the fork.
+- [x] Clone the `gren-lang` repos and cut the `geng` branch. *Done:
+      `scripts/vendor.sh` sets the checkouts up; the fork is
+      `vendor/gren-lang/compiler` on branch `geng`, remote `gilramir`.*
+- [x] Differential harness runs against **stock Gren**. It is the baseline, and
+      it is only trustworthy if it predates the fork. *Done: `harness/run.py`'s
+      `stock-gren` target, which is the half of the old four-target comparison
+      that was always the oracle (`m1a-js-on-core.md` §J18).*
 - [ ] Known `compiler-common` / `core` bugs from `gren-format` fixed with tests.
+      *Two parser fixes are on `compiler-common`'s `geng` branch. The live one
+      is `gren-lang/core#138`, which is why `probe/record-field-order` sits in
+      `harness/fmt-known.txt` (`m1a-fmt.md` §F8).*
 
 ### The corpus
 
@@ -135,8 +142,9 @@ Each document ends with its own obligations. Collected:
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
-The corpus today holds one entry: `corpus/reject/polymorphic-recursion`, the D9
-evidence.
+The corpus today holds **16 accept cases and 4 reject cases**, run against three
+targets — 60 case-runs — by `harness/run.py`. It started as one
+entry, `corpus/reject/polymorphic-recursion`, the D9 evidence.
 
 **Expected outputs are authored, never captured** (D68). Stock Gren is a valid
 oracle only until M1b, where D2, D8 and the class signatures deliberately
@@ -387,6 +395,43 @@ from a run.
       __without__ a trampoline, because an 8 MB C stack swallowed the frames —
       the depth is ten million now, which is SIGSEGV without and constant stack
       with.*
+
+### M1a — the Core wire format (brief written, nothing built)
+
+- [ ] **C10's serializer** — M1a's last unbuilt deliverable. `DESIGN.md`'s M1a
+      is "define typed Core, lower `Canonical` → Core, __serialize it__, and
+      re-target the JS backend onto Core"; three of the four verbs are done.
+      *Brief written 2026-09-06: `docs/m1a-wire.md` §B1–§B14, in the shape §J,
+      §F and §X took. Ten proposals and three questions handed back.*
+
+      *What the spike bought by going first (§X15): it heard "Core needs a new
+      node" and the answer was no. 17 entries `Low` derived, 2 assumed, 1
+      absent — and the absent one is `LIntLegacy`'s missing width, which is D2's
+      known M1b change. So the node set is safe to pin and exactly one
+      constructor is known to be moving (§B10).*
+
+      *The three proposals that change what gets built: __the codec is
+      hand-written in each language__ against the `.proto`, because C10's rule 6
+      — unknown fields are a hard error — contradicts the proto3 specification
+      and no conforming library can implement it (§B4); __a module carries a
+      sorted string table and a sorted type table__, because 15,000 expression
+      nodes each carrying a type is the dominant term in the file, with the
+      sort keyed on the entries' own encoded bytes so that no traversal order
+      leaks in (§B6); and __the serializer is load-bearing at M1a__ through
+      `GENG_WIRE=1` and a fourth `geng-hs-wire` target, so the corpus runs
+      through the bytes rather than a unit test doing it (§B11).*
+
+      *What it does not do: restore the artifact cache. Four comments in the
+      fork — `Build.Module`'s `Cached`, `Generate.programCore`,
+      `Generate.ownCore` and `Details.loadCores` — all say they are waiting on
+      a Core file. This gives them the format; the missing `d.dat` reader is a
+      separate upstream defect
+      (`docs/upstream/compiler-artifact-cache-is-write-only.md`).*
+
+      *And what M1a cannot deliver: C10's conformance test itself. It compares
+      two serializers and the Geng one waits on `geng protobuf` at M1b. M1a
+      delivers what that test will compare — a pinned schema, a pinned
+      encoding, and a digest per module (§B13).*
 
 ### M1b — resource safety in `Task`
 
