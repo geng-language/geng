@@ -129,7 +129,11 @@ aborts that script and nothing else, which is how the page is able to report at
 all.
 
 The fork does not fail, on either path.
-`docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md` is the report;
+`docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md` is the report,
+and `~/prj/gren-bug-reports/2026-09-06-port-emitted-early` is the standalone
+copy that goes upstream — the same fifteen lines with a `devbox.json`, a bare
+`index.html`, and a `run.sh` that builds and serves it so the throw shows in the
+browser's own console;
 the fix is one edge in the graph. `Main.gren` does not need it, and neither does
 the same port on the `node` platform — both reach the kernel chunk down some
 other edge long before the port. That is exactly why the bug had not been

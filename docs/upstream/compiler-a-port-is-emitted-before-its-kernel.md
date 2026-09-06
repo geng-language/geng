@@ -75,12 +75,16 @@ TypeError: Cannot read properties of undefined (reading 'inp')
 Loading the bundle is enough; nothing has to call `init`. In the emitted file:
 
 ```console
-$ grep -n "var _Platform_effectManagers\|incomingPort('inp'" min.js
+$ grep -n "incomingPort('inp'\|^var _Platform_effectManagers" min.js
 1790:var $author$project$Main$inp = _Platform_incomingPort('inp', $gren_lang$core$Json$Decode$string, false);
-2113:var _Platform_effectManagers = {};
+1877:var _Platform_effectManagers = {};
 ```
 
-The port is 323 lines above the object it registers itself in.
+The port's `var` is 87 lines above the assignment it depends on. The `2113` in
+the trace is a third line — `if (_Platform_effectManagers[name]) {` inside
+`_Platform_checkPortName`, which is where the read happens. The `var` at 1877 is
+hoisted, so the name exists by the time line 1790 runs; it has just not been
+assigned, and `undefined[name]` throws.
 
 The bug is not universal, because the order is a traversal of the whole
 program's graph and a bigger program is likely to reach the kernel chunk down
@@ -111,7 +115,10 @@ unreachable and nobody writes such a program in the first place.
 
 Loading the bundle under `node` is only a convenient way to show the throw; an
 ordinary `<script>` tag fails the same way, at the same line. `bench/ports/browser-check/`
-in this repository is that page — the same `Ordering.gren` compiled twice, each
+in this repository is that page, and
+`~/prj/gren-bug-reports/2026-09-06-port-emitted-early` is the standalone,
+upstream-facing copy of the whole reproduction — fifteen lines of Gren, a
+`devbox.json` and a `run.sh` that builds and serves it — the same `Ordering.gren` compiled twice, each
 bundle loaded by a literal `<script src=…>` with a `window` error handler
 installed above it and the page's own script below it:
 
