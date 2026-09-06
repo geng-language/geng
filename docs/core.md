@@ -351,6 +351,8 @@ Consequences:
 | `Opt.GlobalGraph` pre-DCE | **not inherited.** DCE is a Core→Core pass over the whole program, after specialization |
 | `Kernel [K.Chunk]` / `VarKernel` | **not inherited, and not carried beside Core either** (C16). Kernel JavaScript stays in the build system, where `Gren.Kernel` already splices it and where `ffi.md`'s splicer lives; a Core-based JS emitter reads Gren code from Core and chunks from the same graph the builder assembles. `ffi.md` F7 deletes them at M1b |
 | `Box` / `Enum` constructor optimizations | **backend-local.** Core keeps `ECtor` with its tag; unwrapping a single-constructor single-field type and integer-encoding a nullary-only type are `Low`/backend decisions, since they depend on the target's representation |
+| `Manager` / `$fx$` and its `Link`s | **a declaration, not a node and not an expression** (C17). `command` and `subscription` are ordinary bindings — `Platform.leaf "<module>"` — and `_moduleManager` names the kind and the five functions a runtime assembles. Registering one is a load-time effect on the runtime's own dictionary, which is not a value Core has any business writing. `portable-core.md` P3 deletes the construct at M1b |
+| `PortIncoming` / `PortOutgoing` / `PortTask` | **not inherited, and not lowered at M1a** (C17). A port is a generated JSON encoder or decoder, `Optimize/Port.hs`'s subsystem; no package M1a builds against declares one, and P3 rebuilds the mechanism on `ffi.md` F4 |
 
 ## C10 · Wire format — **DECIDED**
 
@@ -707,6 +709,56 @@ the IR's:
 - **Kernel JavaScript names 113 record fields**, so `--optimize`'s field
   shortening reads them off the chunks. `Core.Program`'s field set is Gren's
   half only.
+
+## C17 · An effect manager is a declaration, not an expression — **DECIDED (D83)**
+
+An `effect module` is the one construct M1a met that Core could not represent as
+code, and it is the reason a linked program had ten dangling names
+(`m1a-js-on-core.md` §J7 counts them, §J11 closes them).
+
+**Core carries a manager as a module-level declaration** — the kind (`cmd`,
+`sub`, `fx`), the entry bindings, and the four or five functions a runtime is
+assembled from — **and `command` and `subscription` as ordinary bindings.**
+
+The two halves are split that way because they are different kinds of thing:
+
+- **`command` is a value**, and it is `Platform.leaf "<module>"`. The kernel
+  function closes over the module name and reads nothing else, so writing it as
+  an ordinary application is not a re-encoding, it is what the value is.
+- **Registering the manager is not a value.** It is an assignment into a
+  runtime's own dictionary, performed once at load, and the record it stores has
+  that runtime's field names rather than Gren's — `_Platform_createManager`
+  returns `{__init: …}` with the kernel preprocessor's names on it. Writing that
+  record in Core would be Core asserting a JavaScript layout. So Core *names*
+  the five functions and each backend assembles what its runtime wants.
+
+**Reaching an entry binding is what makes a manager live**, which is the same
+rule the old pipeline gets from its `Opt.Link` to `$fx$`, and the linker
+implements it as edges from each entry to the five functions rather than as a
+separate root set. An edge is the stronger statement: a runtime registers a
+manager at load time by reading those five names, so they have to be emitted
+*before* the entry, and an edge is what says so.
+
+**Rejected: `$fx$` as a Core binding holding a record of the five functions.**
+That was §J3 item 5's own suggestion, and it does not work in either direction.
+Nothing refers to `$fx$`, so DCE drops it — Core has no way to say "evaluate
+this for its effect" and should not gain one — and the record it would hold is
+not the record the runtime stores. What the parenthetical was right about is
+that a manager is *made of* ordinary things; what it missed is that assembling
+them is the runtime's business.
+
+**Ports stay unlowered.** No package M1a builds against declares one — eleven
+`effect module`s across `core` and `node`, and not a single `port` — and
+`Optimize/Port.hs` turns one into a generated JSON encoder or decoder, which is
+a subsystem rather than a shape. `portable-core.md` P3 rebuilds the whole port
+mechanism on `ffi.md` F4 at M1b, so lowering it now would be writing something
+to delete with nothing exercising it in between. `Core.Lower.Module.unloweredEffects`
+still reports a port, and the per-module dump still says so.
+
+**All of this is scaffolding with a deletion date.** P3 takes `Cmd`, `Sub` and
+`effect module` out of the language, and `_moduleManager` goes with them. It is
+here because M1a's gate is a *linked* program and today's `core` cannot produce
+one without it.
 
 ## C12 · Corpus and follow-on obligations
 

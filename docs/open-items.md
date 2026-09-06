@@ -181,15 +181,29 @@ from a run.
       definitions from Core behind `GENG_JS_FROM_CORE=1`. The whole corpus is
       answered identically by both paths — `./harness/run.py -t geng-core-js` —
       and `docs/m1a-js-on-core.md` is the survey, the work list and the two
-      decisions it raised.* What is left there is the decision-tree pass, tail
-      calls, effect managers and dropping the `Opt` hop, none of which M1a's
-      criterion needs.
+      decisions it raised.* The decision-tree pass, tail calls and effect
+      managers have since landed too (§J9, §J11); what is left there is
+      dropping the `Opt` hop, which M1a's criterion does not need.
 
-- [x] **The four decisions M1a raised**: the order of a list of Core bindings
+- [x] **The five decisions M1a raised**: the order of a list of Core bindings
       (C14/D79), join points (C15/D80), where kernel JavaScript lives (C16/D81),
-      and what a loop is in Core (D82). Each had a brief with measurements
-      before it was taken — `m1a-determinism.md` §T2, `m1a-js-on-core.md` §J6,
-      §J7 and §J9.
+      what a loop is in Core (D82), and what an effect manager is in Core
+      (C17/D83). Each had a brief with measurements before it was taken —
+      `m1a-determinism.md` §T2, `m1a-js-on-core.md` §J6, §J7, §J9 and §J11.
+
+- [x] **The last dangling names in a linked program**: `Task.command`,
+      `Time.subscription` and eight more. *Done 2026-09-06, `m1a-js-on-core.md`
+      §J11 (C17, D83): a manager is a Core declaration and `command` and
+      `subscription` are ordinary bindings. Every `missing` line in every link
+      golden is now `kernel`, which C16 already decided stays in the build
+      system.* Ports are the one thing M1a's Core still cannot express, and
+      nothing declares one.
+
+- [x] **The dependency-set gap `keepDeps` was hiding.** *Done 2026-09-06,
+      `m1a-js-on-core.md` §J10: `harness/deps-gap.py` measures it and fails on
+      anything unaccounted for. One real hole — the kernel `Utils` module behind
+      a character literal — and the union is now `main`'s flags decoder alone.
+      `./harness/run.py --optimize` is what makes that trustworthy.*
 
 - [x] **The Core→Core passes M1a's own work needed**: `Core.Pass.Case`
       (decision trees, C4) and `Core.Pass.TailCall` (self tail calls, C9), both

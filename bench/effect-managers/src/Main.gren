@@ -1,0 +1,104 @@
+module Main exposing (main)
+
+-- A program that reaches a `command` manager and a `subscription` manager, so
+-- that both halves of the Core manager lowering are exercised by something that
+-- runs (`docs/m1a-js-on-core.md` §J11).
+--
+-- The corpus cannot hold this: a case is `module Case exposing (results)` with
+-- no effects in it, and reaching a manager at all takes a program with a
+-- runtime under it. `Task`'s manager is the only one a corpus case links, and
+-- it links it by accident.
+--
+-- `Random.generate` is `core`'s `Random`, a `command` manager. `Time.every` is
+-- `core`'s `Time`, a `subscription` manager — the only way to make one live is
+-- to return it from `subscriptions`. The program ticks three times and exits,
+-- so it terminates without anything having to kill it.
+--
+-- No package in existence declares an `Fx` manager (both a `command` and a
+-- `subscription`); eleven `effect module`s across `core` and `node` and every
+-- one is one or the other. The `Fx` shape is unit-tested instead —
+-- `tests/Core/ProgramSpec.hs`.
+
+import Bytes exposing (Bytes)
+import Init
+import Node
+import Random
+import Stream exposing (Writable)
+import Task
+import Time
+
+
+type alias Model =
+    { out : Writable Bytes
+    , ticks : Int
+    , rolls : Array Int
+    }
+
+
+type Msg
+    = Tick Time.Posix
+    | Rolled Int
+
+
+main : Node.Program Model Msg
+main =
+    Node.defineProgram
+        { init = init
+        , update = update
+        , subscriptions = subscriptions
+        }
+
+
+init : Node.Environment -> Init.Task { model : Model, command : Cmd Msg }
+init env =
+    Node.startProgram
+        { model = { out = env.stdout, ticks = 0, rolls = [] }
+        , command = Cmd.none
+        }
+
+
+-- The subscription is live only while there are ticks left, so the program
+-- stops on its own: an effect manager with nothing subscribed to it is torn
+-- down, and node's event loop then has nothing to wait for.
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    if model.ticks < 3 then
+        Time.every 20 Tick
+
+    else
+        Sub.none
+
+
+update : Msg -> Model -> { model : Model, command : Cmd Msg }
+update msg model =
+    when msg is
+        Tick _ ->
+            { model = { model | ticks = model.ticks + 1 }
+              -- A `command` manager, entered from a `subscription` manager's
+              -- message: both are live at once.
+            , command = Random.generate Rolled (Random.int 1 6)
+            }
+
+        Rolled n ->
+            let
+                rolls =
+                    Array.pushLast n model.rolls
+            in
+            { model = { model | rolls = rolls }
+            , command =
+                if Array.length rolls == 3 then
+                    report model.out (Array.length rolls) (Array.length model.rolls)
+
+                else
+                    Cmd.none
+            }
+
+
+-- What is printed says nothing about *which* numbers came out — the point is
+-- that both managers ran, so the observable answer has to be the same on every
+-- path rather than random.
+report : Writable Bytes -> Int -> Int -> Cmd Msg
+report out rolls before =
+    ("ticks=3 rolls=" ++ String.fromInt rolls ++ " before=" ++ String.fromInt before)
+        |> (\text -> Stream.writeLineAsBytes text out)
+        |> Task.attempt (\_ -> Rolled 0)

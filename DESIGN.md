@@ -1271,17 +1271,19 @@ documents as amendments (D59, D63, D64, `classes.md` §0) or reopened in
 | D78 | **No package registry.** A package is fetched from the git server its identifier names, over `https://` then `ssh://`, from any host — GitHub, GitLab, a company's own server — with the repository root found by a `[sources]` entry, a `.git` path marker, a well-known-host table, or `ls-remote` probing recorded in the lock file. Versions are git tags; **`geng.lock` pins the commit hash**, so a moved tag is refused, which is what stands in for a checksum database. `[sources]` in the application manifest or the user config maps identifier prefixes to transports, mirrors, local paths or pinned commits. Gren's GitHub-plus-index requirement is refused as D55-shaped: a language that starts with a registry never loses it. Cost accepted: no uniqueness-by-construction and no publishing gate | `packaging.md` K9 |
 | D77 | **No `wasm` extern language.** An `@extern` names an implementation *language* (`js`, `erlang`, `c`), and a compiler-held table maps languages to targets: `js` serves both `js` and `wasm`, because a WasmGC module's JS import object *is* the `Ext/<Name>.js` module a package already ships. *Amends F1*, which named targets. A JS-less WasmGC host would need its own language, additively | `ffi.md` F1, `wasm.md` W6 |
 
-**Decided while executing M1a, 2026-09-05** — four questions the work itself
-raised, each with a brief and numbers behind it before it was taken:
-`docs/m1a-determinism.md` §T2 and `docs/m1a-js-on-core.md` §J6, §J7 and §J9. The
-last of them, D82, is the one the previous three made cheap: it needed no
-decision of its own once D80 had been taken.
+**Decided while executing M1a, 2026-09-05 and 2026-09-06** — five questions the
+work itself raised, each with a brief and numbers behind it before it was taken:
+`docs/m1a-determinism.md` §T2 and `docs/m1a-js-on-core.md` §J6, §J7, §J9 and
+§J11. D82 is the one the previous three made cheap: it needed no decision of its
+own once D80 had been taken. D83 went the other way — §J3 item 5 had already
+sketched an answer, and building it showed the sketch was wrong.
 
 | # | Decision | Where |
 |---|---|---|
 | D79 | **A list of Core bindings is in least-name-first topological order** — components in dependency order, the least-named ready group first, a group's members by name — and the same sentence orders a module's definitions, a `let` run and a linked program. The order was `Data.Graph.stronglyConnComp`'s: deterministic, unwritten, and reproducible only by reimplementing `containers`' DFS, which is exactly the dependency C10's byte-identical-Core gate exists to remove. A destructuring `let` is an item like any other, ordered by the least name it binds; export lists are sorted by name for the same reason | `core.md` C14 |
 | D80 | **Join points are Core nodes** — `EJoin`/`EJump`, with a jump only in tail position inside the join that binds it. A decision tree reaches some bodies from more than one place, and the alternatives were duplicating the body (measured at 4 join points in the compiler's own front end, so the bill is small and the exponential cliff is still there), binding a closure and hoping every backend un-says it, or giving up C4's "the pass's output is still Core". Every backend has the construct already: a labelled block, a local tail call, a `goto`. The constructors land with the pass that produces them, which is also when the JS backend can receive one — `Opt.Case` ties its own join points to a case | `core.md` C15 |
 | D82 | **A loop is a join point, so self tail calls need no node of their own.** C9 said tail-call rewriting would be "a pass, not a node" and never said what a loop is in Core; §J3 item 4 reopened it as a choice between a new node, an annotation on `Bind`, and recognition inside each backend. D80's join point answers it: a function whose body is a join over its own parameters, entered once with them, *is* a `while (true)` with a `continue` at every tail call, and `Opt.DefineTailFunc`/`Opt.TailCall` are that construct written in the JS backend's own IR. `Core.Pass.TailCall` is the rewrite; before it, a 200,000-deep self recursion through the Core path was a stack overflow | `core.md` C9, C15, `m1a-js-on-core.md` §J9 |
+| D83 | **An effect manager is a Core declaration, not an expression**, and `command`/`subscription` are ordinary bindings — `Platform.leaf "<module>"`, which is what the value is. Registering a manager is an assignment into a runtime's own dictionary, performed once at load, storing a record with that runtime's field names; Core names the kind and the five functions and each backend assembles what it wants. Reaching an entry binding is what makes a manager live, as an *edge* to the five functions rather than a root set, because a runtime reads them at load time and they have to be emitted first. Rejected: §J3 item 5's own suggestion, `$fx$` as a binding holding a record of the five — nothing refers to it, so DCE drops it, and the record it would hold is not the one the runtime stores. Ports stay unlowered: no package M1a builds against declares one, and P3 rebuilds the mechanism at M1b | `core.md` C17, `m1a-js-on-core.md` §J11 |
 | D81 | **Kernel JavaScript stays in the build system**, not in Core and not in a blob beside it. 298 of the 308 names a link over `core`, `node` and `url` cannot resolve are kernel functions, and a Core-based emitter reads them from the graph `Gren.Kernel` already fills — so Core stays clean, `core` stays untouched, and C13's `@prim` table stays M1b's work rather than being brought forward into M1a. It removes the question from M1a's critical path rather than answering it early: what it decides is *when* `core` stops having a kernel, which is F7's business | `core.md` C16, `m1a-js-on-core.md` §J7 |
 
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
@@ -1296,7 +1298,7 @@ still worth holding to.
 
 Nothing in this register. O10–O12, reopened by the review, are closed as
 D75–D77 (`unicode.md`, `packaging.md` K7–K8, `ffi.md` F1 / `wasm.md` W6), and
-the four questions M1a raised are closed as D79–D82. What remains is execution:
+the five questions M1a raised are closed as D79–D83. What remains is execution:
 `DESIGN.md` §9's four first actions, the corpus obligations named across the
 `docs/` documents, a Go host for the embedding handle table (`ffi.md` F8), the
 Unicode table generator and its bundle-size measurement (`unicode.md` U2), and

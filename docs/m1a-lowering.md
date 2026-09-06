@@ -132,29 +132,50 @@ So the tags are a constant, and every `True` or `False` **pattern** checks the
 constant against the union it came from. A reordering of `type Bool = True |
 False` in `core` is then a loud failure rather than silently swapped branches.
 
-## L8 · Ports and effect managers are not lowered
+## L8 · Effect managers are lowered; ports are not
 
-A `port` becomes a generated JSON encoder or decoder in `Optimize/Port.hs`, and
-an `effect module` becomes a manager node with no Core counterpart at all.
-Neither has a place in Core until `core` stops needing them, which is
-`portable-core.md` P3 and `ffi.md` F4 at M1b.
+**Managers, since 2026-09-06** (`core.md` C17, D83). An `effect module` used to
+become a manager node with no Core counterpart at all, and the ten names that
+node stands behind — `Task.command`, `Time.subscription` and eight more — were
+dangling in every linked program. They are Core now, in two pieces, because a
+manager is two kinds of thing:
 
-Until then the lowering drops them and says so: `unloweredEffects` reports what
+- `command` and `subscription` are ordinary bindings whose body is
+  `Platform.leaf "<module>"` — `'entries'` in `Core.Lower.Module`. That is not a
+  re-encoding of the value; the kernel function closes over the module name and
+  reads nothing else, so it *is* the value.
+- `Core._moduleManager` is a declaration naming the kind and the four or five
+  functions a runtime assembles. Registering a manager is a load-time assignment
+  into the runtime's own dictionary, of a record with the runtime's own field
+  names, and neither is something a Gren expression computes.
+
+`Core.Program` roots the five functions from each entry binding, so reaching
+`Task.command` is what makes the `Task` manager live — the rule the old pipeline
+gets from its `Opt.Link` to `$fx$`.
+
+**Ports, still not.** A `port` becomes a generated JSON encoder or decoder in
+`Optimize/Port.hs`, which is a subsystem rather than a shape, and
+`portable-core.md` P3 rebuilds the whole port mechanism on `ffi.md` F4 at M1b.
+**No package M1a builds against declares one** — eleven `effect module`s across
+`core` and `node` and not a single `port` — so lowering it now would mean
+writing something to delete with nothing exercising it in between.
+
+The lowering therefore still says what it drops: `unloweredEffects` reports what
 a module declares that Core does not carry, and the dump writes it at the end
 of the module. A quietly shorter list of definitions is the wrong way to find
-that out.
-
-Across `core`, `node`, `url`, `test`, `test-runner-node` and
-`compiler-common`, ten modules report something — all of them `$fx$`. No
-package in that set declares a plain port, so `Optimize/Port.hs`'s shapes are
-the least-exercised part of this gap.
+that out. What it reports now is ports only, which across `core`, `node`, `url`,
+`test`, `test-runner-node` and `compiler-common` is nothing at all.
 
 ## L9 · Obligations
 
 - [ ] `ETyLam`/`ETyApp` and quantified binder types, with the elaborator (L2).
 - [ ] The partial-application pass (L3), with the other Core→Core passes at M1b.
 - [ ] `EPrim` and `ECrash Todo`, with `core`'s `@prim` table (L4).
-- [ ] Ports and effect managers, or their removal (L8).
+- [x] Effect managers (L8). *Done, 2026-09-06: `core.md` C17 (D83). A manager
+      is a Core declaration and `command`/`subscription` are ordinary bindings,
+      which is what took the last `MissingValue` out of a linked program.*
+- [ ] Ports, or their removal (L8). Nothing declares one, and P3 rebuilds the
+      mechanism at M1b, so this waits for the removal rather than the lowering.
 - [x] The frontend determinism audit (`core.md` C6). *Done, 2026-09-05:
       `docs/m1a-determinism.md`.* `Map` does not happen to iterate — `Data.Map`
       is an ordered tree — so the evidence was better than it looked and the

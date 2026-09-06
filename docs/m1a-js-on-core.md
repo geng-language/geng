@@ -95,14 +95,19 @@ The dependencies are real, so the order is nearly forced.
    exceeded`; after it, the generated function is the same
    `label: while (true) … continue label` the `Optimize` path emits (D82).
 
-5. **Ports and effect managers** (§L8). Unlowered, and `core`'s `Task`, `Time`,
-   `Random` and seven `node` modules declare a manager, so no real program links
-   without them. §J7 counts the surface: **ten names**, one `command` or
-   `subscription` per manager, and no ports at all in `core`, `node` or `url`. `portable-core.md` P3 and `ffi.md` F4 remove them at M1b — which
-   means M1a either lowers them or M1a's gate cannot be met with today's `core`.
-   The third option is the honest one: lower a manager as ordinary Core
+5. **Ports and effect managers** (§L8). *Managers done — see §J11; ports
+   deliberately not, and nothing declares one.* Unlowered, and `core`'s `Task`,
+   `Time`, `Random` and seven `node` modules declare a manager, so no real
+   program links without them. §J7 counts the surface: **ten names**, one
+   `command` or `subscription` per manager, and no ports at all in `core`,
+   `node` or `url`. `portable-core.md` P3 and `ffi.md` F4 remove them at M1b —
+   which means M1a either lowers them or M1a's gate cannot be met with today's
+   `core`. The third option is the honest one: lower a manager as ordinary Core
    (`$fx$` is a record of functions) and let M1b delete the machinery rather than
-   the lowering.
+   the lowering. **Half of that sketch was wrong** and D83 says which half:
+   `command` is an ordinary binding, but nothing refers to `$fx$` and the record
+   it would hold is the runtime's rather than Gren's, so the manager is a
+   declaration.
 
 6. **The JS emitter itself.** *Done, in the form §J8 describes — and it did not
    need 2, 3, 4 or 5 first.*
@@ -603,3 +608,95 @@ The measurement runs both ways, and this direction is larger: 225 definitions,
 `keepDeps` is now four lines that apply to `main`. It goes away entirely when
 ports and effect managers are lowered (§J3 item 5) — the flags decoder is
 `Optimize.Port`'s work, and that is the same body of work.
+
+## J11 · Step 5, done: effect managers are Core — **DECIDED (D83)**
+
+§J3 item 5 was the last thing a linked program was short of. Ten names —
+`Task.command`, `Time.subscription` and eight more — were `MissingValue` in
+every link summary, because an `effect module` becomes a manager node with no
+Core counterpart at all. The JS backend never noticed: it still had the node,
+and the corpus passed. `Core.Program` noticed, which is the point of having it.
+
+### What a manager turned out to be
+
+Item 5 sketched the answer as "lower a manager as ordinary Core (`$fx$` is a
+record of functions)". Half of that survived building it.
+
+`_Platform_createManager(init, onEffects, onSelfMsg, cmdMap, subMap)` does
+return a plain record, so a manager *is* made of ordinary things. But two things
+about it are not values:
+
+- **Nothing refers to `$fx$`.** The old pipeline keeps it alive with a graph
+  edge — `command` is an `Opt.Link` to it — and a Core binding nobody names is
+  dropped by DCE. Core has no way to say "evaluate this for its effect" and
+  should not gain one.
+- **The record is the runtime's, not Gren's.** Its fields are `__init`,
+  `__onEffects` and the rest, named by the kernel preprocessor. Writing them in
+  Core would be Core asserting a JavaScript object layout.
+
+So the split is different from the sketch, and `core.md` C17 (D83) records it:
+
+- **`command` and `subscription` are ordinary bindings**, and their body is
+  `Platform.leaf "<module>"`. `_Platform_leaf` closes over the module name and
+  reads nothing else, so this is not a re-encoding of the value — it is the
+  value. They carry the type `Type.Constrain.Module.letCmd` gives them, with
+  `msg` for the variable a fresh one stands for there.
+- **`_moduleManager` is a declaration**: the kind, the entries, and the four or
+  five functions. Each backend assembles what its runtime wants from them.
+
+### The rule that keeps a manager alive
+
+Reaching `Task.command` is what makes the `Task` manager live. `Core.Program`
+implements that as **edges from each entry to the five functions**, not as a
+separate root set, and the difference matters: a runtime registers a manager at
+load time by *reading* those five names, so they have to be emitted before the
+entry is. An edge says so and a root set does not. `_progManagers` then reports
+the managers whose entries were reached, which is what a backend registers.
+
+### What the JS backend does with it
+
+`Generate.FromCore` emits an `Opt.Link` to `$fx$` for an entry binding rather
+than the Core body. `Generate.JavaScript` already emits
+`var $Task$command = _Platform_leaf('Task')` as one of the manager node's own
+statements, next to the `_Platform_effectManagers` assignment; emitting the Core
+body as well would declare the same `var` twice, and dropping the link would
+leave the manager registered nowhere. A Core-native emitter has no manager node
+to link to and uses the body. Both produce the same JavaScript, which is the
+test of whether the lowering is honest.
+
+### The evidence
+
+- **No `value` line is left in any link summary.** Every `missing` entry across
+  the fifteen `harness/core-golden/link/*.txt` goldens is now `kernel`, which
+  C16 already decided stays in the build system. That is item 5's whole
+  criterion, and it is a golden rather than a claim.
+- **`bench/effect-managers`** — a program the corpus cannot hold, since a case
+  is `module Case exposing (results)` with no effects in it. It reaches three
+  managers (`Random` and `Task` by `command`, `Time` by `subscription`) and
+  prints the same line through all eight builds: the `Optimize` path, Core, Core
+  with both passes, and stock, each in dev and `--optimize`. Its link summary
+  reports `managers 3` and no missing value.
+- **Six unit tests** in `tests/Core/ProgramSpec.hs`, including the two things no
+  program can show: that the five functions are ordered *before* the entry, and
+  that an `Fx` manager takes both entries and both maps. **No package in
+  existence declares an `Fx` manager** — eleven `effect module`s across `core`
+  and `node`, every one of them `command` or `subscription` — so a unit test is
+  the only thing that reaches the shape.
+- **The corpus, unchanged**, in both modes: 68 case-runs, no failures. The
+  managers were already being emitted correctly; what changed is that Core now
+  says so too.
+
+### What is deliberately not done
+
+**Ports.** `Optimize/Port.hs` turns one into a generated JSON encoder or
+decoder, which is a subsystem rather than a shape, and **no package M1a builds
+against declares a single one** — §J7 counted them and found zero across `core`,
+`node` and `url`. `portable-core.md` P3 rebuilds the whole port mechanism on
+`ffi.md` F4 at M1b, so lowering it now would mean writing something to delete
+with nothing exercising it in between. `Core.Lower.Module.unloweredEffects` no
+longer reports a manager and still reports a port, and the per-module dump still
+carries the `-- not lowered:` trailer when it does, so the gap stays visible
+rather than becoming a shorter list of definitions.
+
+That leaves M1a's Core with exactly one thing it cannot express, and it is one
+nothing exercises.
