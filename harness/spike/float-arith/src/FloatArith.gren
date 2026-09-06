@@ -1,0 +1,24 @@
+module FloatArith exposing (answer)
+
+{-| `double`, and that `Float` and `Int` are not the same C type (X9).
+
+This is the program that catches a `Core.Low` that has confused the two. `core`
+declares one `Basics.add`, at `number -> number -> number`, so Core names the
+same function for both — and C needs `int32_t` addition and `double` addition
+to be different functions. `Low` monomorphizes the kernel name by the argument
+representation, which it can do because the call site's Core type is solved.
+
+If it got that wrong the C would not compile, which is the point: a wrong
+representation shows up as a type error rather than as a wrong number.
+-}
+
+
+half : Float -> Float
+half x =
+    x / 2
+
+
+answer : Float
+answer =
+    -- 3.5 + 1.25 = 4.75; 4.75 * 2 = 9.5; half 9.5 = 4.75; 4.75 - 0.75 = 4.
+    half ((3.5 + 1.25) * 2) - 0.75

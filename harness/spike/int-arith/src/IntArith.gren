@@ -1,0 +1,30 @@
+module IntArith exposing (answer)
+
+{-| `int32_t`, wrapping, and the kernel functions the arithmetic needs (X9).
+
+`sumTo` is a self tail call, so with `GENG_CORE_PASSES=tailcall` on it is an
+`EJoin`/`EJump` pair in Core and D80 says that is a label and a `goto` in C.
+Nothing here allocates: `Int` is a scalar and `Bool` is an all-nullary
+datatype, which `Core.Low` lays out as its tag.
+
+The wrapping term is A6 and D2: `Int` is 32-bit and every integer operation
+wraps without exception, so `2147483647 + 1` is `-2147483648`. C's signed
+overflow is undefined behaviour, so the kernel does the arithmetic in
+`uint32_t` — the same fact `corpus/accept/int-wrapping` pins for JS.
+-}
+
+
+sumTo : Int -> Int -> Int
+sumTo n acc =
+    if n <= 0 then
+        acc
+
+    else
+        sumTo (n - 1) (acc + n)
+
+
+answer : Int
+answer =
+    -- 55 * 3 - 7 = 158, and 2147483647 + 1 wraps to -2147483648,
+    -- so the sum is 158 + -2147483648 = -2147483490.
+    (sumTo 10 0 * 3 - 7) + (2147483647 + 1)

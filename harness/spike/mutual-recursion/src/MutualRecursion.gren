@@ -1,0 +1,48 @@
+module MutualRecursion exposing (answer)
+
+{-| D14's trampoline (X9), and X10 says this is the other program that must
+never be cut.
+
+`isEven` and `isOdd` are mutual tail calls. `Core.Pass.TailCall` turns a *self*
+tail call into a join point, which D80 makes a `goto`, but it cannot do that
+across two functions — a mutual tail call is a call, and in C a call grows the
+stack. So this program fails without a trampoline and passes with one, and that
+is the whole test: if `mutual-recursion` runs, D14's "trampoline now" has been
+built rather than assumed.
+
+The depth is ten million, and the number was chosen after measuring. At 100000
+the program passed *without* a trampoline — C's default 8 MB stack swallowed
+the frames — which is exactly the way this test fails silently. Ten million
+frames is hundreds of megabytes and no stack survives it.
+
+D19's guard page and signal handler are out of scope (X7). A spike that
+SIGSEGVs here has demonstrated a problem D19 already decided the answer to.
+-}
+
+
+isEven : Int -> Bool
+isEven n =
+    if n == 0 then
+        True
+
+    else
+        isOdd (n - 1)
+
+
+isOdd : Int -> Bool
+isOdd n =
+    if n == 0 then
+        False
+
+    else
+        isEven (n - 1)
+
+
+answer : Int
+answer =
+    -- Ten million is even, so this is 1.
+    if isEven 10000000 then
+        1
+
+    else
+        0

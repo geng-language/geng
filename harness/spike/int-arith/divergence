@@ -1,0 +1,10 @@
+# why: `Int` is a JS double on `geng-hs`, exact to 2^53 and unbounded beyond
+# that, so nothing wraps at the 32-bit boundary. The C spike implements D2 and
+# A6 — 32-bit, and every integer operation wraps without exception — so the two
+# cannot agree until `Int` is 32-bit on JS too.
+#
+# This is not a spike defect and it is not new: `corpus/accept/int-wrapping`
+# records the same divergence against the same decision, and this program is
+# where the C side of it is checked. The C answer is the specified one.
+# geng-hs: 2147483806
+# resolved-by: M1b (D2)

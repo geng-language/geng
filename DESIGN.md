@@ -711,6 +711,15 @@ a second native backend," and the option we are paying for now is worth nothing.
 Concretely, that means not leaning on C features with no IR analogue for
 anything load-bearing.
 
+**Built, at M1a, and the condition held** (`m1a-c-spike.md` §X6, §X12). `Core.Low`
+is 1,676 lines and `Generate.LowC` is 918, and the cheap test of the split is
+that **`Generate.LowC` does not import `Core.AST`** — every representational
+question is answered before the printer sees anything. Two decisions that would
+have been easy to make inside an emitter and were not: closure conversion (Core
+gives scope and the body, and the capture set is the difference), and
+monomorphizing a kernel name by representation, because `core`'s `Basics.add` is
+`number -> number -> number` and C needs one function per `Rep`.
+
 The comparison that led here:
 
 | | LLVM IR (textual, via `llc`) | C | Cranelift |
@@ -1021,6 +1030,20 @@ which is typechecker surgery in `Type/Type.hs`, `Type/Constrain/`,
 M1a is the IR milestone; M1b is the language milestone. The cost of the split
 is that `core` stays unpublished through M1a, which is acceptable.
 
+**The spike ran, and Core carries enough** (`m1a-c-spike.md`). D22's reason for
+putting a Core → C spike inside M1a was that otherwise nothing validates the
+native premise until M3. It is built: seven programs — ints, floats, records,
+custom types, closures, a trampoline — through `Core → Low → C`, each checked
+against a value a human wrote. The finding is `harness/spike/FINDING.txt`, and
+it is **17 things `Low` derived from Core, 2 it had to compute itself, and 1
+Core could not say**. The one is `LIntLegacy`: an M1a integer literal carries
+neither its width nor its type, so the `2` in `x / 2` over `Float` is an integer
+literal in Core. D2's `LInt` at M1b removes it.
+
+The limit, stated rather than buried: the spike validates the premise for
+**monomorphic** code only. R1's specialization is M1b's, and R2 gives native no
+uniform boxed representation to fall back on.
+
 **Gren package compatibility ends at the fork (D23).** Changed `==` and `Dict`
 signatures, dropped `++` and `*Units`, a 32-bit `Int`, and `geng.toml` together
 mean no existing Gren package typechecks against Geng. That is the right call
@@ -1302,9 +1325,10 @@ still worth holding to.
 
 Nothing in this register. O10–O12, reopened by the review, are closed as
 D75–D77 (`unicode.md`, `packaging.md` K7–K8, `ffi.md` F1 / `wasm.md` W6), and
-the five questions M1a raised are closed as D79–D83. **M1a's last unbuilt
-deliverable is the Core → C spike this section names**, briefed in
-`docs/m1a-c-spike.md` and not yet taken. What remains is execution:
+the five questions M1a raised are closed as D79–D83. **The Core → C spike this
+section names is built** (`docs/m1a-c-spike.md`), which was M1a's last unbuilt
+deliverable; M1a's remaining item is C10's serializer. What remains is
+execution:
 `DESIGN.md` §9's four first actions, the corpus obligations named across the
 `docs/` documents, a Go host for the embedding handle table (`ffi.md` F8), the
 Unicode table generator and its bundle-size measurement (`unicode.md` U2), and

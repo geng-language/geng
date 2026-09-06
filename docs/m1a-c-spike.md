@@ -1,9 +1,15 @@
-# The Core → C spike — the brief
+# The Core → C spike
 
-Status: **not started.** This is the brief that goes before the work, in the
-shape `m1a-js-on-core.md` and `m1a-fmt.md` took. §X10 is what needs deciding
-before anyone writes a line; everything before it is what was found on disk and
-what was measured, 2026-09-06.
+Status: **built, and it answers D22's question.** The brief was written
+2026-09-06 and taken the same day; §X1–§X11 are what was proposed and are left
+as written, and **§X12 onward is what happened**. The eight proposals were all
+taken, both questions §X11 handed back were answered — §X4's monomorphic limit
+is accepted, and the spike went before C10's serializer — and the seven
+programs run.
+
+The answer, in one line: **Core carries enough for layout of monomorphic code,
+and the one thing it cannot say is the width of an integer literal.**
+§X13 is the finding and `harness/spike/FINDING.txt` is the generated list.
 
 Governing decisions: **D22** (M1 is split, and M1a "includes a Core → C spike"),
 **D3/D4** (the C backend is two stages, Core → `Low` → printer), **D5** (Boehm
@@ -128,7 +134,7 @@ variants are written as a record. So R2's "tagged union, layout computed" is a
 tag plus at most one field, and the interesting layout question is the record's,
 not the variant's.
 
-## X3 · The entry point is not `main` — **PROPOSED**
+## X3 · The entry point is not `main` — **TAKEN**
 
 A spike program is a module exporting one scalar-typed binding:
 
@@ -150,7 +156,7 @@ worth saying out loud that the spike therefore does **not** exercise `main`,
 `Task`, ports, managers or effects. Those are C19/C17/C18, they are already
 Core declarations, and a native runtime for them is M3.
 
-## X4 · Polymorphism: the spike's programs are monomorphic, and that is a finding — **PROPOSED**
+## X4 · Polymorphism: the spike's programs are monomorphic, and that is a finding — **TAKEN**
 
 R2 is unambiguous that native has no uniform boxed representation, and the pass
 that makes that true is M1b's. Three ways to sit with that:
@@ -168,7 +174,7 @@ premise has two halves and this validates one. If that is not acceptable, the
 answer is not a bigger spike — it is that the C backend waits for M1b, which is
 a schedule decision and belongs in the open.
 
-## X5 · Where the kernel bottoms out: a hand-written C kernel, and its size is the budget — **PROPOSED**
+## X5 · Where the kernel bottoms out: a hand-written C kernel, and its size is the budget — **TAKEN**
 
 With X3's entry point, a monomorphic arithmetic program needs `Basics.add`,
 `sub`, `mul`, `le`, `compare` and `append` — six kernel functions, and X2's
@@ -191,7 +197,7 @@ is first exercised anyway (`core.md` C13's own open item says so). **Proposed:
 do not.** D81 scoped `@prim` out of M1a deliberately, and a spike that first
 changes `core` is not a week.
 
-## X6 · Two stages, because D4 is the reason the spike is affordable — **PROPOSED**
+## X6 · Two stages, because D4 is the reason the spike is affordable — **TAKEN**
 
 D4 says the C backend is `Core → Low → C printer`, and `DESIGN.md` §4.3a
 attaches a condition to it: "it is only cheap if the C backend is built as *two*
@@ -210,7 +216,7 @@ The test of the split is cheap and should be applied: **the C printer must not
 read a `Core.Type`.** Everything about representation has been decided by then
 or `Low` is not doing its job.
 
-## X7 · Tail calls: the join point is already a `goto` — **PROPOSED**
+## X7 · Tail calls: the join point is already a `goto` — **TAKEN**
 
 D80 wrote C15's join point with this backend in mind — "a labelled block and a
 `break` on JS, a local tail call on the BEAM, **a `goto` in C**" — and D82 made
@@ -229,7 +235,7 @@ D80 wrote C15's join point with this backend in mind — "a labelled block and a
   SIGSEGVs on deep non-tail recursion has demonstrated the problem D19 already
   decided the answer to; building the answer is M3's.
 
-## X8 · Memory: `geng_alloc()` from the first line, and it never frees — **PROPOSED**
+## X8 · Memory: `geng_alloc()` from the first line, and it never frees — **TAKEN**
 
 §4.3c names two reversibility conditions, and the first is that **all allocation
 goes through `geng_alloc()`**. That is what keeps D5's collector a link-line
@@ -244,7 +250,7 @@ in Boehm is then `-lgc` and one function body, which is the point.
 The second condition — no Boehm types in `Low` — follows for free and should be
 checked at the end rather than assumed.
 
-## X9 · The criterion — **PROPOSED**
+## X9 · The criterion — **TAKEN**
 
 Two halves, and the second is the one D22 asked for.
 
@@ -336,3 +342,171 @@ first:
    serializer, and the two touch: a spike that read serialized Core would test
    the IR boundary as well as its content. Doing the serializer first makes the
    spike stronger and makes it later.
+
+---
+
+# What happened
+
+## X12 · What was built, and what it cost
+
+Two modules in the fork and one tree in this repository. D4's split is the
+shape, and §X6's test of it holds: **`Generate.LowC` does not import
+`Core.AST`.** Everything representational is decided in `Core.Low` and the
+printer is handed `Rep` and `TypeId`.
+
+| | lines | |
+|---|---|---|
+| `Core.Low` | 1,676 | closure conversion, the calling convention, layout, every allocation site, the trampoline groups — and the finding |
+| `Generate.LowC` | 918 | the printer |
+| `harness/spike.py` | 483 | the driver |
+| `harness/spike/kernel/` | 316 | the hand-written C kernel, §X5 |
+
+Against §X1's yardstick — `Generate.CoreJS` is 1,377 lines for the whole JS
+backend — the two stages together are about twice that, and roughly two thirds
+of `Core.Low` is commentary and the notes' text. The generated C is small: the
+seven programs are 33 to 130 lines each, 516 in total.
+
+**The driver is `GENG_SPIKE_C` and `GENG_SPIKE_ROOT`, not a subcommand.** §X10
+said the spike is not a backend, so it has no CLI surface: `spikeC` is hung off
+`Generate.dev` beside `dumpCore`, and with the variables unset nothing happens.
+Deleting that one function deletes the spike.
+
+### The one thing §X3 did not anticipate
+
+Rooting the linker at a scalar binding was not enough on its own. The first
+run linked `Dict`, `Set` and `Array.splice1` out of `sumTo 10 0 * 3 - 7`,
+because a **kernel module is a link node**: reaching `gren-lang/kernel:Basics.add`
+reaches the whole `Basics` chunk list, whose JavaScript calls `Utils`, which
+calls `Dict`, `Set` and `Array`. That is C16 working exactly as designed — for
+JavaScript.
+
+For C there is no JavaScript to splice, so the spike links with **both of
+`Core.Program.Backend`'s fields empty**. A kernel name is then not defined, the
+graph stops there, and the reference comes out in `_progMissing` — which is
+precisely the list §X5 makes the C kernel's budget. The transitive closure
+disappears because the edge that created it was a fact about JavaScript.
+
+Measured, over `int-arith`: **22 notes before, 5 after**, and every one of the
+five is about the arithmetic itself.
+
+With that, §X3's prediction lands almost exactly. The whole of what a spike
+program links, from its own root:
+
+| | bindings | kernel names |
+|---|---|---|
+| `main = "x"` (§X2, for comparison) | 56 | 26 |
+| `closures` | 4 | 1 |
+| `records` | 4 | 2 |
+| `custom-types` | 5 | 2 |
+| `mutual-recursion` | 5 | 2 |
+| `deep-self-recursion` | 5 | 3 |
+| `int-arith` | 6 | 4 |
+| `float-arith` | 6 | 4 |
+
+Six bindings and four kernel names against fifty-six and twenty-six. §X5's
+budget was "~15 kernel functions or the program is wrong"; the real number is
+four, and `harness/spike.py` checks it against the spike's own link report on
+every run rather than against the program's, which would have passed anything.
+
+## X13 · The finding
+
+`harness/spike/FINDING.txt`, generated by `harness/spike.py` from `Core.Low`'s
+own notes. The classifications are made **in the compiler, as the lowering
+runs**, which is the point: a list written afterwards is a list of what the
+author remembered.
+
+**17 derived, 2 assumed, 1 absent.**
+
+### Absent — the only one, and it is D2's
+
+**Core does not say how wide an integer literal is, or even that it is an
+integer.** `Core.AST.LIntLegacy` holds an unbounded `Integer`, because M1a's
+gate is that the existing JS suite passes and a JS `Int` is a double exact to
+2^53. Two consequences, and the second was not obvious before the spike:
+
+- The width has to come from the binder's type. That was expected; D2's `LInt`
+  at M1b removes it.
+- **The `2` in `x / 2` over `Float` is an `LIntLegacy` too.** `core` declares
+  `(/) : Float -> Float -> Float`, so the literal is a `Float` — and Core
+  spells it as an integer, because that is what was written. A printer that
+  read the constructor emits `INT32_C(2)` and calls
+  `geng_kernel_Basics_fdiv_d_i`, which does not exist. `Core.Low.repOfLiteral`
+  takes the representation from the node's type and falls back to the literal's
+  shape only when the type is still a bare `number`.
+
+Everything else Core carried.
+
+### Assumed — two, and both are C's problem rather than Core's
+
+- **What a lambda captures.** Core gives scope and the body; the capture set is
+  the difference, and `Low` computes it. This is closure conversion, it is the
+  spike's main representational decision, and it is the clearest answer to
+  "does Core carry enough": it carries enough to *compute* the answer and does
+  not carry the answer.
+- **A join point's parameters have to be renamed.** `Core.Pass.TailCall` names
+  the join's parameters after the function's, which is right — they are the
+  same loop variables — but the join body is emitted inline in the same C
+  function, so declaring them again is a redeclaration in one scope. Core has
+  no scope problem here; C does, because a `goto` target cannot be inside a
+  block the jump comes from.
+
+### Derived — the seventeen, and three worth naming
+
+- **A datatype whose constructors are all nullary is its tag**, unboxed, and
+  `Ctor._ctorFields` is what says so. `Bool` is the case that pays for itself
+  immediately: without it every `if` in every spike program allocates.
+- **The mutually-recursive group.** `Core.Program._progRecursive` names who is
+  in it and every binder carries its type, so the bounce's argument union is
+  computed rather than guessed. D14 decided the trampoline; Core said who
+  needed one.
+- **The join point.** `EJoin`/`EJump` arrive as a label and a jump, and `Low`
+  does not have to discover that a block is joinable. D80 wrote C15 with this
+  backend in mind and the node was the right shape on arrival.
+
+### What the finding does not cover
+
+§X4's limit, restated now that it is a result rather than a proposal: **the
+spike validates the native premise for monomorphic code, and says nothing about
+polymorphic code.** The programs are monomorphic by construction, and `records`
+is where that stopped being free — an unannotated `{ y = 2, x = 1 }` has Core
+type `{ x : number, y : number }`, so `Low` interned a *second* struct layout
+for one Gren record type. The annotation is what makes the program monomorphic,
+and R1's specialization at M1b is what removes the need for it.
+
+## X14 · Two results that were not the finding
+
+**D14's trampoline needed a depth that hurt.** At 100,000 mutual calls
+`mutual-recursion` passed *without* a trampoline: C's default 8 MB stack
+swallowed the frames, and the test that was supposed to distinguish having
+built one from having assumed one distinguished nothing. At ten million it is a
+SIGSEGV without and constant stack with. The number in the program is that
+measurement.
+
+**The hand-written kernel cannot be written without Core's tags.** `core`
+declares `True` before `False`, so **`True` is tag 0**, and a C comparison
+returning `a <= b` returns `False` for every true comparison — with no type
+error anywhere, because both are `int32_t`. So `Generate.LowC` emits Core's own
+constructor tags into a `geng_tags.h` beside the C and `geng_kernel.c` is
+compiled against them. This was caught by reading the emitted Core rather than
+by debugging the C, which is the only reason it is a footnote.
+
+## X15 · The gate
+
+`./harness/spike.py`. Seven programs, each compiled twice — once through the C
+spike, once through `geng-hs` behind a generated runner — and both must equal
+the value a human wrote (D68). The script also enforces §X5's budget
+mechanically: a C kernel function with no `missing` entry behind it fails the
+run.
+
+Two programs carry a `divergence` file, in `corpus/**/divergence.txt`'s shape,
+because `geng-hs` cannot agree and the reason is recorded rather than absorbed:
+
+- `int-arith` — `Int` is a JS double, so nothing wraps at the 32-bit boundary.
+  D2, and `corpus/accept/int-wrapping` records the same divergence against the
+  same decision. **The C answer is the specified one**, which is the first time
+  that has been true of anything in this project.
+- `mutual-recursion` — V8 has no tail calls, so ten million of them is a
+  `RangeError` and there is no answer to compare.
+
+A warning from the C compiler on the generated C fails the run, because the
+generated C is the thing under test.

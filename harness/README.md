@@ -81,6 +81,42 @@ Reject cases get the first three checks only. A reject case's `expected.txt` is
 the compiler's error report, which quotes source lines *by number*, so its
 expectation is coupled to its layout.
 
+`./harness/spike.py` is the Core → C spike's gate (`docs/m1a-c-spike.md` §X9,
+§X15, D22). It is **not** a fourth backend and it does not touch the corpus:
+seven programs written only to force one layout question each, compiled twice —
+once through the C spike, once through `geng-hs` behind a generated runner — and
+both must equal the value a human wrote (D68).
+
+```bash
+./harness/spike.py                      # every program
+./harness/spike.py -f closures          # one
+./harness/spike.py --notes              # regenerate the finding, run nothing
+```
+
+The C is produced by `GENG_SPIKE_C` and `GENG_SPIKE_ROOT` hung off an ordinary
+build, because §X10 keeps the spike off the command line. `GENG_SPIKE_ROOT`
+names a **scalar binding** rather than a `main`, which is the whole reason it is
+affordable: rooted at `main` a program links 56 bindings and 26 kernel
+JavaScript functions before it says anything, and the language itself costs five
+of them.
+
+Two things this run checks that are not the answer. §X5's budget is mechanical —
+a C kernel function with no `missing` entry behind it in the *spike's own* link
+fails the run, so the kernel cannot quietly grow into a `core` port. And a
+**compiler warning on the generated C fails the run**, because the generated C
+is the thing under test.
+
+`spike/<name>/divergence` is its `divergence.txt`, and two programs have one:
+`int-arith`, where `Int` is a JS double so nothing wraps and the C answer is the
+specified one (D2), and `mutual-recursion`, where V8 has no tail calls so ten
+million of them is a `RangeError` and there is no answer to compare.
+
+The deliverable is not the pass, though. It is `harness/spike/FINDING.txt` —
+everything `Low` had to compute that Core does not carry, classified
+`derived`/`assumed`/`absent`. It is generated from `Core.Low`'s own notes, made
+as the lowering runs, so it records what happened rather than what was
+remembered.
+
 ## Targets
 
 A target is a (compiler, backend, runtime) triple, not just a backend.

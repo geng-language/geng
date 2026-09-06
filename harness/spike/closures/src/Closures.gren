@@ -1,0 +1,32 @@
+module Closures exposing (answer)
+
+{-| Closure conversion: the environment, its layout, its allocation (X9).
+
+This is the program the spike is most for, and X10 says it is one of the two
+that must never be cut. Core does not say what a lambda captures — it says what
+is in scope and what the body mentions, and the difference is a free-variable
+calculation `Core.Low` performs. That is the finding's clearest `assumed`
+entry: Core carries enough to *compute* the capture set, and does not carry it.
+
+`adder` returns a lambda that captures `n`, so the closure has a one-field
+environment. `twice` takes a function and applies it, so its call is indirect —
+through the code pointer, cast to the signature the call site knows. That cast
+is exact because R2 refuses a uniform boxed representation and `Low` therefore
+knows every argument's `Rep`.
+-}
+
+
+adder : Int -> (Int -> Int)
+adder n =
+    \x -> x + n
+
+
+twice : (Int -> Int) -> Int -> Int
+twice f x =
+    f (f x)
+
+
+answer : Int
+answer =
+    -- twice (adder 5) 1 = (1 + 5) + 5 = 11; twice (adder 100) 11 = 211.
+    twice (adder 100) (twice (adder 5) 1)

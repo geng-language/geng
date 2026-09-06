@@ -279,8 +279,17 @@ from a run.
       requires its serializer to be byte-identical to Haskell's. Both have to
       exist before M2 starts and neither was scheduled.
 - [ ] **The `@prim` type table** (`core.md` C13), one entry per primitive,
-      checked against `core` at M1b. The M1a Core → C spike is where the
-      numeric, `str_*` and `arr_*` groups are first exercised.
+      checked against `core` at M1b. *This item used to say the M1a Core → C
+      spike is where the numeric, `str_*` and `arr_*` groups are first
+      exercised. It is not: `m1a-c-spike.md` §X5 kept `@prim` out on purpose,
+      per D81, and hand-wrote the C kernel instead — a spike that first rewrites
+      `core` is not a week. What the spike did establish is the shape the table
+      has to have. `core`'s `Basics.add` is `number -> number -> number` and
+      `Utils.le` is `comparable`, so __one Core name is several C functions__,
+      and `Core.Low` monomorphizes the kernel name by the argument's `Rep`
+      (`geng_kernel_Basics_add_i_i` against `_d_d`). A `@prim` table with one
+      entry per name would not be enough; it needs one per representation, or
+      the specializer has to reach the primitives too.*
 - [ ] **The Unicode table generator** (`unicode.md` U2) and the bundle-size
       measurement of its three tables under R1, at M1b with the `core`
       rewrite. `GraphemeBreakTest.txt` for the pinned version runs in full.
@@ -346,25 +355,38 @@ from a run.
       time-boxed. Affordable only because `harness/fmt.py` makes a disagreement
       fail a run, which it did on its first one (§F8, `gren-lang/core#138`).*
 
-### M1a — the Core → C spike
+### M1a — the Core → C spike (done)
 
-- [ ] **The Core → C spike** (D22). M1a's definition includes it by name — "ints,
-      floats, records, custom types, closures, one trampoline. A week of work
-      that tells us whether Core carries enough for layout *before* BEAM
-      consumes it — otherwise nothing validates the native premise, which is the
-      whole argument for a typed Core, until M3." It had no entry here until
-      now, which is how it reached the end of M1a unnoticed. **The brief is
-      `docs/m1a-c-spike.md`**, written 2026-09-06 and not yet taken: eight
-      proposals, of which §X3 (root the linker at a scalar binding, not `main`),
-      §X4 (monomorphic programs only), §X5 (a hand-written C kernel bounded by
-      the linker's `missing` list) and §X6 (D4's two stages, enforced by the C
-      printer never reading a `Core.Type`) change what gets built. Measured
-      first: `main = "x"` links 56 bindings and 26 kernel JavaScript functions,
-      and adding recursion, a custom type, a record and `Int`/`Float` arithmetic
-      on top adds **5 bindings and 2 kernel names** — the entry point costs
-      everything and the language costs almost nothing, which is what §X3 is
-      for. The deliverable is a written list of what `Low` had to compute that
-      Core does not carry; the `.c` file is how that list is obtained.
+- [x] **The Core → C spike** (D22). *Done 2026-09-06, and it answers the
+      question D22 asked: __Core carries enough for layout of monomorphic
+      code__. `docs/m1a-c-spike.md` §X12–§X15 is what happened and
+      `harness/spike/FINDING.txt` is the list — 17 entries `Low` derived from
+      Core, 2 it assumed, and __1 Core could not say__. All eight proposals were
+      taken; both questions §X11 handed back were answered — §X4's monomorphic
+      limit is accepted, and the spike went before C10's serializer.*
+
+      *The one absent entry is D2's. `Core.AST.LIntLegacy` carries an unbounded
+      `Integer`, so a literal says neither its width nor — this was the part
+      nobody had noticed — its type: the `2` in `x / 2` over `Float` is an
+      integer literal in Core, because that is what was written. `Low` takes the
+      representation from the node's type and falls back to the literal's shape
+      only when the type is still a bare `number`. D2's `LInt` at M1b removes
+      it, and the note in `Core.Low.repOfLiteral` is what should be deleted then.*
+
+      *The two assumed entries are C's problem rather than Core's: what a lambda
+      captures (Core gives scope and the body; the difference is closure
+      conversion) and renaming a join point's parameters (Core has no scope
+      constraint; C cannot redeclare in one scope).*
+
+      *Two things the brief did not anticipate. §X3's scalar root was not enough
+      on its own — a kernel module is a link node, so reaching `Basics.add`
+      reached `Dict`, `Set` and `Array` through the JavaScript that calls back
+      into Gren. The spike links with an empty `Core.Program.Backend`, which
+      turns every kernel reference into a `missing` entry and is exactly §X5's
+      budget; 22 notes became 5. And `mutual-recursion` at 100,000 passed
+      __without__ a trampoline, because an 8 MB C stack swallowed the frames —
+      the depth is ten million now, which is SIGSEGV without and constant stack
+      with.*
 
 ### M1b — resource safety in `Task`
 

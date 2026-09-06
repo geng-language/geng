@@ -1,0 +1,48 @@
+module Records exposing (answer)
+
+{-| R2's monomorphized struct, fields alphabetical (X9).
+
+The fields are written here in an order that is not alphabetical, and `Core`
+stores them alphabetically in `TRecord` and `ERecord` alike — so `Core.Low`
+reads the layout off Core rather than choosing it. That is one of the clearest
+`derived` entries in the finding: a struct layout is exactly what a typed IR
+is supposed to carry.
+
+Two records with the same fields at the same types are one struct, because Gren
+records are structural. `origin` and `shifted` share a layout and `Low` interns
+it.
+-}
+
+
+type alias Point =
+    { y : Int, x : Int }
+
+
+shift : Point -> Point
+shift p =
+    { y = p.y + 10, x = p.x + 1 }
+
+
+answer : Int
+answer =
+    let
+        -- The annotation is X4's monomorphic limit doing its job, and it is
+        -- worth saying why rather than just writing it. Without it the literal
+        -- `{ y = 2, x = 1 }` has Core type `{ x : number, y : number }` --
+        -- Gren's `number` is a type variable and the solver leaves it there --
+        -- so `Low` would intern a *second* struct layout whose fields are
+        -- neither `int32_t` nor anything else, alongside the right one it
+        -- interned for `Point`. Measured: two structs, `geng_r0` with two
+        -- `int32_t` and `geng_r1` with two pointers, for one Gren record type.
+        --
+        -- R1's specialization is what answers this, and it is M1b's. Until
+        -- then a monomorphic program is one where the annotation is written.
+        origin : Point
+        origin =
+            { y = 2, x = 1 }
+
+        shifted =
+            shift origin
+    in
+    -- x = 1 + 1 = 2, y = 2 + 10 = 12, so 2 * 100 + 12 = 212.
+    shifted.x * 100 + shifted.y

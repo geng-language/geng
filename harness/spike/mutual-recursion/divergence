@@ -1,0 +1,12 @@
+# why: `geng-hs` exhausts the JavaScript stack. `Core.Pass.TailCall` turns a
+# *self* tail call into a join point and the JS backend compiles that to a
+# labelled block and a `break`, but a *mutual* tail call is a call on every
+# backend — and V8 has no tail calls, so ten million of them is a
+# `RangeError: Maximum call stack size exceeded`.
+#
+# That is the whole point of the program. D14 says the native backend gets a
+# trampoline, and this is the case that distinguishes having built one from
+# having assumed one: the C runs in constant stack and the JS cannot run at
+# all. It is a property of the JS runtime rather than a disagreement about the
+# answer, so there is no `geng-hs:` line to record — there is no answer.
+# resolved-by: never (a JS runtime limit, not a Geng question)

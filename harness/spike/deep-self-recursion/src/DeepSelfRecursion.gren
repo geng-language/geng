@@ -1,0 +1,29 @@
+module DeepSelfRecursion exposing (answer)
+
+{-| That D82's join point really is a `goto` (X9).
+
+`count` is a self tail call and nothing else. With `GENG_CORE_PASSES=tailcall`
+`Core.Pass.TailCall` rewrites it to an `EJoin`/`EJump` pair, and D80 wrote that
+node with this backend in mind: "a labelled block and a `break` on JS, a local
+tail call on the BEAM, **a `goto` in C**".
+
+So the test is not that the answer is right — `int-arith` already checks the
+arithmetic. It is that ten million iterations run in constant stack. If `Low`
+compiled the join to a call this program would exhaust the stack long before
+finishing, and D14's "self tail calls are already loops" would be a claim
+rather than a fact.
+-}
+
+
+count : Int -> Int -> Int
+count n acc =
+    if n <= 0 then
+        acc
+
+    else
+        count (n - 1) (acc + 1)
+
+
+answer : Int
+answer =
+    count 10000000 0

@@ -1,0 +1,54 @@
+module CustomTypes exposing (answer)
+
+{-| A tag and at most one field, and an `ECase` over it (X9).
+
+The Gren compiler rejects `Rect Float Float` with "TOO MANY PARAMETERS … can
+have at most 1", so a constructor carries a tag and at most one field and
+multi-field variants are written as a record. R2's "tagged union, layout
+computed" is therefore a narrower thing than it sounds, and the interesting
+layout question is the record's rather than the variant's.
+
+Two datatypes, because they lay out differently and `Core.Low` has to tell them
+apart from Core alone:
+
+  - `Shape` has a constructor with a field, so it is a pointer to
+    `{ tag; payload }`.
+  - `Side` has none, so it is its tag and allocates nothing — the same rule
+    that keeps `Bool` off the heap and every `if` in the spike free.
+-}
+
+
+type Shape
+    = Dot
+    | Square { side : Int }
+
+
+type Side
+    = Left
+    | Right
+
+
+area : Shape -> Int
+area shape =
+    when shape is
+        Dot ->
+            0
+
+        Square s ->
+            s.side * s.side
+
+
+pick : Side -> Int
+pick side =
+    when side is
+        Left ->
+            1000
+
+        Right ->
+            2000
+
+
+answer : Int
+answer =
+    -- area (Square 7) = 49, area Dot = 0, pick Right = 2000.
+    area (Square { side = 7 }) + area Dot + pick Right
