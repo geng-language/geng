@@ -169,6 +169,11 @@ format cannot be introduced after styles exist.
 **Not a research project — `gren-format` already exists** (`/home/gram/prj/
 gren-format`, with `-design`, `-preview` and `-research` alongside). It is a
 canonical formatter for Gren, written by the project author, and it is the seed.
+`m1a-fmt.md` is the brief on adopting it, and what it found is that the seed is
+smaller than this paragraph implies: `gilramir/gren-format-lib` is a **Gren
+package** depending on the same `gren-lang/compiler-common` the compiler
+front-end already depends on, and upstream has left a `format` subcommand
+stubbed and commented out in `Terminal/Parser.gren`.
 `DESIGN.md` §9 already calls for its findings to become regression tests in
 `compiler-common`; this makes the tool itself an M1a deliverable rather than
 only a source of bug reports.

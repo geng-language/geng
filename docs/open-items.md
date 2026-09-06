@@ -303,7 +303,9 @@ from a run.
       proved against early, not the one reached last.
 - [ ] **A source-to-source migration tool** must exist and be trusted *before*
       the first keyword-adding major version, not at it (D61). The parser
-      round-trip property of `DESIGN §8` item 3 is its correctness argument.
+      round-trip property of `DESIGN §8` item 3 is its correctness argument —
+      which `m1a-fmt.md` §F6 proposes building for `geng fmt` first, since D62
+      needs the same property and arrives earlier.
 - [ ] **`geng test` must define a single-exported-value convention for test
       discovery** (D65). Forbidding `module X exposing (..)` removes the
       reflect-over-exports idiom, and a test that silently never runs because
@@ -317,7 +319,13 @@ from a run.
 - [ ] **`geng fmt`, canonical and zero-option** (D62), seeded from the existing
       `gren-format`. This is the one deliverable that *must* ship before an
       ecosystem exists, because a canonical format cannot be introduced after
-      styles do.
+      styles do. **The brief is written and three decisions are waiting on the
+      user: `docs/m1a-fmt.md`.** It found that the seed is not a Haskell tool to
+      port but a Gren package (`gilramir/gren-format-lib`) depending on the same
+      `compiler-common` the front-end already does, that upstream left a
+      `format` subcommand stubbed and commented out, and that formatting this
+      repository's whole corpus changes **no Core, byte for byte** — which is
+      what §F6 proposes as the gate.
 
 ### M1b — resource safety in `Task`
 
