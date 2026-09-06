@@ -84,8 +84,8 @@ The dependencies are real, so the order is nearly forced.
    equivalent: carry kernel chunks alongside Core as an opaque per-backend blob
    (fast, and it puts JavaScript inside the IR's program representation), or
    finish enough of C13's `@prim` table that the kernel functions Core needs
-   become `EPrim` (slower, and it is M1b's work brought forward). This needs a
-   decision before it needs code.
+   become `EPrim` (slower, and it is M1b's work brought forward). **§J7 measures
+   how big each of those is.**
 
 4. **Tail calls.** `Opt` marks self-tail-calls and the JS backend turns them into
    a loop; without it, `core` recurses itself to death on any large input. Either
@@ -95,8 +95,9 @@ The dependencies are real, so the order is nearly forced.
    question as much as an implementation one.
 
 5. **Ports and effect managers** (§L8). Unlowered, and `core`'s `Task`, `Time`,
-   `Random` and eight `node` modules declare a manager, so no real program links
-   without them. `portable-core.md` P3 and `ffi.md` F4 remove them at M1b — which
+   `Random` and seven `node` modules declare a manager, so no real program links
+   without them. §J7 counts the surface: **ten names**, one `command` or
+   `subscription` per manager, and no ports at all in `core`, `node` or `url`. `portable-core.md` P3 and `ffi.md` F4 remove them at M1b — which
    means M1a either lowers them or M1a's gate cannot be met with today's `core`.
    The third option is the honest one: lower a manager as ordinary Core
    (`$fx$` is a record of functions) and let M1b delete the machinery rather than
@@ -233,3 +234,72 @@ from `Core.ECase`, exactly as it does from `Can.Pattern` today, and keep the
 decision-tree pass ahead of it as a Core→Core optimization that arrives later.
 `corpus/accept/pattern-shapes` is written and passing, so whichever order the two
 land in, the answers are pinned.
+
+## J7 · How big the kernel is, and how much of it C13 has already decided
+
+`GENG_LINK_ROOTS=exports` links from every module's exports instead of from a
+program's `main`, so the answer is a property of the packages rather than of one
+program. Over `gren-lang/core` 7.4.2, `node` 6.1.3 and `url` 6.0.0 — 785 exported
+values, 890 reachable bindings, 91 datatypes, 164 record fields, and two mutually
+recursive groups in the whole of them (`Dict.removeHelp`/`removeHelpEQGT` and
+three of `Json.Decode`'s error functions):
+
+**308 names are missing, and 298 of them are kernel functions.**
+
+Which package wants them:
+
+| referred to by | kernel names |
+|---|---|
+| `gren-lang/core` | 239 |
+| `gren-lang/node` | 57 |
+| `gren-lang/url` | 2 |
+
+And `core`'s 239, by kernel module:
+
+| kernel module | names | what C13 says it becomes |
+|---|---|---|
+| `String` | 34 | thirteen `str_` primitives plus Geng source |
+| `Json` | 32 | **Geng source, all of it** |
+| `Array` | 32 | seven `arr_` and seven `tr_` primitives plus Geng source |
+| `Crypto` | 29 | hashing — **Geng source, all of it** |
+| `Math` | 21 | **Geng source**: the fdlibm port (A9) |
+| `Bytes` | 18 | eight `bytes_` and three `bt_` primitives plus Geng source |
+| `Stream` | 16 | the scheduler's, with `task_`/`source_` (D71) |
+| `Basics` | 13 | numeric primitives plus Geng derivations |
+| `Utils`, `Bitwise` | 8 each | `eq`/`lt` and the bit primitives, plus Geng |
+| `Scheduler`, `Platform` | 8, 5 | `task_`, `source_`, and the runtime |
+| `Regex` | 6 | nothing in C13 — `Regex` is not in `core`'s API |
+| `Time`, `Debug` | 3 each | the mandatory effects and `debug_log` |
+| `Char`, `Process` | 2, 1 | `char_to_i32`/`i32_to_char`, and the scheduler |
+
+So the two options in item 3 are not the same size. **The `@prim` route is
+smaller than 239**: C13 already sends `Json` (32), `Crypto` (29) and `Math` (21)
+to Geng source, which is 82 names that need no primitive and no blob — they need
+`core` rewritten, which is M1b's work either way. That leaves 157 kernel names
+over the primitive groups C13 has already enumerated.
+
+Those 157 are not 157 primitives — many of them become Geng source over a
+smaller set, which is corollary 1's whole point — but the magnitude is the same
+as C13's own estimate of "about 150 primitives in total", counted from the types
+up rather than from `core`'s references down. Two independent counts landing in
+the same place is weak evidence and it is evidence: the table is not missing a
+group.
+
+**The blob route is 25 kernel modules**, `node`'s 57 names and `url`'s 2
+included, and it is the only route that gets M1a's gate met without touching
+`core` — because `FileSystem`'s 41 names are `gren-lang/node`'s business and
+C13's rule ("a primitive exists for an operation on a type whose representation
+the backend owns") does not reach them. `ffi.md`'s `@extern` is what covers those,
+at M1b.
+
+The ten non-kernel misses are all the same thing, and they are §J3 item 5's whole
+surface:
+
+    ChildProcess.command      FileSystem.subscription   HttpClient.command
+    HttpServer.subscription   HttpServer.Response.command
+    Node.subscription         Random.command            Task.command
+    Terminal.subscription     Time.subscription
+
+One `command` or `subscription` per effect manager, and **no ports anywhere** in
+the three packages. So "lower a manager as ordinary Core" is ten bindings, not a
+subsystem.
