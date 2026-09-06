@@ -2,7 +2,6 @@
 
 **Repository:** `gren-lang/compiler`
 **Found against:** `gren` 0.6.6, node 22
-**Not filed yet.**
 
 ## Summary
 

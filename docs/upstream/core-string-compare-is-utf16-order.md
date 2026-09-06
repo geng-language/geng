@@ -2,7 +2,6 @@
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
-**Not filed yet.**
 
 ## Summary
 
