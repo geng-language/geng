@@ -606,6 +606,27 @@ bindings span modules with no common source position, so the tie-break would
 have to be the name anyway at the program level, and one rule at three levels is
 worth more than the author's sequence in a list a backend re-sorts.
 
+**Inside a group, the strict relation decides** — added 2026-09-06,
+`m1a-js-on-core.md` §J15. The sentence above orders the *groups*; within one it
+says "codepoint order of their names", which is a tie-break and not a rule,
+because inside a cycle every member refers to every other. For a backend that
+evaluates a definition when it emits it, the choice is not free: `Array.length`
+*is* the kernel `_Array_length` and nothing else, it is in a cycle with the
+kernel module that defines that name, and emitted first its right-hand side
+reads an undefined.
+
+So a group's own order is the same algorithm run again over the **strict**
+relation: the globals an expression names *outside any lambda*. The two
+relations differ only there, which is the point — "refers to" says what must
+exist and is the right relation for emission; "reads now" says what must already
+have a value and is the right one for evaluation. One specification applied
+twice, and codepoint order remains the tie-break where the strict relation says
+nothing, which is every group whose members are all functions.
+
+This is a refinement of D79 and not a new decision: it makes a sentence that
+said "in codepoint order" say what it always had to mean for a strict backend,
+and it changes no order outside a cycle.
+
 `Core.Order` is the implementation, and the only one: the lowering and the
 linker both call it. `harness/core-golden/probe/definition-order` and
 `probe/let-order` pin the clauses — a chain, a tie, a recursive group, a

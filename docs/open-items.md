@@ -183,8 +183,9 @@ from a run.
       answered identically by both paths — `./harness/run.py -t geng-core-js` —
       and `docs/m1a-js-on-core.md` is the survey, the work list and the two
       decisions it raised.* The decision-tree pass, tail calls and effect
-      managers have since landed too (§J9, §J11); what is left there is
-      dropping the `Opt` hop, which M1a's criterion does not need.
+      managers have since landed too (§J9, §J11), and §J15 dropped the `Opt`
+      hop entirely — `Generate.CoreJS` reads the linked program and writes
+      JavaScript, with no `Opt.GlobalGraph` in the path.
 
 - [x] **The seven decisions M1a raised**: the order of a list of Core bindings
       (C14/D79), join points (C15/D80), where kernel JavaScript lives (C16/D81),
@@ -202,23 +203,31 @@ from a run.
       everything a module can declare, and the one thing carried beside Core is
       kernel JavaScript, which C16 put in the build system on purpose.*
 
-- [ ] **Drop the `Opt` hop** — a JS emitter that reads `Core.Program` and
-      nothing else (`m1a-js-on-core.md` §J3 item 6's successor). *Started
-      2026-09-06, §J13: C16's two obligations are paid, and paying them was the
-      linker's work rather than the emitter's — `Core.Program.link` takes one
-      `Kernel` per kernel module (names, never code) and emits one ordered
-      `_progLinked` list of bindings, ports and kernel modules. It found the
-      linker under-linking by about 40%: every corpus case needs some 37 more
-      bindings than a walk over Core alone reaches, because kernel JavaScript is
-      the only caller of them. §J14 then put `main` in Core (C19, D85) — the
-      flags decoder is a port decoder, so it cost one call to `Core.Lower.Port`
-      — which deleted `Generate.FromCore.keepDeps` and let `harness/deps-gap.py`
-      stop excusing `main`. `bench/flags` is the program that runs it.* What is
-      left: the emitter itself — a join point that stops costing a closure,
-      `Opt.Link`'s shortcut, and the port and `main` calls assembled from the
-      declarations. §J4's string encoder is written and shared
-      (`Generate.JavaScript.Literal`, with the U+FFFF case as a unit test).
-      M1a's criterion does not need any of it.
+- [x] **Drop the `Opt` hop** — a JS emitter that reads `Core.Program` and
+      nothing else (`m1a-js-on-core.md` §J3 item 6's successor). *Done
+      2026-09-06, in three steps.* §J13: C16's two obligations turned out to be
+      the linker's work rather than the emitter's — `Core.Program.link` takes a
+      `Kernel` per kernel module (names, never code) and produces one ordered
+      `_progLinked` list of bindings, ports and kernel modules — and it found
+      the linker **under-linking by about 40%**, because kernel JavaScript is
+      the only caller of some 37 bindings per corpus case. §J14: `main` is a
+      Core declaration (C19, D85), and since the flags decoder is a port decoder
+      it cost one call to `Core.Lower.Port`; that deleted
+      `Generate.FromCore.keepDeps` and let `harness/deps-gap.py` stop excusing
+      `main`, with `bench/flags` as the program that runs it. §J15: the emitter,
+      `Generate.CoreJS`, behind `GENG_JS_NATIVE=1`, with `geng-core-native` and
+      `geng-core-native-passes` as corpus targets — **102 case-runs over six
+      targets, none failing**, and every bench answering the same. A join point
+      is a labelled block and a jump rather than a closure and a call, a
+      saturated constructor is built inline, an unboxed one writes the identity
+      function, `Opt.Link` is gone, and §J4's string encoder is shared
+      (`Generate.JavaScript.Literal`, with the U+FFFF case as a unit test). It
+      found two ordering bugs, both the linker's: a load-time read inside a cycle
+      (C14 now orders a group by the strict relation) and `compiler#387` again,
+      which is why a runtime's kernel module is an edge and not a root. What is
+      left is the switch — both pipelines are in the binary so that the corpus is
+      a differential test, and `Optimize.*`, `AST.Optimized` and
+      `Generate.FromCore` come out when the Core path answers everything.
 
 - [x] **The last dangling names in a linked program**: `Task.command`,
       `Time.subscription` and eight more. *Done 2026-09-06, `m1a-js-on-core.md`

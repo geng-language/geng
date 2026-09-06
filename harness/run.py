@@ -257,9 +257,57 @@ class GengCoreJsPasses(GengCoreJs):
         return e
 
 
+class GengCoreNative(GengHaskell):
+    """The same fork again, with no `Opt.GlobalGraph` in the path at all.
+
+    `geng-core-js` builds the old backend's input out of Core and lets it walk
+    the graph; this is `Generate.CoreJS` reading `Core.Program.link`'s output
+    and writing JavaScript. The corpus is what says the two agree, and it is the
+    same corpus, so a disagreement is a two-line diff.
+    `docs/m1a-js-on-core.md` §J15.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-core-native"
+        self.description = "the geng fork, JS generated from Core -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_JS_NATIVE"] = "1"
+        return e
+
+
+class GengCoreNativePasses(GengCoreNative):
+    """The Core-native emitter with the Core->Core passes turned on.
+
+    The half that exercises C15's join points as *jumps*: `Core.Pass.Case`
+    produces shared branches and `Core.Pass.TailCall` produces loops, and this
+    is the only target where either compiles to a labelled block rather than to
+    a closure.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-core-native-passes"
+        self.description = "the geng fork, JS generated from Core after the Core->Core passes -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CORE_PASSES"] = "case,tailcall"
+        return e
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
-    for t in [StockGren(), GengHaskell(), GengCoreJs(), GengCoreJsPasses()]
+    for t in [
+        StockGren(),
+        GengHaskell(),
+        GengCoreJs(),
+        GengCoreJsPasses(),
+        GengCoreNative(),
+        GengCoreNativePasses(),
+    ]
 }
 
 

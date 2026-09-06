@@ -989,3 +989,141 @@ JavaScript. What is left of the emitter is the emitter — §J4's string encoder
 (written, shared, and now with the U+FFFF case as a unit test), the join point
 that stops costing a closure, `Opt.Link`'s shortcut, and the port and `main`
 calls assembled from the declarations.
+
+---
+
+## J15 · The `Opt` hop is gone
+
+`Generate.CoreJS` reads `Core.Program.link`'s output and writes JavaScript.
+Behind `GENG_JS_NATIVE=1`, with `geng-core-native` and
+`geng-core-native-passes` as the two new corpus targets. **102 case-runs over
+six targets, none failing**, and every bench answers the same on all four
+variants of the new path.
+
+### There is no graph walk in it
+
+`Generate.JavaScript` is a depth-first traversal from each root's `main` that
+emits a node the first time it reaches one. That traversal answers two questions
+at once — what is reachable, and in what order — and the order it produces is a
+property of the walk rather than of the program. `compiler#387` is what that
+costs when it goes wrong.
+
+The linker has already answered both (§J5, §J13), so the emitter is a fold over
+`_progLinked` and nothing else. What that leaves in the module is: a definition,
+a port, a kernel splice, a constructor, a manager registration, and the export
+trie.
+
+### What it does differently, and why
+
+- **A join point is a jump.** `EJoin` is a labelled block and `EJump` is a
+  `break` or a `continue`, where `Generate.FromCore` compiles the join to a
+  function and the jump to a call. That was `Opt`'s limit and never the IR's —
+  C15 said so and §J6 measured it — and it is the one thing on §J13's list that
+  makes the output *smaller*: with both passes on, `bench/deep-tail-recursion`
+  is 100,977 bytes against the hop's 101,044.
+
+  A join needs **two** labels, which is not obvious and is how the scheme was
+  got wrong first: a jump from the scope body goes *forward*, past the block, and
+  a jump from the join's own body goes *backward*, to the top of the loop. One
+  label for both makes a function's entry jump a `continue` of the loop it was
+  supposed to fall into, and the program hangs. The corpus said so — two cases
+  timed out on `geng-core-native-passes` and on nothing else.
+
+- **A saturated constructor is built inline** rather than called. Core has only
+  saturated `ECtor` — `Core.Lower.Expression` eta-expands a constructor used as a
+  value — so the record can be written where it is used, which the old pipeline
+  cannot do because it reaches a constructor through `Opt.VarGlobal`.
+
+- **An unboxed constructor writes the identity function** instead of referring to
+  `Basics.identity`. `Opt.Box` under `--optimize` is that reference, which makes
+  a constructor depend on a *binding* and so gives it a place in the link order;
+  writing the function out costs a few bytes once and lets every constructor be
+  emitted ahead of everything else. It also removes one of §J10's two remaining
+  over-approximations at the source.
+
+- **`Opt.Link` is gone.** §J11 kept it because `Generate.JavaScript` emits
+  `command` as one of the manager node's statements and reaches it through a
+  link; here the manager registration is a statement of its own and `command` is
+  the ordinary binding Core says it is.
+
+- **Field shortening is alphabetical, not by frequency.** `Mode.shortenFieldNames`
+  reads a frequency map and gives the shortest names to the commonest fields; the
+  linker's `_progFields` is a set, because C6 wants a specified order and a count
+  is a property of the JavaScript rather than of the program. Any bijection is
+  correct and this one is measurably a little larger — see the table.
+
+### Two bugs it found, both about order
+
+Neither is in the emitter. Both are the linker being asked a question the old
+pipeline never asked it, because the old pipeline's DFS answered by accident.
+
+1. **A load-time read inside a cycle.** `Array.length` *is* `_Array_length` and
+   nothing else, and it is in a recursive group with the kernel `Array` module
+   that defines that name (§J13 found the group; this found what it means).
+   Emitted first — which C14's by-name rule does — its right-hand side reads an
+   `undefined`.
+
+   C14's relation is "refers to", which is the right one for deciding what must
+   *exist*; inside a cycle it decides nothing, and for a backend with load-time
+   initialization the choice is not free. So the order **within a group** is
+   C14's own algorithm run again over the *strict* relation — the globals an
+   expression names outside any lambda, `Core.Refs.strictIn`. The same
+   specification applied twice, and a kernel module has no strict references at
+   all, which states the assumption the old pipeline's traversal was making
+   silently.
+
+2. **`compiler#387` again, on the new path.** A port's `var` landed above the
+   kernel `var _Platform_effectManagers = {}` it registers itself in. The first
+   attempt made the kernel module an extra *root*, which is wrong for a reason
+   worth writing down: **a root says a thing is reachable and says nothing about
+   when.** They are edges now — `Generate.runtimeEdges` — from each port to the
+   kernel module its constructor lives in, and from a static `main` to the module
+   that runs it.
+
+   That is the second half of `Core.Program.Backend`: what the build system tells
+   the linker about the target that Core deliberately does not say. Both halves
+   are names, never code, which is C16 held to.
+
+### What it costs
+
+`bench/deep-tail-recursion/Main`, whole program including `core` and `node`:
+
+| | dev | `--optimize` |
+|---|---|---|
+| `Optimize` path | 97,832 | 95,841 |
+| Core → `Opt` hop | 99,325 | 97,249 |
+| **Core-native** | **99,450** | **97,576** |
+| Core → `Opt` hop, both passes | 101,044 | 98,917 |
+| **Core-native, both passes** | **100,977** | **99,044** |
+
+So the native emitter is within 0.13% of the hop in dev and 0.34% at
+`--optimize`, and *smaller* than it once the passes are on. The `--optimize`
+difference is mostly the field table: alphabetical rather than by frequency, on a
+program with 44 reachable fields.
+
+### The gate
+
+`./harness/run.py` — six targets now, 102 case-runs, none failing. Every case
+that passes on `geng-hs` passes on both native targets, and every case that
+diverges diverges identically, which is why the nine `divergence.txt` files name
+two more targets each. They are edited by hand on purpose: `harness/README.md`
+says a target not listed is not excused, and adding a backend means looking at
+every divergence it inherits.
+
+`--optimize` is not the corpus default (`harness/run.py`'s `OPTIMIZE`), so it was
+run once by hand across all six targets: same 102 case-runs, same answers.
+
+The benches are the other half, because the corpus has no effects in it:
+`bench/ports` (six ports, every branch), `bench/flags` (ten flags, every branch
+of the decoder), `bench/effect-managers` and `bench/deep-tail-recursion` all
+answer identically on the native path, in dev and `--optimize`, with and without
+the passes. `bench/ports/src/Ordering.gren` — the `compiler#387` reproduction —
+loads.
+
+### What is left
+
+The switch. Both pipelines are still in the binary, which is what makes the
+corpus a differential test; `Optimize.*`, `AST.Optimized` and
+`Generate.FromCore` come out when the Core path answers everything, and that is
+a deletion rather than a piece of work. `Generate.JavaScript` stays until the
+REPL reads Core too.
