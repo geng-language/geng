@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>A port emitted before its kernel — in a browser</title>
+<link rel="stylesheet" href="page.css">
+<style>
+  .pair { display: grid; gap: 1rem; grid-template-columns: 1fr; }
+  @media (min-width: 60rem) { .pair { grid-template-columns: 1fr 1fr; } }
+  iframe { width: 100%; height: 32rem; border: 1px solid #8886; }
+  pre { background: #8881; padding: .75rem 1rem; overflow-x: auto; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+
+<h1>A port's definition emitted before the kernel code it calls</h1>
+<p class="sub">
+  <code>docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md</code> —
+  the same <code>bench/ports/src/Ordering.gren</code>, compiled twice and loaded
+  by an ordinary <code>&lt;script&gt;</code> tag.
+</p>
+
+<div class="pair">
+  <iframe src="stock.html" title="stock gren 0.6.6"></iframe>
+  <iframe src="geng.html" title="the geng fork"></iframe>
+</div>
+
+<p>
+  Each frame installs a <code>window</code> error handler, then loads its bundle
+  with <code>&lt;script src=…&gt;</code>, then runs its own script — the order a
+  real page has. Nothing on either page touches the DOM from Gren, and neither
+  bundle is node-specific.
+</p>
+
+<p>
+  <strong>Serve this directory over HTTP.</strong> Over <code>file://</code> a
+  browser treats every file as its own origin and mutes a script's error message
+  to <code>Script error.</code>; the failure still shows, but the message and
+  line number do not.
+</p>
+
+<pre>cd bench/ports/browser-check &amp;&amp; ./build.sh &amp;&amp; python3 -m http.server 8000
+# then open http://localhost:8000/</pre>
+
+<p>
+  What the left frame shows is that the throw happens while the bundle is being
+  <em>evaluated</em>, at the line where the port's <code>var</code> calls
+  <code>_Platform_incomingPort</code>, and that
+  <code>window.Gren</code> is therefore never assigned. The page's own script
+  still runs — a classic script's uncaught exception aborts that script and
+  nothing else — which is exactly why it is able to report. What it cannot do is
+  start the program.
+</p>
+
+</body>
+</html>

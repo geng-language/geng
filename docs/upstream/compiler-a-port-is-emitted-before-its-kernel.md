@@ -107,9 +107,34 @@ names a `.js` file, so a load-time throw is printed and the process still exits
 0; and the wrapper calls `init({})` and discards the result, so `app.ports` is
 unreachable and nobody writes such a program in the first place.
 
-Loading the bundle under `node` is only a convenient way to show the throw. A
-`<script>` tag fails the same way, at the same line, before any of the page's
-own code runs.
+### In a browser
+
+Loading the bundle under `node` is only a convenient way to show the throw; an
+ordinary `<script>` tag fails the same way, at the same line. `bench/ports/browser-check/`
+in this repository is that page — the same `Ordering.gren` compiled twice, each
+bundle loaded by a literal `<script src=…>` with a `window` error handler
+installed above it and the page's own script below it:
+
+```
+error while evaluating the bundle   TypeError: can't access property "inp",
+                                    _Platform_effectManagers is undefined
+                                    (ordering-stock.js:2113)
+window.Gren after the bundle        undefined — the bundle never reached its last line
+Gren.Ordering.init({})              TypeError: can't access property "Ordering",
+                                    window.Gren is undefined
+```
+
+(Firefox 153, served over HTTP. Over `file://` the message is muted to `Script
+error.`, as it is for any cross-origin script; the other two rows are
+unaffected.)
+
+**What the page does not show, and an earlier draft of this file wrongly
+claimed, is that the page stops.** It does not: a classic script's uncaught
+exception aborts *that* script and nothing else, so every later `<script>` on
+the page still runs — which is how the page above is able to report at all. What
+is lost is `Gren` itself. The bundle's last statement is the
+`_Platform_export({…})` that assigns it, evaluation never reaches that line, and
+so nothing on the page can start the program.
 
 ## The fix
 

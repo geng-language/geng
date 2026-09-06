@@ -105,7 +105,30 @@ gren make Ordering --output=ordering-stock.js
 node -e "require('./ordering-stock.js')"   # TypeError: Cannot read properties of undefined
 ```
 
-The fork does not, on either path.
+`browser-check/` is the same thing in a browser, which is what upstream will
+want for a `browser`-platform application: `./build.sh` compiles `Ordering` with
+both compilers, and `index.html` loads each bundle with a literal `<script
+src=…>` — a `window` error handler above it, the page's own script below it —
+and shows the two side by side.
+
+```bash
+cd browser-check && ./build.sh && python3 -m http.server 8000
+# then open http://localhost:8000/
+```
+
+Serve it rather than opening the files directly: over `file://` a browser mutes
+a script's error message to `Script error.`, so the failure still shows but the
+message and line number do not.
+
+What the left frame reports, in Firefox 153, is that the throw happens while the
+bundle is being *evaluated* — `TypeError: can't access property "inp",
+_Platform_effectManagers is undefined (ordering-stock.js:2113)` — and that
+`window.Gren` is therefore never assigned, so `Gren.Ordering.init({})` cannot
+run. The page's own script *does* run: a classic script's uncaught exception
+aborts that script and nothing else, which is how the page is able to report at
+all.
+
+The fork does not fail, on either path.
 `docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md` is the report;
 the fix is one edge in the graph. `Main.gren` does not need it, and neither does
 the same port on the `node` platform — both reach the kernel chunk down some
