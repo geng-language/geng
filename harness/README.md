@@ -112,6 +112,16 @@ Each target declares the features it implements (`Target.features` in
 are introduced as the cases that need them are written, so that the vocabulary
 stays a record of real work rather than a plan.
 
+The vocabulary so far:
+
+| feature | what it means | cases |
+|---|---|---|
+| `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` |
+
+`harness/core-golden.py` skips a case that names any feature, for the same reason
+the run reports it as a skip: the case does not compile, so there is no Core to
+pin.
+
 ### `divergence.txt`
 
 A target that answers a case differently, on purpose or not, is held to a
