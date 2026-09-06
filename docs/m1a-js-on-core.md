@@ -816,3 +816,95 @@ carries beside Core is one item long and it is a decision rather than a gap:
 kernel JavaScript, which C16 (D81) put in the build system on purpose. What is
 left of §J3 is item 6's successor — dropping the `Opt` hop — which M1a's
 criterion does not need.
+
+---
+
+## J13 · The linker learns the kernel, and finds it was under-linking
+
+Dropping the `Opt` hop means a JS emitter that reads `Core.Program.link`'s output
+and nothing else. Four bills come due at once when it does, and C16's two
+measured obligations are the first of them — so they are paid first, and paying
+them turned out to change the linker rather than the emitter.
+
+### What crosses, and what does not
+
+`Core.Program.link` takes one `Kernel` per kernel module:
+
+    data Kernel = Kernel
+      { _kernelGren    :: Set Core.QualName   -- Gren names its JavaScript calls
+      , _kernelKernels :: Set Name            -- kernel modules it splices
+      , _kernelFields  :: Set Name            -- record fields it names
+      }
+
+Three sets of names, and no JavaScript. `Generate.kernelInfo` builds them from
+the chunks the builder already holds, which is C16 in one function: the code
+stays in the build system, the names cross into the linker, and Core is not
+asked to carry either. A kernel module becomes a node in the graph under the
+same `gren/kernel:Module.$` name `AST.Optimized.toKernelGlobal` gives it, reached
+as a whole — one chunk list, spliced or not — and ordered among the bindings and
+the ports by C14's rule like anything else.
+
+One thing the build system cannot decide and the linker therefore does: **which
+of those Gren names are constructors.** `Maybe.Just` and `Result.Ok` are two of
+the 18, a constructor is not a binding, and whether a name is one is a fact about
+Core. Hand them over undistinguished and `Just` is a `MissingValue` and `Maybe`
+is a datatype nothing keeps alive.
+
+### What it measured
+
+The link goldens are the measurement, and they moved a long way. Over the 15
+corpus cases, before → after:
+
+| | bindings | recursive groups | datatypes | fields | kernel modules | missing |
+|---|---|---|---|---|---|---|
+| total | 758 → 1322 | 0 → 45 | 76 → 242 | 240 → 667 | 0 → 212 | 348 → 698 |
+| a typical case (`int-wrapping`) | 48 → 88 | 0 → 3 | 5 → 16 | 15 → 44 | 0 → 14 | 25 → 49 |
+
+**The linker was under-linking by about 40%**, and that is the finding rather
+than the field count. Every corpus case needs some 37 more bindings than a walk
+over Core alone reaches, because `Json.Decode.errorToString`, `Dict.set`,
+`Bytes.Encode.write` and the rest are called from JavaScript and from nowhere
+else in the program. A backend that emitted `_progBindings` as it stood would
+have produced a bundle referring to names nobody defined — and the reason nobody
+noticed is §J8: the `geng-core-js` path takes its *reachability* from the
+`Opt.GlobalGraph` and only its definition *bodies* from Core, so the linker's
+answer has never yet been the one that decides what is emitted. It is about to
+be.
+
+Two smaller results in the same table:
+
+- **No `MissingValue` and no `MissingDebug` appeared.** Every Gren global the
+  kernel names is one Core defines, which is §J7's first caveat closing rather
+  than merely being paid.
+- **Three recursive groups per case, where there were none**, and each one mixes
+  kernel modules with Gren bindings: `Array`/`Debug`/`Utils` with `Array.length`,
+  `Dict.keys` and `Set.toArray`; `Bytes` with `Bytes.Encode.write`; `Json` with
+  `Json.Decode.errorToString`. They are real cycles and they were always there —
+  Gren calls the kernel, the kernel calls Gren back — and the old pipeline breaks
+  them by emitting depth-first and letting `var` hoisting sort it out, which
+  works because every member is a function. C14's grouping states them instead of
+  breaking them, which is what an emitter that has to order a whole program needs.
+
+### One list, in one order
+
+`_progLinked` is the output that follows from all of this: every binding, port
+and kernel module in link order, as one list.
+
+    data Linked
+      = LBind !QualName !Bind
+      | LPort !ModuleName.Canonical !Port
+      | LKernel !Name
+
+`_progBindings`, `_progPorts` and the new `_progKernels` are views of it. Three
+lists a backend has to re-merge is how `compiler#387` happens — a port emitted
+above the kernel module it registers itself in — and the ordering between the
+three kinds is the whole content of that bug. Stating it once is cheaper than
+being careful three times.
+
+### What is not done
+
+The link summary is still only a dump: nothing generates code from it yet, so
+the corpus is unmoved (68 case-runs, same answers) and only the link goldens
+change. The remaining bills of §J3 item 6's successor are §J4's string encoder,
+the join point that stops costing a closure, `Opt.Link`'s shortcut, and the port
+call the emitter has to assemble from `Core.AST.Port` itself.

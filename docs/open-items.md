@@ -202,6 +202,19 @@ from a run.
       everything a module can declare, and the one thing carried beside Core is
       kernel JavaScript, which C16 put in the build system on purpose.*
 
+- [ ] **Drop the `Opt` hop** — a JS emitter that reads `Core.Program` and
+      nothing else (`m1a-js-on-core.md` §J3 item 6's successor). *Started
+      2026-09-06, §J13: C16's two obligations are paid, and paying them was the
+      linker's work rather than the emitter's — `Core.Program.link` takes one
+      `Kernel` per kernel module (names, never code) and emits one ordered
+      `_progLinked` list of bindings, ports and kernel modules. It found the
+      linker under-linking by about 40%: every corpus case needs some 37 more
+      bindings than a walk over Core alone reaches, because kernel JavaScript is
+      the only caller of them.* What is left: §J4's string encoder written from
+      the specification, a join point that stops costing a closure, `Opt.Link`'s
+      shortcut, the port call assembled from `Core.AST.Port`, and the emitter
+      itself. M1a's criterion does not need any of it.
+
 - [x] **The last dangling names in a linked program**: `Task.command`,
       `Time.subscription` and eight more. *Done 2026-09-06, `m1a-js-on-core.md`
       §J11 (C17, D83): a manager is a Core declaration and `command` and

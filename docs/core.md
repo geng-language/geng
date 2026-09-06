@@ -700,7 +700,8 @@ stays untouched, and the `@prim` table stays M1b's.** What is left is
 at M1b, and this says nothing in Core has to change when it does.
 
 Two obligations follow, both measured in §J7 and both the emitter's rather than
-the IR's:
+the IR's. **Both are paid** — §J13, and they turned out to be the linker's
+rather than the emitter's:
 
 - **Kernel JavaScript calls back into Gren**, so the linker's roots must include
   what it calls: 123 distinct `__Module_name` references across `core` and
@@ -709,6 +710,15 @@ the IR's:
 - **Kernel JavaScript names 113 record fields**, so `--optimize`'s field
   shortening reads them off the chunks. `Core.Program`'s field set is Gren's
   half only.
+
+`Core.Program.link` now takes one `Kernel` per kernel module — the Gren names its
+JavaScript calls, the kernel modules it splices, the record fields it names —
+built by the builder from the chunks it already holds. **Names cross and code
+does not**, which is what "the kernel is the build system's" has to mean if it
+means anything: the linker gains the edges without gaining a second source
+language. A kernel module is a node in the graph, reached as a whole and ordered
+with the bindings, and telling a constructor from a binding among those 18 is
+the linker's job because that is a fact about Core.
 
 ## C17 · An effect manager is a declaration, not an expression — **DECIDED (D83)**
 
