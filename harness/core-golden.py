@@ -17,6 +17,8 @@ What it holds, under `harness/core-golden/`:
     accept/<case>/<Module>.core   one file per module of each corpus accept case
     probe/<name>/src/*.gren       programs written only to pin a Core shape
     probe/<name>/<Module>.core    their Core
+    link/<case>.txt               what linking that case's program reaches, and
+                                  what it refers to that Core cannot supply yet
     deps.sha256                   a digest per dependency module's Core
 
 The corpus cases come along because they are the programs the project already
@@ -144,7 +146,7 @@ class Runner:
         self.stage(item)
         self.run(item.root, dump)
 
-    def compile_program(self, item: Item, dump: Path, program: Path) -> None:
+    def compile_program(self, item: Item, dump: Path, program: Path, link: Path) -> None:
         """Compile all the way to JavaScript, so that `Generate` actually runs.
 
         `Generate` is where a program's Core is assembled, and it runs only when
@@ -156,7 +158,7 @@ class Runner:
         runner = self.dir / "src" / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
         (runner / "Runner.gren").write_text(self.harness.JS_RUNNER)
-        self.run("Harness.Runner", dump, program, output="app")
+        self.run("Harness.Runner", dump, program, output="app", link=link)
 
     def stage(self, item: Item) -> None:
         src = self.dir / "src"
@@ -170,12 +172,15 @@ class Runner:
         dump: Path | None,
         program: Path | None = None,
         output: str | None = None,
+        link: Path | None = None,
     ) -> None:
         env = dict(self.env)
         if dump is not None:
             env["GENG_DUMP_CORE"] = str(dump)
         if program is not None:
             env["GENG_DUMP_PROGRAM_CORE"] = str(program)
+        if link is not None:
+            env["GENG_DUMP_LINK"] = str(link)
         proc = subprocess.run(
             self.target.compile_cmd(root, output),
             cwd=self.dir,
@@ -234,7 +239,7 @@ def render_deps(deps: dict[str, bytes]) -> str:
     return "".join(f"{digest(v)}  {k}\n" for k, v in sorted(deps.items()))
 
 
-def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> str | None:
+def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> tuple[str | None, bytes]:
     """What the backend was handed has to be what the frontend lowered.
 
     `Generate` assembles a program's Core from the dependencies' and the
@@ -242,10 +247,14 @@ def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> str | None:
     silently smaller program — and the assembly is the plumbing M1a's JS backend
     is going to read. Compiling with both dumps on and comparing them as
     directories is the whole test.
+
+    The same compile writes the link summary, since linking needs a program and
+    a program needs this compile. That comes back for its own golden.
     """
     lowered_dir = tmp / f"m{n}"
     handed_dir = tmp / f"p{n}"
-    runner.compile_program(item, lowered_dir, handed_dir)
+    link_file = tmp / f"l{n}.txt"
+    runner.compile_program(item, lowered_dir, handed_dir, link_file)
     l_own, l_deps = split(lowered_dir)
     h_own, h_deps = split(handed_dir)
     lowered = {**l_own, **l_deps}
@@ -263,7 +272,7 @@ def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> str | None:
         f"changed on the way: {', '.join(differing[:5])}" if differing else "",
     ]
     detail = "; ".join(p for p in parts if p)
-    return detail or None
+    return detail or None, link_file.read_bytes()
 
 
 def main() -> int:
@@ -317,8 +326,9 @@ def main() -> int:
                 continue
             own, deps = split(dump)
 
+            link: bytes | None = None
             if item.kind == "accept" and not args.no_program:
-                detail = check_program(first, item, Path(tmp), n)
+                detail, link = check_program(first, item, Path(tmp), n)
                 if detail:
                     failures.append(item.id)
                     print(f"[ FAIL ] {item.id}  ({detail})")
@@ -357,6 +367,15 @@ def main() -> int:
             item.golden_dir.mkdir(parents=True, exist_ok=True)
             stale = {p.name for p in item.golden_dir.glob("*.core")}
             bad: list[str] = []
+            if link is not None:
+                golden = GOLDEN / "link" / f"{item.name}.txt"
+                if args.update:
+                    golden.parent.mkdir(parents=True, exist_ok=True)
+                    golden.write_bytes(link)
+                elif not golden.is_file():
+                    bad.append(f"link: no golden (run --update)")
+                elif golden.read_bytes() != link:
+                    bad.append("link:\n" + diff(golden.read_bytes(), link, str(golden), "emitted"))
             for module, data in sorted(own.items()):
                 golden = item.golden_dir / f"{module}.core"
                 stale.discard(golden.name)

@@ -2,9 +2,9 @@
 
 Status: **a survey and a plan.** Written 2026-09-05, after the artifact-cache
 fix (`m1a-node-types.md` §N10a) and the determinism audit
-(`m1a-determinism.md`) cleared the two things that had to land first. Step 0 is
-done and committed; the rest is the work list, in the order the dependencies
-force.
+(`m1a-determinism.md`) cleared the two things that had to land first. Steps 0 and
+1 are done and committed (§J2, §J5); the rest is the work list, in the order the
+dependencies force.
 
 M1a's stated success criterion (`DESIGN.md` D1, D22) is that the JS backend
 reads Core and the existing test suite still passes. That is one sentence and
@@ -68,13 +68,7 @@ a 1201-module project, at both `--optimize` and dev.
 
 The dependencies are real, so the order is nearly forced.
 
-1. **A Core linker and DCE** (`Core.Program`). Take the `Map
-   ModuleName.Canonical Core.Module` that step 0 assembles and produce a
-   program: one binding table keyed by `QualName`, a dependency edge set per
-   binding computed by a free-variable walk, and reachability from the roots.
-   This is also what settles §T2 in `m1a-determinism.md`: a linker that computes
-   dependency edges anyway can emit definitions in a specified order, and the
-   recommendation there (least-name-first topological) costs it nothing.
+1. **A Core linker and DCE** (`Core.Program`). *Done — see §J5.*
 
 2. **Pattern-match compilation** (`Core.Pass.Case`). C4 says decision trees are
    an *optional Core→Core pass whose output is still Core*, so this is a port of
@@ -138,3 +132,44 @@ The dependencies are real, so the order is nearly forced.
 - **`--optimize` field shortening reads the whole program's field set.** Whatever
   the Core linker produces has to carry it, or `Mode.Prod` has nothing to
   shorten.
+
+## J5 · Step 1, done: the linker, and what it measured
+
+`Core.Program.link` takes the program's Core and its roots and produces the
+reachable program: one binding table, dead code dropped, datatypes kept only
+where a constructor is reachable, the program-wide field set that `--optimize`
+needs, and the bindings in a **specified order** — Kahn's algorithm over the
+strongly-connected components, taking the group with the least name whenever
+more than one is ready. That order is reproducible from that sentence, which is
+what §T2 of `m1a-determinism.md` asks of a Core order and what
+`Data.Graph.stronglyConnComp`'s own output does not give. `Data.Graph` still
+computes the *grouping*, because a partition into mutually recursive groups is
+canonical however it is computed; only the order of the groups is chosen here.
+
+Thirteen unit tests hold the four properties a backend will depend on:
+unreachable bindings are dropped and chains and module boundaries are followed;
+a definition comes after everything it uses; independent definitions are ordered
+by name and not by where they were written; a mutually recursive pair stays one
+group while a self-recursive binding is not a group at all.
+
+`GENG_DUMP_LINK=<file>` writes the summary, and
+`harness/core-golden/link/<case>.txt` keeps one per corpus case. The interesting
+column is what the linker cannot resolve, because that is a measurement of §J3
+items 3 and 5 rather than an opinion about them. For
+`accept/string-literal-codepoints` — a program of `Case`, the harness runner,
+`core` and `node`:
+
+    bindings 47
+    recursive-groups 0
+    data 7
+    fields 19
+    missing 22
+
+and of those 22, **21 are `gren/kernel` functions** and one is
+`gren-lang/core:Task.command`, the effect manager's field (§L8). So the shape of
+the remaining work is now numbers rather than adjectives: kernel functions are
+the whole of the gap for a program this size, effect managers add one name, and
+nothing else is missing — no ports, and no lowering hole pretending to be one.
+The same summary for a 1201-module synthetic project reaches 1229 bindings and
+14 missing names, so the gap does not grow with the program; it is a fixed
+surface, and it is `core`'s.
