@@ -475,10 +475,31 @@ from a run.
       `Main` — the three declarations C17, C18 and C19 added after C10 was
       written. The fork's suite is 215 examples.*
 
-      *Still open behind it, and neither is C10's: __the interning decision__,
-      which now has its measurement and needs taking (§B6, D89); and __the
-      artifact cache__, whose four comments in the fork now have the file format
-      they were waiting on and still no `d.dat` reader.*
+      *__The interning decision is taken: D92, §B19.__ Strings are interned —
+      a per-module table in ascending UTF-8 byte order, with every former
+      `string` field a 1-based index into it — and the type table waits on a
+      second measurement, which is the order D89's number argued for rather than
+      the order §B6 proposed. Schema version 2. __3,088,805 bytes to 1,484,152,
+      a 52% cut, and the table costs 3% of what remains.__*
+
+      *The second measurement then says what neither §B3 nor §B6 anticipated:
+      __the dominant cost is now a name's shape and not its letters__.
+      `ModuleName` and `QualName` are 47.3% of the file as pure framing — key,
+      length and three varint indices for a message that occurs tens of
+      thousands of times — ahead of type structure at 28.5% and spans at 14%.
+      So __the next table is qualified names, not types__, which only a
+      measurement could have said. Not taken; §B19 ranks the three candidates.*
+
+      *Two smaller things it settled. C10's __rule 3 stopped being vacuous__:
+      three fields became `repeated uint32` and are now packed. And __tags are
+      reused across the version bump__, which sharpens §B10 rather than
+      breaking it — the version stamp is checked first and is a hard error, so
+      no reader sees version 1's tags, where D91's case keeps the same wire type
+      and so still needs a fresh one.*
+
+      *Still open behind it, and not C10's: __the artifact cache__, whose four
+      comments in the fork now have the file format they were waiting on and
+      still no `d.dat` reader.*
 
 ### M1b — resource safety in `Task`
 

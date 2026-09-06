@@ -10,7 +10,7 @@ written frontends produce **byte-identical** Core for the same program. There is
 one frontend today, so that test cannot run. What can run is the half of it that
 does not need a second *frontend* — a second **codec**.
 
-So this file is one. It parses `schema/geng/core/v1.proto` and drives a
+So this file is one. It parses `schema/geng/core/v2.proto` and drives a
 protobuf encoder and decoder from the schema alone, in a different language,
 written to a different strategy: the Haskell reader walks the schema's fields in
 order and takes each one if it is next (which is how it enforces rule 1 for
@@ -21,7 +21,7 @@ these do not.
 Five checks, and two of them are reports rather than pass/fail:
 
   1. **Schema agreement.** Every `.corepb` the fork writes decodes here, using
-     the schema and nothing else. A tag that drifted between `v1.proto` and
+     the schema and nothing else. A tag that drifted between `v2.proto` and
      `Core.Wire.Encode` fails here and nowhere else — there is no `protoc` in
      the toolchain and D88 says there will not be one, so this parser is what
      keeps the schema from becoming a document nothing reads.
@@ -29,16 +29,19 @@ Five checks, and two of them are reports rather than pass/fail:
      the check structural equality cannot make: a field written at the wrong
      position round-trips through equality perfectly.
   3. **The reader refuses.** A table of authored malformed files — §B7's list,
-     one entry per rule — fed to *both* readers. The Haskell one through
-     `GENG_WIRE_READ`, which is a debug hook in the shape `GENG_DUMP_LINK`
-     already has; this one directly. Both must refuse, and the Haskell one must
-     say why. These are **authored, not captured** (D68): the bytes are written
-     out here as the specification of §B7, not recorded from a run.
+     one entry per rule, plus D92's table invariants — fed to *both* readers.
+     The Haskell one through `GENG_WIRE_READ`, which is a debug hook in the
+     shape `GENG_DUMP_LINK` already has; this one directly. Both must refuse
+     (bar one case the schema cannot express, marked and explained), and the
+     Haskell one must say why. These are **authored, not captured** (D68): the
+     bytes are written out here as the specification of §B7, not recorded from
+     a run.
   4. **Where the bytes go** (`harness/wire/SIZES.txt`). D89 built the flat
      encoding first precisely so that §B6's interning would be decided by a
-     measurement, and this is the measurement: bytes attributed to the message
-     that owns them, and — the decisive row — the share of an `Expr` spent on
-     its type.
+     measurement rather than by arithmetic, and this is the measurement: bytes
+     attributed to the message that owns them, split by whether they sit under
+     a `Type`. It said names were 69% of the file, which is what D92 acted on,
+     and it is how D92's own effect is read off.
   5. **What the corpus encoded** (`harness/wire/COVERAGE.txt`). Which of Core's
      21 expression nodes, 7 pattern forms and 9 literal constructors actually
      appear. `Core.Lower.Expression` emits no `EPrim` and none of the four
@@ -67,18 +70,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-SCHEMA = REPO / "schema" / "geng" / "core" / "v1.proto"
+SCHEMA = REPO / "schema" / "geng" / "core" / "v2.proto"
 OUT = HERE / "wire"
 WORK = Path(tempfile.gettempdir()) / "geng-wire"
 
 MAGIC = b"GENGCORE"
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 
 # --------------------------------------------------------------------------
 # the schema
 #
-# A parser for the dialect `v1.proto` uses and no more: message, enum, oneof,
+# A parser for the dialect `v2.proto` uses and no more: message, enum, oneof,
 # optional, repeated, and comments. It is deliberately strict -- an unexpected
 # line is an error rather than something skipped -- because a schema this file
 # silently half-understood would make check 1 a check of nothing.
@@ -344,7 +347,16 @@ def decode_message(
         previous = tag
 
         want = schema.wire_of(f)
-        if WIRE_CODES[want] != wire_code:
+        packed = f.label == "repeated" and f.is_scalar and want != "bytes"
+        if packed:
+            # Rule 3. Version 1 had no repeated numeric scalar and so no
+            # instance of this rule; version 2 has three, because a list of
+            # names became a list of indices (D92). A packed field is one
+            # length-delimited run, so its wire type is `bytes` and not the
+            # element's.
+            if wire_code != WIRE_CODES["bytes"]:
+                raise Invalid(f"byte {at}: {name} field {tag} is repeated and not packed")
+        elif WIRE_CODES[want] != wire_code:
             raise Invalid(f"byte {at}: {name} field {tag} has the wrong wire type")
 
         if f.oneof is not None:
@@ -353,9 +365,22 @@ def decode_message(
             seen_oneof[f.oneof] = f.name
             census.saw(name, f.name)
 
-        value, i, consumed = read_value(
-            schema, name, f, data, i, base, census, in_type, key_size
-        )
+        if packed:
+            n, i = read_varint(data, i)
+            end = i + n
+            if n == 0:
+                raise Invalid(f"byte {at}: {name} field {tag} is present holding its default")
+            value = []
+            while i < end:
+                item, i = read_varint(data, i)
+                value.append(item)
+            if i != end:
+                raise Invalid(f"byte {at}: {name} field {tag} runs past its length")
+            consumed = None
+        else:
+            value, i, consumed = read_value(
+                schema, name, f, data, i, base, census, in_type, key_size
+            )
         if f.type_name in schema.messages:
             sub_bytes += i - (at - base)
 
@@ -372,7 +397,9 @@ def decode_message(
             if value not in schema.enums[f.type_name]:
                 raise Invalid(f"byte {at}: {name} field {tag} has no such enum value")
 
-        if f.label == "repeated":
+        if packed:
+            out[f.name] = value
+        elif f.label == "repeated":
             out.setdefault(f.name, []).append(value)
         else:
             out[f.name] = value
@@ -390,8 +417,26 @@ def decode_message(
         if one not in seen_oneof:
             raise Invalid(f"byte {base}: {name}.{one} has no member set")
 
+    if name == "Module":
+        check_string_table(out.get("strings", []), base)
+
     census.add_own(name, prefix + len(data) - sub_bytes, in_type)
     return out
+
+
+def check_string_table(strings: list[bytes], base: int) -> None:
+    """D92's two invariants, checked rather than assumed.
+
+    They are what makes the table reproducible by a second frontend, and the
+    order is deliberately a property of the content: two frontends that walked
+    a module differently still sort the same set the same way (C6).
+    """
+    if any(not s for s in strings):
+        raise Invalid(f"byte {base}: the string table has an empty entry")
+    if any(a >= b for a, b in zip(strings, strings[1:])):
+        raise Invalid(
+            f"byte {base}: the string table is not in strictly ascending UTF-8 byte order"
+        )
 
 
 WIRE_CODES = {"varint": 0, "fixed64": 1, "bytes": 2, "fixed32": 5}
@@ -487,7 +532,11 @@ def encode_message(schema: Schema, name: str, value: dict) -> bytes:
     for f in msg.fields:  # the schema's order is the tag order, which is rule 1
         if f.name not in value:
             continue
-        if f.label == "repeated":
+        if f.label == "repeated" and f.is_scalar and schema.wire_of(f) != "bytes":
+            payload = b"".join(put_varint(n) for n in value[f.name])
+            out += put_varint((f.tag << 3) | WIRE_CODES["bytes"])
+            out += put_varint(len(payload)) + payload
+        elif f.label == "repeated":
             for item in value[f.name]:
                 out += encode_field(schema, f, item)
         else:
@@ -525,33 +574,68 @@ def encode_file(schema: Schema, module: dict) -> bytes:
 
 
 def valid_minimum() -> bytes:
-    """The smallest well-formed Core file: a module with an empty name."""
-    return MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x0A, 0x00])
+    """The smallest well-formed Core file: a module with an empty name and no
+    string table at all, which is legal — a table with no entries is an absent
+    repeated field, not an empty one."""
+    return MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x12, 0x00])
 
 
-MALFORMED: list[tuple[str, bytes, str]] = [
+# A ModuleName with `author` set to index 1, which needs a table to resolve.
+NAME_INDEX_1 = bytes([0x12, 0x02, 0x08, 0x01])
+
+# A DataDecl whose `name` is a QualName with an empty home: the smallest legal
+# one, and the vehicle for rule 3's cases since `params` is a packed field.
+DATA_DECL_HEAD = bytes([0x0A, 0x02, 0x0A, 0x00])
+
+
+def data_decls(payload: bytes) -> bytes:
+    """Module.data_decls (tag 4) holding one DataDecl."""
+    body = DATA_DECL_HEAD + payload
+    return bytes([0x22, len(body)]) + body
+
+
+# Each entry is (name, bytes, what the Haskell reader must say, who must refuse
+# it). Almost every case is refused by BOTH readers; the exception is marked
+# HASKELL_ONLY and is a real limit rather than an oversight.
+#
+# **The schema cannot say which `uint32` is a string index.** D92 made thirty
+# fields indices into `Module.strings`, and in the `.proto` they are ordinary
+# `uint32`s -- indistinguishable from `Ctor.tag`, `Span.start_row` or
+# `EPrim.op`. So a codec driven by the schema alone can check the framing, the
+# ordering, the presence rules and the table's own invariants, and it cannot
+# check that an index points at anything. That is the second layer B6 predicted
+# interning would put on any generated codec, showing up in the one place it
+# could be measured rather than argued about.
+BOTH = "both"
+HASKELL_ONLY = "haskell"
+
+MALFORMED: list[tuple[str, bytes, str, str]] = [
     (
         "bad-magic",
-        b"NOTACORE" + bytes([1, 0x0A, 0x00]),
+        b"NOTACORE" + bytes([SCHEMA_VERSION, 0x12, 0x00]),
         "not a Core file",
+        BOTH,
     ),
     (
         "future-version",
-        MAGIC + bytes([2, 0x0A, 0x00]),
-        "schema version 2",
+        MAGIC + bytes([SCHEMA_VERSION + 1, 0x12, 0x00]),
+        f"schema version {SCHEMA_VERSION + 1}",
+        BOTH,
     ),
     (
         "non-minimal-varint",
-        MAGIC + bytes([0x81, 0x00, 0x0A, 0x00]),
+        MAGIC + bytes([0x80 | SCHEMA_VERSION, 0x00, 0x12, 0x00]),
         "not minimally encoded",
+        BOTH,
     ),
     (
         "unknown-field",
-        MAGIC + bytes([1, 0x0A, 0x00, 0x62, 0x00]),
-        "unknown field 12",
+        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00, 0x6A, 0x00]),
+        "unknown field 13",
+        BOTH,
     ),
     (
-        # name (1), then an empty Main (11), then an empty RecGroup (7). All
+        # name (2), then an empty Main (12), then an empty RecGroup (8). All
         # three are well-formed on their own; only the order is wrong.
         #
         # The direction matters, and it is a property of the sequential reader
@@ -560,33 +644,82 @@ MALFORMED: list[tuple[str, bytes, str]] = [
         # arrives too *early* is simply not there when its turn comes and is
         # reported as missing. Both are refusals, which is what B7 asks for.
         "out-of-order",
-        MAGIC + bytes([1, 0x0A, 0x00, 0x5A, 0x00, 0x3A, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00, 0x62, 0x00, 0x42, 0x00]),
         "out of order",
+        BOTH,
     ),
     (
         "repeated-singular",
-        MAGIC + bytes([1, 0x0A, 0x00, 0x0A, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00, 0x12, 0x00]),
         "out of order or repeated",
+        BOTH,
     ),
     (
+        # ModuleName.author written as index 0, which is the empty string and
+        # therefore the default, and therefore must be absent.
         "present-with-default",
-        MAGIC + bytes([1, 0x0A, 0x02, 0x0A, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x02, 0x08, 0x00]),
         "holding its default",
+        BOTH,
     ),
     (
         "wrong-wire-type",
-        MAGIC + bytes([1, 0x08, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x10, 0x00]),
         "wrong wire type",
+        BOTH,
     ),
     (
         "missing-required",
-        MAGIC + bytes([1]),
+        MAGIC + bytes([SCHEMA_VERSION]),
         "is missing",
+        BOTH,
     ),
     (
         "truncated-submessage",
-        MAGIC + bytes([1, 0x0A, 0x04, 0x0A, 0x01]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x04, 0x08, 0x01]),
         "bytes",
+        BOTH,
+    ),
+    # D92's table, and the invariants that make it reproducible.
+    (
+        "table-out-of-order",
+        MAGIC + bytes([SCHEMA_VERSION, 0x0A, 0x01]) + b"b" + bytes([0x0A, 0x01]) + b"a" + bytes([0x12, 0x00]),
+        "ascending",
+        BOTH,
+    ),
+    (
+        "table-duplicate",
+        MAGIC + bytes([SCHEMA_VERSION, 0x0A, 0x01]) + b"a" + bytes([0x0A, 0x01]) + b"a" + bytes([0x12, 0x00]),
+        "ascending",
+        BOTH,
+    ),
+    (
+        "table-empty-entry",
+        MAGIC + bytes([SCHEMA_VERSION, 0x0A, 0x00, 0x12, 0x00]),
+        "empty entry",
+        BOTH,
+    ),
+    (
+        # An index with no table behind it. Version 1 could not express this
+        # failure at all, because a string carried itself.
+        "index-past-the-table",
+        MAGIC + bytes([SCHEMA_VERSION]) + NAME_INDEX_1,
+        "past the end of the table",
+        HASKELL_ONLY,
+    ),
+    # Rule 3, which version 1 had no instance of. `DataDecl.params` is a
+    # repeated uint32 and must be one packed run.
+    (
+        "unpacked-repeated-scalar",
+        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00]) + data_decls(bytes([0x10, 0x01])),
+        "wrong wire type",
+        BOTH,
+    ),
+    (
+        "empty-packed-field",
+        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00]) + data_decls(bytes([0x12, 0x00])),
+        "holding its default",
+        BOTH,
     ),
 ]
 
@@ -892,7 +1025,8 @@ def main() -> int:
     except Invalid as exc:
         failures.append(f"the minimal valid file was refused by this reader: {exc}")
 
-    for name, data, expected in MALFORMED:
+    both = 0
+    for name, data, expected, who in MALFORMED:
         code, said = gren_reads_bytes(bad / f"{name}.corepb", data)
         if code == 0:
             failures.append(f"malformed/{name}: the Haskell reader accepted it")
@@ -902,12 +1036,21 @@ def main() -> int:
             )
         try:
             decode_file(schema, data, Census())
-            failures.append(f"malformed/{name}: this reader accepted it")
+            if who == BOTH:
+                failures.append(f"malformed/{name}: this reader accepted it")
         except Invalid:
-            pass
+            both += 1
+            if who == HASKELL_ONLY:
+                failures.append(
+                    f"malformed/{name}: this reader refused it, so it is no longer "
+                    "HASKELL_ONLY -- move it to BOTH"
+                )
         except Exception as exc:  # noqa: BLE001 - a crash is a failure, not a refusal
             failures.append(f"malformed/{name}: this reader crashed rather than refusing: {exc}")
-    print(f"{len(MALFORMED)} malformed files refused by both readers")
+    print(
+        f"{len(MALFORMED)} malformed files refused by the Haskell reader, "
+        f"{both} of them by this one too"
+    )
 
     # the reports
     OUT.mkdir(parents=True, exist_ok=True)

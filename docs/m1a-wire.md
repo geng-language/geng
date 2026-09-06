@@ -790,3 +790,120 @@ tag at the end of its message, and one that arrives **too early** as *missing* �
 because it is simply not there when its turn comes. Both are refusals, which is
 what §B7 asks for, but the message differs by direction and a test that does not
 know which it is testing will assert the wrong string.
+
+## B19 · The string table, and what the second measurement says — **D92**
+
+**D92 · Strings are interned; the type table waits on a second measurement.**
+`Module` carries a table of every string it mentions, once, in ascending UTF-8
+byte order, and every field that held a `string` in version 1 holds a **1-based
+index** into it. Zero is the empty string and is not an entry.
+
+That is §B6's proposal, taken in the order §B6's own measurement argued for
+rather than the order §B6 proposed: **the string table first, alone, and measure
+again.** §B18 is why — names were 69% of the flat encoding and type structure was
+19%, so a string table alone was most of the available win and a type table was a
+second, smaller one.
+
+The sort rule is §B6's unchanged, and it is the whole of what makes the table
+reproducible: **ascending UTF-8 byte order, a property of the content and not of
+any traversal**, so two frontends that walked a module differently still sort the
+same set the same way (C6). One thing made that free — `Ord (Utf8 t)` in the
+compiler *is* byte order already: it compares the common prefix and breaks ties
+by length, which is exactly `memcmp` order. No comparator had to be written, and
+the `-- TODO: is it fine to sort by length` above that instance is answered by
+reading it: it does not sort by length.
+
+**One-based is what keeps rule 5 saying what it said.** An omitted
+implicit-presence field reads back as index 0, which is the empty string, which
+is exactly what an omitted `string` meant in version 1. Nothing about rule 5
+changed; the type of thirty fields did.
+
+### Schema version 2, and the tag rule it looks like it breaks
+
+`schema/geng/core/v2.proto`. Thirty fields change type and `Module` is
+renumbered, so tags are reused across the bump — and §B10 says a tag is never
+reused.
+
+**It is not a contradiction, and saying why sharpens §B10 rather than weakening
+it.** What the rule protects against is a reader mistaking one version's bytes
+for another's. The version stamp is checked before anything else and a mismatch
+is a hard error, so no reader ever sees version 1's tags. D91's `LIntLegacy` is a
+genuinely different case and still stands as written: its successor keeps the
+**same wire type**, so an old file could be read as plausible data rather than
+refused, and only a fresh tag prevents that. §B10's rule is therefore about a
+tag's meaning *within* a version, and the version stamp is what separates one
+version's tags from the next's.
+
+### Rule 3 stopped being vacuous
+
+§B17 recorded that C10's rule 3 — repeated scalar fields always packed — had no
+instance in version 1, and that "the day someone adds `repeated uint32` the rule
+wakes up". That day was this one: `TForall.vars`, `DataDecl.params` and
+`ETyLam.vars` were lists of names and are now lists of indices. Both codecs
+implement packing, and the malformed corpus gained two cases for it.
+
+### How the encoder collects the table
+
+**The same `Enc` is run twice** — once `Collecting`, where only the strings it
+reports are read, and once `Resolved`, where only the bytes are. Not a separate
+collecting traversal: a separate traversal is a second exhaustive walk of
+`Core.AST` that can drift from the encoding one, and drift there is a string
+missing from the table, which is a crash at encode time or — worse — a table a
+second frontend would not reproduce. Two passes of one definition cannot drift
+from itself.
+
+`Enc` became a reader over the table to make that possible, which left every
+per-message encoder's shape untouched: `typeEnc`, `exprEnc` and the rest read
+exactly as they did.
+
+One incidental: both codec modules carry `{-# LANGUAGE NoPolyKinds #-}`.
+`Utf8.Utf8`'s phantom parameter is poly-kinded, and the table holds `Name`,
+`Pkg.Author`, `Pkg.Project` and `Core.AST.Text` as one type by coercion —
+which needs the kinds to agree. One pragma per file, rather than a kind
+annotation on a dozen signatures.
+
+### The second measurement
+
+`harness/wire/SIZES.txt`, 63 modules, regenerated:
+
+| | version 1 | version 2 |
+|---|---|---|
+| encoded | 3,088,805 | **1,484,152** |
+| under a `Type` | 80.2% | 70.8% |
+| the table itself | — | 44,434 (3.0%) |
+
+**A 52% cut, and the table costs 3% to save it.**
+
+**The dominant cost moved from a name's letters to a name's shape**, which is the
+finding neither §B3 nor §B6 anticipated:
+
+| | bytes | share |
+|---|---|---|
+| `ModuleName` (both columns) | 476,566 | **32.1%** |
+| `QualName` (both columns) | 226,223 | 15.2% |
+| `Type`, `TCon`, `FieldType`, `TFun`, `TRecord`, `TForall` | 423,012 | 28.5% |
+| `Span` | 207,224 | **14.0%** |
+
+`ModuleName` and `QualName` together are **47.3%** of the file, and not one byte
+of it is a letter any more — it is key, length and three varint indices for a
+message that occurs tens of thousands of times. §B18 said "names are 69% of the
+file"; that is still true at 47%, in a different sense. Version 1's problem was
+what a name spelled. Version 2's is that a name is a nested message at all.
+
+`Span` did not move — 207,224 bytes then and now — so its share tripled from 6%
+to 14% by everything around it shrinking. Nothing was done to it and nothing is
+proposed.
+
+### What the next table would be, in order
+
+Not taken here. The measurement ranks them and the ranking is not what §B6
+guessed:
+
+1. **A `QualName` table**, which subsumes `ModuleName` entirely: 47.3%, and a
+   `TCon`'s head becomes one varint instead of a nested message holding four.
+2. **A `Type` table**, §B6's original second: 28.5%.
+3. **Spans**, 14%, where the lever is delta encoding against a parent rather
+   than a table.
+
+§B6's sort rule carries to any of them unchanged. What has changed is which one
+is first, and that only a measurement could say.

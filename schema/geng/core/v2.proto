@@ -17,7 +17,9 @@
 //
 //   1. Fields serialized in ascending tag order.
 //   2. Minimal varint encoding; no redundant leading continuation bytes.
-//   3. `repeated` scalar fields always packed.
+//   3. `repeated` scalar fields always packed. Version 1 had no instance of
+//      this rule; version 2 has three — `TForall.vars`, `DataDecl.params` and
+//      `ETyLam.vars` — because a list of names became a list of indices.
 //   4. No `map` fields. Maps are `repeated` key-value messages sorted by key.
 //   5. Implicit-presence fields are omitted when they hold their default.
 //      `optional` fields have explicit presence and are written exactly when
@@ -27,6 +29,18 @@
 //   6. Unknown fields are a hard error on read, not preserved.
 //   7. No `Any`, no extensions, no imports.
 //
+// STRINGS ARE INDICES (D92). Every field that held a `string` in version 1
+// holds a `uint32` here: a __1-based__ index into `Module.strings`, where __0
+// means the empty string__ and is not in the table. One-based is what keeps
+// rule 5 meaning what it meant — an omitted implicit-presence field reads back
+// as index 0, which is the empty string, which is what an omitted `string`
+// meant in version 1.
+//
+// The measurement that forced it is `harness/wire/SIZES.txt`: in version 1,
+// `ModuleName` alone was __45.6% of the file__ and names together were 69%,
+// because a `TCon`'s head is a `QualName` is a `ModuleName` is `gren-lang` +
+// `core` + `Basics` written out, tens of thousands of times.
+//
 // THE FILE. A `.corepb` is not a bare message. It is:
 //
 //     "GENGCORE"   8 bytes, so a wrong file is diagnosable rather than a
@@ -34,13 +48,27 @@
 //     <varint>     the schema version below
 //     <bytes>      one `Module`, to the end of the file
 //
-// SCHEMA VERSION 1. Bumped by hand for any change that is not a pure addition
-// at an unused tag. It is the schema's version and nothing else — not the
+// SCHEMA VERSION 2. Bumped by hand for any change that is not a pure addition
+// at an unused tag. Version 1 held its strings inline; version 2 interns them
+// (D92), which changes the type of thirty fields and renumbers `Module`.
+//
+// __Tags are reused across that bump, and it is not a contradiction of the rule
+// below.__ What that rule protects against is a reader mistaking one version's
+// bytes for another's, and the version stamp — checked before anything else and
+// a hard error on mismatch — is what makes that impossible. D91's `LIntLegacy`
+// is a different case and still stands: its successor keeps the __same wire
+// type__, so an old file could be read as plausible data rather than refused,
+// and only a fresh tag prevents that.
+//
+// Version 1's own text is in this file's history; nothing on disk holds it, so
+// no reader has to. It is the schema's version and nothing else — not the
 // compiler's, not a build hash, not a timestamp — because byte-identical Core
 // is the gate and a stamp that varies between two builds of one compiler would
 // break it before the second frontend existed.
 //
-// TAGS ARE FOREVER. A tag is never reused across a schema version, and an enum
+// TAGS ARE FOREVER, within a version. A tag is never reused while a version
+// lives, the version stamp separates one version's tags from the next's, and an
+// enum
 // gets its codes from an append-only table in the source rather than from
 // constructor order (`Core.Prim.allPrims` is the pattern). Reordering a data
 // declaration is an edit no reviewer would stop, and it must not silently
@@ -48,23 +76,23 @@
 
 syntax = "proto3";
 
-package geng.core.v1;
+package geng.core.v2;
 
 // NAMES
 
 // A canonical module name: `gren-lang/core:Basics`. `Gren.Package.Name` is an
 // author and a project, and `ModuleName.Canonical` carries no version.
 message ModuleName {
-  string author = 1;   // "gren-lang"
-  string project = 2;  // "core"
-  string module = 3;   // "Basics"
+  uint32 author = 1;   // "gren-lang"
+  uint32 project = 2;  // "core"
+  uint32 module = 3;   // "Basics"
 }
 
 // Core has no unqualified globals: `EVar` is always a local binder and
 // `EGlobal` always carries the module it came from.
 message QualName {
   ModuleName home = 1;
-  string name = 2;
+  uint32 name = 2;
 }
 
 // The unit for a nullary `oneof` member. Two bytes on the wire — a tag and a
@@ -96,7 +124,7 @@ message FileEntry {
 
 message Type {
   oneof type {
-    string var = 1;      // TVar
+    uint32 var = 1;      // TVar
     TCon con = 2;
     TFun fun = 3;
     TRecord record = 4;
@@ -121,18 +149,18 @@ message TFun {
 // Fields alphabetical.
 message TRecord {
   repeated FieldType fields = 1;
-  optional string row = 2;
+  optional uint32 row = 2;
 }
 
 message FieldType {
-  string field = 1;
+  uint32 field = 1;
   Type type = 2;
 }
 
 // Quantification and its constraints together. D11 keeps constraints
 // single-parameter, which is what keeps resolution decidable.
 message TForall {
-  repeated string vars = 1;
+  repeated uint32 vars = 1;
   repeated Constraint constraints = 2;
   Type body = 3;
 }
@@ -148,7 +176,7 @@ message Constraint {
 // a published, semver-relevant property (`classes.md` §2.4).
 message DataDecl {
   QualName name = 1;
-  repeated string params = 2;
+  repeated uint32 params = 2;
   Transparency transparency = 3;
   repeated Ctor ctors = 4;
   repeated QualName classes = 5;  // the published class set
@@ -168,13 +196,13 @@ enum Transparency {
 
 message ClassDecl {
   QualName name = 1;
-  string param = 2;
+  uint32 param = 2;
   Openness openness = 3;
   repeated MethodSig methods = 4;
 }
 
 message MethodSig {
-  string name = 1;
+  uint32 name = 1;
   Type type = 2;
 }
 
@@ -194,7 +222,7 @@ message InstanceDecl {
 }
 
 message MethodImpl {
-  string name = 1;
+  uint32 name = 1;
   Expr body = 2;
 }
 
@@ -207,23 +235,36 @@ enum Origin {
 
 // One compiled module's Core. This is what a `.corepb` holds.
 message Module {
-  ModuleName name = 1;
-  repeated FileEntry files = 2;
-  repeated DataDecl data_decls = 3;
-  repeated ClassDecl classes = 4;
-  repeated InstanceDecl instances = 5;
+  // THE STRING TABLE (D92). Every name, field, package part, module part and
+  // text literal in the module, exactly once, in ascending UTF-8 byte order,
+  // with no duplicate and no empty entry. Everything else in this schema that
+  // was a `string` in version 1 is a 1-based index into it.
+  //
+  // It is tag 1 so that rule 1's ascending order puts it on the wire before
+  // anything that indexes into it, and a reader needs no second pass.
+  //
+  // The order is the whole of what makes the table reproducible by a second
+  // frontend, and it is deliberately a property of the content rather than of
+  // any traversal: two frontends that walked a module differently would still
+  // sort the same set the same way. C6 is the discipline it follows.
+  repeated string strings = 1;
+  ModuleName name = 2;
+  repeated FileEntry files = 3;
+  repeated DataDecl data_decls = 4;
+  repeated ClassDecl classes = 5;
+  repeated InstanceDecl instances = 6;
   // Top-level bindings, in C14's order. `Core.Order` implements it and the
   // wire format inherits it: a list is written in the order the list is in.
-  repeated Bind defs = 6;
+  repeated Bind defs = 7;
   // The names of top-level bindings that are part of a recursive group, so a
   // backend that needs to emit them together can.
-  repeated RecGroup defs_rec = 7;
-  repeated QualName exports = 8;
+  repeated RecGroup defs_rec = 8;
+  repeated QualName exports = 9;
   // The `effect module` manager this module declares, if it declares one.
   // Absent once `portable-core.md` P3 lands.
-  optional Manager manager = 9;
-  repeated Port ports = 10;
-  optional Main main = 11;
+  optional Manager manager = 10;
+  repeated Port ports = 11;
+  optional Main main = 12;
 }
 
 message RecGroup {
@@ -314,7 +355,7 @@ message Expr {
   Type type = 1;
   Span span = 2;
   oneof node {
-    string var = 3;         // EVar, a local binder
+    uint32 var = 3;         // EVar, a local binder
     QualName global = 4;    // EGlobal, top-level or imported
     Literal lit = 5;
     Abs lam = 6;            // ELam, n-ary (C3)
@@ -385,13 +426,13 @@ message EUpdate {
 }
 
 message FieldExpr {
-  string field = 1;
+  uint32 field = 1;
   Expr value = 2;
 }
 
 message EAccess {
   Expr base = 1;
-  string field = 2;
+  uint32 field = 2;
 }
 
 message EArray {
@@ -408,12 +449,12 @@ message EPrim {
 // Enter a join. Tail position only, and it names a join in scope; that rule is
 // what lets every backend compile it to a jump.
 message EJump {
-  string join = 1;
+  uint32 join = 1;
   repeated Expr args = 2;
 }
 
 message ETyLam {
-  repeated string vars = 1;
+  repeated uint32 vars = 1;
   Expr body = 2;
 }
 
@@ -426,7 +467,7 @@ message ETyApp {
 // enforces it.
 message Crash {
   CrashKind kind = 1;
-  optional string todo = 2;
+  optional uint32 todo = 2;
 }
 
 enum CrashKind {
@@ -437,7 +478,7 @@ enum CrashKind {
 }
 
 message Binder {
-  string name = 1;
+  uint32 name = 1;
   Type type = 2;
   Span span = 3;
 }
@@ -477,7 +518,7 @@ message PRecord {
 }
 
 message FieldPattern {
-  string field = 1;
+  uint32 field = 1;
   Pattern pattern = 2;
 }
 
@@ -521,7 +562,7 @@ message Literal {
     float f32 = 6;    // LFloat32
     sint32 char = 7;  // LChar, a Unicode scalar value (C8)
 
-    string str = 8;     // LString
+    uint32 str = 8;     // LString
 
     // LIntLegacy. Transitional; removed at M1b.
     //
