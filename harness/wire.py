@@ -10,7 +10,7 @@ written frontends produce **byte-identical** Core for the same program. There is
 one frontend today, so that test cannot run. What can run is the half of it that
 does not need a second *frontend* — a second **codec**.
 
-So this file is one. It parses `schema/geng/core/v2.proto` and drives a
+So this file is one. It parses `schema/geng/core/v3.proto` and drives a
 protobuf encoder and decoder from the schema alone, in a different language,
 written to a different strategy: the Haskell reader walks the schema's fields in
 order and takes each one if it is next (which is how it enforces rule 1 for
@@ -21,7 +21,7 @@ these do not.
 Five checks, and two of them are reports rather than pass/fail:
 
   1. **Schema agreement.** Every `.corepb` the fork writes decodes here, using
-     the schema and nothing else. A tag that drifted between `v2.proto` and
+     the schema and nothing else. A tag that drifted between `v3.proto` and
      `Core.Wire.Encode` fails here and nowhere else — there is no `protoc` in
      the toolchain and D88 says there will not be one, so this parser is what
      keeps the schema from becoming a document nothing reads.
@@ -70,18 +70,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-SCHEMA = REPO / "schema" / "geng" / "core" / "v2.proto"
+SCHEMA = REPO / "schema" / "geng" / "core" / "v3.proto"
 OUT = HERE / "wire"
 WORK = Path(tempfile.gettempdir()) / "geng-wire"
 
 MAGIC = b"GENGCORE"
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 # --------------------------------------------------------------------------
 # the schema
 #
-# A parser for the dialect `v2.proto` uses and no more: message, enum, oneof,
+# A parser for the dialect `v3.proto` uses and no more: message, enum, oneof,
 # optional, repeated, and comments. It is deliberately strict -- an unexpected
 # line is an error rather than something skipped -- because a schema this file
 # silently half-understood would make check 1 a check of nothing.
@@ -419,9 +419,38 @@ def decode_message(
 
     if name == "Module":
         check_string_table(out.get("strings", []), base)
+        check_qual_table(out.get("names", []), out.get("strings", []), base)
 
     census.add_own(name, prefix + len(data) - sub_bytes, in_type)
     return out
+
+
+def check_qual_table(names: list[dict], strings: list[bytes], base: int) -> None:
+    """D93's order, checked over the content the way the schema states it.
+
+    (author, project, module, name), each compared as UTF-8 bytes. The entries
+    hold string *indices*, and comparing those is comparing the strings — the
+    string table is in byte order and its indices are handed out in that order,
+    so index order is byte order. `check_string_table` has already established
+    the premise, which is what makes the shortcut sound rather than convenient.
+    """
+
+    def key(entry: dict) -> tuple[int, int, int, int]:
+        home = entry.get("home", {})
+        return (
+            home.get("author", 0),
+            home.get("project", 0),
+            home.get("module", 0),
+            entry.get("name", 0),
+        )
+
+    keys = [key(n) for n in names]
+    if any(a >= b for a, b in zip(keys, keys[1:])):
+        raise Invalid(
+            f"byte {base}: the qualified-name table is not in ascending "
+            "(author, project, module, name) order"
+        )
+    del strings
 
 
 def check_string_table(strings: list[bytes], base: int) -> None:
@@ -574,68 +603,84 @@ def encode_file(schema: Schema, module: dict) -> bytes:
 
 
 def valid_minimum() -> bytes:
-    """The smallest well-formed Core file: a module with an empty name and no
-    string table at all, which is legal — a table with no entries is an absent
-    repeated field, not an empty one."""
-    return MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x12, 0x00])
+    """The smallest well-formed Core file: a module with an empty name and
+    neither table, which is legal — a table with no entries is an absent
+    repeated field, not an empty one.
+
+    `Module.name` is tag 3 in version 3: tag 1 is the string table and tag 2 is
+    the qualified-name table, both of which have to precede anything indexing
+    into them, which rule 1 arranges for free.
+    """
+    return MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY
 
 
-# A ModuleName with `author` set to index 1, which needs a table to resolve.
-NAME_INDEX_1 = bytes([0x12, 0x02, 0x08, 0x01])
+MODULE_NAME_EMPTY = bytes([0x1A, 0x00])  # Module.name = ModuleName{}
 
-# A DataDecl whose `name` is a QualName with an empty home: the smallest legal
-# one, and the vehicle for rule 3's cases since `params` is a packed field.
-DATA_DECL_HEAD = bytes([0x0A, 0x02, 0x0A, 0x00])
+# Module.name whose `author` is string index 1, which needs a table to resolve.
+MODULE_NAME_INDEX_1 = bytes([0x1A, 0x02, 0x08, 0x01])
 
 
-def data_decls(payload: bytes) -> bytes:
-    """Module.data_decls (tag 4) holding one DataDecl."""
-    body = DATA_DECL_HEAD + payload
-    return bytes([0x22, len(body)]) + body
+def strings(*items: bytes) -> bytes:
+    """Module.strings (tag 1), one record each."""
+    return b"".join(bytes([0x0A, len(i)]) + i for i in items)
+
+
+def qual_entry(author: int) -> bytes:
+    """One Module.names entry (tag 2): a QualName whose home names one author."""
+    home = bytes([0x08, author])
+    body = bytes([0x0A, len(home)]) + home
+    return bytes([0x12, len(body)]) + body
+
+
+def rec_group(payload: bytes) -> bytes:
+    """Module.defs_rec (tag 9) holding one RecGroup — the vehicle for rule 3,
+    since `RecGroup.names` is a packed repeated uint32."""
+    return bytes([0x4A, len(payload)]) + payload
 
 
 # Each entry is (name, bytes, what the Haskell reader must say, who must refuse
-# it). Almost every case is refused by BOTH readers; the exception is marked
-# HASKELL_ONLY and is a real limit rather than an oversight.
+# it). Almost every case is refused by BOTH readers; the exceptions are marked
+# HASKELL_ONLY and are a real limit rather than an oversight.
 #
-# **The schema cannot say which `uint32` is a string index.** D92 made thirty
-# fields indices into `Module.strings`, and in the `.proto` they are ordinary
-# `uint32`s -- indistinguishable from `Ctor.tag`, `Span.start_row` or
-# `EPrim.op`. So a codec driven by the schema alone can check the framing, the
-# ordering, the presence rules and the table's own invariants, and it cannot
-# check that an index points at anything. That is the second layer B6 predicted
-# interning would put on any generated codec, showing up in the one place it
-# could be measured rather than argued about.
+# **The schema cannot say which `uint32` is an index.** D92 made thirty fields
+# indices into `Module.strings` and D93 made twenty more indices into
+# `Module.names`, and in the `.proto` they are ordinary `uint32`s —
+# indistinguishable from `Ctor.tag`, `Span.start_row` or `EPrim.op`. So a codec
+# driven by the schema alone can check the framing, the ordering, the presence
+# rules and both tables' own invariants, and it cannot check that an index
+# points at anything. That is the second layer B6 predicted interning would put
+# on any generated codec, showing up in the one place it could be measured
+# rather than argued about.
 BOTH = "both"
 HASKELL_ONLY = "haskell"
 
 MALFORMED: list[tuple[str, bytes, str, str]] = [
     (
         "bad-magic",
-        b"NOTACORE" + bytes([SCHEMA_VERSION, 0x12, 0x00]),
+        b"NOTACORE" + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY,
         "not a Core file",
         BOTH,
     ),
     (
         "future-version",
-        MAGIC + bytes([SCHEMA_VERSION + 1, 0x12, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION + 1]) + MODULE_NAME_EMPTY,
         f"schema version {SCHEMA_VERSION + 1}",
         BOTH,
     ),
     (
         "non-minimal-varint",
-        MAGIC + bytes([0x80 | SCHEMA_VERSION, 0x00, 0x12, 0x00]),
+        MAGIC + bytes([0x80 | SCHEMA_VERSION, 0x00]) + MODULE_NAME_EMPTY,
         "not minimally encoded",
         BOTH,
     ),
     (
         "unknown-field",
-        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00, 0x6A, 0x00]),
-        "unknown field 13",
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x00]),
+        "unknown field 14",
         BOTH,
     ),
     (
-        # name (2), then an empty Main (12), then an empty RecGroup (8). All
+        # name (3), then an empty Main (13), then an empty RecGroup (9). All
         # three are well-formed on their own; only the order is wrong.
         #
         # The direction matters, and it is a property of the sequential reader
@@ -644,13 +689,17 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # arrives too *early* is simply not there when its turn comes and is
         # reported as missing. Both are refusals, which is what B7 asks for.
         "out-of-order",
-        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00, 0x62, 0x00, 0x42, 0x00]),
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + MODULE_NAME_EMPTY
+        + bytes([0x6A, 0x00])
+        + bytes([0x4A, 0x00]),
         "out of order",
         BOTH,
     ),
     (
         "repeated-singular",
-        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00, 0x12, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + MODULE_NAME_EMPTY,
         "out of order or repeated",
         BOTH,
     ),
@@ -658,13 +707,13 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # ModuleName.author written as index 0, which is the empty string and
         # therefore the default, and therefore must be absent.
         "present-with-default",
-        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x02, 0x08, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x1A, 0x02, 0x08, 0x00]),
         "holding its default",
         BOTH,
     ),
     (
         "wrong-wire-type",
-        MAGIC + bytes([SCHEMA_VERSION, 0x10, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x18, 0x00]),
         "wrong wire type",
         BOTH,
     ),
@@ -676,48 +725,76 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     ),
     (
         "truncated-submessage",
-        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x04, 0x08, 0x01]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x1A, 0x04, 0x08, 0x01]),
         "bytes",
         BOTH,
     ),
-    # D92's table, and the invariants that make it reproducible.
+    # D92's string table, and the invariants that make it reproducible.
     (
         "table-out-of-order",
-        MAGIC + bytes([SCHEMA_VERSION, 0x0A, 0x01]) + b"b" + bytes([0x0A, 0x01]) + b"a" + bytes([0x12, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION]) + strings(b"b", b"a") + MODULE_NAME_EMPTY,
         "ascending",
         BOTH,
     ),
     (
         "table-duplicate",
-        MAGIC + bytes([SCHEMA_VERSION, 0x0A, 0x01]) + b"a" + bytes([0x0A, 0x01]) + b"a" + bytes([0x12, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION]) + strings(b"a", b"a") + MODULE_NAME_EMPTY,
         "ascending",
         BOTH,
     ),
     (
         "table-empty-entry",
-        MAGIC + bytes([SCHEMA_VERSION, 0x0A, 0x00, 0x12, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION]) + strings(b"") + MODULE_NAME_EMPTY,
         "empty entry",
         BOTH,
     ),
     (
-        # An index with no table behind it. Version 1 could not express this
-        # failure at all, because a string carried itself.
         "index-past-the-table",
-        MAGIC + bytes([SCHEMA_VERSION]) + NAME_INDEX_1,
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_INDEX_1,
         "past the end of the table",
         HASKELL_ONLY,
     ),
-    # Rule 3, which version 1 had no instance of. `DataDecl.params` is a
-    # repeated uint32 and must be one packed run.
+    # D93's name table. Two entries whose authors are "b" then "a", so the table
+    # is descending by the first component of D93's key.
+    (
+        "name-table-out-of-order",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a", b"b")
+        + qual_entry(2)
+        + qual_entry(1)
+        + MODULE_NAME_EMPTY,
+        "ascending (author, project, module, name)",
+        BOTH,
+    ),
+    (
+        # Module.exports is a packed list of qualified-name indices, and there
+        # is no name table behind it.
+        "name-index-past-the-table",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + MODULE_NAME_EMPTY
+        + bytes([0x52, 0x01, 0x01]),
+        "past the end of the table",
+        HASKELL_ONLY,
+    ),
+    # Rule 3, which version 1 had no instance of. `RecGroup.names` is a repeated
+    # uint32 and must be one packed run.
     (
         "unpacked-repeated-scalar",
-        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00]) + data_decls(bytes([0x10, 0x01])),
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + MODULE_NAME_EMPTY
+        + rec_group(bytes([0x08, 0x01])),
         "wrong wire type",
         BOTH,
     ),
     (
         "empty-packed-field",
-        MAGIC + bytes([SCHEMA_VERSION, 0x12, 0x00]) + data_decls(bytes([0x12, 0x00])),
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + MODULE_NAME_EMPTY
+        + rec_group(bytes([0x0A, 0x00])),
         "holding its default",
         BOTH,
     ),

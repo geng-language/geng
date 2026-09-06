@@ -497,6 +497,34 @@ from a run.
       no reader sees version 1's tags, where D91's case keeps the same wire type
       and so still needs a fresh one.*
 
+      *__And the qualified-name table after it: D93, §B20.__ Schema version 3,
+      and __1,484,152 → 922,056 bytes, 70% below the flat encoding__, with both
+      tables together costing 4.9%. §B19 ranked this first; §B6 had ranked it
+      nowhere, because the cost it removes — a name being a nested message —
+      did not exist until the string table removed the letters.*
+
+      *Two things D93 settled that D92 had left implicit. __The sort rule is
+      stated over the content, not the encoded bytes__: a string's encoding is
+      its content, so byte order was both, but a `QualName`'s encoding is four
+      varints and their widths would decide the order. And __the derived
+      `Ord QualName` is not that order__ — it compares the module before the
+      package — which is C6's hazard exactly, so the comparator is written out
+      in both codecs. Strings got away with the derived instance only because
+      `Ord (Utf8 t)` is byte order, which was checked rather than assumed.*
+
+      *The one bug was the tables' dependency on each other: the name table's
+      entries index into the __string__ table, so collecting a qualified name
+      has to collect its four strings. That is also why the string table is tag
+      1 and the name table is tag 2.*
+
+      *__The third measurement puts §B6's original proposal genuinely first.__
+      Type structure is 56.3%, spans are 22.5% (unmoved at 207,224 bytes through
+      all three versions — its share tripled and then doubled by everything
+      around it shrinking), and names are down from 47.3% to 4.0%. `Type` and
+      `TCon` are near-equal at 209,428 and 203,240, which says the `oneof`
+      wrapper costs as much as what it wraps. §B20 ranks the three candidates;
+      none is taken.*
+
       *Still open behind it, and not C10's: __the artifact cache__, whose four
       comments in the fork now have the file format they were waiting on and
       still no `d.dat` reader.*

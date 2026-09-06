@@ -18,8 +18,8 @@
 //   1. Fields serialized in ascending tag order.
 //   2. Minimal varint encoding; no redundant leading continuation bytes.
 //   3. `repeated` scalar fields always packed. Version 1 had no instance of
-//      this rule; version 2 has three — `TForall.vars`, `DataDecl.params` and
-//      `ETyLam.vars` — because a list of names became a list of indices.
+//      this rule; version 2 gave it three and version 3 gives it four more, as
+//      each list of names or qualified names became a list of indices.
 //   4. No `map` fields. Maps are `repeated` key-value messages sorted by key.
 //   5. Implicit-presence fields are omitted when they hold their default.
 //      `optional` fields have explicit presence and are written exactly when
@@ -29,17 +29,24 @@
 //   6. Unknown fields are a hard error on read, not preserved.
 //   7. No `Any`, no extensions, no imports.
 //
-// STRINGS ARE INDICES (D92). Every field that held a `string` in version 1
+// STRINGS AND QUALIFIED NAMES ARE INDICES (D92, D93). Every field that held a `string` in version 1
 // holds a `uint32` here: a __1-based__ index into `Module.strings`, where __0
 // means the empty string__ and is not in the table. One-based is what keeps
 // rule 5 meaning what it meant — an omitted implicit-presence field reads back
 // as index 0, which is the empty string, which is what an omitted `string`
 // meant in version 1.
 //
-// The measurement that forced it is `harness/wire/SIZES.txt`: in version 1,
-// `ModuleName` alone was __45.6% of the file__ and names together were 69%,
-// because a `TCon`'s head is a `QualName` is a `ModuleName` is `gren-lang` +
-// `core` + `Basics` written out, tens of thousands of times.
+// A `QualName` is the same, one version later: a 1-based index into
+// `Module.names`, with 0 meaning absent.
+//
+// Both were forced by `harness/wire/SIZES.txt`, and the two measurements said
+// different things. In version 1, `ModuleName` alone was __45.6% of the file__
+// and names together were 69%, because a `TCon`'s head is a `QualName` is a
+// `ModuleName` is `gren-lang` + `core` + `Basics` written out, tens of thousands
+// of times. Interning the strings halved the file — and left `ModuleName` and
+// `QualName` at __47.3%__, because what remained was not the letters but the
+// __shape__: a nested message with a key, a length and three varint indices, at
+// every one of those occurrences. Version 3 is that shape removed.
 //
 // THE FILE. A `.corepb` is not a bare message. It is:
 //
@@ -48,9 +55,10 @@
 //     <varint>     the schema version below
 //     <bytes>      one `Module`, to the end of the file
 //
-// SCHEMA VERSION 2. Bumped by hand for any change that is not a pure addition
-// at an unused tag. Version 1 held its strings inline; version 2 interns them
-// (D92), which changes the type of thirty fields and renumbers `Module`.
+// SCHEMA VERSION 3. Bumped by hand for any change that is not a pure addition
+// at an unused tag. Version 1 held its strings and its qualified names inline;
+// version 2 interned the strings (D92) and version 3 interns the qualified names
+// (D93). Each changed the type of a class of fields and renumbered `Module`.
 //
 // __Tags are reused across that bump, and it is not a contradiction of the rule
 // below.__ What that rule protects against is a reader mistaking one version's
@@ -134,7 +142,7 @@ message Type {
 
 // `Int`, `Array a`, `Dict k v`, `MyType a b`.
 message TCon {
-  QualName name = 1;
+  uint32 name = 1;
   repeated Type args = 2;
 }
 
@@ -166,7 +174,7 @@ message TForall {
 }
 
 message Constraint {
-  QualName class_name = 1;
+  uint32 class_name = 1;
   Type type = 2;
 }
 
@@ -175,15 +183,15 @@ message Constraint {
 // Preserved into Core because backends need layout and because the class set is
 // a published, semver-relevant property (`classes.md` §2.4).
 message DataDecl {
-  QualName name = 1;
+  uint32 name = 1;
   repeated uint32 params = 2;
   Transparency transparency = 3;
   repeated Ctor ctors = 4;
-  repeated QualName classes = 5;  // the published class set
+  repeated uint32 classes = 5;  // the published class set
 }
 
 message Ctor {
-  QualName name = 1;
+  uint32 name = 1;
   uint32 tag = 2;
   repeated Type fields = 3;
 }
@@ -195,7 +203,7 @@ enum Transparency {
 }
 
 message ClassDecl {
-  QualName name = 1;
+  uint32 name = 1;
   uint32 param = 2;
   Openness openness = 3;
   repeated MethodSig methods = 4;
@@ -215,7 +223,7 @@ enum Openness {
 }
 
 message InstanceDecl {
-  QualName class_name = 1;
+  uint32 class_name = 1;
   Type head = 2;
   Origin origin = 3;
   repeated MethodImpl methods = 4;
@@ -248,27 +256,41 @@ message Module {
   // any traversal: two frontends that walked a module differently would still
   // sort the same set the same way. C6 is the discipline it follows.
   repeated string strings = 1;
-  ModuleName name = 2;
-  repeated FileEntry files = 3;
-  repeated DataDecl data_decls = 4;
-  repeated ClassDecl classes = 5;
-  repeated InstanceDecl instances = 6;
+  // THE QUALIFIED-NAME TABLE (D93). Every `QualName` the module mentions, once,
+  // ordered by (author, project, module, name), each part compared as UTF-8
+  // bytes. Everything else in this schema that was a `QualName` in version 2 is
+  // a 1-based index into it.
+  //
+  // It is tag 2 for the reason the string table is tag 1: rule 1's ascending
+  // order puts it on the wire before anything that indexes into it. Its own
+  // entries index into the string table, which is why that one comes first.
+  //
+  // __The order is stated over the content and not over the encoded bytes__,
+  // which is where D92's rule needed generalizing: a string's encoding *is* its
+  // content, so byte order was both; a `QualName`'s encoding is four varints,
+  // and sorting those would let an index's varint width decide the order.
+  repeated QualName names = 2;
+  ModuleName name = 3;
+  repeated FileEntry files = 4;
+  repeated DataDecl data_decls = 5;
+  repeated ClassDecl classes = 6;
+  repeated InstanceDecl instances = 7;
   // Top-level bindings, in C14's order. `Core.Order` implements it and the
   // wire format inherits it: a list is written in the order the list is in.
-  repeated Bind defs = 7;
+  repeated Bind defs = 8;
   // The names of top-level bindings that are part of a recursive group, so a
   // backend that needs to emit them together can.
-  repeated RecGroup defs_rec = 8;
-  repeated QualName exports = 9;
+  repeated RecGroup defs_rec = 9;
+  repeated uint32 exports = 10;
   // The `effect module` manager this module declares, if it declares one.
   // Absent once `portable-core.md` P3 lands.
-  optional Manager manager = 10;
-  repeated Port ports = 11;
-  optional Main main = 12;
+  optional Manager manager = 11;
+  repeated Port ports = 12;
+  optional Main main = 13;
 }
 
 message RecGroup {
-  repeated QualName names = 1;
+  repeated uint32 names = 1;
 }
 
 // A module's entry point, as a declaration (C19, D85).
@@ -298,12 +320,12 @@ enum MainKind {
 // enforces both.
 message Manager {
   ManagerKind kind = 1;
-  repeated QualName entries = 2;
-  QualName init = 3;
-  QualName on_effects = 4;
-  QualName on_self_msg = 5;
-  optional QualName cmd_map = 6;
-  optional QualName sub_map = 7;
+  repeated uint32 entries = 2;
+  uint32 init = 3;
+  uint32 on_effects = 4;
+  uint32 on_self_msg = 5;
+  optional uint32 cmd_map = 6;
+  optional uint32 sub_map = 7;
 }
 
 enum ManagerKind {
@@ -356,7 +378,7 @@ message Expr {
   Span span = 2;
   oneof node {
     uint32 var = 3;         // EVar, a local binder
-    QualName global = 4;    // EGlobal, top-level or imported
+    uint32 global = 4;      // EGlobal, top-level or imported
     Literal lit = 5;
     Abs lam = 6;            // ELam, n-ary (C3)
     App app = 7;            // EApp, n-ary (C3)
@@ -411,7 +433,7 @@ message ECase {
 }
 
 message ECtor {
-  QualName name = 1;
+  uint32 name = 1;
   uint32 tag = 2;
   repeated Expr args = 3;
 }
@@ -508,7 +530,7 @@ message Pattern {
 }
 
 message PCtor {
-  QualName name = 1;
+  uint32 name = 1;
   uint32 tag = 2;
   repeated Pattern args = 3;
 }

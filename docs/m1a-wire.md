@@ -907,3 +907,101 @@ guessed:
 
 §B6's sort rule carries to any of them unchanged. What has changed is which one
 is first, and that only a measurement could say.
+
+## B20 · The qualified-name table, and the third measurement — **D93**
+
+**D93 · Qualified names are interned; the type table is next and is not taken.**
+`Module` carries a table of every `QualName` it mentions, once, ordered by
+**(author, project, module, name)**, each part compared as UTF-8 bytes. Every
+field that held a `QualName` in version 2 holds a 1-based index into it. Schema
+version 3.
+
+§B19 ranked this first and §B6 had ranked it nowhere: §B6 proposed a string
+table and a type table, and the thing that turned out to be worth doing between
+them was a table §B6 did not think of, because the cost it removes did not exist
+until the string table existed. Version 1's problem was what a name spelled.
+Version 2's was that a name is a nested message at all. Version 3 removes the
+message.
+
+### The order is stated over the content, which is where D92's rule generalized
+
+§B6 said "sorted by their own encoded bytes". For a string that is both, because
+a string's encoding *is* its content. For a `QualName` it is wrong: the encoding
+is four varints, so sorting by it would let an index's varint width decide the
+order — 127 and 128 differ in length, not just in value. So the rule generalizes
+to **a total order stated over the content**, which for strings is byte order and
+for qualified names is the tuple.
+
+**And the derived instance is not that order.** `Ord QualName` compares
+`_qnHome` first, and `Ord ModuleName.Canonical` compares the *module* before the
+*package* — so the derived order is (module, author, project, name). A perfectly
+good total order, and a surprising one for a second frontend to have to
+reproduce. This is C6's hazard in its purest form: the instance is right there,
+it works, and reading it is the only way to find out what it does. Strings got
+away with the derived instance because `Ord (Utf8 t)` *is* UTF-8 byte order —
+checked, not assumed (§B19). Qualified names do not, so `qualOrder` is written
+out in both codecs.
+
+### The one bug, and it is the tables' dependency on each other
+
+`withQual` collected the qualified name and not its four strings. The name
+table's entries index into the **string** table, so a `QualName` that is only
+ever *seen* as an index still puts four strings into the table it indexes into —
+and the collecting pass is the only place that can know it. Every module failed
+with `"Basics" is not in the string table`.
+
+That is why the string table is tag 1 and the name table is tag 2: **the tables
+are ordered by their dependency**, both on the wire (rule 1 delivers the string
+table first, so a reader needs no second pass) and in the encoder (the string
+table is resolved before the name table's entries can be written).
+
+### The third measurement
+
+`harness/wire/SIZES.txt`, 63 modules:
+
+| | v1, flat | v2, strings | v3, + names |
+|---|---|---|---|
+| encoded | 3,088,805 | 1,484,152 | **922,056** |
+| against v1 | — | −52% | **−70%** |
+| under a `Type` | 80.2% | 70.8% | 56.3% |
+| both tables | — | 44,434 | 45,445 (4.9%) |
+
+**The two tables together cost 4.9% and have taken 70% off.**
+
+And the ranking has flipped again, to the one §B6 proposed in the first place:
+
+| | bytes | share |
+|---|---|---|
+| `Type`, `TCon`, `FieldType`, `TFun`, `TRecord` | 519,495 | **56.3%** |
+| `Span` | 207,224 | **22.5%** |
+| `Expr` framing | 46,920 | 5.1% |
+| the two tables | 45,445 | 4.9% |
+| `ModuleName` + `QualName` (now only the table's own entries) | 36,564 | 4.0% |
+
+Names went from **47.3% to 4.0%**, and what is left of them is the table itself.
+
+**`Type` and `TCon` are almost exactly equal — 209,428 against 203,240 — and
+that is the interesting number.** `Type` is a message whose only content is a
+`oneof`, so every type on the wire pays a key and a length for the wrapper and
+*again* for the `TCon` inside it. The wrapper costs as much as the thing it
+wraps. A type table collapses both into one varint per occurrence; inlining the
+`oneof` into each parent would collapse one of them and is the cheaper, smaller
+move.
+
+**`Span` has not moved once**: 207,224 bytes in version 2 and 207,224 in version
+3, the same bytes it was in version 1. Its share has gone 6% → 14% → 22.5%
+purely by everything around it shrinking. It is now the second-largest line in
+the file and nothing has been proposed for it; the lever there is delta encoding
+against a parent, not a table.
+
+### What the next table would be, in order
+
+Not taken. Third time of asking, and the ranking has been different each time:
+
+1. **A `Type` table**, §B6's original proposal, now measurably first: **56.3%**.
+   Sorting it needs the same care as D93's — a type's encoding is not its
+   content — and §B6's "whole entries, not hash-consed" argument should be
+   re-read against a measurement rather than taken as written.
+2. **Spans**, 22.5%, where the lever is delta encoding rather than a table.
+3. **The `Type` wrapper alone**, if a table is too much: inlining the `oneof`
+   into its parents is roughly half of item 1 for much less machinery.
