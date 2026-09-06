@@ -396,13 +396,21 @@ from a run.
       the depth is ten million now, which is SIGSEGV without and constant stack
       with.*
 
-### M1a — the Core wire format (brief written, nothing built)
+### M1a — the Core wire format (decided, being built)
 
 - [ ] **C10's serializer** — M1a's last unbuilt deliverable. `DESIGN.md`'s M1a
       is "define typed Core, lower `Canonical` → Core, __serialize it__, and
       re-target the JS backend onto Core"; three of the four verbs are done.
       *Brief written 2026-09-06: `docs/m1a-wire.md` §B1–§B14, in the shape §J,
-      §F and §X took. Ten proposals and three questions handed back.*
+      §F and §X took. All ten proposals taken the same day and all three
+      questions answered — §B15 is the record and __D88–D91__ are the four that
+      got numbers. The schema is `schema/geng/core/v1.proto`, 541 lines,
+      written to be read beside `Core.AST`.*
+
+      *The one proposal amended by its answer is __D89__: §B6 argued for a
+      sorted string table and a sorted type table from arithmetic, and the
+      arithmetic is not a measurement. The flat 1:1 encoding is built and
+      measured first, and §B6's sort rule stands for when the tables land.*
 
       *What the spike bought by going first (§X15): it heard "Core needs a new
       node" and the answer was no. 17 entries `Low` derived, 2 assumed, 1

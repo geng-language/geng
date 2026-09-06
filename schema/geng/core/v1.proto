@@ -1,0 +1,544 @@
+// The Core IR wire format.
+//
+// `docs/core.md` C10 is the decision, `docs/m1a-wire.md` is the brief, and
+// `compiler/src/Core/AST.hs` in the fork is what this describes. Read it beside
+// that file: every message here corresponds to a Haskell declaration there and
+// the correspondence is meant to be checkable by eye.
+//
+// This schema is the definition of record for every implementation — the
+// Haskell frontend's hand-written codec (D88), the Geng one `geng protobuf`
+// will generate at M1b (`packaging.md` K5), and any later Rust component. The
+// bytes are protobuf and any protobuf tool can read them; what no protobuf
+// library can do is *write* them, because C10's canonical profile makes an
+// unknown field a hard error and preserving unknown fields is required proto3
+// behaviour. D88 is that argument.
+//
+// THE CANONICAL PROFILE (C10, and the reader enforces all of it — D89's §B7):
+//
+//   1. Fields serialized in ascending tag order.
+//   2. Minimal varint encoding; no redundant leading continuation bytes.
+//   3. `repeated` scalar fields always packed.
+//   4. No `map` fields. Maps are `repeated` key-value messages sorted by key.
+//   5. Implicit-presence fields are omitted when they hold their default.
+//      `optional` fields have explicit presence and are written exactly when
+//      the Haskell `Maybe` is `Just`, whatever the value. A `oneof` member is
+//      always written when selected, default value or not — otherwise `LInt 0`
+//      could not be encoded.
+//   6. Unknown fields are a hard error on read, not preserved.
+//   7. No `Any`, no extensions, no imports.
+//
+// THE FILE. A `.corepb` is not a bare message. It is:
+//
+//     "GENGCORE"   8 bytes, so a wrong file is diagnosable rather than a
+//                  varint parse error at offset 0
+//     <varint>     the schema version below
+//     <bytes>      one `Module`, to the end of the file
+//
+// SCHEMA VERSION 1. Bumped by hand for any change that is not a pure addition
+// at an unused tag. It is the schema's version and nothing else — not the
+// compiler's, not a build hash, not a timestamp — because byte-identical Core
+// is the gate and a stamp that varies between two builds of one compiler would
+// break it before the second frontend existed.
+//
+// TAGS ARE FOREVER. A tag is never reused across a schema version, and an enum
+// gets its codes from an append-only table in the source rather than from
+// constructor order (`Core.Prim.allPrims` is the pattern). Reordering a data
+// declaration is an edit no reviewer would stop, and it must not silently
+// reinterpret every previously serialized module.
+
+syntax = "proto3";
+
+package geng.core.v1;
+
+// NAMES
+
+// A canonical module name: `gren-lang/core:Basics`. `Gren.Package.Name` is an
+// author and a project, and `ModuleName.Canonical` carries no version.
+message ModuleName {
+  string author = 1;   // "gren-lang"
+  string project = 2;  // "core"
+  string module = 3;   // "Basics"
+}
+
+// Core has no unqualified globals: `EVar` is always a local binder and
+// `EGlobal` always carries the module it came from.
+message QualName {
+  ModuleName home = 1;
+  string name = 2;
+}
+
+// The unit for a nullary `oneof` member. Two bytes on the wire — a tag and a
+// zero length — and unambiguous, where an implicit-presence scalar would not
+// be.
+message Unit {}
+
+// SPANS
+
+// C5: every node carries one. `file` indexes `Module.files`.
+message Span {
+  uint32 file = 1;
+  uint32 start_row = 2;
+  uint32 start_col = 3;
+  uint32 end_row = 4;
+  uint32 end_col = 5;
+}
+
+// One entry of the table a module's spans index into. C5 keeps a module name
+// rather than a path: a path is where a machine happened to keep the source,
+// and byte-identical Core cannot survive one. Rule 4's sorted key-value
+// messages, sorted by `id`.
+message FileEntry {
+  uint32 id = 1;
+  ModuleName name = 2;
+}
+
+// TYPES
+
+message Type {
+  oneof type {
+    string var = 1;      // TVar
+    TCon con = 2;
+    TFun fun = 3;
+    TRecord record = 4;
+    TForall forall = 5;
+  }
+}
+
+// `Int`, `Array a`, `Dict k v`, `MyType a b`.
+message TCon {
+  QualName name = 1;
+  repeated Type args = 2;
+}
+
+// n-ary per C3: the argument list is the function's real arity, not a chain of
+// one-argument arrows to be recovered by analysis.
+message TFun {
+  repeated Type args = 1;
+  Type result = 2;
+}
+
+// Closed when `row` is absent, open with a row variable when it is present.
+// Fields alphabetical.
+message TRecord {
+  repeated FieldType fields = 1;
+  optional string row = 2;
+}
+
+message FieldType {
+  string field = 1;
+  Type type = 2;
+}
+
+// Quantification and its constraints together. D11 keeps constraints
+// single-parameter, which is what keeps resolution decidable.
+message TForall {
+  repeated string vars = 1;
+  repeated Constraint constraints = 2;
+  Type body = 3;
+}
+
+message Constraint {
+  QualName class_name = 1;
+  Type type = 2;
+}
+
+// DECLARATIONS
+
+// Preserved into Core because backends need layout and because the class set is
+// a published, semver-relevant property (`classes.md` §2.4).
+message DataDecl {
+  QualName name = 1;
+  repeated string params = 2;
+  Transparency transparency = 3;
+  repeated Ctor ctors = 4;
+  repeated QualName classes = 5;  // the published class set
+}
+
+message Ctor {
+  QualName name = 1;
+  uint32 tag = 2;
+  repeated Type fields = 3;
+}
+
+// `classes.md` §2.5. An abstract type derives nothing implicitly.
+enum Transparency {
+  TRANSPARENCY_TRANSPARENT = 0;
+  TRANSPARENCY_ABSTRACT = 1;
+}
+
+message ClassDecl {
+  QualName name = 1;
+  string param = 2;
+  Openness openness = 3;
+  repeated MethodSig methods = 4;
+}
+
+message MethodSig {
+  string name = 1;
+  Type type = 2;
+}
+
+// `Eq`, `Ord` and `Inspect` are open; `Num`, `Integral`, `Fractional` and
+// `Bits` are closed, and their membership is a table lookup with no solver cost
+// (`classes.md` §1.2).
+enum Openness {
+  OPENNESS_OPEN = 0;
+  OPENNESS_CLOSED = 1;
+}
+
+message InstanceDecl {
+  QualName class_name = 1;
+  Type head = 2;
+  Origin origin = 3;
+  repeated MethodImpl methods = 4;
+}
+
+message MethodImpl {
+  string name = 1;
+  Expr body = 2;
+}
+
+enum Origin {
+  ORIGIN_DERIVED = 0;
+  ORIGIN_WRITTEN = 1;
+}
+
+// MODULE
+
+// One compiled module's Core. This is what a `.corepb` holds.
+message Module {
+  ModuleName name = 1;
+  repeated FileEntry files = 2;
+  repeated DataDecl data_decls = 3;
+  repeated ClassDecl classes = 4;
+  repeated InstanceDecl instances = 5;
+  // Top-level bindings, in C14's order. `Core.Order` implements it and the
+  // wire format inherits it: a list is written in the order the list is in.
+  repeated Bind defs = 6;
+  // The names of top-level bindings that are part of a recursive group, so a
+  // backend that needs to emit them together can.
+  repeated RecGroup defs_rec = 7;
+  repeated QualName exports = 8;
+  // The `effect module` manager this module declares, if it declares one.
+  // Absent once `portable-core.md` P3 lands.
+  optional Manager manager = 9;
+  repeated Port ports = 10;
+  optional Main main = 11;
+}
+
+message RecGroup {
+  repeated QualName names = 1;
+}
+
+// A module's entry point, as a declaration (C19, D85).
+//
+// `main` is an ordinary binding and stays one; what is *not* a value is what a
+// runtime does with it, which depends on the binding's type and not its body.
+// `flags` is present exactly when `kind` is `MAIN_KIND_PROGRAM` — the decoder
+// enforces it — and is the same converter a port's payload gets.
+message Main {
+  MainKind kind = 1;
+  optional Converter flags = 2;
+}
+
+enum MainKind {
+  MAIN_KIND_STRING = 0;   // main : String, on the node platform
+  MAIN_KIND_HTML = 1;     // main : Html msg, on the browser platform
+  MAIN_KIND_PROGRAM = 2;  // main : Program flags model msg
+}
+
+// What an `effect module` declares (C17, D83). Registering a manager is a
+// load-time effect on a runtime's own dictionary, which is not a value any Gren
+// expression computes — so Core names the five functions and the kind, and each
+// backend assembles what its runtime wants. `portable-core.md` P3 deletes the
+// whole construct at M1b.
+//
+// `cmd_map` is present for CMD and FX; `sub_map` for SUB and FX. The decoder
+// enforces both.
+message Manager {
+  ManagerKind kind = 1;
+  repeated QualName entries = 2;
+  QualName init = 3;
+  QualName on_effects = 4;
+  QualName on_self_msg = 5;
+  optional QualName cmd_map = 6;
+  optional QualName sub_map = 7;
+}
+
+enum ManagerKind {
+  MANAGER_KIND_CMD = 0;
+  MANAGER_KIND_SUB = 1;
+  MANAGER_KIND_FX = 2;
+}
+
+// A `port`, as a declaration (C18, D84). The binder's name is also the wire
+// name the runtime registers the port under; they are the same name in the
+// source and there is no second one to carry.
+message Port {
+  Binder binder = 1;
+  PortFlow flow = 2;
+}
+
+message PortFlow {
+  oneof flow {
+    // port foo : Payload -> Cmd msg. The converter encodes.
+    Converter outgoing = 1;
+    // port foo : (Payload -> msg) -> Sub msg. The converter decodes.
+    Converter incoming = 2;
+    PortTask task = 3;
+  }
+}
+
+// port foo : Input -> Task x Payload, or `port foo : Task x Payload` with no
+// input at all. The absent `input` is that distinction, and it is the one place
+// a runtime's own spelling of "absent" would otherwise have had to enter Core —
+// the JS runtime's is a `null` in the argument position, which is not a Gren
+// value.
+message PortTask {
+  optional Converter input = 1;
+  Converter payload = 2;
+}
+
+// How one payload crosses the boundary. `code` is `Basics.identity` when
+// `bytes`, which is what "no conversion" is as an expression — and not dead
+// weight, since a `Bytes` outgoing port really does apply it.
+message Converter {
+  bool bytes = 1;
+  Expr code = 2;
+}
+
+// EXPRESSIONS
+
+// Every node carries its type and its span (C2, C5).
+message Expr {
+  Type type = 1;
+  Span span = 2;
+  oneof node {
+    string var = 3;         // EVar, a local binder
+    QualName global = 4;    // EGlobal, top-level or imported
+    Literal lit = 5;
+    Abs lam = 6;            // ELam, n-ary (C3)
+    App app = 7;            // EApp, n-ary (C3)
+    Binds let = 8;          // ELet
+    Binds letrec = 9;       // ELetRec
+    ECase case = 10;
+    ECtor ctor = 11;        // saturated
+    ERecord record = 12;    // fields alphabetical
+    EUpdate update = 13;
+    EAccess access = 14;
+    EArray array = 15;      // C7: array literals are surface syntax
+    EPrim prim = 16;        // saturated; the set is Core.Prim (C13)
+    Binds join = 17;        // EJoin, join points (C15, D80)
+    EJump jump = 18;        // EJump, tail position only
+    ETyLam ty_lam = 19;     // ⎫
+    ETyApp ty_app = 20;     // ⎬ erased by specialization (R1)
+    Abs wit_lam = 21;       // ⎪
+    App wit_app = 22;       // ⎭
+    Crash crash = 23;
+  }
+}
+
+// ELam and EWitLam.
+message Abs {
+  repeated Binder binders = 1;
+  Expr body = 2;
+}
+
+// EApp and EWitApp. A known function of arity n applied to n arguments is one
+// of these and compiles to a direct f/n call; a partial application is an `Abs`
+// closing over the supplied arguments, so it is visible in Core rather than
+// inferred by a backend.
+message App {
+  Expr fn = 1;
+  repeated Expr args = 2;
+}
+
+// ELet, ELetRec and EJoin. Each binds a list and has a body; which of the three
+// it is, is the `Expr.node` tag.
+message Binds {
+  repeated Bind binds = 1;
+  Expr body = 2;
+}
+
+// Patterns are preserved (C4). The fallback is the incomplete-match crash,
+// present only where the frontend could not prove exhaustiveness of a literal
+// or array pattern set.
+message ECase {
+  Expr scrutinee = 1;
+  repeated Alt alts = 2;
+  optional Expr fallback = 3;
+}
+
+message ECtor {
+  QualName name = 1;
+  uint32 tag = 2;
+  repeated Expr args = 3;
+}
+
+message ERecord {
+  repeated FieldExpr fields = 1;
+}
+
+message EUpdate {
+  Expr base = 1;
+  repeated FieldExpr fields = 2;
+}
+
+message FieldExpr {
+  string field = 1;
+  Expr value = 2;
+}
+
+message EAccess {
+  Expr base = 1;
+  string field = 2;
+}
+
+message EArray {
+  repeated Expr items = 1;
+}
+
+// `op` is `Core.Prim.primCode` — the index into `allPrims`, which is append
+// only for exactly this reason.
+message EPrim {
+  uint32 op = 1;
+  repeated Expr args = 2;
+}
+
+// Enter a join. Tail position only, and it names a join in scope; that rule is
+// what lets every backend compile it to a jump.
+message EJump {
+  string join = 1;
+  repeated Expr args = 2;
+}
+
+message ETyLam {
+  repeated string vars = 1;
+  Expr body = 2;
+}
+
+message ETyApp {
+  Expr fn = 1;
+  repeated Type args = 2;
+}
+
+// `todo` is present exactly when `kind` is `CRASH_KIND_TODO`. The decoder
+// enforces it.
+message Crash {
+  CrashKind kind = 1;
+  optional string todo = 2;
+}
+
+enum CrashKind {
+  CRASH_KIND_TODO = 0;
+  CRASH_KIND_INCOMPLETE_MATCH = 1;
+  CRASH_KIND_STACK_EXHAUSTED = 2;
+  CRASH_KIND_UNREACHABLE = 3;
+}
+
+message Binder {
+  string name = 1;
+  Type type = 2;
+  Span span = 3;
+}
+
+message Bind {
+  Binder binder = 1;
+  Expr value = 2;
+}
+
+message Alt {
+  Pattern pattern = 1;
+  Expr body = 2;
+}
+
+// PATTERNS
+
+message Pattern {
+  oneof pattern {
+    Binder var = 1;
+    Unit wild = 2;
+    Literal lit = 3;
+    PCtor ctor = 4;
+    PRecord record = 5;
+    PArray array = 6;
+    PAs named = 7;
+  }
+}
+
+message PCtor {
+  QualName name = 1;
+  uint32 tag = 2;
+  repeated Pattern args = 3;
+}
+
+message PRecord {
+  repeated FieldPattern fields = 1;
+}
+
+message FieldPattern {
+  string field = 1;
+  Pattern pattern = 2;
+}
+
+// The optional binder is the tail: `[ a, b, ..rest ]`.
+message PArray {
+  repeated Pattern items = 1;
+  optional Binder tail = 2;
+}
+
+message PAs {
+  Binder binder = 1;
+  Pattern pattern = 2;
+}
+
+// LITERALS
+
+// A `oneof` member is written even when it holds the default value, so `LInt 0`
+// encodes as tag 1 with a zero payload rather than as nothing at all.
+//
+// `f64` and `f32` are the IEEE 754 bits. NaN would be a hazard — one
+// value with many bit patterns, so two frontends could differ byte-for-byte
+// while agreeing about the value — and it is unreachable, because a float
+// literal is written by a human and there is no way to write NaN as one. That
+// is a property of the lowering, and a second frontend is expected to preserve
+// it. `-0.0` is reachable, is a distinct value, and the bits carry it.
+//
+// `str` is UTF-8 and is `Core.AST.Text`, not `Gren.String`: the latter holds
+// JavaScript string-literal *source* with escapes unresolved, so "A" and
+// "\u{41}" would be two different values standing for one string, and
+// byte-identical Core cannot rest on a representation where that is true.
+message Literal {
+  oneof literal {
+    // Named for their widths the way `Core.Prim` names its types (`i32`,
+    // `f64`), and not `int32`/`float64`, which are protobuf's own type
+    // keywords and have no business being field names in the same file.
+    sint32 i32 = 1;   // LInt
+    sint64 i64 = 2;   // LInt64
+    uint32 u32 = 3;   // LUInt32
+    uint64 u64 = 4;   // LUInt64
+    double f64 = 5;   // LFloat
+    float f32 = 6;    // LFloat32
+    sint32 char = 7;  // LChar, a Unicode scalar value (C8)
+
+    string str = 8;     // LString
+
+    // LIntLegacy. Transitional; removed at M1b.
+    //
+    // D2 makes `Int` 32-bit, but that lands at M1b and M1a's gate is that the
+    // existing JS test suite passes. Until then `Int` is a JS double, exact to
+    // 2^53, and real programs hold literals past Int32 — every millisecond
+    // timestamp since 1970. `Core.AST` carries an unbounded `Integer`; this is
+    // sint64, and a literal outside it is a hard error naming the literal
+    // (D91), because such a program is already broken under the backend it
+    // compiles to.
+    //
+    // Tag 9 becomes `reserved` at M1b when D2 deletes the constructor. D2's
+    // width-carrying `LInt` takes tag 10 and does not inherit this one:
+    // reusing a tag across a schema version is the one thing protobuf's
+    // evolution story asks you not to do, and this is the case it was written
+    // for. `m1a-c-spike.md` §X13 is why this is the only constructor known to
+    // be moving — the spike found nothing else Core could not say.
+    sint64 int_legacy = 9;
+  }
+}

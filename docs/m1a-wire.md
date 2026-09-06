@@ -478,3 +478,115 @@ derivations:
 - **Is `LIntLegacy` as `sint64` too narrow to be worth a hard error?** The
   proposal says the constructor is transitional and D2 deletes it. If M1b slips,
   the error is user-facing, and its message has to be one.
+
+---
+
+## B15 · The decisions, taken 2026-09-06
+
+All ten proposals were taken, three of them as amended by the answers to §B14's
+three questions. Four became numbered decisions — **D88** through **D91** — and
+the rest are rules of this document.
+
+**D88 · The `.proto` is the schema of record and both codecs are hand-written
+against it** (§B4). The argument is rule 6 and not packaging: "unknown fields
+are a hard error on read, not preserved" is the opposite of what conforming
+proto3 does, and a library cannot be configured to violate its own
+specification. Rules 1 and 2 are the same from the other side — ascending tags
+and minimal varints are what every writer happens to do and what no reader
+checks, and the profile's value is that a violation is *caught*. So the reader
+is ours whatever else happens, and a writer paired with a reader that verifies
+it may as well be. Rejected: `proto3-wire` or another low-level library, which
+supplies the varint primitives and none of the rules; `proto-lens` or
+`proto3-suite`, which add `protoc` to a toolchain that is `ghc`,
+`cabal-install`, `nodejs` and `ormolu`, and a code-generation stage to a cabal
+file that has none.
+
+**D89 · The flat encoding is built and measured before any interning** (§B6, as
+amended). §B6 proposed a sorted string table and a sorted type table on the
+arithmetic in §B3 — 15,000 expression nodes each carrying a type, against a
+type-elided text dump of 530 KB — and that arithmetic is not a measurement.
+`CLAUDE.md` says to write down what was measured, so the order is: build the
+1:1 encoding this schema describes, run §B12's size check, and add the tables if
+the number says so. Nothing is thrown away, because §B12's check 4 already
+required the encoder to run with interning off; what changes is which
+codepath is written first. The cost is that the schema is written twice and that
+C10's format is not final until the measurement lands. **§B6's sort rule stands
+unchanged for when it does**: both tables keyed on their own encoded bytes, type
+entries whole rather than hash-consed, because the one new order a wire format
+introduces must not be a traversal order (C6).
+
+**D90 · The serializer is load-bearing at M1a** (§B11). `GENG_WIRE=1` makes
+`Generate` encode every module and decode it back before linking, so the program
+the JS backend is handed has been through the bytes; a fourth harness target,
+`geng-hs-wire`, is **in the default set**, taking `run.py` from 60 case-runs to
+80. A codec that nothing calls is a codec whose bugs are found at M2, and a
+whole-program run fails on the thing that matters — a program that computes a
+different answer — where a round-trip assertion cannot. Rejected: an opt-in
+`-t geng-hs-wire`, which is cheaper and is a gate nobody runs by default; no
+target at all, which is the codec nothing calls.
+
+**D91 · `LIntLegacy` is `sint64`, and a literal outside its range is a hard
+error naming the literal** (§B9). The constructor is transitional — D2's `LInt`
+deletes it at M1b — and `sint64` covers every millisecond timestamp since 1970
+with three orders of magnitude to spare, on top of an `Int` that is a JS double
+exact only to 2⁵³. A literal beyond it is a program already broken under the
+backend it compiles to. Cost, accepted: the error is user-facing surface and has
+to read like one. Rejected: two's-complement bytes so the format can carry a
+bignum, which is schema surface built for a constructor M1b deletes and which
+the second frontend would have to implement.
+
+**Taken as rules of this document, without numbers:** the unit is a module and
+the linked program is not serialized (§B5); the byte form joins the text goldens
+as a digest per module rather than replacing them, and `Core.Pretty`'s header is
+corrected (§B5); the reader enforces the canonical profile (§B7); magic, then a
+hand-bumped schema version, and nothing that varies between two builds of one
+compiler (§B8); every enumeration's wire codes come from an append-only table in
+the source (§B10); `harness/wire.py` is a sixth gate and two of its five checks
+are generated reports (§B12).
+
+**One clarification rule 5 needed before anything could be written.** "Optional
+fields absent, never present-with-default" reads three ways once a `Maybe Text`
+has to be encoded, and the schema settles it: an *implicit-presence* field is
+omitted when it holds its default; an `optional` field has explicit presence and
+is written exactly when the `Maybe` is `Just`, whatever the value; and a `oneof`
+member is always written when selected, default or not — otherwise `LInt 0`
+could not be encoded at all. That is an application of C10 and not a change to
+it, but it was not derivable from the sentence.
+
+## B16 · The schema
+
+`schema/geng/core/v1.proto`, 541 lines, and it is meant to be read beside
+`compiler/src/Core/AST.hs`. Every message corresponds to a Haskell declaration
+there.
+
+**The file is not a bare message.** A `.corepb` is the eight bytes `GENGCORE`,
+then a varint schema version, then one `Module` to the end of the file. The
+magic is why a wrong file is diagnosable rather than a varint parse error at
+offset 0 — which is the failure `.greni` has today, reporting "Byte Offset: 1 /
+Message: not enough bytes" for a corrupted cache file.
+
+Four things in it that are not mechanical transcriptions of `Core.AST`:
+
+- **`Unit`, an empty message, is how a nullary `oneof` member is spelled.**
+  `PWild` is the only one, and two bytes — a tag and a zero length — is
+  unambiguous where an implicit-presence scalar would not be.
+- **Three shapes are shared, and the `Expr.node` tag is what distinguishes
+  them.** `Abs` is `ELam` and `EWitLam`; `App` is `EApp` and `EWitApp`; `Binds`
+  is `ELet`, `ELetRec` and `EJoin`. The four specialization nodes and the join
+  nodes differ from their ordinary counterparts in what they *mean* and not in
+  what they carry, and C2 keeps them separate nodes so that "has this module
+  been specialized?" stays a syntactic question — which the tag answers.
+- **Three messages carry a well-formedness rule the decoder enforces**, because
+  the schema cannot: `Main.flags` is present exactly when the kind is
+  `MAIN_KIND_PROGRAM`, `Crash.todo` exactly when the kind is `CRASH_KIND_TODO`,
+  and `Manager.cmd_map` / `sub_map` exactly for the kinds C17 says have them.
+- **`Literal`'s fields are `i32`, `i64`, `u32`, `u64`, `f64`, `f32`** rather
+  than `int32` and `float64`, which are protobuf's own type keywords. The
+  spellings are `Core.Prim`'s.
+
+**Nothing validates it yet.** There is no `protoc` in the toolchain and D88 says
+there will not be one, so `harness/wire.py` carries a parser for the dialect
+this file uses — message, enum, `oneof`, `optional`, `repeated`, comments — and
+that parser is what makes the anti-drift check possible: the codec declares the
+field table it implements, and the gate compares it against the schema. A `.proto`
+that nothing reads is a `.proto` that drifts.
