@@ -52,14 +52,13 @@ From this directory, with the fork built (`devbox run build` in
 export GREN_BIN=../../vendor/gren-lang/compiler/gren
 APP=../../vendor/gren-lang/compiler/app
 
-node $APP make Main --output=out-hs.js                                   # Optimize path
-GENG_JS_FROM_CORE=1 node $APP make Main --output=out-core.js             # Core
-GENG_JS_FROM_CORE=1 GENG_CORE_PASSES=case,tailcall \
-    node $APP make Main --output=out-passes.js                           # Core, both passes
+node $APP make Main --output=out-core.js                                 # the fork
+GENG_CORE_PASSES=case,tailcall \
+    node $APP make Main --output=out-passes.js                           # the fork, both passes
 gren make Main --output=out-stock.js                                     # stock 0.6.6
 ```
 
-Each of those again with `--optimize`, and `node run.js out-*.js` for all eight:
+Each of those again with `--optimize`, and `node run.js out-*.js` for all six:
 
 ```
 toHost {"count":2,"extra":"e","label":"hello","note":null,"ok":true,"ratio":1.5,"tags":["a","b"]} | toHostBytes 3 [97,98,99] | ticks input=null | toHost {"count":3,"extra":{"deep":[1,2]},"label":"AGAIN:7","note":"4","ok":true,"ratio":3.25,"tags":["world"]}
@@ -73,7 +72,7 @@ out of the decoded array, `extra` is a raw `Value` that made the round trip,
 The link summary is the other half of the evidence:
 
 ```bash
-GENG_DUMP_LINK=link.txt GENG_JS_FROM_CORE=1 node $APP make Main --output=out.js
+GENG_DUMP_LINK=link.txt node $APP make Main --output=out.js
 ```
 
 ```

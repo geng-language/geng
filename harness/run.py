@@ -196,12 +196,19 @@ class GengHaskell(GrenJsTarget):
 
     Built by `devbox run build` in that checkout, which produces the `gren`
     backend binary and the `app` front-end bundle.
+
+    One compiler with one backend: `Generate.CoreJS` reads `Core.Program.link`'s
+    output and writes JavaScript. There were four `geng-*` targets until the old
+    pipeline was retired (`docs/m1a-js-on-core.md` §J18), because both pipelines
+    were in the binary and the corpus ran every case through each. `stock-gren`
+    is what remains of that comparison, and it is the half that was always the
+    oracle: it predates the fork.
     """
 
     def __init__(self) -> None:
         super().__init__(
             name="geng-hs",
-            description="the geng Haskell fork -> JS -> node",
+            description="the geng fork: Core -> JS -> node",
             features=set(),
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
@@ -225,81 +232,22 @@ class GengHaskell(GrenJsTarget):
         return ["node", str(self.root / "app")]
 
 
-class GengCoreJs(GengHaskell):
-    """The same fork, with the JS backend's input built from Core.
-
-    M1a's success criterion (`DESIGN.md` D1, D22), as a target rather than a
-    claim: the same compiler answers every case twice, once through
-    `Optimize.*` and once through `Core`, and a disagreement is a two-line diff.
-    `docs/m1a-js-on-core.md` §J3 item 7.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.name = "geng-core-js"
-        self.description = "the geng fork, JS built from Core -> node"
-
-    def env(self) -> dict[str, str]:
-        e = super().env()
-        e["GENG_JS_FROM_CORE"] = "1"
-        return e
-
-
-class GengCoreJsPasses(GengCoreJs):
-    """The same again, with the Core->Core passes turned on.
+class GengPasses(GengHaskell):
+    """The fork with the Core->Core passes turned on.
 
     `docs/core.md` C4 says decision-tree construction is an *optional* pass
     whose output is still Core, and C12 turns that into an obligation: the same
     programs, with and without the pass, answering the same. This target is the
     "with" half, and it runs the tail-call pass too — `docs/core.md` C15's join
-    points have two producers and this is where both of them are exercised.
+    points have two producers and this is where both of them are exercised. It
+    is the only target where a join point compiles to a labelled block and a
+    `break` rather than to a closure and a call.
     """
 
     def __init__(self) -> None:
         super().__init__()
-        self.name = "geng-core-js-passes"
-        self.description = "the geng fork, JS built from Core after the Core->Core passes -> node"
-
-    def env(self) -> dict[str, str]:
-        e = super().env()
-        e["GENG_CORE_PASSES"] = "case,tailcall"
-        return e
-
-
-class GengCoreNative(GengHaskell):
-    """The same fork again, with no `Opt.GlobalGraph` in the path at all.
-
-    `geng-core-js` builds the old backend's input out of Core and lets it walk
-    the graph; this is `Generate.CoreJS` reading `Core.Program.link`'s output
-    and writing JavaScript. The corpus is what says the two agree, and it is the
-    same corpus, so a disagreement is a two-line diff.
-    `docs/m1a-js-on-core.md` §J15.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.name = "geng-core-native"
-        self.description = "the geng fork, JS generated from Core -> node"
-
-    def env(self) -> dict[str, str]:
-        e = super().env()
-        e["GENG_JS_NATIVE"] = "1"
-        return e
-
-
-class GengCoreNativePasses(GengCoreNative):
-    """The Core-native emitter with the Core->Core passes turned on.
-
-    The half that exercises C15's join points as *jumps*: `Core.Pass.Case`
-    produces shared branches and `Core.Pass.TailCall` produces loops, and this
-    is the only target where either compiles to a labelled block rather than to
-    a closure.
-    """
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.name = "geng-core-native-passes"
-        self.description = "the geng fork, JS generated from Core after the Core->Core passes -> node"
+        self.name = "geng-hs-passes"
+        self.description = "the geng fork, after the Core->Core passes -> node"
 
     def env(self) -> dict[str, str]:
         e = super().env()
@@ -312,10 +260,7 @@ TARGETS: dict[str, Target] = {
     for t in [
         StockGren(),
         GengHaskell(),
-        GengCoreJs(),
-        GengCoreJsPasses(),
-        GengCoreNative(),
-        GengCoreNativePasses(),
+        GengPasses(),
     ]
 }
 

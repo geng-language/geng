@@ -51,14 +51,13 @@ From this directory, with the fork built (`devbox run build` in
 export GREN_BIN=../../vendor/gren-lang/compiler/gren
 APP=../../vendor/gren-lang/compiler/app
 
-node $APP make Main --output=out-hs.js                                   # Optimize path
-GENG_JS_FROM_CORE=1 node $APP make Main --output=out-core.js             # Core
-GENG_JS_FROM_CORE=1 GENG_CORE_PASSES=case,tailcall \
-    node $APP make Main --output=out-passes.js                           # Core, both passes
+node $APP make Main --output=out-core.js                                 # the fork
+GENG_CORE_PASSES=case,tailcall \
+    node $APP make Main --output=out-passes.js                           # the fork, both passes
 gren make Main --output=out-stock.js                                     # stock 0.6.6
 ```
 
-Each of those again with `--optimize`, and `node run.js out-*.js` for all eight.
+Each of those again with `--optimize`, and `node run.js out-*.js` for all six.
 Every one prints the same line:
 
 ```

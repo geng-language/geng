@@ -8,7 +8,7 @@ wrapper, no `_Platform_export`, and a value printed by `Debug.toString` instead
 of a runtime handed a `main` — so nothing in the corpus reaches it.
 
     ./harness/repl.py                      # every target the machine can run
-    ./harness/repl.py -t geng-core-native
+    ./harness/repl.py -t geng-hs -t geng-hs-passes
     ./harness/repl.py -f errors
     ./harness/repl.py --list
 

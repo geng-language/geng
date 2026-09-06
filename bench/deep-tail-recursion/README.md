@@ -21,16 +21,20 @@ From this directory, with the fork built (`devbox run build` in
 export GREN_BIN=../../vendor/gren-lang/compiler/gren
 APP=../../vendor/gren-lang/compiler/app
 
-node $APP make Main --output=app-hs                                     # Optimize path
-GENG_JS_FROM_CORE=1 node $APP make Main --output=app-core               # Core, no passes
-GENG_JS_FROM_CORE=1 GENG_CORE_PASSES=case,tailcall \
-    node $APP make Main --output=app-passes                             # Core, both passes
+node $APP make Main --output=app-core                                   # no passes
+GENG_CORE_PASSES=case,tailcall \
+    node $APP make Main --output=app-passes                             # both passes
 ```
 
 The output has to be extensionless: a `.js` output is a module for someone else
 to import, and only the other kind runs itself under `node`.
 
 ## What it said, 2026-09-05
+
+The table below has three rows because there were three ways to build this
+program when it was measured. Two of them were the old pipeline and the
+Core-path-through-it, both retired in §J18; what is left is the two rows the
+`geng-hs` and `geng-hs-passes` targets still are.
 
 | | `countDown 200000` | `sumWhen 200000` |
 |---|---|---|

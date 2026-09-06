@@ -22,14 +22,12 @@ run without it has only half tested a backend change. A divergence file can
 record a second crash message for it (`# stderr-first-line-optimize:`), because
 `Mode.Prod` throws a link to a hints page where dev mode throws a sentence.
 
-`./harness/deps-gap.py` measures one thing the corpus cannot: how far
-`Generate.FromCore.keepDeps` moves a definition's dependency set. The union it
-performs is a superset, so a passing corpus shows the Core path emits *enough*
-and never that it emits exactly what Core reaches. This asks the compiler for the
-difference (`GENG_DEPS_GAP`) and fails if anything in it is unaccounted for —
-`docs/m1a-js-on-core.md` §J10 accounts for what is there today.
+`./harness/deps-gap.py` is gone with the pipeline it compared. It measured how
+far `Generate.FromCore.keepDeps`'s union moved a definition's dependency set,
+which was a question about two pipelines disagreeing; §J10 and §J14 record what
+it found, and §J18 records that there is nothing left to ask it.
 
-`./harness/core-golden.py` is the other half: it pins the **Core** the fork emits
+`./harness/core-golden.py` is the other gate: it pins the **Core** the fork emits
 for every accept case, rather than what a program prints, so that a traversal
 order cannot move without a diff (`docs/core.md` C6, `docs/m1a-determinism.md`).
 It shares this file's project shell, which is why it lives here, and its own
@@ -46,7 +44,7 @@ are not the specification. `docs/m1a-js-on-core.md` §J17.
 
 ```bash
 ./harness/repl.py                       # every target this machine can run
-./harness/repl.py -t geng-core-native -r geng-hs
+./harness/repl.py -t geng-hs -r stock-gren
 ./harness/repl.py -v -f errors          # one session, with the diffs
 ./harness/repl.py --list
 ```
@@ -63,11 +61,8 @@ A target is a (compiler, backend, runtime) triple, not just a backend.
 | Target | What it is |
 |---|---|
 | `stock-gren` | The published `gren` 0.6.6 from devbox → JS → node. The pre-fork baseline. |
-| `geng-hs` | The Haskell fork in `vendor/gren-lang/compiler` on the `geng` branch → JS → node. |
-| `geng-core-js` | The same fork with `GENG_JS_FROM_CORE=1`: the JS backend's value definitions built from Core. M1a's criterion as a target rather than a claim. |
-| `geng-core-js-passes` | The same again with `GENG_CORE_PASSES=case,tailcall`: the decision-tree and tail-call passes run first. `docs/core.md` C4 says the pass is optional and its output is still Core, so the two Core targets answering identically is what makes that true rather than stated. |
-| `geng-core-native` | The same fork with `GENG_JS_NATIVE=1`: `Generate.CoreJS` reading the linked Core program and writing JavaScript, with no `Opt.GlobalGraph` in the path at all. `docs/m1a-js-on-core.md` §J15. |
-| `geng-core-native-passes` | The Core-native emitter with both passes on. The only target where C15's join points compile to a labelled block and a `break` rather than to a closure and a call. |
+| `geng-hs` | The Haskell fork in `vendor/gren-lang/compiler` on the `geng` branch → JS → node. One backend: `Generate.CoreJS` reads `Core.Program.link`'s output and writes JavaScript. |
+| `geng-hs-passes` | The same again with `GENG_CORE_PASSES=case,tailcall`: the decision-tree and tail-call passes run first. `docs/core.md` C4 says the pass is optional and its output is still Core, so the two answering identically is what makes that true rather than stated. It is the only target where a join point compiles to a labelled block and a `break` rather than to a closure and a call. |
 
 `geng-hs` needs `devbox run build` in that checkout first; `--list-targets`
 says so when it is missing. `scripts/vendor.sh` sets the checkouts up.

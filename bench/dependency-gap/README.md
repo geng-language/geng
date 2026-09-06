@@ -4,6 +4,14 @@ Two programs written to make a *missing* dependency visible, and the answer they
 gave: it isn't visible, and §J10 of `docs/m1a-js-on-core.md` explains why for
 each of them. They are here because the reasoning only counts if someone tried.
 
+**This is a record of a question that no longer has two sides.** It was asked of
+two pipelines disagreeing, and §J18 retired the one that disagreed:
+`Generate.FromCore` is gone, and so is `harness/deps-gap.py`, which is what
+turned the answer into a check. The programs still compile and still print what
+they printed, so they stay — a dependency the emitter needs and the linker does
+not record is still a way for a program to break, and these are the two smallest
+programs that would show it.
+
 `Generate.FromCore` builds a definition's dependency set from the Core body. Two
 names the emitted JavaScript uses are not in the Core:
 
@@ -27,8 +35,8 @@ From this directory, with the fork built (`devbox run build` in
 export GREN_BIN=../../vendor/gren-lang/compiler/gren
 APP=../../vendor/gren-lang/compiler/app
 
-GENG_JS_FROM_CORE=1 node $APP make Unboxed --output=out --optimize && node out
-GENG_JS_FROM_CORE=1 node $APP make Chars   --output=out              && node out
+node $APP make Unboxed --output=out --optimize && node out
+node $APP make Chars   --output=out              && node out
 ```
 
 `1,2,3` and `x`.
@@ -49,6 +57,10 @@ which is the result, not a disappointment:
   dependency is recorded anyway — the emitter names `_Utils_chr` and something
   has to say so.
 
-Both are now recorded by `Generate.FromCore.need`, which is what makes the two
-dependency sets comparable at all: `harness/deps-gap.py` can assert an equality
-outside four listed cases rather than report a difference nobody has read.
+Both were recorded by `Generate.FromCore.need`, which is what made the two
+dependency sets comparable at all: `harness/deps-gap.py` could assert an equality
+outside four listed cases rather than report a difference nobody had read. With
+one pipeline the equality has nothing to hold between, and what carries these two
+names now is `Core.Program.link` — an unboxed constructor's `Basics.identity`
+through `Generate.CoreJS.Expression.ctorDefinition`, and the kernel `Utils`
+chunk through the edges C16 puts in the linker's input.
