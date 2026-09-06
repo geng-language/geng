@@ -73,9 +73,8 @@ The dependencies are real, so the order is nearly forced.
 2. **Pattern-match compilation** (`Core.Pass.Case`). C4 says decision trees are
    an *optional Core→Core pass whose output is still Core*, so this is a port of
    `Optimize.DecisionTree` from `Can.Pattern`/`Opt.Choice` to `Core.Pattern` and
-   a `Core` output. The BEAM backend will skip it; JS will not. Doing it as Core
-   → Core rather than inside the JS backend is the whole point of C4 and is worth
-   holding to even though JS is the only consumer today.
+   a `Core` output. The BEAM backend will skip it; JS will not. **It needs one
+   decision first — see §J6 — and it does not block item 6.**
 
 3. **Kernel modules.** The hard one, and the one with a decision in it. `core`'s
    JavaScript is spliced in as `K.Chunk`s with `VarKernel` references, and a
@@ -173,3 +172,64 @@ nothing else is missing — no ports, and no lowering hole pretending to be one.
 The same summary for a 1201-module synthetic project reaches 1229 bindings and
 14 missing names, so the gap does not grow with the program; it is a fixed
 surface, and it is `core`'s.
+
+## J6 · The decision-tree pass needs a join point, or a licence to duplicate
+
+A decision tree has two shapes Core has to be able to hold, and it holds one of
+them.
+
+**Tests on a path** are fine. `Optimize.DecisionTree` tests "the constructor at
+`scrutinee.0.1`", and Core writes that as nested `ECase`s with shallow patterns,
+binding subterms with `ELet` on the way down. Nothing new is needed.
+
+**A body reached from more than one place** is the problem. `Optimize.Case`
+counts how often each branch body is a target; a body reached once is inlined,
+and a body reached more than once becomes `Opt.Jump n`, which the JS backend
+emits as a labelled `while (true) { … }` block and a `break label`. Core is an
+expression language with no labels and no `break`, so there are four ways out,
+and they are not equivalent.
+
+**(a) Duplicate the body.** Simple, and the worst case is the classic
+exponential blowup. Measured, because "the worst case is exponential" says
+nothing about whether it happens: the compiler's own front end — 741KB of
+generated JavaScript, thirteen modules of its own plus `compiler-common`'s
+parsers, which is as pattern-heavy as Gren code gets — uses **4 join points with
+10 jumps to them**, the most-jumped one three times. A 1201-module synthetic
+project with `core`, `node` and `url` uses **none at all**. So duplication would
+cost six extra copies of six small bodies in the whole compiler, which is
+nothing, and the cliff is still there for the program that finds it.
+
+**(b) Bind a function and call it.** `ELet [Bind j (ELam [dummy] body)] …` with
+an `ERecord []` argument, since Gren's unit is the empty record. Expressible
+today with no specification change, and it turns a jump into a closure
+allocation and a call unless every backend recognizes the pattern — which means
+the IR says "closure" where it means "jump", and each backend has to un-say it.
+That is the shape of thing C2 exists to avoid: arity is explicit, patterns are
+preserved, type and witness abstraction are their own nodes, all so that a
+backend reads a fact instead of recovering it.
+
+**(c) A join point in Core.** `EJoin ![Bind] !Expr` and `EJump !Name ![Expr]`,
+with the well-formedness rule that a jump appears only in tail position inside
+the join's body and names a join in scope. Every backend has the construct
+already: JS a labelled block and `break`, the BEAM a tail call to a local
+function (which is a jump there, not a frame), C a `goto`. It is GHC's answer,
+for GHC's reason — a join point you can *guarantee* compiles to a jump is worth
+more than one you hope an optimizer will recognize.
+
+**(d) Compile patterns inside each backend.** Give up C4's "output is still
+Core", and let the JS backend do from `Core.ECase` what `Optimize.Case` does
+today from `Can.Pattern`. The BEAM backend then redoes the analysis it did not
+need, and the corpus can no longer run a program with and without the pass,
+which is the *other* half of what C4 bought.
+
+**Recommendation: (c), and (a) if the node is refused.** A node is a wire-format
+change (C10), and M1a is when the wire format is still being written, so the cost
+of adding it is at its lowest now and rises from here. If it is refused,
+duplicate: the measurement says the bill is six copies, and a note in `core.md`
+that a pathological `when` can blow up is honest in a way that (b) is not.
+
+**This does not block item 6.** The JS emitter can compile patterns internally
+from `Core.ECase`, exactly as it does from `Can.Pattern` today, and keep the
+decision-tree pass ahead of it as a Core→Core optimization that arrives later.
+`corpus/accept/pattern-shapes` is written and passing, so whichever order the two
+land in, the answers are pinned.
