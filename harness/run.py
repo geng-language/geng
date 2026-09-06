@@ -154,6 +154,15 @@ class GrenJsTarget(Target):
     def run_cmd(self, output: str) -> list[str]:
         return ["node", output]
 
+    def repl_cmd(self) -> list[str]:
+        """The REPL, for `harness/repl.py`.
+
+        It is here rather than there because a target is a (compiler, backend,
+        runtime) triple and the REPL is that same triple entered a line at a
+        time. `harness/repl.py` imports this module for exactly this.
+        """
+        return self.gren() + ["repl"]
+
 
 class StockGren(GrenJsTarget):
     """The published compiler, from devbox. The pre-fork baseline.

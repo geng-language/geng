@@ -35,6 +35,27 @@ order cannot move without a diff (`docs/core.md` C6, `docs/m1a-determinism.md`).
 It shares this file's project shell, which is why it lives here, and its own
 docstring documents the layout under `harness/core-golden/`.
 
+`./harness/repl.py` runs the other thing the corpus cannot reach: the **REPL**.
+A corpus case is a program with a `main`, compiled to a file and run; a REPL
+entry is a script per line, with no module wrapper and no export, printed by
+`Debug.toString`. It is the same differential shape — one session, every target,
+compare observable output — with the comparison against a reference target
+(`stock-gren` by default) rather than against a recording, because a REPL
+transcript is mostly the compiler's own prompts and reports and §8 says those
+are not the specification. `docs/m1a-js-on-core.md` §J17.
+
+```bash
+./harness/repl.py                       # every target this machine can run
+./harness/repl.py -t geng-core-native -r geng-hs
+./harness/repl.py -v -f errors          # one session, with the diffs
+./harness/repl.py --list
+```
+
+A session is a directory under `harness/repl/`: `session.repl` holds the lines
+fed to the REPL, one per line, and an optional `src/` beside it holds project
+modules the session imports. `:exit` is appended by the runner, so a session
+file does not write it — forgetting it would be a timeout rather than a failure.
+
 ## Targets
 
 A target is a (compiler, backend, runtime) triple, not just a backend.

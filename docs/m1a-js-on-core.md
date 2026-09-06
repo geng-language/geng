@@ -1227,3 +1227,106 @@ artifact cache's:
   nodes. `_cores` is still dropped: a Core wire format is C10's job and has its
   own gate, and writing one here to satisfy a dead instance would be a format
   nobody checked.
+
+## J17 · The REPL is Core-native, and it has a harness
+
+§J16 ended with the old pipeline's deletion blocked on two things: the
+differential targets, which are the reason both pipelines are in the binary on
+purpose, and `Generate.repl`, which was not on purpose. It was the last caller
+of `loadObjects` outside a fallback branch — with `GENG_JS_NATIVE=1` a `gren
+make` read no `Opt.GlobalGraph` at all, and a `gren repl` read one for every
+line typed into it.
+
+It is now the same shape as `dev`: link Core, and fall back to the graph walk
+when the switch is off.
+
+### A REPL entry is a program with different ends
+
+The middle is identical — the same `constructors`, the same fold over
+`_progLinked`, the same `managers` — and `Generate.CoreJS.generateForRepl` is
+`generate` with the two ends swapped:
+
+| | a program | a REPL entry |
+|---|---|---|
+| before | `(function(scope){'use strict';` | `process.on('uncaughtException', …)` |
+| after | `_Platform_export({…})` | print the value, then print its type |
+
+The tail is the one part of the old `Generate.JavaScript.generateForRepl` that
+was never a graph walk, so it was exported rather than copied: `printForRepl`
+has one definition and both REPLs call it. Two REPLs printing identically is
+otherwise only a claim about two pieces of code that happen to agree.
+
+### The roots, and why `Debug.toString` is one of them
+
+A REPL entry's roots are the value being printed and `Debug.toString`, which is
+`Generate.JavaScript.generateForRepl`'s pair of `addGlobal` calls, kept name for
+name. Nothing generated calls `Debug.toString` — the printer calls kernel
+`Debug`'s `_Debug_toAnsiString` directly — so what the root is *for* is the
+kernel module that function lives in, which that binding refers to and nothing
+else does.
+
+Rooting the kernel module instead would work here, and §J13's rule says it
+should: a kernel module a runtime enters through is an **edge**, because a root
+says a thing is reachable and says nothing about when, which is what
+`compiler#387` cost. The printer is appended after every linked item, so no
+order could be wrong. The reason it is a Gren binding anyway is the harness
+below: keeping the same root as the old path is what makes the two REPLs reach
+the same set, and so makes comparing their output a test of the emitter rather
+than of two different programs.
+
+`GENG_JS_FROM_CORE` does not apply to the REPL, and there is nothing to apply.
+That switch rebuilds an `Opt.GlobalGraph` out of Core so the old backend can
+walk it, and `Generate.FromCore` wants a `Build.Artifacts` the REPL does not
+have. The REPL has the two ends and not the middle, so `geng-core-js` and
+`geng-core-js-passes` answer a REPL session exactly as `geng-hs` does — which
+the harness reports rather than assumes.
+
+### `harness/repl.py`
+
+Nothing in the corpus reaches the REPL. A corpus case is a program with a
+`main`, compiled to a file and run; a REPL entry is a script per line, with no
+module wrapper and no export, printed by `Debug.toString`. So the change came
+with its own gate, in the shape `DESIGN.md` §8 asks for — one session, every
+target, compare observable output:
+
+```
+./harness/repl.py            # every target the machine can run
+./harness/repl.py -v -f errors
+```
+
+There is no `expected.txt` and deliberately so: a REPL transcript is mostly the
+compiler's own prompts and reports, which §8 says are not the specification.
+Each target is compared against a reference instead, `stock-gren` by default, so
+that a difference from it is the fork's. Five sessions —  `values`,
+`declarations`, `errors`, `effects` and `project`, the last with a module of its
+own in `src/` — over six targets: **25 comparisons, all agreeing**, including
+the pre-fork baseline. `errors` is in there because a REPL session is the one
+place a compiler report is part of the observable output.
+
+### It is not a refactor, and the JavaScript says so
+
+The corpus is unmoved (102 case-runs, dev and `--optimize`) and `core-golden.py`
+is unmoved, because neither goes near this path. What did move is the emitted
+script. For `String.reverse "abc"`, captured by pointing the REPL's interpreter
+at `cat`:
+
+| | old path | Core-native |
+|---|---|---|
+| bytes | 28367 | 28515 |
+| top-level definitions | 88 | 91 |
+
+The three are `Dict.RBEmpty_gren_builtin`, `Dict.RBNode_gren_builtin` and
+`Set.Set_gren_builtin` — constructor definitions, emitted for the reason §J15
+gave: Core never refers to a constructor as a value, so `constructors` writes
+out every reachable one because **kernel JavaScript reaches them by name**. Here
+the kernel module doing the reaching is `Debug` itself, whose `toAnsiString`
+calls `__Dict_toArray` and `__Set_toArray` to print those two types. The old
+path's graph walk only emits a constructor node when Gren code names one as a
+value, and builds the rest inline. 148 bytes on a REPL entry.
+
+### What is left
+
+The old pipeline's deletion is now blocked on the differential targets and on
+nothing else. `Details.Result`'s `RLocal` is still strict in its
+`Opt.LocalGraph`, so `Optimize.*` still runs during every build; what has gone,
+everywhere and not just in `make`, is the *read*.

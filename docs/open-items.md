@@ -227,7 +227,11 @@ from a run.
       which is why a runtime's kernel module is an edge and not a root. What is
       left is the switch — both pipelines are in the binary so that the corpus is
       a differential test, and `Optimize.*`, `AST.Optimized` and
-      `Generate.FromCore` come out when the Core path answers everything.
+      `Generate.FromCore` come out when the Core path answers everything. §J16
+      then removed the native path's last three graph reads, and §J17 the REPL's,
+      which was the last one outside a fallback branch: `Generate.repl` links Core
+      and `harness/repl.py` is the gate for it, since nothing in the corpus is a
+      REPL session.
 
 - [x] **The last dangling names in a linked program**: `Task.command`,
       `Time.subscription` and eight more. *Done 2026-09-06, `m1a-js-on-core.md`
