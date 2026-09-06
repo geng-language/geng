@@ -36,6 +36,13 @@ there is no `Bytes` field in `Out`.
 
 ## Running it
 
+`Platform.worker` on the `browser` platform, so that the only dependency is
+`gren-lang/core` and what runs is the port machinery rather than node's runtime.
+Ports work on the `node` platform too, as long as `--output` names a `.js`
+file — the default and `--output=app` wrap the bundle in a launcher that calls
+`init({})` and discards the result, and `app.ports` is on that result. Nothing
+here touches the DOM, so `node` loads the bundle unchanged.
+
 `run.js` is the host: it registers the two task-port handlers at `init`,
 subscribes to both outgoing ports, and sends one value into each incoming one.
 From this directory, with the fork built (`devbox run build` in
@@ -100,9 +107,11 @@ node -e "require('./ordering-stock.js')"   # TypeError: Cannot read properties o
 
 The fork does not, on either path.
 `docs/upstream/compiler-a-port-is-emitted-before-its-kernel.md` is the report;
-the fix is one edge in the graph, and `Main.gren` does not need it — a bigger
-program reaches the kernel chunk down some other edge first, which is exactly
-why the bug had not been noticed.
+the fix is one edge in the graph. `Main.gren` does not need it, and neither does
+the same port on the `node` platform — both reach the kernel chunk down some
+other edge long before the port. That is exactly why the bug had not been
+noticed, and it is also why the reproduction has to be this small and on this
+platform.
 
 ## What it cannot show
 

@@ -10,10 +10,15 @@ port module Main exposing (main)
 -- field of every payload type a port may take, and the two `Bytes` ports carry
 -- the one payload that does not go through JSON at all.
 --
--- `Platform.worker` rather than `Node.defineProgram`, because node's generated
--- wrapper calls `init({})` and throws the result away, and the ports are on the
--- result. `run.js` is the host: it subscribes to the outgoing ports, sends on
--- the incoming ones and registers the two task-port handlers.
+-- `Platform.worker` on the `browser` platform rather than `Node.defineProgram`,
+-- so that the only dependency is `gren-lang/core` and what runs is the port
+-- machinery rather than node's runtime. Ports work on the `node` platform too,
+-- as long as `--output` names a `.js` file: the default and `--output=app` wrap
+-- the bundle in a launcher that calls `init({})` and discards the result, and
+-- `app.ports` is on that result.
+--
+-- `run.js` is the host: it subscribes to the outgoing ports, sends on the
+-- incoming ones and registers the two task-port handlers.
 
 import Bytes exposing (Bytes)
 import Json.Encode

@@ -15,9 +15,12 @@ port module Ordering exposing (main)
 --     gren make Ordering --output=ordering-stock.js     # stock 0.6.6
 --     node -e "require('./ordering-stock.js')"          # TypeError
 --
--- `Main.gren` does not trip it: the order is a traversal of the whole
--- program's graph, and that one happens to reach the kernel first. Which way it
--- goes is not the port's to choose either way, which is the bug.
+-- `Main.gren` does not trip it, and neither does the same port on the `node`
+-- platform: the order is a traversal of the whole program's graph, and both of
+-- those reach the kernel chunk down some other edge first. Which way it goes is
+-- not the port's to choose either way, which is the bug — and it is why the
+-- reproduction has to be a program this small, on the platform where
+-- `Platform.worker` is the entry point.
 --
 
 import Platform

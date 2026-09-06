@@ -41,9 +41,10 @@ TypeError: Cannot read properties of undefined (reading 'inp')
 
 ## Reproduction
 
-`gren.json` is an ordinary `browser` application depending only on
-`gren-lang/core` 7.4.2. The file is kept in this repository as
-`bench/ports/src/Ordering.gren`; with the module renamed it is:
+`gren.json` is a `browser` application depending only on `gren-lang/core`
+7.4.2 — see below for why the platform is `browser` and not `node`. The file is
+kept in this repository as `bench/ports/src/Ordering.gren`; with the module
+renamed it is:
 
 ```gren
 port module Main exposing (main)
@@ -83,10 +84,32 @@ The port is 323 lines above the object it registers itself in.
 
 The bug is not universal, because the order is a traversal of the whole
 program's graph and a bigger program is likely to reach the kernel chunk down
-some other edge first. Replacing the incoming port with an outgoing one — `port
-out : String -> Cmd msg`, sent from `init` — comes out in the working order, and
-so does `bench/ports/src/Main.gren`, which has six ports in it. Which way it
-goes is not the port's to choose either way.
+some other edge first. Which way it goes is not the port's to choose either way.
+
+Three programs that do **not** trip it, for that reason:
+
+- the same program with an outgoing port instead — `port out : String -> Cmd
+  msg`, sent from `init`;
+- `bench/ports/src/Main.gren`, which has six ports in it;
+- **the same port on the `node` platform.** `Node.defineProgram` reaches a great
+  deal of `core` and `node` before it reaches the port, and the chunk comes out
+  first by a wide margin: `var _Platform_effectManagers = {}` at line 667 and the
+  port's `var` at line 3185.
+
+That last one is why the reproduction is a `browser` application. It is not a
+browser-specific bug — nothing here touches the DOM, and `Platform.worker` is
+`gren-lang/core`'s — it is that a program small enough to trip the ordering is
+only reachable on the platform where `Platform.worker` is the entry point. Two
+further reasons the `node` platform would hide it even if the order went the
+other way: `gren make` on that platform wraps the whole bundle in `try { … }
+catch (e) { console.error(e) }` (`Generate.Node.sandwich`) unless `--output`
+names a `.js` file, so a load-time throw is printed and the process still exits
+0; and the wrapper calls `init({})` and discards the result, so `app.ports` is
+unreachable and nobody writes such a program in the first place.
+
+Loading the bundle under `node` is only a convenient way to show the throw. A
+`<script>` tag fails the same way, at the same line, before any of the page's
+own code runs.
 
 ## The fix
 
