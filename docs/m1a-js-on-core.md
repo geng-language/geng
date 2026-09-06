@@ -1,6 +1,6 @@
 # Re-targeting the JS backend onto Core: what stands between here and there
 
-Status: **a survey, a plan, three landed steps, and two decisions taken.**
+Status: **a survey, a plan, five landed steps, and three decisions taken.**
 Written 2026-09-05, after the artifact-cache fix (`m1a-node-types.md` §N10a)
 and the determinism audit (`m1a-determinism.md`) cleared the two things that had
 to land first. Steps 0, 1 and 6 are done and committed (§J2, §J5, §J8) — the JS
@@ -71,13 +71,9 @@ The dependencies are real, so the order is nearly forced.
 
 1. **A Core linker and DCE** (`Core.Program`). *Done — see §J5.*
 
-2. **Pattern-match compilation** (`Core.Pass.Case`). C4 says decision trees are
-   an *optional Core→Core pass whose output is still Core*, so this is a port of
-   `Optimize.DecisionTree` from `Can.Pattern`/`Opt.Choice` to `Core.Pattern` and
-   a `Core` output. The BEAM backend will skip it; JS will not. **Its one
-   decision is taken — §J6, now C15 — and it does not block item 6.** The pass
-   is where Core's `EJoin`/`EJump` first get built, and where the JS backend
-   first has to receive them.
+2. **Pattern-match compilation** (`Core.Pass.Case`). *Done — see §J9.* C4's
+   optional pass, ported from `Optimize.DecisionTree` onto `Core.Pattern` with a
+   Core output, and the first producer of C15's `EJoin`/`EJump`.
 
 3. **Kernel modules.** The hard one, and the one with a decision in it. `core`'s
    JavaScript is spliced in as `K.Chunk`s with `VarKernel` references, and a
@@ -92,12 +88,12 @@ The dependencies are real, so the order is nearly forced.
    took:** the chunks stay in the build system, Core stays clean, and `@prim`
    stays M1b's.
 
-4. **Tail calls.** `Opt` marks self-tail-calls and the JS backend turns them into
-   a loop; without it, `core` recurses itself to death on any large input. Either
-   a Core→Core pass that marks them (a new node, or a `Bind` annotation) or
-   recognition inside the JS backend. A node in Core is more honest — every
-   backend wants this — and C2 has no room for it today, so it is a specification
-   question as much as an implementation one.
+4. **Tail calls.** *Done — see §J9.* The specification question answered itself
+   once §J6 was taken: a loop is a join point, so `Core.Pass.TailCall` needs no
+   node of its own and no annotation on `Bind`. Before it, a 200,000-deep self
+   recursion through the Core path was `RangeError: Maximum call stack size
+   exceeded`; after it, the generated function is the same
+   `label: while (true) … continue label` the `Optimize` path emits (D82).
 
 5. **Ports and effect managers** (§L8). Unlowered, and `core`'s `Task`, `Time`,
    `Random` and seven `node` modules declare a manager, so no real program links
@@ -234,10 +230,11 @@ every backend already has the construct.
 One thing the four options did not know, found while writing C15: **the JS
 backend's own IR has no general join point.** `Opt.Case Name Name (Decider
 Choice) [(Int, Expr)]` ties them to a case, with `Opt.Jump` reachable only
-inside a decider. So the two Core constructors land with the pass that produces
-them — the pass's output maps exactly onto `Opt.Case`'s join list, and a general
-`EJoin` is the Core-native emitter's business. Adding them before then would add
-a node nothing can build and nothing can read.
+inside a decider. So the two Core constructors landed with the passes that
+produce them, and the backend has a real jump for exactly one shape — the
+tail-call pass's entry join, which is what `Opt.DefineTailFunc` already is.
+Every other join is a function and every other jump a call, which is a cost in
+the `Opt` hop rather than in Core. §J9.
 
 **This does not block item 6.** The JS emitter can compile patterns internally
 from `Core.ECase`, exactly as it does from `Can.Pattern` today, and keep the
@@ -403,3 +400,100 @@ diverges diverges identically — which is why the nine `divergence.txt` files n
 name the new target too. They have to be edited by hand, and that is the point:
 `harness/README.md` says a target not listed is not excused, so adding a backend
 means looking at every divergence it inherits.
+
+## J9 · Steps 3 and 4, done: the two passes, and what they cost
+
+`Core.Pass.Case` and `Core.Pass.TailCall`, behind
+`GENG_CORE_PASSES=case,tailcall`. Off by default, because C11 gives M1a's
+pipeline no passes and C4 makes the first one optional in the first place; the
+switch is what lets the corpus run the same programs both ways, which is C12's
+obligation on `accept/pattern-shapes`.
+
+### What the decision-tree pass had to do differently
+
+It is `Optimize.DecisionTree`'s algorithm — the SML/NJ heuristics from Scott and
+Ramsey — with `Core.Pattern` in place of `Can.Pattern` and Core in place of a
+decider. Three differences, and all three come from the same fact: **Core has no
+accessor for "argument 2 of that constructor"**, so the pattern that tested the
+constructor is what names its arguments.
+
+- **A path is only tested once something has bound it.** `Optimize.DecisionTree`
+  may test `root.a.b` before knowing what `root` is: reading a field of the
+  wrong constructor gives `undefined` in JavaScript and the test simply fails.
+  Core has no such reading and the BEAM would not tolerate it either, so
+  `pickPath` chooses among *bound* paths and each edge binds the children below
+  it. That is one line of filtering and it is the whole difference between a
+  decider over accessors and a tree of cases.
+- **A single edge that covers the type is not collapsed away.** Stock drops a
+  node that decides nothing; here that node is what *binds* the values under it,
+  so a single-constructor type or a record becomes a one-alternative `ECase` —
+  which no backend emits a test for, since the last alternative of a case never
+  needs one.
+- **A leaf rebinds the branch's own variables from the scrutinee**, with every
+  test in the pattern replaced by a wildcard, exactly as `Optimize.Case` emits
+  `Opt.Destruct`ors rooted at the scrutinee. A branch that binds nothing gets no
+  wrapper at all.
+
+One thing C2 forced that the original never had to think about: **binders carry
+types**, and a pattern does not record them. The types of a constructor's
+arguments come from the datatype declaration instantiated with the scrutinee
+type's arguments, so the pass takes the program's datatype table and does a
+substitution.
+
+### What the tail-call pass turned out to be
+
+§J3 item 4 called it "a specification question as much as an implementation
+one": a new node, an annotation on `Bind`, or recognition inside each backend.
+It is none of them. **A loop is a join point** — a function whose body is a join
+over its own parameters, entered once with them — so C15's node, taken for
+decision trees, is also C9's "loop form", and the pass is a rewrite with nothing
+new in the IR (D82).
+
+Tail position runs through `ELet`, `ELetRec`, an `ECase`'s alternatives and
+fallback, and both halves of an `EJoin`: a jump is in tail position, so what a
+join's body evaluates to is what the function returns. A self call anywhere else
+stays a call, and the definition is still there to be called.
+
+### The evidence
+
+- **The corpus, twice.** `geng-core-js` and `geng-core-js-passes` answer all 17
+  case-runs identically — the same 7 passes, the same 9 known divergences, the
+  same skip — which is C4's "backends that skip it lose nothing", measured.
+  `accept/pattern-shapes`, 29 rows of pattern forms, is the case that matters.
+- **A 200,000-deep self recursion** (`bench/deep-tail-recursion`) returns
+  20000100000 through the `Optimize` path and with the passes on, and is
+  `RangeError: Maximum call stack size exceeded` on the Core path without them.
+  The generated function is `countDown: while (true) { … continue countDown; }`,
+  which is what the `Optimize` path emits too.
+- **A join point, on purpose.** `bench/deep-tail-recursion/src/Joins.gren` has a
+  branch reached from two leaves of the tree; the pass binds it once and the
+  backend emits `var $j1 = function($jarg) { return 2; }` entered from both,
+  rather than two copies of the body.
+- **`--optimize` agrees**, and the Core goldens do not move: C11's golden
+  compares *pre-pass* Core, which is exactly what it still sees.
+- **16 unit tests**, eight per pass, over the shapes each promises: one level of
+  test per case, a single-constructor type kept as a destructuring, a body
+  reached twice bound once, a tail call found inside a case alternative and
+  inside a `let`, a non-tail self call left alone, a partial application left
+  alone.
+
+### What it costs
+
+Whole-program JavaScript, dev mode, for the two bench programs:
+
+| | `Main` | `Joins` |
+|---|---|---|
+| `Optimize` path | 97,832 | 97,427 |
+| Core, no passes | 99,425 | 99,175 |
+| Core, both passes | 101,144 | 101,131 |
+
+About **1.7% more bytes**, and that is the expected direction rather than a
+disappointment: a naive right-nested chain is *smaller* than a decision tree
+because it repeats tests instead of duplicating structure, and what the tree
+buys is tests not performed. Programs this size cannot show that, and the
+honest reason to have the pass is that C4 promised it and C15's node needed a
+producer.
+
+The other cost is one closure per join that is not a function's entry, because
+`Opt` has no general labelled block. That is the `Opt` hop's, not Core's, and
+item 6's successor — a Core-native emitter — is where it goes away.

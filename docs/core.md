@@ -88,7 +88,8 @@ Expr ::= EVar     Name                    -- local
        | EArray   [Expr]                  -- Array literal; primitive, see C7
        | EPrim    PrimOp [Expr]           -- saturated
        | EJoin    [Bind] Expr             -- join points; see C15 ⎫ built by the
-       | EJump    Name [Expr]             -- tail position only   ⎭ pass of C4
+       | EJump    Name [Expr]             -- tail position only   ⎭ passes, not
+                                          --                        the frontend
        | ETyLam   [Name] Expr             -- type abstraction     ⎫ erased by
        | ETyApp   Expr [Type]             -- type application     ⎬ specialization
        | EWitLam  [Binder] Expr           -- witness abstraction  ⎪ (R1)
@@ -114,11 +115,12 @@ Type and witness abstraction/application are **separate nodes**, not folded into
 nothing else. After specialization a well-formed Core module contains none of
 them.
 
-`EJoin` and `EJump` are C15's: a body a decision tree reaches from more than one
-place, and the jump to it. They are the only nodes with a well-formedness rule
-beyond their types — a jump is in tail position inside the join that binds it —
-and the only ones no frontend produces: the decision-tree pass of C4 is what
-builds them.
+`EJoin` and `EJump` are C15's: a body reached from more than one place, and the
+jump to it. They are the only nodes with a well-formedness rule beyond their
+types — a jump is in tail position inside the join that binds it — and the only
+ones no *frontend* produces: the decision-tree pass of C4 and the tail-call pass
+of C9 are what build them, so a module straight out of the lowering has
+neither.
 
 `EPrim`'s `PrimOp` is enumerated in C13. `Debug.log` (`syntax.md` S8) is the
 primitive `debug_log`, and it is the one primitive with a pass-visible
@@ -166,6 +168,14 @@ Decision-tree construction is a **Core→Core pass**:
 
 The pass's output is still Core — a nested `ECase` on scrutinee subterms — so
 there is no second IR and backends that skip it lose nothing.
+
+*Written, 2026-09-05: `Core.Pass.Case`, behind `GENG_CORE_PASSES=case`.* It is
+`Optimize.DecisionTree` ported onto `Core.Pattern`, with the same heuristics and
+the same paper behind them. Its tests are one level deep and its leaves rebind
+the branch's own variables from the scrutinee; a body reached from more than one
+leaf becomes C15's join point. The corpus runs with it and without it — the
+`geng-core-js` and `geng-core-js-passes` targets — which is C12's obligation on
+`accept/pattern-shapes` and the reason the switch exists.
 
 Exhaustiveness is checked in the frontend. `ECase`'s optional fallback carries
 `ECrash IncompleteMatch` when the frontend could not prove exhaustiveness of a
@@ -337,7 +347,7 @@ Consequences:
 |---|---|
 | `Opt.Case` + `Decider` / `Choice` | **dropped from Core**; becomes the optional pass of C4 |
 | `_g_fields` record-field frequency table | **dropped entirely.** It exists only to shorten JS property names. Under R2 records are JS objects, Erlang maps or monomorphized structs, so field-name shortening is a JS-backend-local minification decision, not an IR concept |
-| `Opt.TailCall` / `Opt.TailDef` | **become a pass, not a node.** Core has ordinary recursive calls. A Core→Core pass identifies self tail calls and rewrites them to a loop form; JS and C run it, the BEAM skips it and relies on native TCO. Mutual and general tail calls are D14's trampoline, in `Low` |
+| `Opt.TailCall` / `Opt.TailDef` | **become a pass, not a node.** Core has ordinary recursive calls. A Core→Core pass identifies self tail calls and rewrites them to a loop form; JS and C run it, the BEAM skips it and relies on native TCO. Mutual and general tail calls are D14's trampoline, in `Low`. *The loop form is C15's join point (D82): a function whose body is a join over its own parameters, entered once with them. `Core.Pass.TailCall`, 2026-09-05* |
 | `Opt.GlobalGraph` pre-DCE | **not inherited.** DCE is a Core→Core pass over the whole program, after specialization |
 | `Kernel [K.Chunk]` / `VarKernel` | **not inherited, and not carried beside Core either** (C16). Kernel JavaScript stays in the build system, where `Gren.Kernel` already splices it and where `ffi.md`'s splicer lives; a Core-based JS emitter reads Gren code from Core and chunks from the same graph the builder assembles. `ffi.md` F7 deletes them at M1b |
 | `Box` / `Enum` constructor optimizations | **backend-local.** Core keeps `ECtor` with its tag; unwrapping a single-constructor single-field type and integer-encoding a nullary-only type are `Low`/backend decisions, since they depend on the target's representation |
@@ -388,7 +398,7 @@ at M2.**
 
 | milestone | passes | language |
 |---|---|---|
-| M1a | **none** — lower to Core, serialize, JS backend reads Core | — |
+| M1a | **none by default**; the decision-tree and tail-call passes exist behind `GENG_CORE_PASSES`, because C4's pass needs a producer for C15's nodes and because §J3 item 4's crash needed closing | Haskell |
 | M1b | specialization, DCE, decision trees, tail-call rewrite | Haskell, in the frontend |
 | M2 | the same passes, as a standalone program consuming and producing serialized Core, shared by the JS and BEAM backends | **Geng** |
 | M4 | unchanged | Geng |
@@ -608,10 +618,12 @@ Expr ::= …
        | EJump   Name [Expr]
 ```
 
-**Well-formedness.** A `EJump j args` appears only in **tail position** inside
-the body of the `EJoin` that binds `j`, and `args` matches the arity of `j`'s
-binder. A join binding is not a value: it cannot be referred to except by
-`EJump`, cannot escape, and is not a closure.
+**Well-formedness.** An `EJump j args` appears only in **tail position** inside
+the body of the `EJoin` that binds `j`, and `args` matches the arity of `j`. A
+join with parameters holds an `ELam` and is entered with that many arguments; a
+join with none holds its body directly and is entered by `EJump j []`. A join
+binding is not a value: it cannot be referred to except by `EJump`, cannot
+escape, and is not a closure.
 
 **Why a node.** `Optimize.Case` counts how often each branch body is a target;
 a body reached from more than one place becomes a jump, which the JS backend
@@ -631,21 +643,27 @@ to a jump is worth more than one you hope an optimizer will recognize. And a
 node is a wire-format change (C10), so M1a — where the wire format is still
 being written — is when it is cheapest, and it gets more expensive from here.
 
-**When the constructors appear.** With their producer. Nothing in the compiler
-can build an `EJoin` until the decision-tree pass exists, and the JS backend's
-own IR cannot receive one either: `Opt.Case` ties join points to a case
-(`Opt.Case Name Name (Decider Choice) [(Int, Expr)]`, with `Opt.Jump` only
-inside a decider), so there is no general labelled block to lower a general
-`EJoin` onto. That is a finding rather than an obstacle — the pass's output maps
-exactly onto `Opt.Case`'s join list, and a general `EJoin` is the Core-native
-emitter's business — but it means adding the two constructors now would add a
-node no producer can build and no consumer can read. The decision is what they
-are; `Core.AST` grows them in the commit that produces them.
+**Two producers, both landed 2026-09-05.** `Core.Pass.Case` builds a join for a
+branch body its decision tree reaches from more than one leaf — the case this
+section was written for. `Core.Pass.TailCall` builds one for a different reason
+and it is the same construct: a function whose body is a join over its own
+parameters, entered once with them, is a loop, which is how C9's "rewrites them
+to a loop form" turned out not to need a node of its own (D82).
 
-**M1a does not need them.** `Generate.FromCore` compiles patterns naively —
+**What the JS backend does with one.** `Opt.DefineTailFunc`/`Opt.TailCall` label
+a `while (true)` with the function's own name, so the entry join of a tail-
+recursive function maps onto them exactly, `continue` and all. Every other join
+becomes a function and every jump to it a call: `Opt.Case` ties its own join
+points to a case (`Opt.Case Name Name (Decider Choice) [(Int, Expr)]`, with
+`Opt.Jump` reachable only inside a decider), so there is no general labelled
+block to land a general `EJoin` on. That costs one closure where a labelled
+block would cost nothing, and it is the `Opt` hop's limit rather than Core's —
+`m1a-js-on-core.md` §J3's last item is where it goes away.
+
+**M1a does not need any of it.** `Generate.FromCore` compiles patterns naively —
 alternatives tested in source order, a shared test repeated, **no branch body
-ever duplicated** — so it needs no join points at all. Whichever way this went,
-it was an optimization question and never a correctness one.
+ever duplicated** — so the corpus passes with the passes off. Whichever way this
+decision went, it was an optimization question and never a correctness one.
 
 ## C16 · Kernel code is not Core's — **DECIDED (D81)**
 
@@ -711,10 +729,11 @@ the IR's:
   `char-fromcode-maybe` in its `requires` and is skipped by every compiler until
   one has it.*
 - `corpus/accept/pattern-shapes` — every `Pattern` form, on all four backends,
-  with and without the decision-tree pass. *Written: 29 rows, one per surface
+  with and without the decision-tree pass. *Done: 29 rows, one per surface
   pattern form in a position where it matches and one where it does not, each
-  nested inside another pattern at least once. The two-ways half waits for the
-  decision-tree pass to exist (`m1a-js-on-core.md` §J3 item 2).*
+  nested inside another pattern at least once. The two-ways half is the
+  `geng-core-js` and `geng-core-js-passes` targets, which answer every case
+  identically.*
 - `corpus/accept/partial-application` — a partially applied function of each
   arity crosses a module boundary and is called. *Done: arities two to five,
   split at every point, plus held in a binding, a record field, an array, a

@@ -219,7 +219,31 @@ class GengCoreJs(GengHaskell):
         return e
 
 
-TARGETS: dict[str, Target] = {t.name: t for t in [StockGren(), GengHaskell(), GengCoreJs()]}
+class GengCoreJsPasses(GengCoreJs):
+    """The same again, with the Core->Core passes turned on.
+
+    `docs/core.md` C4 says decision-tree construction is an *optional* pass
+    whose output is still Core, and C12 turns that into an obligation: the same
+    programs, with and without the pass, answering the same. This target is the
+    "with" half, and it runs the tail-call pass too — `docs/core.md` C15's join
+    points have two producers and this is where both of them are exercised.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-core-js-passes"
+        self.description = "the geng fork, JS built from Core after the Core->Core passes -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CORE_PASSES"] = "case,tailcall"
+        return e
+
+
+TARGETS: dict[str, Target] = {
+    t.name: t
+    for t in [StockGren(), GengHaskell(), GengCoreJs(), GengCoreJsPasses()]
+}
 
 
 # --------------------------------------------------------------------------

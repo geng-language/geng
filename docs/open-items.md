@@ -185,10 +185,18 @@ from a run.
       calls, effect managers and dropping the `Opt` hop, none of which M1a's
       criterion needs.
 
-- [x] **The three decisions M1a raised**: the order of a list of Core bindings
-      (C14/D79), join points (C15/D80) and where kernel JavaScript lives
-      (C16/D81). Each had a brief with measurements before it was taken —
-      `m1a-determinism.md` §T2, `m1a-js-on-core.md` §J6 and §J7.
+- [x] **The four decisions M1a raised**: the order of a list of Core bindings
+      (C14/D79), join points (C15/D80), where kernel JavaScript lives (C16/D81),
+      and what a loop is in Core (D82). Each had a brief with measurements
+      before it was taken — `m1a-determinism.md` §T2, `m1a-js-on-core.md` §J6,
+      §J7 and §J9.
+
+- [x] **The Core→Core passes M1a's own work needed**: `Core.Pass.Case`
+      (decision trees, C4) and `Core.Pass.TailCall` (self tail calls, C9), both
+      behind `GENG_CORE_PASSES` and both exercised by the corpus through the
+      `geng-core-js-passes` target. *Done 2026-09-05, `m1a-js-on-core.md` §J9.*
+      The second one closed a real regression: the Core path grew the JS stack
+      where the `Optimize` path did not.
 
 ### Named risks
 

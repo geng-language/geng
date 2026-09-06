@@ -1,0 +1,60 @@
+module Joins exposing (main)
+
+import Node
+import Stream
+import Task exposing (Task)
+
+
+{-| The `_` branch is reached from two leaves of the decision tree — (True,
+False) and (False, True) — so it is a join point rather than a duplicated body.
+-}
+sameness : Bool -> Bool -> Int
+sameness x y =
+    when { a = x, b = y } is
+        { a = True, b = True } ->
+            1
+
+        { a = False, b = False } ->
+            1
+
+        _ ->
+            2
+
+
+{-| Two constructors deep, with a shared body again: `Nothing` on either side.
+-}
+pair : Maybe Int -> Maybe Int -> String
+pair a b =
+    when { l = a, r = b } is
+        { l = Just 1, r = Just 2 } ->
+            "one-two"
+
+        { l = Just m, r = Just n } ->
+            "two of " ++ String.fromInt (m + n)
+
+        _ ->
+            "missing"
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env -> Node.endSimpleProgram (emit env))
+
+
+emit : Node.Environment -> Task Never {}
+emit env =
+    ([ String.fromInt (sameness True True)
+     , String.fromInt (sameness True False)
+     , String.fromInt (sameness False True)
+     , String.fromInt (sameness False False)
+     , pair (Just 1) (Just 2)
+     , pair (Just 3) (Just 4)
+     , pair (Just 1) Nothing
+     , pair Nothing (Just 2)
+     ]
+        |> String.join " | "
+    )
+        |> (\text -> Stream.writeLineAsBytes text env.stdout)
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})

@@ -1,0 +1,44 @@
+module Main exposing (main)
+
+import Node
+import Stream
+import Task exposing (Task)
+
+
+{-| Self-recursive in tail position, deep enough that a JS stack frame per call
+is a stack overflow.
+-}
+countDown : Int -> Int -> Int
+countDown n acc =
+    if n == 0 then
+        acc
+
+    else
+        countDown (n - 1) (acc + n)
+
+
+{-| The same shape, but through a `when`, so the tail call is inside a branch
+body that the decision-tree pass moves.
+-}
+sumWhen : Array Int -> Int -> Int
+sumWhen items acc =
+    when Array.popFirst items is
+        Nothing ->
+            acc
+
+        Just { first, rest } ->
+            sumWhen rest (acc + first)
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env -> Node.endSimpleProgram (emit env))
+
+
+emit : Node.Environment -> Task Never {}
+emit env =
+    ("countDown 200000 = " ++ String.fromInt (countDown 200000 0) ++ " sumWhen 200000 = " ++ String.fromInt (sumWhen (Array.initialize 200000 0 (\i -> i)) 0))
+        |> (\text -> Stream.writeLineAsBytes text env.stdout)
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})

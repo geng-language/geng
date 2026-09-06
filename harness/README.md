@@ -29,6 +29,8 @@ A target is a (compiler, backend, runtime) triple, not just a backend.
 |---|---|
 | `stock-gren` | The published `gren` 0.6.6 from devbox → JS → node. The pre-fork baseline. |
 | `geng-hs` | The Haskell fork in `vendor/gren-lang/compiler` on the `geng` branch → JS → node. |
+| `geng-core-js` | The same fork with `GENG_JS_FROM_CORE=1`: the JS backend's value definitions built from Core. M1a's criterion as a target rather than a claim. |
+| `geng-core-js-passes` | The same again with `GENG_CORE_PASSES=case,tailcall`: the decision-tree and tail-call passes run first. `docs/core.md` C4 says the pass is optional and its output is still Core, so the two Core targets answering identically is what makes that true rather than stated. |
 
 `geng-hs` needs `devbox run build` in that checkout first; `--list-targets`
 says so when it is missing. `scripts/vendor.sh` sets the checkouts up.
