@@ -1,0 +1,50 @@
+module MainProgram exposing (main)
+
+{-| What Core records about a module's `main` (`docs/core.md` C19).
+
+A `main` is an ordinary binding, and the thing a runtime does with it is chosen
+by the binding's **type** rather than by its body: printed for a `String`,
+handed to the virtual DOM for an `Html msg`, applied to a decoder derived from
+the flags for a `Program`. The generated code no longer has the type, so the
+choice is a declaration beside the binding, and the golden is what that
+declaration looks like.
+
+This is the third case, because it is the one with content: the flags decoder is
+ordinary Core, derived from the record below, and the golden pins it. The two
+static cases carry nothing but their own name.
+
+The flags are a record on purpose, and a field of each JSON shape. A record
+decoder is where `Optimize.Port` and `Core.Lower.Port` have the most room to
+disagree, and the `Maybe` field is where they are *known* to differ — `core`
+defines `nullable` as the expression stock inlines, and a per-module lowering
+cannot know `Maybe`'s constructor tags (`docs/m1a-js-on-core.md` §J12).
+-}
+
+import Platform
+
+
+type alias Flags =
+    { count : Int
+    , ratio : Float
+    , label : String
+    , flag : Bool
+    , tags : Array String
+    , note : Maybe String
+    }
+
+
+type alias Model =
+    Int
+
+
+type Msg
+    = Tick
+
+
+main : Program Flags Model Msg
+main =
+    Platform.worker
+        { init = \flags -> { model = Array.length flags.tags + flags.count, command = Cmd.none }
+        , update = \_ model -> { model = model, command = Cmd.none }
+        , subscriptions = \_ -> Sub.none
+        }

@@ -177,6 +177,19 @@ One thing changed in the port. A `Maybe` payload decodes with
 function rather than re-deriving it is what keeps `Maybe`'s constructor *tags*
 out of a pass that sees one module's declarations and not `core`'s.
 
+**`main`, since 2026-09-06** (`core.md` C19, D85), and it splits the same way
+again. The binding is ordinary Core; what a runtime *does* with it is chosen by
+its type — printed for a `String`, handed to the virtual DOM for an `Html msg`,
+applied to a flags decoder for a `Program` — and the emitted code no longer has
+the type. `Core._moduleMain` records the choice, and for a `Program` the decoder
+beside it. The decoder cost nothing to write: flags arrive from the same
+JavaScript an incoming port's payload does, `Optimize.Port.toFlagsDecoder` is
+*defined* as `toDecoder`, and `Core.Lower.Port` was already written.
+
+Which kernel function each kind is handed to stays out of Core, as it does for a
+port. `Core.Program` adds edges from the `main` binding to what the decoder
+names, so the decoder is reachable exactly when the entry point is.
+
 **Nothing is dropped any more,** so `unloweredEffects` and the dump's `-- not
 lowered:` trailer are both gone. They existed so that a quietly shorter list of
 definitions could not pass for a complete one; a function whose answer is always

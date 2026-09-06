@@ -908,3 +908,84 @@ the corpus is unmoved (68 case-runs, same answers) and only the link goldens
 change. The remaining bills of §J3 item 6's successor are §J4's string encoder,
 the join point that stops costing a closure, `Opt.Link`'s shortcut, and the port
 call the emitter has to assemble from `Core.AST.Port` itself.
+
+---
+
+## J14 · `main` is Core, and `keepDeps` is gone — **DECIDED (D85)**
+
+The second bill. An emitter that reads `Core.Program` and nothing else needs a
+program's **entry point** from Core, and Core did not have one: `Opt.Main` is
+built by `Optimize.Module` from `main`'s type, and for a
+`Program flags model msg` it carries a flags decoder that `Optimize.Port`
+generated.
+
+That gap had a name in this document already. §J8's `keepDeps` unioned the old
+node's dependency set into the Core one — for `main`, and after §J10 for `main`
+alone — because "a `main` whose type is a `Program` has a generated flags decoder
+hanging off its definition node and Core does not carry the decoder". D85 makes
+Core carry it, and `keepDeps` is deleted.
+
+### It cost nothing to write
+
+`Optimize.Port.toFlagsDecoder` is *defined* as `toDecoder`. Flags arrive from the
+same JavaScript an incoming port's payload does and are checked by the same
+`Effects.checkPayload`, so the flags decoder **is** a port decoder, and
+`Core.Lower.Port` had already been written against `Core.AST` for C18. The whole
+lowering is one call to it, and the classification beside it is
+`Optimize.Module.addDefHelp`'s three cases with the errors removed — that
+function has already run and already rejected every other shape by the time the
+lowering sees the module.
+
+`MainString` and `MainHtml` carry nothing at all. Which kernel module a runtime
+enters through — `Node` for one, `VirtualDom` for the other — is the backend's
+knowledge and not Core's, the same division C16 draws for a chunk and C18 for a
+port's constructor call. The JS backend supplies it in two places: as extra edges
+on the `main` node (`Generate.FromCore.mainDeps`) and as extra link roots
+(`Generate.coreRoots`), because nothing in a program refers to a kernel module a
+runtime enters through and the program does not run without it.
+
+### What it measured
+
+**`harness/deps-gap.py` no longer excuses `main`.** It used to: `is_main` was one
+of three things the check accounted for, and it existed because the union was
+doing real work there. With the decoder in Core the excuse is removed rather than
+left behind passing, and the check still passes — over 15 corpus cases and up to
+981 definitions each, every dependency the old pipeline records and the Core walk
+does not is one of the three named over-approximations (`Basics.True`,
+`Basics.False`, the kernel `Array` module behind an array literal) or a cycle
+member widened by its siblings'. **The two pipelines now agree about `main` as
+exactly as they agree about everything else**, which is the thing §J10 could not
+say and could not test.
+
+The link goldens gain a `mains` line and one binding — `Json.Decode.succeed`,
+which the harness runner's `Program {}` flags decode to — and one more kernel
+miss with it.
+
+### The program that runs it
+
+`bench/flags`, for the reason `bench/ports` exists. **The corpus cannot exercise
+a flags decoder**: a case is `module Case exposing (results)` with no effects in
+it, and `harness/run.py` wraps it in a `Node.SimpleProgram`, whose flags are
+`{}`. The decoder every corpus run exercises is `Json.Decode.succeed {}`, which
+would pass whatever it had been lowered to.
+
+So `bench/flags` is a `Platform.worker` with ten flags — one per branch of
+`toDecoder`, including a record, a record inside an array, a raw `Value`, and a
+`Maybe` on **both** sides, present and null, which is the branch where the two
+lowerings deliberately differ (§J12). It sends what it decoded straight back out
+through a port and the host compares that against what it sent, so a field
+decoded into the wrong shape is a diff rather than a silent success. Eight
+builds — `Optimize`, Core, Core with both passes, and stock, each in dev and
+`--optimize` — print the same line.
+
+`harness/core-golden/probe/main-program` is the other half: a probe whose golden
+pins what the declaration and its decoder *look like* in Core, since no corpus
+case and no dependency module has a `main` with flags worth decoding.
+
+### What is left
+
+One thing Core does not carry, and it is C16's decision rather than a gap: kernel
+JavaScript. What is left of the emitter is the emitter — §J4's string encoder
+(written, shared, and now with the U+FFFF case as a unit test), the join point
+that stops costing a closure, `Opt.Link`'s shortcut, and the port and `main`
+calls assembled from the declarations.

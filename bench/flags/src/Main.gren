@@ -1,0 +1,96 @@
+port module Main exposing (main)
+
+-- A program whose `main` takes flags of every shape, so that the flags decoder
+-- Core carries (`docs/core.md` C19, `docs/m1a-js-on-core.md` §J14) is exercised
+-- by something that runs.
+--
+-- The corpus cannot do it. A case is `module Case exposing (results)` with no
+-- effects in it, and the harness wraps it in a `Node.SimpleProgram`, whose flags
+-- are `{}` — so the decoder every corpus run exercises is
+-- `Json.Decode.succeed {}`, which would pass whatever it was lowered to. This is
+-- the same argument `bench/ports` makes about ports: what was missing was a
+-- program, not a reason.
+--
+-- Every field below is one branch of `Core.Lower.Port.toDecoder`, which is the
+-- flags decoder as much as a port's — `Optimize.Port.toFlagsDecoder` is defined
+-- as `toDecoder` and this is the Core one. `note` and `missing` are the branch
+-- where the two lowerings are *known* to differ: `core` defines
+-- `Json.Decode.nullable` as the expression stock inlines, and a per-module
+-- lowering cannot know `Maybe`'s constructor tags (§J12).
+--
+-- `Platform.worker` on the `browser` platform, as `bench/ports` is and for the
+-- same reason: the only dependency is `gren-lang/core`, and what runs is the
+-- flags path rather than node's runtime.
+
+import Json.Encode
+import Maybe
+import Platform
+
+
+type alias Inner =
+    { deep : Int
+    , tag : String
+    }
+
+
+type alias Flags =
+    { count : Int
+    , inner : Inner
+    , label : String
+    , missing : Maybe Int
+    , note : Maybe String
+    , ok : Bool
+    , ratio : Float
+    , raw : Json.Encode.Value
+    , rows : Array Inner
+    , tags : Array String
+    }
+
+
+-- What the decoder produced, sent straight back out. The host compares it
+-- against what it sent, so a field decoded into the wrong shape is a diff and
+-- not a silent success.
+port echo : Json.Encode.Value -> Cmd msg
+
+
+main : Program Flags {} Never
+main =
+    Platform.worker
+        { init = \flags -> { model = {}, command = echo (encode flags) }
+        , update = \_ model -> { model = model, command = Cmd.none }
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+encode : Flags -> Json.Encode.Value
+encode flags =
+    Json.Encode.object
+        [ { key = "count", value = Json.Encode.int flags.count }
+        , { key = "inner", value = inner flags.inner }
+        , { key = "label", value = Json.Encode.string flags.label }
+        , { key = "missing", value = maybe Json.Encode.int flags.missing }
+        , { key = "note", value = maybe Json.Encode.string flags.note }
+        , { key = "ok", value = Json.Encode.bool flags.ok }
+        , { key = "ratio", value = Json.Encode.float flags.ratio }
+        , { key = "raw", value = flags.raw }
+        , { key = "rows", value = Json.Encode.array inner flags.rows }
+        , { key = "tags", value = Json.Encode.array Json.Encode.string flags.tags }
+        ]
+
+
+inner : Inner -> Json.Encode.Value
+inner value =
+    Json.Encode.object
+        [ { key = "deep", value = Json.Encode.int value.deep }
+        , { key = "tag", value = Json.Encode.string value.tag }
+        ]
+
+
+maybe : (a -> Json.Encode.Value) -> Maybe a -> Json.Encode.Value
+maybe encoder value =
+    when value is
+        Just present ->
+            encoder present
+
+        Nothing ->
+            Json.Encode.null

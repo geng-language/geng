@@ -352,6 +352,7 @@ Consequences:
 | `Kernel [K.Chunk]` / `VarKernel` | **not inherited, and not carried beside Core either** (C16). Kernel JavaScript stays in the build system, where `Gren.Kernel` already splices it and where `ffi.md`'s splicer lives; a Core-based JS emitter reads Gren code from Core and chunks from the same graph the builder assembles. `ffi.md` F7 deletes them at M1b |
 | `Box` / `Enum` constructor optimizations | **backend-local.** Core keeps `ECtor` with its tag; unwrapping a single-constructor single-field type and integer-encoding a nullary-only type are `Low`/backend decisions, since they depend on the target's representation |
 | `Manager` / `$fx$` and its `Link`s | **a declaration, not a node and not an expression** (C17). `command` and `subscription` are ordinary bindings — `Platform.leaf "<module>"` — and `_moduleManager` names the kind and the five functions a runtime assembles. Registering one is a load-time effect on the runtime's own dictionary, which is not a value Core has any business writing. `portable-core.md` P3 deletes the construct at M1b |
+| `Opt.Main` (`StaticString` / `StaticVDom` / `Dynamic`) | **a declaration** (C19). A `main` is an ordinary binding; what a runtime does with it is chosen by its type, which the emitted code no longer has, so `_moduleMain` records the choice and — for a `Program` — the flags decoder as ordinary Core. Which runtime function each kind is handed to is the backend's, as it is for a port. This one outlives M1b |
 | `PortIncoming` / `PortOutgoing` / `PortTask` | **a declaration, with the converter as ordinary Core** (C18). `Optimize/Port.hs`'s encoder and decoder are ordinary applications of `Json.Encode`, `Json.Decode` and `Maybe`, so Core carries them — `Core.Lower.Port`. Assembling the runtime's port constructor around one is not a value: it is a raw uncurried kernel function and, for an input-less task port, a JavaScript `null`. `_modulePorts` names the pieces and each backend builds the call. `portable-core.md` P3 rebuilds the mechanism on `ffi.md` F4 at M1b |
 
 ## C10 · Wire format — **DECIDED**
@@ -854,6 +855,47 @@ declaration may as well hold them.
 **This is scaffolding with a deletion date**, like C17's. P3 takes ports out of
 the language and `Core.Lower.Port` goes with them. It is here because M1a's gate
 is a linked program and a linked program with a port in it did not exist.
+
+## C19 · A module's `main` is a declaration — **DECIDED (D85)**
+
+The last thing a module could say that Core could not carry, and the smallest.
+
+`main` is an ordinary binding and stays one. What is not a value is the thing a
+runtime does with it, and that is chosen by the binding's **type**: a
+`main : String` is printed, a `main : Html msg` goes to the virtual DOM, and a
+`main : Program flags model msg` is applied to a decoder derived from `flags`.
+The emitted code no longer has the type. So the choice is **recorded beside the
+binding**, exactly as C17 records a manager's and C18 a port's:
+
+    data Main
+      = MainString
+      | MainHtml
+      | MainProgram !Converter
+
+The `Converter` is the flags decoder as ordinary Core, and it is the same
+function a port's payload gets: `Optimize.Port.toFlagsDecoder` is *defined* as
+`toDecoder`, so `Core.Lower.Port.decoder` is both. Nothing new was written for
+this — which is the argument for taking it now rather than later.
+
+**Which runtime function a `main` is handed to stays out of Core**, as C16 and
+C18 require: `MainString` and `MainHtml` carry nothing but their own name, and
+the JS backend supplies the kernel module each enters through. The linker adds
+edges from the `main` binding to whatever the decoder names, for the reason C17
+gives about managers — a decoder is needed exactly when the `main` it decodes
+for is emitted, so an edge says it and a root set does not.
+
+**Rejected: leaving the decoder to the backend, as it is today.** That is what
+`Optimize.Module` does — it hangs the decoder off the `main` node as `mainDeps`
+— and it is why `Generate.FromCore` had a `keepDeps` that unioned the old
+pipeline's dependency set into the Core one for `main`. A union is a superset, so
+the corpus could not tell a complete Core walk from an incomplete one
+(`m1a-js-on-core.md` §J10). Deleting `keepDeps` is what this decision buys, and
+`harness/deps-gap.py` now checks `main` like every other definition instead of
+excusing it.
+
+**Unlike C17 and C18, this one has no deletion date.** A manager and a port both
+go at M1b; a program still has an entry point afterwards, and a runtime still
+has to be told which kind it is.
 
 ## C12 · Corpus and follow-on obligations
 

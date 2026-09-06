@@ -1,26 +1,24 @@
 #!/usr/bin/env python3
-"""Measure how far `keepDeps` moves a definition's dependency set.
+"""Measure the difference between the two pipelines' dependency sets.
 
-`Generate.FromCore.keepDeps` unions the dependencies of the node it replaces
-into the ones the Core body reaches, because a `main` of type `Program` has a
-generated flags decoder hanging off its definition node and Core does not carry
-the decoder. The union is a superset, so a passing corpus proves that the Core
-path emits *enough* and says nothing about whether it emits exactly what Core
-reaches — a dependency the Core walk failed to find would be supplied by the old
-node and nothing would go wrong.
+The Core path and `Optimize.*` each decide, for every definition, what that
+definition refers to. They should agree; a passing corpus does not say that they
+do, because until §J14 the Core path *unioned* the old node's dependencies into
+its own for `main` (`Generate.FromCore.keepDeps`, now deleted), and a union is a
+superset — a dependency the Core walk failed to find would have been supplied by
+the old node and nothing would have gone wrong.
 
 This asks the compiler for the difference instead (`GENG_DEPS_GAP`), over every
-corpus accept case, and reports it. `docs/m1a-js-on-core.md` §J10.
+corpus accept case, and reports it. `docs/m1a-js-on-core.md` §J10 and §J14.
 
     ./harness/deps-gap.py                # every case, one line each, then a summary
     ./harness/deps-gap.py -f record      # only cases whose id contains this
     ./harness/deps-gap.py --detail       # every differing definition, by name
     ./harness/deps-gap.py --gren-bin PATH
 
-The number that matters is in the summary: how many definitions differ, and
-whether every one of them is a root's `main`. If it is, the union is doing
-exactly the job its comment claims and nothing else, and `keepDeps` can be
-narrowed to the case that needs it.
+The number that matters is in the summary: whether anything the old pipeline
+records is unaccounted for. Three over-approximations are named below and a
+cycle member is widened by its siblings'; anything else fails the check.
 """
 
 from __future__ import annotations
@@ -100,11 +98,6 @@ class Report:
         return self.diffs[definition]["was"]
 
 
-def is_main(definition: str) -> bool:
-    """A root's `main`, which is the one node `Optimize.Module` widens by design."""
-    return definition.rsplit(".", 1)[-1] == "main"
-
-
 # What the old pipeline records and the Core path does not, with the reason each
 # one is not a hole. §J10 works each of them out; anything not on this list is
 # reported as unexplained, which is what makes this a check rather than a
@@ -128,14 +121,18 @@ EXPLAINED = {
 def unexplained(definition: str, dependency: str, was: str) -> bool:
     """Is this added dependency one nobody has accounted for?
 
-    Three things are accounted for. `main`, because `Optimize.Module` hangs the
-    flags decoder (or the static-`main` kernel module) off that node and Core
-    does not carry it — the one thing `keepDeps` still exists for. A cycle
-    member, because the old pipeline records the whole group's dependencies on
-    every member of it and Core defines each member on its own, so a member is
-    widened by its siblings'. And the names in `EXPLAINED`.
+    Two things are accounted for. A cycle member, because the old pipeline
+    records the whole group's dependencies on every member of it and Core
+    defines each member on its own, so a member is widened by its siblings'.
+    And the names in `EXPLAINED`.
+
+    `main` used to be a third, because `Optimize.Module` hung the flags decoder
+    off that node and Core did not carry it. C19 put `main` in Core and §J14
+    deleted `keepDeps`, so the excuse is gone and `main` is now checked like
+    everything else — which is the point of removing it rather than leaving a
+    passing special case behind.
     """
-    if is_main(definition) or was == "link" or dependency in EXPLAINED:
+    if was == "link" or dependency in EXPLAINED:
         return False
     return True
 
@@ -170,7 +167,6 @@ def main() -> int:
     widened_defs: set[str] = set()
     core_only_defs: set[str] = set()
     added: collections.Counter[str] = collections.Counter()
-    main_added: set[str] = set()
     surprises: set[tuple[str, str]] = set()
     cycles = 0
     definitions = 0
@@ -201,9 +197,7 @@ def main() -> int:
                 widened_kinds.update(kind for kind, _ in names)
                 was = report.was(definition)
                 for _, dep in names:
-                    if is_main(definition):
-                        main_added.add(dep)
-                    elif was == "link":
+                    if was == "link":
                         cycles += 1
                         continue
                     elif unexplained(definition, dep, was):
@@ -249,10 +243,6 @@ def main() -> int:
     for dep, why in sorted(EXPLAINED.items()):
         if dep in added:
             print(f"  {dep}: {why}")
-    if main_added:
-        print(f"  on `main` ({', '.join(sorted(main_added))}): the flags decoder, "
-              f"which `Optimize.Module` hangs off the node and Core does not carry")
-
     print()
     if surprises:
         print(f"UNEXPLAINED: {len(surprises)} additions nobody has accounted for")
@@ -260,8 +250,7 @@ def main() -> int:
             print(f"  {definition} <- {dep}")
         return 1
     print(
-        "Every dependency the union adds is either the `main` node's or one of "
-        "the listed over-approximations."
+        "Every dependency the union adds is one of the listed over-approximations."
     )
     return 1 if failures else 0
 

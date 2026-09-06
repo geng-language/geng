@@ -186,12 +186,12 @@ from a run.
       managers have since landed too (§J9, §J11); what is left there is
       dropping the `Opt` hop, which M1a's criterion does not need.
 
-- [x] **The six decisions M1a raised**: the order of a list of Core bindings
+- [x] **The seven decisions M1a raised**: the order of a list of Core bindings
       (C14/D79), join points (C15/D80), where kernel JavaScript lives (C16/D81),
-      what a loop is in Core (D82), what an effect manager is in Core (C17/D83)
-      and what a port is (C18/D84). Each had a brief with measurements before it
-      was taken — `m1a-determinism.md` §T2, `m1a-js-on-core.md` §J6, §J7, §J9,
-      §J11 and §J12.
+      what a loop is in Core (D82), what an effect manager is in Core (C17/D83),
+      what a port is (C18/D84) and what a `main` is (C19/D85). Each had a brief
+      with measurements before it was taken — `m1a-determinism.md` §T2,
+      `m1a-js-on-core.md` §J6, §J7, §J9, §J11, §J12 and §J14.
 
 - [x] **Ports in Core**, the half of §J3 item 5 §J11 left open. *Done
       2026-09-06, `m1a-js-on-core.md` §J12 (C18, D84): the converter is ordinary
@@ -210,10 +210,15 @@ from a run.
       `_progLinked` list of bindings, ports and kernel modules. It found the
       linker under-linking by about 40%: every corpus case needs some 37 more
       bindings than a walk over Core alone reaches, because kernel JavaScript is
-      the only caller of them.* What is left: §J4's string encoder written from
-      the specification, a join point that stops costing a closure, `Opt.Link`'s
-      shortcut, the port call assembled from `Core.AST.Port`, and the emitter
-      itself. M1a's criterion does not need any of it.
+      the only caller of them. §J14 then put `main` in Core (C19, D85) — the
+      flags decoder is a port decoder, so it cost one call to `Core.Lower.Port`
+      — which deleted `Generate.FromCore.keepDeps` and let `harness/deps-gap.py`
+      stop excusing `main`. `bench/flags` is the program that runs it.* What is
+      left: the emitter itself — a join point that stops costing a closure,
+      `Opt.Link`'s shortcut, and the port and `main` calls assembled from the
+      declarations. §J4's string encoder is written and shared
+      (`Generate.JavaScript.Literal`, with the U+FFFF case as a unit test).
+      M1a's criterion does not need any of it.
 
 - [x] **The last dangling names in a linked program**: `Task.command`,
       `Time.subscription` and eight more. *Done 2026-09-06, `m1a-js-on-core.md`
