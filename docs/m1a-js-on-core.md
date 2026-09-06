@@ -1,10 +1,11 @@
 # Re-targeting the JS backend onto Core: what stands between here and there
 
-Status: **a survey and a plan.** Written 2026-09-05, after the artifact-cache
-fix (`m1a-node-types.md` §N10a) and the determinism audit
-(`m1a-determinism.md`) cleared the two things that had to land first. Steps 0 and
-1 are done and committed (§J2, §J5); the rest is the work list, in the order the
-dependencies force.
+Status: **a survey, a plan, and three landed steps.** Written 2026-09-05, after
+the artifact-cache fix (`m1a-node-types.md` §N10a) and the determinism audit
+(`m1a-determinism.md`) cleared the two things that had to land first. Steps 0, 1
+and 6 are done and committed (§J2, §J5, §J8) — the JS backend reads Core and the
+corpus says so — and the rest is the work list, in the order the dependencies
+force.
 
 M1a's stated success criterion (`DESIGN.md` D1, D22) is that the JS backend
 reads Core and the existing test suite still passes. That is one sentence and
@@ -103,17 +104,10 @@ The dependencies are real, so the order is nearly forced.
    (`$fx$` is a record of functions) and let M1b delete the machinery rather than
    the lowering.
 
-6. **The JS emitter itself** (`Generate.JavaScript.FromCore`). Once 1–5 exist
-   this is mechanical, and it should be a second entry point beside
-   `JS.generate` rather than a replacement, selected by an environment variable
-   at first and by a flag later. Both emitters live side by side while the corpus
-   decides which one is right.
+6. **The JS emitter itself.** *Done, in the form §J8 describes — and it did not
+   need 2, 3, 4 or 5 first.*
 
-7. **The corpus gate.** A third harness target, `geng-core-js` — same fork, Core
-   path, JS, node — so that every corpus case is answered twice by the same
-   compiler and any divergence is a two-line diff. That is the shape of the whole
-   project's argument (`DESIGN.md` §8) applied to its own backend, and it is what
-   turns "the test suite passes" from a claim into a table.
+7. **The corpus gate.** *Done: the `geng-core-js` target.*
 
 ## J4 · What to watch
 
@@ -335,3 +329,58 @@ Two caveats, both measured, both small:
 So item 3's decision is still a decision, and it is no longer on M1a's critical
 path. What it decides is when `core` stops having a kernel at all, which is
 `portable-core.md` and `ffi.md` F7's business at M1b.
+
+## J8 · Step 2, done: the JS backend reads Core
+
+The emitter turned out not to be an emitter. `Generate.JavaScript` is good code
+that already handles minification, source maps, three output shapes and every
+kernel splice; what it reads is an `Opt.GlobalGraph`. So the shortest honest
+route to "the JS backend reads Core" is to build that graph's **value
+definitions** from Core, and leave the rest of the graph — constructor, kernel,
+effect-manager and port nodes, the record-field census, and each root's `main` —
+where they are.
+
+`Generate.FromCore.redefine` does exactly that, behind `GENG_JS_FROM_CORE=1`.
+Every definition's *body* then comes from Core: every expression, every literal,
+every pattern.
+
+**It runs.** Compiling a 1201-module project through Core and through
+`Optimize.*` gives the same answer, in both dev and `--optimize` mode, and the
+JS is within 0.8% of the same size (215,683 against 213,909 bytes at dev;
+`--optimize` from Core is 213,610). The whole corpus is answered identically by
+both paths — see the `geng-core-js` target below — and a compile costs about 3%
+more, which is two pipelines running rather than one.
+
+Three things it does differently, on purpose, all of them documented in the
+module:
+
+- **Pattern matching is naive**: alternatives are tested in source order as a
+  right-nested `Opt.Chain`. A shared test is repeated and *no branch body is ever
+  duplicated*, which is worth noticing next to §J6 — a naive matcher needs no
+  join points at all, so that decision is about the optimization and never about
+  correctness.
+- **No tail-call rewriting** (§J3 item 4). Deep self-recursion in Gren source
+  grows the JS stack where it did not before.
+- **Recursive groups become ordinary definitions**, because Canonical rejects
+  value cycles and a function body does not run until it is called.
+
+One thing it does *not* do is compute a definition's dependencies from Core
+alone. It unions them with the dependencies of the node it replaces, because a
+`main` whose type is a `Program` has a generated flags decoder hanging off its
+definition node — `Optimize.Module` passes it in as `mainDeps` — and Core does
+not carry the decoder. Without that union the program refers to a `Json.Decode`
+function nobody emitted, which is how the omission announced itself. The cost is
+that the dependency sets are a superset, so this is not yet evidence that the
+Core walk is complete; measuring the difference is on the list.
+
+### The gate
+
+`./harness/run.py -t geng-core-js` — the same fork, the same corpus, the JS
+built from Core. It is a target rather than a claim, and the corpus is now
+51 case-runs over three targets with none failing.
+
+Every case that passes on `geng-hs` passes on `geng-core-js`, and every case that
+diverges diverges identically — which is why the nine `divergence.txt` files now
+name the new target too. They have to be edited by hand, and that is the point:
+`harness/README.md` says a target not listed is not excused, so adding a backend
+means looking at every divergence it inherits.

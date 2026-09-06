@@ -199,7 +199,27 @@ class GengHaskell(GrenJsTarget):
         return ["node", str(self.root / "app")]
 
 
-TARGETS: dict[str, Target] = {t.name: t for t in [StockGren(), GengHaskell()]}
+class GengCoreJs(GengHaskell):
+    """The same fork, with the JS backend's input built from Core.
+
+    M1a's success criterion (`DESIGN.md` D1, D22), as a target rather than a
+    claim: the same compiler answers every case twice, once through
+    `Optimize.*` and once through `Core`, and a disagreement is a two-line diff.
+    `docs/m1a-js-on-core.md` §J3 item 7.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-core-js"
+        self.description = "the geng fork, JS built from Core -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_JS_FROM_CORE"] = "1"
+        return e
+
+
+TARGETS: dict[str, Target] = {t.name: t for t in [StockGren(), GengHaskell(), GengCoreJs()]}
 
 
 # --------------------------------------------------------------------------
