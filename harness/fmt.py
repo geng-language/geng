@@ -5,12 +5,17 @@
 points at it again as D61's correctness argument, and D62 is the first
 deliverable that can build it. `docs/m1a-fmt.md` §F6 is the brief.
 
+What it drives is `geng fmt` itself — the subcommand in the fork's front-end
+bundle, not the standalone `gren-format` the formatting library also backs. The
+gate predates the subcommand by one commit and ran against the standalone until
+it existed; testing the tool that ships is the point of the gate.
+
     ./harness/fmt.py                  # every corpus case, probe and bench
     ./harness/fmt.py -f string        # only sources whose path contains this
     ./harness/fmt.py -v               # show the diffs
-    ./harness/fmt.py --fmt-bin PATH   # a different formatter build
+    ./harness/fmt.py --fmt-bin PATH   # a different front-end build
 
-Three checks, in increasing strength:
+Four checks, in increasing strength:
 
 1. **It parses.** The formatter accepts every source the compiler accepts.
    This is not a formality: Geng has *two* parsers of its own syntax — the
@@ -21,23 +26,30 @@ Three checks, in increasing strength:
    rather than to assume. A syntax change that lands in one and not the other
    fails here.
 
-2. **It is idempotent.** `fmt(fmt(x)) == fmt(x)`. The formatter guards this
+2. **`--check` agrees with what it would have done.** The CI mode S4 asks for
+   is only worth anything if it fails on exactly the files a real run rewrites.
+   Every source is asked twice — `geng fmt --check` before, and whether the
+   bytes moved after — and the two answers have to match. A `--check` that
+   passes a file `geng fmt` then reformats is the failure that matters, because
+   it is invisible until someone's build is already green.
+
+3. **It is idempotent.** `fmt(fmt(x)) == fmt(x)`. The formatter guards this
    itself; this is a second opinion, over programs it was not developed
    against.
 
-3. **It does not change the program.** The formatted source is compiled and its
+4. **It does not change the program.** The formatted source is compiled and its
    Core compared against `harness/core-golden/` — the same recorded bytes, not
    merely the same observable output. A behavioural check would pass a
    formatter that reordered two independent bindings; `docs/core.md` C6 went to
    the trouble of specifying every order that could move, so the golden is the
    right question to ask.
 
-**Reject cases get 1 and 2 only.** A reject case's `expected.txt` is the
+**Reject cases get 1 to 3 only.** A reject case's `expected.txt` is the
 compiler's error report, which quotes source lines *by number*, so its
 expectation is coupled to its layout — formatting one and demanding the same
 report back would be testing the recording, not the formatter.
 
-Benches get 1 and 2 as well: they have no goldens, but they are the only
+Benches get 1 to 3 as well: they have no goldens, but they are the only
 programs here with ports, effect managers and a real flags decoder in them.
 """
 
@@ -55,8 +67,9 @@ REPO = HERE.parent
 GOLDEN = HERE / "core-golden"
 WORK = REPO / ".harness-work" / "fmt"
 
-# The vendored formatter, at the commit `scripts/vendor-pins.tsv` pins.
-DEFAULT_FMT = REPO / "vendor" / "gilramir" / "gren-format" / "app"
+# The fork's front-end bundle, which is where `geng fmt` lives. `devbox run
+# build` in that checkout produces it.
+DEFAULT_FMT = REPO / "vendor" / "gren-lang" / "compiler" / "app"
 
 # What gets mirrored and formatted. The first two carry goldens; the third does
 # not and is here for its syntax.
@@ -77,18 +90,23 @@ class Formatter:
     def available(self) -> str | None:
         if not self.app.exists():
             return (
-                f"no formatter at {self.app} — run scripts/vendor.sh, then "
-                f"./build.sh in vendor/gilramir/gren-format"
+                f"no front-end at {self.app} — run `devbox run build` in "
+                f"vendor/gren-lang/compiler"
             )
         if not (devbox_bin() / "node").exists():
             return "no node in the devbox profile"
         return None
 
     def format(self, path: Path) -> str | None:
-        """Format in place. None on success, else the error text."""
+        """Format in place. None on success, else the error text.
+
+        One file per invocation rather than one directory per run: a whole-tree
+        `geng fmt` would be faster and would say only that *something* did not
+        parse, and `fmt-known.txt` excuses a named file.
+        """
         env = {"PATH": f"{devbox_bin()}:/usr/bin:/bin"}
         proc = subprocess.run(
-            [str(devbox_bin() / "node"), str(self.app), str(path)],
+            [str(devbox_bin() / "node"), str(self.app), "fmt", str(path)],
             capture_output=True,
             env=env,
             timeout=300,
@@ -96,6 +114,22 @@ class Formatter:
         if proc.returncode == 0:
             return None
         return (proc.stderr + proc.stdout).decode("utf-8", "replace").strip()
+
+    def check(self, path: Path) -> bool:
+        """Does `geng fmt --check` say this file is already formatted?
+
+        A file that does not parse comes back False here, the same as an
+        unformatted one — `--check`'s exit code is one bit and the caller
+        already knows, from the format pass, which files parse.
+        """
+        env = {"PATH": f"{devbox_bin()}:/usr/bin:/bin"}
+        proc = subprocess.run(
+            [str(devbox_bin() / "node"), str(self.app), "fmt", "--check", str(path)],
+            capture_output=True,
+            env=env,
+            timeout=300,
+        )
+        return proc.returncode == 0
 
 
 def mirror(dest: Path) -> dict[str, Path]:
@@ -163,7 +197,7 @@ def main() -> int:
     ap.add_argument(
         "--no-core",
         action="store_true",
-        help="skip check 3 (the Core comparison), leaving parse and idempotence",
+        help="skip check 4 (the Core comparison), leaving the source-level ones",
     )
     args = ap.parse_args()
 
@@ -183,15 +217,19 @@ def main() -> int:
 
     excused = known()
 
-    # 1 — IT PARSES
+    # 1 — IT PARSES, and 2 — `--check` AGREES WITH IT
     failures: list[str] = []
     stale: list[str] = []
     skipped: set[str] = set()
     changed = 0
+    disagreed: list[str] = []
     print(f"=== formatting {len(files)} source(s)")
     for tree, f in files:
         name = rel(roots, tree, f)
         before = f.read_bytes()
+        # Asked before the file is rewritten, which is the only moment the
+        # question means anything.
+        said_formatted = fmt.check(f)
         err = fmt.format(f)
         if err is not None:
             if name in excused:
@@ -210,8 +248,17 @@ def main() -> int:
             stale.append(name)
             print(f"[ STALE] {name}  parses now — drop it from {KNOWN.name}")
             continue
-        if f.read_bytes() != before:
+        was_changed = f.read_bytes() != before
+        if was_changed:
             changed += 1
+        if said_formatted == was_changed:
+            disagreed.append(name)
+            print(
+                f"[ FAIL ] {name}  --check said "
+                f"{'formatted' if said_formatted else 'not formatted'}, "
+                f"and formatting {'changed' if was_changed else 'did not change'} it"
+            )
+    failures += disagreed
     if not args.filter:
         # Only on a whole run: a filtered one legitimately does not reach most
         # of the list.
@@ -225,8 +272,9 @@ def main() -> int:
         f"[  ok  ] {len(files) - len(skipped)} parse and format "
         f"({changed} changed, {len(skipped)} known-unparseable)"
     )
+    print(f"[  ok  ] --check agreed on all {len(files) - len(skipped)}")
 
-    # 2 — IT IS IDEMPOTENT
+    # 3 — IT IS IDEMPOTENT
     second = mirror(WORK / "second")
     # Start the second pass from the *formatted* text, not the original.
     for tree, f in files:
@@ -268,7 +316,7 @@ def main() -> int:
         return 1
     print(f"[  ok  ] {len(files) - len(skipped)} idempotent")
 
-    # 3 — IT DOES NOT CHANGE THE PROGRAM
+    # 4 — IT DOES NOT CHANGE THE PROGRAM
     if args.no_core:
         print("[ skip ] Core comparison (--no-core)")
         return 0

@@ -316,19 +316,28 @@ from a run.
 
 ### M1a — the formatter
 
-- [ ] **`geng fmt`, canonical and zero-option** (D62), seeded from the existing
-      `gren-format`. This is the one deliverable that *must* ship before an
-      ecosystem exists, because a canonical format cannot be introduced after
-      styles do. **The brief is `docs/m1a-fmt.md` and its three decisions are
-      taken (2026-09-06).** The seed is not a Haskell tool to port but a Gren
-      package (`gilramir/gren-format-lib`) depending on the same
-      `compiler-common` the front-end already does, and upstream left a `format`
-      subcommand stubbed and commented out, so integration is a dependency line
-      and an uncommented block. `harness/fmt.py` is the gate and is in place
-      first, deliberately: formatting the whole corpus changes **no Core, byte
-      for byte**. What is left is the subcommand itself, plus `--check` (S4
-      requires it, it does not exist) and resolving `--remove-unused-imports`
-      against "zero options".
+- [x] **`geng fmt`, canonical and zero-option** (D62), seeded from the existing
+      `gren-format`. *Done 2026-09-06, `m1a-fmt.md` §F9.* This was the one
+      deliverable that had to ship before an ecosystem exists, because a
+      canonical format cannot be introduced after styles do. The seed was not a
+      Haskell tool to port but a Gren package (`gilramir/gren-format-lib`)
+      depending on the same `compiler-common` the front-end already does, and
+      upstream had left a `format` subcommand stubbed and commented out, so
+      integration was a dependency line and an uncommented block.
+      `harness/fmt.py` was the gate and was in place first, deliberately.
+      `geng fmt` takes paths and one flag, `--check`; it does **not** remove
+      unused imports (D87); it costs 120 KB and 8 ms of front-end startup; and
+      it produces byte-identical output to the standalone tool over the 25 files
+      both were run on. The gate now drives it and grew a fourth check, that
+      `--check` fails on exactly the files a real run rewrites.
+
+- [x] **The formatter does not edit the program** (D87). *Decided 2026-09-06,
+      `m1a-fmt.md` §F9: `--remove-unused-imports` had to become always-on or
+      never-on under D62, and never-on, because an always-on version would be a
+      second name resolver beside D86's second parser — and one whose
+      disagreement with the compiler is silent, since an unused import is
+      invisible in Core and `harness/fmt.py` therefore cannot watch it. `gofmt`
+      and `goimports` are two commands.*
 
 - [x] **Geng parses its own syntax twice, and it is accepted** (D86). *Decided
       2026-09-06, `m1a-fmt.md` §F5: the Haskell parser `geng make` compiles with

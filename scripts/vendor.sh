@@ -22,6 +22,14 @@
 #   * anything else — the owner is the user, so origin already holds the
 #     history and `geng` is pushed there. The pin is a commit on that repo's own
 #     `main`, and no backup column is needed.
+#
+# This script creates `geng` and never checks it out, which was harmless while
+# every checkout was only read by a human. It is not any more: the fork's
+# `gren.json` depends on `vendor/gilramir/gren-format-lib` as a `local:` path,
+# so the front-end is built from whatever that checkout's *working tree* holds
+# (`docs/m1a-fmt.md` §F9). A checkout sitting on `main` would silently build
+# `geng fmt` from unforked sources, so the summary prints the branch each
+# checkout is actually on and says so when it is not `geng`.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -99,14 +107,27 @@ done < "$pins"
 
 echo
 echo "Fork points:"
+off_branch=0
 while IFS=$'\t' read -r slug commit backup; do
     case "$slug" in ''|'#'*) continue ;; esac
     case "$slug" in
         */*) owner="${slug%%/*}"; repo="${slug##*/}" ;;
         *)   owner="gren-lang";   repo="$slug" ;;
     esac
-    printf '  %-28s %-10s %s\n' \
+    head="$(git -C "$dest/$owner/$repo" rev-parse --abbrev-ref HEAD)"
+    if [ "$head" != "geng" ]; then
+        head="$head  <-- not geng"
+        off_branch=1
+    fi
+    printf '  %-28s %-10s %-24s %s\n' \
         "$owner/$repo" \
         "$(git -C "$dest/$owner/$repo" rev-parse --short geng)" \
-        "${geng_from[$slug]}"
+        "${geng_from[$slug]}" \
+        "$head"
 done < "$pins"
+
+if [ "$off_branch" = 1 ]; then
+    echo
+    echo "!!! A checkout above is not on geng. Builds read the working tree, so"
+    echo "!!! that checkout's edits and its build output are not Geng's."
+fi

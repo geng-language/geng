@@ -205,6 +205,23 @@ things and neither implies the other** *(clarified in review)*:
 distribution. `gren-format` stays a separate tool for stock Gren regardless;
 the two diverge the moment Geng's syntax does, which is what D86 is about.
 
+**It exists** (2026-09-06, `m1a-fmt.md` §F9). `geng fmt` with no arguments
+formats the project; with paths it formats those, and a directory is walked all
+the way down. `geng fmt --check` writes nothing and exits non-zero with the list
+of files that are not formatted. Positional paths are not options — D62's zero
+options is about there being nothing to configure *about the format*, and
+`gofmt` takes paths for the same reason — and the one flag changes whether files
+are written, not what formatted source looks like.
+
+**It does not remove unused imports (D87).** That was the one thing in the
+seeded tool that D62's zero options could not simply keep: a flag that changes
+what the formatter does to a program has to become always-on or never-on. Never,
+because deciding which imports a program uses is name resolution, it would be
+the front-end's Gren resolver answering rather than the Haskell one `geng make`
+compiles with, and unlike D86's two parsers that pair would disagree silently —
+an unused import is invisible in Core, so `harness/fmt.py` could not see the
+mistake. `gofmt` and `goimports` are two commands; this is `gofmt`.
+
 ## S5 · Small specifications — **DECIDED**
 
 These are not contentious; they are written down because otherwise the

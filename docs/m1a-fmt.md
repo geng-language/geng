@@ -1,8 +1,8 @@
 # `geng fmt` — the brief
 
-Status: **all three taken, 2026-09-06.** This was the brief that went before
-them, in the shape `m1a-js-on-core.md` §J6, §J7, §J9, §J11, §J12 and §J14 took,
-and §F7 is what was asked. The answers:
+Status: **all three taken, 2026-09-06; the subcommand exists, 2026-09-06.** This
+was the brief that went before them, in the shape `m1a-js-on-core.md` §J6, §J7,
+§J9, §J11, §J12 and §J14 took, and §F7 is what was asked. The answers:
 
 | | |
 |---|---|
@@ -11,6 +11,7 @@ and §F7 is what was asked. The answers:
 | §F6 | `harness/fmt.py` is a gate, with Core identity as its criterion |
 
 §F8 is what the gate found on its first run, which is also a correction to §F2.
+§F9 is the subcommand itself, and **D87**, the one decision building it forced.
 
 Governing decisions: **D62** (`geng fmt` is canonical, zero-option and ships at
 M1a, seeded from `gren-format`), **D61** (a migration tool must exist and be
@@ -342,3 +343,176 @@ fail as **STALE** the day it starts parsing.
 The useful part is not the bug. It is that D86's duplication had already
 diverged, in this repository, before anyone went looking — and that the first
 run of the gate that D86 is affordable *because of* is what found it.
+
+---
+
+## F9 · The subcommand — **DONE, 2026-09-06**
+
+`geng fmt` exists. §F3's estimate — "one dependency line, one uncommented block,
+and replacing a parse-only `run`" — was right about the shape and wrong about
+one thing: the uncommented block had to grow a `--check` and a way to name
+files, and the `run` it replaced was 142 lines against 586.
+
+### What landed, in the fork
+
+| | |
+|---|---|
+| `gren.json` | `gilramir/gren-format-lib` as `local:../../gilramir/gren-format-lib` — the vendored checkout, not the registry's 1.1.1, which is §F4's open question answered below |
+| `Terminal/Parser.gren` | the commented block, uncommented: the word is **`fmt`**, it takes zero or more paths, and `--check` is its only flag |
+| `Terminal/Format.gren` | 142 lines that parsed and threw the result away become 586 that format, verify and write back |
+| `Main.gren` | the project outline is read **only** when there are no path arguments |
+
+The word is `fmt` and not upstream's `format`, because D62 writes `geng fmt`
+and because `gren format` is the standalone tool that keeps existing for stock
+Gren (§F3). One word, one meaning.
+
+The correctness check runs on every file on every run rather than in a test
+suite: the output is reparsed, its AST compared against the input's with
+`Compiler.Ast.Compare`, and formatting it again required to be a fixed point.
+Any of the three failing is an error and the file is left alone. That is
+`DESIGN.md` §8 item 3 as a property of the tool rather than of the test suite —
+`harness/fmt.py` then asks the same questions from outside, over programs the
+formatter was not developed against.
+
+### D87 · `geng fmt` does not remove unused imports
+
+§F3 left `--remove-unused-imports` to be resolved against D62's zero options:
+always-on or never-on. **Never-on**, and it is not close.
+
+Always-on would make the formatter decide which imports a program *uses*. That
+is a name-resolution question, and it would be answered by the front-end's Gren
+resolver rather than by the Haskell one `geng make` compiles with. D86 accepts
+two parsers because a disagreement between them fails a run loudly — the astral
+identifier of §F8 is exactly that, a file that would not format. A second
+resolver disagrees **silently**: the formatter deletes an import the compiler
+needed, or keeps one it did not, and nothing here would say so.
+
+Nothing here *could* say so. §F6's criterion is Core identity, and an unused
+import is not visible in Core. Measured: `import Dict` added to
+`accept/int-wrapping`, which does not use it, leaves that case's Core golden
+byte-identical and `deps.sha256` unchanged. So the gate that makes D86's
+duplication affordable has nothing to offer this one.
+
+Go drew the same line and drew it as two commands: `gofmt` does not touch
+imports, `goimports` does. `geng fmt` is `gofmt`. `RemoveUnusedImports` stays in
+the standalone `gren-format`, which has the tool's own 424-file test suite
+behind it and a flag to ask for it by name.
+
+### Positional paths are not options
+
+`geng fmt` with no arguments formats the project, out of `gren.json`'s source
+directories — the same list `geng make` compiles. With paths it formats those:
+a named file whatever it is called, and a directory's Gren sources however deep
+they are.
+
+D62's "zero options" is about there being nothing to configure *about the
+format*, and `gofmt` takes paths for the same reason this does. Two consequences
+worth stating because they were choices:
+
+- **A directory recurses, and there is no flag for it.** A `--recurse` would be
+  an option about which files the tool touched. The walk skips dotted
+  directories, `node_modules` and `gren_packages`, so `geng fmt .` in a project
+  root does not rewrite every dependency the project has installed.
+- **Only the no-argument form needs a project.** `geng fmt Some/File.gren` works
+  wherever that file is. Requiring a `gren.json` would put the formatter out of
+  reach of every format-on-save hook, which runs on one file in whatever
+  directory it happens to be in — and it is also what `harness/fmt.py` needs,
+  since a mirrored corpus case is a `src/` directory with no project around it.
+
+`--check` is the third: it changes whether files are written, not what formatted
+source looks like. It writes nothing and exits 1 with the list of files that are
+not formatted.
+
+### `local:`, not the registry
+
+§F4 recorded that the vendored `gren-format-lib` was inert, because the pinned
+`gren-format` depends on the registry's 1.1.1 and a fork would have to reach a
+build some other way. The fork's `gren.json` now names the checkout:
+
+```json
+"gilramir/gren-format-lib": "local:../../gilramir/gren-format-lib"
+```
+
+The registry version would build today — 1.1.1 *is* the vendored commit — and
+would stop building the day D86's syntax divergence arrives, which is the day
+the fork stops being able to wait. Taking the path now means the fork is what is
+compiled from the beginning, and it removes a package fetch from the build.
+
+It also gives `scripts/vendor.sh` a job it did not have. The script creates
+`geng` and never checks it out, which was harmless while every checkout was only
+read by a human; a build reads the *working tree*, so a checkout sitting on
+`main` would silently build `geng fmt` from unforked sources.
+`vendor/gilramir/gren-format-lib` was on `main`, and is now on `geng`. The
+script's summary prints the branch each checkout is on and says so when it is
+not `geng`.
+
+### What it costs
+
+Shipping the formatter in the binary is D62's whole point and it is not free.
+The production front-end bundle, `--optimize` through `terser`, is what `gren`
+actually ships:
+
+| | bytes |
+|---|---|
+| before | 163,866 |
+| after | 284,432 |
+
+**+120,566, or +74%.** Worth writing down rather than discovering: this is the
+price of "no install step", and `gren-format-lib` is 15,361 lines of Gren, so it
+is roughly what it should be.
+
+It is not quite all of the price. The formatter's code is reachable only from
+the `fmt` branch of the command parser, so no other command does any more work —
+but node parses the whole bundle before it reaches the parser, and that is 120 KB
+more on every invocation. Measured over 25 runs of `--help` on each build:
+
+| | median | min |
+|---|---|---|
+| before | 49.5 ms | 46.2 ms |
+| after | 57.6 ms | 54.7 ms |
+
+**+8 ms of startup on every `gren` command**, formatter or not. Against a
+`geng make` that spends its time in the Haskell backend this is noise, and it is
+still a real number that goes the wrong way for `gren repl` and for anything
+that shells out per file.
+
+### What was measured
+
+**`geng fmt` and the standalone `gren-format` produce identical output.** Over
+the corpus and the probe tree — 25 files, formatted by each into its own copy —
+`diff -r` reports no difference. They share the library and neither run asked
+for unused-import removal, so this is a check that the subcommand wires it up
+the way the tool does rather than a claim about the formatter.
+
+**The gate passes, and it now drives `geng fmt`.** `harness/fmt.py` ran against
+the standalone until the subcommand existed; testing the tool that ships is the
+point of a gate. It grew a check while being repointed, because `--check` was
+about to be a CI mode with nothing testing it:
+
+> **`--check` agrees with what it would have done.** Every source is asked twice
+> — `geng fmt --check` before, and whether the bytes moved after — and the two
+> answers have to match. A `--check` that passes a file `geng fmt` then
+> reformats is the failure that matters, because it is invisible until someone's
+> build is already green.
+
+Both answers are exercised by the corpus as it stands: 20 sources are
+unformatted and 12 are already formatted, so neither direction of the agreement
+is vacuous.
+
+```
+33 sources: 32 parse and format (20 changed, 1 known-unparseable)
+            --check agreed on all 32
+            32 idempotent
+            19/19 Core items unchanged
+```
+
+The one known-unparseable is still §F8's astral identifier
+(`gren-lang/core#138`), and `harness/fmt-known.txt` still excuses it by name.
+
+### What is left
+
+Nothing in D62, and two things that were never in it. `--check`'s report
+prints one path per line under a heading, which is fine for a human and is not
+a machine format; whether `geng fmt` ever grows a `--diff` — `gofmt -d` exists,
+and the standalone has one — is a question for when somebody wants it. Neither
+is on M1a's path.
