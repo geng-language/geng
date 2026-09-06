@@ -1127,3 +1127,103 @@ corpus a differential test; `Optimize.*`, `AST.Optimized` and
 `Generate.FromCore` come out when the Core path answers everything, and that is
 a deletion rather than a piece of work. `Generate.JavaScript` stays until the
 REPL reads Core too.
+
+*It was not quite a deletion. §J16 is the three things the native path was still
+reading out of the old pipeline's graph, none of which was a fact about the old
+pipeline.*
+
+## J16 · The native path stops reading the old pipeline's graph
+
+`Generate.dev` and `Generate.prod` built an `Opt.GlobalGraph` before doing
+anything else, whichever backend was going to run. §J15 left the Core-native
+emitter reading three things out of it:
+
+| what it read | where it comes from now |
+|---|---|
+| which root modules have a `main` | `Core._moduleMain` (C19) |
+| whether a module still calls `Debug` | one `Core.Refs` walk over its bindings |
+| the kernel modules' JavaScript, and the names in it | `Gren.Details.loadKernels` |
+
+With those moved, `linkCore` and `CoreJS.generate` are reached without
+`loadObjects` being called at all: `objectsToGlobalGraph` is now inside the
+branch that runs the old backend, and so is `gatherMains`.
+
+### Three questions that were only ever Core's
+
+**Roots.** `gatherMains` reads the `Opt.Main` that `Optimize.Module` attached to
+each root module's `LocalGraph`; C19 records the same fact in Core beside the
+binding. They are one classification and not two, deliberately:
+`Core.Lower.Module.mainOf` is `Optimize.Module.addDefHelp`'s, case for case
+(§J14), so a disagreement between them would be a compiler bug rather than a
+missing entry. The order stays by module name, which is what `Map.keys` was
+giving — the order the roots were named on the command line is not a property of
+the program.
+
+**`Debug` remnants.** `--optimize` rejects a program that still calls `Debug`,
+and `Nitpick.Debug` answered by looking for `Opt.VarDebug` nodes. Both pipelines
+build those from one thing: `Canonicalize.Expression.findVar` turns *any* value
+whose home is the `Debug` module into `Can.VarDebug`, whatever its name, and
+`Core.Lower.Expression` lowers that to an `EGlobal` with the same home. So the
+Core answer is one walk over the module's bindings looking for that home, and —
+like the old one — it needs no list of the `Debug` functions to be kept in step
+with.
+
+**Kernel JavaScript.** C16 says the chunks live in the build system, and they
+did; reading them back out of an `Opt.GlobalGraph` was reading them out of the
+one structure that used to reach `Generate`. `Gren.Details` parses them already
+(`crawlKernel`) and now keeps them: `Details.Kernels`, a kernel module's short
+name to its chunks, beside the `Cores` §J2 added and loaded the same way. Only a
+dependency can contribute one — a project's own kernel modules are `RKernel` in
+`Build`, which adds nothing to a root's artifacts — so the map is exactly the set
+the graph was being filtered down to.
+
+### It is a refactor, and the output says so
+
+Sixteen builds — `bench/flags`, `bench/ports`, `bench/effect-managers` and
+`bench/deep-tail-recursion`, each on the native emitter with and without the
+passes, in dev and `--optimize` — are **byte-for-byte identical** before and
+after. The corpus is 102 case-runs over six targets with none failing, in both
+modes; `harness/core-golden.py` is 19 items unmoved; `harness/deps-gap.py`
+reports the same three over-approximations.
+
+The `Debug` check is the one thing with no corpus case behind it, and that is
+structural rather than an oversight: `harness/run.py --optimize` compiles the
+*accept* cases, and an accept case that calls `Debug` would not compile. Checked
+by hand instead, on both paths and in the five shapes where the two walks could
+have disagreed — a root module's own binding, a non-root module's, inside a
+`let`-bound mutually recursive pair, inside a top-level mutually recursive group,
+and the same program with the call removed. Same answer on both paths every
+time, naming the same module.
+
+That last one is the reason the Core walk is over `_moduleDefs` and nothing else.
+A recursive group is not a nested unit there — C14 leaves its members as ordinary
+bindings in the list and records the grouping in `_moduleDefsRec` — and a port's
+converter, a manager's entries and a `main`'s flags decoder are compiler-built
+from types, so none of them can contain a `Debug` reference that a user wrote.
+
+### What it does not do
+
+**The old pipeline still runs.** `Details.Result`'s `RLocal` is strict in its
+`Opt.LocalGraph`, so every dependency module is still optimized during the build
+and `Details` still folds the result into a graph. What has gone is the *read*:
+with `GENG_JS_NATIVE=1` nothing downstream of the frontend consults it. The
+deletion §J15 described is now blocked on `Generate.repl`, which still walks the
+graph, and on the differential targets themselves, which are the reason both
+pipelines are in the binary at all.
+
+Two hazards are written down rather than fixed speculatively, both of them the
+artifact cache's:
+
+- A `Build.Cached` module contributes no Core, so it would contribute no `Debug`
+  use either, where reading its `.greno` would have found one. The branch is
+  unreachable today — `d.dat` is never read back, so `Details._locals` is empty
+  and every module is `Build.Fresh`
+  (`docs/upstream/compiler-artifact-cache-is-write-only.md`) — and restoring that
+  cache means giving Core a file beside `.greni` and `.greno`, which is the same
+  work `programCore` is already waiting on.
+- `Binary Artifacts` is dead for the same reason. It now serializes the kernel
+  chunks rather than dropping them, because a `Kernel.Chunk` has had a `Binary`
+  instance all along — `_objects` carries the same chunks inside its `Opt.Kernel`
+  nodes. `_cores` is still dropped: a Core wire format is C10's job and has its
+  own gate, and writing one here to satisfy a dead instance would be a format
+  nobody checked.

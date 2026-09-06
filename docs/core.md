@@ -699,8 +699,13 @@ those chunks live while `core` still has them.
 
 **They live in the build system, per backend — not in Core, and not in a
 sidecar the IR carries.** A Core-based emitter reads Gren code from Core and
-kernel chunks from the `Opt.GlobalGraph` the builder already assembles, which is
-where `Gren.Kernel` already puts them and where `ffi.md`'s splicer already lives.
+kernel chunks from the builder, which is where `Gren.Kernel` already parses them
+and where `ffi.md`'s splicer already lives. *This first said the emitter reads
+them from the `Opt.GlobalGraph` the builder assembles, which was true and was
+incidental: the graph was the only structure that reached `Generate`.
+`Gren.Details` keeps them itself now — `Details.Kernels`, beside `Details.Cores`
+— so that the last thing the Core-native path took from the old pipeline is not
+its kernel JavaScript. `m1a-js-on-core.md` §J16, 2026-09-06*
 
 **Rejected: carry kernel chunks alongside Core as an opaque per-backend blob.**
 It is the fastest route and it puts JavaScript inside the IR's program
