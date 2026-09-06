@@ -1,0 +1,140 @@
+# Re-targeting the JS backend onto Core: what stands between here and there
+
+Status: **a survey and a plan.** Written 2026-09-05, after the artifact-cache
+fix (`m1a-node-types.md` §N10a) and the determinism audit
+(`m1a-determinism.md`) cleared the two things that had to land first. Step 0 is
+done and committed; the rest is the work list, in the order the dependencies
+force.
+
+M1a's stated success criterion (`DESIGN.md` D1, D22) is that the JS backend
+reads Core and the existing test suite still passes. That is one sentence and
+seven pieces of work, because the backend does not read an IR — it reads an IR
+*plus* five things the frontend currently computes on the side.
+
+---
+
+## J1 · What the JS backend actually consumes today
+
+`Generate.dev`/`prod` do not hand `Generate.JavaScript` a module. They hand it an
+`Opt.GlobalGraph`: a flat `Map Global Node` for the whole program, plus the set
+of every record field name that appears anywhere in it. `JS.generate` then walks
+that graph from the roots — the `main` of each root module — and emits only what
+it reaches.
+
+So the backend's input is a **linked, dead-code-eliminated program**, and
+`AST.Optimized` is not Core with different constructors. It is Core after five
+passes:
+
+| what the graph carries | where it comes from | Core's answer |
+|---|---|---|
+| one flat `Map Global Node` for the program | `objectsToGlobalGraph`, unioning every module's `LocalGraph` | one `Core.Module` per module; **no linker** |
+| reachability from the roots | `JS.generate`'s walk over `Node`'s `Set Global` dependency sets | Core records no dependency sets; **no DCE** |
+| `Case Name Name (Decider Choice) [(Int, Expr)]` | `Optimize.Case` and `Optimize.DecisionTree` | `ECase` with patterns preserved (C4); **no decision trees** |
+| `TailCall` / `DefineTailFunc` | `Optimize.Expression`'s self-tail-call detection | nothing; **no tail-call marking** |
+| `Kernel [K.Chunk]`, `VarKernel` | `Gren.Kernel` splicing JavaScript from `core`'s `Gren/Kernel/*.js` | nothing — a kernel module never reaches `Compile.compile`, so it has no Core |
+| `PortIncoming`/`PortOutgoing`/`PortTask`, `Manager` | `Optimize.Port` and the effect-manager machinery | nothing (§L8); Core does not carry ports or managers |
+| `Ctor`/`Enum`/`Box`/`Link` shapes | `Optimize.Module`'s constructor specialization | `ECtor` and `DataDecl`; the shapes are recoverable, but not for free |
+| `_g_fields`, for `--optimize` field shortening | counted while optimizing | recoverable by a walk over Core |
+| `ES.String` — JS string-literal *source* | `Gren.String`, escapes left as written | `Core.Text`, real characters (deliberately, §C2) — the backend has to **encode** rather than paste |
+
+Two of those rows are the interesting ones. **There is no linker and no DCE for
+Core**, and everything else on the list is a pass that has to exist somewhere.
+The rest is a translation exercise.
+
+## J2 · Step 0, done: Core reaches the backend
+
+Nothing could start until the backend could see Core at all, and it could not:
+`Compile.Artifacts` carried `_core` and every caller pattern-matched it away.
+
+Landed: Core travels the same route the objects do. `Details.Artifacts` and
+`Details.Extras` carry the dependencies' Core, `Build.Module`'s `Fresh` and
+`Build.Root`'s `Outside` carry the project's own, and `Generate.programCore`
+assembles the two into a `Map ModuleName.Canonical Core.Module` for the whole
+program. Every field is lazy, so a build that generates no code lowers nothing.
+
+The test is `GENG_DUMP_PROGRAM_CORE`, which writes what `Generate` was handed
+using the same file names as `GENG_DUMP_CORE`'s per-module dump, so the two are
+comparable as directories. `harness/core-golden.py` compiles every corpus accept
+case with both on and requires them to agree — 48 modules, byte for byte, modulo
+the `-- not lowered:` note that only the per-module dump carries. A deliberately
+sabotaged `programCore` that drops one dependency fails that check, which is how
+we know the check works rather than merely passes.
+
+What this does *not* do: generate anything. The JS backend still reads
+`Opt.GlobalGraph`, and the JS it emits is still byte-identical to stock 0.6.6 for
+a 1201-module project, at both `--optimize` and dev.
+
+## J3 · The order of the rest
+
+The dependencies are real, so the order is nearly forced.
+
+1. **A Core linker and DCE** (`Core.Program`). Take the `Map
+   ModuleName.Canonical Core.Module` that step 0 assembles and produce a
+   program: one binding table keyed by `QualName`, a dependency edge set per
+   binding computed by a free-variable walk, and reachability from the roots.
+   This is also what settles §T2 in `m1a-determinism.md`: a linker that computes
+   dependency edges anyway can emit definitions in a specified order, and the
+   recommendation there (least-name-first topological) costs it nothing.
+
+2. **Pattern-match compilation** (`Core.Pass.Case`). C4 says decision trees are
+   an *optional Core→Core pass whose output is still Core*, so this is a port of
+   `Optimize.DecisionTree` from `Can.Pattern`/`Opt.Choice` to `Core.Pattern` and
+   a `Core` output. The BEAM backend will skip it; JS will not. Doing it as Core
+   → Core rather than inside the JS backend is the whole point of C4 and is worth
+   holding to even though JS is the only consumer today.
+
+3. **Kernel modules.** The hard one, and the one with a decision in it. `core`'s
+   JavaScript is spliced in as `K.Chunk`s with `VarKernel` references, and a
+   kernel module has no Gren source to lower. Core has `EPrim` and C13's
+   primitive table for exactly this, but `core` does not use `@prim` yet (§L4),
+   so nothing can be lowered onto it. Two ways through, and they are not
+   equivalent: carry kernel chunks alongside Core as an opaque per-backend blob
+   (fast, and it puts JavaScript inside the IR's program representation), or
+   finish enough of C13's `@prim` table that the kernel functions Core needs
+   become `EPrim` (slower, and it is M1b's work brought forward). This needs a
+   decision before it needs code.
+
+4. **Tail calls.** `Opt` marks self-tail-calls and the JS backend turns them into
+   a loop; without it, `core` recurses itself to death on any large input. Either
+   a Core→Core pass that marks them (a new node, or a `Bind` annotation) or
+   recognition inside the JS backend. A node in Core is more honest — every
+   backend wants this — and C2 has no room for it today, so it is a specification
+   question as much as an implementation one.
+
+5. **Ports and effect managers** (§L8). Unlowered, and `core`'s `Task`, `Time`,
+   `Random` and eight `node` modules declare a manager, so no real program links
+   without them. `portable-core.md` P3 and `ffi.md` F4 remove them at M1b — which
+   means M1a either lowers them or M1a's gate cannot be met with today's `core`.
+   The third option is the honest one: lower a manager as ordinary Core
+   (`$fx$` is a record of functions) and let M1b delete the machinery rather than
+   the lowering.
+
+6. **The JS emitter itself** (`Generate.JavaScript.FromCore`). Once 1–5 exist
+   this is mechanical, and it should be a second entry point beside
+   `JS.generate` rather than a replacement, selected by an environment variable
+   at first and by a flag later. Both emitters live side by side while the corpus
+   decides which one is right.
+
+7. **The corpus gate.** A third harness target, `geng-core-js` — same fork, Core
+   path, JS, node — so that every corpus case is answered twice by the same
+   compiler and any divergence is a two-line diff. That is the shape of the whole
+   project's argument (`DESIGN.md` §8) applied to its own backend, and it is what
+   turns "the test suite passes" from a claim into a table.
+
+## J4 · What to watch
+
+- **`Gren.String` must not come back.** C2 kept Core's `Text` as characters
+  rather than JS source on purpose, so the Core→JS emitter needs its own encoder
+  from codepoints to a JavaScript literal. That is where stock's U+FFFF bug lived
+  (`docs/upstream/compiler-u-ffff-becomes-a-surrogate-pair.md`), and writing the
+  encoder from the specification rather than porting `Gren.String.writeChunks` is
+  how the fork keeps the fix it already has.
+- **Byte-identical JS is not the gate; the corpus is.** The two emitters will
+  disagree on whitespace and name choices long before they disagree on
+  behaviour, so `cmp` against stock stops being useful the moment step 6 starts.
+  Cross-target agreement on the corpus is the criterion, and the goldens in
+  `harness/core-golden/` are what keep the *input* to both emitters honest while
+  that happens.
+- **`--optimize` field shortening reads the whole program's field set.** Whatever
+  the Core linker produces has to carry it, or `Mode.Prod` has nothing to
+  shorten.

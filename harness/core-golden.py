@@ -141,18 +141,43 @@ class Runner:
         self.run(root, dump)
 
     def compile_item(self, item: Item, dump: Path) -> None:
+        self.stage(item)
+        self.run(item.root, dump)
+
+    def compile_program(self, item: Item, dump: Path, program: Path) -> None:
+        """Compile all the way to JavaScript, so that `Generate` actually runs.
+
+        `Generate` is where a program's Core is assembled, and it runs only when
+        there is code to generate — which needs a `main`, which a corpus case
+        does not have. So this stages the harness's runner around the case, the
+        way `run.py` does, and asks for an output file.
+        """
+        self.stage(item)
+        runner = self.dir / "src" / "Harness"
+        runner.mkdir(parents=True, exist_ok=True)
+        (runner / "Runner.gren").write_text(self.harness.JS_RUNNER)
+        self.run("Harness.Runner", dump, program, output="app")
+
+    def stage(self, item: Item) -> None:
         src = self.dir / "src"
         if src.exists():
             shutil.rmtree(src)
         shutil.copytree(item.src, src)
-        self.run(item.root, dump)
 
-    def run(self, root: str, dump: Path | None) -> None:
+    def run(
+        self,
+        root: str,
+        dump: Path | None,
+        program: Path | None = None,
+        output: str | None = None,
+    ) -> None:
         env = dict(self.env)
         if dump is not None:
             env["GENG_DUMP_CORE"] = str(dump)
+        if program is not None:
+            env["GENG_DUMP_PROGRAM_CORE"] = str(program)
         proc = subprocess.run(
-            self.target.compile_cmd(root, None),
+            self.target.compile_cmd(root, output),
             cwd=self.dir,
             env=env,
             capture_output=True,
@@ -189,12 +214,56 @@ def diff(want: bytes, got: bytes, want_label: str, got_label: str) -> str:
     )
 
 
+# The per-module dump ends with a note about what the frontend could not lower
+# (a module's ports or its effect manager, `docs/m1a-lowering.md` §L8). That note
+# is a fact about the module, not part of its Core, and `Core.Module` does not
+# carry it — so the program dump, which is written from Core alone, does not have
+# it. Everything before it has to agree exactly.
+UNLOWERED = b"\n-- not lowered: "
+
+
+def without_trailer(data: bytes) -> bytes:
+    return data.split(UNLOWERED, 1)[0]
+
+
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
 def render_deps(deps: dict[str, bytes]) -> str:
     return "".join(f"{digest(v)}  {k}\n" for k, v in sorted(deps.items()))
+
+
+def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> str | None:
+    """What the backend was handed has to be what the frontend lowered.
+
+    `Generate` assembles a program's Core from the dependencies' and the
+    project's own, so a module missing from that assembly would otherwise be a
+    silently smaller program — and the assembly is the plumbing M1a's JS backend
+    is going to read. Compiling with both dumps on and comparing them as
+    directories is the whole test.
+    """
+    lowered_dir = tmp / f"m{n}"
+    handed_dir = tmp / f"p{n}"
+    runner.compile_program(item, lowered_dir, handed_dir)
+    l_own, l_deps = split(lowered_dir)
+    h_own, h_deps = split(handed_dir)
+    lowered = {**l_own, **l_deps}
+    handed = {**h_own, **h_deps}
+    missing = sorted(set(lowered) - set(handed))
+    extra = sorted(set(handed) - set(lowered))
+    differing = sorted(
+        name
+        for name, data in handed.items()
+        if name in lowered and without_trailer(lowered[name]) != data
+    )
+    parts = [
+        f"never reached the backend: {', '.join(missing[:5])}" if missing else "",
+        f"reached it without being lowered: {', '.join(extra[:5])}" if extra else "",
+        f"changed on the way: {', '.join(differing[:5])}" if differing else "",
+    ]
+    detail = "; ".join(p for p in parts if p)
+    return detail or None
 
 
 def main() -> int:
@@ -209,6 +278,11 @@ def main() -> int:
         "--no-determinism",
         action="store_true",
         help="skip the second compile in a second workspace",
+    )
+    ap.add_argument(
+        "--no-program",
+        action="store_true",
+        help="skip the compile that checks what reaches the backend",
     )
     args = ap.parse_args()
 
@@ -242,6 +316,13 @@ def main() -> int:
                 print(f"[ FAIL ] {item.id}\n{indent(str(err))}")
                 continue
             own, deps = split(dump)
+
+            if item.kind == "accept" and not args.no_program:
+                detail = check_program(first, item, Path(tmp), n)
+                if detail:
+                    failures.append(item.id)
+                    print(f"[ FAIL ] {item.id}  ({detail})")
+                    continue
 
             if second is not None:
                 twice = Path(tmp) / f"b{n}"
