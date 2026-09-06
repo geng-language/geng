@@ -346,6 +346,26 @@ from a run.
       time-boxed. Affordable only because `harness/fmt.py` makes a disagreement
       fail a run, which it did on its first one (§F8, `gren-lang/core#138`).*
 
+### M1a — the Core → C spike
+
+- [ ] **The Core → C spike** (D22). M1a's definition includes it by name — "ints,
+      floats, records, custom types, closures, one trampoline. A week of work
+      that tells us whether Core carries enough for layout *before* BEAM
+      consumes it — otherwise nothing validates the native premise, which is the
+      whole argument for a typed Core, until M3." It had no entry here until
+      now, which is how it reached the end of M1a unnoticed. **The brief is
+      `docs/m1a-c-spike.md`**, written 2026-09-06 and not yet taken: eight
+      proposals, of which §X3 (root the linker at a scalar binding, not `main`),
+      §X4 (monomorphic programs only), §X5 (a hand-written C kernel bounded by
+      the linker's `missing` list) and §X6 (D4's two stages, enforced by the C
+      printer never reading a `Core.Type`) change what gets built. Measured
+      first: `main = "x"` links 56 bindings and 26 kernel JavaScript functions,
+      and adding recursion, a custom type, a record and `Int`/`Float` arithmetic
+      on top adds **5 bindings and 2 kernel names** — the entry point costs
+      everything and the language costs almost nothing, which is what §X3 is
+      for. The deliverable is a written list of what `Low` had to compute that
+      Core does not carry; the `.c` file is how that list is obtained.
+
 ### M1b — resource safety in `Task`
 
 - [ ] **`Task.bracket` and `Task.finally` in `core`** (D57,

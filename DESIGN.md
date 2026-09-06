@@ -1302,7 +1302,9 @@ still worth holding to.
 
 Nothing in this register. O10–O12, reopened by the review, are closed as
 D75–D77 (`unicode.md`, `packaging.md` K7–K8, `ffi.md` F1 / `wasm.md` W6), and
-the five questions M1a raised are closed as D79–D83. What remains is execution:
+the five questions M1a raised are closed as D79–D83. **M1a's last unbuilt
+deliverable is the Core → C spike this section names**, briefed in
+`docs/m1a-c-spike.md` and not yet taken. What remains is execution:
 `DESIGN.md` §9's four first actions, the corpus obligations named across the
 `docs/` documents, a Go host for the embedding handle table (`ffi.md` F8), the
 Unicode table generator and its bundle-size measurement (`unicode.md` U2), and
