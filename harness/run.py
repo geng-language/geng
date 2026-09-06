@@ -7,6 +7,7 @@ every backend audits every other, and "supported platform" has a definition.
     ./harness/run.py                       # every target the machine can run
     ./harness/run.py -t stock-gren -j 8
     ./harness/run.py -t geng-hs -f arith   # cases whose name contains "arith"
+    ./harness/run.py --optimize            # accept cases compiled with --optimize
     ./harness/run.py --list-targets
 
 See `harness/README.md` for the case layout and the feature vocabulary.
@@ -30,6 +31,17 @@ CORPUS = REPO / "corpus"
 WORK = REPO / ".harness-work"
 
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+
+# Whether accept cases are compiled with `--optimize`. A property of the run
+# rather than of a target — every compiler here understands the flag — and it is
+# module-level because `compile_cmd` is the only place that needs to know.
+#
+# It is off by default because dev mode is what a divergence was recorded
+# against. What it is for: `--optimize` is a different backend in the ways that
+# matter to a dependency set (an unboxed constructor becomes `Basics.identity`,
+# a field is shortened, an enum becomes an integer), so a Core-derived graph that
+# answers the corpus in dev mode has only been half tested.
+OPTIMIZE = False
 
 # The one place the corpus's package versions are pinned. Every case is built
 # in a project shell generated from this, so a version bump is one edit rather
@@ -132,6 +144,11 @@ class GrenJsTarget(Target):
         cmd = self.gren() + ["make", root_module]
         if output:
             cmd.append(f"--output={output}")
+            if OPTIMIZE:
+                # Only where there is code to generate: a reject case's
+                # expectation is the compiler's error message, which this flag
+                # has no business changing.
+                cmd.append("--optimize")
         return cmd
 
     def run_cmd(self, output: str) -> list[str]:
@@ -556,7 +573,15 @@ def match_divergence(
 
     # A crash's stack trace carries absolute paths, so only its first line —
     # the message — is recorded.
+    #
+    # `--optimize` can change it: `Mode.Prod` drops the message a `Debug.todo`
+    # or a `_Debug_crash` would have carried and throws a link to a hints page
+    # instead. That is the same message from the same crash, so it is a second
+    # recorded line rather than a second divergence file, and every target does
+    # it — it is a property of the mode, not of a compiler.
     want_first = headers.get("stderr-first-line")
+    if OPTIMIZE and "stderr-first-line-optimize" in headers:
+        want_first = headers["stderr-first-line-optimize"]
     if want_first is not None:
         got_first = normalize(run.stderr).splitlines()
         got_first = got_first[0] if got_first else ""
@@ -616,9 +641,17 @@ def main() -> int:
     ap.add_argument("-j", "--jobs", type=int, default=4)
     ap.add_argument("--timeout", type=int, default=180)
     ap.add_argument("-v", "--verbose", action="store_true", help="show every diff")
+    ap.add_argument(
+        "--optimize",
+        action="store_true",
+        help="compile accept cases with --optimize",
+    )
     ap.add_argument("--list-targets", action="store_true")
     ap.add_argument("--list", action="store_true", help="list cases and exit")
     args = ap.parse_args()
+
+    global OPTIMIZE
+    OPTIMIZE = args.optimize
 
     if args.list_targets:
         for t in TARGETS.values():

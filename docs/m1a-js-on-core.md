@@ -387,7 +387,8 @@ definition node — `Optimize.Module` passes it in as `mainDeps` — and Core do
 not carry the decoder. Without that union the program refers to a `Json.Decode`
 function nobody emitted, which is how the omission announced itself. The cost is
 that the dependency sets are a superset, so this is not yet evidence that the
-Core walk is complete; measuring the difference is on the list.
+Core walk is complete; measuring the difference is on the list. **§J10 measured
+it, and the union is now `main`'s alone.**
 
 ### The gate
 
@@ -497,3 +498,108 @@ producer.
 The other cost is one closure per join that is not a function's entry, because
 `Opt` has no general labelled block. That is the `Opt` hop's, not Core's, and
 item 6's successor — a Core-native emitter — is where it goes away.
+
+## J10 · What the dependency-set union was covering for
+
+§J8 shipped `keepDeps`, which unions the replaced node's dependencies into the
+ones the Core body reaches, and said the plain thing about it: a superset is not
+evidence. A dependency the Core walk failed to find would have been supplied by
+the old node, the corpus would have passed, and nobody would know.
+
+So the difference is now measured rather than assumed. `GENG_DEPS_GAP=<file>`
+asks `Generate` for it — for every definition Core supplies, what the replaced
+node depended on and Core did not, and the other way round — and
+`harness/deps-gap.py` runs that over every accept case and **fails if anything in
+the difference is unaccounted for**. It does not need `GENG_JS_FROM_CORE`: it
+compares two dependency sets and changes neither.
+
+Across the corpus that is up to 971 definitions per case, almost all of them
+`core`, `node` and `url` rather than the case — 46 modules of real library code,
+which is the only reason a 30-line corpus case can say anything about this.
+
+### What the union was adding
+
+Five things, and only one of them was a hole.
+
+**1. The kernel `Utils` module, behind a character literal.** A `Char` is a
+one-character JavaScript string wrapped by `_Utils_chr` in dev mode, so a literal
+one costs a whole kernel chunk — that being the granularity `Gren.Kernel`
+splices at. `Optimize.Expression` records it with `registerKernel Name.utils`;
+Core has a character literal and no idea it costs a kernel module. **A genuine
+hole**, and the only one: nothing in the Core said the emitted JavaScript would
+name `_Utils_chr`.
+
+**2. `Basics.identity`, behind an unboxed constructor.** One constructor with one
+field is `Can.Unbox`, and under `--optimize` an unapplied constructor *is* the
+identity function — `Generate.JavaScript.Expression` emits a reference to
+`Basics.identity` for an `Opt.VarBox` in `Mode.Prod`. `Optimize.Names` records it
+in `registerCtor`; Core did not. **Not a hole**, and the reason is structural: a
+definition that names the constructor depends on the constructor, whose node is
+an `Opt.Box`, and `Generate.JavaScript` pulls `Basics.identity` in when it emits
+one. No program can lose it.
+
+Both are now recorded, by `Generate.FromCore.need`, and both unconditionally —
+the graph is built once and the mode is chosen after it, which is exactly what
+`Optimize.Names` does. Recording the second one is not belt and braces; it is
+what makes the check an **equality** rather than a difference nobody reads.
+
+**3. The kernel `Array` module, behind an array literal** — 1382 definitions, the
+largest single entry. `Optimize.Expression` registers it at every array literal.
+The emitter does not use it: `Opt.Array` is a JavaScript array literal and names
+nothing from the chunk. Stock over-approximates and Geng does not.
+
+**4. `Basics.True` and `Basics.False`** — 977 between them. Both paths compile a
+boolean to a JavaScript literal, so neither refers to the enum node
+`Optimize.Module` made for it. `Generate.FromCore.deps` excludes them on purpose
+and goes on doing so. Stock over-approximates again; the two dead `var`s it emits
+are the whole consequence.
+
+**5. `main`'s flags decoder.** `Json.Decode.succeed` and what it reaches, on one
+definition per program. The thing `keepDeps`'s comment always said it was for,
+and now the only thing it does: `keepDeps` applies to `main` and nothing else
+(`Name._main`), so outside `main` the Core path's dependency sets are the Core
+path's own.
+
+### What the Core walk records and the old pipeline does not
+
+The measurement runs both ways, and this direction is larger: 225 definitions,
+7097 constructor references and 210 cycle members.
+
+- **Constructors named only by a pattern.** `Array.all` matches on `Just` and
+  `Nothing`; `Core.Refs` records both, `Optimize` records neither, because a
+  pattern test reads a tag and never calls the constructor. Core keeps
+  constructor functions alive that nothing calls. Harmless — a dead `var` —
+  and left alone: `Core.Refs` is the *linker's* walk as much as the backend's,
+  and splitting a constructor reference by position is work for the Core-native
+  emitter (item 3), not for the `Opt` hop.
+- **Cycle members rather than cycle groups.** The old pipeline puts every
+  member's dependencies on the group and gives each member a `Link`; Core
+  defines each member on its own, with its own. Different granularity, both
+  correct, and the Core one is tighter. It is also why the measurement follows
+  a `Link` to its group before comparing — without that, every recursive
+  definition looks like a difference and the real ones are lost in them.
+
+### The evidence
+
+- **`./harness/deps-gap.py`** over all 15 accept cases: every dependency the
+  union adds is `main`'s, a cycle member's siblings', or one of the two
+  over-approximations above. Nothing else, which is the assertion the script
+  makes and fails on.
+- **The corpus, in both modes.** 68 case-runs pass with `keepDeps` narrowed to
+  `main`, and `./harness/run.py --optimize` is new here for a reason: prod mode
+  is where an unboxed constructor becomes `Basics.identity` and where a missing
+  dependency would show up as a `ReferenceError` rather than as a wrong answer.
+  A backend change tested only in dev mode has been half tested.
+  (One case needed a second recorded line: `Mode.Prod` throws a link to a hints
+  page where dev mode throws a sentence, on every target, so
+  `accept/int-mod-by-zero` records both.)
+- **Two probes that failed to break** — `bench/dependency-gap`. Its README is
+  the write-up: neither name can be lost by any program those probes could be
+  made into, which is how the second item above stopped being a hole.
+- **The Core goldens do not move**, since none of this touches the Core.
+
+### What it leaves
+
+`keepDeps` is now four lines that apply to `main`. It goes away entirely when
+ports and effect managers are lowered (§J3 item 5) — the flags decoder is
+`Optimize.Port`'s work, and that is the same body of work.

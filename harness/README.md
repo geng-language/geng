@@ -15,6 +15,20 @@ platform" has a definition rather than a vibe.
 
 Exit status is non-zero if any case-run is `FAIL` or `STALE`.
 
+`--optimize` compiles every accept case with `--optimize`. It is a different
+backend in the ways that matter — an unboxed constructor becomes
+`Basics.identity`, a record field is shortened, an enum becomes an integer — so a
+run without it has only half tested a backend change. A divergence file can
+record a second crash message for it (`# stderr-first-line-optimize:`), because
+`Mode.Prod` throws a link to a hints page where dev mode throws a sentence.
+
+`./harness/deps-gap.py` measures one thing the corpus cannot: how far
+`Generate.FromCore.keepDeps` moves a definition's dependency set. The union it
+performs is a superset, so a passing corpus shows the Core path emits *enough*
+and never that it emits exactly what Core reaches. This asks the compiler for the
+difference (`GENG_DEPS_GAP`) and fails if anything in it is unaccounted for —
+`docs/m1a-js-on-core.md` §J10 accounts for what is there today.
+
 `./harness/core-golden.py` is the other half: it pins the **Core** the fork emits
 for every accept case, rather than what a program prints, so that a traversal
 order cannot move without a diff (`docs/core.md` C6, `docs/m1a-determinism.md`).

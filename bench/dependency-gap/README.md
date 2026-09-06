@@ -1,0 +1,54 @@
+# What a dependency set has to carry, and what carries it anyway
+
+Two programs written to make a *missing* dependency visible, and the answer they
+gave: it isn't visible, and §J10 of `docs/m1a-js-on-core.md` explains why for
+each of them. They are here because the reasoning only counts if someone tried.
+
+`Generate.FromCore` builds a definition's dependency set from the Core body. Two
+names the emitted JavaScript uses are not in the Core:
+
+- `src/Unboxed.gren` — a one-constructor, one-field type is `Can.Unbox`, and
+  under `--optimize` an unapplied constructor *is* `Basics.identity`. The
+  constructor has to appear unapplied for the reference to be emitted at all:
+  `Wrapper 1` is compiled to `1`.
+- `src/Chars.gren` — a character is a one-character string wrapped by
+  `_Utils_chr` in dev mode, so a literal one costs the whole
+  `gren-lang/kernel:Utils` chunk.
+
+Each program is the smallest one that names the thing and, as far as a
+`main : String` on the node platform allows, nothing else that would reach it.
+
+## Running them
+
+From this directory, with the fork built (`devbox run build` in
+`vendor/gren-lang/compiler`):
+
+```bash
+export GREN_BIN=../../vendor/gren-lang/compiler/gren
+APP=../../vendor/gren-lang/compiler/app
+
+GENG_JS_FROM_CORE=1 node $APP make Unboxed --output=out --optimize && node out
+GENG_JS_FROM_CORE=1 node $APP make Chars   --output=out              && node out
+```
+
+`1,2,3` and `x`.
+
+## What they showed
+
+Both run, and both ran before `Generate.FromCore` recorded either dependency —
+which is the result, not a disappointment:
+
+- **`Basics.identity` was never missing.** A definition that names an unboxed
+  constructor depends on the constructor, the constructor's node is an
+  `Opt.Box`, and `Generate.JavaScript` pulls `Basics.identity` in when it emits
+  one. The route is structural, so no program can lose it.
+- **the kernel `Utils` module was never missing *here*.** Replace `'x'` with
+  `"x"` and the emitted JavaScript still defines `_Utils_chr`: every program
+  that links `core` reaches that chunk through equality, comparison or append.
+  That is a fact about these programs and not about the compiler, so the
+  dependency is recorded anyway — the emitter names `_Utils_chr` and something
+  has to say so.
+
+Both are now recorded by `Generate.FromCore.need`, which is what makes the two
+dependency sets comparable at all: `harness/deps-gap.py` can assert an equality
+outside four listed cases rather than report a difference nobody has read.

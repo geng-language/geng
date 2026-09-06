@@ -1,0 +1,31 @@
+module Unboxed exposing (main)
+
+-- An unboxed constructor used as a value, in a program that reaches
+-- `Basics.identity` no other way.
+--
+-- One constructor with one field is `Can.Unbox`, so under `--optimize` the
+-- constructor *is* `Basics.identity` — `Generate.JavaScript.Expression` emits a
+-- reference to it for an `Opt.VarBox` in `Mode.Prod`. Nothing in the Core says
+-- so, which is why a dependency set built from Core alone was short by exactly
+-- this name (`docs/m1a-js-on-core.md` §J10).
+--
+-- The constructor has to appear *unapplied* for that reference to be emitted:
+-- `Wrapper 1` under `--optimize` is just `1`, and elides it.
+
+
+type Wrapper
+    = Wrapper Int
+
+
+unwrap : Wrapper -> Int
+unwrap (Wrapper n) =
+    n
+
+
+main : String
+main =
+    [ 1, 2, 3 ]
+        |> Array.map Wrapper
+        |> Array.map unwrap
+        |> Array.map String.fromInt
+        |> String.join ","

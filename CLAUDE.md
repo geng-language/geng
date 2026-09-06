@@ -1,0 +1,68 @@
+# Working rules for this repository
+
+## Where the code is
+
+This repository holds the design documents, the conformance corpus, the
+benchmarks and the differential harness. **The compiler is not in it.** The fork
+is a separate git checkout at `vendor/gren-lang/compiler`, on branch `geng`,
+remote `gilramir`. Changes there are committed there; changes here are committed
+here, and a piece of work usually touches both.
+
+`scripts/vendor.sh` sets the checkouts up. `devbox run build` inside the fork
+checkout builds it, which the `geng-*` harness targets need.
+
+## Committing
+
+- **Commit straight to `main`.** No task branches unless asked.
+- **Commit at good checkpoints** — a coherent, self-contained step, not at the
+  end of a session and not after every edit. A checkpoint is a point where the
+  corpus still passes and the documents still describe what the code does.
+- When one change spans both repositories, commit both at the same checkpoint
+  with messages that name the same work.
+- **Pushes are the user's.** The sandbox has no ssh agent and `gh`'s PAT is 403
+  on `gilramir/gren-compiler`, so `git push` does not work here. Commit, say
+  what is unpushed, and leave it.
+- The commit message says what changed and why, in the style of the log already
+  there: a sentence, not a label. Section references (`§J8`, `D82`, `C4`) are
+  how the log points at the documents.
+
+## After a commit: email it
+
+Email **gilbertr@gmail.com** with the commit message, using the Gmail tool. One
+mail per checkpoint. Subject is the commit's subject line; the body is the
+message, plus which repository it landed in and whether anything is still
+unpushed.
+
+## Upstream bugs
+
+When a defect in stock Gren turns up:
+
+1. **Check the issue tracker first.** `gh issue list`/`gh search issues` against
+   `gren-lang/compiler` or `gren-lang/core`, searching for the symptom rather
+   than the wording — the U+FFFF bug was already open as `compiler#384` and was
+   only caught because someone looked.
+2. If it is already known, do not write a new report. Note the existing issue
+   number where the behaviour is recorded (`corpus/**/divergence.txt`, or a
+   report file kept for explanation, as `compiler-u-ffff-becomes-a-surrogate-pair.md` is).
+3. If it is new, **write it up as a markdown file in `docs/upstream/`** — the
+   format is the files already there: title, `Repository`, `Found against`,
+   `Summary`, `Reproduction`, and what the fix is if it is short. Add a row to
+   `docs/upstream/README.md`.
+4. **Do not file it.** The user reviews the report and posts it. Leave the
+   `Filed` column saying it is not yet filed, and say in the session that a
+   report is waiting for review.
+
+## Documents
+
+The documents are the deliverable as much as the code. A change to the pipeline
+lands with the section that describes it — `docs/m1a-js-on-core.md` for the
+JS-on-Core work, `docs/core.md` for the IR, `docs/open-items.md` for the
+register — and decisions are numbered (`D82`) and referenced by number
+afterwards. Write down what was measured, not what is hoped.
+
+## The gate
+
+`./harness/run.py` is the criterion: one corpus program, every target, compare
+observable output. `./harness/core-golden.py` pins the Core the fork emits. A
+change that moves either without an explanation in the same commit is not
+finished.
