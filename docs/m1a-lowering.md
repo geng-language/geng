@@ -155,7 +155,12 @@ the least-exercised part of this gap.
 - [ ] The partial-application pass (L3), with the other Core→Core passes at M1b.
 - [ ] `EPrim` and `ECrash Todo`, with `core`'s `@prim` table (L4).
 - [ ] Ports and effect managers, or their removal (L8).
-- [ ] The frontend determinism audit (`core.md` C6). Two runs of the whole
-      dependency set from separate cold caches produce byte-identical dumps
-      today, which is evidence and not a proof: the audit is what makes it a
-      property rather than a coincidence of how `Map` happened to iterate.
+- [x] The frontend determinism audit (`core.md` C6). *Done, 2026-09-05:
+      `docs/m1a-determinism.md`.* `Map` does not happen to iterate — `Data.Map`
+      is an ordered tree — so the evidence was better than it looked and the
+      audit's real subject turned out to be whether each order is *specified*
+      well enough for a second frontend to reproduce it. It also found that the
+      earlier "two cold runs agree" was measured on a non-threaded dev build;
+      the bytes now agree across `-N1`, `-N16` and `-O0`/`-O2`. One decision
+      comes out of it and is still open: the order of a module's definitions is
+      whatever `Data.Graph.stronglyConnComp` produced (§T2).

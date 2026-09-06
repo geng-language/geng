@@ -1,0 +1,33 @@
+module RecordFieldOrder exposing (ascii, astral, total)
+
+{-| The order Core puts a record's fields in, and what "alphabetical" means.
+
+`ascii` is written out of order on purpose: the golden says the fields come back
+sorted rather than as written.
+
+`astral` is the interesting one. Its two field names are U+FF41 FULLWIDTH LATIN
+SMALL LETTER A and U+1D41A MATHEMATICAL BOLD SMALL A. In codepoint order U+FF41
+comes first; in UTF-16 code-unit order U+1D41A does, because its lead surrogate
+0xD835 is below 0xFF41. The Haskell frontend sorts by `Data.Utf8`'s `Ord`, which
+compares UTF-8 bytes and so gives codepoint order — and a frontend written in
+Gren reaching for a `Dict String` would give the other one
+(`corpus/accept/string-compare-codepoint-order`,
+`docs/m1a-determinism.md` §T4).
+
+Identifiers may hold these characters at all because `Parse/Variable.hs` accepts
+any multi-byte UTF-8 sequence whose codepoint is a letter — four-byte ones
+included, which is what makes the astral half reachable rather than theoretical.
+-}
+ascii : { zebra : Int, apple : Int, mango : Int }
+ascii =
+    { zebra = 1, apple = 2, mango = 3 }
+
+
+astral : { ａ : Int, 𝐚 : Int }
+astral =
+    { ａ = 1, 𝐚 = 2 }
+
+
+total : Int
+total =
+    ascii.zebra + ascii.apple + ascii.mango + astral.ａ + astral.𝐚

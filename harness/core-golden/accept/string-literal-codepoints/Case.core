@@ -1,0 +1,58 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, text ->
+    record
+      .name =
+        name
+      .value =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              String.toArray
+              text
+            app
+              Array.map
+              \char ->
+                app
+                  String.fromInt
+                  app
+                    Char.toCode
+                    char
+          app
+            String.join
+            "+"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "\u{FFFD}"
+      "�"
+    app
+      Case.row
+      "\u{FFFE}"
+      "￾"
+    app
+      Case.row
+      "\u{FFFF}"
+      "￿"
+    app
+      Case.row
+      "\u{10000}"
+      "𐀀"
+    app
+      Case.row
+      "\u{10FFFF}"
+      "􏿿"
+

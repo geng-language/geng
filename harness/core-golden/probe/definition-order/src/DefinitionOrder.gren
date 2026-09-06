@@ -1,0 +1,43 @@
+module DefinitionOrder exposing (c, isEven, isOdd)
+
+{-| Where a module's definitions end up in Core, and in what order.
+
+Source order here is `c`, `b`, `a`, and the dependency order is the reverse, so
+the golden says which one Core carries. It carries neither verbatim: the order
+is whatever `Data.Graph.stronglyConnComp` produced, which is what
+`docs/m1a-determinism.md` §T2 is about.
+
+`isEven`/`isOdd` are mutually recursive, so one group in Core has two members
+and `_moduleDefsRec` has something to name.
+-}
+c : Int
+c =
+    b + 1
+
+
+b : Int
+b =
+    a + 1
+
+
+a : Int
+a =
+    1
+
+
+isEven : Int -> Bool
+isEven n =
+    if n == 0 then
+        True
+
+    else
+        isOdd (n - 1)
+
+
+isOdd : Int -> Bool
+isOdd n =
+    if n == 0 then
+        False
+
+    else
+        isEven (n - 1)

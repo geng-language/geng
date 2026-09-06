@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""Pin the Core the frontend emits, so that a traversal order cannot move quietly.
+
+`docs/core.md` C6 asks that every traversal which can affect Core output be an
+ordered one, and C10's gate is that two frontends produce **byte-identical**
+Core. Neither is checkable by reading: the orders that matter are spread across
+canonicalization, the type checker's naming and the lowering, and most of them
+are inherited from a container rather than written down. So this pins the bytes.
+
+    ./harness/core-golden.py                 # check every golden
+    ./harness/core-golden.py --update        # rewrite them
+    ./harness/core-golden.py -f record       # only matching items
+    ./harness/core-golden.py --gren-bin PATH # a different backend build
+
+What it holds, under `harness/core-golden/`:
+
+    accept/<case>/<Module>.core   one file per module of each corpus accept case
+    probe/<name>/src/*.gren       programs written only to pin a Core shape
+    probe/<name>/<Module>.core    their Core
+    deps.sha256                   a digest per dependency module's Core
+
+The corpus cases come along because they are the programs the project already
+believes in; the probes exist because the interesting orders — a record's
+fields, a module's definitions — need input that distinguishes one order from
+another, and no corpus case does. `docs/m1a-determinism.md` says what each probe
+is evidence for.
+
+The dependency modules (`gren-lang/core`, `node`, `url` — 46 of them, and far
+more real code than the cases) are held as digests rather than as files: 2MB of
+checked-in Core would be reviewed by nobody, while a digest still fails the day
+the lowering changes. Regenerate with `--update` and read the diff of
+`deps.sha256` as "the lowering changed for these modules".
+
+**These are recordings, not specifications.** `DESIGN.md` D68 says a corpus
+expectation is authored from the specification and never captured from a run;
+this file is the second exception to that, alongside a reject case's error text,
+and for the same reason: Core's printed form is not specified anywhere, so
+inventing it by hand would test nothing. What the goldens are for is change
+control — a diff here means the frontend now emits different Core, and the
+commit had better say why.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import hashlib
+import importlib.util
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+GOLDEN = HERE / "core-golden"
+WORK = REPO / ".harness-work" / "core-golden"
+
+# An application has no package name of its own, so the compiler dumps its
+# modules under `Pkg.dummyName`. Everything else in the dump is a dependency.
+OWN = "author-project."
+
+
+def load_harness():
+    """The harness owns the project shell, so the package pins stay in one place."""
+    spec = importlib.util.spec_from_file_location("harness_run", HERE / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    # Registered before it is executed: `run.py` uses `@dataclass`, which looks
+    # its own module up in `sys.modules` while the class body is being processed.
+    sys.dont_write_bytecode = True
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+class Item:
+    """One program whose Core is pinned: a corpus accept case, or a probe."""
+
+    def __init__(self, kind: str, name: str, src: Path, root: str) -> None:
+        self.kind = kind
+        self.name = name
+        self.src = src
+        self.root = root
+
+    @property
+    def id(self) -> str:
+        return f"{self.kind}/{self.name}"
+
+    @property
+    def golden_dir(self) -> Path:
+        return GOLDEN / self.kind / self.name
+
+
+def collect(harness) -> list[Item]:
+    items: list[Item] = []
+    for case in sorted((REPO / "corpus" / "accept").iterdir()):
+        if not (case / "case.json").is_file():
+            continue
+        meta = json.loads((case / "case.json").read_text())
+        items.append(Item("accept", case.name, case / "src", meta.get("root-module", "Case")))
+    probes = GOLDEN / "probe"
+    if probes.is_dir():
+        for probe in sorted(probes.iterdir()):
+            src = probe / "src"
+            if not src.is_dir():
+                continue
+            modules = sorted(src.glob("*.gren"))
+            if len(modules) != 1:
+                raise SystemExit(
+                    f"probe {probe.name}: expected exactly one module in src/, "
+                    f"found {len(modules)}"
+                )
+            items.append(Item("probe", probe.name, src, modules[0].stem))
+    return items
+
+
+class Runner:
+    """One warm project shell, and a fresh dump directory per compile."""
+
+    def __init__(self, harness, gren_bin: str | None, index: int) -> None:
+        self.harness = harness
+        self.target = harness.TARGETS["geng-hs"]
+        self.env = dict(self.target.env())
+        if gren_bin:
+            self.env["GREN_BIN"] = gren_bin
+        self.dir = WORK / f"w{index}"
+        self.dir.mkdir(parents=True, exist_ok=True)
+        (self.dir / "gren.json").write_text(
+            json.dumps(harness.PROJECT_SHELL, indent=4) + "\n"
+        )
+        self.compile_source("Warm", "module Warm exposing (x)\n\n\nx : Int\nx =\n    0\n", None)
+
+    def compile_source(self, root: str, text: str, dump: Path | None) -> None:
+        src = self.dir / "src"
+        if src.exists():
+            shutil.rmtree(src)
+        src.mkdir(parents=True)
+        (src / f"{root}.gren").write_text(text)
+        self.run(root, dump)
+
+    def compile_item(self, item: Item, dump: Path) -> None:
+        src = self.dir / "src"
+        if src.exists():
+            shutil.rmtree(src)
+        shutil.copytree(item.src, src)
+        self.run(item.root, dump)
+
+    def run(self, root: str, dump: Path | None) -> None:
+        env = dict(self.env)
+        if dump is not None:
+            env["GENG_DUMP_CORE"] = str(dump)
+        proc = subprocess.run(
+            self.target.compile_cmd(root, None),
+            cwd=self.dir,
+            env=env,
+            capture_output=True,
+            timeout=600,
+        )
+        if proc.returncode != 0:
+            out = (proc.stderr + proc.stdout).decode("utf-8", "replace")
+            raise RuntimeError(f"{root} did not compile:\n{self.harness.normalize(out)}")
+
+
+def split(dump: Path) -> tuple[dict[str, bytes], dict[str, bytes]]:
+    """The item's own modules, and its dependencies', keyed by module name."""
+    own: dict[str, bytes] = {}
+    deps: dict[str, bytes] = {}
+    for path in sorted(dump.iterdir()):
+        if path.suffix != ".core":
+            continue
+        if path.name.startswith(OWN):
+            own[path.name[len(OWN) : -len(".core")]] = path.read_bytes()
+        else:
+            deps[path.name[: -len(".core")]] = path.read_bytes()
+    return own, deps
+
+
+def diff(want: bytes, got: bytes, want_label: str, got_label: str) -> str:
+    return "".join(
+        difflib.unified_diff(
+            want.decode("utf-8", "replace").splitlines(keepends=True),
+            got.decode("utf-8", "replace").splitlines(keepends=True),
+            fromfile=want_label,
+            tofile=got_label,
+            n=2,
+        )
+    )
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def render_deps(deps: dict[str, bytes]) -> str:
+    return "".join(f"{digest(v)}  {k}\n" for k, v in sorted(deps.items()))
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("-f", "--filter", help="only items whose id contains this")
+    ap.add_argument("--update", action="store_true", help="rewrite the goldens")
+    ap.add_argument(
+        "--gren-bin",
+        help="backend binary to use instead of vendor/gren-lang/compiler/gren",
+    )
+    ap.add_argument(
+        "--no-determinism",
+        action="store_true",
+        help="skip the second compile in a second workspace",
+    )
+    args = ap.parse_args()
+
+    harness = load_harness()
+    why = harness.TARGETS["geng-hs"].available()
+    if why and not args.gren_bin:
+        print(f"geng-hs is unavailable: {why}", file=sys.stderr)
+        return 2
+
+    items = collect(harness)
+    if args.filter:
+        items = [i for i in items if args.filter in i.id]
+    if not items:
+        print("no items selected", file=sys.stderr)
+        return 2
+
+    first = Runner(harness, args.gren_bin, 0)
+    second = None if args.no_determinism else Runner(harness, args.gren_bin, 1)
+
+    deps_seen: dict[str, bytes] = {}
+    deps_owner = ""
+    failures: list[str] = []
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for n, item in enumerate(items):
+            dump = Path(tmp) / f"a{n}"
+            try:
+                first.compile_item(item, dump)
+            except RuntimeError as err:
+                failures.append(item.id)
+                print(f"[ FAIL ] {item.id}\n{indent(str(err))}")
+                continue
+            own, deps = split(dump)
+
+            if second is not None:
+                twice = Path(tmp) / f"b{n}"
+                second.compile_item(item, twice)
+                own2, deps2 = split(twice)
+                unstable = [
+                    name
+                    for name, data in list(own.items()) + list(deps.items())
+                    if {**own2, **deps2}.get(name) != data
+                ]
+                if unstable:
+                    failures.append(item.id)
+                    print(
+                        f"[ FAIL ] {item.id}  (not deterministic: "
+                        f"{', '.join(unstable[:5])})"
+                    )
+                    continue
+
+            if not deps_seen:
+                deps_seen, deps_owner = deps, item.id
+            elif deps != deps_seen:
+                changed = sorted(
+                    k for k in set(deps) | set(deps_seen) if deps.get(k) != deps_seen.get(k)
+                )
+                failures.append(item.id)
+                print(
+                    f"[ FAIL ] {item.id}  (dependency Core differs from "
+                    f"{deps_owner}: {', '.join(changed[:5])})"
+                )
+                continue
+
+            item.golden_dir.mkdir(parents=True, exist_ok=True)
+            stale = {p.name for p in item.golden_dir.glob("*.core")}
+            bad: list[str] = []
+            for module, data in sorted(own.items()):
+                golden = item.golden_dir / f"{module}.core"
+                stale.discard(golden.name)
+                if args.update:
+                    golden.write_bytes(data)
+                elif not golden.is_file():
+                    bad.append(f"{module}: no golden (run --update)")
+                elif golden.read_bytes() != data:
+                    bad.append(
+                        f"{module}:\n" + diff(golden.read_bytes(), data, str(golden), "emitted")
+                    )
+            if args.update:
+                for name in sorted(stale):
+                    (item.golden_dir / name).unlink()
+            elif stale:
+                bad.append(f"goldens with no module: {', '.join(sorted(stale))}")
+
+            if bad:
+                failures.append(item.id)
+                print(f"[ FAIL ] {item.id}")
+                for b in bad:
+                    print(indent(b))
+            else:
+                print(f"[  ok  ] {item.id}  ({len(own)} module(s))")
+
+    if deps_seen:
+        manifest = GOLDEN / "deps.sha256"
+        rendered = render_deps(deps_seen)
+        if args.update:
+            manifest.parent.mkdir(parents=True, exist_ok=True)
+            manifest.write_text(rendered)
+            print(f"[update] deps.sha256  ({len(deps_seen)} modules)")
+        elif not manifest.is_file():
+            failures.append("deps.sha256")
+            print("[ FAIL ] deps.sha256  (missing; run --update)")
+        elif manifest.read_text() != rendered:
+            failures.append("deps.sha256")
+            print("[ FAIL ] deps.sha256")
+            print(indent(diff(manifest.read_bytes(), rendered.encode(), str(manifest), "emitted")))
+        else:
+            print(f"[  ok  ] deps.sha256  ({len(deps_seen)} modules)")
+
+    print()
+    verb = "updated" if args.update else "checked"
+    print(f"{len(items)} item(s) {verb}" + (f", {len(failures)} failing" if failures else ""))
+    return 1 if failures else 0
+
+
+def indent(text: str) -> str:
+    return "".join("        " + l for l in text.splitlines(keepends=True)) + "\n"
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,146 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+order : (Basics.Order -> String.String)
+order =
+  \o ->
+    case
+      o
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+nan : Basics.Float
+nan =
+  app
+    Basics.fdiv
+    0int
+    0int
+
+inf : Basics.Float
+inf =
+  app
+    Basics.fdiv
+    1int
+    0int
+
+bool : (Basics.Bool -> String.String)
+bool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "nan == nan"
+      .value =
+        app
+          Case.bool
+          app
+            Basics.eq
+            Case.nan
+            Case.nan
+    record
+      .name =
+        "nan /= nan"
+      .value =
+        app
+          Case.bool
+          app
+            Basics.neq
+            Case.nan
+            Case.nan
+    record
+      .name =
+        "compare nan nan"
+      .value =
+        app
+          Case.order
+          app
+            Basics.compare
+            Case.nan
+            Case.nan
+    record
+      .name =
+        "compare nan 1.0"
+      .value =
+        app
+          Case.order
+          app
+            Basics.compare
+            Case.nan
+            1.0f64
+    record
+      .name =
+        "compare 1.0 nan"
+      .value =
+        app
+          Case.order
+          app
+            Basics.compare
+            1.0f64
+            Case.nan
+    record
+      .name =
+        "compare nan inf"
+      .value =
+        app
+          Case.order
+          app
+            Basics.compare
+            Case.nan
+            Case.inf
+    record
+      .name =
+        "compare inf nan"
+      .value =
+        app
+          Case.order
+          app
+            Basics.compare
+            Case.inf
+            Case.nan
+    record
+      .name =
+        "-0.0 == 0.0"
+      .value =
+        app
+          Case.bool
+          app
+            Basics.eq
+            app
+              Basics.negate
+              0.0f64
+            0.0f64
+    record
+      .name =
+        "compare -0.0 0.0"
+      .value =
+        app
+          Case.order
+          app
+            Basics.compare
+            app
+              Basics.negate
+              0.0f64
+            0.0f64
+

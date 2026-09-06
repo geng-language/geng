@@ -196,6 +196,15 @@ frontend has to do regardless.
 output is replaced by an ordered traversal. This is a real audit of
 `compiler/src/`, not a note, and it is part of M1a.
 
+*Done, 2026-09-05: `docs/m1a-determinism.md`.* Every traversal is inventoried
+there, and the property is measured rather than asserted —
+`harness/core-golden.py` pins the Core of the corpus and of three probes written
+for the audit. Two things the obligation did not anticipate: `Data.Map` is an
+ordered tree, so the traversals were already ordered and the real question is
+whether each order is *specified* (C10's gate, not this one); and the order of a
+module's definitions is inherited from `Data.Graph.stronglyConnComp`, which is
+deterministic but unwritten, and needs a decision of its own (§T2).
+
 ## C7 · `Array` is a Core primitive — **DECIDED**
 
 `EArray` and `PArray` are primitive because array literals and array patterns
@@ -514,7 +523,9 @@ checked against `core` at M1b. The M1a Core → C spike (D22) is where the
 - `corpus/accept/partial-application` — a partially applied function of each
   arity crosses a module boundary and is called.
 - **Frontend audit**: every `Map`/`Set` traversal in `compiler/src/` that can
-  affect Core output becomes an ordered traversal (C6). Part of M1a.
+  affect Core output becomes an ordered traversal (C6). Part of M1a. *Done:
+  `docs/m1a-determinism.md`, with `harness/core-golden.py` as its regression
+  net.*
 - `corpus/accept/prim-coverage` — one program per C13 group, so a new backend
   that has not implemented a group fails here before it fails anywhere subtle.
 - `corpus/reject/prim-outside-core` — `@prim` in any package other than

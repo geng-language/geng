@@ -15,6 +15,12 @@ platform" has a definition rather than a vibe.
 
 Exit status is non-zero if any case-run is `FAIL` or `STALE`.
 
+`./harness/core-golden.py` is the other half: it pins the **Core** the fork emits
+for every accept case, rather than what a program prints, so that a traversal
+order cannot move without a diff (`docs/core.md` C6, `docs/m1a-determinism.md`).
+It shares this file's project shell, which is why it lives here, and its own
+docstring documents the layout under `harness/core-golden/`.
+
 ## Targets
 
 A target is a (compiler, backend, runtime) triple, not just a backend.
