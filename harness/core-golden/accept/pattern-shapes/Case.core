@@ -13,21 +13,167 @@ data Case.Shape
   | 3 Case.Group (Array.Array Case.Shape)
 
 
-word : (String.String -> String.String)
-word =
+flag : (Basics.Bool -> String.String)
+flag =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "true"
+      Basics.False#1 ->
+        "false"
+
+
+ignored : (Case.Shape -> String.String)
+ignored =
   \s ->
     case
       s
     of
-      "" ->
-        "empty"
-      "yes" ->
-        "yes"
+      (Case.Line#1 _) ->
+        "a line of some length"
+      _ ->
+        "something else"
+
+
+ints : (Array.Array Basics.Int -> String.String)
+ints =
+  \xs ->
+    case
+      xs
+    of
+      [] ->
+        "none"
+      [a] ->
+        app
+          Basics.append
+          "one "
+          app
+            String.fromInt
+            a
+      [a, b] ->
+        app
+          Basics.append
+          "two "
+          app
+            String.fromInt
+            app
+              Basics.add
+              a
+              b
+      _ ->
+        "more"
+
+
+letter : (Char.Char -> String.String)
+letter =
+  \c ->
+    case
+      c
+    of
+      char#97 ->
+        "a"
+      char#128512 ->
+        "grin"
       _ ->
         "other"
 
 
-rec shape : (Case.Shape -> String.String)
+maybeToString : (Maybe.Maybe Basics.Int -> String.String)
+maybeToString =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 n) ->
+        app
+          Basics.append
+          "Just "
+          app
+            String.fromInt
+            n
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+aliased : (Maybe.Maybe Basics.Int -> String.String)
+aliased =
+  \m ->
+    case
+      m
+    of
+      ((Maybe.Just#0 n) as whole) ->
+        app
+          Basics.append
+          app
+            String.fromInt
+            n
+          app
+            Basics.append
+            " from "
+            app
+              Case.maybeToString
+              whole
+      (other as whole) ->
+        app
+          Basics.append
+          app
+            Case.maybeToString
+            other
+          app
+            Basics.append
+            "/"
+            app
+              Case.maybeToString
+              whole
+
+
+number : (Basics.Int -> String.String)
+number =
+  \n ->
+    case
+      n
+    of
+      0int ->
+        "zero"
+      1int ->
+        "one"
+      _ ->
+        "many"
+
+
+point : ({ x : Basics.Int, y : Basics.Int } -> String.String)
+point =
+  \p ->
+    case
+      p
+    of
+      { x = 0int, y = y } ->
+        app
+          Basics.append
+          "on the axis at "
+          app
+            String.fromInt
+            y
+      { x = x, y = y } ->
+        app
+          Basics.append
+          "at "
+          app
+            Basics.append
+            app
+              String.fromInt
+              x
+            app
+              Basics.append
+              ","
+              app
+                String.fromInt
+                y
+
+
+shape : (Case.Shape -> String.String)
 shape =
   \s ->
     case
@@ -84,164 +230,18 @@ shape =
         "group many"
 
 
-point : ({ x : Basics.Int, y : Basics.Int } -> String.String)
-point =
-  \p ->
-    case
-      p
-    of
-      { x = 0int, y = y } ->
-        app
-          Basics.append
-          "on the axis at "
-          app
-            String.fromInt
-            y
-      { x = x, y = y } ->
-        app
-          Basics.append
-          "at "
-          app
-            Basics.append
-            app
-              String.fromInt
-              x
-            app
-              Basics.append
-              ","
-              app
-                String.fromInt
-                y
-
-
-number : (Basics.Int -> String.String)
-number =
-  \n ->
-    case
-      n
-    of
-      0int ->
-        "zero"
-      1int ->
-        "one"
-      _ ->
-        "many"
-
-
-maybeToString : (Maybe.Maybe Basics.Int -> String.String)
-maybeToString =
-  \m ->
-    case
-      m
-    of
-      (Maybe.Just#0 n) ->
-        app
-          Basics.append
-          "Just "
-          app
-            String.fromInt
-            n
-      Maybe.Nothing#1 ->
-        "Nothing"
-
-
-letter : (Char.Char -> String.String)
-letter =
-  \c ->
-    case
-      c
-    of
-      char#97 ->
-        "a"
-      char#128512 ->
-        "grin"
-      _ ->
-        "other"
-
-
-ints : (Array.Array Basics.Int -> String.String)
-ints =
-  \xs ->
-    case
-      xs
-    of
-      [] ->
-        "none"
-      [a] ->
-        app
-          Basics.append
-          "one "
-          app
-            String.fromInt
-            a
-      [a, b] ->
-        app
-          Basics.append
-          "two "
-          app
-            String.fromInt
-            app
-              Basics.add
-              a
-              b
-      _ ->
-        "more"
-
-
-ignored : (Case.Shape -> String.String)
-ignored =
+word : (String.String -> String.String)
+word =
   \s ->
     case
       s
     of
-      (Case.Line#1 _) ->
-        "a line of some length"
+      "" ->
+        "empty"
+      "yes" ->
+        "yes"
       _ ->
-        "something else"
-
-
-flag : (Basics.Bool -> String.String)
-flag =
-  \b ->
-    case
-      b
-    of
-      Basics.True#0 ->
-        "true"
-      Basics.False#1 ->
-        "false"
-
-
-aliased : (Maybe.Maybe Basics.Int -> String.String)
-aliased =
-  \m ->
-    case
-      m
-    of
-      ((Maybe.Just#0 n) as whole) ->
-        app
-          Basics.append
-          app
-            String.fromInt
-            n
-          app
-            Basics.append
-            " from "
-            app
-              Case.maybeToString
-              whole
-      (other as whole) ->
-        app
-          Basics.append
-          app
-            Case.maybeToString
-            other
-          app
-            Basics.append
-            "/"
-            app
-              Case.maybeToString
-              whole
+        "other"
 
 
 results : Array.Array { name : String.String, value : String.String }

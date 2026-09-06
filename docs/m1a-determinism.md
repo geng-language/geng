@@ -1,10 +1,11 @@
 # The C6 traversal audit: what byte-determinism actually rests on
 
-Status: **an audit, with one open decision.** Written 2026-09-05, closing
-`core.md` C6's "real audit of `compiler/src/`, not a note" and
+Status: **an audit; its one open decision is taken.** Written 2026-09-05,
+closing `core.md` C6's "real audit of `compiler/src/`, not a note" and
 `m1a-lowering.md` §L9's last unchecked obligation. Two of its findings are
-closed by evidence, one needs a decision that is not the audit's to make, and
-one turned out to be a bug in `core` rather than in the frontend.
+closed by evidence, one needed a decision that was not the audit's to make — now
+`core.md` C14 (D79) — and one turned out to be a bug in `core` rather than in
+the frontend.
 
 ---
 
@@ -46,28 +47,30 @@ The audit is therefore an inventory of every order that reaches Core bytes,
 asking of each: *what order is it, and could a second frontend arrive at it on
 purpose?*
 
-## T2 · The definition order is inherited from `Data.Graph.stronglyConnComp` — **OPEN**
+## T2 · The definition order was inherited from `Data.Graph.stronglyConnComp` — **DECIDED (D79)**
 
 `Canonicalize.Module.canonicalizeValues` builds one graph node per top-level
 value and hands the list to `Data.Graph.stronglyConnComp`; the result is
-`Can._decls`, and `Core.Lower.Module` lowers it in the order it arrives.
+`Can._decls`, which `Core.Lower.Module` used to lower in the order it arrived.
 `Canonicalize.Expression` does the same for the bindings of a `let`, and Core's
-`ELet` chain follows.
+`ELet` chain followed. Both orders are now the lowering's own (C14); Canonical
+keeps the one it had, since it is a valid dependency order and the frontend's
+own passes read it.
 
-The order is deterministic — `stronglyConnComp` is a pure function of the input
+The order was deterministic — `stronglyConnComp` is a pure function of the input
 list and its edges, the input list is source order, and the edge lists are
-`Map.keys freeLocals`, which is alphabetical. But it is not an order anybody
-wrote down, and it is not one a reader would predict.
+`Map.keys freeLocals`, which is alphabetical. But it was not an order anybody
+wrote down, and not one a reader would predict.
 `harness/core-golden/probe/definition-order` is the evidence. Source order is
 
     c, b, a, isEven, isOdd
 
-and Core's is
+and Core's was
 
     isOdd, isEven, a, b, c
 
-The mutually recursive group comes first and its two members come out in reverse
-source order. `probe/record-field-order` shows the same thing for two
+The mutually recursive group came first and its two members came out in reverse
+source order. `probe/record-field-order` showed the same thing for two
 definitions with no dependency between them at all — `ascii` then `astral` in
 the source, `astral` then `ascii` in Core. Nothing about that is meaningful; it
 is the shape of a depth-first search falling out of a library.
@@ -79,35 +82,29 @@ implementation, including which end of the list its DFS starts from. Byte-level
 agreement would then depend on an unwritten property of a Haskell library, which
 is exactly the kind of dependency C10 exists to remove.
 
-**The options.**
+**Taken, as `core.md` C14 (D79): specify the sort.** Definitions appear in
+dependency order; among groups whose dependencies are all already emitted, the
+least-named group first; a group's members in codepoint order. That is Kahn's
+algorithm with the least name chosen at each step, it is reproducible in any
+language from that sentence, and it keeps the property a backend wants, which is
+that a definition follows the ones it uses. Two alternatives were rejected in
+C14: sorting by name and letting every backend recompute the dependency order —
+cheaper, and it throws away information the frontend already has — and pinning
+`Data.Graph.stronglyConnComp` into the specification, which is the dependency
+C10 exists to remove.
 
-1. **Specify the sort.** "Definitions appear in dependency order; among
-   definitions whose dependencies are all already emitted, in codepoint order of
-   their names" — Kahn's algorithm with the least name chosen at each step,
-   SCCs collapsed and each group's members in codepoint order. Reproducible in
-   any language from that sentence, and it keeps the property a backend might
-   want, which is that a definition follows the ones it uses.
-2. **Drop the order.** Sort `_moduleDefs` by name and let each backend compute
-   its own dependency order. The information is not lost — the references are
-   still in the expressions — and `Core.AST._moduleDefsRec` already names the
-   recursive groups separately, so the flat list carries no semantic content
-   today. The JS backend does not read it either: `Generate.JavaScript` walks
-   `Opt.GlobalGraph` from the roots and emits in its own order.
-3. **Pin the algorithm.** Write "the order is `Data.Graph.stronglyConnComp`'s"
-   into the specification and make the Gren frontend match it.
+The rule turned out to reach further than this section had noticed, and C14
+covers all of it: the same sentence orders a `let` run (`Canonicalize.Expression`
+has the same SCC), a linked program (`Core.Program` already had this rule, from
+§J5), and a module's export list under `exposing (..)`. `Core.Order` is the one
+implementation. What the goldens promised is what happened: `--update` moved
+every module's definitions and nothing else, and the probe now reads
 
-**Recommendation: 1.** It is a sentence long, it is checkable by reading the
-output, and it costs the lowering a topological sort it can do with the free
-variables it already computes. 2 is cheaper and defensible — the flat order is
-genuinely unused — but it throws away information every backend then recomputes,
-and "sorted by name" reads like an absence of thought where "least-name-first
-topological order" reads like a decision. 3 is the one to reject: it makes a
-language specification depend on a library's DFS.
+    a, b, c, isEven, isOdd
 
-This is a decision about what Core *is*, so it belongs in `core.md` as a
-numbered decision rather than in an audit. The goldens in
-`harness/core-golden/` mean it can be taken later without risk: the day the
-order changes, every golden diff shows exactly what moved.
+with the recursive group last on its name and its members in name order.
+`probe/let-order` grew the four shapes that distinguish the rule one scope
+down — a chain, a tie, a destructuring, and two nameless `_ =` bindings.
 
 ## T3 · A type variable's name depends on three unwritten rules
 
@@ -228,9 +225,9 @@ not by source position. "Order" is what the traversal produces today.
 | `Core/Lower/Type.hs:72` | `TForall` quantifiers (`freeVars`) | `keys` — name | implicit |
 | `Core/Pretty.hs:58` | the file table | `toList` — `FileId`, numeric | n/a (one entry) |
 | `Canonicalize/NodeId.hs:214` | node numbering through a field map | `traverseWithKey` — name | yes, C6 |
-| `Canonicalize/Module.hs:142,162` | SCC edge lists (`freeLocals`) | `keys` — name | **T2** |
-| `Canonicalize/Module.hs:169` | direct-dependency edges | `foldrWithKey` — name | **T2** |
-| `Canonicalize/Expression.hs:293,309,329` | SCC edge lists for `let` | `keys` — name | **T2** |
+| `Canonicalize/Module.hs:142,162` | SCC edge lists (`freeLocals`) | `keys` — name | yes, C14 |
+| `Canonicalize/Module.hs:169` | direct-dependency edges | `foldrWithKey` — name | yes, C14 |
+| `Canonicalize/Expression.hs:293,309,329` | SCC edge lists for `let` | `keys` — name | yes, C14 |
 | `Type/Solve.hs:41` | annotation zonking | `traverse` over `env` — name | **T3** |
 | `Type/Type.hs:268` | node-type zonking | `traverse` — node id | **T3** |
 | `Type/Type.hs:267,281,589` | collecting user type-variable names | `elems` — name / node id | **T3** |
@@ -281,8 +278,9 @@ When the Gren frontend exists, C10's gate is this tool with a different
       two optimization levels (§T5).
 - [x] A golden test over the corpus, plus probes for the orders no corpus case
       distinguishes (§T7).
-- [ ] **Decide the definition order** (§T2), as a numbered decision in
-      `core.md`. Recommendation: least-name-first topological order.
+- [x] **Decide the definition order** (§T2): least-name-first topological order,
+      taken as `core.md` C14 (D79) and implemented in `Core.Order`, which the
+      lowering and the linker both call.
 - [ ] Write down the type-variable naming scheme (§T3), once L2's elaborator has
       settled what it is.
 - [ ] The Gren frontend keeps away from `Dict String` and `Array.sort` for

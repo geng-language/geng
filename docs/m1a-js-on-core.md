@@ -1,11 +1,11 @@
 # Re-targeting the JS backend onto Core: what stands between here and there
 
-Status: **a survey, a plan, and three landed steps.** Written 2026-09-05, after
-the artifact-cache fix (`m1a-node-types.md` §N10a) and the determinism audit
-(`m1a-determinism.md`) cleared the two things that had to land first. Steps 0, 1
-and 6 are done and committed (§J2, §J5, §J8) — the JS backend reads Core and the
-corpus says so — and the rest is the work list, in the order the dependencies
-force.
+Status: **a survey, a plan, three landed steps, and two decisions taken.**
+Written 2026-09-05, after the artifact-cache fix (`m1a-node-types.md` §N10a)
+and the determinism audit (`m1a-determinism.md`) cleared the two things that had
+to land first. Steps 0, 1 and 6 are done and committed (§J2, §J5, §J8) — the JS
+backend reads Core and the corpus says so — and the rest is the work list, in
+the order the dependencies force.
 
 M1a's stated success criterion (`DESIGN.md` D1, D22) is that the JS backend
 reads Core and the existing test suite still passes. That is one sentence and
@@ -74,8 +74,10 @@ The dependencies are real, so the order is nearly forced.
 2. **Pattern-match compilation** (`Core.Pass.Case`). C4 says decision trees are
    an *optional Core→Core pass whose output is still Core*, so this is a port of
    `Optimize.DecisionTree` from `Can.Pattern`/`Opt.Choice` to `Core.Pattern` and
-   a `Core` output. The BEAM backend will skip it; JS will not. **It needs one
-   decision first — see §J6 — and it does not block item 6.**
+   a `Core` output. The BEAM backend will skip it; JS will not. **Its one
+   decision is taken — §J6, now C15 — and it does not block item 6.** The pass
+   is where Core's `EJoin`/`EJump` first get built, and where the JS backend
+   first has to receive them.
 
 3. **Kernel modules.** The hard one, and the one with a decision in it. `core`'s
    JavaScript is spliced in as `K.Chunk`s with `VarKernel` references, and a
@@ -85,8 +87,10 @@ The dependencies are real, so the order is nearly forced.
    equivalent: carry kernel chunks alongside Core as an opaque per-backend blob
    (fast, and it puts JavaScript inside the IR's program representation), or
    finish enough of C13's `@prim` table that the kernel functions Core needs
-   become `EPrim` (slower, and it is M1b's work brought forward). **§J7 measures
-   both, and finds a third way that needs neither.**
+   become `EPrim` (slower, and it is M1b's work brought forward). **§J7 measured
+   both and found a third way that needs neither, which is what C16 (D81)
+   took:** the chunks stay in the build system, Core stays clean, and `@prim`
+   stays M1b's.
 
 4. **Tail calls.** `Opt` marks self-tail-calls and the JS backend turns them into
    a loop; without it, `core` recurses itself to death on any large input. Either
@@ -140,6 +144,10 @@ what §T2 of `m1a-determinism.md` asks of a Core order and what
 computes the *grouping*, because a partition into mutually recursive groups is
 canonical however it is computed; only the order of the groups is chosen here.
 
+That sentence is now `core.md` C14 (D79) and orders every list of Core bindings
+rather than only this one: the linker's implementation moved to `Core.Order`,
+and the lowering calls it for a module's definitions and for a `let` run.
+
 Thirteen unit tests hold the four properties a backend will depend on:
 unreachable bindings are dropped and chains and module boundaries are followed;
 a definition comes after everything it uses; independent definitions are ordered
@@ -168,7 +176,7 @@ The same summary for a 1201-module synthetic project reaches 1229 bindings and
 14 missing names, so the gap does not grow with the program; it is a fixed
 surface, and it is `core`'s.
 
-## J6 · The decision-tree pass needs a join point, or a licence to duplicate
+## J6 · The decision-tree pass needs a join point, or a licence to duplicate — **DECIDED (D80)**
 
 A decision tree has two shapes Core has to be able to hold, and it holds one of
 them.
@@ -217,11 +225,19 @@ today from `Can.Pattern`. The BEAM backend then redoes the analysis it did not
 need, and the corpus can no longer run a program with and without the pass,
 which is the *other* half of what C4 bought.
 
-**Recommendation: (c), and (a) if the node is refused.** A node is a wire-format
-change (C10), and M1a is when the wire format is still being written, so the cost
-of adding it is at its lowest now and rises from here. If it is refused,
-duplicate: the measurement says the bill is six copies, and a note in `core.md`
-that a pathological `when` can blow up is honest in a way that (b) is not.
+**Taken: (c), as `core.md` C15.** A node is a wire-format change (C10), and M1a
+is when the wire format is still being written, so the cost of adding it is at
+its lowest now and rises from here. (a) was the fallback — the measurement says
+the bill is six copies — and it is not what a specification should say when
+every backend already has the construct.
+
+One thing the four options did not know, found while writing C15: **the JS
+backend's own IR has no general join point.** `Opt.Case Name Name (Decider
+Choice) [(Int, Expr)]` ties them to a case, with `Opt.Jump` reachable only
+inside a decider. So the two Core constructors land with the pass that produces
+them — the pass's output maps exactly onto `Opt.Case`'s join list, and a general
+`EJoin` is the Core-native emitter's business. Adding them before then would add
+a node nothing can build and nothing can read.
 
 **This does not block item 6.** The JS emitter can compile patterns internally
 from `Core.ECase`, exactly as it does from `Can.Pattern` today, and keep the
@@ -229,7 +245,7 @@ decision-tree pass ahead of it as a Core→Core optimization that arrives later.
 `corpus/accept/pattern-shapes` is written and passing, so whichever order the two
 land in, the answers are pinned.
 
-## J7 · How big the kernel is, and how much of it C13 has already decided
+## J7 · How big the kernel is, and how much of it C13 has already decided — **DECIDED (D81)**
 
 `GENG_LINK_ROOTS=exports` links from every module's exports instead of from a
 program's `main`, so the answer is a property of the packages rather than of one
@@ -326,9 +342,12 @@ Two caveats, both measured, both small:
    `--optimize`'s field shortening needs them in `_progFields`. Same source, same
    fix: read them off the kernel chunks.
 
-So item 3's decision is still a decision, and it is no longer on M1a's critical
-path. What it decides is when `core` stops having a kernel at all, which is
-`portable-core.md` and `ffi.md` F7's business at M1b.
+**Taken: the third way, as `core.md` C16.** Item 3 is still a decision and it is
+no longer on M1a's critical path; what it decides is *when* `core` stops having
+a kernel at all, which is `portable-core.md` and `ffi.md` F7's business at M1b.
+C9's table gains the row that says so: `Kernel`/`VarKernel` are not inherited
+into Core and not carried beside it either. The two caveats above are the
+Core-native emitter's obligations, not the IR's.
 
 ## J8 · Step 2, done: the JS backend reads Core
 

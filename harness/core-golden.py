@@ -23,9 +23,10 @@ What it holds, under `harness/core-golden/`:
 
 The corpus cases come along because they are the programs the project already
 believes in; the probes exist because the interesting orders — a record's
-fields, a module's definitions — need input that distinguishes one order from
-another, and no corpus case does. `docs/m1a-determinism.md` says what each probe
-is evidence for.
+fields, a module's definitions, a `let` run's bindings — need input that
+distinguishes one order from another, and no corpus case does.
+`docs/m1a-determinism.md` says what each probe is evidence for, and
+`docs/core.md` C14 is the order two of them pin.
 
 The dependency modules (`gren-lang/core`, `node`, `url` — 46 of them, and far
 more real code than the cases) are held as digests rather than as files: 2MB of

@@ -161,6 +161,8 @@ the least-exercised part of this gap.
       audit's real subject turned out to be whether each order is *specified*
       well enough for a second frontend to reproduce it. It also found that the
       earlier "two cold runs agree" was measured on a non-threaded dev build;
-      the bytes now agree across `-N1`, `-N16` and `-O0`/`-O2`. One decision
-      comes out of it and is still open: the order of a module's definitions is
-      whatever `Data.Graph.stronglyConnComp` produced (§T2).
+      the bytes now agree across `-N1`, `-N16` and `-O0`/`-O2`. One decision came
+      out of it and is taken: a module's definitions were in whatever order
+      `Data.Graph.stronglyConnComp` produced (§T2), and are now in `core.md`
+      C14's — dependency order, least-named ready group first — which the
+      lowering, a `let` run and the linker all get from `Core.Order`.

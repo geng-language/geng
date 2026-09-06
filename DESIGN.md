@@ -1271,6 +1271,16 @@ documents as amendments (D59, D63, D64, `classes.md` §0) or reopened in
 | D78 | **No package registry.** A package is fetched from the git server its identifier names, over `https://` then `ssh://`, from any host — GitHub, GitLab, a company's own server — with the repository root found by a `[sources]` entry, a `.git` path marker, a well-known-host table, or `ls-remote` probing recorded in the lock file. Versions are git tags; **`geng.lock` pins the commit hash**, so a moved tag is refused, which is what stands in for a checksum database. `[sources]` in the application manifest or the user config maps identifier prefixes to transports, mirrors, local paths or pinned commits. Gren's GitHub-plus-index requirement is refused as D55-shaped: a language that starts with a registry never loses it. Cost accepted: no uniqueness-by-construction and no publishing gate | `packaging.md` K9 |
 | D77 | **No `wasm` extern language.** An `@extern` names an implementation *language* (`js`, `erlang`, `c`), and a compiler-held table maps languages to targets: `js` serves both `js` and `wasm`, because a WasmGC module's JS import object *is* the `Ext/<Name>.js` module a package already ships. *Amends F1*, which named targets. A JS-less WasmGC host would need its own language, additively | `ffi.md` F1, `wasm.md` W6 |
 
+**Decided while executing M1a, 2026-09-05** — three questions the work itself
+raised, each with a brief and numbers behind it before it was taken:
+`docs/m1a-determinism.md` §T2 and `docs/m1a-js-on-core.md` §J6 and §J7.
+
+| # | Decision | Where |
+|---|---|---|
+| D79 | **A list of Core bindings is in least-name-first topological order** — components in dependency order, the least-named ready group first, a group's members by name — and the same sentence orders a module's definitions, a `let` run and a linked program. The order was `Data.Graph.stronglyConnComp`'s: deterministic, unwritten, and reproducible only by reimplementing `containers`' DFS, which is exactly the dependency C10's byte-identical-Core gate exists to remove. A destructuring `let` is an item like any other, ordered by the least name it binds; export lists are sorted by name for the same reason | `core.md` C14 |
+| D80 | **Join points are Core nodes** — `EJoin`/`EJump`, with a jump only in tail position inside the join that binds it. A decision tree reaches some bodies from more than one place, and the alternatives were duplicating the body (measured at 4 join points in the compiler's own front end, so the bill is small and the exponential cliff is still there), binding a closure and hoping every backend un-says it, or giving up C4's "the pass's output is still Core". Every backend has the construct already: a labelled block, a local tail call, a `goto`. The constructors land with the pass that produces them, which is also when the JS backend can receive one — `Opt.Case` ties its own join points to a case | `core.md` C15 |
+| D81 | **Kernel JavaScript stays in the build system**, not in Core and not in a blob beside it. 298 of the 308 names a link over `core`, `node` and `url` cannot resolve are kernel functions, and a Core-based emitter reads them from the graph `Gren.Kernel` already fills — so Core stays clean, `core` stays untouched, and C13's `@prim` table stays M1b's work rather than being brought forward into M1a. It removes the question from M1a's critical path rather than answering it early: what it decides is *when* `core` stops having a kernel, which is F7's business | `core.md` C16, `m1a-js-on-core.md` §J7 |
+
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
 target," leaving D5 with no scheduled reason to be revisited.
 `docs/concurrency-native.md` §N4 supplies the successor: **a multi-threaded
@@ -1282,10 +1292,13 @@ still worth holding to.
 **Still open**
 
 Nothing in this register. O10–O12, reopened by the review, are closed as
-D75–D77 (`unicode.md`, `packaging.md` K7–K8, `ffi.md` F1 / `wasm.md` W6). What
-remains is execution: `DESIGN.md` §9's four first actions, the corpus
-obligations named across the `docs/` documents, the frontend determinism audit
-(`core.md` C6), a Go host for the embedding handle table (`ffi.md` F8), the
+D75–D77 (`unicode.md`, `packaging.md` K7–K8, `ffi.md` F1 / `wasm.md` W6), and
+the three questions M1a raised are closed as D79–D81. What remains is execution:
+`DESIGN.md` §9's four first actions, the corpus obligations named across the
+`docs/` documents, a Go host for the embedding handle table (`ffi.md` F8), the
 Unicode table generator and its bundle-size measurement (`unicode.md` U2), and
 the six constraints M3 must not spoil if SEED.md's CSP/actor goal is to stay
-reachable (`concurrency-native.md` §N7). `docs/open-items.md` tracks them.
+reachable (`concurrency-native.md` §N7). The frontend determinism audit
+(`core.md` C6) is done — `docs/m1a-determinism.md`, with one obligation left
+behind it: the type-variable naming scheme (§T3), which waits on L2's
+elaborator. `docs/open-items.md` tracks them.

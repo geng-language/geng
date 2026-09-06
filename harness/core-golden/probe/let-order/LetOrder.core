@@ -9,22 +9,106 @@ module LetOrder
 value : Basics.Int
 value =
   let
-    first =
-      1int
+    alpha =
+      8int
   in
-    let
-      second =
-        app
-          Basics.add
-          first
-          10int
-    in
-      let
-        third =
-          app
-            Basics.mul
-            second
-            2int
-      in
-        third
+    case
+      alpha
+    of
+      _ ->
+        let
+          first =
+            1int
+        in
+          letrec
+            isEven =
+              \n ->
+                case
+                  app
+                    Basics.eq
+                    n
+                    0int
+                of
+                  Basics.True#0 ->
+                    Basics.True#0
+                  Basics.False#1 ->
+                    app
+                      isOdd
+                      app
+                        Basics.sub
+                        n
+                        1int
+
+            isOdd =
+              \n ->
+                case
+                  app
+                    Basics.eq
+                    n
+                    0int
+                of
+                  Basics.True#0 ->
+                    Basics.False#1
+                  Basics.False#1 ->
+                    app
+                      isEven
+                      app
+                        Basics.sub
+                        n
+                        1int
+
+          in
+            let
+              second =
+                app
+                  Basics.add
+                  first
+                  10int
+            in
+              case
+                record
+                  .tag =
+                    5int
+              of
+                { tag = tag } ->
+                  let
+                    third =
+                      app
+                        Basics.mul
+                        second
+                        2int
+                  in
+                    let
+                      zed =
+                        7int
+                    in
+                      case
+                        zed
+                      of
+                        _ ->
+                          app
+                            Basics.add
+                            app
+                              Basics.add
+                              app
+                                Basics.add
+                                app
+                                  Basics.add
+                                  third
+                                  zed
+                                alpha
+                              tag
+                            case
+                              app
+                                isEven
+                                4int
+                            of
+                              Basics.True#0 ->
+                                1int
+                              Basics.False#1 ->
+                                0int
+
+
+
+
 

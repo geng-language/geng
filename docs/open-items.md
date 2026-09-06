@@ -160,8 +160,8 @@ from a run.
       and `GENG_CHECK_NODE_TYPES=1` asserts both that every node has one and
       that a definition's is the function type. Inference is unchanged — a
       40-module app compiles byte-identically against stock 0.6.6 with the
-      check on.* The frontend determinism audit below is the other half and is
-      still open; both are edits to the same phases.
+      check on.* The frontend determinism audit below is the other half, and it is
+      done too; both were edits to the same phases.
 
 ### M1a — the lowering
 
@@ -174,6 +174,21 @@ from a run.
       **not** produce, and why, is `docs/m1a-lowering.md` — type abstraction,
       partial application, `EPrim`, `ECrash Todo`, ports and effect managers
       are all M1b, and the file table holds module names rather than paths.
+
+- [x] **Re-target the JS backend onto Core** (D1, D22 — M1a's stated criterion).
+      *Done 2026-09-05, in three steps: Core reaches the backend, `Core.Program`
+      links and DCEs it, and `Generate.FromCore` builds the graph's value
+      definitions from Core behind `GENG_JS_FROM_CORE=1`. The whole corpus is
+      answered identically by both paths — `./harness/run.py -t geng-core-js` —
+      and `docs/m1a-js-on-core.md` is the survey, the work list and the two
+      decisions it raised.* What is left there is the decision-tree pass, tail
+      calls, effect managers and dropping the `Opt` hop, none of which M1a's
+      criterion needs.
+
+- [x] **The three decisions M1a raised**: the order of a list of Core bindings
+      (C14/D79), join points (C15/D80) and where kernel JavaScript lives
+      (C16/D81). Each had a brief with measurements before it was taken —
+      `m1a-determinism.md` §T2, `m1a-js-on-core.md` §J6 and §J7.
 
 ### Named risks
 
@@ -198,9 +213,15 @@ from a run.
 - [ ] **JS bundle size under R1.** Monomorphizing everywhere is unmeasured until
       M1b ships and may need a fast follow. Accepted knowingly rather than
       mitigated in advance.
-- [ ] **Frontend determinism audit.** Every `Map`/`Set` traversal in
+- [x] **Frontend determinism audit.** Every `Map`/`Set` traversal in
       `compiler/src/` that can affect Core output becomes an ordered traversal
-      (`core.md` C6). Part of M1a — the golden test is noise without it.
+      (`core.md` C6). Part of M1a — the golden test is noise without it. *Done
+      2026-09-05: `docs/m1a-determinism.md`, with `harness/core-golden.py` as
+      its regression net. It found that `Data.Map` was already ordered and that
+      the real question is whether each order is **specified**, which is what
+      C14 (D79) answers for every list of bindings. One obligation is left
+      behind it: the type-variable naming scheme (§T3), which waits on L2's
+      elaborator.*
 - [ ] **A Go host** exercising the embedding handle table under `GOGC=1`
       (`ffi.md` F8). Go is the hardest of the three hosts and should be the one
       proved against early, not the one reached last.

@@ -87,6 +87,8 @@ Expr ::= EVar     Name                    -- local
        | EAccess  Expr Field
        | EArray   [Expr]                  -- Array literal; primitive, see C7
        | EPrim    PrimOp [Expr]           -- saturated
+       | EJoin    [Bind] Expr             -- join points; see C15 ⎫ built by the
+       | EJump    Name [Expr]             -- tail position only   ⎭ pass of C4
        | ETyLam   [Name] Expr             -- type abstraction     ⎫ erased by
        | ETyApp   Expr [Type]             -- type application     ⎬ specialization
        | EWitLam  [Binder] Expr           -- witness abstraction  ⎪ (R1)
@@ -111,6 +113,12 @@ Type and witness abstraction/application are **separate nodes**, not folded into
 `ELam`/`EApp`, because R1's specialization pass erases exactly these four and
 nothing else. After specialization a well-formed Core module contains none of
 them.
+
+`EJoin` and `EJump` are C15's: a body a decision tree reaches from more than one
+place, and the jump to it. They are the only nodes with a well-formedness rule
+beyond their types — a jump is in tail position inside the join that binds it —
+and the only ones no frontend produces: the decision-tree pass of C4 is what
+builds them.
 
 `EPrim`'s `PrimOp` is enumerated in C13. `Debug.log` (`syntax.md` S8) is the
 primitive `debug_log`, and it is the one primitive with a pass-visible
@@ -202,8 +210,8 @@ there, and the property is measured rather than asserted —
 for the audit. Two things the obligation did not anticipate: `Data.Map` is an
 ordered tree, so the traversals were already ordered and the real question is
 whether each order is *specified* (C10's gate, not this one); and the order of a
-module's definitions is inherited from `Data.Graph.stronglyConnComp`, which is
-deterministic but unwritten, and needs a decision of its own (§T2).
+module's definitions was inherited from `Data.Graph.stronglyConnComp`, which is
+deterministic but unwritten (§T2) — decided since, as C14.
 
 ## C7 · `Array` is a Core primitive — **DECIDED**
 
@@ -331,6 +339,7 @@ Consequences:
 | `_g_fields` record-field frequency table | **dropped entirely.** It exists only to shorten JS property names. Under R2 records are JS objects, Erlang maps or monomorphized structs, so field-name shortening is a JS-backend-local minification decision, not an IR concept |
 | `Opt.TailCall` / `Opt.TailDef` | **become a pass, not a node.** Core has ordinary recursive calls. A Core→Core pass identifies self tail calls and rewrites them to a loop form; JS and C run it, the BEAM skips it and relies on native TCO. Mutual and general tail calls are D14's trampoline, in `Low` |
 | `Opt.GlobalGraph` pre-DCE | **not inherited.** DCE is a Core→Core pass over the whole program, after specialization |
+| `Kernel [K.Chunk]` / `VarKernel` | **not inherited, and not carried beside Core either** (C16). Kernel JavaScript stays in the build system, where `Gren.Kernel` already splices it and where `ffi.md`'s splicer lives; a Core-based JS emitter reads Gren code from Core and chunks from the same graph the builder assembles. `ffi.md` F7 deletes them at M1b |
 | `Box` / `Enum` constructor optimizations | **backend-local.** Core keeps `ECtor` with its tag; unwrapping a single-constructor single-field type and integer-encoding a nullary-only type are `Low`/backend decisions, since they depend on the target's representation |
 
 ## C10 · Wire format — **DECIDED**
@@ -506,6 +515,180 @@ zero.
 The frontend obligation is the `@prim` type table, one entry per row above,
 checked against `core` at M1b. The M1a Core → C spike (D22) is where the
 `arr_*`, `str_*` and numeric groups are first exercised.
+
+## C14 · The order of a list of bindings — **DECIDED (D79)**
+
+Core has three lists of bindings — a module's definitions, a `let` run's
+bindings, and a linked program's — and until now none of them had a stated
+order. They have one, and it is the same sentence for all three:
+
+> Bindings are grouped into strongly connected components. The groups are
+> emitted in dependency order; where more than one group is ready, the one with
+> the **least name** goes first; and a group's own members are in codepoint
+> order of their names.
+
+Two halves, and only the second is a decision. The **grouping** is canonical
+however it is computed — a partition into mutually recursive components is a
+property of the graph — so `Data.Graph.stronglyConnComp` still computes it. The
+**order of the groups** is what a library's depth-first search leaves
+unspecified, and what this pins: Kahn's algorithm, taking the least name at
+each step.
+
+**What it is for.** `m1a-determinism.md` §T2 found that Core's definition order
+was inherited from `stronglyConnComp` — deterministic, reproducible only by
+reimplementing `containers`' DFS, and predicted by nobody: five definitions
+written `c, b, a, isEven, isOdd` came out `isOdd, isEven, a, b, c`. C10's gate
+is that a frontend written in Gren produces byte-identical Core, so an order
+that cannot be written down is an order that gate cannot survive. This one is
+reproducible from the sentence above, in any language, with no reference to
+Haskell.
+
+It also buys the property a strict backend wants for free: **a definition
+follows everything it uses**. That is why the flat list is worth ordering at
+all rather than sorting by name and letting each backend recompute the
+dependency order (the option §T2 called cheaper and defensible): the
+information is already there, computing it once is a topological sort over
+references the lowering has in hand, and "least-name-first topological order"
+is a decision where "sorted by name" is the absence of one.
+
+**The dependency relation is every reference in a value**, from inside a lambda
+as much as beside it — which is the linker's relation, not `Canonical`'s.
+`Canonicalize.Module` gives a definition that takes arguments no edges at all,
+because a function body does not run when the definition is elaborated; that is
+the right relation for deciding *evaluation* order and the wrong one for a
+specified *emission* order, and it is why two mutually recursive top-level
+functions are one group in Core and were two separate declarations in
+`Canonical`. Using the linker's relation everywhere is also what makes linking
+a single module reproduce the order that module already has.
+
+**A destructuring `let` is an item like any other.** It binds a pattern rather
+than a name and becomes an `ECase` in Core, so the temptation is to leave it
+where the frontend put it and reorder around it — but where the frontend put it
+is the same unspecified choice, so that would leave the order half decided. It
+is ordered by the least name its pattern binds. One that binds no name at all —
+`_ = Debug.log "here" x` — has nothing but its source position to be known by,
+so that is what orders it against other nameless ones, and it sorts ahead of
+named items that are equally ready, which is where a reader writes it.
+
+**A module's export list is sorted by name** for the same reason. Under
+`exposing (..)` it was the declaration order, and an explicit `exposing` list is
+ascending by *exposed* name, which is a different list as soon as an operator
+exports a differently named function.
+
+**What this changes about `Debug.log`.** Reordering bindings reorders the logs
+in them. That was already true — `stronglyConnComp` was already not source
+order — and what changes is that the order is now a consequence of a written
+rule rather than of a library's traversal. C2's barrier rule is unaffected: it
+forbids a *pass* from moving a `debug_log`, and the lowering is not a pass; it
+fixes the order once, in the only place that ever chooses it.
+
+**Rejected.** *Pin the algorithm* — write "the order is
+`Data.Graph.stronglyConnComp`'s" into the specification — makes a language
+specification depend on a Haskell library's DFS, which is the dependency C10
+exists to remove. *Drop the order* — sort by name and let every backend
+recompute dependency order — throws away information the frontend has and every
+backend then wants. *Source order* is reproducible and was considered: it
+preserves the author's sequence, and it is rejected because a program's
+bindings span modules with no common source position, so the tie-break would
+have to be the name anyway at the program level, and one rule at three levels is
+worth more than the author's sequence in a list a backend re-sorts.
+
+`Core.Order` is the implementation, and the only one: the lowering and the
+linker both call it. `harness/core-golden/probe/definition-order` and
+`probe/let-order` pin the clauses — a chain, a tie, a recursive group, a
+destructuring, and two nameless `_ =` bindings.
+
+## C15 · Join points — **DECIDED (D80)**
+
+Core gets two nodes, for the shape a decision tree needs and nothing else has:
+
+```
+Expr ::= …
+       | EJoin   [Bind] Expr        -- see C15: join points
+       | EJump   Name [Expr]
+```
+
+**Well-formedness.** A `EJump j args` appears only in **tail position** inside
+the body of the `EJoin` that binds `j`, and `args` matches the arity of `j`'s
+binder. A join binding is not a value: it cannot be referred to except by
+`EJump`, cannot escape, and is not a closure.
+
+**Why a node.** `Optimize.Case` counts how often each branch body is a target;
+a body reached from more than one place becomes a jump, which the JS backend
+emits as a labelled block and a `break`. Core is an expression language with no
+labels, so the pass that builds decision trees (C4, `m1a-js-on-core.md` §J3
+item 2) has four ways to express that and three of them are worse:
+
+| | what it costs |
+|---|---|
+| **duplicate the body** | the classic exponential cliff. Measured, and the bill is small — the compiler's own front end uses 4 join points with 10 jumps, a 1201-module program none at all — but the cliff is still there, and a note in this document saying "a pathological `when` can blow up" is a worse specification than a node |
+| **bind a closure and call it** | expressible today with no change: `ELet [Bind j (ELam [dummy] body)]`. It turns a jump into an allocation and a call unless every backend recognizes the pattern — the IR says "closure" where it means "jump", and each backend has to un-say it. That is the shape of thing C2 exists to avoid |
+| **compile patterns inside each backend** | gives up C4's "the pass's output is still Core": the BEAM backend redoes analysis it does not need, and the corpus can no longer run one program with and without the pass |
+| **a join point in Core** | every backend has the construct already: JS a labelled block and `break`, the BEAM a tail call to a local function, C a `goto` |
+
+It is GHC's answer for GHC's reason: a join point you can *guarantee* compiles
+to a jump is worth more than one you hope an optimizer will recognize. And a
+node is a wire-format change (C10), so M1a — where the wire format is still
+being written — is when it is cheapest, and it gets more expensive from here.
+
+**When the constructors appear.** With their producer. Nothing in the compiler
+can build an `EJoin` until the decision-tree pass exists, and the JS backend's
+own IR cannot receive one either: `Opt.Case` ties join points to a case
+(`Opt.Case Name Name (Decider Choice) [(Int, Expr)]`, with `Opt.Jump` only
+inside a decider), so there is no general labelled block to lower a general
+`EJoin` onto. That is a finding rather than an obstacle — the pass's output maps
+exactly onto `Opt.Case`'s join list, and a general `EJoin` is the Core-native
+emitter's business — but it means adding the two constructors now would add a
+node no producer can build and no consumer can read. The decision is what they
+are; `Core.AST` grows them in the commit that produces them.
+
+**M1a does not need them.** `Generate.FromCore` compiles patterns naively —
+alternatives tested in source order, a shared test repeated, **no branch body
+ever duplicated** — so it needs no join points at all. Whichever way this went,
+it was an optimization question and never a correctness one.
+
+## C16 · Kernel code is not Core's — **DECIDED (D81)**
+
+`core`'s JavaScript is spliced in by `Gren.Kernel` as chunks with `VarKernel`
+references, and a kernel module has no Gren source, so it has no Core: **298 of
+the 308 names a link over `core`, `node` and `url` cannot resolve are kernel
+functions** (`m1a-js-on-core.md` §J7). The question that shape raises is where
+those chunks live while `core` still has them.
+
+**They live in the build system, per backend — not in Core, and not in a
+sidecar the IR carries.** A Core-based emitter reads Gren code from Core and
+kernel chunks from the `Opt.GlobalGraph` the builder already assembles, which is
+where `Gren.Kernel` already puts them and where `ffi.md`'s splicer already lives.
+
+**Rejected: carry kernel chunks alongside Core as an opaque per-backend blob.**
+It is the fastest route and it puts JavaScript inside the IR's program
+representation, where a second frontend and every non-JS backend would have to
+carry a payload they cannot read. Core is the compiler's waist; a backend's
+source language is not part of it.
+
+**Not rejected, but not this milestone: finish C13's `@prim` table.** That is
+the real answer — it is how `core` stops having a kernel at all — and it is
+M1b's work either way, because 82 of `core`'s 239 kernel names (`Json`,
+`Crypto`, `Math`) become Geng source under C13 and need no primitive at all.
+Bringing it forward would mean rewriting `core` during M1a, which is not what
+M1a is for.
+
+So the decision is about *timing and layering*, and it removes item 3 from
+M1a's critical path rather than answering it early: **Core stays clean, `core`
+stays untouched, and the `@prim` table stays M1b's.** What is left is
+`portable-core.md` and `ffi.md` F7's business — F7 already retires the splicer
+at M1b, and this says nothing in Core has to change when it does.
+
+Two obligations follow, both measured in §J7 and both the emitter's rather than
+the IR's:
+
+- **Kernel JavaScript calls back into Gren**, so the linker's roots must include
+  what it calls: 123 distinct `__Module_name` references across `core` and
+  `node`'s 26 kernel files, of which 18 are Gren globals. `Opt.Kernel` already
+  carries them as its dependency set.
+- **Kernel JavaScript names 113 record fields**, so `--optimize`'s field
+  shortening reads them off the chunks. `Core.Program`'s field set is Gren's
+  half only.
 
 ## C12 · Corpus and follow-on obligations
 
