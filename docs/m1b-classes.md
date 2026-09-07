@@ -892,3 +892,50 @@ corpus has four reject cases and none of them mentions a constrained variable.
 - Eight gates green, including the REPL's fifteen inferred-type comparisons —
   which is where a lost variable name would have shown, and the reason the
   merge keeps whichever side the union turned out to be.
+
+---
+
+## G19 · Verb 3 begins: `Can` carries constraints, and Core receives them
+
+2026-09-07. D111 is real in the canonical AST. `FreeVars` is
+`Map Name [Class]`, `Can.Class` is a class resolved to the module that declares
+it, and `Core/Lower/Type.hs` carries the payload straight into
+`Core.TForall`'s constraint list — the shape Core has had since C10, now
+connected at both ends.
+
+**Every list is empty, and that is a fact about the front end rather than about
+the lowering.** Two different reasons, and both are worth naming because each
+has its own end:
+
+- A constraint an author writes is still rejected in `Canonicalize.Type`, for
+  want of a class to resolve `Eq` to. That ends when a class declaration
+  creates one.
+- The unifier's own class sets have no module to name. `Type.Class.Num` is not
+  `Basics.Num` until `core` declares `class Num a where`, so
+  `Type/Type.toAnnotation` emits `[]` rather than inventing the reference. The
+  name still carries the meaning both ways — `number` comes out as `number`,
+  and `Class.fromName` reads it back in — which is D120's bridge seen from the
+  other side. That ends with verb 7.
+
+`Solve.srcTypeToVariable` is where a constraint becomes a unification variable
+and is marked as such; it reads the name today and will read the payload.
+
+Two new tests in `tests/Core/LowerTypeSpec.hs` exercise the shape ahead of
+anything that produces it, one of them the ordering `docs/core.md` C2 requires:
+constraints come out by variable and then in the order they were written, since
+a `Map` is only ascending if it is asked to be.
+
+### G19.1 · The order the rest of verb 3 has to go in
+
+§G5 put 3 and 4 in either order and did not say what inside 3 depends on what.
+Working it out from this end gives one answer, and it is not the obvious one:
+
+**A class declaration is self-contained.** `class Eq a where eq : a -> a -> Bool`
+publishes `eq : Eq a => a -> a -> Bool`, and that constraint names *the class
+being declared* — there is no environment to consult. So class declarations can
+canonicalize before anything can resolve a class name, and resolution can then
+be built against the environment they create.
+
+The circular-looking alternative — make annotation constraints work first — has
+no way to start: resolving `Eq` needs a class environment, which needs
+declarations, which is where the constraint would have to come from.
