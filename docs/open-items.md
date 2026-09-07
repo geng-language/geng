@@ -547,30 +547,44 @@ from a run.
       list is what makes the key injective, without which two different
       `TForall`s flatten to the same integers.*
 
-      *__Spans are now 43.4% of the file and have never moved__: 207,224 bytes
-      in all four versions, a share that went 6% → 14% → 22.5% → 43.4% purely by
-      everything around them shrinking. That is §B21's ranking and the lever is
-      delta encoding against a parent, not a table. Not taken.*
+      *__D95 · Spans are deltas, and the first of the five versions that is not a
+      table.__ §B22 priced five candidates rather than arguing them, and __a span
+      table loses 9.4%__: 86.7% of spans are distinct, so interning — which had
+      worked three times running — is the wrong tool, and a number said so rather
+      than an intuition. §B23 is the record. `Span` is deleted as a message and
+      its five fields are inlined into `Expr` and `Binder`, four of them
+      `sint32` deltas; `Expr`'s 21 `oneof` members moved up four tags. Schema
+      version 5, and __477,949 → 340,122 bytes, −89.0% against the flat
+      encoding__. Spans went 207,224 → 70,967, 11.65 → 3.99 bytes each, and
+      1,327 of them now cost nothing at all.*
 
-      *__§B22 is the brief for that, and it is priced rather than argued.__
-      `harness/span-model.py` is a model and not a gate: it reads the `.corepb`
-      files the fork writes and prices five encodings of the same 17,793 spans,
-      into `harness/wire/SPANS.txt`. __A span table loses 9.4%__ — 86.7% of
-      spans are distinct, so interning, which worked three times running, is the
-      wrong tool here and a number says so rather than an intuition. The ladder
-      that works is deltas: the end relative to the start (−22.7%, and stateless,
-      since 91.6% of spans are on one row), the start relative to the enclosing
-      span (−44.4%, since 75.3% share their parent's row), absent when it equals
-      the enclosing span (−47.9%), and `Span`'s fields inlined into `Expr` and
-      `Binder` (−63.5%, which would be __−88.8% against the flat encoding__).*
+      *__Three bases, not one, and that is what §B22 did not think to price.__ It
+      proposed the start against the enclosing span and the end against the
+      start; that is one of 108 assignments and it is fifth, at 80,013. The
+      winner is 70,967 and it treats rows and columns differently, because they
+      are predicted by different things: __91.6%__ of spans end on the row they
+      begin on, so `end_row` goes against the span's own start, while a span's
+      width in columns is essentially never zero (0.3%) and __29.0%__ of spans
+      end in the column the enclosing span ends in, so `end_col` goes against
+      that. The tidy scheme — every coordinate against the enclosing span's
+      matching one — is the worst of the four real candidates, at 82,120.*
 
-      *__The question the brief hands back is C6's__, and it is a new kind: every
-      table so far is a property of the module's content, and a parent-relative
-      span is the first thing in the format whose meaning depends on where it
-      sits. It looks answerable — only `Expr` and `Binder` carry a span, so the
-      enclosing one is a property of the message tree and not of a traversal, and
-      rule 1 delivers it before anything that needs it — but it is not answered.
-      __D95__, and §B23 will be the record.*
+      *__C6's question, answered.__ A parent-relative span was the first thing in
+      the format whose meaning depends on where it sits, and it is legitimate:
+      only `Expr` and `Binder` carry a span, so the enclosing one is a property of
+      the message tree and not of a traversal, and rule 1 delivers it before
+      anything that needs it — the reader stays one pass. §B22's candidate C, an
+      absent span meaning "the same as the enclosing one", is __not__ taken:
+      inlined, absence already means a real span, 1,327 spans are it and 5 of
+      those are not their enclosing span, so the rule would have made five values
+      unwritable for bytes the right bases had already collected.*
+
+      *__What is left has no dominant item__, which is where this stops: the
+      message tree's own framing is 43.4% and is what a length-delimited protobuf
+      message per node costs, spans are 20.9%, and the three tables are 13.1%,
+      12.2% and 10.4% of a file that is already as small as its content.
+      `harness/span-model.py` and `harness/wire/SPANS.txt` are deleted, D95 having
+      been taken.*
 
       *Still open behind it, and not C10's: __the artifact cache__, whose four
       comments in the fork now have the file format they were waiting on and

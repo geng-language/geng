@@ -10,7 +10,7 @@ written frontends produce **byte-identical** Core for the same program. There is
 one frontend today, so that test cannot run. What can run is the half of it that
 does not need a second *frontend* — a second **codec**.
 
-So this file is one. It parses `schema/geng/core/v4.proto` and drives a
+So this file is one. It parses `schema/geng/core/v5.proto` and drives a
 protobuf encoder and decoder from the schema alone, in a different language,
 written to a different strategy: the Haskell reader walks the schema's fields in
 order and takes each one if it is next (which is how it enforces rule 1 for
@@ -21,7 +21,7 @@ these do not.
 Five checks, and two of them are reports rather than pass/fail:
 
   1. **Schema agreement.** Every `.corepb` the fork writes decodes here, using
-     the schema and nothing else. A tag that drifted between `v3.proto` and
+     the schema and nothing else. A tag that drifted between `v5.proto` and
      `Core.Wire.Encode` fails here and nowhere else — there is no `protoc` in
      the toolchain and D88 says there will not be one, so this parser is what
      keeps the schema from becoming a document nothing reads.
@@ -71,18 +71,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-SCHEMA = REPO / "schema" / "geng" / "core" / "v4.proto"
+SCHEMA = REPO / "schema" / "geng" / "core" / "v5.proto"
 OUT = HERE / "wire"
 WORK = Path(tempfile.gettempdir()) / "geng-wire"
 
 MAGIC = b"GENGCORE"
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 # --------------------------------------------------------------------------
 # the schema
 #
-# A parser for the dialect `v4.proto` uses and no more: message, enum, oneof,
+# A parser for the dialect `v5.proto` uses and no more: message, enum, oneof,
 # optional, repeated, and comments. It is deliberately strict -- an unexpected
 # line is an error rather than something skipped -- because a schema this file
 # silently half-understood would make check 1 a check of nothing.
@@ -730,6 +730,16 @@ def type_var(index: int) -> bytes:
     return bytes([0x1A, len(body)]) + body
 
 
+def method_body(expr: bytes) -> bytes:
+    """Module.instances (tag 8) holding one InstanceDecl with one MethodImpl,
+    whose body is `expr`. Three messages deep is what it costs to reach an
+    `Expr` at all — nothing shallower in the schema holds one — and it is the
+    vehicle for anything that has to be said about a span."""
+    method = bytes([0x08, 0x01]) + bytes([0x12, len(expr)]) + expr
+    decl = bytes([0x08, 0x01, 0x10, 0x01]) + bytes([0x22, len(method)]) + method
+    return bytes([0x42, len(decl)]) + decl
+
+
 def type_fun(result: int) -> bytes:
     """One Module.types entry: a `TFun` of no arguments naming one type index,
     which is the cheapest way to write a reference from inside the table."""
@@ -746,11 +756,17 @@ def type_fun(result: int) -> bytes:
 # indices into `Module.strings`, D93 made twenty more indices into
 # `Module.names` and D94 another twelve into `Module.types`, and in the
 # `.proto` they are ordinary `uint32`s — indistinguishable from `Ctor.tag`,
-# `Span.start_row` or `EPrim.op`. So a codec driven by the schema alone can
+# `Expr.span_file` or `EPrim.op`. So a codec driven by the schema alone can
 # check the framing, the ordering, the presence rules and the three tables' own
 # invariants, and it cannot check that an index points at anything. That is the second layer B6 predicted interning would put
 # on any generated codec, showing up in the one place it could be measured
 # rather than argued about.
+#
+# **D95 put a fourth thing past it, and it is not an index.** A span is written
+# as four `sint32` deltas, and the schema can say that a field is signed but not
+# that it is a delta, nor what it is a delta from. This codec round-trips the
+# number it finds and is right to; only the reader that knows what the number
+# means can say that a span resolving to row −1 is not a position.
 BOTH = "both"
 HASKELL_ONLY = "haskell"
 
@@ -920,6 +936,26 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + MODULE_NAME_EMPTY
         + bytes([0x42, 0x04, 0x08, 0x01, 0x10, 0x01]),
         "past the end of the table",
+        HASKELL_ONLY,
+    ),
+    (
+        # A top-level `Expr` — one with no enclosing span, so its start is
+        # written against row 0 — whose `span_start_row` delta is −1. The
+        # reconstruction is row −1, which is not a position.
+        #
+        # `HASKELL_ONLY` for D95's reason rather than D92's: the delta is a
+        # perfectly good `sint32` and this codec has no way to know that adding
+        # it to something is the point of it.
+        "span-delta-before-the-file",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + qual_entry(1)
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        # Expr: type = 1, span_start_row = -1 (zigzag 1), var = string 1.
+        + method_body(bytes([0x08, 0x01, 0x18, 0x01, 0x38, 0x01])),
+        "is not a position",
         HASKELL_ONLY,
     ),
     # Rule 3, which version 1 had no instance of. `RecGroup.names` is a repeated

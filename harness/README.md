@@ -122,7 +122,7 @@ remembered.
 independently written frontends produce **byte-identical** Core for the same
 program — and there is one frontend, so that test cannot run. What can run is
 the half of it that does not need a second *frontend*: a second **codec**. So
-this file is one. It parses `schema/geng/core/v4.proto` and drives an encoder
+this file is one. It parses `schema/geng/core/v5.proto` and drives an encoder
 and a decoder from the schema alone, in a different language and to a different
 strategy — the Haskell reader walks the schema's fields in order and takes each
 if it is next, which is how it enforces the profile's ascending-tag rule for
@@ -138,7 +138,7 @@ afterwards. Two implementations that agreed by construction would prove nothing.
 Five checks, and two of them are reports rather than pass/fail:
 
 - **Schema agreement.** Every `.corepb` the fork writes decodes here, from the
-  schema and nothing else. A tag that drifted between `v4.proto` and
+  schema and nothing else. A tag that drifted between `v5.proto` and
   `Core.Wire.Encode` fails here and nowhere else: there is no `protoc` in the
   toolchain and D88 says there will not be one, so this parser is what keeps the
   schema from becoming a document nothing reads.
@@ -149,14 +149,18 @@ Five checks, and two of them are reports rather than pass/fail:
   profile plus the three tables' own invariants, fed to *both* readers. They are
   **authored, not captured** (D68): the bytes are written out in `wire.py` as the
   executable form of §B7, not recorded from a run. Both readers must refuse each
-  one and the Haskell reader must say why — bar three cases marked
+  one and the Haskell reader must say why — bar four cases marked
   `HASKELL_ONLY`, which are a real limit rather than an oversight. **The schema
   cannot say which `uint32` is an index**, so a codec driven by the schema alone
   can check framing, ordering, presence and the tables' invariants, and cannot
-  check that an index points at anything.
+  check that an index points at anything; D95 put a fourth thing past it, since
+  the schema can say a field is signed but not that it is a **delta** or what it
+  is a delta from.
 - `harness/wire/SIZES.txt` — where the bytes go, attributed to the message that
-  owns them. This is the measurement D92, D93 and D94 were each taken on, and
-  each one reranked the candidate list the version before it had written down.
+  owns them. This is the measurement D92, D93, D94 and D95 were each taken on,
+  and each one reranked the candidate list the version before it had written
+  down. After D95 the ranking is flat: the largest item left is the message
+  tree's own framing, at 43.4%.
 - `harness/wire/COVERAGE.txt` — which of Core's expression, pattern and literal
   constructors the corpus actually encodes, so that "the round-trip passes" is
   not read as "the codec is exercised". The ones it cannot reach are covered by
@@ -165,13 +169,6 @@ Five checks, and two of them are reports rather than pass/fail:
 The whole-program half of the same gate is not here: it is `run.py`'s
 `geng-hs-wire` target (D90), which runs the corpus through the bytes and fails
 on a program that computes a different answer.
-
-`./harness/span-model.py` is **not a gate** and nothing about it passes or
-fails. It prices five candidate encodings of the Core wire format's spans
-against what the fork writes today, into `harness/wire/SPANS.txt`, because
-`docs/m1a-wire.md` §B22 is a brief and this repository decides that kind of
-question with a measurement rather than an argument. It is deleted when D95 is
-taken.
 
 ## Targets
 

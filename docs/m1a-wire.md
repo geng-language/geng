@@ -1146,11 +1146,13 @@ Not taken, and for the first time the ranking is not close.
    rather than structure is the only lever left on it. That is C10's line: the
    format is not compressed, and the day it is, this is the number it acts on.
 
-## B22 · The span brief, and the five candidates — **not taken**
+## B22 · The span brief, and the five candidates — **taken, as §B23**
 
 **Nothing here is decided.** This is §B1–§B14's shape rather than §B19–§B21's:
 the measurement, the candidates it prices, and the questions handed back. The
-decision is **D95** and the section that records it will be §B23.
+decision is **D95** and §B23 records it — including the two places this section
+got the answer wrong. `harness/span-model.py` and `harness/wire/SPANS.txt` are
+deleted; the numbers below are what it said.
 
 Spans are what is left. §B21 put them at 43.4% of the file with nothing ever
 proposed for them, and they have earned that position by standing still:
@@ -1278,3 +1280,203 @@ shape.
    zero, which is the common case; assuming rows are non-negative would save
    nothing and would be an assumption about the *elaborator* rather than about
    the format.
+
+## B23 · Spans are deltas, and the fifth measurement — **D95**
+
+**D95 · A span is five fields inlined into `Expr` and `Binder`, four of them
+deltas, against three different bases.** There is no `Span` message. `span_file`
+stays an absolute index into `Module.files`; `span_start_row` and
+`span_start_col` are written against the **enclosing span**'s start — the span of
+the innermost `Expr` or `Binder` the field sits inside — `span_end_row` against
+**this span's own start row**, and `span_end_col` against the **enclosing span's
+end column**. All four are `sint32`, and absent means a zero delta, which is
+rule 5 saying exactly what it has always said. Schema version 5, and it
+renumbers `Expr`: all 21 `oneof` members moved up by four tags to make room.
+
+This is §B22's candidate E, with its one borrowed rule removed and its bases
+measured rather than assumed. It is also the first of the five versions that is
+**not an interning table**, and that is the finding §B22 was written to produce:
+86.7% of the corpus's spans are distinct, so a table costs **9.4% more** than
+writing them out. Three tables had worked in a row, which is precisely the
+reasoning that produced §B6's hash-consing mistake, and this time the
+measurement was taken before the build instead of after.
+
+### What it cost
+
+`harness/wire/SIZES.txt`, the same 63 modules:
+
+| | v1, flat | v2, strings | v3, + names | v4, + types | v5, + spans |
+|---|---|---|---|---|---|
+| encoded | 3,088,805 | 1,484,152 | 922,056 | 477,949 | **340,122** |
+| against v1 | — | −52% | −70% | −84.5% | **−89.0%** |
+| spans | 207,224 | 207,224 | 207,224 | 207,224 | **70,967** |
+| spans' share | 6.7% | 14.0% | 22.5% | 43.4% | **20.9%** |
+| bytes per span | 11.65 | 11.65 | 11.65 | 11.65 | **3.99** |
+
+**1,327 of the 17,793 spans now cost nothing at all.**
+
+**The model priced the spans exactly and the file too high**, which is the
+opposite way round from §B21 and has the same explanation. 70,967 bytes was the
+prediction and 70,967 is what they cost: a span is five scalar fields with no
+length prefix of its own, so there is no frame around it to shrink. The file
+came in **1,570 bytes under** the 341,692 that predicts, and every one of those
+is a varint length prefix on a message *containing* a span that lost a byte
+because its contents did. §B21 saw the same dividend from the inside; this is it
+seen entirely from the outside.
+
+### Three bases, not one, and that is the part §B22 did not think to price
+
+§B22 proposed writing the end against the start and the start against the
+enclosing span. That is one of 108 assignments of a base to each of the four
+coordinates, and it is fifth:
+
+| `start_row` against | `start_col` against | `end_row` against | `end_col` against | |
+|---|---|---|---|---|
+| enclosing start | enclosing start | **own start row** | **enclosing end col** | **70,967** |
+| enclosing **end** row | enclosing start | own start row | enclosing end col | 72,786 |
+| enclosing start | enclosing start | own start row | own start col | 80,013 — §B22's E |
+| enclosing start | enclosing start | enclosing end row | enclosing end col | 82,120 |
+| nothing — all four absolute | | | | 177,083 |
+
+The 9,046 bytes between the first and the third row are 2.7% of the whole file,
+and they are there because **rows and columns are not predicted by the same
+thing**:
+
+| a span's… | …agrees with | |
+|---|---|---|
+| end row | **its own start row** | **91.6%** |
+| end row | the enclosing span's end row | 74.1% |
+| start row | the enclosing span's start row | 75.3% |
+| start col | the enclosing span's start col | 26.3% |
+| end col | **the enclosing span's end col** | **29.0%** |
+| end col | its own start col | **0.3%** |
+
+A span is a far better predictor of its own end *row* than its enclosing span
+is — spans are one row long — and a hopeless predictor of its own end *column*,
+because a span's width in columns is never zero. What does predict the end
+column is where the enclosing span ends: a last argument, a last field, a body
+that runs to the end of the thing containing it. **The tidy rule and the cheap
+rule are different rules**, and the last row of the first table is what makes
+that worth saying — the fully symmetric scheme, every coordinate against the
+enclosing span's matching one, is the tidiest sentence and the *worst* of the
+four real candidates.
+
+### Where a span's bytes went, and what is left of one
+
+| | v4 | v5 | | share of v5 |
+|---|---|---|---|---|
+| `end_row` | 50,271 | **2,999** | −94.0% | 4.2% |
+| the `Span` submessage's key and length | 35,586 | **0** | gone | — |
+| `start_row` | 50,248 | **13,753** | −72.6% | 19.4% |
+| `end_col` | 35,570 | **26,800** | −24.7% | 37.8% |
+| `start_col` | 35,549 | **27,415** | −22.9% | 38.6% |
+| `file` | 0 | 0 | — | 0.0% |
+
+**The rows collapsed and the columns did not, and a span is now 76.4% columns.**
+That is the measurement's shape read straight back: a row is predicted twice
+over, by the span's own start and by the enclosing span's, and a column is
+predicted once and badly. There is nothing cheaper left to write a column
+against — the search above tried all of them.
+
+### The five questions §B22 handed back
+
+**1. Is "the enclosing span" a legitimate thing to depend on? Yes.** Only `Expr`
+and `Binder` carry a span and a `Binder` has no submessage under it, so "the
+innermost one this sits inside" is a node of the message tree, and the message
+tree is the same tree for every frontend. It is still a new *kind* of
+dependency — the three tables are properties of the module's content, and this
+is the first thing in the format whose meaning depends on where it sits — and it
+is written down in the schema at `Expr`, which is what C6 asks of anything a
+second frontend has to reproduce.
+
+**2. Is it still one pass? Yes, and the encoder was the work.** `Expr` writes
+its span at tags 2 to 6, below the `oneof` that holds its children, so rule 1
+delivers the enclosing span before anything needs it — the same argument that
+puts the three tables at tags 1 to 3. `Core.Wire.Decode`'s `Env` gained a field
+and nothing else about the reader changed. `Core.Wire.Encode`'s `Enc` was a
+reader over the tables and is now a reader over an environment, which is eight
+combinators threaded through and no new pass.
+
+**3. Does C break rule 5? It is worse than that, and it is also nearly
+pointless.** §B22 asked whether "absent means the same as the enclosing span"
+was rule 5 working or rule 5 being reinterpreted, and treated it as a judgement
+to make deliberately. It is not a judgement. With the `Span` submessage gone,
+**all five fields absent already means something** — starts where the enclosing
+span starts, one row long, ending in the column the enclosing span ends in — and
+**1,327 spans of the corpus are exactly that and write no bytes, of which 5 are
+not their enclosing span.** C's rule would not have reinterpreted absence; it
+would have made five representable values unrepresentable, in exchange for the
+handful of bytes the right bases had already collected.
+
+That is the second place §B22 was wrong, and both of its errors are one error:
+it priced its candidates as independent choices that stack, and they are not
+independent.
+
+**4. Is E worth what it does to the schema? Yes, and the schema reads better
+for it.** The framing was 35,586 bytes that no delta scheme touches, and
+deleting the `Span` message is the only way to reach it. What it costs is five
+fields spelled twice and a renumbering of `Expr` — an edit rather than a hazard,
+because the version stamp is checked before anything else and is a hard error,
+so version 4's tags cannot be read as version 5's. C5's "every node carries one"
+is now stated once, at `Expr`, with `Binder` said to follow it at its own tags.
+
+**5. Does anything need to be signed? All four deltas, and nothing else.**
+`file` is an index rather than a position and stays `uint32`. `span_end_row`
+could have been unsigned — a span ends at or after it begins, which is a
+property of a span rather than an assumption about the elaborator — and it is
+worth **21 bytes** across the corpus. One rule for four deltas beats 21 bytes.
+
+### What the second codec cannot check, one step further along
+
+`harness/wire.py` decodes and re-encodes a `sint32` without knowing that adding
+it to something is the point of it. D92 put index resolution past the
+schema-driven codec; D95 puts **delta resolution** past it, and neither is an
+oversight — a `.proto` has no way to say that a field is a delta, let alone what
+it is a delta from. The malformed table gains a fourth `HASKELL_ONLY` case for
+it: `span-delta-before-the-file`, a top-level `Expr` whose `span_start_row` is
+−1, which resolves to row −1 and is refused by `Core.Wire.Decode.coord` and by
+nothing else.
+
+`tests/Core/WireSpec.hs` gained the three things the corpus cannot say either: a
+tree whose every span differs from the one enclosing it and moves backwards in
+both coordinates, which the corpus's 0-of-15,732 backwards rows never exercise;
+the span that writes no bytes at all and must come back as itself rather than as
+its parent, which is question 3 written as a test; and the size claim, two
+identical trees at row 5000 where only the distances differ.
+
+### What the next one would be, in order
+
+Not taken, and for the first time the ranking is flat — which is the finding.
+
+| | | bytes | share |
+|---|---|---|---|
+| 1 | the message tree's own framing | 147,749 | **43.4%** |
+| 2 | spans | 70,967 | 20.9% |
+| 3 | the string table's letters | 44,434 | 13.1% |
+| 4 | the type table | 41,430 | 12.2% |
+| 5 | the name table | 35,542 | 10.4% |
+
+1. **The framing — 43.4%, and it is not one thing.** An `Expr` costs **8.95
+   bytes** of its own, of which 3.68 is now its span and **5.27 is a key, a
+   length prefix, a type index and the selected `oneof` member's own key and
+   length**. A `Binder` costs 11.45, of which 5.09 is span. There is no table to
+   add and no delta to take: this is what it costs to be one length-delimited
+   protobuf message per node, and the only lever is leaving protobuf. C10 says
+   the bytes are protobuf and any protobuf tool can read them, so it is not a
+   lever.
+2. **Spans again — 20.9%, and 76.4% of that is the two columns.** The floor for
+   one protobuf field per value is close: a written span averages 3.99 bytes and
+   the fields it usually needs cost 2 to 4. Below that is bit-packing several
+   coordinates into one varint — §B22 put that at perhaps 35,000 bytes against a
+   baseline 5,000 larger than this one — and it costs the same sentence item 1
+   does.
+3. **The string table's letters — 13.1%.** A module's identifiers spelled out
+   once, which is the irreducible part; compression rather than structure is the
+   only lever on it, and C10's format is not compressed.
+
+**After five versions the file has no dominant item left.** Every measurement
+before this one had a single line at 43% or more and an obvious thing to do
+about it. This one's largest line is the encoding's own shape and the three
+under it are tables already as small as their content — so this is where C10's
+format stops being worth optimizing, and the next number that matters is not in
+this document. It is what a second frontend produces for the same program.

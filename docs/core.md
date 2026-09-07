@@ -198,6 +198,19 @@ report and future debug info. In the wire format a span is a `(fileId, start,
 end)` triple with `fileId` indexing an interned table, so the cost is three
 varints per node.
 
+*Priced, 2026-09-06: `docs/m1a-wire.md` §B23. "Three varints per node" was the
+right order of magnitude and the wrong shape — as five absolute numbers in a
+submessage it came to __11.65 bytes__ per node and 43.4% of the encoded corpus,
+which is what made spans the last thing the wire format had to answer for. D95
+is the answer, and the surprise is that it is not a table: 86.7% of spans are
+distinct, so interning them costs 9.4% __more__ than writing them out. What a
+span is near is predictable even when the span is not, so each coordinate is
+written against whatever predicts it best — and which that is turns out to
+differ per coordinate, rows being predicted by the span's own start and columns
+by where the enclosing span ends — while the `Span` message is deleted so that
+its framing goes too. __3.99 bytes per node__, and C5's "every node carries one"
+survives the measurement it invited.*
+
 ```
 CrashKind ::= Todo Text | IncompleteMatch | StackExhausted | Unreachable
 ```
@@ -373,7 +386,7 @@ nothing here; what it adds is the two things this section does not say — who
 writes the encoder (§B4/D88: not a library, because rule 6 below contradicts the
 proto3 specification) and what the message graph looks like (§B6, D92–D94: three
 sorted tables — strings, qualified names and types — each ordered by a property
-of the content and never by a traversal). `schema/geng/core/v4.proto` is the
+of the content and never by a traversal). `schema/geng/core/v5.proto` is the
 schema, `Core.Wire` is the codec, and `harness/wire.py` is a second codec driven
 by the schema alone.*
 

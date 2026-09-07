@@ -20,7 +20,7 @@
 //   3. `repeated` scalar fields always packed. Version 1 had no instance of
 //      this rule; version 2 gave it three, version 3 four more and version 4
 //      another four, as each list of names, qualified names or types became a
-//      list of indices.
+//      list of indices. Version 5 adds none: a span is not a list.
 //   4. No `map` fields. Maps are `repeated` key-value messages sorted by key.
 //   5. Implicit-presence fields are omitted when they hold their default.
 //      `optional` fields have explicit presence and are written exactly when
@@ -42,7 +42,17 @@
 // that: a 1-based index into `Module.types`, with 0 meaning absent — and no
 // type field is optional, so a 0 is always an error.
 //
-// All three were forced by `harness/wire/SIZES.txt`, and each measurement said
+// SPANS ARE DELTAS (D95), and version 5 is the one change that is not an
+// interning table. It is not one because a measurement said so: 86.7% of the
+// corpus's spans are distinct, so a span is very nearly a unique identifier for
+// its node, and a span table costs 9.4% __more__ than writing them out. What
+// repeats is not the span but its neighbourhood — 91.6% of spans begin and end
+// on one row, and 75.3% begin on the same row as the node enclosing them — so
+// version 5 writes each coordinate against the nearest thing that predicts it
+// and deletes the `Span` message so that the framing goes with it. `Expr` is
+// where those rules are written down.
+//
+// All four were forced by `harness/wire/SIZES.txt`, and each measurement said
 // something the previous one could not. In version 1, `ModuleName` alone was
 // __45.6% of the file__ and names together were 69%, because a `TCon`'s head is
 // a `QualName` is a `ModuleName` is `gren-lang` + `core` + `Basics` written out,
@@ -52,7 +62,9 @@
 // varint indices, at every one of those occurrences. Version 3 is that shape
 // removed, and it put type structure at __56.3%__ — where §B6 had said it would
 // be all along, three measurements later. Version 4 is that: 83,566 type
-// occurrences in the corpus are 4,084 distinct types.
+// occurrences in the corpus are 4,084 distinct types. And version 4 left
+// __spans__ at 43.4%, standing at the same 207,224 bytes they had cost in every
+// version while everything around them shrank, which is version 5.
 //
 // THE FILE. A `.corepb` is not a bare message. It is:
 //
@@ -61,11 +73,14 @@
 //     <varint>     the schema version below
 //     <bytes>      one `Module`, to the end of the file
 //
-// SCHEMA VERSION 4. Bumped by hand for any change that is not a pure addition
-// at an unused tag. Version 1 held its strings, its qualified names and its
-// types inline; version 2 interned the strings (D92), version 3 the qualified
-// names (D93) and version 4 the types (D94). Each changed the type of a class of
-// fields and renumbered `Module`.
+// SCHEMA VERSION 5. Bumped by hand for any change that is not a pure addition
+// at an unused tag. Version 1 held its strings, its qualified names, its types
+// and its spans inline; version 2 interned the strings (D92), version 3 the
+// qualified names (D93) and version 4 the types (D94), each changing the type of
+// a class of fields and renumbering `Module`. Version 5 is spans (D95), and it
+// renumbers `Expr` instead: the `Span` message is gone, its five fields are
+// inlined into `Expr` and into `Binder` as deltas, and all 21 of `Expr`'s
+// `oneof` members moved up by four tags to make room.
 //
 // __Tags are reused across that bump, and it is not a contradiction of the rule
 // below.__ What that rule protects against is a reader mistaking one version's
@@ -91,7 +106,7 @@
 
 syntax = "proto3";
 
-package geng.core.v4;
+package geng.core.v5;
 
 // NAMES
 
@@ -116,16 +131,12 @@ message QualName {
 message Unit {}
 
 // SPANS
-
-// C5: every node carries one. `file` indexes `Module.files`.
-message Span {
-  uint32 file = 1;
-  uint32 start_row = 2;
-  uint32 start_col = 3;
-  uint32 end_row = 4;
-  uint32 end_col = 5;
-}
-
+//
+// __There is no `Span` message.__ Version 4 had one and it was 43.4% of the
+// file; version 5 writes a span as five fields inlined into the two messages
+// that carry one, `Expr` and `Binder`, as deltas (D95). The rules are stated
+// once, at `Expr`, and `Binder` follows them at its own tags.
+//
 // One entry of the table a module's spans index into. C5 keeps a module name
 // rather than a path: a path is where a machine happened to keep the source,
 // and byte-identical Core cannot survive one. Rule 4's sorted key-value
@@ -427,31 +438,88 @@ message Converter {
 // EXPRESSIONS
 
 // Every node carries its type and its span (C2, C5).
+//
+// SPANS ARE DELTAS, AND THE SPAN IS FIVE FIELDS RATHER THAN A MESSAGE (D95).
+// Version 4 wrote a `Span` submessage of five absolute `uint32`s and it cost
+// 207,224 bytes, 43.4% of the corpus encoded. What replaces it is five inline
+// fields, four of them deltas __against whatever predicts each best__ — which
+// the corpus was asked, and which is not the same answer for rows as for
+// columns:
+//
+//   * `span_file` is unchanged — an absolute index into `Module.files`.
+//   * `span_start_row` and `span_start_col` are relative to the __enclosing
+//     span__'s start: the span of the innermost `Expr` or `Binder` message that
+//     contains this one. 75.3% of the rows and 26.3% of the columns are then a
+//     zero rule 5 omits. A message with no such container — a top-level
+//     binding's value, a method body — is relative to row 0, column 0, which is
+//     to say absolute.
+//   * `span_end_row` is relative to __this span's own start row__, because
+//     91.6% of spans begin and end on one row and only 74.1% end on the row
+//     the enclosing span ends on.
+//   * `span_end_col` is relative to the __enclosing span's end column__,
+//     because a span's width in columns is almost never zero (0.3% of them)
+//     while 29.0% of spans end in the column the enclosing span ends in — a
+//     last argument, a last field, a body that runs to the end of the thing
+//     containing it.
+//
+// The three bases are not symmetry given up for nothing: the symmetric scheme,
+// every coordinate against the enclosing span's matching one, costs 82,120
+// bytes against 70,967, and writing the end against the start costs 80,013.
+// B23 has the table.
+//
+// __The enclosing span is a property of the message tree and not of a
+// traversal__ (C6). Only `Expr` and `Binder` carry a span, and `Binder` has no
+// submessage under it, so the enclosing span of anything is the span of the
+// innermost `Expr` it sits inside — the same tree for every frontend. Rule 1
+// is what makes it available: these fields are at lower tags than `node`, so a
+// sequential reader has the enclosing span in hand before any child needs it,
+// exactly as it has the three tables before any index into them. The reader
+// stays one pass.
+//
+// __The deltas are `sint32`, and absent still means the default__ — a zero
+// delta, which is an ordinary span and not a special one. §B22's candidate C
+// proposed that an absent span should instead mean "the same as the enclosing
+// one"; inlined, that rule cannot be had, and it is also very nearly bought
+// already. All five fields absent means "starts where the enclosing span
+// starts, one row long, ending in the column the enclosing span ends in" —
+// which 1,327 of the corpus's 17,793 spans are, writing no bytes at all, and 5
+// of those 1,327 are __not__ the enclosing span. C's rule would not be a
+// reinterpretation of rule 5 so much as five values the format could no longer
+// write down.
+//
+// `sint32` rather than `uint32` because a delta is signed by construction. No
+// `span_start_row` in the corpus is negative — 0 of 15,732 — but 58
+// `span_start_col`s are, and zigzag costs nothing on the zero that is the
+// common case.
 message Expr {
   uint32 type = 1;
-  Span span = 2;
+  uint32 span_file = 2;
+  sint32 span_start_row = 3;  // relative to the enclosing span's start
+  sint32 span_start_col = 4;  // relative to the enclosing span's start
+  sint32 span_end_row = 5;    // relative to this span's own start row
+  sint32 span_end_col = 6;    // relative to the enclosing span's end column
   oneof node {
-    uint32 var = 3;         // EVar, a local binder
-    uint32 global = 4;      // EGlobal, top-level or imported
-    Literal lit = 5;
-    Abs lam = 6;            // ELam, n-ary (C3)
-    App app = 7;            // EApp, n-ary (C3)
-    Binds let = 8;          // ELet
-    Binds letrec = 9;       // ELetRec
-    ECase case = 10;
-    ECtor ctor = 11;        // saturated
-    ERecord record = 12;    // fields alphabetical
-    EUpdate update = 13;
-    EAccess access = 14;
-    EArray array = 15;      // C7: array literals are surface syntax
-    EPrim prim = 16;        // saturated; the set is Core.Prim (C13)
-    Binds join = 17;        // EJoin, join points (C15, D80)
-    EJump jump = 18;        // EJump, tail position only
-    ETyLam ty_lam = 19;     // ⎫
-    ETyApp ty_app = 20;     // ⎬ erased by specialization (R1)
-    Abs wit_lam = 21;       // ⎪
-    App wit_app = 22;       // ⎭
-    Crash crash = 23;
+    uint32 var = 7;         // EVar, a local binder
+    uint32 global = 8;      // EGlobal, top-level or imported
+    Literal lit = 9;
+    Abs lam = 10;           // ELam, n-ary (C3)
+    App app = 11;           // EApp, n-ary (C3)
+    Binds let = 12;         // ELet
+    Binds letrec = 13;      // ELetRec
+    ECase case = 14;
+    ECtor ctor = 15;        // saturated
+    ERecord record = 16;    // fields alphabetical
+    EUpdate update = 17;
+    EAccess access = 18;
+    EArray array = 19;      // C7: array literals are surface syntax
+    EPrim prim = 20;        // saturated; the set is Core.Prim (C13)
+    Binds join = 21;        // EJoin, join points (C15, D80)
+    EJump jump = 22;        // EJump, tail position only
+    ETyLam ty_lam = 23;     // ⎫
+    ETyApp ty_app = 24;     // ⎬ erased by specialization (R1)
+    Abs wit_lam = 25;       // ⎪
+    App wit_app = 26;       // ⎭
+    Crash crash = 27;
   }
 }
 
@@ -553,10 +621,21 @@ enum CrashKind {
   CRASH_KIND_UNREACHABLE = 3;
 }
 
+// A binder's span follows `Expr`'s three rules at its own tags, against the
+// span of the `Expr` that contains it — the `ELam` it is a parameter of, the
+// `ELet` it is bound in, the `ECase` its pattern is under — exactly as a child
+// expression would be. A top-level binding's binder has no such `Expr` and is
+// written absolutely. A `Binder` contains no message that carries a span, so it
+// never becomes the enclosing span of anything, which is what keeps "the
+// innermost `Expr` or `Binder` this sits inside" from ever meaning a `Binder`.
 message Binder {
   uint32 name = 1;
   uint32 type = 2;
-  Span span = 3;
+  uint32 span_file = 3;
+  sint32 span_start_row = 4;
+  sint32 span_start_col = 5;
+  sint32 span_end_row = 6;
+  sint32 span_end_col = 7;
 }
 
 message Bind {
