@@ -939,3 +939,34 @@ be built against the environment they create.
 The circular-looking alternative — make annotation constraints work first — has
 no way to start: resolving `Eq` needs a class environment, which needs
 declarations, which is where the constraint would have to come from.
+
+### G19.2 · What a method *is* was already decided, in the IR
+
+§G4 called verb 3 "the largest new-code item, and the one with no existing
+shape to copy". There is a shape to copy, and it is Core's own:
+
+```haskell
+data ClassDecl = ClassDecl { …, _classMethods :: ![(Name, Type)] }
+data InstanceDecl = InstanceDecl { …, _instMethods :: ![(Name, Expr)] }
+```
+
+**A class declares signatures and nothing else; the bodies live in the
+instances.** A method is therefore not a top-level binding — it is not in
+`_moduleDefs`, it has no `Bind`, and a use of it is an ordinary `EGlobal`
+naming something the class table declares rather than something the definition
+table defines. C10 wrote that down in `v5.proto` before any of this was built,
+and it is the same answer D9 and R1 need: no dictionaries anywhere, because the
+specializer resolves the call against the instance.
+
+That settles the shape of the front end's half:
+
+- a method's annotation is its signature with the class param constrained by
+  **the class being declared** — self-contained, per §G19.1;
+- the method belongs in the interface's `_values`, so an importer can name it
+  and typecheck against it, and **not** in `Can.Module._decls`, so nothing ever
+  asks it for a body;
+- `Gren.Interface` grows a field for classes that `restrict` *does* restrict —
+  a class has a name and is exported like a type. D114's unrestricted field is
+  for **instances**, which have no name and are global (§G6). The two are
+  different fields for that reason, and conflating them would export instances
+  by accident or hide classes that should be nameable.
