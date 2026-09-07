@@ -43,6 +43,37 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 # answers the corpus in dev mode has only been half tested.
 OPTIMIZE = False
 
+
+def gren_home(where: Path) -> Path:
+    """A `GREN_HOME` a gate owns, with the real package cache linked into it.
+
+    The dependencies' compiled artifacts are not in the project any more
+    (`docs/m1a-cache.md` D101): they are in `$GREN_HOME/<artifact key>/artifacts/`
+    and are shared by every project on the machine. That is the point of them,
+    and it is also why a gate that has to make a build *cold* can no longer do
+    it by deleting `.gren/`. Deleting a directory under the user's real cache
+    instead would be reaching outside the harness; leaving it alone would make
+    the gate's result depend on whatever the user last compiled.
+
+    So a gate gets a home of its own here. The downloaded package **sources**
+    are linked in from the real cache rather than copied or fetched again --
+    they are the one part of `GREN_HOME` that costs a network to make and the
+    one part that cannot vary with the compiler build. Only the version
+    directories are linked: a name with `-geng.` in it is a fork build's own
+    output, which is exactly what must not be shared with the machine.
+    """
+    where.mkdir(parents=True, exist_ok=True)
+    real = Path(os.environ.get("GREN_HOME", Path.home() / ".cache" / "gren"))
+    if real.is_dir():
+        for entry in sorted(real.iterdir()):
+            if not entry.is_dir() or "-geng." in entry.name:
+                continue
+            link = where / entry.name
+            if not link.exists():
+                link.symlink_to(entry)
+    return where
+
+
 # The one place the corpus's package versions are pinned. Every case is built
 # in a project shell generated from this, so a version bump is one edit rather
 # than one edit per case.

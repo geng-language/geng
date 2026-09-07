@@ -348,8 +348,9 @@ reviewer would stop — silently reinterpret every previously serialized module.
 gone, and the fourth one's hazard is gone as a type rather than as a comment —
 `Details.loadCores` is total, so there is no longer a `fromMaybe Map.empty` in
 `Generate` standing where a missing module would have been. A project module's
-Core is in `.grenc` beside its `.greni` and the dependencies' is in `c.dat`,
-both in this format. The paragraphs below are kept as they were written.*
+Core is in `.grenc` beside its `.greni`; a dependency's was in `c.dat` and is,
+since D101, one file per package version in the package cache. Both are this
+format. The paragraphs below are kept as they were written.*
 
 There are three places in the fork that say the same thing in three comments,
 and all three are waiting on this work:

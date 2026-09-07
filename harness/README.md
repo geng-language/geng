@@ -173,11 +173,18 @@ The whole-program half of the same gate is not here: it is `run.py`'s
 on a program that computes a different answer.
 
 `./harness/cache.py` is the artifact cache's gate (`docs/m1a-cache.md` §A8,
-D96–D100). A cache is a claim that skipping work changes nothing, and the only
+D96–D102). A cache is a claim that skipping work changes nothing, and the only
 way to hold it to that is to do the work both ways and compare — **byte for
 byte**, not answer for answer, for C10's reason: a cache that returned a program
 with two bindings swapped would compute the same answers and would still be a
 bug.
+
+There are two caches. `.gren/` holds what **this project** compiled;
+`$GREN_HOME/<artifact key>/artifacts/` holds the **dependencies'**, one file per
+package version, shared by every project on the machine (D101). This gate runs
+against a `GREN_HOME` of its own — `run.gren_home`, with the downloaded package
+sources symlinked in from the real cache — because "cold" is otherwise not
+something a gate can arrange without deleting a directory of the user's.
 
 ```bash
 ./harness/cache.py                      # every check
@@ -188,25 +195,35 @@ bug.
 Six checks per accept case — that a warm build is byte-identical and recompiles
 nothing; that the Core the backend was handed is the same Core; that the program
 still prints what it printed; that `touch` is not a reason to recompile and a
-changed byte is; and that a damaged cache is a slow build and not a wrong one,
-once with a single `.grenc` deleted and once with every file under `.gren/`
-overwritten. Then one authored scenario, **the module nobody rebuilt**: two
-entrypoints, one library, and a build the first entrypoint sat out, which is the
-only thing that needs `Details.Local`'s build numbers and cannot be written as a
-corpus case because it is a sequence of builds rather than a program.
+changed byte is; and that a damaged project cache is a slow build and not a
+wrong one, once with a single `.grenc` deleted and once with every file under
+`.gren/` overwritten.
 
-It takes **~65 s**, which is the slowest of the eight gates and is deliberate:
+Then three authored scenarios, each a *sequence of builds*, or a shape of
+project, rather than a program. **The module nobody rebuilt**: two entrypoints,
+one library, and a build the first entrypoint sat out, which is the only thing
+that needs `Details.Local`'s build numbers. **The dependencies nobody
+recompiled**: three projects in three directories, where the second must compile
+none of the 46 dependency modules the first compiled, and the third must survive
+every file in the shared cache being overwritten with something that is not an
+artifact. **The local dependency nobody special-cased**: a `local:` package
+edited in place, which must recompile that package and the module importing it
+and nothing from the registry — the case stock refuses to cache at all.
+
+It takes **~55 s**, which is the slowest of the eight gates and is deliberate:
 it builds every case twice over. There is no `--quick` subset, because each of
 the six builds is there to stop one specific wrong answer (`docs/m1a-cache.md`
 §A8).
 
 What makes any of it testable is that a build says what it recompiled:
-`GENG_DUMP_CORE` is written as each module is *lowered*, so a module served from
-`.gren/` leaves no file and the dump is exactly the set that was not reused.
-Without that a cache gate can only say the answers match, which is what a cache
-that never hits also does. It is also why `core-golden.py` throws the cache away
-before any compile that dumps Core — it compares what was lowered against what
-the backend was handed, and a warm build lowers a subset.
+`GENG_DUMP_CORE` is written by `Compile` as each module is *lowered*, so a module
+served from either cache leaves no file and the dump is exactly the set that was
+not reused. `Gren.Details` compiles a dependency with the same function, so this
+works for dependencies too, which is what lets the eighth check exist at all.
+Without it a cache gate can only say the answers match, which is what a cache
+that never hits also does. It is also why `core-golden.py` throws **both** caches
+away before any compile that dumps Core — it compares what was lowered against
+what the backend was handed, and a build that reuses anything lowers a subset.
 
 ## Targets
 

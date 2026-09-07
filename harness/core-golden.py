@@ -142,6 +142,7 @@ class Runner:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
+        self.env["GREN_HOME"] = str(harness.gren_home(WORK / "home"))
         if gren_bin:
             self.env["GREN_BIN"] = gren_bin
         self.dir = WORK / f"w{index}"
@@ -184,22 +185,28 @@ class Runner:
         shutil.copytree(item.src, src)
 
     def cold(self) -> None:
-        """Throw the artifact cache away before a compile that dumps Core.
+        """Throw both artifact caches away before a compile that dumps Core.
 
         `GENG_DUMP_CORE` writes a module as `Core.Lower.Module` produces it, and
-        a module that came out of `.gren/` was never lowered — so a warm build
+        a module that came out of a cache was never lowered — so a warm build
         dumps a *subset*, and this gate would compare it against everything the
         backend was handed and call the difference a failure. It did, the day the
-        cache started working (D96--D99).
+        cache started working (D96--D99), and it did again the day the
+        dependencies' artifacts moved out of the project (D101).
+
+        Two caches, because there are two: `.gren/` holds what this project
+        compiled, and `$GREN_HOME/<key>/artifacts/` holds the dependencies',
+        which is why `Runner` sets a `GREN_HOME` of the harness's own rather
+        than deleting anything of the user's.
 
         Compiling cold is what this gate was always doing, since until then the
         cache was written and never read. What it deliberately does *not* check
         is that a cached module equals the lowered one; that is
         `harness/cache.py`, which is the gate written for it.
         """
-        cache = self.dir / ".gren"
-        if cache.exists():
-            shutil.rmtree(cache)
+        for cache in [self.dir / ".gren", *(WORK / "home").glob("*-geng.*/artifacts")]:
+            if cache.exists():
+                shutil.rmtree(cache)
 
     def run(
         self,

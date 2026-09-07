@@ -647,7 +647,48 @@ from a run.
       same compiler, and they sit in the __project's__ cache, so every project
       and every fresh checkout pays the 175 ms. They belong in the package cache
       (§A9), which is roughly where stock kept them before that half was removed
-      too.*
+      too.* — __taken the next day, below.__
+
+- [x] **A compiled package is the machine's, not the project's** (D101–D102,
+      `m1a-cache.md` §A10). `i.dat`, `c.dat` and `k.dat` are deleted. One file
+      per package version, at
+      `~/.cache/gren/<artifact key>/artifacts/<author>/<name>/<version>/<fingerprint>.dat`,
+      holding that package's interfaces, its Core in C10's format and its kernel
+      chunks — so the 175 ms is paid once per machine rather than once per
+      project and once per fresh checkout.
+
+      *__The name is a Merkle fingerprint__ (D101): a package's name, its
+      version, every byte of its sources, and the fingerprints of the packages
+      it was compiled against, length-prefixed and in ascending order. That is
+      what dissolves the two questions §A9 said the decision had — nothing has
+      to identify a package __set__, because a package's artifacts depend on
+      that package and on what it was compiled against and the number says
+      exactly that; and a local-path dependency needs no special case, because
+      its sources are in its own fingerprint and D96 had already made sure the
+      compiler is handed them. Adding a dependency to a project recompiles that
+      dependency and nothing else.*
+
+      *__What is cached is what compiling the package produced__, before the
+      project has a view of it. `addInterfaces` privatizes a package the project
+      depends on only indirectly, which is a fact about the project; caching the
+      privatized map would let a project that depends on `url` directly hand its
+      view to one that does not. Files are written by rename, which nothing in a
+      project's own cache needed and a directory every build on the machine
+      writes does.*
+
+      *__One path through `load`, not two__ (D102). `reuse` read `d.dat` and the
+      three files and returned; `verifyDependencies` compiled everything. The
+      path that skipped `verifyDependencies` was the path that could not notice
+      a package it had not compiled, and it is gone: every build reads or builds
+      each package. `Header` loses its foreigns, which are derived from the artifacts
+      and were only stored because the skipped branch had no artifacts to derive
+      them from. A project that loses `d.dat` now recompiles its own modules and
+      reads its dependencies for nothing.*
+
+      *__What is left__ (§A11): nothing evicts anything — a content-named file
+      whose content changed is left behind, and every rebuild of the fork gets a
+      fresh `artifactKey` and a fresh directory. Stock has the same problem with
+      `packages/` and neither has a `gren clean`.*
 
 ### M1b — resource safety in `Task`
 

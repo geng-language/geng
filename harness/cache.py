@@ -7,13 +7,20 @@
 
 A cache is a claim that skipping work changes nothing, and the only way to hold
 it to that is to do the work both ways and compare. So every check below is the
-same shape: build a thing twice, once from an empty `.gren/` and once from a
-full one, and demand that the two agree **byte for byte** rather than merely
-agreeing about the answer. That is C10's discipline pointed at the cache, and it
-is the right strength here for C10's own reason — a cache that returned a
-program with two bindings swapped would compute the same answers and would still
-be a bug, because `docs/core.md` C6 went to the trouble of specifying every
-order that could move.
+same shape: build a thing twice, once from an empty cache and once from a full
+one, and demand that the two agree **byte for byte** rather than merely agreeing
+about the answer. That is C10's discipline pointed at the cache, and it is the
+right strength here for C10's own reason — a cache that returned a program with
+two bindings swapped would compute the same answers and would still be a bug,
+because `docs/core.md` C6 went to the trouble of specifying every order that
+could move.
+
+**There are two caches and they answer different questions** (D101). `.gren/`
+holds what *this project* compiled; `$GREN_HOME/<artifact key>/artifacts/` holds
+the *dependencies'*, one file per package version, shared by every project on
+the machine. Checks 1 to 7 are about the first and check 8 is about the second,
+and this gate runs against a `GREN_HOME` of its own so that "cold" is something
+it can arrange without touching the user's cache — see `run.gren_home`.
 
 **What a build recompiled is observable, and that is what makes this testable
 at all.** `GENG_DUMP_CORE` is written by `Compile`, one file per module, as each
@@ -23,7 +30,7 @@ check below that says "nothing was recompiled" or "these three were" is reading
 that set. Without it a cache gate can only say the answers match, which is what
 a cache that never hits also does.
 
-Six checks:
+Six checks per corpus accept case:
 
 1. **A warm build is byte-identical.** Each accept case is compiled from cold,
    then again with nothing touched. The generated JavaScript must be the same
@@ -31,11 +38,11 @@ Six checks:
 
 2. **The Core the backend was handed is the same Core.** The same two builds
    with `GENG_DUMP_PROGRAM_CORE` on, compared as directories. This is the check
-   that says the round-trip through `.grenc` and `c.dat` — which is C10's wire
-   format, encoded by `Core.Wire` and decoded by it a build later — gives back
-   the module that went in. Check 1 would pass if the backend were handed
-   something different that happened to generate the same JavaScript; this one
-   would not.
+   that says the round-trip through `.grenc` and the shared cache — which is
+   C10's wire format, encoded by `Core.Wire` and decoded by it a build later —
+   gives back the module that went in. Check 1 would pass if the backend were
+   handed something different that happened to generate the same JavaScript;
+   this one would not.
 
 3. **The program still runs, and prints what it printed.** Cheap, and it is the
    only check here that looks at the thing the user actually gets.
@@ -50,7 +57,7 @@ Six checks:
    module, must be recompiled. Its dependents must not be, because its interface
    did not move.
 
-6. **A damaged cache is a slow build and not a wrong one.** Twice: one
+6. **A damaged project cache is a slow build and not a wrong one.** Twice: one
    `.grenc` deleted with the rest of the cache intact, and then every file
    under `.gren/` overwritten with garbage. Both must produce the cold build's
    bytes. This is what decides whether the cache is safe to leave switched on --
@@ -60,8 +67,8 @@ Six checks:
    every module it imports is still cached, is the one recompile that has to go
    and read its imports' interfaces off disk rather than being handed them.
 
-And one scenario, authored here rather than taken from the corpus, because it
-is a *sequence of builds* and not a program:
+And three scenarios, authored here rather than taken from the corpus, because
+each is a *sequence of builds*, or a shape of project, and not a program:
 
 7. **The module nobody rebuilt.** `docs/m1a-cache.md` D99's case, and the one
    reason the cache needs build numbers at all. Two entrypoints share a library;
@@ -70,6 +77,19 @@ is a *sequence of builds* and not a program:
    moved since it was last compiled. Nothing about *its* bytes says it is stale.
    The fixture makes the staleness observable by shifting a constructor tag, so
    a stale build prints the wrong answer instead of failing.
+
+8. **The dependencies nobody recompiled.** `docs/m1a-cache.md` D101, and what
+   the shared cache is for. Three projects in three directories: the first
+   compiles the 46 dependency modules, the second must compile none of them and
+   generate the same JavaScript, and the third must survive every file in the
+   shared cache being overwritten with something that is not an artifact — by
+   recompiling all of them and still generating the same JavaScript.
+
+9. **The local dependency nobody special-cased.** Stock will not cache a project
+   with a filesystem-path dependency at all; D101 claims there is nothing here to
+   special-case, because a package's fingerprint is over its own sources and a
+   local package's sources are sources. Editing one must recompile that package
+   and the project module that imports it, and nothing from the registry.
 """
 
 from __future__ import annotations
@@ -91,6 +111,17 @@ WORK = REPO / ".harness-work" / "cache"
 OWN = "author-project."
 
 
+def dependencies(lowered: set[str]) -> set[str]:
+    """The dependency modules in a build's lowering.
+
+    `Project.build` strips the `author-project.` prefix the compiler dumps the
+    project's own modules under, so what is left carrying a package prefix is a
+    dependency. A package prefix is `<author>-<name>` and a Gren module name
+    cannot contain a hyphen, so the first segment settles it.
+    """
+    return {m for m in lowered if "-" in m.split(".", 1)[0]}
+
+
 def load_run():
     spec = importlib.util.spec_from_file_location("run", HERE / "run.py")
     module = importlib.util.module_from_spec(spec)
@@ -102,15 +133,16 @@ def load_run():
 class Project:
     """A project shell that keeps its `.gren/` between builds, on purpose."""
 
-    def __init__(self, harness, name: str) -> None:
+    def __init__(self, harness, name: str, shell: dict | None = None) -> None:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
+        self.env["GREN_HOME"] = str(harness.gren_home(WORK / "home"))
         self.dir = WORK / name
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "gren.json").write_text(
-            json.dumps(harness.PROJECT_SHELL, indent=4) + "\n"
+            json.dumps(shell or harness.PROJECT_SHELL, indent=4) + "\n"
         )
 
     @property
@@ -133,15 +165,33 @@ class Project:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
+    @property
+    def shared(self) -> list[Path]:
+        """The dependencies' artifacts, wherever this compiler build put them.
+
+        A glob rather than a computed path: the key is a fingerprint of the
+        `gren` executable (`Directories.artifactKey`) and nothing outside the
+        compiler can work it out. There is one directory here per fork build
+        that has run under this `GREN_HOME`, which the harness created and
+        nothing else writes.
+        """
+        return sorted((WORK / "home").glob("*-geng.*/artifacts"))
+
     def cold(self) -> None:
+        """Forget what this project compiled. The dependencies survive."""
         shutil.rmtree(self.cache, ignore_errors=True)
+
+    def cold_shared(self) -> None:
+        """Forget the dependencies too, which is a different question (D101)."""
+        for path in self.shared:
+            shutil.rmtree(path, ignore_errors=True)
 
     def scribble(self) -> int:
         """Overwrite every cached artifact with something that is not one."""
-        files = [p for p in self.cache.rglob("*") if p.is_file()]
-        for path in files:
-            path.write_bytes(b"not an artifact\n")
-        return len(files)
+        return scribble_over(self.cache)
+
+    def scribble_shared(self) -> int:
+        return sum(scribble_over(path) for path in self.shared)
 
     def build(self, root: str, output: str, program_core: Path | None = None) -> set[str]:
         """Compile, and return the set of modules that were recompiled.
@@ -185,6 +235,13 @@ class Project:
         return self.harness.normalize(
             (proc.stdout + proc.stderr).decode("utf-8", "replace")
         )
+
+
+def scribble_over(root: Path) -> int:
+    files = [p for p in root.rglob("*") if p.is_file()] if root.exists() else []
+    for path in files:
+        path.write_bytes(b"not an artifact\n")
+    return len(files)
 
 
 def tree(root: Path) -> dict[str, bytes]:
@@ -372,6 +429,203 @@ def check_stale_across_entrypoints(harness, verbose: bool) -> list[str]:
 
 
 # --------------------------------------------------------------------------
+# check 8: the dependencies are the machine's, not the project's
+
+SHARER = """module Sharer exposing (main)
+
+import Node
+import Stream
+import Task exposing (Task)
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\\env -> Node.endSimpleProgram (emit env))
+
+
+emit : Node.Environment -> Task Never {}
+emit env =
+    Stream.writeLineAsBytes "shared" env.stdout
+        |> Task.map (\\_ -> {})
+        |> Task.onError (\\_ -> Task.succeed {})
+"""
+
+
+def check_shared_across_projects(harness, verbose: bool) -> list[str]:
+    """Three projects, three builds, one compile of the dependencies (D101).
+
+    This is what moving the dependency artifacts out of `.gren/` was for, and
+    the only check here that says anything about it: the second project must not
+    lower a single dependency module, because a compiled package does not depend
+    on the project that asked for it. `harness/cache.py` can ask that question
+    at all because `GENG_DUMP_CORE` is written by `Compile`, which is what
+    `Gren.Details` compiles a dependency with -- so a dependency served from the
+    shared cache leaves no file exactly as a project module served from `.gren/`
+    leaves none.
+
+    The third project is the damage check the shared cache needs and the
+    project's own (check 6) cannot stand in for: `~/.cache` is an ordinary
+    directory, and a file in it that will not decode has to mean a slow build
+    rather than a wrong one -- now for every project on the machine at once
+    rather than for one.
+    """
+    problems: list[str] = []
+
+    def project(name: str) -> Project:
+        p = Project(harness, name)
+        p.src.mkdir(parents=True, exist_ok=True)
+        p.write("Sharer", SHARER)
+        return p
+
+    first = project("shared-a")
+    first.cold_shared()
+    lowered = first.build("Sharer", "app")
+    js = (first.dir / "app").read_bytes()
+    answer = first.run("app")
+    if verbose:
+        print(f"           first: {len(dependencies(lowered))} dependency module(s) lowered")
+    if not dependencies(lowered):
+        return ["the fixture is wrong: a cold build lowered no dependency at all"]
+    if answer != "shared":
+        return [f"the fixture is wrong: it printed {answer!r}"]
+
+    # A different project, its own empty `.gren/`, the same packages.
+    second = project("shared-b")
+    again = second.build("Sharer", "app")
+    if dependencies(again):
+        problems.append(
+            "a second project recompiled "
+            + ", ".join(sorted(dependencies(again))[:5])
+            + ", which the first project had already compiled"
+        )
+    if "Sharer" not in again:
+        problems.append("the second project did not compile its own module")
+    if (second.dir / "app").read_bytes() != js:
+        problems.append("the second project generated different JavaScript")
+    if second.run("app") != answer:
+        problems.append("the second project's program printed something else")
+
+    # Every file in the shared cache overwritten with something that is not an
+    # artifact. Slow, never wrong.
+    third = project("shared-c")
+    scribbled = third.scribble_shared()
+    if not scribbled:
+        return problems + ["the fixture is wrong: there was nothing to scribble on"]
+    damaged = third.build("Sharer", "app")
+    if not dependencies(damaged):
+        problems.append("a corrupt shared cache was believed rather than rebuilt")
+    if (third.dir / "app").read_bytes() != js:
+        problems.append("a corrupt shared cache changed the generated JavaScript")
+    if third.run("app") != answer:
+        problems.append("a corrupt shared cache changed what the program printed")
+    return problems
+
+
+# --------------------------------------------------------------------------
+# check 9: the local dependency nobody special-cased
+
+WIDGET_OUTLINE = {
+    "type": "package",
+    "name": "acme/widget",
+    "summary": "a dependency that is a directory, not a download",
+    "license": "BSD-3-Clause",
+    "version": "1.0.0",
+    "exposed-modules": ["Widget"],
+    "gren-version": "0.6.0 <= v < 1.0.0",
+    "dependencies": {"gren-lang/core": "7.4.2 <= v < 8.0.0"},
+    "platform": "common",
+}
+
+WIDGET = """module Widget exposing (label)
+
+
+label : String
+label =
+    "{text}"
+"""
+
+USER = """module User exposing (main)
+
+import Node
+import Stream
+import Task exposing (Task)
+import Widget
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\\env -> Node.endSimpleProgram (emit env))
+
+
+emit : Node.Environment -> Task Never {}
+emit env =
+    Stream.writeLineAsBytes Widget.label env.stdout
+        |> Task.map (\\_ -> {})
+        |> Task.onError (\\_ -> Task.succeed {})
+"""
+
+
+def check_local_dependency(harness, verbose: bool) -> list[str]:
+    """A dependency that is a directory is cached like any other (D101).
+
+    Stock refuses to cache a project with a filesystem-path dependency at all
+    (`containsLocalDeps`), because such a dependency's sources can change with
+    nothing in anyone's `gren.json` moving. D96 made that a non-question for the
+    project's cache — the compiler is handed the bytes — and D101 makes it a
+    non-question for the shared one, because a package's fingerprint is over its
+    own sources and a local package's sources are sources.
+
+    So there is nothing to special-case, and this is the check that says so
+    rather than the sentence in the document saying it: the edit must recompile
+    the local package and the project's own module, and **must not** recompile
+    anything from the registry.
+    """
+    problems: list[str] = []
+    lib = WORK / "local-lib"
+    shutil.rmtree(lib, ignore_errors=True)
+    (lib / "src").mkdir(parents=True)
+    (lib / "gren.json").write_text(json.dumps(WIDGET_OUTLINE, indent=4) + "\n")
+    (lib / "src" / "Widget.gren").write_text(WIDGET.format(text="one"))
+
+    shell = json.loads(json.dumps(harness.PROJECT_SHELL))
+    shell["dependencies"]["direct"]["acme/widget"] = f"local:{lib}"
+    project = Project(harness, "local-app", shell)
+    project.src.mkdir(parents=True, exist_ok=True)
+    project.write("User", USER)
+
+    first = project.build("User", "app")
+    js = (project.dir / "app").read_bytes()
+    if "acme-widget.Widget" not in first:
+        return [f"the fixture is wrong: the first build lowered {sorted(first)}"]
+    if project.run("app") != "one":
+        return [f"the fixture is wrong: it printed {project.run('app')!r}"]
+
+    again = project.build("User", "app")
+    if again:
+        problems.append(f"a warm build recompiled {', '.join(sorted(again)[:5])}")
+
+    (lib / "src" / "Widget.gren").write_text(WIDGET.format(text="two"))
+    edited = project.build("User", "app")
+    if verbose:
+        print(f"           editing the local package lowered: {', '.join(sorted(edited))}")
+    if dependencies(edited) != {"acme-widget.Widget"}:
+        problems.append(
+            "editing the local package recompiled "
+            + (", ".join(sorted(dependencies(edited))) or "no dependency at all")
+            + ", wanted acme-widget.Widget and nothing else"
+        )
+    if "User" not in edited:
+        problems.append("the module that imports the local package was not recompiled")
+    if project.run("app") != "two":
+        problems.append(f"after the edit the program printed {project.run('app')!r}")
+    if (project.dir / "app").read_bytes() == js:
+        problems.append("editing the local package changed no JavaScript at all")
+    return problems
+
+
+# --------------------------------------------------------------------------
 
 
 def main() -> int:
@@ -406,15 +660,20 @@ def main() -> int:
         else:
             print(f"[  ok  ] {case.name}")
 
-    problems = check_stale_across_entrypoints(harness, args.verbose)
-    checked += 1
-    if problems:
-        failures += 1
-        print("[ FAIL ] the module nobody rebuilt")
-        for p in problems:
-            print(f"           {p}")
-    else:
-        print("[  ok  ] the module nobody rebuilt")
+    for label, check in (
+        ("the module nobody rebuilt", check_stale_across_entrypoints),
+        ("the dependencies nobody recompiled", check_shared_across_projects),
+        ("the local dependency nobody special-cased", check_local_dependency),
+    ):
+        problems = check(harness, args.verbose)
+        checked += 1
+        if problems:
+            failures += 1
+            print(f"[ FAIL ] {label}")
+            for p in problems:
+                print(f"           {p}")
+        else:
+            print(f"[  ok  ] {label}")
 
     print()
     print(f"{checked} checked, {failures} failed")
