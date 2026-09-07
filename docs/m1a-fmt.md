@@ -657,11 +657,13 @@ the `isInner` predicate that module already chomps names with. All **23** call
 sites across `Declaration`, `Expression`, `Module` and `Pattern` use it. Four
 tests, 309 → 313.
 
-`docs/upstream/core-keyword-treats-non-ascii-as-a-word-boundary.md` is the report, **not
-filed** — the tracker has no issue for it, checked before writing. It suggests
-both shapes: widen the default to `[\p{L}\p{N}_]`, which fixes every caller who
-has not thought about it, and add a `keywordWith` that takes the predicate,
-which is what a caller who has thought about it needs.
+`docs/upstream/core-keyword-treats-non-ascii-as-a-word-boundary.md` is the
+report, and it is **filed as
+[`gren-lang/core#144`](https://github.com/gren-lang/core/issues/144)**
+(2026-09-07) — the tracker had no issue for it, checked before writing. It
+suggests both shapes: widen the default to `[\p{L}\p{N}_]`, which fixes every
+caller who has not thought about it, and add a `keywordWith` that takes the
+predicate, which is what a caller who has thought about it needs.
 
 ### What it is evidence for
 
