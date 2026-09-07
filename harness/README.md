@@ -117,6 +117,62 @@ everything `Low` had to compute that Core does not carry, classified
 as the lowering runs, so it records what happened rather than what was
 remembered.
 
+`./harness/wire.py` is the Core wire format's gate (`docs/core.md` C10,
+`docs/m1a-wire.md` §B12, D89). C10 wants one thing above everything — that two
+independently written frontends produce **byte-identical** Core for the same
+program — and there is one frontend, so that test cannot run. What can run is
+the half of it that does not need a second *frontend*: a second **codec**. So
+this file is one. It parses `schema/geng/core/v4.proto` and drives an encoder
+and a decoder from the schema alone, in a different language and to a different
+strategy — the Haskell reader walks the schema's fields in order and takes each
+if it is next, which is how it enforces the profile's ascending-tag rule for
+free, while this one reads records in stream order and checks the ordering
+afterwards. Two implementations that agreed by construction would prove nothing.
+
+```bash
+./harness/wire.py                       # every check
+./harness/wire.py -f pattern            # cases whose name contains "pattern"
+./harness/wire.py --reports             # print the generated reports, run nothing
+```
+
+Five checks, and two of them are reports rather than pass/fail:
+
+- **Schema agreement.** Every `.corepb` the fork writes decodes here, from the
+  schema and nothing else. A tag that drifted between `v4.proto` and
+  `Core.Wire.Encode` fails here and nowhere else: there is no `protoc` in the
+  toolchain and D88 says there will not be one, so this parser is what keeps the
+  schema from becoming a document nothing reads.
+- **Canonical form.** What decodes is re-encoded and byte-compared, which is the
+  check structural equality cannot make — a field written at the wrong position
+  round-trips through equality perfectly.
+- **The reader refuses.** A table of malformed files, one per rule of the
+  profile plus the three tables' own invariants, fed to *both* readers. They are
+  **authored, not captured** (D68): the bytes are written out in `wire.py` as the
+  executable form of §B7, not recorded from a run. Both readers must refuse each
+  one and the Haskell reader must say why — bar three cases marked
+  `HASKELL_ONLY`, which are a real limit rather than an oversight. **The schema
+  cannot say which `uint32` is an index**, so a codec driven by the schema alone
+  can check framing, ordering, presence and the tables' invariants, and cannot
+  check that an index points at anything.
+- `harness/wire/SIZES.txt` — where the bytes go, attributed to the message that
+  owns them. This is the measurement D92, D93 and D94 were each taken on, and
+  each one reranked the candidate list the version before it had written down.
+- `harness/wire/COVERAGE.txt` — which of Core's expression, pattern and literal
+  constructors the corpus actually encodes, so that "the round-trip passes" is
+  not read as "the codec is exercised". The ones it cannot reach are covered by
+  hand in `tests/Core/WireSpec.hs` in the fork.
+
+The whole-program half of the same gate is not here: it is `run.py`'s
+`geng-hs-wire` target (D90), which runs the corpus through the bytes and fails
+on a program that computes a different answer.
+
+`./harness/span-model.py` is **not a gate** and nothing about it passes or
+fails. It prices five candidate encodings of the Core wire format's spans
+against what the fork writes today, into `harness/wire/SPANS.txt`, because
+`docs/m1a-wire.md` §B22 is a brief and this repository decides that kind of
+question with a measurement rather than an argument. It is deleted when D95 is
+taken.
+
 ## Targets
 
 A target is a (compiler, backend, runtime) triple, not just a backend.
@@ -126,9 +182,11 @@ A target is a (compiler, backend, runtime) triple, not just a backend.
 | `stock-gren` | The published `gren` 0.6.6 from devbox → JS → node. The pre-fork baseline. |
 | `geng-hs` | The Haskell fork in `vendor/gren-lang/compiler` on the `geng` branch → JS → node. One backend: `Generate.CoreJS` reads `Core.Program.link`'s output and writes JavaScript. |
 | `geng-hs-passes` | The same again with `GENG_CORE_PASSES=case,tailcall`: the decision-tree and tail-call passes run first. `docs/core.md` C4 says the pass is optional and its output is still Core, so the two answering identically is what makes that true rather than stated. It is the only target where a join point compiles to a labelled block and a `break` rather than to a closure and a call. |
+| `geng-hs-wire` | The same again with `GENG_WIRE=1`: every module is encoded to the C10 wire format, decoded back, and the backend is handed what came out. D90 is why it exists — a codec that nothing calls is a codec whose bugs are found at M2 — and it fails the way the corpus fails, on a program computing a different answer rather than on an assertion. `wire.py` is the other half. |
 
-`geng-hs` needs `devbox run build` in that checkout first; `--list-targets`
-says so when it is missing. `scripts/vendor.sh` sets the checkouts up.
+The three `geng-hs*` targets need `devbox run build` in that checkout first;
+`--list-targets` says so when it is missing. `scripts/vendor.sh` sets the
+checkouts up.
 
 The BEAM, native and WASM targets join the table as they are written. Each one
 needs its own runner — the wrapper that turns a case's pure `results` into
@@ -205,7 +263,7 @@ written against the specification, so it necessarily runs ahead of every
 compiler in the table.
 
 Each target declares the features it implements (`Target.features` in
-`run.py`); today both declare none, because neither is Geng yet. Feature names
+`run.py`); today none of them declares any, because none of them is Geng yet. Feature names
 are introduced as the cases that need them are written, so that the vocabulary
 stays a record of real work rather than a plan.
 
