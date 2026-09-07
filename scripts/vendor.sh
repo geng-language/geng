@@ -56,10 +56,30 @@ while IFS=$'\t' read -r slug commit backup; do
     esac
     dir="$dest/$owner/$repo"
 
+    # A repository the user owns is pushed to on its own `origin` (see the
+    # header, and `scripts/push.sh`), so that origin has to be a URL a push can
+    # use: ssh, not https. A `gren-lang/*` fork's origin is upstream and is
+    # only ever fetched — https is right there, and the pushable remote is the
+    # backup in the third column.
+    if [ "$owner" = "gren-lang" ]; then
+        origin_url="https://github.com/$owner/$repo.git"
+    else
+        origin_url="git@github.com:$owner/$repo.git"
+    fi
+
     if [ ! -d "$dir/.git" ]; then
         echo "==> cloning $owner/$repo"
         mkdir -p "$(dirname "$dir")"
-        git clone "https://github.com/$owner/$repo.git" "$dir"
+        git clone "$origin_url" "$dir"
+    fi
+
+    # An https origin on a repo the user owns cannot be pushed to; correct it
+    # in place rather than only on a fresh clone, since these checkouts predate
+    # the rule. A fork's origin is left exactly as it was found.
+    if [ "$owner" != "gren-lang" ] \
+        && [ "$(git -C "$dir" remote get-url origin)" != "$origin_url" ]; then
+        echo "==> $slug: origin -> $origin_url"
+        git -C "$dir" remote set-url origin "$origin_url"
     fi
 
     have="$(git -C "$dir" rev-parse HEAD)"

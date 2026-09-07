@@ -835,6 +835,14 @@ from a run.
       held. Both now pick the remote from who owns the repo and take the same
       path through it.*
 
+      *__And that origin has to be pushable__: `ssh`, not `https`. `vendor.sh`
+      cloned everything over https, which is right for a `gren-lang/*` fork —
+      its origin is upstream and is only ever fetched — and wrong for a repo
+      the user owns, whose origin is the thing `push.sh` pushes to. User-owned
+      checkouts are now cloned from `git@github.com:` and an existing https
+      origin is corrected in place, since these two predate the rule. A fork's
+      origin is left exactly as found.*
+
       *__The two ends are in opposite states__ (§G1). Core is finished:
       `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
       and `TForall ![Name] ![Constraint] !Type` all exist, are pretty-printed,
