@@ -36,6 +36,16 @@ report is about what the compiler leaves on disk between two runs of the same
 program. It came out of the fork's own artifact-cache work
 (`docs/m1a-node-types.md` §N10), which had predicted the opposite problem.
 
+**It has grown since it was filed, and the addition is not in `compiler#386`.**
+Building the fork's own cache (`docs/m1a-cache.md`, D96–D100) turned up a second
+removal the original report did not have: `0e9ad397` took the staleness fields
+out of `Gren.Details.Local` a month after `6a8ba651` took the `d.dat` reader
+out, leaving a `NOTE` above the declaration that still describes them. That
+matters to whoever picks the issue up, because it means restoring the reader on
+its own would reuse every module it found listed whatever had happened to the
+sources. The section is in the report, waiting for the user to decide whether to
+post it as a comment on `compiler#386`.
+
 `compiler-a-port-is-emitted-before-its-kernel.md` has no corpus entry, for the
 same reason `compiler-crashing-program-exits-zero.md` nearly did not: a corpus
 case is `module Case exposing (results)` with no effects in it, and a port needs

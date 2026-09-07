@@ -434,7 +434,8 @@ from a run.
       `Generate.ownCore` and `Details.loadCores` — all say they are waiting on
       a Core file. This gives them the format; the missing `d.dat` reader is a
       separate upstream defect
-      (`docs/upstream/compiler-artifact-cache-is-write-only.md`).*
+      (`docs/upstream/compiler-artifact-cache-is-write-only.md`). __Done since:__
+      `m1a-cache.md`, D96–D100.*
 
       *And what M1a cannot deliver: C10's conformance test itself. It compares
       two serializers and the Geng one waits on `geng protobuf` at M1b. M1a
@@ -586,9 +587,58 @@ from a run.
       `harness/span-model.py` and `harness/wire/SPANS.txt` are deleted, D95 having
       been taken.*
 
-      *Still open behind it, and not C10's: __the artifact cache__, whose four
-      comments in the fork now have the file format they were waiting on and
-      still no `d.dat` reader.*
+      *Nothing is open behind it: __the artifact cache__ was the last thing
+      waiting on the format, and it is built — `m1a-cache.md`, D96–D100.*
+
+- [x] **The artifact cache reads what it writes** (D96–D100, `m1a-cache.md`).
+      Every build wrote artifacts into `<project>/.gren/<key>/` and no build read
+      any of them back, so there was no incremental build at all: a rebuild with
+      nothing changed cost what a cold one cost, because it was one. The four
+      comments C10 was owed are answered, `d.dat` has a reader, and the seventh
+      gate is `harness/cache.py`.
+
+      *__Keyed on content and not on time__ (D96). The frontend solves the
+      dependency graph and hands the builder every byte it will compile before
+      the build starts, so the question "is this the same source" is asked of the
+      bytes. `touch` stops invalidating; two edits inside one filesystem
+      timestamp tick both do; and stock's `containsLocalDeps` special case — no
+      caching at all for a project with a filesystem-path dependency —
+      disappears, because such a dependency's sources are fingerprinted like any
+      other's. `Gren.Fingerprint` is a byte count and a 64-bit FNV-1a (D97), and
+      it says plainly what it is not.*
+
+      *__Core gets files, in C10's format__ (D98): `.grenc` per project module,
+      `c.dat` for the dependencies'. Core is not given a `Binary` instance to
+      suit the cache — it has a format of record and a gate, and a second
+      encoding here would be a format nobody checked. `Extras` loses
+      `ArtifactsCached`, so `Details.loadCores` is total and `Generate`'s
+      `fromMaybe Map.empty` — which stood exactly where a missing module would
+      have produced a silently smaller program — is gone as a type rather than
+      as a comment.*
+
+      *__Content is not the only reason to recompile__ (D99). `Details.Local`
+      regains `_lastChange`/`_lastCompile`, which upstream removed a month after
+      the `d.dat` reader and which the `NOTE` above the declaration still
+      describes. Without them, a module compiled for one entrypoint is served
+      stale after a second entrypoint's build moved an interface it depends on —
+      three builds, and nothing about anyone's bytes says so.*
+
+      *__Measured, and the cost is a constant while the saving is not__ (§A6, at
+      `-O2`). A cold build pays about 175 ms more, in every project, because that
+      is the dependency artifacts and the dependency set does not vary with
+      project size; a warm one saves 19% at ten own modules and 47% at five
+      hundred. Break-even is 5.1 builds at ten and 0.6 at five hundred. Of the
+      175 ms, essentially all of it is __encoding the dependencies' Core to
+      C10__ — the first time the wire format has been on a build's critical path,
+      which is what D90 asked for and had not yet cost anything. Writing
+      `.grenc` measured as free.*
+
+      *Still open, and priced rather than argued: the dependency artifacts are
+      the same bytes for every project with the same package versions and the
+      same compiler, and they sit in the __project's__ cache, so every project
+      and every fresh checkout pays the 175 ms. They belong in the package cache
+      (§A9), which is roughly where stock kept them before that half was removed
+      too.*
 
 ### M1b — resource safety in `Task`
 

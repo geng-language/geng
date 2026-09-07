@@ -170,6 +170,37 @@ The whole-program half of the same gate is not here: it is `run.py`'s
 `geng-hs-wire` target (D90), which runs the corpus through the bytes and fails
 on a program that computes a different answer.
 
+`./harness/cache.py` is the artifact cache's gate (`docs/m1a-cache.md` §A8,
+D96–D100). A cache is a claim that skipping work changes nothing, and the only
+way to hold it to that is to do the work both ways and compare — **byte for
+byte**, not answer for answer, for C10's reason: a cache that returned a program
+with two bindings swapped would compute the same answers and would still be a
+bug.
+
+```bash
+./harness/cache.py                      # every check
+./harness/cache.py -f pattern           # cases whose name contains "pattern"
+./harness/cache.py -v                   # say what each build recompiled
+```
+
+Six checks per accept case — that a warm build is byte-identical and recompiles
+nothing; that the Core the backend was handed is the same Core; that the program
+still prints what it printed; that `touch` is not a reason to recompile and a
+changed byte is; and that a damaged cache is a slow build and not a wrong one,
+once with a single `.grenc` deleted and once with every file under `.gren/`
+overwritten. Then one authored scenario, **the module nobody rebuilt**: two
+entrypoints, one library, and a build the first entrypoint sat out, which is the
+only thing that needs `Details.Local`'s build numbers and cannot be written as a
+corpus case because it is a sequence of builds rather than a program.
+
+What makes any of it testable is that a build says what it recompiled:
+`GENG_DUMP_CORE` is written as each module is *lowered*, so a module served from
+`.gren/` leaves no file and the dump is exactly the set that was not reused.
+Without that a cache gate can only say the answers match, which is what a cache
+that never hits also does. It is also why `core-golden.py` throws the cache away
+before any compile that dumps Core — it compares what was lowered against what
+the backend was handed, and a warm build lowers a subset.
+
 ## Targets
 
 A target is a (compiler, backend, runtime) triple, not just a backend.

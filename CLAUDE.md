@@ -66,7 +66,8 @@ afterwards. Write down what was measured, not what is hoped.
 observable output. `./harness/core-golden.py` pins the Core the fork emits,
 `./harness/repl.py` does for a REPL session what `run.py` does for a program,
 `./harness/fmt.py` says the formatter does not change one, `./harness/spike.py`
-runs the Core → C spike and regenerates its finding, and `./harness/wire.py`
+runs the Core → C spike and regenerates its finding, `./harness/wire.py`
 holds the Core wire format to C10's canonical profile with a second codec built
-from the schema. A change that moves any of them without an explanation in the
+from the schema, and `./harness/cache.py` builds every case twice and demands
+the same bytes. A change that moves any of them without an explanation in the
 same commit is not finished.

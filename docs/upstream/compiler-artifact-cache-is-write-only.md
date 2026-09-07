@@ -176,11 +176,60 @@ Decide which way the cache goes, because the middle is the only bad place to be:
 Either way the unused `ArtifactCache` and `Fingerprint` declarations can go, and
 `i.dat`/`o.dat` have no writer and can go with them.
 
+## One more removal, which is why restoring the reader is not enough
+
+A month after `6a8ba651` took the `d.dat` reader out, `0e9ad397` ("Avoid
+re-compiling files multiple times") took the staleness fields out of
+`Gren.Details.Local`:
+
+```haskell
+ data Local = Local
+   { _path :: FilePath,
+-    _time :: File.Time,
+     _deps :: [ModuleName.Raw],
+-    _main :: Bool,
+-    _lastChange :: BuildID,
+-    _lastCompile :: BuildID
++    _main :: Bool
+   }
+```
+
+The `NOTE` above the declaration was left in place and still describes all
+three. So the cache does not merely go unread: what it holds could no longer
+decide whether a module is stale. A `d.dat` reader put back on its own would
+reuse every module it found listed, whatever had happened to the sources —
+`_time` is what said otherwise, and `_lastChange`/`_lastCompile` are what caught
+the case the `NOTE` describes, where a module's imports moved during a build it
+was not part of. Whichever way the first choice goes, that is a second piece of
+work sitting behind it.
+
 ## What Geng did with it
 
 The fork keys its own project cache on a fingerprint of the backend executable
 (`Directories.artifactKey`) rather than on `V.compiler`, which is what point 3
 asks for, and keeps `gren-version` reporting `0.6.6` so that every existing
-project and every corpus case still compiles. It leaves the write-only cache
-alone: Geng will want a real one, and the key has to be right before it is
-turned on, not with it.
+project and every corpus case still compiles.
+
+It has since **restored** the cache on its own side (`docs/m1a-cache.md`,
+D96–D100), which was waiting on a serialized form for Core — the fork's backend
+reads Core, so a cached module has to carry its Core and not only its interface.
+Two things about that fix are worth reporting here even though they are the
+fork's:
+
+- **It is keyed on content, not on time.** The fork's frontend solves the
+  dependency graph in JavaScript and hands the builder every byte it will
+  compile before the build starts, so a module's cache entry records a
+  fingerprint of its source rather than a modification time. That is not
+  available to stock in the same way, but the consequences are worth knowing:
+  `touch` stops invalidating, two edits inside one timestamp tick both
+  invalidate, and `containsLocalDeps` stops needing to exist because a
+  filesystem-path dependency's sources are fingerprinted like any other's.
+- **`File.readBinary`'s message is wrong once anything reads the cache.** Every
+  caller of it reads an artifact and every one recompiles what it could not
+  read, so a file that will not decode is a recovered-from condition and not a
+  compiler bug. That is consequence 2 above, and it only becomes reachable when
+  the cache is read — which is to say, it is a bug that arrives *with* the fix
+  either way.
+
+The write-only cache is left as it is upstream. Which way it should go is
+upstream's decision to make in upstream's shape.

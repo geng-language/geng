@@ -183,6 +183,24 @@ class Runner:
             shutil.rmtree(src)
         shutil.copytree(item.src, src)
 
+    def cold(self) -> None:
+        """Throw the artifact cache away before a compile that dumps Core.
+
+        `GENG_DUMP_CORE` writes a module as `Core.Lower.Module` produces it, and
+        a module that came out of `.gren/` was never lowered — so a warm build
+        dumps a *subset*, and this gate would compare it against everything the
+        backend was handed and call the difference a failure. It did, the day the
+        cache started working (D96--D99).
+
+        Compiling cold is what this gate was always doing, since until then the
+        cache was written and never read. What it deliberately does *not* check
+        is that a cached module equals the lowered one; that is
+        `harness/cache.py`, which is the gate written for it.
+        """
+        cache = self.dir / ".gren"
+        if cache.exists():
+            shutil.rmtree(cache)
+
     def run(
         self,
         root: str,
@@ -193,6 +211,7 @@ class Runner:
     ) -> None:
         env = dict(self.env)
         if dump is not None:
+            self.cold()
             env["GENG_DUMP_CORE"] = str(dump)
         if program is not None:
             env["GENG_DUMP_PROGRAM_CORE"] = str(program)

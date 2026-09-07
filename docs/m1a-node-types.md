@@ -345,3 +345,12 @@ silent-mismatch bug in on day one.
 What is deliberately *not* done: the write-only cache is left alone. Deleting the
 dead writes, or reviving `d.dat`'s reader, is upstream's decision to make in
 upstream's shape, and the fork carrying a diff there buys nothing today.
+
+*Reversed, 2026-09-06: `m1a-cache.md`, D96–D100. What changed is that C10's wire
+format landed, which is what a cached module's Core needed to have; "buys
+nothing today" stopped being true the moment there was something to cache. The
+key this section put in place is what made it safe to switch on, and the fork's
+cache is keyed on the sources' **content** rather than on their modification
+times — which it can be, because the frontend hands the builder every byte
+before the build starts. The write-only cache stays as it is upstream and the
+report stays unfiled for the user to send.*

@@ -344,6 +344,13 @@ reviewer would stop — silently reinterpret every previously serialized module.
 
 ## B11 · Where the bytes go, and the three latent holes
 
+*Answered, 2026-09-06: `m1a-cache.md`, D96–D100. All four comments below are
+gone, and the fourth one's hazard is gone as a type rather than as a comment —
+`Details.loadCores` is total, so there is no longer a `fromMaybe Map.empty` in
+`Generate` standing where a missing module would have been. A project module's
+Core is in `.grenc` beside its `.greni` and the dependencies' is in `c.dat`,
+both in this format. The paragraphs below are kept as they were written.*
+
 There are three places in the fork that say the same thing in three comments,
 and all three are waiting on this work:
 
@@ -436,7 +443,11 @@ the tags for `EPrim`, `ETyLam`, `ETyApp`, `EWitLam` and `EWitApp` are asserted
 rather than exercised, and §B12's checks 3 and 5 are what keep that honest.
 
 **The artifact cache stays broken** (§B11). This work removes the reason it
-*cannot* be fixed and does not fix it.
+*cannot* be fixed and does not fix it. *Fixed since, `m1a-cache.md` D96–D100,
+and the format is what it was waiting on: a cached module's Core is a `.grenc`
+in this encoding. It is also the first thing that puts the codec on a build's
+critical path rather than behind `GENG_WIRE=1`, which D90 asked for and which
+turns out to cost 175 ms of a cold build.*
 
 ## B14 · Proposals, and the questions handed back
 
