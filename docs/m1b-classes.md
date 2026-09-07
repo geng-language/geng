@@ -1109,3 +1109,90 @@ and **every declared class lowers as `Core.Open`**, because §1.2's closed four
 are compiler-known, there is no source syntax that says `closed`, and what
 marks them when `core` declares them is verb 7's question rather than a default
 to guess at here.
+
+## G21 · A constraint resolves onto the variables it is about
+
+2026-09-07. `UNSOLVED CONSTRAINT` is gone. `Eq a =>` now finds the class it
+names and lands in `Can.FreeVars`' payload, which is what D111 built the
+payload for.
+
+`Canonicalize.Type.toAnnotation` takes the `Maybe Src.Context` beside the type
+rather than having it checked separately, because that is what an annotation
+is — `Src.Annotation` already pairs them — and because a constraint has no
+meaning apart from the variables the type binds. A port passes `Nothing`.
+
+Two checks, and both are about the annotation rather than about the class:
+
+- **The variable has to be one the type binds.** `Eq b => a -> a` has nowhere
+  to put the constraint, since D111 keys the list off `FreeVars`, and a promise
+  about a variable that does not occur is a promise about nothing.
+- **A constraint may not be written twice** on the same variable. The second
+  says nothing the first did not.
+
+Four errors, and the third is only possible because §G20.2 put classes in the
+upper-case namespace with the types — the compiler can tell you `Order` is a
+type rather than merely failing to find a class:
+
+| written | reported |
+|---|---|
+| `Hashable b => …` | `NAMING ERROR — I cannot find a Hashable class` (suggesting the classes in scope) |
+| `Sizey b => Int -> Int` | `CONSTRAINT ON NOTHING` |
+| `Order b => b -> Int` | `NOT A CLASS — Order is a type` |
+| `(Sizey b, Sizey b) => …` | `DUPLICATE CONSTRAINT` |
+
+### G21.1 · A class body needs two passes, and only two
+
+§G19.1 said a class declaration is self-contained. That is true of the
+constraint the class puts on **its own** methods — it names the class being
+declared, so nothing has to be resolved to put it on — and it is not true of a
+context a method writes for itself. `class Sortable a where sortBy : Ord b =>
+(a -> b) -> a -> a` has to find `Ord`, and `Ord` may be another class in the
+same module, or the one being declared.
+
+All that resolving a constraint needs is a class's name and its home, so a pass
+that puts the names up with no methods is enough, and then the bodies
+canonicalize against it. Two passes, and the declarations in a module stay
+unordered with respect to each other — which is the property that would have
+been lost by canonicalizing them one at a time in source order.
+
+### G21.2 · Core sorts the constraints; `Can` keeps what was written
+
+`(Eq a, Ord a) =>` and `(Ord a, Eq a) =>` are the same type, so Core's
+representation of them has to be the same bytes — C2's reason for storing
+record fields alphabetically, applied one level out. `lowerAnnotation` sorts by
+variable and then by class.
+
+`Can` keeps the order the author wrote, because that is the order an error
+message would want to echo, and because the formatter deliberately does not
+reorder a constraint list (§G17's `ListParen ParenKind`, where `SortSymbols`
+would have). It is exactly the split `Can.TRecord` already makes: a source-order
+index that `lowerType` drops.
+
+This amends §G19's second lowering test, which pinned "by variable, then by how
+they were written". The variable half stands; the class half was a fact about
+the list rather than a decision, and this is the decision.
+
+### G21.3 · Resolved is not enforced, and what that waits on is verb 7
+
+`describe : Sizey a => a -> String` now compiles, and so does a call to it with
+an argument that is not a `Sizey`. Nothing checks the promise.
+
+That is not §G16.1's situation restated. **The only thing a constraint buys is
+calling a method, and a method call is rejected** (§G20.3), so no program can
+depend on the unchecked promise — the constrained function's body cannot use
+the constraint either. What is being deferred is a check, not a behaviour.
+
+`Solve.srcTypeToVariable` is still the seam and the reason it is still shut
+has moved. It reads the variable's *name* — `Class.fromName`, D120's bridge —
+not because the constraint list is empty, which it no longer is, but because
+`Type.Class.Class` is a three-constructor enum, `Num`/`Ord`/`Appendable`, and
+`Basics.Sizey` is not one of them and cannot be until `core` declares its
+classes. **The unifier's class vocabulary has to become the declared one**, and
+that is verb 7's change — the same edit that deletes `Class.fromName`. So
+enforcement is blocked on the representation rather than on anything else in
+the front end, which is a smaller and more specific obligation than "constraint
+solving is a phase after unification" (D113) made it sound.
+
+The one corpus-visible outcome is `reject/constraint-unknown-class`: no package
+ships a class, so a third-party program can reach the naming error and nothing
+else.

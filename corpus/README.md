@@ -46,6 +46,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/main-in-a-cycle` | C19, D85 | rejected, error text recorded |
 | `reject/class-third-party` | `classes.md` §8.3, §8.4 | rejected — but as a parse error, since `class` is an ordinary identifier there |
 | `reject/higher-kinded-class` | `classes.md` §5, §8.3 | rejected — likewise |
+| `reject/constraint-unknown-class` | D111 | rejected — likewise, `=>` not being in its type grammar |
 | `accept/int-division-by-zero` | A3 | passes |
 | `accept/int-remainder-by-zero` | A3 | diverges — `NaN` in an `Int` |
 | `accept/int-mod-by-zero` | A3 | diverges — crashes, and exits 0 |
@@ -68,10 +69,10 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
 
-The two class cases are the first whose `expected.txt` is recorded for
-`geng-hs` alone. Stock Gren rejects both, which is what the corpus asks of every
-target, but it rejects them in the parser for a reason that has nothing to do
-with what they are testing, so there is no stock wording worth pinning.
+The three class cases are the first whose `expected.txt` is recorded for
+`geng-hs` alone. Stock Gren rejects all three, which is what the corpus asks of
+every target, but it rejects them in the parser for a reason that has nothing to
+do with what they are testing, so there is no stock wording worth pinning.
 
 Nine of the twenty-one accept cases diverge, which is the point: they are the
 M1b work list written as tests that change colour when the work lands. Most of

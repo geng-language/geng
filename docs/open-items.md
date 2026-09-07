@@ -877,6 +877,34 @@ from a run.
       `Parse.Declaration.Decl` constructors and left `Repl`'s case over them
       non-exhaustive, which `-Wincomplete-patterns` reported and nobody read.*
 
+      *__A constraint resolves__ (§G21, 2026-09-07). `UNSOLVED CONSTRAINT` is
+      gone: `Eq a =>` finds its class and lands in `Can.FreeVars`' payload,
+      which is what D111 built the payload for.
+      `Canonicalize.Type.toAnnotation` takes the context beside the type, and
+      checks two things about the __annotation__ rather than about the class —
+      the variable has to be one the type binds, and a constraint may not be
+      written twice. Because §G20.2 put classes in the upper-case namespace,
+      the third of the four errors can say `Order` is a __type__ rather than
+      merely failing to find a class. A class body needs __two passes__
+      (§G21.1): §G19.1's self-containment is true of the constraint a class
+      puts on its own methods and not of a context a method writes for itself,
+      and resolving one needs only names, so the declarations in a module stay
+      unordered. Core __sorts__ the constraint list and `Can` keeps what was
+      written (§G21.2), amending §G19's second lowering test: `(Eq a, Ord a)`
+      and `(Ord a, Eq a)` are the same type, and Core is where types are
+      compared.*
+
+- [ ] **A resolved constraint is not enforced** (§G21.3, 2026-09-07), and what
+      it waits on is __verb 7__, more specifically than D113 made it sound.
+      `Solve.srcTypeToVariable` still reads the variable's name rather than its
+      constraint list, not because the list is empty — it no longer is — but
+      because `Type.Class.Class` is the three-constructor enum
+      `Num`/`Ord`/`Appendable` and `Basics.Sizey` is not one of them. The
+      unifier's class vocabulary has to become the declared one, which is the
+      same edit that deletes `Class.fromName`. Nothing can depend on the
+      unchecked promise meanwhile: the only thing a constraint buys is calling
+      a method, and a method call is rejected (§G20.3).
+
 - [ ] **`gren docs` has nowhere to put a class** (§G20.5, 2026-09-07). The
       published docs format has values, unions, aliases and binops, and a
       package that declares a class cannot generate documentation — it is a

@@ -1,0 +1,20 @@
+module Main exposing (main)
+
+-- A constraint context parses (D111, §G14) and now resolves (§G21): `Hashable`
+-- has to name a class the module can see, and there is none — `core` declares
+-- no classes yet and §8.3 forbids this package from declaring one.
+--
+-- This is the only outcome of constraint resolution a corpus program can
+-- reach. The others need a class in scope, and no package ships one.
+--
+-- Stock Gren rejects it earlier: `=>` is not in its type grammar.
+
+
+describe : Hashable a => a -> String
+describe _ =
+    "unreachable"
+
+
+main : String
+main =
+    describe 1
