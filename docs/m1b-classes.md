@@ -704,3 +704,107 @@ separating because only two of them are the same reason.
 `compiler-common`: `=>`, `class`, `instance` and `@derive` again in the Gren
 parser, and D116's rule in the formatter (§G9). `harness/fmt.py`'s first check
 is the one that will say whether the two frontends agree.
+
+---
+
+## G17 · Verb 1 is done: the second frontend and the formatter
+
+2026-09-07. `=>`, `class`, `instance` and `@derive` parse in both frontends and
+`geng fmt` lays all four out. §G9's cost was real and so was its warning: the
+second parser is where the first one's mistakes show up.
+
+**`compiler-common`** gained the same four constructs and needed no `lookAhead`
+of its own — `String.Parser.Advanced` is elm/parser-shaped, so `backtrackable`
+already says what §G14.1 had to build. `AST.Annotation` is `constraints` beside
+`type_`, and an empty array is the only way to say "unqualified", because
+`() =>` does not parse. Its AST carries no comments (they live in the parser's
+`Context` payload), so the constraint work is smaller here than in the Haskell
+AST by exactly the comment slots.
+
+**The formatter** needed four things, and one of them was a latent bug:
+
+- `Compiler.Ast.Compare` learns constraints, `@derive`, classes and instances.
+  This is the check that makes "the formatter dropped it" a *failure* rather
+  than a silent loss, and it is why nothing here could quietly go missing while
+  the rendering was being written.
+- `ListParen` becomes `ListParen ParenKind`. Three modules said in comments
+  that `ListParen` was *exclusively* an exposing list, and one of them acts on
+  it: `SortSymbols` sorts a paren list's contents alphabetically. A constraint
+  context rendered through the same constructor would have had its constraints
+  silently reordered. The comment is now a constructor.
+- `=>` joins `->` as a signature segment boundary, which is what puts it in the
+  arrow column when the author expanded the annotation.
+- `class` and `instance` render as `type` does — a header and an indented
+  block — and `@derive(...)` is peeled off the union's children and stacked
+  above it, inside the same `OriginalRows`, so `VerticalSpace` treats attribute
+  and declaration as one unit and opens no blank line between them.
+
+### G17.1 · The constraint list's layout is its own — D118
+
+§G13.1's third clause said flat-or-expanded was "one choice rather than two"
+and that the annotation's choice governed the constraint list too. **That is
+amended.** The list reads its own rows, the way every other bracketed list in
+the formatter reads its own:
+
+```gren
+f :
+    (Eq a, Ord b)
+    => a
+    -> Bool
+```
+
+stays exactly that. The clause as written would have had the formatter *expand*
+a list the author wrote flat, which is the formatter deciding a break — the one
+thing D62 says it does not do. The other two clauses stand unchanged: a single
+constraint's parentheses are still dropped, two or more are still parenthesized,
+and a flat annotation still cannot carry a vertical list, because there is only
+one line to put it on.
+
+### G17.2 · A class body packs and an instance body spaces — D119
+
+```gren
+class Eq a where
+    eq : a -> a -> Bool
+    ne : a -> a -> Bool
+
+
+instance Eq a => Eq (Array a) where
+    eq p q =
+        ...
+
+    ne p q =
+        ...
+```
+
+One blank line between an instance's methods, always, written or not; none
+between a class's. This is not a new rule, it is an existing one applied: a
+class's members are annotations and pack like a union's variants, an instance's
+are definitions with bodies and space like `let` bindings, which
+`VerticalSpace` already gives exactly one blank whether the author wrote it or
+not.
+
+### G17.3 · What the fixtures caught, and what running them found
+
+**A class body swallowed the declaration below it.** The Gren parser's method
+loop had no column rule, so a top-level `x : Int` under a class parsed happily
+as another method — the class ate it and the module lost a declaration. Both
+parsers now end the block where the indentation ends (`checkAligned` in the
+Haskell one, a first-member column in the Gren one) and both have a test for
+it. It was a fixture that found this, not a probe: the formatted output is
+where a swallowed declaration becomes visible.
+
+**`gren-format-lib`'s test suite had never run against the fork's
+`compiler-common`.** It pinned the published 3.0.0 while `geng fmt` shipped the
+`geng` branch, so the suite was green against a parser the tool does not use.
+The AST change forces the issue — 3.0.0 no longer has the types the formatter
+needs — and pointing it at the local checkout turns **4 of 419** fixtures red.
+
+Those four are **not** this work's: running the *unmodified* formatter against
+each parser in turn is the experiment, and it says 415/415 against registry
+3.0.0 and 411/415 against the `geng` branch. They are consequences of the
+fork's own earlier parser fixes — `15ea594` "declaration start positions" and
+`2b32d95` "a keyword ends where the grammar says it does" — landing in a
+formatter whose comment-placement fixtures were written against the behaviour
+they corrected. All four are comment placement: three about a comment inside an
+`import` and the sort, one about `type {- c -} alias`. They are registered, not
+fixed here.

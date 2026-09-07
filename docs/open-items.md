@@ -772,9 +772,49 @@ from a run.
       __transparent__ type, which is precisely what the compiler cannot yet
       tell from abstract.*
 
-      *__Left in verb 1__: `compiler-common` — `=>`, `class`, `instance` and
-      `@derive` again in the Gren parser, and D116's rule in the formatter
-      (§G9), with `harness/fmt.py`'s first check as the gate.*
+      *__Verb 1 is done__ (§G17, 2026-09-07). All four constructs parse in both
+      frontends and `geng fmt` lays them out. `compiler-common` needed no
+      `lookAhead` of its own — `String.Parser.Advanced` is elm/parser-shaped, so
+      `backtrackable` already says it. The formatter needed
+      `Compiler.Ast.Compare` to learn constraints, `@derive`, classes and
+      instances, which is what makes a dropped one a __failure__ rather than a
+      silent loss; `ListParen` to gain a `ParenKind`, because three modules
+      assumed it was exclusively an exposing list and `SortSymbols` acts on that
+      by sorting the contents alphabetically; and `=>` to join `->` as a
+      signature segment boundary.*
+
+      *__D118 amends §G13.1's third clause.__ The constraint list's layout is
+      its own, read off its own rows like every other bracketed list, not the
+      annotation's. The clause as written would have had the formatter expand a
+      list the author wrote flat, which is the formatter deciding a break — the
+      one thing D62 says it does not do. __D119__: a class body packs like a
+      union's variants and an instance body spaces like `let` bindings, one
+      blank line, written or not.*
+
+      *__A fixture caught a real bug__ (§G17.3): the Gren parser's class-body
+      loop had no column rule, so a top-level `x : Int` under a class parsed as
+      another method and the module lost a declaration. Both parsers now end the
+      block where the indentation ends, and both have a test.*
+
+- [ ] **`gren-format-lib`'s suite has four stale comment fixtures** (§G17.3,
+      found 2026-09-07). Its `tests/` pinned the published `compiler-common`
+      3.0.0 while `geng fmt` ships the `geng` branch, so the suite was green
+      against a parser the tool does not use. M1b's AST change forces the
+      pairing — 3.0.0 no longer has the types the formatter needs — and against
+      the real parser **4 of 419** fixtures fail.
+
+      *__They are not the class work's.__ The experiment is running the
+      unmodified formatter against each parser in turn: 415/415 against
+      registry 3.0.0, 411/415 against the `geng` branch. The four are
+      consequences of the fork's own earlier parser fixes — `15ea594`
+      "declaration start positions" and `2b32d95` "a keyword ends where the
+      grammar says it does" — reaching a formatter whose comment-placement
+      fixtures were written against the behaviour those commits corrected.
+      Three are a comment inside an `import` and the sort; one is
+      `type {- c -} alias`.*
+
+      *This is D86's hazard in its plainest form, and it was invisible for as
+      long as the two halves were tested against different parsers.*
 
       *__The two ends are in opposite states__ (§G1). Core is finished:
       `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
