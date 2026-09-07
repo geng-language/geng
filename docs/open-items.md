@@ -796,6 +796,44 @@ from a run.
       another method and the module lost a declaration. Both parsers now end the
       block where the indentation ends, and both have a test.*
 
+      *__Verb 2 is done__ (§G18, 2026-09-07). `SuperType` is gone from the
+      unifier: `Type/Class.hs` holds the class vocabulary and its membership
+      tables, and `Content` carries a __set__ of classes. Three things fell out
+      of the set that the enum could not have. `CompAppend` __deletes now__ —
+      it existed only to name the one pair a one-slot representation could not
+      hold, so it was a fact about the representation rather than about `++`,
+      and only `Appendable` waits for D13. __Inhabitance became a question that
+      has to be asked__, because a set can hold `{Num, Appendable}` where the
+      enum answered by having no constructor for it. And __entailment is a
+      containment fact__, not §1.3's absent superclass rule: `Num`'s members are
+      among `Ord`'s, which is why it is written beside the tables that have to
+      be re-derived when D2 changes them.*
+
+      *__The real reach was 68 sites in four files__, not §G2's 106 in seven.
+      `Type/Error.hs` has a second `Super` enum — the error IR — and
+      `Reporting/Error/Type.hs` renders it; those 37 sites are __untouched__,
+      because `number` and `comparable` are what a programmer writes and what
+      every message says until D13 changes that. 137 lines deleted, 104 added.*
+
+      *__D120 amends D115__: verb 2 lands without verb 7. §G5's premise was
+      right and its conclusion did not follow — `SuperType` did not have to
+      stop meaning `number`, and `Class.fromName` is the deletable bridge that
+      keeps `core` compiling. What forced it was a measurement: `++` is not
+      gone (it is exported from `Basics`, used ten times in `core` and across
+      the corpus and benches), so D112's deletion is downstream of a
+      corpus-wide edit rather than of the enum. Pairing 2 with 7 would have put
+      the largest mechanical change inside the same non-building window as D2,
+      D8, the `++` removal and 246 signature rewrites. §G5 asked for that window
+      to be short; this is what makes it short.*
+
+      *__What says it still behaves the same__ (§G18.3), since the corpus has
+      four reject cases and none mentions a constrained variable: seventeen
+      probes over every cell of the old table, compiled against a build with
+      the change and a build stashed without it, produce __byte-identical__
+      output; seventeen unit tests pin the algebra that is now derived rather
+      than written down; and the REPL gate's fifteen inferred-type comparisons
+      are where a lost variable name would have shown.*
+
 - [ ] **`gren-format-lib`'s suite has four stale comment fixtures** (§G17.3,
       found 2026-09-07). Its `tests/` pinned the published `compiler-common`
       3.0.0 while `geng fmt` ships the `geng` branch, so the suite was green

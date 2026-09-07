@@ -808,3 +808,87 @@ formatter whose comment-placement fixtures were written against the behaviour
 they corrected. All four are comment placement: three about a comment inside an
 `import` and the sort, one about `type {- c -} alias`. They are registered, not
 fixed here.
+
+---
+
+## G18 · Verb 2: the enum is a set of classes, and the tables answer
+
+2026-09-07. `SuperType` is gone from the unifier. `Type/Class.hs` is the class
+vocabulary and its membership tables, and `Content` carries `Class.Classes` —
+a **set** — where it carried one enum constructor.
+
+**Three things fell out of the set that the enum could not have.**
+
+`CompAppend` **deletes now.** It existed only to name the one pair a one-slot
+representation could not hold, and the 4×4 meet table existed to compute that
+pair. A set makes the pair `{Ord, Appendable}` and the meet an ordinary union.
+D112 had it deleting alongside `Appendable`; it turns out to have been a fact
+about the *representation* rather than about `++`, and only `Appendable` has to
+wait for D13.
+
+**Inhabitance became a question that has to be asked.** The old table answered
+"is `number` and `appendable` satisfiable" by having no constructor for it and
+reporting the mismatch on the spot. A set can hold the pair, so `unifyFlexSuper`
+now asks `Class.inhabited` at the same moment — a variable that can never be
+satisfied is wrong where it is created, not wherever it later meets a structure.
+Getting this wrong would have been invisible in the corpus and loud in a real
+program.
+
+**Entailment is a containment fact, not a superclass rule.** `combineRigidSupers`
+said a rigid `number` satisfies a demand for `comparable`. That is not
+`classes.md` §1.3's superclass relation — there is none — it is the observation
+that `Num`'s members, `Int` and `Float`, are among `Ord`'s. It is written as its
+own two-line table beside the membership tables, because it has to be re-derived
+when they change, which D2 is about to do.
+
+### G18.1 · The seam that kept every message still
+
+`Type/Error.hs` has a **second** `Super` enum — the error IR — and
+`Reporting/Error/Type.hs` renders it. Those two files are 37 of the 106 sites
+§G2 counted, and **neither is touched**: `number`, `comparable`, `appendable`
+and `compappend` are what a Gren programmer writes and what every message says,
+so they go on meaning that until D13 and the `core` rewrite change what a
+programmer writes. `Type/Type.hs`'s existing `superToSuper` was already the
+boundary; it became `classesToSuper`.
+
+The real reach was **68 sites in four files**, not 106 in seven, and the diff is
+137 lines deleted against 104 added. Most of what §G2 counted was rendering.
+
+### G18.2 · Verb 2 lands without verb 7 — D120
+
+§G5 said verb 7 cannot be split from verb 2: "the moment `SuperType` stops
+meaning `number`, every one of the 246 sites in `core` is a compile error". The
+premise is right and the conclusion does not follow, because `SuperType` did
+not have to stop meaning `number`. `Class.fromName` is the bridge — `number`
+maps to `{Num}`, `comparable` to `{Ord}` — and `core` compiles untouched while
+the representation underneath it changes.
+
+**What forced the amendment was a measurement, not a preference.** D112 deletes
+`Appendable` when `++` goes, and `++` is not gone: it is exported from
+`Basics`, used ten times in `core`, and used across the conformance corpus and
+the benches. So the deletion is downstream of a corpus-wide edit rather than of
+the enum, and pairing verb 2 with verb 7 would have put the largest mechanical
+change inside the same non-building window as D2, D8, the `++` removal and 246
+signature rewrites.
+
+So **D120**: verb 2 lands on its own with the name-based entry kept as an
+explicit, deletable bridge; the flag day belongs to verb 7, where `core`'s
+signatures actually change, and is one window rather than two. §G5's mitigation
+was "make it short and know it is coming" — this is what makes it short.
+
+### G18.3 · What says it still behaves the same
+
+A refactor of the unifier that the corpus cannot see is the dangerous kind: the
+corpus has four reject cases and none of them mentions a constrained variable.
+
+- **Seventeen probes over every cell of the old table** — each pairing, both
+  rigid directions, arrays of comparable and uncomparable elements, and the
+  cases that must still fail — compiled against a build with the change and a
+  build stashed without it. All seventeen produce **byte-identical** compiler
+  output.
+- **Seventeen unit tests** in `tests/Type/ClassSpec.hs` pin the algebra itself,
+  which is the part that is now derived rather than written down: reduction,
+  inhabitance, entailment in both directions, and the array obligations.
+- Eight gates green, including the REPL's fifteen inferred-type comparisons —
+  which is where a lost variable name would have shown, and the reason the
+  merge keeps whichever side the union turned out to be.
