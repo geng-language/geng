@@ -72,10 +72,11 @@ corpus looks in the right places. Nothing new goes upstream for it.
 `core-keyword-ends-a-word-at-ascii.md` is **not filed yet** and is waiting for
 review. The runnable reproduction is
 `~/prj/gren-bug-reports/2026-09-07-non-ascii-tokens`, which names nothing of
-this project: `./run.sh` prints `keyword`'s answer for four names, then the same
-names as whole programs in a small language, then the pair
-`letés = 1` / `let és = 1` — two different programs that parse to the same
-value with no error at all, which is the part worth fixing for. It is the first report that did not come from asking what stock Gren
+this project. Two programs of 34 and 79 lines, neither printing any commentary:
+`Boundary.gren` asks `keyword` directly, `Language.gren` runs a two-form
+language over it, and that directory's `README.md` says what every line means.
+
+It is the first report that did not come from asking what stock Gren
 does with a program: it came from the fork's *second* frontend disagreeing with
 the first (`docs/m1a-fmt.md` §F10), which is the thing D86 said the duplication
 would buy and this is the second time it has paid — `gren-lang/core#138` was

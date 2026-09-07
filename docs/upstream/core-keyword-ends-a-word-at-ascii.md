@@ -45,37 +45,40 @@ surrogate, and the answer is still `False`, so `keyword` still matches.
 
 ## Reproduction
 
-```gren
-module Main exposing (main)
+`Err` is correct for all four: each is a single name, and no keyword occurs in
+any of them.
 
-import Init
+```gren
+module Boundary exposing (main)
+
+-- `keyword "let"` against four names that begin with the letters `l`, `e`, `t`.
+-- None of them contains the keyword `let`, so all four should be `Err`.
+
 import Node
 import Stream
 import String.Parser as P
-import Task
+import Task exposing (Task)
 
 
-matchesLet : String -> String
-matchesLet src =
-    when P.run (P.succeed {} |> P.skip (P.keyword "let")) src is
-        Ok _ -> "MATCHED  <- `let` was taken as the whole keyword"
-        Err _ -> "refused"
+keywordLet : String -> String
+keywordLet source =
+    when P.run (P.succeed {} |> P.skip (P.keyword "let")) source is
+        Ok _ ->
+            "Ok "
+
+        Err _ ->
+            "Err"
 
 
 main : Node.SimpleProgram a
 main =
-    Node.defineSimpleProgram
-        (\env -> Node.endSimpleProgram (emit env))
+    Node.defineSimpleProgram (\env -> Node.endSimpleProgram (emit env))
 
 
-emit : Node.Environment -> Task.Task Never {}
+emit : Node.Environment -> Task Never {}
 emit env =
-    [ { src = "letters", label = "letters   (ASCII)          " }
-    , { src = "let\u{00E9}s", label = "let\\u{00E9}s  (U+00E9, 1 unit) " }
-    , { src = "let\u{FF5A}s", label = "let\\u{FF5A}s  (U+FF5A, 1 unit) " }
-    , { src = "let\u{1D41A}s", label = "let\\u{1D41A}s (U+1D41A, 2 units)" }
-    ]
-        |> Array.map (\row -> row.label ++ " -> " ++ matchesLet row.src)
+    [ "letters", "let\u{00E9}s", "let\u{FF5A}s", "let\u{1D41A}s" ]
+        |> Array.map (\source -> keywordLet source ++ "   " ++ source)
         |> String.join "\n"
         |> (\text -> Stream.writeLineAsBytes text env.stdout)
         |> Task.map (\_ -> {})
@@ -83,11 +86,21 @@ emit env =
 ```
 
 ```
-letters   (ASCII)           -> refused
-let\u{00E9}s  (U+00E9, 1 unit)  -> MATCHED  <- `let` was taken as the whole keyword
-let\u{FF5A}s  (U+FF5A, 1 unit)  -> MATCHED  <- `let` was taken as the whole keyword
-let\u{1D41A}s (U+1D41A, 2 units) -> MATCHED  <- `let` was taken as the whole keyword
+Err   letters
+Ok    letés
+Ok    letｚs
+Ok    let𝐚s
 ```
+
+| source | character after `let` | | correct | actual |
+|---|---|---|---|---|
+| `letters` | `s` | U+0073, ASCII | `Err` | `Err` |
+| `letés` | `é` | U+00E9, 2 UTF-8 bytes | `Err` | **`Ok`** |
+| `letｚs` | `ｚ` | U+FF5A, 3 UTF-8 bytes | `Err` | **`Ok`** |
+| `let𝐚s` | `𝐚` | U+1D41A, 4 UTF-8 bytes | `Err` | **`Ok`** |
+
+`Ok` means the parser took `let` to be a whole keyword and consumed it, leaving
+`és` behind for whatever the grammar expects next.
 
 ## Cause
 
@@ -174,7 +187,11 @@ owns a grammar; it is not available to a caller who only has `core`.
 
 The copy that goes upstream is
 `~/prj/gren-bug-reports/2026-09-07-non-ascii-tokens`, which names nothing of
-this project. Its `run.sh` prints three parts: what `keyword` says about four
-names, what a small language built on it does with the same names, and the pair
-`letés = 1` / `let és = 1` — two different programs, one value, no error. The
-`Reproduction` above is that program's part 1.
+this project. Two programs, neither of which prints any commentary — the
+explanation is that directory's `README.md`. `src/Boundary.gren` is the
+`Reproduction` above, verbatim. `src/Language.gren` is a two-form language built
+on `keyword`, and it carries the two consequences a maintainer should weigh:
+a reference to a variable named `letés` fails at **column 6**, past the end of a
+four-character name, and `leté = 1` — which has no keyword in it and should be
+an error — parses as the binding `let é = 1`, giving two different pieces of
+source one value and no diagnostic.
