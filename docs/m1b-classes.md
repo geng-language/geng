@@ -405,3 +405,91 @@ their own briefs, listed so the boundary is explicit:
 One thing was fixed while passing: `classes.md` §1 opened "Six, in two groups"
 and then listed seven — `Bits` was added by M0's amendment in §1.2 and the count
 had not been updated with it.
+
+---
+
+## G13 · The proposals are taken — D111–D116
+
+2026-09-07, in review, all six as written. §G1–§G12 stay as they are; this is
+what follows them. The numbers, in §G12's order, so that the code and the
+register can point at one:
+
+- **D111 · A constraint is a qualified annotation, not a type.**
+  `Can.Annotation`'s `FreeVars = Map Name ()` becomes `Map Name [Class]` and
+  `Src.Type_` gains no constructor. The reason is not economy of code, it is
+  that `Eq a =>` says something about the *binder* `a` and not about any type
+  written to its right — a constraint constructor inside `Type_` would be
+  legal in positions (`Array (Eq a => a)`) the language does not have.
+- **D112 · `CompAppend` is deleted rather than migrated**, and `Appendable`
+  with it. `++` is gone (D13) and the only remaining user is
+  `Basics.append : appendable -> appendable -> appendable`; a quarter of the
+  magic deletes, and `(Eq a, Ord a) => …` (§1.3) is what replaces the compound
+  super.
+- **D113 · Constraint solving is a phase after unification**, carrying unsolved
+  constraints through generalization, rather than an extension of
+  `Type/Unify.hs`. §G3's sentence is the argument: unification resolves a
+  property of a *variable* by structural equality, and `Eq (Array (Maybe Int))`
+  is a property of a *type* that needs the instance environment, recursion and
+  a termination check — three things unification has no vocabulary for.
+- **D114 · `Interface` grows a fifth field that `restrict` does not restrict**,
+  and the instance environment is the transitive closure of a module's
+  dependencies rather than of its imports (§G6). An instance is not exported,
+  it is global.
+- **D115 · Verbs 1 and 2 land together, and 7 lands with 2** (§G5). The window
+  in which `core` does not build is planned rather than discovered: the moment
+  `SuperType` stops meaning `number`, all 246 sites are compile errors and
+  `core` is what the compiler is built against.
+- **D116 · The constraint list's layout is decided before either parser is
+  written**, in both frontends, so §G9's gate has something to hold. The rule
+  is §G13.1.
+
+### G13.1 · The rule for a constraint list — D116
+
+D62 (`syntax.md` S4) preserves the author's choice between flat and expanded
+and decides everything else. A constraint list has three axes and only one of
+them is the author's.
+
+**Parentheses around a single constraint are removed.** `(Eq a) => a -> a`
+formats as `Eq a => a -> a`. That is redundant punctuation, not a layout
+choice, so the formatter decides it. An empty list is not written at all: no
+constraint means no `=>`, and `() =>` is a parse error rather than a thing to
+normalize.
+
+**Two or more constraints are always parenthesized** — `(Eq a, Ord b) =>` —
+because the grammar requires it to know where the list ends.
+
+**Flat or expanded is the author's, and it is one choice rather than two.** The
+constraint list expands only when the annotation does. A flat annotation with a
+vertical constraint list is not a shape the formatter will produce, and it is
+not one it will preserve either; the annotation's own choice governs both.
+
+Expanded is Gren's existing leading-delimiter shape, with `=>` in the column
+`->` already uses:
+
+```gren
+merge :
+    ( Ord k
+    , Eq v
+    )
+    => (k -> a -> result -> result)
+    -> Dict k a
+    -> result
+```
+
+and with one constraint, no parentheses and no block:
+
+```gren
+merge :
+    Ord k
+    => (k -> a -> result -> result)
+    -> Dict k a
+    -> result
+```
+
+**Why this is settled before the parsers rather than after them.** `harness/`
+`fmt.py`'s first check is that *both* parsers accept every corpus source — the
+Haskell one `geng make` compiles with and the Gren one the formatter reads with
+(D86) — and its fourth is that the formatted source compiles to the same Core
+bytes. So the shape the formatter emits has to be a shape the Haskell parser
+reads back, and there is no way to discover the disagreement later than the
+commit that adds the second parser. §G9 is the same argument said forward.

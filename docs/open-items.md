@@ -693,8 +693,27 @@ from a run.
 ### M1b — classes, the milestone's spine
 
 - [ ] **Classes in the Haskell frontend** — `DESIGN.md` §9's seven verbs, and
-      `docs/m1b-classes.md` is the brief (2026-09-07, nothing built). §G12 has
-      six proposals to take before any code moves.
+      `docs/m1b-classes.md` is the brief (2026-09-07). §G12's six proposals
+      were taken the same day as **D111–D116** (§G13); verbs 1 and 2 are what
+      is being built.
+
+      *__The six__ (§G13). A constraint is a qualified annotation, not a type
+      (D111) — `Can.Annotation`'s `FreeVars = Map Name ()` becomes
+      `Map Name [Class]` and `Src.Type_` gains no constructor, because
+      `Eq a =>` says something about the binder and a constraint constructor
+      inside `Type_` would be legal in positions the language does not have.
+      `CompAppend` is deleted rather than migrated (D112), and `Appendable`
+      with it. Constraint solving is a phase after unification (D113) rather
+      than an extension of `Type/Unify.hs`. `Interface` grows a fifth field
+      that `restrict` does not restrict (D114, and `classes.md` §8.6 now says
+      so). Verbs 1 and 2 land together and 7 lands with 2 (D115), so §G5's
+      window is planned. And the constraint list's layout is decided before
+      either parser is written (D116, §G13.1): redundant parentheses around a
+      single constraint are removed, two or more are always parenthesized, and
+      flat-or-expanded is one choice with the annotation rather than two —
+      settled first because `harness/fmt.py`'s first check is that __both__
+      parsers accept every source, so there is no later commit that could
+      discover the disagreement.*
 
       *__The two ends are in opposite states__ (§G1). Core is finished:
       `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`

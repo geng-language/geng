@@ -588,3 +588,28 @@ are written.
 - `corpus/reject/higher-kinded-class` — `class Functor f where map : (a -> b) ->
   f a -> f b` is rejected as a **kind** error, not a policy error, and stays
   rejected after D10 opens.
+
+### 8.6 An instance is global, not exported — **DECIDED** (D114)
+
+`Gren/Interface.hs` publishes four maps — `_values`, `_unions`, `_aliases`,
+`_binops` — each keyed by name and each cut down by `restrict` to the module's
+export list. **An instance fits none of that**, and the reason is worth stating
+next to §8.3 rather than leaving it to be discovered: a module that declares
+`instance Eq a => Eq (Array a)` makes that true for every module that
+transitively depends on it, whether or not anything is named in an `exposing`
+list. There is no such thing as a private instance, and no such thing as
+importing one.
+
+So the interface grows a fifth field that `restrict` does not restrict, and a
+module's instance environment is assembled from the **transitive closure** of
+its dependencies rather than from its direct imports.
+
+**That makes §8.3's first-party restriction load-bearing rather than
+conservative.** Two packages declaring conflicting instances for the same
+class and type is the classic failure, and D11's orphan rule is what rules it
+out — but D54 defers the orphan rule to D10's opening. The reason that is safe
+in the meantime is precisely §8.3: instances outside first-party packages are
+*rejected* at M1b, so the closure cannot contain a conflict in the first place.
+When D10 opens, the orphan rule has to be there, because the restriction that
+is standing in for it will not be. `docs/m1b-classes.md` §G6 is where this was
+found.
