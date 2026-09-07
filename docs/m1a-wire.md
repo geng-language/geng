@@ -1145,3 +1145,136 @@ Not taken, and for the first time the ranking is not close.
    identifiers spelled out once, which is the irreducible part, and compression
    rather than structure is the only lever left on it. That is C10's line: the
    format is not compressed, and the day it is, this is the number it acts on.
+
+## B22 · The span brief, and the five candidates — **not taken**
+
+**Nothing here is decided.** This is §B1–§B14's shape rather than §B19–§B21's:
+the measurement, the candidates it prices, and the questions handed back. The
+decision is **D95** and the section that records it will be §B23.
+
+Spans are what is left. §B21 put them at 43.4% of the file with nothing ever
+proposed for them, and they have earned that position by standing still:
+**207,224 bytes in version 1, in version 2, in version 3 and in version 4** — the
+same bytes each time, a share that went 6% → 14% → 22.5% → 43.3% purely by
+everything around them shrinking. They are now more than four times the next
+line in `SIZES.txt`.
+
+`harness/span-model.py` is what this section is written from, and
+`harness/wire/SPANS.txt` is what it generates. **It is a model and not a gate**:
+it reads the `.corepb` files the fork writes today and prices five encodings of
+the same 17,793 spans under C10's profile, byte by byte. No encoder writes any
+of them.
+
+### What a span costs, and where inside it
+
+11.65 bytes each, 17,793 of them, and they divide like this:
+
+| | bytes | share of spans |
+|---|---|---|
+| `start_row` | 50,248 | 24.2% |
+| `end_row` | 50,271 | 24.3% |
+| `start_col` | 35,549 | 17.2% |
+| `end_col` | 35,570 | 17.2% |
+| framing — the `Span` submessage's key and length | 35,586 | 17.2% |
+| `file` | 0 | 0.0% |
+
+**Rows cost more than columns because a row number is bigger, not because there
+are more of them.** There are exactly as many of each; a column fits in one
+varint byte and a row in a module of any size does not. That is the whole
+asymmetry, and it is what makes a delta scheme worth pricing rather than a
+compression scheme.
+
+**`file` is already free.** Every span in the corpus has file index 0 — one file
+per module — so rule 5 omits it, and it stays free under every candidate below.
+
+### What is actually repeated, which settles one candidate immediately
+
+| | | |
+|---|---|---|
+| distinct spans, per module and summed | 15,430 of 17,793 | **86.7%** |
+| identical to the enclosing span | 1,653 | 9.3% |
+| starting and ending on one row | 16,304 | **91.6%** |
+| of the 15,732 that have an enclosing span: same `start_row` | 11,845 | **75.3%** |
+| …same `start_col` | 4,134 | 26.3% |
+| …starting on an *earlier* row than it | **0** | 0.0% |
+
+**A span table loses.** Interning is what the last three versions did and it is
+the wrong tool here: a span is very nearly a unique identifier for its node, so
+the table is 179,850 bytes plus 46,921 of indices against the 207,224 of writing
+them out — **9.4% worse**. That is the one candidate a measurement disposes of
+rather than ranks, and it is worth having disposed of it with a number, because
+"interning worked three times" is exactly the reasoning that produced §B6's
+hash-consing mistake.
+
+**Everything else in the table above says the same thing twice**: a span is
+nearly always on one row, and nearly always on the *same* row as the node that
+encloses it. Three quarters of the expensive field is a zero waiting to be
+omitted.
+
+### The five candidates
+
+Priced in `harness/wire/SPANS.txt`. A model is a floor, not a saving: §B21
+predicted 481,967 for the type table and the build came in 4,018 under it,
+because a smaller payload shrinks the varint length prefixes around it
+everywhere and pricing one message cannot see that.
+
+| | | spans | of spans | the file |
+|---|---|---|---|---|
+| **0** | as written today | 207,224 | — | 477,949 |
+| **A** | the end relative to the start | 160,124 | −22.7% | 430,849 (−9.9%) |
+| **B** | A, and the start relative to the enclosing span | 115,242 | −44.4% | 385,967 (−19.2%) |
+| **C** | B, and the field absent when it equals the enclosing span | 107,923 | −47.9% | 378,648 (−20.8%) |
+| **D** | a span table, the way names are interned | 226,771 | **+9.4%** | 497,496 (+4.1%) |
+| **E** | C, with `Span`'s fields inlined into `Expr` and `Binder` | 75,643 | −63.5% | **346,368 (−27.5%)** |
+
+E would put the format at **−88.8% against the flat encoding**.
+
+**A stands alone and the rest stack.** A consults nothing outside the span it is
+encoding, so a reader stays stateless and the change is four lines in each codec.
+B is where the state appears. C is B plus one presence rule. E is C plus a schema
+shape.
+
+### The five questions, and none of them is answered here
+
+1. **Is "the enclosing span" a legitimate thing to depend on?** This is the
+   crux, and it is C6's question. The answer looks like yes: only `Expr` and
+   `Binder` carry a span, so the enclosing span of a span is the span of the
+   innermost `Expr` or `Binder` it sits inside — **a property of the message
+   tree, which is the same tree for every frontend**, and not of a traversal.
+   It is a weaker dependency than it sounds like, but it is a new *kind* of
+   dependency: every table so far has been a property of the module's *content*,
+   and this is the first thing in the format whose meaning depends on **where it
+   sits**.
+
+2. **What does that cost the reader, and is it still one pass?** It looks like
+   one pass and no more: an `Expr` writes its type at tag 1 and its span at tag
+   2 before any child, so rule 1 delivers the enclosing span before anything
+   that needs it, exactly as it delivers the three tables before their indices.
+   The encoder is where the work is — `Enc` has no parent in scope today, so
+   `exprEnc` and `binderEnc` would have to carry one.
+
+3. **Does C break rule 5?** C says an absent span field *means* "the same as the
+   enclosing one", which is a new meaning for absence: everywhere else in the
+   schema, absent means the default. Whether that is rule 5 working or rule 5
+   being reinterpreted is a judgement, and it is worth making deliberately —
+   D92's one-based indices were exactly this question answered the conservative
+   way.
+
+4. **Is E worth what it does to the schema?** Inlining means five fields
+   duplicated into `Expr` and into `Binder`, `Span` deleted as a message, and
+   `Expr` renumbered across all 23 of its tags. It is worth 32,280 bytes — the
+   framing, which no delta scheme touches — and C5's "every node carries one"
+   reads worse in a schema that spells it twice. **E is also close to the floor**
+   for a format that keeps one protobuf field per value: under E a written span
+   averages 4.7 bytes and the two fields it usually needs cost 4. Anything below
+   that means bit-packing several numbers into one varint, which is perhaps
+   35,000 bytes more and costs C10's "the bytes are protobuf and any protobuf
+   tool can read them". That trade is a separate decision and this brief does
+   not open it.
+
+5. **Does anything need to be signed?** No `start_row` in the corpus is earlier
+   than its parent's — 0 of 15,732 — but `start_col` is, 58 times. `sint32`
+   everywhere is what the model prices and it costs nothing when the value is
+   zero, which is the common case; assuming rows are non-negative would save
+   nothing and would be an assumption about the *elaborator* rather than about
+   the format.

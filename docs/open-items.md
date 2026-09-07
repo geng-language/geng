@@ -552,6 +552,26 @@ from a run.
       everything around them shrinking. That is §B21's ranking and the lever is
       delta encoding against a parent, not a table. Not taken.*
 
+      *__§B22 is the brief for that, and it is priced rather than argued.__
+      `harness/span-model.py` is a model and not a gate: it reads the `.corepb`
+      files the fork writes and prices five encodings of the same 17,793 spans,
+      into `harness/wire/SPANS.txt`. __A span table loses 9.4%__ — 86.7% of
+      spans are distinct, so interning, which worked three times running, is the
+      wrong tool here and a number says so rather than an intuition. The ladder
+      that works is deltas: the end relative to the start (−22.7%, and stateless,
+      since 91.6% of spans are on one row), the start relative to the enclosing
+      span (−44.4%, since 75.3% share their parent's row), absent when it equals
+      the enclosing span (−47.9%), and `Span`'s fields inlined into `Expr` and
+      `Binder` (−63.5%, which would be __−88.8% against the flat encoding__).*
+
+      *__The question the brief hands back is C6's__, and it is a new kind: every
+      table so far is a property of the module's content, and a parent-relative
+      span is the first thing in the format whose meaning depends on where it
+      sits. It looks answerable — only `Expr` and `Binder` carry a span, so the
+      enclosing one is a property of the message tree and not of a traversal, and
+      rule 1 delivers it before anything that needs it — but it is not answered.
+      __D95__, and §B23 will be the record.*
+
       *Still open behind it, and not C10's: __the artifact cache__, whose four
       comments in the fork now have the file format they were waiting on and
       still no `d.dat` reader.*
