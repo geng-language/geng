@@ -95,8 +95,15 @@ Task.finally : Task Never {} -> Task x a -> Task x a
 Release runs on success, on failure, and on cancellation. See
 `concurrency-native.md` §N9.4; this is scheduled M1b work, not future work —
 and it is **built**, as of 2026-09-07: `docs/m1b-bracket.md` records what the
-guarantee is (§E2), why it is a scheduler primitive (§E3, D103) and the one
-thing cancellation does not yet wait for (§E7, D106).
+guarantee is (§E2), why it is a scheduler primitive (§E3, D103) and what
+cancelling waits for (§E11, §E12, D107 and D108).
+
+**P2's "specified as a scope with a fixed child set" is load-bearing, and was
+not being kept.** Read with `concurrency-native.md` §N9.3, it says
+`Task.concurrent` may not answer before every child it cancelled has finished
+releasing — a guarantee about `concurrent` as it exists today, not one that
+arrives with the concurrency package. D107 is the scheduler being made to keep
+it, and `corpus/accept/concurrent-cancel-waits` is what holds it there.
 
 ```gren
 Time.now       : Task x Posix          -- wall clock, Int64 milliseconds

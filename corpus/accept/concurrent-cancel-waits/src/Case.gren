@@ -1,0 +1,108 @@
+module Case exposing (run)
+
+import Process
+import Task exposing (Task)
+
+
+{-| D107: `Task.concurrent` is specified as a scope with a fixed child set
+(`portable-core.md` P2), and a scope does not complete until every one of its
+children has (`concurrency-native.md` §N9.3). So when the first failure cancels
+the siblings, the failure is not the answer until those siblings have run their
+`bracket` release handlers.
+
+**This is a happens-before edge, not an interleaving.** P7 and §N7.3 forbid the
+corpus asserting on the order effects from two running children reach the
+world, and nothing here does: every expectation below is of the form "this had
+finished before that started", and the only child that writes anything is the
+one being cancelled.
+
+Two fences, and both are structural rather than timings. `Process.sleep 0`
+fires on the next turn of the event loop, which is necessarily after every
+child has been started, so the failing sibling cannot fail before the bracketed
+one has acquired. The five seconds is "blocked until cancelled": the program
+runs in under a tenth of a second, so a run that reaches it has already failed,
+and cancelling the child clears the timer.
+
+`Process` leaves `core` for the concurrency package at M1b (P2), and this case
+follows it there along with the `sleep` these two uses want.
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                |> Task.onError (\error -> say ("caught: " ++ error))
+                |> Task.onError never
+
+        -- The next turn of the event loop: after every child has started.
+        yield : Task x {}
+        yield =
+            Process.sleep 0 |> Task.onError never
+
+        -- Long enough that only a cancellation ends it.
+        blocked : Task x {}
+        blocked =
+            Process.sleep 5000 |> Task.onError never
+
+        held : String -> Task String a -> Task String a
+        held name body =
+            Task.bracket (Task.succeed {})
+                (\_ -> write ("released " ++ name))
+                (\_ -> body)
+
+        -- One child, so there is no second writer and no interleaving to
+        -- assert on. The ordinary path is unchanged: release, then the answer.
+        uncancelled : Task Never {}
+        uncancelled =
+            caught
+                (Task.concurrent [ held "the only child" (say "used") ]
+                    |> Task.andThen (\_ -> say "concurrent answered")
+                )
+
+        -- The bracketed child is still blocked when its sibling fails. Its
+        -- release handler writes two lines, so a `concurrent` that answered
+        -- once the handler had *started* would put the second one late.
+        cancelled : Task Never {}
+        cancelled =
+            caught
+                (Task.concurrent
+                    [ Task.bracket (Task.succeed {})
+                        (\_ ->
+                            write "released, first line"
+                                |> Task.andThen (\_ -> write "released, second line")
+                        )
+                        (\_ -> blocked)
+                    , yield |> Task.andThen (\_ -> Task.fail "the sibling's error")
+                    ]
+                )
+
+        -- A scope inside a bracket inside a scope. Cancelling the outer child
+        -- has to finish with the inner scope before the outer child's own
+        -- handler runs, or `bracket`'s innermost-first stops holding at the
+        -- boundary between the two.
+        nested : Task Never {}
+        nested =
+            caught
+                (Task.concurrent
+                    [ held "outer"
+                        (Task.concurrent [ held "inner" blocked ]
+                            |> Task.map (\_ -> {})
+                        )
+                    , yield |> Task.andThen (\_ -> Task.fail "from the top")
+                    ]
+                )
+    in
+    section "no cancellation" uncancelled
+        |> Task.andThen (\_ -> section "cancelled sibling" cancelled)
+        |> Task.andThen (\_ -> section "nested scope" nested)

@@ -1,8 +1,12 @@
 # Resource safety in `Task`
 
 Status: **built, 2026-09-07.** `Task.bracket` and `Task.finally` are in the
-fork's `core`, two corpus cases hold them, and the fork's targets compile
+fork's `core`, three corpus cases hold them, and the fork's targets compile
 against the fork's `core` for the first time. This is M1b's first landed piece.
+
+§E1–§E10 were written when D106 left `Task.concurrent` not waiting for what it
+cancelled. §E11 onwards is that being taken, later the same day, and D106 is
+amended there rather than rewritten here.
 
 Governing decisions: **D57** and `concurrency-native.md` §N9.4 (`bracket` and
 `finally` join `core`'s `Task` at M1b, and release runs on success, on failure
@@ -266,18 +270,25 @@ process makes the same reentrancy hazard worse — its caller's next statement
 assigns over `__root` — and a separate process is the better handle anyway: a
 scheduler that must wait for a cancelled child has something to wait *on*.
 
-**What is not promised.** `Task.concurrent` does not wait. `killAll()` returns
-as soon as the finalizers are spawned and the parent fails immediately after,
-so a release handler can still be running when the caller's error handler runs.
+**What is not promised.** *— Amended by D107 and D108 (§E11, §E12): all three
+paragraphs below are superseded, and `Task.concurrent` waits. They are kept
+because the argument in the last one was wrong in a way worth being able to
+find again.*
+
+~~`Task.concurrent` does not wait.~~ `killAll()` returns as soon as the
+finalizers are spawned and the parent fails immediately after, so a release
+handler can still be running when the caller's error handler runs.
+
 §N9.3's "`scope` does not complete until every fiber has finished" is a
 guarantee about `scope`, which is the concurrency package's and does not exist
 yet; `Task.concurrent` is *specified as equivalent to* a scope with a fixed
-child set (P2), so it acquires the same waiting when that package lands. That
-is registered in `open-items.md` rather than fixed here — and it is why §N9.8's
-`scope-cancel-runs-release` is a case for the package and not for this
-milestone. What a corpus case could assert today about a release racing its
+child set (P2), so it acquires the same waiting when that package lands.
+
+That is registered in `open-items.md` rather than fixed here — and it is why
+§N9.8's `scope-cancel-runs-release` is a case for the package and not for this
+milestone. ~~What a corpus case could assert today about a release racing its
 caller's continuation is an interleaving, and P7 and §N7.3 forbid asserting on
-interleavings.
+interleavings.~~
 
 ## E8 · What the corpus holds
 
@@ -313,11 +324,118 @@ which both of these do.
 
 ## E10 · What this leaves
 
-- `Task.concurrent` waiting for its cancelled children's releases, when the
-  concurrency package gives `scope` the semantics P2 says `concurrent` shares
-  (§E7). Registered in `open-items.md`.
+- ~~`Task.concurrent` waiting for its cancelled children's releases~~ — taken
+  the same day, in §E11.
 - `Console.write` in `core`, which deletes D105's parameter (P1).
 - The native scheduler's version of all of this at M3, where clause 4 is
   unreachable until there is cancellation, and where §N7.4 is the constraint
   that keeps adding it cheap.
 - `reject/no-file-leak`, and the `os` file API it is about.
+
+---
+
+## E11 · `Task.concurrent` waits for what it cancelled — **D107**
+
+> **`Task.concurrent` does not answer until every one of its tasks has
+> finished, and a task cancelled by a sibling's failure is finished when its
+> `bracket` release handlers have run.**
+
+§E7 deferred this and got the reason wrong, which is worth being precise about
+because the wrong reason is a plausible one. The argument was: what a case could
+assert is *an interleaving*, and P7 and §N7.3 forbid that. But an interleaving
+is the order in which effects from two **running** children reach the world, and
+that is not what is being asserted here. What is asserted is a **happens-before
+edge** — the release handler had finished before `concurrent` answered — and a
+synchronization guarantee is exactly the kind of thing a specification is for.
+§N9.3 states it (*"`scope` does not complete until every fiber has finished"*)
+and P2 hands it to `concurrent` (*"specified as a scope with a fixed child
+set"*), so it was already specified, and the implementation simply did not do
+it. It was not scheduled work waiting on the concurrency package. It was a bug.
+
+The second half of §E7 stands and is what keeps the corpus honest: the case
+below has exactly **one** child that writes, so there is no pair of concurrent
+effects whose order it could accidentally pin.
+
+## E12 · Cancellation is a task, not a signal — **D108**
+
+> **`_Scheduler_rawKill` returns what the cancellation has left to do — a
+> `Task Never {}`, or nothing — and every caller waits for it rather than
+> starting it. A binding's kill function may return one too.**
+
+D106 had `rawKill` spawn the release chain and return nothing, which is why
+§E7's last paragraph had nothing to offer a caller who wanted to wait. Handing
+the chain back instead is a smaller change than it sounds — the chain was
+already being built — and it settles three things at once:
+
+**`concurrent` can keep D107's promise.** Its `cancelAll` kills each child,
+collects what each hands back, and sequences them; `settle` spawns that and
+answers when it completes. Two flags rather than one: `settled` says an outcome
+has been chosen, `abandoned` says nobody is listening any more because this
+task was itself cancelled — so a `callback` deferred behind a finalizer chain
+cannot revive a process that has since been killed.
+
+**`Process.kill` completes when the kill is complete.** It answers after the
+killed process's release handlers, not after they are queued. That is what
+§N9.2's `cancel : Fiber x a -> Task Never {}` will have to mean, and this is
+the same function under the name the language has today.
+
+**Innermost-first survives a scope boundary.** A binding's kill function may
+return a task, and `rawKill` sequences *that* before the process's own release
+frames. So a `bracket` whose body is a `concurrent` releases after the children
+of that `concurrent` do, rather than racing them in a second process — which
+is what D106 shipped, and which would have made §E2's innermost-first quietly
+false wherever a scope appeared in the middle of a nest.
+
+The contract is a truthiness test rather than a type test, and that is safe by
+inspection. There are eleven kill functions in `core` and `node`. Ten of them
+are a `clearTimeout`, a `clearInterval`, a `controller.abort()`, a
+`watcher.close()`, two `subProc.kill()`s and four `process.off(...)`s, and
+every one answers `undefined`. The eleventh is `concurrent`'s, which is the one
+being written here.
+
+**What is still not promised.** Killing a `concurrent` that is *already*
+settling — its finalizers spawned, its answer deferred behind them — does not
+wait for that chain a second time, because the spawned process is not a handle
+anything holds. It is a kill racing a failure in the same scope, it costs an
+ordering rather than a release, and closing it means a process this scheduler
+can join. Registered.
+
+## E13 · What the corpus holds, amended
+
+A third case, `accept/concurrent-cancel-waits`, in three sections:
+
+| Section | What it pins |
+|---|---|
+| no cancellation | one child, bracketed, no failure: release then the answer, so the ordinary path is unchanged |
+| cancelled sibling | the cancelled child's release handler — **both its lines** — before `concurrent`'s error reaches the caller |
+| nested scope | a scope inside a bracket inside a scope: `released inner`, then `released outer`, then the error |
+
+Two fences, both structural rather than timings. `Process.sleep 0` fires on the
+next turn of the event loop, which is necessarily after every child has been
+started, so the failing sibling cannot fail before the bracketed one has
+acquired — no margin is being relied on, only that a timer cannot fire inside a
+synchronous scheduler round. The blocked child's five seconds is "until
+cancelled": the whole program runs in under a tenth of a second.
+
+The case's release handler writing **two** lines is the part that earns its
+keep. A `concurrent` that answered once the handler had *started* would put the
+second line after the error, and a one-line handler would not notice.
+
+**It fails against the scheduler D106 shipped this morning**, which is the
+check that says it pins something: run against that version it loses
+`caught: the sibling's error`, `released outer` and `caught: from the top`.
+Three lines, and two of them go missing because the parent's write raced a
+release handler's write and lost — §E9's `Stream` defect showing up as a corpus
+diff rather than as a puzzle.
+
+**No Core moved.** All 46 digests in `deps.sha256` are unchanged, and the only
+new golden is the new case's — because everything D107 and D108 changed is
+kernel JavaScript, and C16 keeps that out of Core. A semantics of `Task` that
+every backend will have to reproduce is, in the IR, invisible. That is the
+right answer for this milestone and a thing to remember at M3: the native
+scheduler cannot be checked against Core, only against this corpus.
+
+`Process` leaves `core` for the concurrency package at M1b (P2), and this case
+follows it there with the `sleep` its two fences want. It is the one place the
+corpus depends on an API the design deletes, and it is deliberate: `core` has
+no other way to say "still running".

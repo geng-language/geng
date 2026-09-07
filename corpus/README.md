@@ -63,16 +63,17 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/pattern-shapes` | C4 | passes |
 | `accept/bracket-release-on-failure` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/bracket-nested` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
+| `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 
-Nine of the nineteen accept cases diverge, which is the point: they are the
+Nine of the twenty accept cases diverge, which is the point: they are the
 M1b work list written as tests that change colour when the work lands. Most of
 the nine are not design divergences at all but stock defects, filed in
 `docs/upstream/`.
 
-### The two `bracket` cases
+### The three `Task` cases
 
-**Back D57**, and they are the first cases that are an **effect** rather than a
-value. A case is normally `module Case exposing (results)`, a pure array the
+**Back D57 and D107**, and they are the first cases that are an **effect**
+rather than a value. A case is normally `module Case exposing (results)`, a pure array the
 runner prints; `Task.bracket`'s release handler is a `Task Never {}` and has
 nothing it can contribute to a result, so what these two assert is the order of
 the lines a task writes. `case.json` says `"shape": "task"` and the case exposes
@@ -84,6 +85,16 @@ yet and every runtime spells the stand-in differently
 They are also the first cases stock Gren is skipped on for a reason other than
 an unwritten feature: `Task.bracket` is in the **fork's** `core`, which the
 `geng-*` targets now compile against and `stock-gren` does not (§E4, D104).
+
+`concurrent-cancel-waits` is the third, and the one that constrains how the
+other two may be written. `Task.concurrent` answers only once the children it
+cancelled have released (D107), which is a **happens-before edge** and is
+specified; the order two *running* children's effects reach the world is an
+**interleaving**, which P7 and §N7.3 forbid the corpus asserting on. The case
+keeps to the first by having exactly one child that writes anything. It is also
+the one place the corpus uses an API the design deletes — `Process.sleep`, as a
+structural fence for "still running" — because `core` has no other way to say
+it (`docs/m1b-bracket.md` §E13).
 
 `accept/identifier-keyword-prefix` is the odd one, and worth saying why it is
 here. It passes on stock and always did — stock's frontend is the Haskell one.

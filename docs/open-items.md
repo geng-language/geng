@@ -729,14 +729,47 @@ from a run.
       is reachable from inside a callback whose caller reads `__stack` on the
       next line.*
 
-- [ ] **`Task.concurrent` waits for its cancelled children's releases.** D106
-      leaves this undone: `killAll()` returns as soon as the finalizers are
-      spawned, so a release handler can still be running when the caller's
-      error handler runs. §N9.3 gives `scope` the opposite guarantee and P2
-      says `concurrent` is a `scope` with a fixed child set, so the two have to
-      agree when the concurrency package lands. Not fixable in the corpus
-      before then: what could be asserted today is an interleaving, and P7 and
-      §N7.3 forbid asserting on those.
+- [x] **`Task.concurrent` waits for its cancelled children's releases** (D107,
+      D108, `docs/m1b-bracket.md` §E11–§E13). Taken the same day D106 deferred
+      it, because D106 deferred it for a wrong reason worth recording: it
+      called the missing guarantee an *interleaving*, which P7 and §N7.3 forbid
+      the corpus asserting on. It is not one. An interleaving is the order two
+      **running** children's effects reach the world; this is a happens-before
+      edge — the release handler had finished before `concurrent` answered —
+      and §N9.3 states it and P2 hands it to `concurrent`. It was already
+      specified. It was a bug, not unscheduled work.
+
+      *__Cancellation is a task, not a signal__ (D108). `_Scheduler_rawKill`
+      returns what the cancellation has left to do, and its two callers wait
+      rather than start. That is what lets `concurrent` keep the promise; it
+      also makes `Process.kill` answer after the killed process's release
+      handlers rather than after they are queued — which is what §N9.2's
+      `cancel : Fiber x a -> Task Never {}` has to mean — and it makes
+      `bracket`'s innermost-first survive a scope boundary, since a binding's
+      kill may hand back a task and `rawKill` sequences it before the process's
+      own release frames. D106 had shipped an outer handler racing an inner
+      scope's in a second process.*
+
+      *__The case fails against D106's scheduler__, which is what says it pins
+      something: it loses three of its lines, two of them because the parent's
+      write raced a release handler's write — §E9's `Stream` defect surfacing
+      as a corpus diff.*
+
+- [ ] **`Task.race` does not exist.** `portable-core.md` P2's module table
+      lists `core`'s `Task` as having `concurrent` **and `race`**, and §N9.2
+      gives it a signature — `race : Array (Task x a) -> Task x a`, a scope
+      whose first *result* settles it and cancels the rest. Gren has only
+      `concurrent`, and nothing in this register had asked for the other; it
+      was found while reading P2 for D107. It is `concurrent`'s `settle` with
+      the success and failure roles exchanged, on exactly the machinery D107
+      and D108 built, so it is unblocked and small. Not built.
+
+- [ ] **A kill racing a settle in the same `concurrent`.** Killing a
+      `Task.concurrent` that is already settling — finalizers spawned, answer
+      deferred behind them — does not wait for that chain a second time,
+      because the spawned finalizer process is not a handle anything holds. It
+      costs an ordering rather than a release. Closing it wants a scheduler
+      that can join a process, which is M3's shape anyway (§N7.2).
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

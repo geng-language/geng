@@ -358,8 +358,16 @@ addition, deliberately not the default.
 
 > **Built, 2026-09-07.** `docs/m1b-bracket.md` is the record: what the four
 > clauses are (§E2), why `bracket` had to be a scheduler primitive rather than
-> a combinator (§E3, D103), and what cancellation does and does not wait for
-> (§E7, D106). The two corpus cases §N9.8 asks for below are written.
+> a combinator (§E3, D103), and what cancellation waits for (§E11, §E12, D107
+> and D108, which amend the same day's D106). The two corpus cases §N9.8 asks
+> for below are written, and a third holds `Task.concurrent`.
+>
+> §N9.3's *"`scope` does not complete until every fiber has finished"* turned
+> out to be a claim about `Task.concurrent` **today**, not only about the
+> package's `scope`: P2 specifies `concurrent` as a scope with a fixed child
+> set, so the guarantee was already owed and the scheduler was not keeping it.
+> It does now, and `Process.kill` — which is what §N9.2's `cancel` becomes —
+> answers only once the killed process's release handlers have run.
 
 Gren's `Task` has no resource-safety combinator at all: no `bracket`, no
 `finally`, nothing. This was found while answering the concurrency question and
