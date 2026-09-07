@@ -816,6 +816,15 @@ from a run.
       *This is D86's hazard in its plainest form, and it was invisible for as
       long as the two halves were tested against different parsers.*
 
+- [x] **`scripts/push.sh` pushes a user-owned fork to its own `origin`**
+      (2026-09-07). `vendor-pins.tsv`'s header has always said that a
+      repository the user owns pushes `geng` to `origin` and needs no backup
+      remote; the script demanded one from every fork and called an empty
+      column "this work exists only on this machine". The rule had simply never
+      run on a user-owned checkout, because none had work past its pin until
+      `gilramir/gren-format-lib` got the formatter's half of verb 1. The gap
+      was found by `--dry-run`, which is what it is for.
+
       *__The two ends are in opposite states__ (§G1). Core is finished:
       `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
       and `TForall ![Name] ![Constraint] !Type` all exist, are pretty-printed,

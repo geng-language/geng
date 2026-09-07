@@ -146,12 +146,24 @@ while IFS=$'\t' read -r slug commit backup; do
         continue
     fi
 
+    # An empty backup column means one of two things, and which one depends on
+    # who owns the repository. A `gren-lang` fork has no home of its own — its
+    # `geng` work exists only here until it is pushed to the backup — so a
+    # missing remote is a real gap. A repository the *user* owns pushes `geng`
+    # to its own `origin`, which is what `vendor-pins.tsv`'s header has always
+    # said; the check just never ran on one, because no user-owned checkout had
+    # work past its pin until `gren-format-lib` did (2026-09-07).
     if [ -z "$backup" ]; then
-        printf '  %-30s !! %s commit(s) on geng and NO BACKUP REMOTE in\n' \
-            "$owner/$repo" "$(git -C "$dir" rev-list --count "$commit..geng")"
-        printf '  %-30s !! scripts/vendor-pins.tsv. Add one, or this work\n' ""
-        printf '  %-30s !! exists only on this machine.\n' ""
-        failed=$((failed + 1))
+        if [ "$owner" = "gren-lang" ]; then
+            printf '  %-30s !! %s commit(s) on geng and NO BACKUP REMOTE in\n' \
+                "$owner/$repo" "$(git -C "$dir" rev-list --count "$commit..geng")"
+            printf '  %-30s !! scripts/vendor-pins.tsv. Add one, or this work\n' ""
+            printf '  %-30s !! exists only on this machine.\n' ""
+            failed=$((failed + 1))
+            continue
+        fi
+
+        push_branch "$dir" origin geng "$owner/$repo"
         continue
     fi
 
