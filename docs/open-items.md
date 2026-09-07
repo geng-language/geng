@@ -715,6 +715,32 @@ from a run.
       parsers accept every source, so there is no later commit that could
       discover the disagreement.*
 
+      *__Verb 1, part one is on disk__ (§G14, 2026-09-07). The Haskell frontend
+      parses a constraint context: `Src.Annotation` carries a `Maybe Context`
+      beside the `Type`, `Src.Value` and `Src.Def.Define` hold it, and the §G1
+      probe now fails in the __canonicalizer__ rather than the parser, with a
+      deliberately temporary `UNSOLVED CONSTRAINT`. Rejecting is the honest
+      intermediate: `Can` still has `FreeVars = Map Name ()` and there is no
+      instance environment until verb 3, and the alternative — parsing the
+      context and dropping it — typechecks the annotation as though the
+      constraint were not written. Ten cases in `tests/Parse/ConstraintSpec.hs`,
+      half of them about what must not be read as a context.*
+
+      *__One backtracking primitive__ (§G14.1). `Parse.Primitives.lookAhead`
+      exists because both shapes of a context are already something else —
+      `Eq a` is a type and `(` opens a parenthesized one — and only the `=>`
+      several tokens later tells them apart. The cost, stated: a malformed
+      context is not a context, so `(Eq a, Ord) => …` is reported as a bad
+      type. Verb 3 gets the committed prefix that fixes it.*
+
+      *__`class` and `instance` are contextual keywords__ (D117, §G14.2).
+      `syntax.md` S3 said new keywords are added with a migration tool and did
+      not say whether they are reserved. Reserving them gates every lowercase
+      identifier: `Html.Attributes.class`, `Svg.Attributes.class`,
+      `classList`'s record __field__, and every `.class` in every view
+      function. So a keyword only at a top-level declaration start and only
+      before an uppercase name — the rule `alias` already follows.*
+
       *__The two ends are in opposite states__ (§G1). Core is finished:
       `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
       and `TForall ![Name] ![Constraint] !Type` all exist, are pretty-printed,

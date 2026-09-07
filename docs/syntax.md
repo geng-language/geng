@@ -156,7 +156,16 @@ mechanical, testable shape as the rest of the tooling — source → source, wit
 the parser round-trip property of `DESIGN.md` §8 item 3 as its correctness
 argument.
 
-Keywords added so far: `class`, `instance`, `where` (`classes.md` §8).
+Keywords added so far: `class`, `instance`, `where` (`classes.md` §8) — and
+the first two are **contextual, not reserved** (D117, `m1b-classes.md` §G14.2).
+A keyword only at the start of a top-level declaration and only when followed
+by an uppercase name, so `class : String -> Attribute msg` is still a value and
+`{ class = "notice" }` is still a record. Reserving them would have gated every
+lowercase identifier in the language, which is `Html.Attributes.class`,
+`Svg.Attributes.class`, `classList`'s record field, and every `.class` in every
+view function. `alias` was already a contextual keyword, so this is the rule
+the parser had rather than a new one, and it is most of what this section's
+migration-tool obligation would otherwise have been for.
 
 ## S4 · `geng fmt` — **DECIDED**
 

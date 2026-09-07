@@ -493,3 +493,100 @@ Haskell one `geng make` compiles with and the Gren one the formatter reads with
 bytes. So the shape the formatter emits has to be a shape the Haskell parser
 reads back, and there is no way to discover the disagreement later than the
 commit that adds the second parser. §G9 is the same argument said forward.
+
+---
+
+## G14 · Verb 1, part one: a constraint context parses — D117
+
+2026-09-07. The §G1 probe now fails one layer later than it did:
+
+```gren
+same : Eq a => a -> a -> Bool
+same x y =
+    x == y
+```
+
+```
+-- UNSOLVED CONSTRAINT ---------------------------------------- src/Probe.gren
+
+I can read the `Eq` constraint on this annotation, but I cannot check it yet:
+
+4| same : Eq a => a -> a -> Bool
+          ^^^^
+```
+
+That error is temporary and is the honest shape of the intermediate state: the
+context parses, `Can` still carries `FreeVars = Map Name ()`, and there is no
+instance environment for `Eq` to resolve against until verb 3. Rejecting is
+what keeps a program from compiling with a promise nothing checks; the
+alternative — parsing the context and dropping it — would typecheck
+`same : Eq a => a -> a -> Bool` exactly as if the constraint were not written.
+
+**What is on disk.** `Src.Annotation` is a type with a `Maybe Context` beside
+the `Type`, and `Src.Value` and `Src.Def.Define` carry it in place of the
+`(Type, ValueTypeComments)` pair they carried before — D111 in the shape the
+Source AST needed, one level above where `Can.Annotation` will need it.
+`Src.Constraint` is a class name, qualified or not, applied to a **type
+variable**; an argument that is not a variable is an instance head and has
+nowhere to go, since D111 keys the constraint list off the annotation's bound
+variables. Ports and type aliases take no context and were not touched.
+
+Ten cases in `tests/Parse/ConstraintSpec.hs`, and half of them are about what
+must *not* be read as a context: `Eq a`, `Eq a -> Bool`, `(a -> b) -> a -> b`
+and `{ n : Int } -> Int`.
+
+### G14.1 · One backtracking primitive, and why there was no way around it
+
+`Parse.Primitives.lookAhead` runs a parser for its answer, rewinds the input,
+and turns any failure into an empty one so the enclosing `oneOf` moves on. It
+is the only backtracking in the parser and it exists because **both shapes of a
+context are already something else**. `Eq a` is a perfectly good type. `(`
+opens a parenthesized type as readily as it opens a constraint list. What
+separates them is the `=>` several tokens later, and by then a committing
+`oneOf` has chosen. So `annotation` parses the context once under `lookAhead`
+to find out whether there is one, and then parses it again for real — a second
+pass over at most a handful of tokens, once per annotation.
+
+**The cost, stated rather than discovered:** a *malformed* context is not a
+context. `(Eq a, Ord) => …` rewinds and is reported as a bad type. The error
+lands in the right place and says the wrong thing, and the fix is a committed
+prefix to report from, which verb 3 will have once a class name means
+something.
+
+### G14.2 · `class` and `instance` are contextual keywords — D117
+
+`syntax.md` S3 says new keywords are added as needed with a migration tool, and
+names `class`, `instance` and `where` as the ones added. It does not say
+whether they are **reserved**, and that is a different question with a
+measurable answer.
+
+`Parse/Variable.hs`'s `reservedWords` gates every lowercase identifier in the
+language, so reserving `class` would take out more than two definitions:
+
+- `Html.Attributes.class` and `Svg.Attributes.class` — top-level values;
+- `classList : Array { class : String, enabled : Bool } -> Attribute msg` — a
+  **record field**, and with it every `{ class = "notice" }` and `.class` in
+  every view function ever written.
+
+`instance` appears nowhere in `core` or in the vendored packages.
+
+So: **a declaration keyword only at the start of a top-level declaration and
+followed by an uppercase name.** `class : String -> Attribute msg` stays a
+value definition, `{ class = "x" }` stays a record, and `class Eq a where`
+starts a class. The precedent is already in the parser — `alias` is a
+contextual keyword recognized only after `type` and is not in `reservedWords` —
+and §G14.1's `lookAhead` is the same one character of machinery. This shrinks
+S3's migration-tool obligation from "rename every `class` in the ecosystem" to
+almost nothing.
+
+Rejected: reserving both (the simplest parser and the plain reading of S3, at
+the cost of a rename that reaches every view function in every Gren program);
+splitting them, contextual `class` and reserved `instance` (pays the lookahead
+only where it buys something, and makes the grammar state two rules where one
+would do, in both frontends).
+
+### G14.3 · What is left of verb 1
+
+`class`, `instance` and `@derive` declarations in `Parse/Declaration.hs`, and
+then all of it again in `compiler-common` with the formatter (§G9) — where
+D116's rule becomes code rather than a paragraph.
