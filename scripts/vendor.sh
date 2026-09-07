@@ -77,18 +77,30 @@ while IFS=$'\t' read -r slug commit backup; do
         fi
     fi
 
+    # Where a lost `geng` is restored from, which is the same question the
+    # backup column answers and has two answers. A `gren-lang/*` fork's `geng`
+    # exists only in its backup remote. A repo the user owns keeps `geng` on
+    # its own `origin` — there is no fork of one's own project — which is what
+    # the header above says and what `scripts/push.sh` pushes to. Either way it
+    # is a remote to fetch and track; only the name differs, and how loudly a
+    # failure to reach it should read.
+    if [ -n "$backup" ]; then
+        restore_remote="$backup_remote"
+    else
+        restore_remote="origin"
+    fi
+
     if git -C "$dir" show-ref --verify --quiet refs/heads/geng; then
         echo "==> $slug: geng branch already exists, leaving it alone"
         geng_from[$slug]="already here"
-    elif [ -n "$backup" ] \
-        && git -C "$dir" fetch --quiet "$backup_remote" 2>/dev/null \
-        && git -C "$dir" show-ref --verify --quiet "refs/remotes/$backup_remote/geng"; then
-        echo "==> $slug: restoring geng from $backup_remote"
-        git -C "$dir" branch --track geng "$backup_remote/geng"
-        geng_from[$slug]="$backup_remote"
+    elif git -C "$dir" fetch --quiet "$restore_remote" 2>/dev/null \
+        && git -C "$dir" show-ref --verify --quiet "refs/remotes/$restore_remote/geng"; then
+        echo "==> $slug: restoring geng from $restore_remote"
+        git -C "$dir" branch --track geng "$restore_remote/geng"
+        geng_from[$slug]="$restore_remote"
         if ! git -C "$dir" merge-base --is-ancestor "$commit" geng; then
             echo "!!! $slug: the restored geng does not descend from the pinned"
-            echo "!!! fork point $commit. PINS and the backup disagree; one of"
+            echo "!!! commit $commit. PINS and $restore_remote disagree; one of"
             echo "!!! them is stale."
         fi
     else

@@ -816,14 +816,24 @@ from a run.
       *This is D86's hazard in its plainest form, and it was invisible for as
       long as the two halves were tested against different parsers.*
 
-- [x] **`scripts/push.sh` pushes a user-owned fork to its own `origin`**
-      (2026-09-07). `vendor-pins.tsv`'s header has always said that a
-      repository the user owns pushes `geng` to `origin` and needs no backup
-      remote; the script demanded one from every fork and called an empty
-      column "this work exists only on this machine". The rule had simply never
-      run on a user-owned checkout, because none had work past its pin until
-      `gilramir/gren-format-lib` got the formatter's half of verb 1. The gap
-      was found by `--dry-run`, which is what it is for.
+- [x] **A repository the user owns keeps `geng` on its own `origin`, and both
+      scripts now say so** (2026-09-07, confirmed in review). There is no fork
+      of one's own project, so `geng` is pushed to and restored from the real
+      repository. `vendor-pins.tsv`'s header and `vendor.sh`'s own comment had
+      always said this; neither script implemented it, because the rule had
+      never run on a user-owned checkout — none had work past its pin until
+      `gilramir/gren-format-lib` got the formatter's half of verb 1.
+
+      *__`push.sh`__ demanded a backup remote from every fork and called an
+      empty column "this work exists only on this machine". Found by
+      `--dry-run`, which is what it is for.*
+
+      *__`vendor.sh` was the worse half__, and nothing would have reported it:
+      restoring `geng` was reachable only through a backup remote, so a fresh
+      clone of a user-owned repo fell through to __cutting `geng` at the
+      pin__ — discarding, on a new machine, exactly the work that only origin
+      held. Both now pick the remote from who owns the repo and take the same
+      path through it.*
 
       *__The two ends are in opposite states__ (§G1). Core is finished:
       `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
