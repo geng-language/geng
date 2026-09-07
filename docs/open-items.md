@@ -753,8 +753,28 @@ from a run.
       `Can.Module` has no field for one, so a class that parsed and was
       forgotten would be a class nothing could ever be an instance of.*
 
-      *__Left in verb 1__: `instance` and `@derive`, then all four syntactic
-      additions again in `compiler-common` with the formatter (§G9).*
+      *__Verb 1's Haskell half is complete__ (§G16, 2026-09-07). `instance`
+      and `@derive` parse too. The instance head is parsed by
+      `Type.annotation`, because an instance head __is__ an annotation's shape
+      and `Eq (Array a)` is a type expression whether or not `Eq` names a
+      class; splitting it here would ask the parser a question only the
+      environment can answer. Instance methods take no annotation of their own.
+      `@derive` is the first attribute — nothing in `Parse/` handled `@` — and
+      where it may not go is the part with tests: a type alias and a value are
+      both `MISPLACED ATTRIBUTE`, and an unknown attribute name is its own
+      error.*
+
+      *__Three rejections, and only two share a reason__ (§G16.1). A constraint
+      would compile a promise nothing checks; an instance would leave a program
+      that still compiles and is still wrong. `@derive` would be a __no-op
+      rather than a lie__ — Gren's equality is structural already — and what
+      makes accepting it wrong is that §8.1 calls it a redundancy error on a
+      __transparent__ type, which is precisely what the compiler cannot yet
+      tell from abstract.*
+
+      *__Left in verb 1__: `compiler-common` — `=>`, `class`, `instance` and
+      `@derive` again in the Gren parser, and D116's rule in the formatter
+      (§G9), with `harness/fmt.py`'s first check as the gate.*
 
       *__The two ends are in opposite states__ (§G1). Core is finished:
       `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`

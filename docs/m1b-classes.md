@@ -641,3 +641,66 @@ which is exactly as far as they can honestly go until verb 3.
 `instance` declarations and `@derive`, and then all four syntactic additions
 again in `compiler-common` with the formatter (§G9), where D116's rule becomes
 code.
+
+---
+
+## G16 · Verb 1, part three: `instance` and `@derive`
+
+2026-09-07. The Haskell frontend's half of verb 1 is complete: all four
+syntactic additions parse.
+
+```gren
+instance Eq a => Eq (Array a) where
+    eq p q =
+        ...
+
+@derive(Eq, Ord, Inspect)
+type UserId
+    = UserId Int
+```
+
+**The instance head is parsed by `Type.annotation`, and that is not a
+shortcut.** An instance head *is* an annotation's shape — an optional context
+and then a type — and `Eq (Array a)` is a type expression whether or not `Eq`
+turns out to name a class. Splitting it into a class and an argument here would
+be asking the parser a question only the environment can answer, and the
+resolver would have to ask it again. So `Src.Instance` keeps the head as the
+`Type` it was written as.
+
+**Instance methods take no annotation.** The class already gave each method a
+type, and a second one is a place for the two to disagree.
+
+**`@derive` is the first attribute.** Nothing in `Parse/` handled `@` before
+it; `ffi.md` F1's `@extern` is the other customer and will land beside it. An
+attribute follows the doc comment and precedes the declaration. Where it may
+*not* go is the part with three tests:
+
+| written on | what happens |
+|---|---|
+| a custom type | parses, and `Src.Union` carries the class names |
+| a type alias | `MISPLACED ATTRIBUTE` — an alias is transparent, so whatever it stands for already derives structurally (§8.1) |
+| a value, or anything else | `MISPLACED ATTRIBUTE`, and only when the `type` keyword is absent, so a real error inside the type declaration is still reported as itself |
+| `@extern`, `@anything` | `UNKNOWN ATTRIBUTE` |
+
+### G16.1 · Three rejections, and the third one is not like the others
+
+The canonicalizer now refuses all three additions, and the reasons are worth
+separating because only two of them are the same reason.
+
+- **A constraint** (§G14) changes what typechecking means, so accepting one
+  would compile a promise nothing checks.
+- **An instance** replaces the structural answer it was written to replace, so
+  a forgotten one leaves a program that still compiles and is still wrong.
+- **`@derive` would be a no-op rather than a lie.** Gren's equality is
+  structural for everything, so a type asking to derive `Eq` already has it.
+  What makes accepting it wrong is `classes.md` §8.1: `@derive` on a
+  **transparent** type is a *redundancy error*, and transparent is exactly what
+  the compiler cannot yet tell from abstract, because §2.5's abstractness is
+  verb 4's. Accepting the attribute now would accept it in the one place the
+  spec says must fail.
+
+### G16.2 · What is left of verb 1
+
+`compiler-common`: `=>`, `class`, `instance` and `@derive` again in the Gren
+parser, and D116's rule in the formatter (§G9). `harness/fmt.py`'s first check
+is the one that will say whether the two frontends agree.
