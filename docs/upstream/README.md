@@ -72,7 +72,8 @@ corpus looks in the right places. Nothing new goes upstream for it.
 `core-keyword-treats-non-ascii-as-a-word-boundary.md` is **not filed yet** and is waiting for
 review. The runnable reproduction is
 `~/prj/gren-bug-reports/2026-09-07-non-ascii-tokens`, which names nothing of
-this project. Two programs of 34 and 79 lines, neither printing any commentary:
+this project. Three programs, none printing any commentary: `Identifiers.gren`
+is a module whose every name is non-ASCII and exists in order to compile,
 `Boundary.gren` asks `keyword` directly, `Language.gren` runs a two-form
 language over it, and that directory's `README.md` says what every line means.
 
