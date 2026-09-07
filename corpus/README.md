@@ -64,16 +64,17 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/bracket-release-on-failure` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/bracket-nested` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
+| `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
 
-Nine of the twenty accept cases diverge, which is the point: they are the
+Nine of the twenty-one accept cases diverge, which is the point: they are the
 M1b work list written as tests that change colour when the work lands. Most of
 the nine are not design divergences at all but stock defects, filed in
 `docs/upstream/`.
 
-### The three `Task` cases
+### The four `Task` cases
 
-**Back D57 and D107**, and they are the first cases that are an **effect**
-rather than a value. A case is normally `module Case exposing (results)`, a pure array the
+**Back D57, D107, D109 and D110**, and they are the first cases that are an
+**effect** rather than a value. A case is normally `module Case exposing (results)`, a pure array the
 runner prints; `Task.bracket`'s release handler is a `Task Never {}` and has
 nothing it can contribute to a result, so what these two assert is the order of
 the lines a task writes. `case.json` says `"shape": "task"` and the case exposes
@@ -95,6 +96,12 @@ keeps to the first by having exactly one child that writes anything. It is also
 the one place the corpus uses an API the design deletes — `Process.sleep`, as a
 structural fence for "still running" — because `core` has no other way to say
 it (`docs/m1b-bracket.md` §E13).
+
+`task-race` uses the same two fences and the same one-writer discipline, and
+pins the guarantee from both sides: a section where the winner **failed** — a
+deadline, which is what `race` is for — and one where it **succeeded**. Either
+way the loser has released before the caller is told anything. A `race` that
+cancelled on only one of the two outcomes passes exactly one of those sections.
 
 `accept/identifier-keyword-prefix` is the odd one, and worth saying why it is
 here. It passes on stock and always did — stock's frontend is the Haskell one.

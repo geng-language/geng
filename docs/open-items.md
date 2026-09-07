@@ -755,7 +755,10 @@ from a run.
       write raced a release handler's write — §E9's `Stream` defect surfacing
       as a corpus diff.*
 
-- [ ] **`Task.race` does not exist.** `portable-core.md` P2's module table
+- [x] **`Task.race` does not exist** — built the same day it was registered
+      (D109, D110, `docs/m1b-bracket.md` §E14–§E16). Kept below as written,
+      because both questions it said a decision had to answer were answered.
+      `portable-core.md` P2's module table
       lists `core`'s `Task` as having `concurrent` **and `race`**, and §N9.2
       gives it a signature — `race : Array (Task x a) -> Task x a`, a scope
       whose first *result* settles it and cancels the rest. Gren has only
@@ -783,6 +786,18 @@ from a run.
       so it either never completes, which is an honest deadlock and a bad
       default, or the signature changes; and that which child wins when two
       settle in the same round stays __unspecified__ (P7, §N7.3).*
+
+      *__Both answered__ (D110, D109). The signature changes:
+      `race : Task x a -> Array (Task x a) -> Task x a`, so the empty array
+      stops being expressible and the caller — who is the one who knows what an
+      empty set of mirrors means — says so at the call site. "Never complete"
+      was rejected on the grounds the design already used once: P7 will not let
+      an unanswerable wait hang either, and makes `Source.next` on an empty
+      source a crash. Ties stay unspecified. `concurrent` and `race` are one
+      function in the kernel, `_Scheduler_scope`, differing in what a child
+      succeeding means — so a scope's fail-fast, its cancellation and D107's
+      waiting have one implementation and the second scope did not
+      reimplement them.*
 
 - [ ] **A sequential `race` is not a race** — and P7 and §N9.2 both currently
       say M3 runs one. §N9.2: "M3's single-process interpreter runs them

@@ -66,7 +66,7 @@ unchanged: four effects, plus a scheduler that can park a process on a queue.
 | `Math` | shrinks and changes character — see below |
 | `Random` | pure generators; `Seed` becomes `UInt32`-based (`int64-migration.md` §M4) |
 | `Time` | `Posix` on `Int64` millis, plus `Duration` (`int64-migration.md` §M3) |
-| `Task` | the type and its combinators — `andThen`, `map`, `onError`, `sequence`, **`concurrent`, `race`**, **`bracket` and `finally`** (`concurrency-native.md` §N9.4); no interpreter. `concurrent` and `race` stay here, where Gren has `concurrent` today, and are *specified* as a scope with a fixed child set; the general `scope`/`spawn` form is the concurrency package's (D56, amended in review) |
+| `Task` | the type and its combinators — `andThen`, `map`, `onError`, `sequence`, **`concurrent`, `race`**, **`bracket` and `finally`** (`concurrency-native.md` §N9.4); no interpreter. All four are built as of 2026-09-07, and `race` took a signature amendment: `Task x a -> Array (Task x a) -> Task x a`, because a race between no tasks has no answer to give (D110, `m1b-bracket.md` §E15). `concurrent` and `race` stay here, where Gren has `concurrent` today, and are *specified* as a scope with a fixed child set; the general `scope`/`spawn` form is the concurrency package's (D56, amended in review) |
 | `Source` | `new`, `next`, `close` — the mailbox a `Task` reads events from (D71, `ffi.md` F4). Scheduler primitive, not an effect |
 | `Debug` | `Debug.todo` and `Debug.log`, dev-only per D16 and `syntax.md` S8 (`log` is an optimization barrier). `Debug.toString` is gone; `inspect` is an `Inspect` method in `Basics` |
 

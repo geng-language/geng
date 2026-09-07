@@ -1,12 +1,16 @@
 # Resource safety in `Task`
 
-Status: **built, 2026-09-07.** `Task.bracket` and `Task.finally` are in the
-fork's `core`, three corpus cases hold them, and the fork's targets compile
-against the fork's `core` for the first time. This is M1b's first landed piece.
+Status: **built, 2026-09-07.** `Task.bracket`, `Task.finally` and `Task.race`
+are in the fork's `core`, `Task.concurrent` keeps the promise P2 makes for it,
+four corpus cases hold all of it, and the fork's targets compile against the
+fork's `core` for the first time. This is M1b's first landed piece.
 
-§E1–§E10 were written when D106 left `Task.concurrent` not waiting for what it
-cancelled. §E11 onwards is that being taken, later the same day, and D106 is
-amended there rather than rewritten here.
+The document is in three layers, written in that order on one day, and each
+amends the one before rather than rewriting it: §E1–§E10 are `bracket` and
+`finally` (D103–D106); §E11–§E13 are `Task.concurrent` waiting for what it
+cancelled (D107, D108), which supersedes what D106 said it would not do; and
+§E14–§E17 are `Task.race` (D109, D110), which the other two had already built
+everything for.
 
 Governing decisions: **D57** and `concurrency-native.md` §N9.4 (`bracket` and
 `finally` join `core`'s `Task` at M1b, and release runs on success, on failure
@@ -322,7 +326,7 @@ entirely, reporting nothing. It is written up in `docs/upstream/`, and it is
 also a constraint on the corpus: an effectful case must write from one process,
 which both of these do.
 
-## E10 · What this leaves
+## E10 · What this leaves — *superseded by §E17*
 
 - ~~`Task.concurrent` waiting for its cancelled children's releases~~ — taken
   the same day, in §E11.
@@ -439,3 +443,146 @@ scheduler cannot be checked against Core, only against this corpus.
 follows it there with the `sleep` its two fences want. It is the one place the
 corpus depends on an API the design deletes, and it is deliberate: `core` has
 no other way to say "still running".
+
+---
+
+## E14 · `Task.race` is the first to settle — **D109**
+
+> **`race`'s answer is the first of its tasks to settle — succeeding or
+> failing — and the rest are cancelled and awaited.**
+
+`race` was in P2's module table and §N9.2's signature list and had never been
+built; Gren has only `concurrent`. §N9.2 describes it as "≡ scope + first
+result", and *result* reads both ways. The difference is the whole function:
+
+- **First to settle** — whatever finishes first is the answer, `Promise.race`.
+- **First to succeed** — a failure only counts once every task has failed,
+  `Promise.any`.
+
+Three things pick the first, and the first of the three is decisive:
+
+**A deadline is what `race` is for, and a deadline fails.**
+
+```gren
+Task.race
+    (HttpClient.get url)
+    [ Process.sleep 5000 |> Task.andThen (\_ -> Task.fail Timeout) ]
+```
+
+Under first-to-succeed the timeout branch can never win. `race` would sit there
+until the request it was supposed to give up on came back, which is the exact
+opposite of what was asked for.
+
+**The signature has nowhere to put the losers' errors.** `Array (Task x a) ->
+Task x a` returns one `x`. Under first-to-succeed, every-task-failed has to
+answer with one error chosen from *n*, and choosing is not something a library
+gets to do quietly. Under first-to-settle the question never arises: the error
+that wins is the error of the task that got there first, and the others were
+cancelled before they had one.
+
+**§N9.3's default is fail-fast everywhere else.** First failure cancels the
+siblings and fails the scope; the variant that collects outcomes instead is
+explicitly a package-level addition. A `race` that swallowed failures would be
+the only place in the design where one does not propagate.
+
+An earlier draft of the register said `race` is "`concurrent`'s `settle` with
+the success and failure roles exchanged". That is first-to-succeed, and it is
+wrong. `race` is *simpler* than `concurrent`, not a mirror of it: any child
+settling settles the scope, and only `concurrent` has to count.
+
+**Ties are unspecified**, and stay that way: two tasks settling in the same
+round are two running children, and which one is seen first is exactly what P7
+and §N7.3 keep out of the specification.
+
+**What D107 hands it for free**: the losers are cancelled, their release
+handlers run, and `race` does not answer until they have. By the time a caller
+sees `Timeout`, the request has been aborted and anything it held is back. That
+is the whole reason this was a small change rather than a second scheduler.
+
+## E15 · A race between no tasks — **D110**
+
+> **`race : Task x a -> Array (Task x a) -> Task x a`.** The first task is a
+> separate argument. This amends §N9.2's signature.
+
+`race []` cannot answer. There is no `a` to produce and no `x` to fail with,
+and no amount of care in the implementation invents one. Three ways to live
+with that:
+
+| | |
+|---|---|
+| **Never complete** | Denotationally the honest answer — a scope waiting for the first of no children waits forever — and what `Promise.race([])` does. It is also a program that hangs with no message, which is the one failure mode §N9.1 says this language exists to not have: "errors are values you cannot ignore" is worth nothing against an error you cannot *observe*. |
+| **`Task x (Maybe a)`** | Total, and it puts a `Maybe` at every call site to describe a case almost no caller can reach. |
+| **Non-empty by construction** | The empty array stops being expressible. |
+
+The third. It costs a signature that does not match `concurrent`'s beside it,
+and that asymmetry is the point rather than an inconsistency: `concurrent []`
+is `succeed []` and total, `race []` is not, and the types should say so.
+
+It also puts the decision where the information is. A dynamic `race` is a real
+thing to want — racing a set of mirrors — and the caller is who knows what an
+empty set means:
+
+```gren
+when Array.popFirst mirrors is
+    Just { first, rest } -> Task.race first rest
+    Nothing -> Task.fail NoMirrors
+```
+
+Precedent, both directions. P7 already refuses to let an unanswerable wait hang
+— `Source.next` on an empty source is a crash at M3, "no event source can
+deliver" — so "never complete" is against the grain of a decision already
+taken. And C8's `Char.fromCode : Int -> Maybe Char` is this project changing a
+`core` signature at M1b to make a partial function total, which is the same
+move in the shape the second row would have taken.
+
+**Reversible, and cheap to reverse.** The kernel takes one array and the Gren
+side is `Array.pushFirst first rest`; going back to `Array (Task x a)` is
+deleting a line.
+
+## E16 · What the corpus holds, amended again
+
+A fourth case, `accept/task-race`, and a second feature name, `task-race`:
+
+| Section | What it pins |
+|---|---|
+| the deadline wins | the winner **failed**, and the bracketed work it beat released before the caller saw the error |
+| the work wins | the winner **succeeded**, and the bracketed loser released before `race` answered |
+| one task | D110's floor — one task and no losers is a race |
+
+The two sections are the same guarantee from opposite sides, which is what
+makes them worth having both: a `race` that only cancelled on success, or only
+on failure, passes one of them.
+
+Nothing there is an interleaving. Each expectation is a chain of happens-before
+edges — a task's write completes before that task settles, which is before
+`race` cancels the others, which is before their handlers run, which is before
+`race` answers.
+
+**One digest moved**, and it is the right one. §E13's change touched only
+kernel JavaScript and left all 46 of `deps.sha256`'s modules alone; this one
+adds a binding to `core`'s `Task`, so `gren-lang-core.Task` moves and the other
+45 do not. The `_Scheduler_scope` refactor underneath `concurrent` is invisible
+to Core, which is C16 again and is worth seeing twice: what a backend must
+reproduce about `Task` is almost entirely *not* in the IR.
+
+**One function in the kernel, not two.** `concurrent` and `race` are the same
+scope and differ in one question — what a child *succeeding* means — so
+`_Scheduler_scope` asks it and they supply the answer. `concurrent` counts and
+answers on the last; `race` answers on the first. Failure, cancellation, the
+waiting D107 added and the two flags D108 needed are shared, which is the
+useful part: there is one place where a scope's fail-fast lives, and the second
+scope did not get to reimplement it.
+
+## E17 · What this leaves, amended
+
+- **A sequential `race` is not a race**, and §N9.2 and P7 both currently say M3
+  runs one. Sound for `concurrent`, where running the children in order still
+  produces every result; unsound for `race`, where it makes the first task
+  *started* the first to settle, so `race` returns element 0 always, a deadline
+  never fires, and P7's carefully unspecified **order** becomes the specified
+  **answer**. §N7.2's "scheduler with one process, not an evaluator" is what
+  fixes it, and this is the first thing that makes that obligation
+  load-bearing. Registered; M3's.
+- A kill racing a settle in the same scope (§E12). Registered.
+- `Console.write` in `core`, which deletes D105's parameter (P1).
+- `reject/no-file-leak`, and the `os` file API it is about.

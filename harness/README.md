@@ -352,6 +352,7 @@ The vocabulary so far:
 |---|---|---|---|
 | `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` | none yet |
 | `task-bracket` | `Task.bracket` and `Task.finally` in `core`, releasing on success, failure and cancellation (D57), and a `Task.concurrent` that waits for what it cancelled (D107) | `accept/bracket-release-on-failure`, `accept/bracket-nested`, `accept/concurrent-cancel-waits` | `geng-*` |
+| `task-race` | `Task.race` in `core` — the first task to settle, and a signature that has no empty case (D109, D110) | `accept/task-race` | `geng-*` |
 
 `harness/core-golden.py` skips a case naming a feature **the fork** does not
 have, for the same reason the run reports it as a skip: the case does not

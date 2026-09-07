@@ -1,0 +1,92 @@
+module Case exposing (run)
+
+import Process
+import Task exposing (Task)
+
+
+{-| D109: the first task to **settle** is `race`'s answer, and settling means
+succeeding or failing. D110: the first task is a separate argument, because a
+race between none of them has no answer to give.
+
+The first section is why "settle" and not "succeed". A deadline is the reason
+anyone reaches for `race`, and the branch that wins a deadline is the branch
+that **fails** — a `race` waiting for a success could never time out, and would
+sit there until the work it was supposed to give up on finished.
+
+D107 supplies the rest: the losers are cancelled, and `race` does not answer
+until their `bracket` release handlers have run. Both of the first two sections
+turn on that, from opposite sides — in one the winner failed, in the other it
+succeeded, and either way the loser has let go of its resource before the
+caller is told anything.
+
+Nothing here asserts an interleaving. Every ordering below is a chain of
+happens-before edges: a task's write completes before that task settles, which
+is before `race` cancels the others, which is before their handlers run, which
+is before `race` answers. The fences are the same structural ones
+`concurrent-cancel-waits` uses, and `Process` moves to the concurrency package
+with that case.
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                |> Task.onError (\error -> say ("caught: " ++ error))
+                |> Task.onError never
+
+        -- The next turn of the event loop: after every task has been started.
+        yield : Task x {}
+        yield =
+            Process.sleep 0 |> Task.onError never
+
+        -- Long enough that only a cancellation ends it.
+        blocked : Task String a
+        blocked =
+            Process.sleep 5000
+                |> Task.onError never
+                |> Task.andThen (\_ -> Task.fail "unreached: the block expired")
+
+        holding : String -> Task String a
+        holding name =
+            Task.bracket (Task.succeed {})
+                (\_ -> write ("released " ++ name))
+                (\_ -> blocked)
+
+        -- The winner failed. Its error is the answer, and the work it beat has
+        -- released before the caller sees that error.
+        deadlineWins : Task Never {}
+        deadlineWins =
+            caught
+                (Task.race (holding "the work")
+                    [ yield |> Task.andThen (\_ -> Task.fail "the deadline") ]
+                )
+
+        -- The winner succeeded. Same discipline on the way out.
+        workWins : Task Never {}
+        workWins =
+            caught
+                (Task.race (yield |> Task.andThen (\_ -> say "the work's answer"))
+                    [ holding "the loser" ]
+                    |> Task.andThen (\_ -> say "race answered")
+                )
+
+        -- D110's floor: one task and no losers is a race, and the empty case
+        -- the type refuses is the one below it.
+        alone : Task Never {}
+        alone =
+            caught (Task.race (say "the only task") [])
+    in
+    section "the deadline wins" deadlineWins
+        |> Task.andThen (\_ -> section "the work wins" workWins)
+        |> Task.andThen (\_ -> section "one task" alone)

@@ -337,6 +337,14 @@ Task.concurrent : Array (Task x a) -> Task x (Array a)   -- core; ≡ scope + sp
 Task.race       : Array (Task x a) -> Task x a           -- core; ≡ scope + first result
 ```
 
+> **`race` is built, and both halves of that line moved** (D109, D110,
+> `m1b-bracket.md` §E14, §E15). "First result" means the first to **settle**,
+> succeeding or failing — a deadline is what `race` is for and a deadline
+> fails, so a `race` that waited for a success could never time out. And the
+> signature is `Task x a -> Array (Task x a) -> Task x a`: a race between no
+> tasks has no result to return and no error to fail with, and the caller is
+> who knows what an empty set of tasks means.
+
 Also in `core`, and the thing every event-driven program reads from:
 `Source msg` (D71, `ffi.md` F4) — a single-reader mailbox. A `Channel` in §N6
 is a `Source` with several writers and a capacity; whether it is a separate
