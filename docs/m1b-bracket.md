@@ -1,0 +1,323 @@
+# Resource safety in `Task`
+
+Status: **built, 2026-09-07.** `Task.bracket` and `Task.finally` are in the
+fork's `core`, two corpus cases hold them, and the fork's targets compile
+against the fork's `core` for the first time. This is M1b's first landed piece.
+
+Governing decisions: **D57** and `concurrency-native.md` §N9.4 (`bracket` and
+`finally` join `core`'s `Task` at M1b, and release runs on success, on failure
+and on cancellation), **P1** and **P2** (`portable-core.md`'s module table, and
+`Console.write` as one of the four mandatory effects), **§N9.3** (first failure
+cancels the siblings), **§N7.4** (release handlers hang off the process's
+state, not the C stack), **D68** (an expectation is authored from the
+specification, never captured from a run).
+
+**What the deliverable is.** Not "a `bracket` combinator" — that is nine lines
+of Gren, and §E3 is why writing those nine lines would have been the wrong
+answer. It is **the guarantee that a resource acquired inside a `Task` is
+released however the `Task` ends**, which on a runtime that can cancel a
+process is a property of the scheduler and not of the library above it.
+
+---
+
+## E1 · What was missing
+
+Gren's `Task` has no resource-safety combinator at all: no `bracket`, no
+`finally`, no rethrow idiom in the documentation, nothing. That is not an
+oversight about concurrency. It is an oversight about **failure**, and it was
+found while answering the concurrency question rather than by asking about it.
+
+The bill comes due at M3. `portable-core.md` P7's `os` file API opens files in
+a synchronous, single-threaded interpreter with no concurrency anywhere, and
+without `bracket` every one of those programs leaks its handle on the failure
+path — because the only tool for "do this afterwards" is `andThen`, and a task
+that failed does not reach its `andThen`. The one mechanism a pure language has
+for guaranteeing an effect happens is a combinator that owns both paths out.
+
+Structured concurrency needs it too, and needs it more sharply: §N9's promise
+is that *children cannot outlive the scope that owns the open file*, which is
+worth nothing if closing the file is what the scope skips. D57 decided the two
+together for that reason, and scheduled only this half.
+
+## E2 · What `bracket` promises — **DECIDED**
+
+The signatures are §N9.2's, unchanged:
+
+```gren
+Task.bracket : Task x r -> (r -> Task Never {}) -> (r -> Task x a) -> Task x a
+Task.finally : Task Never {} -> Task x a -> Task x a
+```
+
+Four clauses, and the corpus holds the first three:
+
+1. **The body succeeded.** Release runs after the body and before the value
+   reaches the caller.
+2. **The body failed.** Release runs, and then the body's error — *that* error,
+   not another — is what the caller sees. The release handler's error type is
+   `Never`, so there is no second failure that could replace the first on the
+   way out. This is the clause `andThen` cannot express.
+3. **Acquisition failed.** Release does **not** run: there is no resource, and
+   handing a release handler something that was never acquired is worse than
+   not running it at all. `bracket` acquires first, so this is the boundary of
+   the guarantee rather than a hole in it.
+4. **The task was cancelled.** Release runs. §E7 is what that cost and what it
+   does not yet promise.
+
+Nested brackets release **innermost-first** — the acquisition order reversed.
+It is the clause that makes `bracket` compose rather than merely exist: the
+inner resource is the one that may hold the outer one, so unwinding the other
+way would close the file underneath the writer flushing into it.
+
+`finally` is `bracket` with nothing to acquire, written in Gren in three lines
+against it. One primitive, one derivation.
+
+**Not chosen: an argument order that pipes.** `acquire release use` means
+`bracket` never reads well at the end of a `|>` chain — it reads well with the
+body as a trailing lambda, which is the shape it has in every language that has
+this function. §N9.2 fixed the order and this keeps it.
+
+## E3 · Why it cannot be a library — **D103**
+
+> **`Task.bracket` is a scheduler primitive.** The release handler is a third
+> kind of frame on the process's stack, which the interpreter answers to on
+> success, on failure and on cancellation alike. `Task.finally` is written in
+> Gren on top of it.
+
+The library version is short enough to be tempting:
+
+```gren
+bracket acquire release use =
+    acquire
+        |> Task.andThen
+            (\r ->
+                use r
+                    |> Task.andThen (\a -> release r |> Task.map (\_ -> a))
+                    |> Task.onError (\e -> release r |> Task.andThen (\_ -> Task.fail e))
+            )
+```
+
+It satisfies clauses 1, 2 and 3, and it fails clause 4 — not subtly, and not in
+some future runtime. `Gren/Kernel/Scheduler.js` before this change:
+
+```js
+function _Scheduler_rawKill(proc) {
+  var task = proc.__root;
+  if (task && task.$ === __1_BINDING && task.__kill) {
+    task.__kill();
+  }
+
+  proc.__root = null;
+}
+```
+
+A killed process drops `proc.__stack` whole. Everything a library `bracket` had
+parked there — the `andThen` frame, the `onError` frame, both closing over the
+resource — is discarded unrun, and `__root = null` means the interpreter never
+looks at the stack again.
+
+**Cancellation is not hypothetical today.** `_Scheduler_concurrent`'s failure
+handler is `killAll()`, one `_Scheduler_rawKill` per sibling, and
+`Task.concurrent` is Gren's ordinary way to do two things at once. So on stock
+Gren, in a program with no concurrency package and no scheduler anybody wrote,
+a bracket in a sibling of a failing task leaks. Measured, and §E9 is the
+transcript and the surprise it contained.
+
+D57 says release runs on cancellation. A library `bracket` would have made that
+sentence false in the same commit that had the document assert it, which is the
+outcome this project's rules exist to prevent. So: primitive.
+
+**What it costs**: 58 lines of JavaScript and two new tags in
+`Gren/Kernel/Scheduler.js`. **What it buys beyond the clause**: the JS
+scheduler is the reference every later runtime is written from (§N7.2), and
+§N7.4's M3 constraint — *release handlers hang off the process's state, not the
+C stack* — now has a worked example rather than a sentence.
+
+## E4 · The corpus needs the fork's `core` — **D104**
+
+> **A `geng-*` target compiles against `vendor/gren-lang/core`. `stock-gren`
+> keeps the published 7.4.2.**
+
+Nothing can be added to `core` at M1b without this, and what it replaces was
+quietly false in a way worth naming: the harness's one project shell pinned
+`gren-lang/core: 7.4.2` from the registry, so **every gate in this repository
+was running the fork's compiler against stock's `core`**. The fork's checkout
+was already five source files ahead of the published release — including
+`core#138`, a `String.Parser` bug the formatter gate itself found — and the
+corpus could not see any of it.
+
+The split is per target, not per case, because `stock-gren` is the pre-fork
+oracle (`DESIGN.md` §9) and a forked `core` would stop it being one. `Target`
+grows a `core()` and a `shell()`, and the five other gates that read
+`PROJECT_SHELL` — `repl.py`, `core-golden.py`, `cache.py`, `wire.py` and
+`spike.py` — now ask their target for it instead. A case that needs an M1b `core`
+API names it in `requires` and is skipped on stock, which is the mechanism that
+was already there for `char-fromcode-maybe`.
+
+**What moved, measured.** `deps.sha256` pins the Core of all 46 dependency
+modules. Three changed: `Crypto` (upstream's PBKDF2 work),
+`String.Parser.Advanced` (`core#138`) and `Task` (this change). The other 43
+are byte-identical, which is the useful half of the measurement — swapping the
+whole of `core` for the fork's moved nothing that was not already known to have
+moved.
+
+The corpus itself did not move at all: 92 case-runs, 49 pass, 37 diverge, 6
+skip, with and without `--optimize`, and every divergence file that was
+accurate against stock's `core` is accurate against the fork's.
+
+**One gate did move, and for a reason that is not about `core` at all.**
+`repl.py` compares a live transcript against `stock-gren`'s, and a transcript
+opens with the compiler's download banner — which stopped cancelling out the
+moment the two targets stopped downloading the same packages: stock fetches a
+`gren-lang/core` that a `local:` path does not. All fifteen comparisons failed
+on that one missing line. The fix is `run.py`'s: compile a throwaway module
+first, so the session never sees the banner. §8 says the compiler's own reports
+are not the specification, and the gate is stronger for not comparing them.
+
+## E5 · A corpus case that is an effect — **D105**
+
+> **A case may declare `"shape": "task"` and expose
+> `run : (String -> Task Never {}) -> Task Never {}`. Its observable output is
+> the lines it writes, in the order it writes them.**
+
+A corpus case has until now been `results : Array { name : String, value : String }`
+— a pure value the generated runner prints. That shape cannot ask this question
+at all, and the reason is the type: `bracket`'s release handler is
+`r -> Task Never {}`, so **there is nothing it can contribute to the answer**.
+Release running is observable only as an effect, and its position relative to
+the body is the whole of what clauses 1–4 assert.
+
+The writer is **handed in rather than imported**. What the case wants is
+`Console.write` (P1), one of M1b's four mandatory effects, which does not exist
+yet; what a node program has instead is `Stream.writeLineAsBytes` over a
+`Node.Environment`, which is a platform package and which the corpus rule keeps
+out of case sources so that the BEAM and native runners can supply their own. A
+parameter is both: the case is written against the effect, and the runner —
+already per-runtime by construction — is where the runtime's spelling of it
+goes. When `Console` lands in `core`, the parameter is deleted and the case
+imports it.
+
+Cost, accepted: two runner templates in `harness/run.py` instead of one, and a
+`shape` on `Case` that four gates read. `core-golden.py` needed a second change
+in the same area — it skipped every case with a `requires`, on the reasoning
+that a case naming a feature *no compiler has* cannot have a golden. D104 makes
+that reasoning wrong, and it now skips only what the fork cannot compile.
+
+## E6 · The implementation
+
+Three tags where there were two. `__1_BRACKET` is an expression; `__1_RELEASE`
+is a stack frame; the existing frames are tagged `__1_SUCCEED` and `__1_FAIL`,
+and the interpreter's unwind loop pops frames whose tag is not the outcome's.
+
+A release frame's tag is neither, so **the unwind loop always reaches it** —
+which is clauses 1 and 2 in one piece of control flow rather than two paths
+that have to be kept in agreement. Reaching one runs the handler and then
+carries the outcome on unchanged:
+
+```js
+if (proc.__stack.$ === __1_RELEASE) {
+  proc.__root = _Scheduler_releasing(proc.__stack, proc.__root);
+  proc.__stack = proc.__stack.__rest;
+  continue stepping;
+}
+```
+
+`_Scheduler_releasing` is `andThen (\_ -> outcome) (release ())`, and the type
+of `release` is what makes that safe: a `Task Never {}` cannot fail, so the
+outcome on its way out cannot be lost to a failure raised behind it.
+
+Clause 3 falls out of the construction. `bracket` is
+`andThen (\resource -> BRACKET …) acquire`, so the frame is pushed *by* the
+resource the acquisition produced; an acquisition that failed never produces
+one and never pushes a frame.
+
+Nesting falls out too: frames are pushed as they are entered, the head of the
+list is the innermost, and both the unwind loop and §E7's cancellation walk it
+head-first.
+
+`Gren.Kernel.Scheduler.bracket` is the **first kernel name the fork adds to
+`core`**, which is a debt to two later decisions rather than to this one: C13's
+`@prim` table is what replaces kernel names, and `ffi.md` F7 retires the
+splicer that puts them there. Both are M1b's, both are ahead of this, and a
+scheduler primitive is what either of them would have had to express anyway —
+`bracket` is not a JavaScript function that happens to be written in
+JavaScript, it is a property of whatever executes a `Task`.
+
+## E7 · Cancellation, and the one thing it does not do — **D106**
+
+> **A killed process's release handlers run, innermost-first, in a process of
+> their own. The task that did the killing does not wait for them.**
+
+`_Scheduler_rawKill` now collects the release frames before abandoning the
+stack, chains them innermost-first, and spawns that chain. Two constraints
+shaped it, and running it is what found both:
+
+**`__root` is the only field a kill may clear.** The first version also set
+`proc.__stack = null`, and the corpus crashed. `rawKill` is reachable from
+*inside* a callback that `_Scheduler_step` is part-way through running — a task
+of a `concurrent` fails, and the failure handler kills its siblings and itself —
+and the line after that callback returns is `proc.__stack = proc.__stack.__rest`.
+The old `rawKill` was safe by accident, in that clearing only `__root` left
+every field its caller was still going to read. So each release handler is
+taken out of its frame as it is collected instead, which also means killing an
+already-killed process releases nothing twice.
+
+**A process of their own, rather than the dying one's.** Reusing the dying
+process makes the same reentrancy hazard worse — its caller's next statement
+assigns over `__root` — and a separate process is the better handle anyway: a
+scheduler that must wait for a cancelled child has something to wait *on*.
+
+**What is not promised.** `Task.concurrent` does not wait. `killAll()` returns
+as soon as the finalizers are spawned and the parent fails immediately after,
+so a release handler can still be running when the caller's error handler runs.
+§N9.3's "`scope` does not complete until every fiber has finished" is a
+guarantee about `scope`, which is the concurrency package's and does not exist
+yet; `Task.concurrent` is *specified as equivalent to* a scope with a fixed
+child set (P2), so it acquires the same waiting when that package lands. That
+is registered in `open-items.md` rather than fixed here — and it is why §N9.8's
+`scope-cancel-runs-release` is a case for the package and not for this
+milestone. What a corpus case could assert today about a release racing its
+caller's continuation is an interleaving, and P7 and §N7.3 forbid asserting on
+interleavings.
+
+## E8 · What the corpus holds
+
+Two cases, both `"shape": "task"`, both `"requires": ["task-bracket"]`, both
+from §N9.8's list:
+
+| Case | What it pins |
+|---|---|
+| `accept/bracket-release-on-failure` | clauses 1, 2 and 3, and `finally` on the failure path |
+| `accept/bracket-nested` | innermost-first, on the failure path, on the success path, and with a handler caught between two brackets |
+
+`bracket-nested`'s third section is the one worth naming: the failure is caught
+*between* two brackets, so the inner release has run by the time the handler
+does and the outer has not. A scheduler that ran its releases in one batch at
+the end would pass the first two sections and fail that one.
+
+§N9.8's third M1b entry, `reject/no-file-leak`, needs `os` and a file API, and
+is therefore M3's.
+
+## E9 · Found on the way: two processes cannot write to one `Stream`
+
+The first cancellation transcript was missing a line, and the line it was
+missing was the *caller's*, not the release handler's. The cause is not
+`bracket`: the release handler and the parent's error handler both write to
+stdout in the same tick, and one of the two writes fails.
+
+Reduced to stock Gren 0.6.6 and published `core` 7.4.2, with no `bracket`
+anywhere — three concurrent `Stream.writeLineAsBytes` to `env.stdout` — the
+program prints one line, reports one failure, and loses the third write
+entirely, reporting nothing. It is written up in `docs/upstream/`, and it is
+also a constraint on the corpus: an effectful case must write from one process,
+which both of these do.
+
+## E10 · What this leaves
+
+- `Task.concurrent` waiting for its cancelled children's releases, when the
+  concurrency package gives `scope` the semantics P2 says `concurrent` shares
+  (§E7). Registered in `open-items.md`.
+- `Console.write` in `core`, which deletes D105's parameter (P1).
+- The native scheduler's version of all of this at M3, where clause 4 is
+  unreachable until there is cancellation, and where §N7.4 is the constraint
+  that keeps adding it cheap.
+- `reject/no-file-leak`, and the `os` file API it is about.

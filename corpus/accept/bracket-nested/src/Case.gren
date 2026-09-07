@@ -1,0 +1,75 @@
+module Case exposing (run)
+
+import Task exposing (Task)
+
+
+{-| D57: nested brackets release innermost-first — the order the resources were
+acquired in, reversed. It is the property that makes `bracket` compose: the
+inner resource is the one that may depend on the outer one, so it is the one
+that has to be given up first, and a scheduler that unwound the other way would
+close the file before flushing the writer holding it.
+
+Three sections, because the order has to hold on every way out. The body fails
+under three brackets; the body succeeds under three; and a failure raised
+between two of them is caught in the middle, so that one release runs before
+the handler and one after it.
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                |> Task.onError (\error -> say ("caught: " ++ error))
+                |> Task.onError never
+
+        -- `depth` names the resource, so a release that ran in the wrong place
+        -- is a line in the wrong place rather than a line that is missing.
+        nest : Int -> Task String a -> Task String a
+        nest depth body =
+            Task.bracket (say ("acquire " ++ String.fromInt depth))
+                (\_ -> write ("release " ++ String.fromInt depth))
+                (\_ -> body)
+
+        failsInside : Task Never {}
+        failsInside =
+            caught
+                (nest 1
+                    (nest 2
+                        (nest 3
+                            (say "use 3"
+                                |> Task.andThen (\_ -> Task.fail "from inside 3")
+                            )
+                        )
+                    )
+                )
+
+        succeedsInside : Task Never {}
+        succeedsInside =
+            caught (nest 1 (nest 2 (nest 3 (say "use 3"))))
+
+        -- The handler sits between two brackets: 2 has already released by the
+        -- time it runs, and 1 has not.
+        caughtInTheMiddle : Task Never {}
+        caughtInTheMiddle =
+            caught
+                (nest 1
+                    (nest 2 (Task.fail "from inside 2")
+                        |> Task.onError
+                            (\error -> say ("handled: " ++ error))
+                    )
+                )
+    in
+    section "failure" failsInside
+        |> Task.andThen (\_ -> section "success" succeedsInside)
+        |> Task.andThen (\_ -> section "caught between" caughtInTheMiddle)

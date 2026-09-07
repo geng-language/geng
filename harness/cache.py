@@ -142,7 +142,7 @@ class Project:
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "gren.json").write_text(
-            json.dumps(shell or harness.PROJECT_SHELL, indent=4) + "\n"
+            json.dumps(shell or self.target.shell(), indent=4) + "\n"
         )
 
     @property
@@ -158,7 +158,7 @@ class Project:
         shutil.copytree(case.path / "src", self.src)
         runner = self.src / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
-        (runner / "Runner.gren").write_text(self.harness.JS_RUNNER)
+        (runner / "Runner.gren").write_text(self.harness.RUNNERS[case.shape])
 
     def write(self, module: str, text: str) -> None:
         path = self.src / f"{module}.gren"
@@ -589,7 +589,7 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
     (lib / "gren.json").write_text(json.dumps(WIDGET_OUTLINE, indent=4) + "\n")
     (lib / "src" / "Widget.gren").write_text(WIDGET.format(text="one"))
 
-    shell = json.loads(json.dumps(harness.PROJECT_SHELL))
+    shell = harness.TARGETS["geng-hs"].shell()
     shell["dependencies"]["direct"]["acme/widget"] = f"local:{lib}"
     project = Project(harness, "local-app", shell)
     project.src.mkdir(parents=True, exist_ok=True)

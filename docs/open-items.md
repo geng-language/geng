@@ -692,10 +692,51 @@ from a run.
 
 ### M1b — resource safety in `Task`
 
-- [ ] **`Task.bracket` and `Task.finally` in `core`** (D57,
-      `concurrency-native.md` §N9.4). Gren has no resource-safety combinator at
-      all; without one, M3's `os` programs leak every file handle on the failure
+- [x] **`Task.bracket` and `Task.finally` in `core`** (D57, D103–D106,
+      `docs/m1b-bracket.md`). Gren had no resource-safety combinator at all;
+      without one, M3's `os` programs leak every file handle on the failure
       path. Release runs on success, failure and cancellation.
+
+      *__It could not be a library__ (D103). The nine-line version on `andThen`
+      and `onError` satisfies three of the four clauses and fails the fourth,
+      because `_Scheduler_rawKill` drops `proc.__stack` whole and every frame a
+      library `bracket` parked there goes unrun. Cancellation is not
+      hypothetical: `Task.concurrent`'s own failure handler is `killAll()`, so
+      a bracket in a sibling of a failing task leaks on stock Gren today. So
+      the release handler is a third kind of stack frame — one the unwind loop
+      reaches on success and failure alike, because its tag matches neither —
+      and 58 lines of `Gren/Kernel/Scheduler.js`. `finally` is three lines of
+      Gren on top.*
+
+      *__The corpus reads the fork's `core` now__ (D104), which it never had:
+      the one project shell pinned the registry's 7.4.2, so every gate here was
+      running the fork's compiler against stock's `core` — five source files
+      behind the checkout, `core#138` among them. `stock-gren` keeps the
+      published one, because it is the pre-fork oracle. Of the 46 dependency
+      modules `deps.sha256` pins, three moved: `Crypto`,
+      `String.Parser.Advanced` and `Task`. The corpus did not move at all.*
+
+      *__A case can be an effect__ (D105). `bracket`'s release handler is a
+      `Task Never {}` and has nothing it can contribute to a `results` array,
+      so `"shape": "task"` exposes
+      `run : (String -> Task Never {}) -> Task Never {}` and the ordering of
+      the lines is the expectation. The writer is a parameter because
+      `Console.write` (P1) does not exist yet.*
+
+      *__Cancellation releases in a process of its own__ (D106), innermost
+      first, and `__root` stays the only field a kill clears — the first
+      version cleared `__stack` too and crashed the corpus, because `rawKill`
+      is reachable from inside a callback whose caller reads `__stack` on the
+      next line.*
+
+- [ ] **`Task.concurrent` waits for its cancelled children's releases.** D106
+      leaves this undone: `killAll()` returns as soon as the finalizers are
+      spawned, so a release handler can still be running when the caller's
+      error handler runs. §N9.3 gives `scope` the opposite guarantee and P2
+      says `concurrent` is a `scope` with a fixed child set, so the two have to
+      agree when the concurrency package lands. Not fixable in the corpus
+      before then: what could be asserted today is an interleaving, and P7 and
+      §N7.3 forbid asserting on those.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

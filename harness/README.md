@@ -241,16 +241,22 @@ The three `geng-hs*` targets need `devbox run build` in that checkout first;
 checkouts up.
 
 The BEAM, native and WASM targets join the table as they are written. Each one
-needs its own runner — the wrapper that turns a case's pure `results` into
-bytes on stdout — which is why the corpus source contains no runtime code at
-all.
+needs its own runner — the wrapper that turns a case's `results`, or drives its
+`run`, into bytes on stdout — which is why the corpus source contains no
+runtime code at all.
+
+**A `geng-*` target compiles against the fork's `core`**, the checkout in
+`vendor/gren-lang/core`, and `stock-gren` against the published 7.4.2
+(`docs/m1b-bracket.md` §E4, D104). That is what `Target.core()` and
+`Target.shell()` are for, and every gate here builds its project shell from the
+target's rather than from `PROJECT_SHELL` directly.
 
 ## Case layout
 
 ```
 corpus/accept/<name>/
     case.json          metadata (see below)
-    src/Case.gren      module Case exposing (results)
+    src/Case.gren      module Case exposing (results), or (run) — see `shape`
     expected.txt       the specified output, authored by hand
     divergence.txt     optional: what named targets do instead, and why
 
@@ -262,7 +268,8 @@ corpus/reject/<name>/
 
 There is no `gren.json` in a case. The harness generates the project shell, so
 the corpus's package pins live in one place (`PROJECT_SHELL` in `run.py`) and a
-version bump is one edit rather than one edit per case.
+version bump is one edit rather than one edit per case. `core` is the one pin
+that varies by target, per D104 above.
 
 ### `accept` cases
 
@@ -278,6 +285,23 @@ The harness supplies the runner, which prints `<name> = <value>` per row. Two
 consequences worth stating: the corpus never depends on a platform package or
 an effect system, and one case can carry a whole table of rows with a per-row
 diff when it fails.
+
+A case whose subject is an **effect** declares `"shape": "task"` instead, and
+exposes a task rather than a value:
+
+```gren
+module Case exposing (run)
+
+run : (String -> Task Never {}) -> Task Never {}
+```
+
+Its observable output is the lines it writes, in the order it writes them, and
+the writer is handed in by the runner because `Console.write` does not exist in
+`core` yet (`docs/m1b-bracket.md` §E5, D105). The rule the pure shape follows
+holds here too: the case source imports no platform package, and the runner —
+already per-runtime — is where the runtime's stdout goes. Such a case must
+write from **one** process; two writing to one stream in the same tick lose
+output, which is `docs/upstream/core-concurrent-stream-writes-are-lost.md`.
 
 `expected.txt` is that output, **authored from the specification** — from
 `docs/arithmetic.md` and its siblings — and never captured from a run (D68).
@@ -304,6 +328,7 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `backs` | The decision or table row this case is evidence for (`A3`, `D9`, …). |
 | `spec` | Where that decision is written down. |
 | `requires` | Language features the case needs; see below. |
+| `shape` | accept only: `pure` (default) — a `results` value — or `task`, an effect that writes lines. |
 | `root-module` | Default `Case` for accept, `Main` for reject. |
 | `error-recorded-for` | reject only: targets whose error text `expected.txt` records. |
 
@@ -315,19 +340,23 @@ written against the specification, so it necessarily runs ahead of every
 compiler in the table.
 
 Each target declares the features it implements (`Target.features` in
-`run.py`); today none of them declares any, because none of them is Geng yet. Feature names
-are introduced as the cases that need them are written, so that the vocabulary
-stays a record of real work rather than a plan.
+`run.py`). Feature names are introduced as the cases that need them are
+written, so that the vocabulary stays a record of real work rather than a plan.
+Since D104 the fork's `core` is the `geng-*` targets' `core`, so what that
+`core` has is a feature of those targets — which is why `task-bracket` is
+declared and `stock-gren` skips the two cases naming it.
 
 The vocabulary so far:
 
-| feature | what it means | cases |
-|---|---|---|
-| `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` |
+| feature | what it means | cases | targets |
+|---|---|---|---|
+| `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` | none yet |
+| `task-bracket` | `Task.bracket` and `Task.finally` in `core`, releasing on success, failure and cancellation (D57) | `accept/bracket-release-on-failure`, `accept/bracket-nested` | `geng-*` |
 
-`harness/core-golden.py` skips a case that names any feature, for the same reason
-the run reports it as a skip: the case does not compile, so there is no Core to
-pin.
+`harness/core-golden.py` skips a case naming a feature **the fork** does not
+have, for the same reason the run reports it as a skip: the case does not
+compile, so there is no Core to pin. A feature the fork does have is no reason
+to skip, and the `bracket` cases have goldens.
 
 ### `divergence.txt`
 

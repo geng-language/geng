@@ -93,7 +93,10 @@ Task.finally : Task Never {} -> Task x a -> Task x a
 ```
 
 Release runs on success, on failure, and on cancellation. See
-`concurrency-native.md` §N9.4; this is scheduled M1b work, not future work.
+`concurrency-native.md` §N9.4; this is scheduled M1b work, not future work —
+and it is **built**, as of 2026-09-07: `docs/m1b-bracket.md` records what the
+guarantee is (§E2), why it is a scheduler primitive (§E3, D103) and the one
+thing cancellation does not yet wait for (§E7, D106).
 
 ```gren
 Time.now       : Task x Posix          -- wall clock, Int64 milliseconds

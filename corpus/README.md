@@ -61,11 +61,29 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/identifier-keyword-prefix` | D86 | passes |
 | `accept/partial-application` | C3 | passes |
 | `accept/pattern-shapes` | C4 | passes |
+| `accept/bracket-release-on-failure` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
+| `accept/bracket-nested` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 
-Nine of the seventeen accept cases diverge, which is the point: they are the
+Nine of the nineteen accept cases diverge, which is the point: they are the
 M1b work list written as tests that change colour when the work lands. Most of
 the nine are not design divergences at all but stock defects, filed in
 `docs/upstream/`.
+
+### The two `bracket` cases
+
+**Back D57**, and they are the first cases that are an **effect** rather than a
+value. A case is normally `module Case exposing (results)`, a pure array the
+runner prints; `Task.bracket`'s release handler is a `Task Never {}` and has
+nothing it can contribute to a result, so what these two assert is the order of
+the lines a task writes. `case.json` says `"shape": "task"` and the case exposes
+`run : (String -> Task Never {}) -> Task Never {}`, taking the writer as an
+argument because `Console.write` (`docs/portable-core.md` P1) does not exist
+yet and every runtime spells the stand-in differently
+(`docs/m1b-bracket.md` §E5, D105).
+
+They are also the first cases stock Gren is skipped on for a reason other than
+an unwritten feature: `Task.bracket` is in the **fork's** `core`, which the
+`geng-*` targets now compile against and `stock-gren` does not (§E4, D104).
 
 `accept/identifier-keyword-prefix` is the odd one, and worth saying why it is
 here. It passes on stock and always did — stock's frontend is the Haskell one.

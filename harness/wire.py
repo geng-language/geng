@@ -1004,7 +1004,7 @@ class Compiler:
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "gren.json").write_text(
-            json.dumps(harness.PROJECT_SHELL, indent=4) + "\n"
+            json.dumps(self.target.shell(), indent=4) + "\n"
         )
 
     def dump(self, case, out: Path, extra: dict[str, str] | None = None) -> None:
@@ -1013,7 +1013,7 @@ class Compiler:
         shutil.copytree(case.path / "src", src)
         runner = src / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
-        (runner / "Runner.gren").write_text(self.harness.JS_RUNNER)
+        (runner / "Runner.gren").write_text(self.harness.RUNNERS[case.shape])
 
         env = dict(self.env)
         env["GENG_DUMP_WIRE"] = str(out)

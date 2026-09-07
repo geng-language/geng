@@ -39,7 +39,6 @@ from run import (  # noqa: E402
     FAIL,
     PASS,
     SKIP,
-    PROJECT_SHELL,
     TARGETS,
     diff_text,
     normalize,
@@ -91,18 +90,44 @@ class Result:
     detail: str = ""
 
 
+def warm(target, work: Path, timeout: int) -> None:
+    """Compile once, so the session never sees the download chatter.
+
+    The banner is the compiler reporting on itself, which §8 says is not the
+    specification, and it stopped cancelling out between targets when the
+    `geng-*` shells took `core` from `vendor/` (`docs/m1b-bracket.md` §E4):
+    stock downloads a `gren-lang/core` that a `local:` path does not. This is
+    `run.py`'s `Workspace.warm` for the same reason it has one.
+    """
+    warm_module = work / "src" / "Warm.gren"
+    warm_module.write_text("module Warm exposing (x)\n\n\nx : Int\nx =\n    0\n")
+    try:
+        subprocess.run(
+            target.compile_cmd("Warm", None),
+            cwd=work,
+            env=target.env(),
+            capture_output=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        pass
+    warm_module.unlink()
+
+
 def transcript(target, session: Session, timeout: int) -> str:
     """The session's output, normalized, or a marker of why there is none."""
     work = WORK / target.name
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    (work / "gren.json").write_text(json.dumps(PROJECT_SHELL, indent=4) + "\n")
+    (work / "gren.json").write_text(json.dumps(target.shell(), indent=4) + "\n")
     src = work / "src"
     if session.src():
         shutil.copytree(session.src(), src)
     else:
         src.mkdir()
+
+    warm(target, work, timeout)
 
     proc = subprocess.run(
         target.repl_cmd(),

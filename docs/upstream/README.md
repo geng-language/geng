@@ -22,8 +22,9 @@ corpus entry changes colour on its own.
 | `core-string-compare-is-utf16-order.md` | `gren-lang/core` | `accept/string-compare-codepoint-order` | [core#143](https://github.com/gren-lang/core/issues/143) |
 | `compiler-a-port-is-emitted-before-its-kernel.md` | `gren-lang/compiler` | — | [compiler#387](https://github.com/gren-lang/compiler/issues/387) |
 | `core-keyword-treats-non-ascii-as-a-word-boundary.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | [core#144](https://github.com/gren-lang/core/issues/144) |
+| `core-concurrent-stream-writes-are-lost.md` | `gren-lang/core` | — | already open as [core#114](https://github.com/gren-lang/core/issues/114) |
 
-All ten were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All eleven were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
@@ -79,9 +80,25 @@ is a module whose every name is non-ASCII and exists in order to compile,
 `Boundary.gren` asks `keyword` directly, `Language.gren` runs a two-form
 language over it, and that directory's `README.md` says what every line means.
 
-It is the first report that did not come from asking what stock Gren
-does with a program: it came from the fork's *second* frontend disagreeing with
-the first (`docs/m1a-fmt.md` §F10), which is the thing D86 said the duplication
+`core-concurrent-stream-writes-are-lost.md` was **not** filed, for the reason
+`compiler-u-ffff-becomes-a-surrogate-pair.md` was not: the behaviour is already
+recorded upstream, as [core#114](https://github.com/gren-lang/core/issues/114).
+What that issue says in full is *"Would be nice to have an API where the `Lock`
+error is guaranteed to not occur"*, so the file is kept for what the request
+does not carry — that `Task.concurrent` and `Stream.write` do not compose at
+all, that the lock is held across a microtask so an idle stream refuses the
+second writer in the same tick, that the doc comment's remedy ("you might have
+to retry") has no primitive behind it, and that `enqueue`, the documented escape
+hatch, opens with the same check. It has no corpus entry for the same reason
+`core-stream-write-swallows-exceptions.md` has none: it is a property of the
+runtime under concurrency. It came out of writing the cancellation clause of
+`Task.bracket` (`docs/m1b-bracket.md` §E9), where two processes wrote a log line
+in the same tick and the transcript was missing the one that was not the
+release handler's.
+
+`core-keyword-treats-non-ascii-as-a-word-boundary.md` is the first report that
+did not come from asking what stock Gren does with a program: it came from the
+fork's *second* frontend disagreeing with the first (`docs/m1a-fmt.md` §F10), which is the thing D86 said the duplication
 would buy and this is the second time it has paid — `gren-lang/core#138` was
 the first. Its corpus entry is an ordinary `accept` case with no
 `divergence.txt`, because stock Gren gets this right: the bug is in a `core`

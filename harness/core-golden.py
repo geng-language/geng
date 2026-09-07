@@ -81,11 +81,14 @@ def load_harness():
 class Item:
     """One program whose Core is pinned: a corpus accept case, or a probe."""
 
-    def __init__(self, kind: str, name: str, src: Path, root: str) -> None:
+    def __init__(
+        self, kind: str, name: str, src: Path, root: str, shape: str = "pure"
+    ) -> None:
         self.kind = kind
         self.name = name
         self.src = src
         self.root = root
+        self.shape = shape
 
     @property
     def id(self) -> str:
@@ -112,13 +115,24 @@ def collect(harness, corpus: Path = None, probe_src: Path = None) -> list[Item]:
         if not (case / "case.json").is_file():
             continue
         meta = json.loads((case / "case.json").read_text())
-        if meta.get("requires"):
-            # A case naming a feature no compiler has does not compile, which is
-            # the point of `requires` (`harness/README.md`) and is not something
-            # a golden can hold. The harness reports it as a skip; here it is
-            # simply not an item.
+        supported = harness.TARGETS["geng-hs"].features
+        if any(f not in supported for f in meta.get("requires", [])):
+            # A case naming a feature the fork does not have does not compile,
+            # which is the point of `requires` (`harness/README.md`) and is not
+            # something a golden can hold. `run.py` reports it as a skip; here
+            # it is simply not an item. A feature the fork *does* have is no
+            # reason to skip: the goldens are the fork's Core, and `core` being
+            # the fork's is what put a `requires` on a case that compiles (D104).
             continue
-        items.append(Item("accept", case.name, case / "src", meta.get("root-module", "Case")))
+        items.append(
+            Item(
+                "accept",
+                case.name,
+                case / "src",
+                meta.get("root-module", "Case"),
+                meta.get("shape", "pure"),
+            )
+        )
     probes = GOLDEN / "probe"
     if probes.is_dir():
         for probe in sorted(probes.iterdir()):
@@ -148,7 +162,7 @@ class Runner:
         self.dir = WORK / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "gren.json").write_text(
-            json.dumps(harness.PROJECT_SHELL, indent=4) + "\n"
+            json.dumps(self.target.shell(), indent=4) + "\n"
         )
         self.compile_source("Warm", "module Warm exposing (x)\n\n\nx : Int\nx =\n    0\n", None)
 
@@ -175,7 +189,7 @@ class Runner:
         self.stage(item)
         runner = self.dir / "src" / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
-        (runner / "Runner.gren").write_text(self.harness.JS_RUNNER)
+        (runner / "Runner.gren").write_text(self.harness.RUNNERS[item.shape])
         self.run("Harness.Runner", dump, program, output="app", link=link)
 
     def stage(self, item: Item) -> None:

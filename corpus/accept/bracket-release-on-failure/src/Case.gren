@@ -1,0 +1,86 @@
+module Case exposing (run)
+
+import Task exposing (Task)
+
+
+{-| D57: `Task.bracket` runs its release handler when the body succeeds, when
+the body fails, and when the task is cancelled. This case is the middle one —
+the one Gren has never had, and the one an `os` program's open file depends on.
+
+Two things are being asked, and they are separable. The release handler runs at
+all: a `Task` that fails is a `Task` that stops, so a cleanup written with
+`andThen` alone is skipped exactly when it is needed. And the error the caller
+sees is the error the body failed with: release is a `Task Never {}`, so
+nothing it does on the way out can replace the answer.
+
+The last section is the boundary. `bracket` acquires first, and if acquiring is
+what failed there is no resource — running a release handler over one that was
+never obtained would be worse than not running one at all.
+-}
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        -- The writer is a `Task Never {}`, which is what a release handler has
+        -- to be and what a body that can fail cannot be composed with.
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                |> Task.onError (\error -> say ("caught: " ++ error))
+                |> Task.onError never
+
+        -- The contrast: nothing here is unusual, and the release still runs,
+        -- after the body and before the value reaches the caller.
+        succeeds : Task Never {}
+        succeeds =
+            Task.bracket (say "acquire")
+                (\_ -> write "release")
+                (\_ -> say "use")
+                |> Task.andThen (\_ -> say "the body's value")
+                |> Task.onError never
+
+        fails : Task Never {}
+        fails =
+            caught
+                (Task.bracket (say "acquire")
+                    (\_ -> write "release")
+                    (\_ ->
+                        say "use"
+                            |> Task.andThen (\_ -> Task.fail "the body's error")
+                    )
+                    |> Task.andThen (\_ -> say "unreachable: the body failed")
+                )
+
+        cleansUp : Task Never {}
+        cleansUp =
+            caught
+                (Task.finally (write "cleanup")
+                    (say "body"
+                        |> Task.andThen (\_ -> Task.fail "still the body's error")
+                    )
+                )
+
+        acquireFails : Task Never {}
+        acquireFails =
+            caught
+                (Task.bracket
+                    (say "acquiring"
+                        |> Task.andThen (\_ -> Task.fail "acquire failed")
+                    )
+                    (\_ -> write "unreachable: nothing was acquired")
+                    (\_ -> say "unreachable: nothing was acquired")
+                )
+    in
+    section "success" succeeds
+        |> Task.andThen (\_ -> section "failure" fails)
+        |> Task.andThen (\_ -> section "finally" cleansUp)
+        |> Task.andThen (\_ -> section "acquire fails" acquireFails)

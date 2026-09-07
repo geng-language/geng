@@ -1,0 +1,181 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Platform.Task Basics.Never {  }) -> Platform.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      say =
+        \text ->
+          app
+            Basics.apR
+            app
+              write
+              text
+            app
+              Task.onError
+              Basics.never
+    in
+      let
+        caught =
+          \task ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  task
+                  app
+                    Task.map
+                    \$0 ->
+                      record
+                app
+                  Task.onError
+                  \error ->
+                    app
+                      say
+                      app
+                        Basics.append
+                        "caught: "
+                        error
+              app
+                Task.onError
+                Basics.never
+      in
+        let
+          nest =
+            \depth, body ->
+              app
+                Task.bracket
+                app
+                  say
+                  app
+                    Basics.append
+                    "acquire "
+                    app
+                      String.fromInt
+                      depth
+                \$0 ->
+                  app
+                    write
+                    app
+                      Basics.append
+                      "release "
+                      app
+                        String.fromInt
+                        depth
+                \$0 ->
+                  body
+        in
+          let
+            caughtInTheMiddle =
+              app
+                caught
+                app
+                  nest
+                  1int
+                  app
+                    Basics.apR
+                    app
+                      nest
+                      2int
+                      app
+                        Task.fail
+                        "from inside 2"
+                    app
+                      Task.onError
+                      \error ->
+                        app
+                          say
+                          app
+                            Basics.append
+                            "handled: "
+                            error
+          in
+            let
+              failsInside =
+                app
+                  caught
+                  app
+                    nest
+                    1int
+                    app
+                      nest
+                      2int
+                      app
+                        nest
+                        3int
+                        app
+                          Basics.apR
+                          app
+                            say
+                            "use 3"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Task.fail
+                                "from inside 3"
+            in
+              let
+                section =
+                  \name, task ->
+                    app
+                      Basics.apR
+                      app
+                        write
+                        app
+                          Basics.append
+                          "-- "
+                          name
+                      app
+                        Task.andThen
+                        \$0 ->
+                          task
+              in
+                let
+                  succeedsInside =
+                    app
+                      caught
+                      app
+                        nest
+                        1int
+                        app
+                          nest
+                          2int
+                          app
+                            nest
+                            3int
+                            app
+                              say
+                              "use 3"
+                in
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        section
+                        "failure"
+                        failsInside
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            section
+                            "success"
+                            succeedsInside
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          section
+                          "caught between"
+                          caughtInTheMiddle
+

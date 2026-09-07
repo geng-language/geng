@@ -356,6 +356,11 @@ addition, deliberately not the default.
 
 ### N9.4 · `Task.bracket` lands in `core` at M1b — **and this is scheduled work**
 
+> **Built, 2026-09-07.** `docs/m1b-bracket.md` is the record: what the four
+> clauses are (§E2), why `bracket` had to be a scheduler primitive rather than
+> a combinator (§E3, D103), and what cancellation does and does not wait for
+> (§E7, D106). The two corpus cases §N9.8 asks for below are written.
+
 Gren's `Task` has no resource-safety combinator at all: no `bracket`, no
 `finally`, nothing. This was found while answering the concurrency question and
 **it is not a concurrency problem**. `portable-core.md` P7's `os` file API
@@ -418,11 +423,14 @@ breaks nothing.
 
 At M1b, for `bracket`:
 
-- `corpus/accept/bracket-release-on-failure` — the release handler runs when the
-  body fails, and the original error survives.
-- `corpus/accept/bracket-nested` — nested brackets release innermost-first.
+- ~~`corpus/accept/bracket-release-on-failure`~~ — the release handler runs when
+  the body fails, and the original error survives. **Written**, and it holds the
+  acquisition-failed boundary and `finally` as well.
+- ~~`corpus/accept/bracket-nested`~~ — nested brackets release innermost-first.
+  **Written**, on the failure path, the success path, and with a handler caught
+  between two brackets.
 - `corpus/reject/no-file-leak` — an `os` program whose body fails closes its
-  file, on every backend.
+  file, on every backend. Needs `os` and a file API, so M3.
 
 With the concurrency package:
 
