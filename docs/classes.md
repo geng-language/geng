@@ -116,7 +116,8 @@ No configurability, no search, no surprise.
 
 ## 1. The classes
 
-Six, in two groups.
+Seven, in two groups. *(Six when this was written; `Bits` was added by M0's
+amendment in §1.2 and the count was not updated with it.)*
 
 ### 1.1 Open classes — derived structurally
 
@@ -533,6 +534,13 @@ D55-shaped, so the default drifts — `core` gets written against seven classes 
 the path of least resistance later is whatever is already there).
 
 ### 8.4 What M1b implements — **DECIDED**
+
+> **`docs/m1b-classes.md` is the execution brief**, written 2026-09-07: what
+> this section's decisions cost against the Haskell that is actually on disk,
+> measured, and in what order they have to land. The short version is that the
+> two ends are in opposite states — Core carries `ClassDecl`, `InstanceDecl`,
+> `Constraint` and `TForall vars constraints` already, and the frontend does
+> not parse `=>` at all.
 
 **Real instance declarations, restricted to first-party packages.**
 

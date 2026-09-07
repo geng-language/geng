@@ -1,0 +1,407 @@
+# Classes in the Haskell frontend
+
+Status: **brief, written 2026-09-07. Nothing is built.** §G1–§G12 are what is
+proposed and are meant to be left as written once the proposals in §G12 are
+taken; what happens then goes below them, the way `m1a-wire.md` §B14 and
+`m1a-c-spike.md` §X12 do.
+
+This is M1b's spine. `DESIGN.md` §9 names the milestone **"Classes in the
+Haskell fork"** and gives it seven verbs — parse `Eq a =>` constraints,
+elaborate witnesses, derive instances structurally, replace the `SuperType`
+enum with closed `Num`/`Integral`/`Fractional`, implement the defaulting rule,
+specialize for JS, and rewrite `core` against the new signatures, `Int` and
+`String` — plus two the review added: `Source` on the JS runtime (D71) and
+`geng protobuf` with a Geng runtime library (K5). `Task.bracket`, `finally`,
+`concurrent` and `race` were a bolt-on that D57 scheduled into M1b and are done
+(`m1b-bracket.md`); this is the rest of it.
+
+Governing decisions: **D10** (classes are derivation-only in v1, opening later
+is additive), **D11** as amended by `classes.md` §0 (a closed mechanism with
+**one fixed defaulting rule**), **D53** (`@derive` and `instance` syntax),
+**D54** (M1b implements real instance declarations, restricted to first-party
+packages, with recursive resolution and a Paterson termination check), **D70**
+(who may declare a class), **D9** and **R1** (full monomorphization, which is
+what a class *becomes* on the way out), **D41**/**C11** (Core→Core passes are
+Haskell through M1b, and the golden test compares **pre-pass** Core), **D22**
+(M1 is split because this is typechecker surgery), **D2** and **D8** (the `Int`
+and `String` rewrites that ride along), **D86** (the fork has two frontends and
+both parse the language).
+
+**What the deliverable is.** Not "the compiler accepts `Eq a =>`". It is
+**`core` written against constrained signatures and published**, which is the
+one thing M1a deliberately deferred and the reason `core` has stayed
+unpublished. Everything below is scoped by what that sentence needs.
+
+---
+
+## G1 · The IR is finished and the frontend has not started
+
+The two ends of this milestone are in opposite states, and it is worth being
+precise about which, because it changes what the work is.
+
+**Core already carries classes, completely.** `Core/AST.hs` has `ClassDecl`
+with its methods and an `Openness`, `InstanceDecl` with its head, its methods
+and an `Origin` of `Derived` or `Written`, `Constraint = CClass QualName Type`,
+and `TForall ![Name] ![Constraint] !Type`. `Core/Pretty.hs` prints them,
+`Core/Wire/Encode.hs` and `Core/Wire/Decode.hs` round-trip them, and
+`schema/geng/core/v5.proto` has had `ClassDecl`, `InstanceDecl`, `Openness` and
+`Constraint` since C10 was written. `Core.Module` has `_moduleClasses` and
+`_moduleInstances` fields.
+
+Both fields are `[]`. `Core/Lower/Module.hs:76` sets them so, and
+`Core/Lower/Type.hs:70` lowers every annotation to `TForall vars [] …` under a
+comment that says why:
+
+> The constraint list is empty and stays empty until M1b: D10's constraints do
+> not exist in the language yet, and Gren's `number`, `comparable` and
+> `appendable` arrive here as ordinary type variables whose names happen to be
+> special. Turning those into `Core.CClass` is M1b's `SuperType` work, not
+> something to guess at now.
+
+So the IR, the serializer, the schema, the pretty-printer and the golden test
+all have a place for classes already, and nothing downstream of Core has to be
+designed. **This milestone fills three empty lists.**
+
+**The frontend has not started, and it fails earlier than expected.** A
+one-line probe against the fork:
+
+```gren
+same : Eq a => a -> a -> Bool
+same x y =
+    x == y
+```
+
+```
+-- EXPECTING DEFINITION ---
+4| same : Eq a => a -> a -> Bool
+               ^
+```
+
+That is the *parser*, not the typechecker. `Parse/Type.hs` (181 lines) parses a
+type expression and stops at `=>` because nothing in `Src.Type_` can hold what
+follows. The first verb of the milestone is untouched, and the work starts one
+layer earlier than `DESIGN.md`'s "typechecker surgery in `Type/Type.hs`,
+`Type/Constrain/`, `Type/Solve.hs` and much of `Reporting/`" suggests.
+
+## G2 · What is on disk, measured
+
+| | lines | what it is |
+|---|---|---|
+| `Parse/Type.hs` | 181 | the type-expression parser; four callers parse annotations through `Type.expression` |
+| `Parse/Declaration.hs` | 265 | where a top-level annotation and a `type`/`type alias` are parsed; where `class`, `instance` and `@derive` would go |
+| `AST/Source.hs` | — | `Src.Type_` has six constructors and no constraint; `Src.Value` carries `Maybe (Type, comments)` |
+| `Canonicalize/Type.hs` | 103 | `Src.Type` → `Can.Type` |
+| `AST/Canonical.hs` | — | `Can.Type` has five constructors and no constraint; `Can.Annotation = Forall FreeVars Type` |
+| `Type/` | 3,482 | the whole inference engine, ten files |
+| `Type/Constrain/Expression.hs` | 658 | where an annotation becomes constraints |
+| `Reporting/Error/Type.hs` | 1,814 | 26 lines name `Super`, 25 more name one of the four |
+| `Gren/Interface.hs` | 217 | `_values`, `_unions`, `_aliases`, `_binops` — and no instances |
+| `Core/Lower/Type.hs` | 98 | emits `TForall vars [] …` |
+| `Core/Lower/Module.hs` | 377 | sets `_moduleClasses = []`, `_moduleInstances = []` |
+
+**`SuperType` is 106 references across seven files** — `Type/Type.hs`,
+`Type/Unify.hs`, `Type/Solve.hs`, `Type/Occurs.hs`, `Type/Error.hs`,
+`Reporting/Error/Type.hs`, and the fork's own `Core/Lower/Type.hs`. That is the
+number to hold in mind when reading "replace the `SuperType` enum": it is not a
+data-type swap, it is 106 sites.
+
+**`core` is 30 modules and 15,421 lines of Gren, plus 17 kernel JavaScript
+files.** The three magic type variables appear **246 times** across **20 of the
+30 modules** — `number` 116, `comparable` 126, `appendable` 4, `compappend` 0.
+Every one of those is a signature that changes.
+
+**There is no defaulting anywhere.** `grep -ri default Type/` returns nothing.
+`classes.md` §0's rule is new machinery with no existing shape to extend, which
+is the opposite of the `SuperType` situation and wants a different kind of
+care.
+
+**The second frontend is 4,950 lines.** `gren-lang/compiler-common` is the
+Gren-language parser `geng fmt` reads with (D86), 21 modules, and its
+`Compiler/Parse/Type.gren` is 254 lines against the Haskell's 181. Every syntax
+addition here lands twice, and `harness/fmt.py` is the gate that says they
+agree. §G9.
+
+## G3 · How the magic works today, and why that is the hard part
+
+Gren has three constrained type variables and they are **name-based magic in
+both directions**.
+
+Going in: `Type/Solve.hs:458` reads a type variable's *name* and, if
+`Name.isNumberType` says it starts with `number`, makes it a
+`FlexSuper Number`. `Data/Name.hs` has `isNumberType`, `isComparableType`,
+`isAppendableType` and `isCompappendType`, each a prefix test.
+
+Coming out: `Type/Type.hs:522`'s `getFreshSuperName` invents the names back —
+`number`, `number2`, `comparable`, `appendable` — so an error message can talk
+about them.
+
+In between, `SuperType` is a four-constructor enum — `Number`, `Comparable`,
+`Appendable`, `CompAppend` — living **inside `Content`**, the payload of a
+unification variable:
+
+```haskell
+data Content
+  = FlexVar (Maybe Name.Name)
+  | FlexSuper SuperType (Maybe Name.Name)
+  | RigidVar Name.Name
+  | RigidSuper SuperType Name.Name
+  | Structure FlatType
+  | Alias ModuleName.Canonical Name.Name [(Name.Name, Variable)] Variable
+  | Error
+```
+
+That is the crux of the milestone, and it is worth stating plainly rather than
+discovering during the work:
+
+> **A constraint is currently a property of a *variable*, resolved by
+> unification. A class constraint is a property of a *type*, resolved by a
+> solver that runs alongside unification and can fail for reasons unification
+> has no vocabulary for.**
+
+`Type/Unify.hs` knows how to unify `FlexSuper Number` with `Int` because
+membership is four hardcoded cases. It does not know how to ask "does
+`Array (Maybe Int)` have an `Eq` instance", because that question needs the
+instance environment, recursion, and a termination argument — D54's three
+bullets, none of which is unification.
+
+Two consequences the plan has to absorb. **Constraint solving is a second
+phase**, deferred until a variable's structure is known, which means carrying
+unsolved constraints through `Type/Solve.hs`'s rank-based generalization —
+the part of the engine that is genuinely subtle. And **`CompAppend`
+disappears**: it exists only because `comparable` and `appendable` can be
+wanted at once, and `(Eq a, Ord a) => …` (§1.3) says that in the language
+instead.
+
+## G4 · The seven verbs, priced
+
+Ordered by what each depends on rather than by `DESIGN.md`'s sentence order.
+
+### 1. Parse constraints, and the two new declarations
+
+`Src.Type_` gains nothing; the **annotation** does. A constraint is not part of
+a type, it qualifies one, and `Can.Annotation = Forall FreeVars Type` already
+has the shape — `FreeVars = Map Name ()`, a set of bound variables whose payload
+is unit. **That unit is where the constraints go**: `Map Name [Class]`. 38
+references to `FreeVars` across the compiler is the blast radius, and most of
+them are `Map.keys`.
+
+Also parsed here: `class`, `instance` and `@derive` (D53), in
+`Parse/Declaration.hs`. Nothing in `Parse/` handles `@` today.
+
+*Cost: small, and doubled by §G9.*
+
+### 2. Replace `SuperType` — 106 sites
+
+The enum becomes a class name and membership becomes a lookup. `classes.md`
+§1.2 keeps `Num`, `Integral`, `Fractional` and `Bits` **closed**, and that is
+the load-bearing simplification: closed membership is a table, not inference,
+and needs no superclass entailment even though `Integral a` implies `Num a`.
+
+`Appendable` has no successor and is barely there: `++` is dropped by **D13**,
+and the four `appendable` occurrences measured in §G2 are *one signature and its
+doc comment* — `Basics.append : appendable -> appendable -> appendable`. A
+quarter of the magic deletes rather than migrates, and it is the quarter that
+would otherwise have needed a class with two instances and no third.
+
+*Cost: the single largest mechanical change in the milestone, and the one most
+likely to be underestimated because "replace an enum" sounds like a type
+signature.*
+
+### 3. Elaborate witnesses
+
+New. The instance environment, resolution including the recursive case
+(`Eq a => Eq (Array a)`), and D11's Paterson termination check with no escape
+hatch (D54).
+
+*Cost: the largest new-code item, and the one with no existing shape to copy.*
+
+### 4. Derive instances structurally
+
+`@derive` on a declaration; the structural rule of `classes.md` §2.1; §2.5's
+rule that abstract types do **not** implicitly derive, which is a correctness
+requirement rather than a convenience. Output is `InstanceDecl` with
+`Origin = Derived`, which Core already distinguishes from `Written`.
+
+*Cost: moderate, and it is the part `core` uses most.*
+
+### 5. The defaulting rule
+
+New, `classes.md` §0. An unresolved `Num a` defaults to `Int`, an unresolved
+`Fractional a` to `Float`, a variable constrained by both `Fractional` and
+`Integral`/`Bits` is a type error, and a variable that is unresolved and not
+defaultable is an ambiguity error naming the variable (D12).
+
+§0 is emphatic that this is **not** a corner case — `inspect (1 + 2)`,
+`Array.length [1, 2, 3]` and `1 < 2` are all ambiguous, and monomorphization
+cannot help because it runs after type checking. It runs at generalization
+time, which is `Type/Solve.hs`, which is the file with the ranks in it.
+
+*Cost: small in code, high in placement risk.*
+
+### 6. Specialize for JS
+
+D9 and R1 monomorphize; C11 says the pass is Haskell at M1b and Geng at M2, and
+D41 accepts writing it twice. The pass consumes `_moduleClasses` and
+`_moduleInstances` and hands the backend monomorphic Core — which is why
+`Generate/CoreJS.hs` mentions neither, and why that silence is correct rather
+than a gap. The golden test compares **pre-pass** Core (C11), so the classes
+are visible to it and invisible to the backend.
+
+*Cost: large, and the one item that could be deferred behind dictionary-passing
+if the schedule demands it — at the cost of R1's bundle-size claim, which
+§G12 leaves open.*
+
+### 7. Rewrite `core`
+
+246 magic type variables across 20 modules, plus D2's `Int` (four integer types,
+wrapping, the `checked*` family), D8's opaque `String`, `Char.fromCode` becoming
+`Maybe`, the `Math` split, the module departures of P2, and `Console`. This is
+where the corpus turns green.
+
+*Cost: the longest single item by wall-clock, and almost entirely mechanical
+once 1–6 exist.*
+
+## G5 · The order, and the one place it is forced
+
+1–2 first and together: the parser has nothing to produce until `Content` has
+somewhere to put it, and `SuperType` has nothing to become until the parser can
+name a class. 3 and 4 next, in either order, though 4 is easier to test because
+`core` is full of derived instances and empty of written ones. 5 after 3,
+because defaulting is a decision about *unsolved constraints* and there are
+none until there is a solver. 6 after 5, because a specializer needs every type
+closed. 7 last, and it is the only item that cannot be partially landed: `core`
+does not compile halfway.
+
+**The forced constraint is that 7 cannot be split from 2.** The moment
+`SuperType` stops meaning `number`, every one of the 246 sites in `core` is a
+compile error, and `core` is what the compiler is built against
+(`gren.json` takes it as a `local:` path, `m1a-fmt.md` §F10). So there is a
+window in which nothing builds, and it closes only when both ends are done. The
+mitigation is to make it short and to know it is coming, not to pretend it is
+avoidable.
+
+## G6 · Instances have to cross a module boundary, and nothing carries them
+
+`Gren/Interface.hs` publishes four maps — `_values`, `_unions`, `_aliases`,
+`_binops` — keyed by name and restricted by the module's export list. Instances
+fit none of that, for a reason worth stating: **an instance is not exported, it
+is global.** A module that defines `instance Eq a => Eq (Array a)` makes that
+true for every module that transitively depends on it, whether or not anything
+is named in an `exposing` list.
+
+So `Interface` grows a fifth field that `restrict` does not restrict, and the
+instance environment is assembled from the transitive closure of a module's
+dependencies rather than from its direct imports. D11's orphan rule is what
+keeps that sound, and D54 defers the orphan rule to D10's opening — which is
+safe only because instances outside first-party packages are *rejected* at M1b
+(§8.3), so the closure cannot contain a conflict.
+
+**That is a real dependency between two decisions that are written far apart**,
+and it is the reason §8.3's restriction is load-bearing rather than
+conservative. Worth a sentence in `classes.md` when this lands.
+
+## G7 · What `core` needs from itself
+
+`classes.md` §8.4's argument for real instance declarations at M1b is that
+`core` needs `instance Eq a => Eq (Array a)` and a hardcoded privileged list
+cannot express a recursive instance. The measurement backs it: `Array`, `Dict`,
+`Set`, `Maybe`, `Result`, `Json.Decode` and `Json.Encode` all appear in the
+20-module list, and the container types among them are exactly the recursive
+cases.
+
+`Dict` and `Set` are the sharp ones. Their keys become `Ord k` (P2's module
+table), which means `Dict.insert : Ord k => k -> v -> Dict k v -> Dict k v` —
+a constraint on a data structure's every operation, and the first place a
+Geng program will *feel* classes rather than merely typecheck against them.
+
+## G8 · Two corpus divergences that are class questions, not arithmetic ones
+
+Nine of the corpus's twenty-one accept cases diverge, and they are the M1b work
+list written as tests. Seven are D2/D8/U2. **Two are this document's**:
+
+- `accept/float-eq-total` — `Ord Float` is not antisymmetric on stock, because
+  `compare` is JS `<`. A2 makes the derived ordering total.
+- `accept/float-nan-dict-key` — a NaN key makes `Dict` lose entries it still
+  lists, which is the same defect seen through a container.
+
+Both flip when `Ord` is a real class with a derived instance for `Float` that
+`arithmetic.md` A2 specifies, rather than when `Int` changes width. Worth
+separating, because they will otherwise look like they are waiting on D2 and
+they are not.
+
+`accept/char-fromcode-invalid` is skipped waiting on `char-fromcode-maybe`,
+which is one signature in verb 7.
+
+`classes.md` §8.5 names seven more cases, none written:
+`accept/derive-abstract`, `reject/derive-transparent`,
+`accept/instance-recursive`, `reject/instance-nontermination`,
+`reject/instance-third-party`, `reject/class-third-party`, and
+`reject/higher-kinded-class` — the last of which must fail as a **kind** error
+and stay failing after D10 opens, which is a different assertion from the other
+two rejections and is why it is listed separately.
+
+## G9 · Everything syntactic lands twice
+
+D86 gave the fork a second frontend: `gren-lang/compiler-common`'s Gren-language
+parser, 21 modules and 4,950 lines, which `geng fmt` reads with and which
+`harness/fmt.py` holds to agreement with the Haskell one. `class`, `instance`,
+`@derive` and `=>` are four syntax additions, and each has to be parsed,
+represented, formatted and round-tripped in both.
+
+This is a cost and it is also the milestone's best early warning. §F10 recorded
+that the two parsers disagreeing is how `core#138` and `core#144` were found;
+constraint syntax is the first thing since the fork began that adds *new*
+grammar to both, and `harness/fmt.py` will say so the first time they differ.
+The formatter's own rule (D62 — where a construct may be flat or expanded the
+author's choice is preserved) has to be decided for a constraint list before
+any of it is written down.
+
+## G10 · What stops being true when this lands
+
+**Stock Gren stops being an oracle.** `DESIGN.md` §9: D2, D8 and the class
+signatures deliberately diverge, and from that point cross-backend agreement is
+all the harness proves — four backends agreeing on a wrong answer is a passing
+test. The corpus's answer is `docs/arithmetic.md`'s tables, which is why they
+were written first.
+
+The harness should say this rather than leave it in a document: `stock-gren`'s
+role changes from *oracle* to *record of where the fork went*, and the target's
+docstring already anticipates it ("it stops being an oracle at M1b"). The first
+D2 commit is when that sentence has to become the truth rather than a plan.
+
+**`core` gets published.** It has been unpublished through all of M1a on
+purpose (D22), and this is the milestone that ends that.
+
+## G11 · What this brief is not about
+
+Three things `DESIGN.md` puts in M1b that are independent of classes and want
+their own briefs, listed so the boundary is explicit:
+
+- **`Source` on the JS runtime** (D71, `ffi.md` F4) and the TEA rebuild that
+  depends on it (P3). The register's named risk: the least-exercised mechanism
+  in the design, and every `Sub`-shaped program depends on it.
+- **`geng protobuf` and a Geng protobuf runtime** (K5). Needed before M2 starts
+  and never scheduled.
+- **The Unicode table generator** (U2) and the bundle-size measurement of its
+  three tables under R1, which rides with D8 in verb 7.
+
+## G12 · The proposals to take
+
+1. **A constraint is a qualified annotation, not a type.** `Can.Annotation`'s
+   `FreeVars` payload becomes the constraint list; `Src.Type_` is untouched.
+2. **`CompAppend` is deleted rather than migrated**, and `Appendable` with it.
+   `++` is gone (D13) and its one remaining user is `Basics.append`;
+   `(Eq a, Ord a) => …` (§1.3) is what replaces the compound super.
+3. **Constraint solving is a phase after unification**, carrying unsolved
+   constraints through generalization, rather than an extension of
+   `Type/Unify.hs`.
+4. **`Interface` grows a fifth field that `restrict` does not restrict**, and
+   the instance environment is the transitive closure of dependencies (§G6).
+5. **Verbs 1 and 2 land together, and 7 lands with 2** (§G5) — the window in
+   which `core` does not build is planned rather than discovered.
+6. **The formatter's rule for a constraint list is decided before the parser is
+   written**, in both frontends, so §G9's gate has something to hold.
+
+One thing was fixed while passing: `classes.md` §1 opened "Six, in two groups"
+and then listed seven — `Bits` was added by M0's amendment in §1.2 and the count
+had not been updated with it.

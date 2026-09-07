@@ -690,6 +690,48 @@ from a run.
       fresh `artifactKey` and a fresh directory. Stock has the same problem with
       `packages/` and neither has a `gren clean`.*
 
+### M1b — classes, the milestone's spine
+
+- [ ] **Classes in the Haskell frontend** — `DESIGN.md` §9's seven verbs, and
+      `docs/m1b-classes.md` is the brief (2026-09-07, nothing built). §G12 has
+      six proposals to take before any code moves.
+
+      *__The two ends are in opposite states__ (§G1). Core is finished:
+      `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
+      and `TForall ![Name] ![Constraint] !Type` all exist, are pretty-printed,
+      are in `v5.proto` and round-trip through the wire codec — and
+      `Core/Lower/Module.hs:76` fills `_moduleClasses` and `_moduleInstances`
+      with `[]` while `Core/Lower/Type.hs:70` emits `TForall vars [] …` under a
+      comment saying M1b is when that changes. The milestone fills three empty
+      lists. The frontend, meanwhile, does not parse `=>` at all: the probe
+      fails in the __parser__ with `EXPECTING DEFINITION`, one layer earlier
+      than "typechecker surgery" suggests.*
+
+      *__Measured__ (§G2): `SuperType` is __106 references across seven files__,
+      one of them the fork's own `Core/Lower/Type.hs` — "replace the enum" is
+      106 sites, not a data-type swap. `core` is 30 modules and 15,421 lines,
+      and the three magic type variables appear __246 times across 20 of
+      them__. There is __no defaulting anywhere__ in `Type/`, so `classes.md`
+      §0's rule is new machinery rather than an extension. And every syntax
+      addition lands __twice__, because `compiler-common` is a second frontend
+      of 4,950 lines that `harness/fmt.py` holds to agreement (D86).*
+
+      *__The one forced ordering__ (§G5): verb 7 cannot be split from verb 2.
+      The moment `SuperType` stops meaning `number`, all 246 sites in `core`
+      are compile errors, and `core` is what the compiler is built against —
+      so there is a window in which nothing builds, and the plan is to make it
+      short rather than to pretend it is avoidable.*
+
+      *__Two things the brief found that were not written down__: instances are
+      __global, not exported__, so `Gren.Interface`'s four restricted maps have
+      no shape for them and the instance environment is the transitive closure
+      of dependencies — which is sound at M1b only because §8.3 rejects
+      third-party instances, making that restriction load-bearing rather than
+      conservative (§G6). And two of the corpus's nine divergences —
+      `float-eq-total`, `float-nan-dict-key` — are __`Ord` questions, not D2
+      ones__, and will otherwise look like they are waiting on the integer
+      rewrite (§G8).*
+
 ### M1b — resource safety in `Task`
 
 - [x] **`Task.bracket` and `Task.finally` in `core`** (D57, D103–D106,
