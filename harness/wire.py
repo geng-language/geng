@@ -10,7 +10,7 @@ written frontends produce **byte-identical** Core for the same program. There is
 one frontend today, so that test cannot run. What can run is the half of it that
 does not need a second *frontend* — a second **codec**.
 
-So this file is one. It parses `schema/geng/core/v3.proto` and drives a
+So this file is one. It parses `schema/geng/core/v4.proto` and drives a
 protobuf encoder and decoder from the schema alone, in a different language,
 written to a different strategy: the Haskell reader walks the schema's fields in
 order and takes each one if it is next (which is how it enforces rule 1 for
@@ -29,7 +29,8 @@ Five checks, and two of them are reports rather than pass/fail:
      the check structural equality cannot make: a field written at the wrong
      position round-trips through equality perfectly.
   3. **The reader refuses.** A table of authored malformed files — §B7's list,
-     one entry per rule, plus D92's table invariants — fed to *both* readers.
+     one entry per rule, plus the three tables' invariants — fed to *both*
+     readers.
      The Haskell one through `GENG_WIRE_READ`, which is a debug hook in the
      shape `GENG_DUMP_LINK` already has; this one directly. Both must refuse
      (bar one case the schema cannot express, marked and explained), and the
@@ -70,18 +71,18 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-SCHEMA = REPO / "schema" / "geng" / "core" / "v3.proto"
+SCHEMA = REPO / "schema" / "geng" / "core" / "v4.proto"
 OUT = HERE / "wire"
 WORK = Path(tempfile.gettempdir()) / "geng-wire"
 
 MAGIC = b"GENGCORE"
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 # --------------------------------------------------------------------------
 # the schema
 #
-# A parser for the dialect `v3.proto` uses and no more: message, enum, oneof,
+# A parser for the dialect `v4.proto` uses and no more: message, enum, oneof,
 # optional, repeated, and comments. It is deliberately strict -- an unexpected
 # line is an error rather than something skipped -- because a schema this file
 # silently half-understood would make check 1 a check of nothing.
@@ -420,6 +421,7 @@ def decode_message(
     if name == "Module":
         check_string_table(out.get("strings", []), base)
         check_qual_table(out.get("names", []), out.get("strings", []), base)
+        check_type_table(out.get("types", []), schema, base)
 
     census.add_own(name, prefix + len(data) - sub_bytes, in_type)
     return out
@@ -451,6 +453,90 @@ def check_qual_table(names: list[dict], strings: list[bytes], base: int) -> None
             "(author, project, module, name) order"
         )
     del strings
+
+
+def check_type_table(types: list[dict], schema: Schema, base: int) -> None:
+    """D94's two invariants: no forward reference, and the stated order.
+
+    __By height, then by content: the constructor's tag, then the member's
+    fields left to right, each list by its length and then element by element,
+    and every leaf as its index in the table it points into.__
+
+    Comparing a leaf by its index is comparing the content, for the reason
+    `check_qual_table` gives: each table before this one is sorted by its own
+    content, so index order is content order. This one adds the same argument
+    about itself — an entry's children are entries before it, already ordered.
+
+    __This is the one place the schema's blind spot is worked around by hand.__
+    A `uint32` in the `.proto` cannot say it is a type index, so which of
+    `TCon`'s fields are children is written out below rather than derived. It
+    buys the check the Haskell reader gets for free from resolving as it reads:
+    a forward reference here is an entry naming a type that does not exist yet.
+    """
+    members = {f.name: f.tag for f in schema.messages["Type"].fields}
+
+    def children(entry: dict) -> list[int]:
+        """The type indices one entry names, in the order the key wants them."""
+        member, val = one_member(entry)
+        if member == "var":
+            return []
+        if member == "con":
+            return list(val.get("args", []))
+        if member == "fun":
+            return list(val.get("args", [])) + [val.get("result", 0)]
+        if member == "record":
+            return [f.get("type", 0) for f in val.get("fields", [])]
+        return [c.get("type", 0) for c in val.get("constraints", [])] + [val.get("body", 0)]
+
+    def one_member(entry: dict):
+        """The oneof's member and its value -- a submessage, or an int for `var`."""
+        for member in members:
+            if member in entry:
+                return member, entry[member]
+        raise Invalid(f"byte {base}: a type table entry has no member set")
+
+    heights: list[int] = []
+    for i, entry in enumerate(types, start=1):
+        for child in children(entry):
+            if child == 0 or child >= i:
+                raise Invalid(
+                    f"byte {base}: type table entry {i} names type index {child}, "
+                    "which is past the end of the table"
+                )
+        heights.append(1 + max((heights[c - 1] for c in children(entry)), default=0))
+
+    def counted(items: list[list[int]]) -> list[int]:
+        return [len(items)] + [n for item in items for n in item]
+
+    def key(entry: dict) -> list[int]:
+        member, val = one_member(entry)
+        tag = members[member]
+        if member == "var":
+            return [tag, val]
+        if member == "con":
+            return [tag, val.get("name", 0)] + counted([[a] for a in val.get("args", [])])
+        if member == "fun":
+            return (
+                [tag]
+                + counted([[a] for a in val.get("args", [])])
+                + [val.get("result", 0)]
+            )
+        if member == "record":
+            row = [1, val["row"]] if "row" in val else [0]
+            fields = [[f.get("field", 0), f.get("type", 0)] for f in val.get("fields", [])]
+            return [tag] + counted(fields) + row
+        return (
+            [tag]
+            + counted([[v] for v in val.get("vars", [])])
+            + counted([[c.get("class_name", 0), c.get("type", 0)] for c in val.get("constraints", [])])
+            + [val.get("body", 0)]
+        )
+
+    keys = [(h, key(t)) for h, t in zip(heights, types)]
+    if any(a >= b for a, b in zip(keys, keys[1:])):
+        raise Invalid(
+            f"byte {base}: the type table is not in ascending (height, content) order"
+        )
 
 
 def check_string_table(strings: list[bytes], base: int) -> None:
@@ -603,21 +689,21 @@ def encode_file(schema: Schema, module: dict) -> bytes:
 
 
 def valid_minimum() -> bytes:
-    """The smallest well-formed Core file: a module with an empty name and
-    neither table, which is legal — a table with no entries is an absent
+    """The smallest well-formed Core file: a module with an empty name and none
+    of the three tables, which is legal — a table with no entries is an absent
     repeated field, not an empty one.
 
-    `Module.name` is tag 3 in version 3: tag 1 is the string table and tag 2 is
-    the qualified-name table, both of which have to precede anything indexing
-    into them, which rule 1 arranges for free.
+    `Module.name` is tag 4 in version 4: tags 1, 2 and 3 are the string, name
+    and type tables, each of which has to precede anything indexing into it,
+    which rule 1 arranges for free.
     """
     return MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY
 
 
-MODULE_NAME_EMPTY = bytes([0x1A, 0x00])  # Module.name = ModuleName{}
+MODULE_NAME_EMPTY = bytes([0x22, 0x00])  # Module.name = ModuleName{}
 
 # Module.name whose `author` is string index 1, which needs a table to resolve.
-MODULE_NAME_INDEX_1 = bytes([0x1A, 0x02, 0x08, 0x01])
+MODULE_NAME_INDEX_1 = bytes([0x22, 0x02, 0x08, 0x01])
 
 
 def strings(*items: bytes) -> bytes:
@@ -633,9 +719,23 @@ def qual_entry(author: int) -> bytes:
 
 
 def rec_group(payload: bytes) -> bytes:
-    """Module.defs_rec (tag 9) holding one RecGroup — the vehicle for rule 3,
+    """Module.defs_rec (tag 10) holding one RecGroup — the vehicle for rule 3,
     since `RecGroup.names` is a packed repeated uint32."""
-    return bytes([0x4A, len(payload)]) + payload
+    return bytes([0x52, len(payload)]) + payload
+
+
+def type_var(index: int) -> bytes:
+    """One Module.types entry (tag 3): a `TVar` naming one string index."""
+    body = bytes([0x08, index])
+    return bytes([0x1A, len(body)]) + body
+
+
+def type_fun(result: int) -> bytes:
+    """One Module.types entry: a `TFun` of no arguments naming one type index,
+    which is the cheapest way to write a reference from inside the table."""
+    fun = bytes([0x10, result])
+    body = bytes([0x1A, len(fun)]) + fun
+    return bytes([0x1A, len(body)]) + body
 
 
 # Each entry is (name, bytes, what the Haskell reader must say, who must refuse
@@ -643,12 +743,12 @@ def rec_group(payload: bytes) -> bytes:
 # HASKELL_ONLY and are a real limit rather than an oversight.
 #
 # **The schema cannot say which `uint32` is an index.** D92 made thirty fields
-# indices into `Module.strings` and D93 made twenty more indices into
-# `Module.names`, and in the `.proto` they are ordinary `uint32`s —
-# indistinguishable from `Ctor.tag`, `Span.start_row` or `EPrim.op`. So a codec
-# driven by the schema alone can check the framing, the ordering, the presence
-# rules and both tables' own invariants, and it cannot check that an index
-# points at anything. That is the second layer B6 predicted interning would put
+# indices into `Module.strings`, D93 made twenty more indices into
+# `Module.names` and D94 another twelve into `Module.types`, and in the
+# `.proto` they are ordinary `uint32`s — indistinguishable from `Ctor.tag`,
+# `Span.start_row` or `EPrim.op`. So a codec driven by the schema alone can
+# check the framing, the ordering, the presence rules and the three tables' own
+# invariants, and it cannot check that an index points at anything. That is the second layer B6 predicted interning would put
 # on any generated codec, showing up in the one place it could be measured
 # rather than argued about.
 BOTH = "both"
@@ -675,12 +775,12 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     ),
     (
         "unknown-field",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x00]),
-        "unknown field 14",
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x7A, 0x00]),
+        "unknown field 15",
         BOTH,
     ),
     (
-        # name (3), then an empty Main (13), then an empty RecGroup (9). All
+        # name (4), then an empty Main (14), then an empty RecGroup (10). All
         # three are well-formed on their own; only the order is wrong.
         #
         # The direction matters, and it is a property of the sequential reader
@@ -692,8 +792,8 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         MAGIC
         + bytes([SCHEMA_VERSION])
         + MODULE_NAME_EMPTY
-        + bytes([0x6A, 0x00])
-        + bytes([0x4A, 0x00]),
+        + bytes([0x72, 0x00])
+        + bytes([0x52, 0x00]),
         "out of order",
         BOTH,
     ),
@@ -707,13 +807,13 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # ModuleName.author written as index 0, which is the empty string and
         # therefore the default, and therefore must be absent.
         "present-with-default",
-        MAGIC + bytes([SCHEMA_VERSION, 0x1A, 0x02, 0x08, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x22, 0x02, 0x08, 0x00]),
         "holding its default",
         BOTH,
     ),
     (
         "wrong-wire-type",
-        MAGIC + bytes([SCHEMA_VERSION, 0x18, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x20, 0x00]),
         "wrong wire type",
         BOTH,
     ),
@@ -725,7 +825,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     ),
     (
         "truncated-submessage",
-        MAGIC + bytes([SCHEMA_VERSION, 0x1A, 0x04, 0x08, 0x01]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x22, 0x04, 0x08, 0x01]),
         "bytes",
         BOTH,
     ),
@@ -774,7 +874,51 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         MAGIC
         + bytes([SCHEMA_VERSION])
         + MODULE_NAME_EMPTY
-        + bytes([0x52, 0x01, 0x01]),
+        + bytes([0x5A, 0x01, 0x01]),
+        "past the end of the table",
+        HASKELL_ONLY,
+    ),
+    # D94's type table. Two `TVar` entries naming "b" then "a", so the table is
+    # descending by the second component of D94's key.
+    (
+        "type-table-out-of-order",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a", b"b")
+        + type_var(2)
+        + type_var(1)
+        + MODULE_NAME_EMPTY,
+        "ascending (height, content)",
+        BOTH,
+    ),
+    (
+        # The first entry is a `TFun` returning entry 2, which does not exist
+        # yet. This is the whole cost of hash-consing to a reader, and D94's
+        # ordering by height is what makes it impossible in a well-formed file:
+        # a type is taller than everything inside it.
+        "type-table-forward-reference",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + type_fun(2)
+        + type_var(1)
+        + MODULE_NAME_EMPTY,
+        "past the end of the table",
+        BOTH,
+    ),
+    (
+        # Module.instances (tag 8) holds one InstanceDecl whose head is type
+        # index 1, and there is no type table behind it. An InstanceDecl is the
+        # shallowest message in the schema that names a type and requires no
+        # submessage of its own; its class name is what the two entries before
+        # it are for.
+        "type-index-past-the-table",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + qual_entry(1)
+        + MODULE_NAME_EMPTY
+        + bytes([0x42, 0x04, 0x08, 0x01, 0x10, 0x01]),
         "past the end of the table",
         HASKELL_ONLY,
     ),

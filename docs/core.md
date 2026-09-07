@@ -371,10 +371,11 @@ Consequences:
 *`docs/m1a-wire.md` is the brief that executes this, and it is built. It reopens
 nothing here; what it adds is the two things this section does not say — who
 writes the encoder (§B4/D88: not a library, because rule 6 below contradicts the
-proto3 specification) and what the message graph looks like (§B6/D92: a sorted
-string table, whose order is a property of the content and never of a traversal).
-`schema/geng/core/v2.proto` is the schema, `Core.Wire` is the codec, and
-`harness/wire.py` is a second codec driven by the schema alone.*
+proto3 specification) and what the message graph looks like (§B6, D92–D94: three
+sorted tables — strings, qualified names and types — each ordered by a property
+of the content and never by a traversal). `schema/geng/core/v4.proto` is the
+schema, `Core.Wire` is the codec, and `harness/wire.py` is a second codec driven
+by the schema alone.*
 
 *Two of the seven rules below turned out to say more than they look like they
 say. **Rule 6 is why no library can be used at all** (D88): preserving unknown

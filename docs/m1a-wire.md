@@ -1005,3 +1005,143 @@ Not taken. Third time of asking, and the ranking has been different each time:
 2. **Spans**, 22.5%, where the lever is delta encoding rather than a table.
 3. **The `Type` wrapper alone**, if a table is too much: inlining the `oneof`
    into its parents is roughly half of item 1 for much less machinery.
+
+## B21 · The type table, and the fourth measurement — **D94**
+
+**D94 · Types are interned and hash-consed; spans are next and are not taken.**
+`Module` carries a table of every `Type` it mentions, once, **including every
+type nested inside another** — and a nested type is written as an index into
+that same table, not inline. Every field that held a `Type` in version 3 holds a
+1-based index into it. Schema version 4.
+
+This is §B6's original second table, arriving fourth: §B19 put a name table
+ahead of it and §B20 put it back at the top with 56.3% of the file. The
+measurement it rests on is the sharing itself — **83,566 type occurrences in the
+corpus are 4,084 distinct types**, twenty occurrences apiece, and version 3
+wrote each one out at every occurrence.
+
+### The order, and why it has a first key the other two did not
+
+> **By height, then by content: the constructor's tag, then the member's fields
+> left to right, each list compared by its length and then element by element,
+> and every leaf compared as its index in the table it points into.**
+
+Two things in that sentence are new and one is not.
+
+**The leaves are indices, and it is still an order over the content.** D93's
+rule was that a sort key is stated over the content and never over the encoded
+bytes. A type's leaves are strings and qualified names, both of which are
+already indices — and index order *is* content order, because each of those
+tables is itself sorted by its content. So the whole key below the tag is
+integers, and nothing about C6 is given up to get there. That is the third
+table's dividend: the rule that made the first two reproducible makes the third
+one cheap.
+
+**Height is the first key, and it is not an aesthetic choice.** Hash-consing
+means an entry references other entries, so the table has to be topologically
+ordered or a reader cannot resolve an entry when it reaches it. A type is taller
+than every type inside it, so ordering by height *is* that topological order —
+and within one height every child already has an index, which is what lets the
+rest of the key be integers rather than a recursive comparison.
+
+**A list is compared by its length first**, which looks like a detail and is
+load-bearing. Without it the key is ambiguous: `TForall` with two variables and
+no constraints and `TForall` with one variable and one constraint would flatten
+to the same four integers. Length-prefixing every list makes the key injective,
+which is what stops the sort from silently falling back on whatever order the
+encoder's `Set` happened to produce.
+
+### §B6 argued for whole entries, and the measurement says the opposite
+
+§B6 decided this on reasoning, and said so plainly: entries are **whole types,
+not hash-consed**, because hash-consing "gives up only the sharing *inside* a
+type, which is small" and because "the reader would need two passes". Both
+halves are wrong, and only building it could say so.
+
+| the table, 63 modules | bytes |
+|---|---|
+| whole entries — a nested type written out inside its parent | 183,612 |
+| hash-consed — a nested type as an index | **41,430** |
+
+**The sharing inside a type is 4.4×**, not small. It is 142,182 bytes, which is
+15% of the whole version-3 file — more than the string table and the name table
+put together cost. The reason it is large is the same reason the whole table is:
+`Basics.Int` is not just a type ten thousand expressions have, it is a type
+that appears inside hundreds of *other* types, and whole entries write it out
+again in each of them.
+
+**And the reader needs one pass, not two.** §B6 read the topological order as a
+second constraint stacked on the sort; it is the sort's first key, and it hands
+the reader the property for free. `Core.Wire.Decode` reads the table one entry
+at a time with the entries before it already in scope, and an entry naming a
+later one is the ordinary "type index N is past the end of the table" — a hard
+error, with no second pass and no fixup list. The whole cost of hash-consing to
+the reader is that the environment grows while the table is being read.
+
+Whole entries would have left the file at roughly 625,000 bytes against the
+477,949 that was built. That number is computed from the corpus rather than
+built, and it is the only part of this section that is.
+
+### What the gate gained
+
+Three malformed files, which takes the authored corpus to 21 — `type-table-out-of-order`,
+`type-table-forward-reference` and `type-index-past-the-table`. The middle one
+is the interesting one: it is the first case the schema-driven second codec
+refuses that it has to be *told* how to refuse. A `uint32` in the `.proto`
+cannot say it is a type index, so `harness/wire.py` writes out by hand which of
+`TCon`'s and `TFun`'s fields are children — which is exactly the second layer
+§B6 predicted interning would put on any generated codec, one table further on
+than D92 first measured it. The third case stays `HASKELL_ONLY` for the same
+reason the string and name equivalents do: outside the table, an index is
+indistinguishable from `Ctor.tag`.
+
+### The fourth measurement
+
+`harness/wire/SIZES.txt`, 63 modules:
+
+| | v1, flat | v2, strings | v3, + names | v4, + types |
+|---|---|---|---|---|
+| encoded | 3,088,805 | 1,484,152 | 922,056 | **477,949** |
+| against v1 | — | −52% | −70% | **−84.5%** |
+| under a `Type` | 80.2% | 70.8% | 56.3% | **8.7%** |
+
+**The one thing that beat its own estimate was the framing.** The model said
+481,967 and the build came in 4,018 bytes under it, in messages whose content
+did not change at all: `App` 7,076 → 6,289, `Abs` 2,987 → 2,796, `Alt` 2,920 →
+2,746, `Bind` 3,303 → 3,156. A message's own bytes are its key and its length
+prefix, and a length prefix is a varint — so shrinking what is inside a message
+shrinks the frame around it. Every version has collected a little of this and
+this is the first one where it was worth naming.
+
+Where the bytes are now:
+
+| | bytes | share |
+|---|---|---|
+| `Span` | 207,224 | **43.4%** |
+| `Expr` | 74,515 | 15.6% |
+| `Module` (mostly the string table's letters) | 45,445 | 9.5% |
+| the type table | 41,430 | 8.7% |
+| the name table (`ModuleName` + `QualName`) | 36,564 | 7.7% |
+
+The three tables and the framing around them are 25.8% of the file, and what
+they index is the rest.
+
+### What the next one would be, in order
+
+Not taken, and for the first time the ranking is not close.
+
+1. **Spans — 43.4%.** `Span` has not moved once: **207,224 bytes in all four
+   versions**, the same bytes it was in the flat encoding, its share going 6% →
+   14% → 22.5% → 43.4% purely by everything around it shrinking. It is now
+   almost half the file and nothing has ever been proposed for it. The lever is
+   **delta encoding against a parent** — a child's span usually starts within a
+   few characters of its parent's — and not a table, because spans are nearly
+   all distinct and interning would replace five small varints with one large
+   one.
+2. **`Expr` framing — 15.6%.** Every expression is a message with a key, a
+   length, a type index and a span, and the last two are now most of what an
+   `Expr` costs. This is not separable from item 1.
+3. **The string table's letters — 9.5%.** What `Module` holds is a module's
+   identifiers spelled out once, which is the irreducible part, and compression
+   rather than structure is the only lever left on it. That is C10's line: the
+   format is not compressed, and the day it is, this is the number it acts on.

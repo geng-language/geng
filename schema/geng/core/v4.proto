@@ -18,8 +18,9 @@
 //   1. Fields serialized in ascending tag order.
 //   2. Minimal varint encoding; no redundant leading continuation bytes.
 //   3. `repeated` scalar fields always packed. Version 1 had no instance of
-//      this rule; version 2 gave it three and version 3 gives it four more, as
-//      each list of names or qualified names became a list of indices.
+//      this rule; version 2 gave it three, version 3 four more and version 4
+//      another four, as each list of names, qualified names or types became a
+//      list of indices.
 //   4. No `map` fields. Maps are `repeated` key-value messages sorted by key.
 //   5. Implicit-presence fields are omitted when they hold their default.
 //      `optional` fields have explicit presence and are written exactly when
@@ -29,24 +30,29 @@
 //   6. Unknown fields are a hard error on read, not preserved.
 //   7. No `Any`, no extensions, no imports.
 //
-// STRINGS AND QUALIFIED NAMES ARE INDICES (D92, D93). Every field that held a `string` in version 1
-// holds a `uint32` here: a __1-based__ index into `Module.strings`, where __0
-// means the empty string__ and is not in the table. One-based is what keeps
-// rule 5 meaning what it meant — an omitted implicit-presence field reads back
-// as index 0, which is the empty string, which is what an omitted `string`
-// meant in version 1.
+// STRINGS, QUALIFIED NAMES AND TYPES ARE INDICES (D92, D93, D94). Every field
+// that held a `string` in version 1 holds a `uint32` here: a __1-based__ index
+// into `Module.strings`, where __0 means the empty string__ and is not in the
+// table. One-based is what keeps rule 5 meaning what it meant — an omitted
+// implicit-presence field reads back as index 0, which is the empty string,
+// which is what an omitted `string` meant in version 1.
 //
 // A `QualName` is the same, one version later: a 1-based index into
-// `Module.names`, with 0 meaning absent.
+// `Module.names`, with 0 meaning absent. A `Type` is the same one version after
+// that: a 1-based index into `Module.types`, with 0 meaning absent — and no
+// type field is optional, so a 0 is always an error.
 //
-// Both were forced by `harness/wire/SIZES.txt`, and the two measurements said
-// different things. In version 1, `ModuleName` alone was __45.6% of the file__
-// and names together were 69%, because a `TCon`'s head is a `QualName` is a
-// `ModuleName` is `gren-lang` + `core` + `Basics` written out, tens of thousands
-// of times. Interning the strings halved the file — and left `ModuleName` and
-// `QualName` at __47.3%__, because what remained was not the letters but the
-// __shape__: a nested message with a key, a length and three varint indices, at
-// every one of those occurrences. Version 3 is that shape removed.
+// All three were forced by `harness/wire/SIZES.txt`, and each measurement said
+// something the previous one could not. In version 1, `ModuleName` alone was
+// __45.6% of the file__ and names together were 69%, because a `TCon`'s head is
+// a `QualName` is a `ModuleName` is `gren-lang` + `core` + `Basics` written out,
+// tens of thousands of times. Interning the strings halved the file — and left
+// `ModuleName` and `QualName` at __47.3%__, because what remained was not the
+// letters but the __shape__: a nested message with a key, a length and three
+// varint indices, at every one of those occurrences. Version 3 is that shape
+// removed, and it put type structure at __56.3%__ — where §B6 had said it would
+// be all along, three measurements later. Version 4 is that: 83,566 type
+// occurrences in the corpus are 4,084 distinct types.
 //
 // THE FILE. A `.corepb` is not a bare message. It is:
 //
@@ -55,10 +61,11 @@
 //     <varint>     the schema version below
 //     <bytes>      one `Module`, to the end of the file
 //
-// SCHEMA VERSION 3. Bumped by hand for any change that is not a pure addition
-// at an unused tag. Version 1 held its strings and its qualified names inline;
-// version 2 interned the strings (D92) and version 3 interns the qualified names
-// (D93). Each changed the type of a class of fields and renumbered `Module`.
+// SCHEMA VERSION 4. Bumped by hand for any change that is not a pure addition
+// at an unused tag. Version 1 held its strings, its qualified names and its
+// types inline; version 2 interned the strings (D92), version 3 the qualified
+// names (D93) and version 4 the types (D94). Each changed the type of a class of
+// fields and renumbered `Module`.
 //
 // __Tags are reused across that bump, and it is not a contradiction of the rule
 // below.__ What that rule protects against is a reader mistaking one version's
@@ -68,11 +75,11 @@
 // type__, so an old file could be read as plausible data rather than refused,
 // and only a fresh tag prevents that.
 //
-// Version 1's own text is in this file's history; nothing on disk holds it, so
-// no reader has to. It is the schema's version and nothing else — not the
-// compiler's, not a build hash, not a timestamp — because byte-identical Core
-// is the gate and a stamp that varies between two builds of one compiler would
-// break it before the second frontend existed.
+// Earlier versions' own text is in this file's history; nothing on disk holds
+// them, so no reader has to. It is the schema's version and nothing else — not
+// the compiler's, not a build hash, not a timestamp — because byte-identical
+// Core is the gate and a stamp that varies between two builds of one compiler
+// would break it before the second frontend existed.
 //
 // TAGS ARE FOREVER, within a version. A tag is never reused while a version
 // lives, the version stamp separates one version's tags from the next's, and an
@@ -84,7 +91,7 @@
 
 syntax = "proto3";
 
-package geng.core.v2;
+package geng.core.v4;
 
 // NAMES
 
@@ -130,6 +137,16 @@ message FileEntry {
 
 // TYPES
 
+// One entry of `Module.types` (D94), and the only place a type is spelled out.
+// Every other appearance of a type in this schema is a `uint32` index into that
+// table — including the ones inside this message, so a `TCon`'s arguments and a
+// `TFun`'s result are indices into the table this entry is itself in.
+//
+// The wrapper is kept rather than inlined into its parents. Version 3's
+// measurement said `Type` and `TCon` were near-equal — 209,428 against 203,240
+// — so the wrapper cost as much as what it wrapped, and inlining the `oneof`
+// was §B20's cheaper third option. The table makes the question small: the
+// wrapper is now paid once per __distinct__ type and not once per occurrence.
 message Type {
   oneof type {
     uint32 var = 1;      // TVar
@@ -143,14 +160,14 @@ message Type {
 // `Int`, `Array a`, `Dict k v`, `MyType a b`.
 message TCon {
   uint32 name = 1;
-  repeated Type args = 2;
+  repeated uint32 args = 2;
 }
 
 // n-ary per C3: the argument list is the function's real arity, not a chain of
 // one-argument arrows to be recovered by analysis.
 message TFun {
-  repeated Type args = 1;
-  Type result = 2;
+  repeated uint32 args = 1;
+  uint32 result = 2;
 }
 
 // Closed when `row` is absent, open with a row variable when it is present.
@@ -162,7 +179,7 @@ message TRecord {
 
 message FieldType {
   uint32 field = 1;
-  Type type = 2;
+  uint32 type = 2;
 }
 
 // Quantification and its constraints together. D11 keeps constraints
@@ -170,12 +187,12 @@ message FieldType {
 message TForall {
   repeated uint32 vars = 1;
   repeated Constraint constraints = 2;
-  Type body = 3;
+  uint32 body = 3;
 }
 
 message Constraint {
   uint32 class_name = 1;
-  Type type = 2;
+  uint32 type = 2;
 }
 
 // DECLARATIONS
@@ -193,7 +210,7 @@ message DataDecl {
 message Ctor {
   uint32 name = 1;
   uint32 tag = 2;
-  repeated Type fields = 3;
+  repeated uint32 fields = 3;
 }
 
 // `classes.md` §2.5. An abstract type derives nothing implicitly.
@@ -211,7 +228,7 @@ message ClassDecl {
 
 message MethodSig {
   uint32 name = 1;
-  Type type = 2;
+  uint32 type = 2;
 }
 
 // `Eq`, `Ord` and `Inspect` are open; `Num`, `Integral`, `Fractional` and
@@ -224,7 +241,7 @@ enum Openness {
 
 message InstanceDecl {
   uint32 class_name = 1;
-  Type head = 2;
+  uint32 head = 2;
   Origin origin = 3;
   repeated MethodImpl methods = 4;
 }
@@ -270,23 +287,60 @@ message Module {
   // content, so byte order was both; a `QualName`'s encoding is four varints,
   // and sorting those would let an index's varint width decide the order.
   repeated QualName names = 2;
-  ModuleName name = 3;
-  repeated FileEntry files = 4;
-  repeated DataDecl data_decls = 5;
-  repeated ClassDecl classes = 6;
-  repeated InstanceDecl instances = 7;
+  // THE TYPE TABLE (D94). Every `Type` the module mentions, once, __including
+  // every type nested inside another__ — and a nested type is written as an
+  // index into this same table, not inline. Everything else in this schema that
+  // was a `Type` in version 3 is a 1-based index into it.
+  //
+  // __Hash-consed, and that is a measurement and not a preference.__ §B6 argued
+  // for whole entries, where a nested type stays written out and only the
+  // outermost occurrence becomes an index. The corpus says whole entries cost
+  // 183,612 bytes against 41,462: a type's subtrees are shared 4.4 times over,
+  // which is on top of the 20-fold sharing of whole types that either design
+  // captures.
+  //
+  // It is tag 3 for the reason the string table is tag 1 and the name table is
+  // tag 2: rule 1's ascending order puts a table on the wire ahead of everything
+  // that indexes into it. This one's entries index into __both__ of the others —
+  // a `TVar`'s name and a `TRecord`'s fields are strings, a `TCon`'s head and a
+  // `Constraint`'s class are qualified names — which is why it comes last of the
+  // three.
+  //
+  // THE ORDER, and it is what a second frontend has to reproduce:
+  //
+  //   __by height, then by content: the constructor's tag, then the member's
+  //   fields left to right, each list compared by its length and then
+  //   element by element, and every leaf compared as its index in the table
+  //   it points into.__
+  //
+  // Height first is what hash-consing needs and what a one-pass reader needs:
+  // a type is taller than any type inside it, so every entry references only
+  // entries before it, and __a forward reference is a hard error__. Within one
+  // height every child already has an index, so the rest of the key is
+  // integers.
+  //
+  // Comparing a leaf by its index is still an order stated over the content
+  // (C6, and D93's rule): index order in the string table __is__ UTF-8 byte
+  // order and index order in the name table __is__ (author, project, module,
+  // name), because each of those tables is itself sorted by its content.
+  repeated Type types = 3;
+  ModuleName name = 4;
+  repeated FileEntry files = 5;
+  repeated DataDecl data_decls = 6;
+  repeated ClassDecl classes = 7;
+  repeated InstanceDecl instances = 8;
   // Top-level bindings, in C14's order. `Core.Order` implements it and the
   // wire format inherits it: a list is written in the order the list is in.
-  repeated Bind defs = 8;
+  repeated Bind defs = 9;
   // The names of top-level bindings that are part of a recursive group, so a
   // backend that needs to emit them together can.
-  repeated RecGroup defs_rec = 9;
-  repeated uint32 exports = 10;
+  repeated RecGroup defs_rec = 10;
+  repeated uint32 exports = 11;
   // The `effect module` manager this module declares, if it declares one.
   // Absent once `portable-core.md` P3 lands.
-  optional Manager manager = 11;
-  repeated Port ports = 12;
-  optional Main main = 13;
+  optional Manager manager = 12;
+  repeated Port ports = 13;
+  optional Main main = 14;
 }
 
 message RecGroup {
@@ -374,7 +428,7 @@ message Converter {
 
 // Every node carries its type and its span (C2, C5).
 message Expr {
-  Type type = 1;
+  uint32 type = 1;
   Span span = 2;
   oneof node {
     uint32 var = 3;         // EVar, a local binder
@@ -482,7 +536,7 @@ message ETyLam {
 
 message ETyApp {
   Expr fn = 1;
-  repeated Type args = 2;
+  repeated uint32 args = 2;
 }
 
 // `todo` is present exactly when `kind` is `CRASH_KIND_TODO`. The decoder
@@ -501,7 +555,7 @@ enum CrashKind {
 
 message Binder {
   uint32 name = 1;
-  Type type = 2;
+  uint32 type = 2;
   Span span = 3;
 }
 

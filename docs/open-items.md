@@ -525,6 +525,33 @@ from a run.
       wrapper costs as much as what it wraps. §B20 ranks the three candidates;
       none is taken.*
 
+      *__And the type table after it: D94, §B21.__ Schema version 4, and
+      __922,056 → 477,949 bytes, 84.5% below the flat encoding__. The corpus's
+      83,566 type occurrences are 4,084 distinct types, which is what §B6 said
+      a type table was for and what took four measurements to get to.*
+
+      *__§B6 decided one thing on reasoning and the measurement reverses it.__
+      Entries are __hash-consed__, not whole: a nested type is an index into the
+      same table. §B6 said the sharing inside a type was small and that
+      hash-consing would cost the reader a second pass. The sharing inside a
+      type is __4.4×__ — 183,612 bytes of table against 41,430 — and the reader
+      needs one pass, because ordering entries __by height__ is both the
+      topological order hash-consing needs and the first key of the sort. A
+      forward reference is then a hard error like any other bad index.*
+
+      *The order is __(height, then the constructor's tag, then the member's
+      fields left to right, each list by its length and then elementwise, every
+      leaf as its index)__. Comparing a leaf by its index is still D93's rule —
+      an order over the content — because each table before this one is sorted
+      by its own content, so index order is content order. Length-prefixing each
+      list is what makes the key injective, without which two different
+      `TForall`s flatten to the same integers.*
+
+      *__Spans are now 43.4% of the file and have never moved__: 207,224 bytes
+      in all four versions, a share that went 6% → 14% → 22.5% → 43.4% purely by
+      everything around them shrinking. That is §B21's ranking and the lever is
+      delta encoding against a parent, not a table. Not taken.*
+
       *Still open behind it, and not C10's: __the artifact cache__, whose four
       comments in the fork now have the file format they were waiting on and
       still no `d.dat` reader.*
