@@ -46,6 +46,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/main-in-a-cycle` | C19, D85 | rejected, error text recorded |
 | `reject/class-third-party` | `classes.md` §8.3, §8.4 | rejected — but as a parse error, since `class` is an ordinary identifier there |
 | `reject/higher-kinded-class` | `classes.md` §5, §8.3 | rejected — likewise |
+| `reject/instance-third-party` | `classes.md` §8.3, §8.4, §8.5 | rejected — likewise, `instance` being an ordinary identifier |
 | `reject/constraint-unknown-class` | D111 | rejected — likewise, `=>` not being in its type grammar |
 | `accept/int-division-by-zero` | A3 | passes |
 | `accept/int-remainder-by-zero` | A3 | diverges — `NaN` in an `Int` |

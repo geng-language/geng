@@ -1,0 +1,24 @@
+module Main exposing (main)
+
+-- `classes.md` §8.3 gates class and instance declarations to the packages the
+-- toolchain ships, and gates them *together*: this program declares no class,
+-- and the instance below is still refused for who wrote it.
+--
+-- The class it names does not exist — no package ships one at M1b — and that
+-- is deliberately not what is reported. The restriction is checked before the
+-- name is resolved, because otherwise every third-party instance would be told
+-- that its class is missing, which is true and is not what is wrong with it
+-- (`docs/m1b-classes.md` §G22).
+--
+-- Stock Gren rejects it too, and for an unrelated reason: `instance` is an
+-- ordinary identifier there, so the declaration does not parse at all.
+
+
+instance Sizey Int where
+    size n =
+        n
+
+
+main : String
+main =
+    "unreachable"

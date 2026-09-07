@@ -894,6 +894,47 @@ from a run.
       and `(Ord a, Eq a)` are the same type, and Core is where types are
       compared.*
 
+      *__Instances go end to end__ (§G22, 2026-09-07). `instance Sizey Int` and
+      `instance Sizey a => Sizey (Array a)` written in `core` lower to Core's
+      `_moduleInstances`, the second of its three empty lists;
+      `UNSUPPORTED INSTANCE DECLARATION` is gone and in an application the same
+      declaration is §8.3's gate. __An instance head is an annotation__
+      (§G22.1) — split off the class and what is left is a context and a type,
+      so `Canonicalize.Type.toAnnotation` resolves an instance's context with
+      the same code and the same two checks a signature's gets. Its shape is
+      stored __split__, a constructor and its arguments, so the rule cannot be
+      violated by the representation, and the pair (class, head constructor) is
+      one decision doing three jobs: the resolution index, the overlap check,
+      and a map key that gives a duplicate nowhere to go.*
+
+      *__D11's Paterson check has nothing left to reject__ (§G22.2). A
+      constraint's argument is a variable by grammar (D111, §G16), a context
+      variable must be one the head binds (§G21), and a head is a constructor
+      applied to arguments — so every constraint is already strictly smaller
+      than its head and the conditions hold for everything that parses. It is
+      §G20.4's shape again: a stronger guarantee than a check, at the cost of
+      a corpus obligation that now has __no source to write__.
+      `reject/instance-nontermination` is amended in §8.5 rather than written,
+      and `accept/instance-recursive` waits for verb 7, because a corpus accept
+      case is a third-party package and §8.3 rejects a third-party instance.*
+
+      *__D122__: the interface publishes the __closure__ — a module's own
+      instances plus its imports' — so D114's transitive environment is a union
+      over direct imports computed where interfaces are made, and nothing in
+      `Build.hs` or `Details.hs` learns that instances exist. Why an import
+      closure is the right one is an argument rather than a definition
+      (§G22.3): a module that can mention a type imports the module declaring
+      it, and an instance lives with its type. That is the orphan rule, which
+      D54 defers to D10, so §8.3's restriction stands in for it here too.*
+
+      *__An instance method is a definition with a type it did not write__
+      (§G22.4): specialize the class's published signature at the head and the
+      method takes the path an annotated top-level definition takes, down to
+      `TYPE MISMATCH` on a wrong body. The class's variables are renamed out of
+      the way of the head's, not the other way round, because the author wrote
+      the head and not the class body — and capture is a bug that __compiles__,
+      so what pins it is a program that must be rejected.*
+
 - [ ] **A resolved constraint is not enforced** (§G21.3, 2026-09-07), and what
       it waits on is __verb 7__, more specifically than D113 made it sound.
       `Solve.srcTypeToVariable` still reads the variable's name rather than its

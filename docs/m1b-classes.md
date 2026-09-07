@@ -1196,3 +1196,228 @@ solving is a phase after unification" (D113) made it sound.
 The one corpus-visible outcome is `reject/constraint-unknown-class`: no package
 ships a class, so a third-party program can reach the naming error and nothing
 else.
+
+## G22 · Instances go end to end, and the environment is the closure
+
+2026-09-07. Written in `core`, these two declarations
+
+```gren
+instance Sizey Int where
+    size n =
+        n
+
+
+instance Sizey a => Sizey (Array a) where
+    size arr =
+        length arr
+```
+
+now produce this Core:
+
+```
+instance Basics.Sizey Basics.Int
+  size =
+    \n ->
+      n
+
+instance forall a. (Basics.Sizey a) => Basics.Sizey (Array.Array a)
+  size =
+    \arr ->
+      app
+        Array.length
+        arr
+```
+
+`UNSUPPORTED INSTANCE DECLARATION` is gone and `checkInstances` with it. In an
+application the same declaration is `INSTANCE DECLARATION NOT ALLOWED HERE`,
+which is `classes.md` §8.3's gate rather than an interim rejection — and it is
+the gate the class declaration already hits, because §8.3 gates the two
+together and always will.
+
+The pieces:
+
+- `Can.InstanceHead` holds the declaring module, the class, the head's type
+  constructor with its arguments, and the context resolved onto the head's
+  variables; `Can.Instance` adds the methods; `Can.Module._instances` is a map
+  keyed by `Can.InstanceKey`.
+- `Canonicalize.Instance` is a module of its own, because every check an
+  instance gets is about the class or the head rather than about a value.
+- `Gren.Interface._instances` is D114's unrestricted field, and D122 below says
+  what it holds.
+- `Canonicalize.NodeId` numbers the method bodies, `Type.Constrain.Module`
+  constrains them, and `Core.Lower.Module.lowerInstance` fills the second of
+  Core's three empty lists.
+
+### G22.1 · An instance head is an annotation, and its shape is the representation's
+
+`Eq a => Eq (Array a)` parses as an annotation (§G16), and that is worth more
+than the parser's convenience. Split off the class — which only the environment
+can identify, since `Eq` is not a type — and what is left is a context and a
+type, which is exactly what `Canonicalize.Type.toAnnotation` takes. So `Eq a =>`
+on an instance and `Eq a =>` on a signature are one piece of code and cannot
+drift apart, and §G21's two checks about an annotation are the two checks an
+instance context gets.
+
+What is left is the head's own shape, and `Can.InstanceHead` stores it **split**
+— a type constructor and its arguments — rather than as a `Type`. The rule is
+that an instance head *is* a constructor applied to arguments; storing it that
+way is the difference between a rule checked once and remembered and a rule the
+representation cannot express a violation of, and it is why `Can.instanceKey`
+is total.
+
+Three things the shape rules out, each with its own error:
+
+| written | reported |
+|---|---|
+| `instance Sizey a` | `BAD INSTANCE HEAD — it does not name a type` |
+| `instance Sizey Alias` where `type alias Alias = Int` | `BAD INSTANCE HEAD — Alias is a type alias` |
+| `instance Sizey` / `instance Sizey Int Bool` | `BAD INSTANCE HEAD — a class applied to one type` |
+
+The alias is the one worth a sentence: an alias is another spelling of a type
+rather than a type of its own, so an instance for `Alias` and an instance for
+`Int` would be two instances for one type and no call could say which it meant.
+
+**The key is the pair (class, head type constructor)**, and that one decision
+does three jobs. It is what resolution will look up; it is what makes overlap
+something a `Map.Map` rejects rather than something a pass has to hunt for; and
+because a module's instances are keyed rather than listed, a second
+`instance Sizey Int` has nowhere to go. `DUPLICATE INSTANCE` is what a
+collision says, and it does not distinguish this module's from an import's,
+because an instance holds everywhere and both are in scope here.
+
+### G22.2 · D11's Paterson check has nothing left to reject
+
+§8.4 lists "D11's Paterson-style termination check, with no escape hatch" among
+the three things M1b implements. It is implemented — by the grammar and by
+§G22.1's head rule, rather than by a pass.
+
+Paterson's condition on `instance ctx => C h` is that every constraint in `ctx`
+is strictly smaller than `h`: no variable occurs more often in it than in the
+head, and it has fewer constructors and variables. Given what can be written:
+
+- a constraint's argument is a **variable and only a variable** — `Src.Constraint`
+  is a class name and a variable name, which is D111's shape and §G16's parse,
+  so `Eq (Array a) =>` does not parse;
+- a context variable must be one the head binds, which is §G21's check reused;
+- and the head is a constructor applied to arguments.
+
+Every constraint therefore has size 1, every head that binds a variable at all
+has size at least 2, and each variable occurs once in the constraint and at
+least once in the head. The conditions hold for every instance that can be
+written, and a check would be an `if` that is never taken.
+
+That is a stronger guarantee than a check, exactly as §G20.4's grammar-level
+refusal of a higher-kinded class is stronger than a kind error — and it has the
+same cost. **`corpus/reject/instance-nontermination` has no source to write.**
+§8.5 asks for "an instance violating the Paterson conditions ... with an error
+naming the offending constraint"; the nearest program is
+`instance Sizey a => Sizey a`, and it is refused for its head. The obligation
+is not met and cannot be met while these three facts hold. It becomes real the
+day one of them is relaxed — a flexible context, a head that is not a
+constructor — and that is the day to write the check.
+
+§8.5's other two instance cases are unwritable for a different reason: **a
+corpus accept case is a third-party package by construction**, and §8.3 rejects
+a third-party instance. `accept/instance-recursive` is a program that uses
+`Array` equality at several depths, so it needs `core` to declare the instance
+and arrives with verb 7. One case lands at this checkpoint —
+`reject/instance-third-party` — and the rest come with `core`'s rewrite.
+
+### G22.3 · The interface publishes the closure — D122
+
+D114 says a module's instance environment is the transitive closure of its
+dependencies rather than its direct imports. `Canonicalize.Module` is handed
+the direct imports' interfaces and nothing else, and the build graph has no
+notion of an instance.
+
+**D122: `Gren.Interface._instances` holds the instances a module *makes
+visible* — its own and its imports' — rather than the ones it declares.** The
+closure is then a union over direct imports, computed where interfaces are
+made, and nothing in `Build.hs` or `Details.hs` has to learn that instances
+exist: `I.fromModule` grows one argument, which was already in scope at all
+three of its call sites.
+
+**Why an import closure is the instance environment** is worth writing down,
+because it is an argument rather than a definition. A module that can *mention*
+a type must import, transitively, the module that declares it; an instance for
+that type lives with the type; so any module that could use the instance
+already reaches the interface carrying it. That argument is the orphan rule
+(D11) — which D54 defers to D10 — and §8.3's first-party restriction is what
+stands in for it meanwhile. When D10 opens, the orphan rule has to be there,
+and D122 is a second thing depending on it rather than the one D114 named.
+
+The gap the argument admits is `I.privatize`, which drops instances along with
+everything else for a package that is not a direct dependency. It is
+unreachable for the same reason: a module of that package can only be reached
+through a direct dependency, whose closure already holds what it declares.
+
+### G22.4 · An instance method is a definition with a type it did not write
+
+The parser gives a method no annotation, because the class already gave it one
+and a second would be a place for them to disagree (§G16). Specializing the
+class's published signature at the head is a substitution — `a := Array b` —
+and from there the method takes the path a top-level annotated definition
+takes: `Expr.gatherTypedArgs`, `Pattern.verify`, `Expr.canonicalize`, and a
+`Can.TypedDef`. `Type.Constrain.Expression.constrainDef` checks it with no new
+case, and a wrong body is an ordinary `TYPE MISMATCH` on the method's name.
+Nothing about an instance body is a new kind of thing.
+
+Two details the substitution needed.
+
+**The remaining variables are read back off the substituted type** rather than
+carried over by deleting the class parameter, so the constraint list and the
+type cannot disagree about which variables there are. Each keeps what
+constrained it: the head's variables from the instance's context, the method's
+own from the class's declaration.
+
+**The class's variables are renamed out of the way, not the head's.**
+`class Pairy a where pairUp : a -> b -> Array b` at `instance Pairy (Array b)`
+has two different variables both called `b`, and the substitution would make
+them one. The class's is renamed, because the author of the instance wrote the
+head and did not write the class body — a message about a collision would be
+about a name they cannot see. What checks it is that capture is a bug which
+*compiles*: `pairUp arr x = arr` is `Array b` against `Array b1` under the
+correct reading and typechecks under capture, so the test is a rejection.
+
+`Type.Constrain.Module` gives every instance method its own `CLet` with `CTrue`
+under it, and puts them where `CSaveTheEnvironment` was rather than wrapping
+the declarations. Innermost, because a body may call anything the module
+defines; `CTrue` under each, because two instances of one class define the same
+method name and neither may bind it — which is also why none of them reaches
+the saved environment `Gren.Interface._values` comes from.
+
+Core's `_instHead` is a whole `Type`, so a context lowers as the `TForall` the
+head is — `lowerAnnotation` on the head read as the annotation it is, the same
+function and the same sorted list (§G21.2) an ordinary signature gets.
+`Core.Pretty` lifts that quantifier back out in front of the class, because
+printing `instance Sizey (forall a. (Sizey a) => Array a)` puts the quantifier
+inside the head it quantifies. `_instMethods` is `[(Name, Expr)]`, so the
+shared lowering's `Core.Bind` is unwrapped and its binder dropped: an instance
+method has no name anything may refer to, which is the same fact that keeps it
+out of `_decls` and out of the interface's values.
+
+### G22.5 · The gate runs before the name resolves
+
+`reject/instance-third-party` reports the restriction, and reaching it needed
+the gate checked **before** the class name is looked up. No package ships a
+class at M1b, so a third-party `instance Sizey Int` would otherwise always be
+told there is no `Sizey` — which is true, and is not what is wrong with it.
+§G21.3 recorded the same fact from the other side: an unknown class is what a
+third-party program *can* reach, and `reject/constraint-unknown-class` is it.
+
+That is the opposite order from the class gate, which resolves nothing because
+a `class` declaration names nobody else.
+
+### G22.6 · What is left of verb 3
+
+**Resolution.** The instances exist; what does not exist is the step that picks
+one at a call site and puts a witness where the method's `EGlobal` would go, so
+calling a method is still `UNSUPPORTED CLASS METHOD` (§G20.3). Two of §G16.1's
+rejections are gone — a class declaration and an instance declaration are now
+§8.3's gate rather than a shrug — and the two left are that one and `@derive`,
+which is verb 4's. That is §G4's third verb proper —
+elaboration — and it is where `accept/instance-recursive` becomes writable,
+which needs `core` to declare the instance and so needs verb 7 beside it.
+
+Then verb 4 (`@derive`), which is what will ever produce `Core.Origin =
+Derived` — every instance is `Written` today — and verb 7's flag day.

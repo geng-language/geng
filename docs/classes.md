@@ -561,7 +561,9 @@ So M1b implements:
 
 - instance declarations and `@derive`;
 - enough resolution to discharge recursive instances like `Eq a => Eq (Array a)`;
-- D11's Paterson-style termination check, with no escape hatch.
+- D11's Paterson-style termination check, with no escape hatch. **It is
+  implemented by the grammar rather than by a pass** (§G22.2): nothing that
+  parses can violate the conditions.
 
 and rejects **class and instance declarations** outside first-party packages
 (§8.3). "First-party" is the toolchain-distributed `core` or a package whose
@@ -585,12 +587,22 @@ are written.
 - `corpus/reject/derive-transparent` — `@derive` on a transparent type is a
   redundancy error.
 - `corpus/accept/instance-recursive` — `Eq a => Eq (Array a)` resolves at
-  several depths.
+  several depths. **Waits for verb 7**: a corpus accept case is a third-party
+  package by construction, so the instance it exercises has to be one `core`
+  declares (`docs/m1b-classes.md` §G22.2).
 - `corpus/reject/instance-nontermination` — an instance violating the Paterson
   conditions is rejected, with an error naming the offending constraint.
+  **Amended 2026-09-07: there is no source to write.** A constraint's argument
+  is a variable by grammar and an instance head is a constructor applied to
+  arguments, so every constraint an instance can carry is already strictly
+  smaller than its head — the conditions hold for everything that parses, and
+  the nearest program is refused for its head instead. §G22.2 says what would
+  make the check real again.
 - `corpus/reject/instance-third-party` — an instance declared outside a
   first-party package is rejected at M1b, with an error that says it is a
-  restriction rather than an error in the code.
+  restriction rather than an error in the code. **Written 2026-09-07**, and the
+  gate is checked before the class name is resolved: nothing ships a class yet,
+  so resolving first would report a missing class every time (§G22.5).
 - `corpus/reject/class-third-party` — likewise for a class declaration (§8.3).
   **Written 2026-09-07**, and it is the gate rather than an interim rejection.
 - `corpus/reject/higher-kinded-class` — `class Functor f where map : (a -> b) ->
@@ -614,6 +626,15 @@ importing one.
 So the interface grows a fifth field that `restrict` does not restrict, and a
 module's instance environment is assembled from the **transitive closure** of
 its dependencies rather than from its direct imports.
+
+**D122 (2026-09-07): that field holds the closure, not the module's own
+instances.** What a module publishes is what it makes visible — its own plus
+its imports' — so assembling the closure is a union over direct imports at the
+one place interfaces are made, and nothing in the build graph has to know that
+instances exist. `docs/m1b-classes.md` §G22.3 also says why an *import* closure
+is the right closure at all: a module that can mention a type imports the
+module declaring it, and an instance lives with its type — which is the orphan
+rule again, so D122 is a second thing that depends on D11 arriving with D10.
 
 **That makes §8.3's first-party restriction load-bearing rather than
 conservative.** Two packages declaring conflicting instances for the same
