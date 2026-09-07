@@ -760,9 +760,50 @@ from a run.
       gives it a signature — `race : Array (Task x a) -> Task x a`, a scope
       whose first *result* settles it and cancels the rest. Gren has only
       `concurrent`, and nothing in this register had asked for the other; it
-      was found while reading P2 for D107. It is `concurrent`'s `settle` with
-      the success and failure roles exchanged, on exactly the machinery D107
-      and D108 built, so it is unblocked and small. Not built.
+      was found while reading P2 for D107.
+
+      *__The first result is the first to settle, not the first to succeed__ —
+      §N9.2's "first result" reads either way and the difference is the whole
+      function. The canonical use is a timeout,
+      `race [ work, sleep n |> andThen (\_ -> fail Timeout) ]`, whose winning
+      branch **fails**; under first-success-wins a timeout could never win. The
+      signature says the same thing: with first-success-wins, all-children-fail
+      has to answer with one `x` chosen from n errors, and there is nowhere to
+      put the rest. §N9.3's fail-fast default agrees. So `race` is not — as an
+      earlier draft of this entry said — `concurrent`'s `settle` with the roles
+      exchanged; it is simpler, and any child settling settles the scope.*
+
+      *__What D107 and D108 give it for free__: the losers are cancelled, their
+      `bracket` release handlers run, and `race` does not answer until they
+      have. `race [ readTheFile, timeout ]` has closed the handle by the time
+      the caller sees `Timeout`.*
+
+      *__Two things a decision has to say__, neither of them answered anywhere:
+      what `race []` does — it has no `a` to produce and no `x` to fail with,
+      so it either never completes, which is an honest deadlock and a bad
+      default, or the signature changes; and that which child wins when two
+      settle in the same round stays __unspecified__ (P7, §N7.3).*
+
+- [ ] **A sequential `race` is not a race** — and P7 and §N9.2 both currently
+      say M3 runs one. §N9.2: "M3's single-process interpreter runs them
+      (sequentially, order unspecified)". For `concurrent` that is sound —
+      running the children in some order still produces all of their results,
+      and only the interleaving of effects differs, which §N7.3 already keeps
+      unspecified. For `race` it is not: running the children in order means
+      the first one to be *started* is the first to settle, so `race` returns
+      element 0 always, a timeout never fires, and P7's carefully unspecified
+      **order** becomes the specified **answer**.
+
+      So one of three things has to give, and P7 says nothing about it today
+      because its table does not list `race` at all: D18's interpreter
+      interleaves at effect boundaries, which is the "scheduler with one
+      process" §N7.2 already asks for and would make `race` work; or `race` is
+      refused on `os` at M3, which costs P7 its "nothing needs to be refused";
+      or `race` is specified as returning the first *element* on a
+      single-threaded runtime, which is not a semantics anyone should write
+      down. §N7.2's scheduler is the answer this register expects, and it is
+      already an obligation — this is the first thing that makes it load-bearing
+      rather than tidy.
 
 - [ ] **A kill racing a settle in the same `concurrent`.** Killing a
       `Task.concurrent` that is already settling — finalizers spawned, answer

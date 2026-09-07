@@ -322,6 +322,16 @@ single-process interpreter runs them (sequentially, order unspecified). They are
 specified as *equivalent to* a `scope` with a fixed child set, so a program
 written with them behaves identically once the package exists:
 
+> **The "sequentially" is wrong for `race`, and `open-items.md` now says so.**
+> Running `concurrent`'s children in some order still produces all their
+> results and differs only in the interleaving of effects, which §N7.3 keeps
+> unspecified. Running `race`'s children in order makes the first one *started*
+> the first to settle — so `race` returns element 0 always, a timeout never
+> fires, and P7's unspecified order becomes the specified answer. §N7.2's
+> "scheduler with one process, not an evaluator" is what fixes it, and this is
+> the first thing that makes that obligation load-bearing.
+> Found 2026-09-07, while `Task.race` was still unbuilt.
+
 ```gren
 Task.concurrent : Array (Task x a) -> Task x (Array a)   -- core; ≡ scope + spawn + await
 Task.race       : Array (Task x a) -> Task x a           -- core; ≡ scope + first result
