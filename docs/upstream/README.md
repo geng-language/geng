@@ -21,7 +21,7 @@ corpus entry changes colour on its own.
 | `compiler-artifact-cache-is-write-only.md` | `gren-lang/compiler` | — | [compiler#386](https://github.com/gren-lang/compiler/issues/386), closed — known, returns next release |
 | `core-string-compare-is-utf16-order.md` | `gren-lang/core` | `accept/string-compare-codepoint-order` | [core#143](https://github.com/gren-lang/core/issues/143) |
 | `compiler-a-port-is-emitted-before-its-kernel.md` | `gren-lang/compiler` | — | [compiler#387](https://github.com/gren-lang/compiler/issues/387) |
-| `core-keyword-ends-a-word-at-ascii.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | **not yet filed** |
+| `core-keyword-treats-non-ascii-as-a-word-boundary.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | **not yet filed** |
 
 All ten were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22.
@@ -69,7 +69,7 @@ fix. It is kept because the corpus entry needs an explanation and this is it,
 and because finding it independently is worth something as evidence that the
 corpus looks in the right places. Nothing new goes upstream for it.
 
-`core-keyword-ends-a-word-at-ascii.md` is **not filed yet** and is waiting for
+`core-keyword-treats-non-ascii-as-a-word-boundary.md` is **not filed yet** and is waiting for
 review. The runnable reproduction is
 `~/prj/gren-bug-reports/2026-09-07-non-ascii-tokens`, which names nothing of
 this project. Two programs of 34 and 79 lines, neither printing any commentary:

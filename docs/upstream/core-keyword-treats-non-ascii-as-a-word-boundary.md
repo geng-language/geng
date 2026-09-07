@@ -1,4 +1,4 @@
-# `keyword` ends a word at ASCII, so `let` matches the front of `letés`
+# `String.Parser.keyword` treats every non-ASCII letter as a word boundary
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
@@ -18,12 +18,12 @@ case ASCII characters" and give `isAlphaNum 'π' == False` as an example. So the
 boundary holds for `letters` and fails for every name whose next character is a
 letter outside ASCII:
 
-| source | `keyword "let"` | should be |
+| source | `run (keyword "let")` | should be |
 |---|---|---|
-| `letters` | refused | refused |
-| `letés` (U+00E9) | **matched** | refused |
-| `letｚs` (U+FF5A) | **matched** | refused |
-| `let𝐚s` (U+1D41A) | **matched** | refused |
+| `letters` | `Err` | `Err` |
+| `letés` (U+00E9) | **`Ok`** | `Err` |
+| `letｚs` (U+FF5A) | **`Ok`** | `Err` |
+| `let𝐚s` (U+1D41A) | **`Ok`** | `Err` |
 
 The caller cannot fix this from outside. `keyword`'s boundary predicate is not
 a parameter, and `Char.isAlphaNum` is the right function for what it says it

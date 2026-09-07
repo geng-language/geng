@@ -123,7 +123,7 @@ mutual recursion rather than by taste (`packaging.md` K5).
       `gren-lang/core#138` (741 → 748), and one found while closing this box —
       `String.Parser`'s `keyword` ends a word at `Char.isAlphaNum`, so a keyword
       matched the front of any name continuing past ASCII (309 → 313,
-      `docs/upstream/core-keyword-ends-a-word-at-ascii.md`, not filed). None of
+      `docs/upstream/core-keyword-treats-non-ascii-as-a-word-boundary.md`, not filed). None of
       them reached the binary until the fork's `gren.json` took `core` and
       `compiler-common` as `local:` paths rather than from the registry, which
       is the other half of the work. `harness/fmt-known.txt` now lists nothing
