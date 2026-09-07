@@ -834,6 +834,64 @@ from a run.
       than written down; and the REPL gate's fifteen inferred-type comparisons
       are where a lost variable name would have shown.*
 
+      *__Verb 3 begins__ (§G19, 2026-09-07). D111 is real in `Can`:
+      `FreeVars = Map Name [Class]`, and `Core/Lower/Type.hs` carries the
+      payload into `Core.TForall`'s constraint list — connected at both ends,
+      and it does not change again when the payload fills. Every list was empty
+      for __two__ reasons with two different ends: an author's constraint had
+      no class to resolve to, and the unifier's own class sets had no module to
+      name (which is D120's bridge seen from the other side, and ends with
+      verb 7). Working out the order from that end gave the one answer §G5 did
+      not: __a class declaration is self-contained__ (§G19.1), because the
+      constraint it publishes on each method names the class being declared, so
+      declarations come first and resolution is built against what they create.
+      And __what a method is was already decided__ (§G19.2), in Core: a class
+      declares signatures, an instance holds bodies, a method is not a top-level
+      binding and a use of it is an ordinary `EGlobal`. C10 wrote that into
+      `v5.proto` before any of this was built.*
+
+      *__A class declaration goes end to end__ (§G20, 2026-09-07). `class Sizey
+      a where size : a -> Int` in `core` emits
+      `size : forall a. (Basics.Sizey a) => (a -> Basics.Int)` — the first
+      non-empty constraint list the pipeline has produced from real source —
+      and in an application it is `classes.md` §8.3's gate rather than an
+      interim rejection. `Can.ClassDecl`, `Can.Module._classes`, a restricted
+      `Gren.Interface._classes`, both environment indexes, and
+      `Core.Lower.Type.lowerClass` fill the first of Core's three empty lists.
+      __D121__ amends §G19.2's one detail: a class is exposed like a type, by
+      its upper-case name, and its methods travel with it rather than living in
+      `_values` — `_values` means "the names this module defines" and a method
+      has no definition, and a class whose methods are not exposed cannot be
+      used at all. A class shares the __upper-case namespace__ with the types
+      (§G20.2), because §G16 already decided an instance head is parsed as a
+      type. Calling a method is the __fourth__ temporary rejection (§G20.3),
+      for §G16.1's reason exactly: with no instances there is no `Bind`, and a
+      call that typechecked would lower to a dangling `EGlobal`.*
+
+      *__Two things it found__ (§G20.4). A higher-kinded class is refused by
+      the __grammar__, not by the kind system §8.3 credits — Gren's types have
+      no application of a lower-case name, so `f a` does not parse. A stronger
+      guarantee and a much worse message, pinned by
+      `corpus/reject/higher-kinded-class` so improving it is visible. And the
+      __REPL crashed__ on `class` and `instance`: verb 1 added two
+      `Parse.Declaration.Decl` constructors and left `Repl`'s case over them
+      non-exhaustive, which `-Wincomplete-patterns` reported and nobody read.*
+
+- [ ] **`gren docs` has nowhere to put a class** (§G20.5, 2026-09-07). The
+      published docs format has values, unions, aliases and binops, and a
+      package that declares a class cannot generate documentation — it is a
+      hard error rather than a silent omission, so it cannot be forgotten.
+      `classes.md` §2.4 makes a type's class set part of what a package
+      publishes, so this is a docs-format question (and `packaging.md` K4's)
+      rather than a missing case.
+
+- [ ] **Every declared class lowers as `Core.Open`** (§G20.5, 2026-09-07).
+      `classes.md` §1.2's four closed classes are compiler-known — their
+      membership is a table in `Type/Class.hs` — and there is no source syntax
+      that says `closed`, so nothing a module can write is one. What marks them
+      when `core` declares `class Num a where` is verb 7's question; guessing
+      at it now would put an answer in a field a backend reads for layout.
+
 - [ ] **`gren-format-lib`'s suite has four stale comment fixtures** (§G17.3,
       found 2026-09-07). Its `tests/` pinned the published `compiler-common`
       3.0.0 while `geng fmt` ships the `geng` branch, so the suite was green

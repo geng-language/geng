@@ -83,6 +83,13 @@ Reject cases get the first three checks only. A reject case's `expected.txt` is
 the compiler's error report, which quotes source lines *by number*, so its
 expectation is coupled to its layout.
 
+One reject case is refused by the **parser** — `higher-kinded-class`, where the
+type grammar has no `f a` for a kind checker to reject — so there is nothing for
+the formatter to lay out. Its `case.json` says `"parses": false`, and the day it
+starts parsing the run **fails**: the case has stopped testing its own
+rejection. That is the opposite polarity to `fmt-known.txt`, whose entries are
+sources the formatter cannot read *yet* and which go **stale** when it can.
+
 `./harness/spike.py` is the Core → C spike's gate (`docs/m1a-c-spike.md` §X9,
 §X15, D22). It is **not** a fourth backend and it does not touch the corpus:
 seven programs written only to force one layout question each, compiled twice —
@@ -331,6 +338,7 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `shape` | accept only: `pure` (default) — a `results` value — or `task`, an effect that writes lines. |
 | `root-module` | Default `Case` for accept, `Main` for reject. |
 | `error-recorded-for` | reject only: targets whose error text `expected.txt` records. |
+| `parses` | reject only: `false` when the case is refused by the **parser**, so `fmt.py` expects its source not to parse. |
 
 ### `requires` and the feature vocabulary
 

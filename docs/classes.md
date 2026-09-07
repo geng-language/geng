@@ -479,6 +479,13 @@ Instances are **not named** and do not appear in `exposing`. They travel with
 the type as its published class set (§2.4), which is what makes the class set a
 semver-relevant property rather than an export decision.
 
+A **class** does appear in `exposing`, by its upper-case name and like a type,
+and **its methods travel with it** — `exposing (Eq)` publishes `eq`, and
+`exposing (eq)` is an error naming the class instead (D121, `m1b-classes.md`
+§G20.1). One name in the list, because a class whose methods are not exposed
+cannot be used at all: instances are unnameable, so a method call is the only
+way to reach one.
+
 The tempting alternative was attributes for both — `@instance(Ord)` on an
 ordinary function. It works perfectly *today*, because all three open classes
 have exactly one method (`eq`, `compare`, `inspect`), and it falls apart the
@@ -585,9 +592,13 @@ are written.
   first-party package is rejected at M1b, with an error that says it is a
   restriction rather than an error in the code.
 - `corpus/reject/class-third-party` — likewise for a class declaration (§8.3).
+  **Written 2026-09-07**, and it is the gate rather than an interim rejection.
 - `corpus/reject/higher-kinded-class` — `class Functor f where map : (a -> b) ->
-  f a -> f b` is rejected as a **kind** error, not a policy error, and stays
-  rejected after D10 opens.
+  f a -> f b` stays rejected after D10 opens. **Written 2026-09-07**, and it
+  rejects one level below where this section said it would: the type grammar
+  has no application of a lower-case name, so `f a` is a **syntax** error and
+  there is nothing for a kind checker to see. A stronger guarantee and a worse
+  message; `docs/m1b-classes.md` §G20.4.
 
 ### 8.6 An instance is global, not exported — **DECIDED** (D114)
 

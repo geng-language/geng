@@ -970,3 +970,142 @@ That settles the shape of the front end's half:
   for **instances**, which have no name and are global (§G6). The two are
   different fields for that reason, and conflating them would export instances
   by accident or hide classes that should be nameable.
+
+## G20 · A class declaration goes end to end
+
+2026-09-07. `class Sizey a where size : a -> Int` written in `core` now
+produces this, and it is the first non-empty constraint list anything in the
+pipeline has ever emitted from real source:
+
+```
+class Basics.Sizey a
+  isEmpty : forall a. (Basics.Sizey a) => (a -> Basics.Bool)
+  size : forall a. (Basics.Sizey a) => (a -> Basics.Int)
+```
+
+Written in an application, it produces `CLASS DECLARATION NOT ALLOWED HERE`,
+which is `classes.md` §8.3's gate rather than a temporary rejection — it lifts
+when D10 opens, not when the next verb lands. `Pkg.isFirstParty` is the check,
+written beside `Pkg.isKernel` and asking exactly what it asks today: the two
+mean different things and part company at K7, where a first-party package is
+one whose identifier begins with `github.com/geng-lang/` and package names of
+that shape do not exist yet.
+
+The pieces, in the order §G19.1 forced:
+
+- `Can.ClassDecl` holds the parameter and a `Map Name Annotation` of methods,
+  and `Can.Module._classes` holds the module's. Not `_decls`: §G19.2 settled
+  that a method is not a top-level binding, and a map with no `Def` in it is
+  what enforces that nothing can ask one for a body.
+- `Canonicalize.Environment.Local.addClasses` canonicalizes them, between the
+  types and the values because it has to be there — after the types, since a
+  method's signature may name one, and before the values, since a method name
+  and a top-level name are the same name.
+- `Gren.Interface` grows `_classes`, restricted by the export list, with a
+  `PublicClass`/`PrivateClass` split that mirrors `Alias`'s and exists for the
+  same reason: an exposed value's annotation may be constrained by a class the
+  module does not expose.
+- `Core.Lower.Type.lowerClass` fills the first of Core's three empty lists.
+
+### G20.1 · A class is exposed by name and its methods travel with it — D121
+
+§G19.2 said a method belongs in the interface's `_values`, "so an importer can
+name it and typecheck against it". That is the requirement; `_values` is not
+where it is met, and putting it there would have cost two things.
+
+`_values` means one thing today — the names this module *defines* — and
+`restrict` cuts it down by the export list. A method has no definition, so it
+would be the one entry there that a backend must never look up. And it would
+need its own line in `exposing`, which is a second export decision for one
+thing: a class whose methods are not exposed cannot be used at all, because
+instances are unnameable (D114, §8.6) and a constraint you cannot call a method
+under buys nothing.
+
+**D121: a class is exposed like a type, by its upper-case name, and its methods
+are exposed with it.** `exposing (Sizey)` publishes `size`; `exposing (size)` is
+an error that names the class instead, as importing a variant by name already
+names its type. `Sizey(..)` is an error too — the dots are for a custom type's
+variants, and there is nothing here they could add.
+
+So the interface carries a class in a map of its own and the methods inside it.
+The environment then indexes that map twice, because the two questions come
+from opposite ends: a constraint knows the class and wants the declaration, and
+an expression knows the method and wants the class. One index cannot answer
+both without a scan per variable lookup.
+
+### G20.2 · A class is in the upper-case namespace, with the types
+
+Not a separate namespace, and the reason is a decision already taken: an
+instance head is parsed as a **type** (§G16), because `Eq (Array a)` is a type
+expression and the parser has no way to know otherwise. So a class name appears
+where a type name appears, and `Eq` naming both a class and a custom type would
+be one name with two answers in one position.
+
+`Canonicalize.Environment.Local.addTypes` therefore runs one duplicate check
+over unions, aliases *and* classes, and stores them apart — a class is not a
+type and `findType` will not return one. What that buys is `NAME CLASH` on
+`type Order` beside `class Order a where`, from the machinery that already
+reports it for two types.
+
+### G20.3 · The fourth temporary rejection: calling a method
+
+A class declares what a method's type is; the **instances** say what it does.
+Instance declarations are still rejected (§G16.1), so a method has no possible
+resolution, and a call that typechecked would lower to an `EGlobal` naming
+something with no `Bind` — which `Core.Program.classify` calls `MissingValue`
+and its own comment calls "a lowering bug". A dangling reference in generated
+JavaScript is the one outcome worse than an error, so a use of a method is
+`UNSUPPORTED CLASS METHOD` until instances land.
+
+This is the same shape of judgement §G16.1 made three times and it lands in the
+same place: a rejection whose whole justification is that the alternative
+compiles.
+
+### G20.4 · Two things this found
+
+**A higher-kinded class is refused by the grammar, one level below where §8.3
+says it is refused.** §8.3 argues that `class Functor f where map : (a -> b) ->
+f a -> f b` "cannot be written no matter who is allowed to declare classes"
+because "the non-goal is enforced by the kind system". It is enforced earlier
+than that: Gren's type grammar has no application of a lower-case name at all,
+so `f a` does not parse and there is nothing for a kind checker to reject. That
+is a stronger guarantee and a much worse message — `UNEXPECTED NAME … It is
+confusing me a lot!` — and `corpus/reject/higher-kinded-class` pins it so that
+improving the message is a visible change rather than a silent one.
+
+That case is the corpus's first source that does not **parse**, and
+`harness/fmt.py`'s first check is that every source does. So a case may now say
+`"parses": false`, and the day one of them starts parsing the run **fails** —
+the case has stopped testing its own rejection. It is `fmt-known.txt`'s
+opposite polarity and deliberately a different mechanism: an entry there is a
+source the formatter cannot read *yet* and goes stale when it can.
+
+**The REPL crashed on `class` and `instance`.** A verb 1 gap: both became
+`Parse.Declaration.Decl` constructors and `Repl.attemptDeclOrExpr`'s case over
+them was left non-exhaustive, so typing `class Eq a where` into the REPL was a
+`Non-exhaustive patterns` panic rather than an error. It declines them now, the
+way it already declines a `port`. Nothing caught this — `-Wincomplete-patterns`
+did, in a warning that was reported and not read.
+
+### G20.5 · What is left of verb 3
+
+The environment a constraint resolves against exists now, and nothing reads it
+yet. In order:
+
+1. `Canonicalize.Type.checkContext` becomes a resolver: `Eq a =>` looks the
+   class up in `Env._classes`, checks that `a` is bound by the annotation, and
+   puts a `Can.Class` in the `FreeVars` payload. `Solve.srcTypeToVariable` is
+   the marked seam where the constraint becomes a unification variable.
+2. The instance environment (§G6): the transitive closure of dependencies,
+   sound at M1b only because §8.3 rejects third-party instances.
+3. Recursive resolution — `Eq a => Eq (Array a)` at several depths — and D11's
+   Paterson termination check.
+
+Then verb 4 (`@derive`) and verb 7's flag day. Two things this checkpoint
+leaves open and neither belongs to verb 3: **`gren docs` has nowhere to put a
+class**, so a package that declares one cannot generate documentation, and
+`classes.md` §2.4 makes that a docs-format question rather than a missing case;
+and **every declared class lowers as `Core.Open`**, because §1.2's closed four
+are compiler-known, there is no source syntax that says `closed`, and what
+marks them when `core` declares them is verb 7's question rather than a default
+to guess at here.

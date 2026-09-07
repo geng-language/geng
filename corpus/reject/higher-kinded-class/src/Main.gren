@@ -1,0 +1,20 @@
+module Main exposing (main)
+
+-- `classes.md` §5 refuses `Functor`, `Applicative` and `Monad`, and §8.3 says
+-- the refusal does not depend on who may declare a class: Gren has no
+-- higher-kinded type variables, so `f a` where `f` is a variable cannot be
+-- written at all.
+--
+-- §8.3 expects a *kind* error. What it is is a *syntax* error, one level
+-- below: the type grammar has no application of a lower-case name, so there is
+-- nothing for a kind checker to reject. That is a stronger guarantee and a
+-- worse message, and the message is what this case pins.
+
+
+class Functor f where
+    fmap : (a -> b) -> f a -> f b
+
+
+main : String
+main =
+    "unreachable"

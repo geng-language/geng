@@ -57,6 +57,7 @@ from __future__ import annotations
 
 import argparse
 import filecmp
+import json
 import shutil
 import subprocess
 import sys
@@ -169,6 +170,36 @@ def rel(roots: dict[str, Path], tree: str, path: Path) -> str:
     return f"{tree}/{path.relative_to(roots[tree])}"
 
 
+def unparseable(roots: dict[str, Path], files: list[tuple[str, Path]]) -> dict[str, str]:
+    """Corpus sources whose own case says they must not parse.
+
+    Check 1 is that every source parses, and one corpus case is a counterexample
+    on purpose: `reject/higher-kinded-class` is refused by the type grammar
+    rather than by a later phase (`docs/m1b-classes.md` §G20.4), so there is
+    nothing for the formatter to lay out. The case says so with `"parses":
+    false` in its `case.json`, which puts the fact next to the source rather
+    than in a list here.
+
+    It is the opposite polarity to `fmt-known.txt` and not the same thing. A
+    file listed there is one the formatter *cannot yet* read and the run goes
+    STALE the day it can; a file here is one that must *never* parse, and the
+    day it does the case has stopped testing its own rejection.
+    """
+    out: dict[str, str] = {}
+    for tree, f in files:
+        if tree != "corpus":
+            continue
+        meta = f.parent
+        while meta != roots[tree] and not (meta / "case.json").is_file():
+            meta = meta.parent
+        case = meta / "case.json"
+        if not case.is_file():
+            continue
+        if json.loads(case.read_text()).get("parses", True) is False:
+            out[rel(roots, tree, f)] = case.parent.name
+    return out
+
+
 def known() -> dict[str, tuple[str, str]]:
     """Paths the formatter is allowed to fail on, by issue and reason."""
     out: dict[str, tuple[str, str]] = {}
@@ -216,6 +247,7 @@ def main() -> int:
         return 1
 
     excused = known()
+    by_design = unparseable(roots, files)
 
     # 1 — IT PARSES, and 2 — `--check` AGREES WITH IT
     failures: list[str] = []
@@ -231,6 +263,17 @@ def main() -> int:
         # question means anything.
         said_formatted = fmt.check(f)
         err = fmt.format(f)
+        if name in by_design:
+            if err is None:
+                failures.append(name)
+                print(
+                    f"[ FAIL ] {name}  parses now — "
+                    f"reject/{by_design[name]} no longer tests its own rejection"
+                )
+            else:
+                skipped.add(name)
+                print(f"[  ok  ] {name}  does not parse, as its case says")
+            continue
         if err is not None:
             if name in excused:
                 issue, _ = excused[name]
@@ -270,7 +313,7 @@ def main() -> int:
         return 1
     print(
         f"[  ok  ] {len(files) - len(skipped)} parse and format "
-        f"({changed} changed, {len(skipped)} known-unparseable)"
+        f"({changed} changed, {len(skipped)} not parsed)"
     )
     print(f"[  ok  ] --check agreed on all {len(files) - len(skipped)}")
 
