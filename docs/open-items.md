@@ -741,6 +741,21 @@ from a run.
       function. So a keyword only at a top-level declaration start and only
       before an uppercase name — the rule `alias` already follows.*
 
+      *__Verb 1, part two__ (§G15, 2026-09-07). `class Eq a where` parses, and
+      so does every `class` that was already an identifier — seven cases in
+      `tests/Parse/ClassSpec.hs`, four of them the identifier half. A method is
+      a name and an `Annotation`, so a method may carry a context of its own.
+      __No default methods and no superclass context__, both deliberately:
+      `classes.md` has neither, and §1.3's `class Eq a => Ord a` arrives with a
+      solver rule rather than with a parser. `Src.Module` grows `_classes`,
+      `E.DeclClass` is fourteen error constructors with reports, and the
+      canonicalizer rejects a class for the reason it rejects a constraint —
+      `Can.Module` has no field for one, so a class that parsed and was
+      forgotten would be a class nothing could ever be an instance of.*
+
+      *__Left in verb 1__: `instance` and `@derive`, then all four syntactic
+      additions again in `compiler-common` with the formatter (§G9).*
+
       *__The two ends are in opposite states__ (§G1). Core is finished:
       `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
       and `TForall ![Name] ![Constraint] !Type` all exist, are pretty-printed,

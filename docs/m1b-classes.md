@@ -590,3 +590,54 @@ would do, in both frontends).
 `class`, `instance` and `@derive` declarations in `Parse/Declaration.hs`, and
 then all of it again in `compiler-common` with the formatter (§G9) — where
 D116's rule becomes code rather than a paragraph.
+
+---
+
+## G15 · Verb 1, part two: `class` declarations, and D117 in code
+
+2026-09-07. `class Eq a where` parses in the Haskell frontend, and — the half
+that had to be tested just as hard — so does everything `class` already was:
+
+```gren
+class : String -> String            -- still a value
+classList : Array { class : String, enabled : Bool } -> Int   -- still a field
+isClass r =
+    r.class == "x"                  -- still an accessor
+```
+
+`Keyword.class_` is a `k5` like every other keyword, so it stops at a word
+boundary and does not match `classList` (which is what `core#144` was about),
+and `classDecl` reads the whole head — `class`, space, an upper-case name —
+under `lookAhead` before committing. `class` followed by anything else falls
+through to `valueDecl` and is a definition. Seven cases in
+`tests/Parse/ClassSpec.hs`, four of them the identifier half.
+
+**What a class is, in `Src`.** `Class name var methods`, where a method is a
+name and an `Annotation` — so a method may itself carry a context, and
+`class Sortable a where sortBy : Ord b => (a -> b) -> a -> a` parses. Two
+things are deliberately absent and neither is an oversight:
+
+- **No default methods.** `classes.md` does not have them, and a body with an
+  `=` in it would be a decision rather than a parse.
+- **No superclass context.** §1.3 has no superclasses among the open classes
+  and the closed ones need no entailment, because their membership is a table.
+  `class Eq a => Ord a` is the thing §1.3 says is deferrable, and when it comes
+  it comes with the solver rule, not with the parser.
+
+The body is an aligned block, the same shape `let` uses: `withIndent` at the
+first method, `checkAligned` for the rest. `E.DeclClass` is fourteen error
+constructors with reports of their own — the "one new declaration form with its
+own layout rules" `classes.md` §8.2 accepted the cost of.
+
+**And the canonicalizer rejects it**, as it rejects a constraint (§G14), and
+for the same reason said one level up: `Can.Module` has no field for a class,
+there is no class environment and no instance environment, so a class that
+parsed and was forgotten would be a class nothing could ever be an instance of.
+`Src.Module` grows `_classes` and carries them as far as `Canonicalize.Module`,
+which is exactly as far as they can honestly go until verb 3.
+
+### G15.1 · What is left of verb 1
+
+`instance` declarations and `@derive`, and then all four syntactic additions
+again in `compiler-common` with the formatter (§G9), where D116's rule becomes
+code.
