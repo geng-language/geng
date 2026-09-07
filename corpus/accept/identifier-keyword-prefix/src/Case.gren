@@ -1,0 +1,79 @@
+module Case exposing (results)
+
+{-| Where a keyword ends, when the next character is not ASCII.
+
+`typeOf` is not the keyword `type`, and every parser knows it: a keyword needs a
+word boundary after it. The question this case asks is what a word character is.
+The reference frontend says any letter (`Parse/Variable.hs` decodes the UTF-8
+sequence and asks `Char.isAlpha`), so each name below is one identifier.
+
+A second frontend can get this wrong in a way nothing else notices, because the
+mistake is a *silent wrong parse*: `type` matches, the branch commits, and the
+error that surfaces is about whatever came after. That is what happened here —
+`String.Parser.Advanced.keyword` ends a word at `Char.isAlphaNum`, which is
+ASCII by contract, so all three of these names below split in two while stock
+Gren accepted them (`docs/m1a-fmt.md` §F10).
+
+The three run the widths a UTF-8 decoder has to get past: two bytes, three, and
+four. The names are written with escapes so the case says which codepoints it
+means without depending on a reader's font — U+00E9, U+FF5A and U+1D41A.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "type + U+00E9 (2 UTF-8 bytes)", value = String.fromInt typeé }
+    , { name = "let + U+FF5A (3 UTF-8 bytes)", value = String.fromInt letｚ }
+    , { name = "import + U+1D41A (4 UTF-8 bytes)", value = String.fromInt import𝐚 }
+    , { name = "port + U+00F6", value = String.fromInt portö }
+    , { name = "if and then, bound in a let", value = String.fromInt inALet }
+    , { name = "the keywords themselves still parse", value = String.fromInt keywordsStillWork }
+    ]
+
+
+typeé : Int
+typeé =
+    1
+
+
+letｚ : Int
+letｚ =
+    2
+
+
+import𝐚 : Int
+import𝐚 =
+    4
+
+
+portö : Int
+portö =
+    8
+
+
+{-| The same boundary inside an expression rather than at the top level. -}
+inALet : Int
+inALet =
+    let
+        ifé =
+            16
+
+        thenｚ =
+            32
+    in
+    ifé + thenｚ
+
+
+{-| The other direction: a keyword followed by an ASCII space is still a
+keyword, so a `when` and an `if` have to keep working next to the names above.
+-}
+keywordsStillWork : Int
+keywordsStillWork =
+    when typeé is
+        1 ->
+            if letｚ == 2 then
+                64
+
+            else
+                0
+
+        _ ->
+            0

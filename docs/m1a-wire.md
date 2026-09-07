@@ -1326,6 +1326,14 @@ measurement was taken before the build instead of after.
 
 **1,327 of the 17,793 spans now cost nothing at all.**
 
+> Every number in this document was measured over the **63** corpus modules of
+> 2026-09-06. The corpus gained a case on 2026-09-07
+> (`accept/identifier-keyword-prefix`, `docs/m1a-fmt.md` §F10), so the generated
+> `harness/wire/SIZES.txt` now reports **64 modules and 341,598 bytes**. The
+> ratios are unmoved and the readings above are left as they were taken; the
+> file is the live number.
+
+
 **The model priced the spans exactly and the file too high**, which is the
 opposite way round from §B21 and has the same explanation. 70,967 bytes was the
 prediction and 70,967 is what they cost: a span is five scalar fields with no

@@ -47,13 +47,33 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/int-division-by-zero` | A3 | passes |
 | `accept/int-remainder-by-zero` | A3 | diverges — `NaN` in an `Int` |
 | `accept/int-mod-by-zero` | A3 | diverges — crashes, and exits 0 |
-| `accept/float-eq-total` | A2 | diverges — `Ord Float` is not antisymmetric |
-| `accept/int-wrapping` | D2, A6 | diverges — `Int` is a double |
 | `accept/pow-negative-exponent` | A7 | diverges — `0.5` and `Infinity` in an `Int` |
+| `accept/int-wrapping` | D2, A6 | diverges — `Int` is a double |
+| `accept/float-eq-total` | A2 | diverges — `Ord Float` is not antisymmetric |
+| `accept/float-nan-dict-key` | A2 | diverges — a NaN key makes `Dict` lose entries it still lists |
+| `accept/char-astral` | C8 | passes |
+| `accept/char-fromcode-invalid` | C8 | skipped — needs `char-fromcode-maybe`, an M1b signature change |
+| `accept/char-predicates-ascii` | U2 | passes |
+| `accept/string-literal-codepoints` | C8 | diverges — a `\u{FFFF}` literal comes out as a surrogate pair |
+| `accept/string-compare-codepoint-order` | D8 | diverges — `compare` orders UTF-16 code units |
+| `accept/string-case-mapping` | U2 | diverges — JS case mapping, not `unicode.md`'s |
+| `accept/string-trim-whitespace` | U2 | diverges — JS `WhiteSpace`, not `White_Space` |
+| `accept/identifier-keyword-prefix` | D86 | passes |
+| `accept/partial-application` | C3 | passes |
+| `accept/pattern-shapes` | C4 | passes |
 
-Five of the six accept cases diverge, which is the point: they are the M1b work
-list written as tests that change colour when the work lands. Three of the five
-are not design divergences at all but stock defects, filed in `docs/upstream/`.
+Nine of the seventeen accept cases diverge, which is the point: they are the
+M1b work list written as tests that change colour when the work lands. Most of
+the nine are not design divergences at all but stock defects, filed in
+`docs/upstream/`.
+
+`accept/identifier-keyword-prefix` is the odd one, and worth saying why it is
+here. It passes on stock and always did — stock's frontend is the Haskell one.
+It is in the corpus because Geng has a *second* frontend, the Gren parser
+`geng fmt` reads with (D86), and that one rejected all four of the case's
+top-level names. Nothing else in the corpus is aimed at a divergence between
+two of the fork's own halves; `harness/fmt.py` is what catches those, and this
+case is the part of that finding a corpus can hold (`docs/m1a-fmt.md` §F10).
 
 ### The three `reject/main-*` cases
 

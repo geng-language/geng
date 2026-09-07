@@ -344,6 +344,10 @@ The useful part is not the bug. It is that D86's duplication had already
 diverged, in this repository, before anyone went looking — and that the first
 run of the gate that D86 is affordable *because of* is what found it.
 
+**Fixed at §F10**, 2026-09-07, on `core`'s `geng` branch. `fmt-known.txt` lists
+nothing now, and the entry's removal was demanded by the gate rather than
+remembered by anyone.
+
 ---
 
 ## F9 · The subcommand — **DONE, 2026-09-06**
@@ -508,6 +512,7 @@ is vacuous.
 
 The one known-unparseable is still §F8's astral identifier
 (`gren-lang/core#138`), and `harness/fmt-known.txt` still excuses it by name.
+Not for long: §F10 fixes it, and these numbers become 34 and zero.
 
 ### What is left
 
@@ -516,3 +521,160 @@ prints one path per line under a heading, which is fine for a human and is not
 a machine format; whether `geng fmt` ever grows a `--diff` — `gofmt -d` exists,
 and the standalone has one — is a question for when somebody wants it. Neither
 is on M1a's path.
+
+---
+
+## F10 · The two parsers agree — **DONE, 2026-09-07**
+
+The last unchecked box in `docs/open-items.md`'s *"Before any fork diverges"*
+section was *"Known `compiler-common` / `core` bugs from `gren-format` fixed with
+tests"*. It is checked now, and closing it took three things rather than one:
+the known bug fixed, a wiring change without which no fix reached the binary,
+and a second bug that the wiring change made visible.
+
+### The known bug: `gren-lang/core#138`
+
+§F8's astral identifier. `String.Parser.Advanced.isSubChar` detects a surrogate
+pair, decodes it into `uniChar`, and hands the predicate the undecoded lead
+surrogate anyway:
+
+```gren
+          Just { first = uniChar } ->
+            if pred unit then      -- `uniChar` is bound and never used
+```
+
+One word. The fix is `pred uniChar`, on `core`'s `geng` branch, with **seven
+tests** in `tests/src/Test/String/Parser.gren` — 741 before, 748 after. Six of
+the seven fail without it; the seventh is the rejection path, which has to keep
+working and passes either way.
+
+Writing those tests found something worth keeping. The first version used a
+predicate `\c -> Char.isAlphaNum c || Char.toCode c > 0x7F`, and **five of the
+seven passed without the fix**: a lead surrogate is above 0x7F too, so a
+predicate that accepts everything non-ASCII accepts the broken input. A test for
+this bug has to use a predicate that rejects an unpaired surrogate — which every
+real Unicode predicate does, and which is why the bug is reachable at all.
+
+`Char.isAlphaNum` cannot be that predicate, and this is the part §F8 did not
+say: it is **ASCII by contract** (`isAlphaNum 'π' == False` is in its own docs).
+`compiler-common` gets astral identifiers from `\p{Ll}`/`\p{Lu}` regexes of its
+own, so what `core` owes it is not a Unicode table — it is that the predicate is
+asked about the character that is there.
+
+### The wiring: `local:`, for the other two checkouts as well
+
+The fixes were inert. The fork's front-end `gren.json` named `gren-format-lib`
+as a `local:` path (§F9) and took `gren-lang/core` and `gren-lang/compiler-common`
+from the **registry**, resolved out of the pinned tarballs in
+`vendor/gren-lang/compiler/gren_packages/*.pkg.gz`. So the seven parser bugs
+already fixed on `compiler-common`'s `geng` branch — two commits, 281 → 309
+tests, landed 2026-09-05 — were not in `geng fmt` and never had been, and a
+`core` fix would not have been either.
+
+Both are `local:` now, on the same argument §F9 made for the lib: the fork is
+what is compiled, from the beginning. `vendor/gren-lang/core` and
+`vendor/gren-lang/compiler-common` join `gren-format-lib` in the set of
+checkouts whose *working tree* is the build, which is what `scripts/vendor.sh`'s
+branch summary exists to police.
+
+`compiler-common`'s own test suite took the same change (`tests/gren.json`,
+`gren-lang/core` → `local:../../core`), and it was not cosmetic: without it the
+suite tests `compiler-common` against a `core` the fork does not use, and the
+astral test below cannot fail.
+
+One consequence with nothing to do with parsing: **`core` now has work on its
+`geng` branch that exists in no other place**, which is the condition
+`scripts/vendor.sh`'s third PINS column is for. It had no backup remote, because
+until now its `geng` branch was `main`. `gilramir/gren-lang-core` is the fork
+and is the entry; a re-clone before that row existed would have taken the fix
+with it.
+
+**What did not change is `harness/core-golden/deps.sha256`.** The fork's
+*front-end* is what these two packages are compiled into; a user's program still
+resolves `gren-lang/core` from the registry, and the 46 dependency modules the
+goldens pin are byte-identical. The fix reaches `geng fmt`, not `geng make`.
+
+### The gate said so itself
+
+`harness/fmt.py`, first run after the wiring:
+
+```
+[ STALE] probe/record-field-order/src/RecordFieldOrder.gren  parses now — drop it from fmt-known.txt
+```
+
+That is the whole reason `fmt-known.txt` fails as STALE rather than passing
+quietly. The entry is gone and **the file now lists nothing**:
+
+```
+34 sources: 34 parse and format (22 changed, 0 known-unparseable)
+            --check agreed on all 34
+            34 idempotent
+            20/20 Core items unchanged
+```
+
+The counts moved by one because the corpus gained the case below in the same
+checkpoint; the number that matters is the zero.
+
+### The second bug, and it is not #138
+
+With astral identifiers parsing, the neighbouring question was whether anything
+else in the Gren parser decided what a name is by asking ASCII. One thing did.
+
+`String.Parser`'s `keyword` promises a word boundary — the docs say
+`keyword "let"` will not chomp `letters` — and it tests that boundary with
+`Char.isAlphaNum c || c == '_'`. ASCII again. So a keyword matched the front of
+every name that continued past ASCII, and the reference compiler accepted all of
+them:
+
+| source | Haskell frontend | Gren frontend, before | after |
+|---|---|---|---|
+| `typez` | accepts | accepts | accepts |
+| `typeé` U+00E9, 2 bytes | accepts | **rejects** | accepts |
+| `typeｚ` U+FF5A, 3 bytes | accepts | **rejects** | accepts |
+| `type𝐚` U+1D41A, 4 bytes | accepts | **rejects** | accepts |
+
+**It is a separate bug from #138, and this was checked rather than assumed.**
+Two of the three rows are single-unit BMP characters with no surrogate in them
+at all, and the astral row behaves identically against a `core` with #138 fixed:
+`Char.isAlphaNum` says `False` about U+1D41A just as it did about 0xD835, so
+`keyword` still matches. The reproduction was run against both `core`s to say
+that.
+
+It is also the sharper of the two failures. #138 rejects a program and says so.
+This one **succeeds**: `type` matches, the branch commits, and the error that
+surfaces is about whatever came after — `Expected keyword 'alias'`, several
+characters away from the name that caused it. `compiler-common`'s previous
+round of fixes (`649bf46`) was against exactly this shape, where `token` had
+been used in place of `keyword`; this is the same failure one level down, where
+`keyword` itself is the thing with an ASCII notion of a word.
+
+The fix is not in `core`. A keyword's boundary is a fact about the grammar, and
+`String.Parser` takes `variable`'s `inner` predicate as a parameter but not
+`keyword`'s — so a parser using both is telling the library two different things
+about what a name is. `Compiler.Parse.Variable` now exports a `keyword` of its
+own, built from `token` the way `core`'s own documentation illustrates it, over
+the `isInner` predicate that module already chomps names with. All **23** call
+sites across `Declaration`, `Expression`, `Module` and `Pattern` use it. Four
+tests, 309 → 313.
+
+`docs/upstream/core-keyword-ends-a-word-at-ascii.md` is the report, **not
+filed** — the tracker has no issue for it, checked before writing. It suggests
+both shapes: widen the default to `[\p{L}\p{N}_]`, which fixes every caller who
+has not thought about it, and add a `keywordWith` that takes the predicate,
+which is what a caller who has thought about it needs.
+
+### What it is evidence for
+
+D86 bought the second parser on the argument that two implementations of the
+same grammar catch each other. §F8 was the first payment and it arrived on the
+gate's first run. This is the second, and it is a better one: #138 was found by
+a program failing to parse, which any single parser would eventually notice.
+The `keyword` boundary was found by asking what *else* the first bug's shape
+implied, and it is the kind of defect a single parser never reports, because a
+silent wrong parse looks like a program's fault.
+
+`corpus/accept/identifier-keyword-prefix` is the permanent form: one program,
+top-level names `typeé`, `letｚ`, `import𝐚`, `portö`, two more bound in a `let`,
+and every target has to agree on what it prints. All four do, stock Gren
+included — which is the point, because stock is the oracle and stock's frontend
+is the Haskell one.

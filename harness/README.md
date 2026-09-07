@@ -75,7 +75,9 @@ it needs the front-end built:
 parse yet, with the upstream issue that says why. A listed file is reported as
 `known` rather than failing, is passed through to the Core comparison
 unformatted so it cannot become a false pass, and turns the run **STALE** the
-day it starts parsing.
+day it starts parsing. **It lists nothing today** — its one entry started
+parsing on 2026-09-07 and the run said STALE, which is the mechanism working
+(`docs/m1a-fmt.md` §F10).
 
 Reject cases get the first three checks only. A reject case's `expected.txt` is
 the compiler's error report, which quotes source lines *by number*, so its

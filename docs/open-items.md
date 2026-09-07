@@ -117,10 +117,17 @@ mutual recursion rather than by taste (`packaging.md` K5).
       it is only trustworthy if it predates the fork. *Done: `harness/run.py`'s
       `stock-gren` target, which is the half of the old four-target comparison
       that was always the oracle (`m1a-js-on-core.md` §J18).*
-- [ ] Known `compiler-common` / `core` bugs from `gren-format` fixed with tests.
-      *Two parser fixes are on `compiler-common`'s `geng` branch. The live one
-      is `gren-lang/core#138`, which is why `probe/record-field-order` sits in
-      `harness/fmt-known.txt` (`m1a-fmt.md` §F8).*
+- [x] Known `compiler-common` / `core` bugs from `gren-format` fixed with tests.
+      *Done 2026-09-07, `m1a-fmt.md` §F10. Nine bugs across the two: seven on
+      `compiler-common`'s `geng` branch from 2026-09-05 (281 → 309 tests),
+      `gren-lang/core#138` (741 → 748), and one found while closing this box —
+      `String.Parser`'s `keyword` ends a word at `Char.isAlphaNum`, so a keyword
+      matched the front of any name continuing past ASCII (309 → 313,
+      `docs/upstream/core-keyword-ends-a-word-at-ascii.md`, not filed). None of
+      them reached the binary until the fork's `gren.json` took `core` and
+      `compiler-common` as `local:` paths rather than from the registry, which
+      is the other half of the work. `harness/fmt-known.txt` now lists nothing
+      and `corpus/accept/identifier-keyword-prefix` holds the last one.*
 
 ### The corpus
 
@@ -361,7 +368,8 @@ from a run.
       and the Gren one `geng fmt` reads with are 3,546 and 3,429 lines — two
       parsers, not a parser and a helper — and the duplication is not
       time-boxed. Affordable only because `harness/fmt.py` makes a disagreement
-      fail a run, which it did on its first one (§F8, `gren-lang/core#138`).*
+      fail a run, which it did on its first one (§F8, `gren-lang/core#138`) and
+      again on the run after that one was fixed (§F10, the `keyword` boundary).*
 
 ### M1a — the Core → C spike (done)
 
