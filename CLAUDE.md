@@ -8,8 +8,12 @@ is a separate git checkout at `vendor/gren-lang/compiler`, on branch `geng`,
 remote `gilramir`. Changes there are committed there; changes here are committed
 here, and a piece of work usually touches both.
 
-`scripts/vendor.sh` sets the checkouts up. `devbox run build` inside the fork
-checkout builds it, which the `geng-*` harness targets need.
+`scripts/vendor.sh` sets the checkouts up and `scripts/push.sh` backs them up.
+`devbox run build` inside the fork checkout builds it, which the `geng-*`
+harness targets need — and it reads three vendored working trees, not one: the
+fork's `gren.json` takes `gren-lang/core`, `gren-lang/compiler-common` and
+`gilramir/gren-format-lib` as `local:` paths (`docs/m1a-fmt.md` §F9, §F10), so a
+checkout sitting on `main` silently builds the wrong thing.
 
 ## Committing
 
@@ -21,7 +25,11 @@ checkout builds it, which the `geng-*` harness targets need.
   with messages that name the same work.
 - **Pushes are the user's.** The sandbox has no ssh agent and `gh`'s PAT is 403
   on `gilramir/gren-compiler`, so `git push` does not work here. Commit, say
-  what is unpushed, and leave it.
+  what is unpushed, and leave it. `scripts/push.sh` is what the user runs to
+  push all of it — this repo, every vendored fork with commits on `geng`, and
+  `~/prj/gren-bug-reports` — so name it rather than listing `git push` commands.
+  `scripts/push.sh --dry-run` does work here and is a way to check that a
+  checkout with new work has a backup remote.
 - The commit message says what changed and why, in the style of the log already
   there: a sentence, not a label. Section references (`§J8`, `D82`, `C4`) are
   how the log points at the documents.

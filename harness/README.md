@@ -195,6 +195,11 @@ entrypoints, one library, and a build the first entrypoint sat out, which is the
 only thing that needs `Details.Local`'s build numbers and cannot be written as a
 corpus case because it is a sequence of builds rather than a program.
 
+It takes **~65 s**, which is the slowest of the eight gates and is deliberate:
+it builds every case twice over. There is no `--quick` subset, because each of
+the six builds is there to stop one specific wrong answer (`docs/m1a-cache.md`
+§A8).
+
 What makes any of it testable is that a build says what it recompiled:
 `GENG_DUMP_CORE` is written as each module is *lowered*, so a module served from
 `.gren/` leaves no file and the dump is exactly the set that was not reused.

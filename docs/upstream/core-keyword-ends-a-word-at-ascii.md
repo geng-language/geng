@@ -171,3 +171,10 @@ The fork's own fix takes the second shape without changing `core`:
 predicate that module already chomps names with, and all 23 call sites in
 `compiler-common` use it. That is available to `compiler-common` because it
 owns a grammar; it is not available to a caller who only has `core`.
+
+The copy that goes upstream is
+`~/prj/gren-bug-reports/2026-09-07-non-ascii-tokens`, which names nothing of
+this project. Its `run.sh` prints three parts: what `keyword` says about four
+names, what a small language built on it does with the same names, and the pair
+`letés = 1` / `let és = 1` — two different programs, one value, no error. The
+`Reproduction` above is that program's part 1.

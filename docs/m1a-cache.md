@@ -330,6 +330,14 @@ side: it compares what the frontend lowered against what the backend was handed,
 and a warm build lowers a subset. It throws the cache away before any compile
 that dumps Core, which is what it was doing anyway while the cache did nothing.
 
+**It stays in the default gate set at full size** — asked and answered
+2026-09-07. Seventeen checks over six builds a case is **~65 s**, which is the
+slowest of the eight gates by a wide margin, and the alternative on offer was a
+`--quick` subset. There is no version of this gate that is quick and still
+means anything: every one of the six builds exists because dropping it lets a
+specific wrong answer through, and the byte-for-byte comparison is the whole
+claim. A gate that a cache bug can pass is not cheaper, it is absent.
+
 ## A9 · What is left
 
 **The dependency artifacts are in the wrong place.** `c.dat`, `i.dat` and

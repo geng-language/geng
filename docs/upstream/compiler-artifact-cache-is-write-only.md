@@ -178,6 +178,12 @@ Either way the unused `ArtifactCache` and `Fingerprint` declarations can go, and
 
 ## One more removal, which is why restoring the reader is not enough
 
+*Written after the issue was filed and never posted to it.
+[`compiler#386`](https://github.com/gren-lang/compiler/issues/386) was closed on
+2026-09-06 — known, temporary, and an incremental cache returns in the next
+release in a different form — so this section is kept for what it explains about
+the tree the fork branched from, not as something owed upstream.*
+
 A month after `6a8ba651` took the `d.dat` reader out, `0e9ad397` ("Avoid
 re-compiling files multiple times") took the staleness fields out of
 `Gren.Details.Local`:

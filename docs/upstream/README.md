@@ -18,7 +18,7 @@ corpus entry changes colour on its own.
 | `core-pow-negative-exponent.md` | `gren-lang/core` | `accept/pow-negative-exponent` | [core#140](https://github.com/gren-lang/core/issues/140) |
 | `core-stream-write-swallows-exceptions.md` | `gren-lang/core` | — | [core#142](https://github.com/gren-lang/core/issues/142) |
 | `compiler-u-ffff-becomes-a-surrogate-pair.md` | `gren-lang/compiler` | `accept/string-literal-codepoints` | already open as [compiler#384](https://github.com/gren-lang/compiler/issues/384) |
-| `compiler-artifact-cache-is-write-only.md` | `gren-lang/compiler` | — | [compiler#386](https://github.com/gren-lang/compiler/issues/386) |
+| `compiler-artifact-cache-is-write-only.md` | `gren-lang/compiler` | — | [compiler#386](https://github.com/gren-lang/compiler/issues/386), closed — known, returns next release |
 | `core-string-compare-is-utf16-order.md` | `gren-lang/core` | `accept/string-compare-codepoint-order` | [core#143](https://github.com/gren-lang/core/issues/143) |
 | `compiler-a-port-is-emitted-before-its-kernel.md` | `gren-lang/compiler` | — | [compiler#387](https://github.com/gren-lang/compiler/issues/387) |
 | `core-keyword-ends-a-word-at-ascii.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | **not yet filed** |
@@ -37,15 +37,19 @@ report is about what the compiler leaves on disk between two runs of the same
 program. It came out of the fork's own artifact-cache work
 (`docs/m1a-node-types.md` §N10), which had predicted the opposite problem.
 
-**It has grown since it was filed, and the addition is not in `compiler#386`.**
-Building the fork's own cache (`docs/m1a-cache.md`, D96–D100) turned up a second
-removal the original report did not have: `0e9ad397` took the staleness fields
-out of `Gren.Details.Local` a month after `6a8ba651` took the `d.dat` reader
-out, leaving a `NOTE` above the declaration that still describes them. That
-matters to whoever picks the issue up, because it means restoring the reader on
-its own would reuse every module it found listed whatever had happened to the
-sources. The section is in the report, waiting for the user to decide whether to
-post it as a comment on `compiler#386`.
+**`compiler#386` is closed and nothing more goes upstream for it.** The
+maintainer closed it on 2026-09-06 saying the situation is known and temporary,
+and that an incremental cache returns in the next release in a different form.
+
+The report grew after it was filed and that addition was never posted, which is
+now the right outcome rather than a loose end: building the fork's own cache
+(`docs/m1a-cache.md`, D96–D100) turned up a second removal — `0e9ad397` took the
+staleness fields out of `Gren.Details.Local` a month after `6a8ba651` took the
+`d.dat` reader out, leaving a `NOTE` above the declaration that still describes
+them, so restoring the reader alone would reuse every module it found listed
+whatever had happened to the sources. It is kept in the report because it is
+still true of the tree the fork branched from and the fork's D99 is the answer
+to it, not because anyone is waiting to post it.
 
 `compiler-a-port-is-emitted-before-its-kernel.md` has no corpus entry, for the
 same reason `compiler-crashing-program-exits-zero.md` nearly did not: a corpus
@@ -66,7 +70,12 @@ and because finding it independently is worth something as evidence that the
 corpus looks in the right places. Nothing new goes upstream for it.
 
 `core-keyword-ends-a-word-at-ascii.md` is **not filed yet** and is waiting for
-review. It is the first report that did not come from asking what stock Gren
+review. The runnable reproduction is
+`~/prj/gren-bug-reports/2026-09-07-non-ascii-tokens`, which names nothing of
+this project: `./run.sh` prints `keyword`'s answer for four names, then the same
+names as whole programs in a small language, then the pair
+`letés = 1` / `let és = 1` — two different programs that parse to the same
+value with no error at all, which is the part worth fixing for. It is the first report that did not come from asking what stock Gren
 does with a program: it came from the fork's *second* frontend disagreeing with
 the first (`docs/m1a-fmt.md` §F10), which is the thing D86 said the duplication
 would buy and this is the second time it has paid — `gren-lang/core#138` was

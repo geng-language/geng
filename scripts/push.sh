@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+# Push every repository this project has commits in, for backup.
+#
+# The work is spread over several git repositories that are not submodules and
+# do not know about each other: this one, the vendored forks under `vendor/`,
+# and the standalone upstream reproductions. `scripts/vendor.sh` can rebuild a
+# vendored checkout from its backup remote, but only if the backup has the
+# commits — until they are pushed, a `geng` branch exists on exactly one
+# machine. This script is how they get there.
+#
+# It does not commit, does not merge, does not force, and never touches `main`
+# in a vendored checkout. Everything it does is `git push <remote> <branch>`.
+#
+# Usage:
+#   scripts/push.sh              push everything that is behind
+#   scripts/push.sh --dry-run    say what it would push, and push nothing
+#   scripts/push.sh --no-siblings   skip the repositories outside this one
+#
+# Needs an ssh agent: every remote here is `git@github.com:`. If pushes fail
+# with "Permission denied (publickey)", run `ssh-add` first — that is the usual
+# reason this cannot be run from inside a sandbox.
+set -uo pipefail
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+pins="$root/scripts/vendor-pins.tsv"
+backup_remote="gilramir"
+
+# Repositories outside this checkout that are part of the same work. They are
+# ordinary clones with an `origin` the user owns, so the branch they are on is
+# what gets pushed.
+siblings=(
+    "$HOME/prj/gren-bug-reports"
+)
+
+dry_run=0
+do_siblings=1
+for arg in "$@"; do
+    case "$arg" in
+        --dry-run) dry_run=1 ;;
+        --no-siblings) do_siblings=0 ;;
+        -h|--help) sed -n '2,26p' "${BASH_SOURCE[0]}" | sed 's/^# \?//'; exit 0 ;;
+        *) echo "unknown argument: $arg" >&2; exit 2 ;;
+    esac
+done
+
+pushed=0
+skipped=0
+failed=0
+dirty=()
+
+say() { printf '%s\n' "$*"; }
+
+# push <dir> <remote> <branch> <label>
+push_branch() {
+    local dir="$1" remote="$2" branch="$3" label="$4"
+
+    if [ -n "$(git -C "$dir" status --porcelain)" ]; then
+        dirty+=("$label")
+    fi
+
+    local ahead
+    ahead="$(git -C "$dir" rev-list --count "$remote/$branch..$branch" 2>/dev/null)"
+    if [ -z "$ahead" ]; then
+        # No remote-tracking ref for it yet — either never pushed, or the
+        # remote has never been fetched. Either way, ask the remote itself
+        # rather than guess, so that "nothing to do" is never a false negative.
+        local remote_sha local_sha ls_out ls_rc
+        ls_out="$(git -C "$dir" ls-remote "$remote" "refs/heads/$branch" 2>&1)"
+        ls_rc=$?
+        if [ "$ls_rc" != 0 ]; then
+            # Could not ask. Do not call that "not pushed yet" — an ssh agent
+            # that is not running would otherwise read as an empty remote.
+            printf '  %-30s CANNOT REACH %s:\n' "$label" "$remote"
+            printf '%s\n' "$ls_out" | sed 's/^/      /'
+            failed=$((failed + 1))
+            return
+        fi
+        remote_sha="$(printf '%s' "$ls_out" | cut -f1)"
+        if [ -z "$remote_sha" ]; then
+            ahead="new"
+        else
+            local_sha="$(git -C "$dir" rev-parse "$branch")"
+            if [ "$remote_sha" = "$local_sha" ]; then
+                ahead=0
+            else
+                ahead="?"
+            fi
+        fi
+    fi
+
+    if [ "$ahead" = "0" ]; then
+        printf '  %-30s %s\n' "$label" "up to date"
+        skipped=$((skipped + 1))
+        return
+    fi
+
+    local what
+    case "$ahead" in
+        new) what="branch is not on the remote yet" ;;
+        \?)  what="differs from the remote" ;;
+        *)   what="$ahead commit(s) to push" ;;
+    esac
+
+    if [ "$dry_run" = 1 ]; then
+        printf '  %-30s WOULD PUSH — %s\n' "$label" "$what"
+        pushed=$((pushed + 1))
+        return
+    fi
+
+    printf '  %-30s pushing — %s\n' "$label" "$what"
+    # `-u` so the next run can answer from the remote-tracking ref instead of
+    # reaching the network. Never `--force`: if the remote has diverged, this
+    # is meant to fail and be looked at.
+    if git -C "$dir" push -u "$remote" "$branch:$branch" >/dev/null 2>&1; then
+        printf '  %-30s pushed\n' ""
+        pushed=$((pushed + 1))
+    else
+        printf '  %-30s FAILED:\n' ""
+        git -C "$dir" push -u "$remote" "$branch:$branch" 2>&1 | sed 's/^/      /'
+        failed=$((failed + 1))
+    fi
+}
+
+say "This repository"
+push_branch "$root" origin "$(git -C "$root" rev-parse --abbrev-ref HEAD)" "geng-lang"
+
+say
+say "Vendored forks with work on geng"
+while IFS=$'\t' read -r slug commit backup; do
+    case "$slug" in ''|'#'*) continue ;; esac
+    case "$slug" in
+        */*) owner="${slug%%/*}"; repo="${slug##*/}" ;;
+        *)   owner="gren-lang";   repo="$slug" ;;
+    esac
+    dir="$root/vendor/$owner/$repo"
+
+    [ -d "$dir/.git" ] || { printf '  %-30s no checkout — run scripts/vendor.sh\n' "$owner/$repo"; continue; }
+    git -C "$dir" show-ref --verify --quiet refs/heads/geng \
+        || { printf '  %-30s no geng branch\n' "$owner/$repo"; continue; }
+
+    # A checkout whose geng is still the pinned fork point has nothing of its
+    # own to lose, so it needs no backup remote and is not a gap.
+    if [ "$(git -C "$dir" rev-list --count "$commit..geng")" = "0" ]; then
+        printf '  %-30s nothing on geng\n' "$owner/$repo"
+        skipped=$((skipped + 1))
+        continue
+    fi
+
+    if [ -z "$backup" ]; then
+        printf '  %-30s !! %s commit(s) on geng and NO BACKUP REMOTE in\n' \
+            "$owner/$repo" "$(git -C "$dir" rev-list --count "$commit..geng")"
+        printf '  %-30s !! scripts/vendor-pins.tsv. Add one, or this work\n' ""
+        printf '  %-30s !! exists only on this machine.\n' ""
+        failed=$((failed + 1))
+        continue
+    fi
+
+    if ! git -C "$dir" remote get-url "$backup_remote" >/dev/null 2>&1; then
+        printf '  %-30s remote %s missing — run scripts/vendor.sh\n' "$owner/$repo" "$backup_remote"
+        failed=$((failed + 1))
+        continue
+    fi
+
+    push_branch "$dir" "$backup_remote" geng "$owner/$repo"
+done < "$pins"
+
+if [ "$do_siblings" = 1 ]; then
+    say
+    say "Related repositories outside this one"
+    for dir in "${siblings[@]}"; do
+        if [ ! -d "$dir/.git" ]; then
+            printf '  %-30s not present, skipped\n' "$(basename "$dir")"
+            continue
+        fi
+        push_branch "$dir" origin "$(git -C "$dir" rev-parse --abbrev-ref HEAD)" "$(basename "$dir")"
+    done
+fi
+
+say
+if [ "${#dirty[@]}" -gt 0 ]; then
+    say "Uncommitted changes, which a push does not back up:"
+    for d in "${dirty[@]}"; do say "  $d"; done
+    say
+fi
+
+if [ "$dry_run" = 1 ]; then
+    say "$pushed would be pushed, $skipped already up to date, $failed cannot be."
+else
+    say "$pushed pushed, $skipped already up to date, $failed failed."
+fi
+
+[ "$failed" = 0 ]
