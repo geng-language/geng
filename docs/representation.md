@@ -43,10 +43,27 @@ code-size knob is safe to turn late. **Until the specializer lands, the default
 path does reach this one** — which is a fact about the schedule and not about
 the design, and the sentence above becomes true again when it does.
 
-**Open, deliberately: the JS bundle-size number.** It is unmeasured until M1b
-ships and may need a fast follow. That is an accepted risk rather than an
-oversight — the alternative was designing the mitigation before knowing whether
-there is a problem.
+*Written, 2026-09-08 — `m1b-classes.md` §G27, D126, D127.* The specializer
+landed and the sentence is true again: with `GENG_CORE_PASSES=specialize`, no
+reachable binding in any corpus program carries a witness, and
+`GENG_SPECIALIZE_STRICT=1` is the flag that says so rather than a claim.
+
+**R1's extent turned out to be narrower than R1 says, for a reason R1 allows.**
+"Every backend monomorphizes whole-program" is about backends whose IR has type
+abstraction; ours does not — `ETyLam` and `ETyApp` are in C2 and in the wire
+format and **no frontend builds one**. So the pass monomorphizes the definitions
+a *witness* rides on (D126), which is the position of the knob R1 itself calls a
+code-size knob rather than a semantic choice. The other position is not
+foreclosed; its precondition is a producer for those two nodes.
+
+**The JS bundle-size number, first reading.** On every corpus case where the
+pass does anything the emitted program got **smaller** — −194 bytes on
+`accept/derive-parameterized`, −2 on `accept/constrained-function` — because the
+instance tables and generic bindings the copies replace cost more than two or
+three small copies do, and a program with no classes is emitted byte-for-byte
+unchanged. This is a first reading and not the answer: `core` has no constrained
+signatures yet beyond `Eq`'s instances, so verb 7's 246 is where the question is
+actually asked. The risk stays accepted rather than closed.
 
 ## R2 · Value representation per backend — **DECIDED**
 

@@ -2074,3 +2074,215 @@ Verb 5 (defaulting) is unchanged and is what `same 3 3` still needs: both corpus
 cases name their integers rather than writing literals, because a literal's type
 is an unsolved numeric variable and a variable is not something an instance can
 be picked by (§G23.5).
+
+## G27 · Verb 6, part two: the specializer
+
+2026-09-08. A constrained definition is now compiled once per witness it is
+ever handed, and the witness is gone from the emitted program. `Core/Pass/Specialize.hs`
+is a whole-program Core→Core pass at `Core.Pass.run`, behind
+`GENG_CORE_PASSES=specialize`, and `harness/run.py`'s `geng-hs-spec` is the
+target that runs the corpus through it.
+
+```
+same : Eq a => a -> a -> Bool             same$s0 = \x, y -> Basics.$i$Eq$Int$eq x y
+same = \wit $w0 -> \x, y ->        ⟹      same$s1 = \x, y -> String.$i$Eq$String$eq x y
+  app (access .eq $w0) x y                same$s2 = \x, y -> Char.$i$Eq$Char$eq x y
+
+same (wit Basics.$i$Eq$Int) 1 2           same$s0 1 2
+```
+
+R1's two halves are now both built. §G26 said the second becomes true again
+when this lands, and it does: on every corpus program, no reachable binding
+carries a witness node, and the check is a flag rather than a claim (§G27.4).
+
+The pieces, and there are fewer than §G26 needed:
+
+- `Core/Pass/Specialize.hs`, the pass. New, and the only new file.
+- `Core/Pass.hs` runs it **first**, before the two per-module passes, so a copy
+  is a definition those passes see like any other — `Core.Pass.TailCall` in
+  particular finds a copy's self call, which is to the copy's own name.
+- `Core/Program.hs` gained `unspecialized`, which is where D127 puts the
+  question.
+- `Core/Dump.hs` gained `GENG_SPECIALIZE_STRICT` and `builder/src/Generate.hs`
+  the four lines that read it.
+
+Nothing in the frontend moved, no node was added or deleted, and
+`Generate/CoreJS` was not touched at all — the pass's output is Core the backend
+already knew how to emit, which is C4's claim about an optional pass holding for
+a third one.
+
+### G27.1 · What it erases is witnesses, not types — D126
+
+**D126: the specializer monomorphizes the definitions a witness rides on, and
+not every polymorphic definition, because the two type-level nodes C2 marks for
+it have no producer.**
+
+§G26.6 left this open as a choice between R1's answer — every backend
+monomorphizes whole-program — and the narrower one. It is not a choice, and the
+measurement that settles it took one grep: **`ETyLam` and `ETyApp` do not occur
+in the compiler outside `tests/Core/WireSpec.hs`.** `Core/Lower/Expression.hs`
+says so in its own header and has since M1a, deliberately —
+
+> **No `ETyLam` or `ETyApp`.** Type abstraction pairs with witness abstraction
+> and both are the elaborator's, at M1b (D10). Introducing type application
+> alone would mean computing an instantiation at every use site for a node
+> nothing reads yet.
+
+— and §G26 built the witness half of that pair without building the type half,
+because a witness is a *value* and needs no type application to pass. So
+"monomorphize every polymorphic definition" would mean *first building* type
+abstraction at every generalized definition and type application at every use
+site, in order to erase it again in the same pass. That is not the extent knob
+R1 describes; it is a new frontend obligation wearing the knob's clothes.
+
+R1 calls the extent a **code-size knob rather than a semantic choice**, which is
+exactly the licence to set it where there is something to turn. The knob's other
+position stays available and its precondition is now written down: a producer
+for those two nodes. Until there is one, `Core.AST.isSpecialized` answers about
+four nodes of which two cannot occur, which costs nothing and is honest — the
+predicate is about the IR, not about this pass's reach.
+
+This is the second time a decision in this milestone turned out to be a
+measurement (§G18's `++`, D120). Both times the option list was the wrong list.
+
+### G27.2 · Erasing a witness has two halves, and the second is the one that pays
+
+Substituting the witness parameter away is the obvious half and on its own it
+buys nothing. `same`'s body reads `.eq` out of the record it was handed; replace
+the parameter with the table and the body reads `.eq` out of a record whose
+identity it now knows — still a record, still a field lookup, and now duplicated
+once per instantiation. Measured on `accept/constrained-function` before the
+second half was written:
+
+```
+$author$project$Helper$same$s1$ = function(x, y) {
+	return A2($gren_lang$core$Char$$i$Eq$Char.eq, x, y);
+};
+```
+
+So the pass also **folds the projection**: `table.method` becomes `method`. The
+condition is stated structurally rather than by asking which bindings are
+instance tables — a top-level binding whose value is a record *all of whose
+fields are names*, which is the shape D125 gives every instance table and,
+after the first half, gives every specialized one too. A field that is a name
+can replace the projection that reads it without duplicating any work, and that
+is the whole of what makes the rewrite safe. The same line afterwards:
+
+```
+$author$project$Helper$same$s1$ = function(x, y) {
+	return $gren_lang$core$Char$$i$Eq$Char$eq$(x, y);
+};
+```
+
+A direct call. With nothing left projecting out of them, the tables themselves
+become unreachable and `Core.Program.link` drops them — which is why the pass
+needs no rule about deleting anything, including the generic bindings it made
+copies of.
+
+### G27.3 · The pass is allowed to give up, and that is why witnesses came first
+
+A witness application whose argument is the enclosing definition's *parameter*
+cannot be specialized where it stands: the parameter has no value until the
+enclosing definition is itself specialized, which happens when one of *its*
+callers is. The pass therefore reads a witness expression into a closed tree of
+instance names, and **failing to read one is not an error** — the site keeps its
+`EWitApp` and runs.
+
+That is not a fallback invented here. It is §G26's path, still correct, still
+emitted by `Generate.CoreJS`, and it is the reason the halves landed in this
+order. A specializer built before witnesses would have had to be total, because
+there would have been nothing to fall back to; built after them it can be a
+best-effort pass, which is what lets the depth cap below be a budget rather than
+a correctness condition.
+
+The cap is 16 and exists for polymorphic recursion — a constrained definition
+that calls itself at a *larger* witness, where the demand set is infinite and no
+whole-program pass can enumerate it. `reject/polymorphic-recursion` says the
+frontend refuses the shape today, so the cap is defensive rather than load-bearing;
+a witness for `Eq (Array (Array Int))` is three deep.
+
+### G27.4 · "Has this been specialized?" is a question about a program — D127
+
+**D127: `Core.AST.isSpecialized` stays an expression predicate, and the
+module-level claim moves to `Core.Program.unspecialized`, because a module has
+no honest answer.**
+
+§G26.6 left open what `isSpecialized` should say about a module the pass has not
+reached. The answer is that the question is malformed at that scale. A module
+legitimately holds a witness-abstracted binding whose only instantiations are in
+another module — that is what an exported constrained function **is**, and
+`Helper` in `accept/constrained-function` is one. Asking a module whether it has
+been specialized is asking it about code it does not contain.
+
+A linked program is where the question is well posed: it is where *reachable* is
+defined, and it is where every instantiation any of its code asks for is in
+hand. So `Core.Program.unspecialized` reads `_progBindings` — the reachable
+bindings, in link order — and names the ones still carrying one of C2's four
+nodes.
+
+This also settles where the check can live. `Core.Pass.run` has every module but
+**not the roots**, so it cannot tell a binding nothing reaches from one the pass
+failed to reach; `builder/src/Generate.hs` has both. `GENG_SPECIALIZE_STRICT=1`
+makes it refuse to emit such a program, naming the bindings. It is off for an
+ordinary build, because §G27.3 makes giving up legitimate, and on for
+`geng-hs-spec` — which turns "the pass is complete on every program the corpus
+has" from something measured once into something that goes red when it stops
+being true.
+
+Checked that the flag is not vacuous: with it on and the pass off,
+`accept/constrained-function` fails and names `Helper.same`, `Helper.twice` and
+`Case.results`.
+
+### G27.5 · What it costs, measured
+
+Whole-program specialization is usually a code-size *risk*, so the number worth
+writing down is the emitted program's size. On every corpus case where the pass
+does anything, the output got **smaller**:
+
+| case | plain | specialized | delta | copies | witness tables left |
+|---|---|---|---|---|---|
+| `accept/constrained-function` | 109,206 | 109,204 | −2 | 5 | 0 (was 3) |
+| `accept/derive-parameterized` | 110,260 | 110,066 | **−194** | 4 | 0 (was 3) |
+| `accept/derive-abstract` | 109,621 | 109,621 | 0 | 0 | 0 |
+| `accept/pattern-shapes` | 112,091 | 112,091 | 0 | 0 | — |
+| `accept/task-race` | 108,408 | 108,408 | 0 | 0 | — |
+
+Three things this says. The copies are cheap because a constrained body is small
+and the corpus instantiates each at two or three types; the tables and the
+generic bindings they replace are not free, so at these counts the trade is a
+net loss of bytes. `derive-abstract` makes **no copies at all** — every call in
+it is at a known type, which resolves to the instance's method directly (D123)
+and never builds a witness, so there is nothing for this pass to do. And a
+program with no classes in it is emitted byte-for-byte unchanged, which is the
+property that let the five-target corpus run stay green without a single
+expectation moving.
+
+The number that is *not* here is the one that matters later: `core` has no
+constrained signatures yet beyond `Eq`'s instances, so verb 7's 246 is where
+code size becomes a real question and where this table has to be produced again.
+
+### G27.6 · What verb 6 leaves
+
+Nothing, for M1b's purposes. Both halves of R1 are built, the corpus runs
+through the specializer with every answer unchanged, and no reachable binding in
+any of those programs carries a witness.
+
+Three things registered rather than fixed:
+
+- **A local constrained definition is not specialized.** The pass indexes
+  top-level bindings, so a `let`-bound annotated definition with a constraint
+  keeps its `EWitLam`. Nothing in the corpus or in `core` writes one, and
+  `GENG_SPECIALIZE_STRICT` is what will say so when something does.
+- **A copy's type still quantifies the variables its instantiation fixed.** The
+  constraint list is dropped and the `TForall` is not. This is the same
+  looseness §G26.1 already registered about a witness-abstracted binding's type,
+  L2's about binder types generally, and it ends the same way — when something
+  reads these types, which today nothing does.
+- **The copies are not shared across a mutually recursive group's members**
+  beyond what `Core.Order` regroups; a module that gains copies has its
+  definition order recomputed by `Core.Order.groups`, which is a third caller of
+  C14's one rule rather than a second rule.
+
+What is next is not verb 6. It is **verb 5**, defaulting: `same 3 3` still does
+not compile, and both class corpus cases still name their integers rather than
+writing literals (§G23.5).

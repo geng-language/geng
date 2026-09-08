@@ -314,6 +314,16 @@ from a run.
 - [ ] **JS bundle size under R1.** Monomorphizing everywhere is unmeasured until
       M1b ships and may need a fast follow. Accepted knowingly rather than
       mitigated in advance.
+      *__First numbers__ (§G27.5, 2026-09-08). On every corpus case where the
+      specializer does anything the emitted program got __smaller__ — −194 bytes
+      on `accept/derive-parameterized`, −2 on `accept/constrained-function` —
+      because the instance tables and the generic bindings the copies replace
+      cost more than two or three small copies do. A program with no classes is
+      byte-for-byte unchanged. This does not close the item: `core` has no
+      constrained signatures yet beyond `Eq`'s instances, so verb 7's 246 is
+      where the question is actually asked and where the table has to be
+      produced again. It also does not measure R1's other position, which
+      (D126) has no producer to erase.*
 - [x] **Frontend determinism audit.** Every `Map`/`Set` traversal in
       `compiler/src/` that can affect Core output becomes an ordered traversal
       (`core.md` C6). Part of M1a — the golden test is noise without it. *Done
@@ -338,6 +348,8 @@ from a run.
       lands *with* the runner, not after it.
 - [ ] **Specialization is written twice**, once in Haskell at M1b and once in
       Geng at M2 (`core.md` C11). The one accepted duplication in the plan.
+      *The Haskell half landed 2026-09-08 — `Core/Pass/Specialize.hs`, §G27. It
+      is 480 lines, which is the size the M2 port has to be budgeted at.*
 
 ### M1a — the formatter
 
@@ -1059,22 +1071,51 @@ from a run.
       signature in `Dict`, `Set` and the sorts, which is verb 7's 246 and not a
       separate item.*
 
-- [ ] **The specializer is not written** (§G26.6, 2026-09-07). Verb 6's other
-      half. It is a whole-program Core→Core pass, it runs where `Core.Pass.run`
-      already runs — every module's Core in hand, before `Core.Program.link` —
-      and what it erases is C2's four marked nodes. Two things are undecided:
-      whether it monomorphizes every polymorphic definition or only the ones a
-      constraint rides on (R1 says every backend does the first and also calls
-      the extent a code-size knob), and what `Core.AST.isSpecialized` should say
-      about a module it has not reached. Until it lands the default path carries
-      dictionaries, which R1 says it should not — a schedule statement, since a
-      knob is safe to turn late.
+- [x] **The specializer is not written** (§G26.6, 2026-09-07).
+      *__Done__ (§G27, D126, D127, 2026-09-08). `Core/Pass/Specialize.hs`,
+      behind `GENG_CORE_PASSES=specialize`, gated by `harness/run.py`'s
+      `geng-hs-spec`. Both undecided questions turned out to have answers rather
+      than preferences. __D126__: it erases witnesses and not types, because
+      `ETyLam` and `ETyApp` have no producer — monomorphizing every polymorphic
+      definition would mean building type abstraction first in order to erase it
+      in the same pass, which is a frontend obligation and not R1's code-size
+      knob. __D127__: `isSpecialized` stays an expression predicate and the
+      module-scale question is malformed, because a module legitimately holds a
+      binding whose only instantiations are elsewhere; `Core.Program.unspecialized`
+      asks it of a linked program, where reachable is defined, and
+      `GENG_SPECIALIZE_STRICT=1` refuses to emit one that fails. Measured: on
+      every corpus case where it does anything the emitted program got smaller
+      (−194 bytes on `accept/derive-parameterized`), and a program with no
+      classes is emitted byte-for-byte unchanged.*
+
+- [ ] **A local constrained definition is not specialized** (§G27.6,
+      2026-09-08). `Core.Pass.Specialize` indexes top-level bindings, so a
+      `let`-bound annotated definition carrying a constraint keeps its
+      `EWitLam` and its call sites keep their `EWitApp`. Correct and slow, per
+      §G27.3. Nothing in the corpus or in `core` writes one; what will say so
+      when something does is `GENG_SPECIALIZE_STRICT`, which is on for
+      `geng-hs-spec`.
+
+- [ ] **Type-level monomorphization has no producer to erase** (D126, §G27.1,
+      2026-09-08). `ETyLam` and `ETyApp` are in C2, in the wire format and in
+      `tests/Core/WireSpec.hs`, and nothing builds one. Turning R1's knob to its
+      other position — a copy per *type* instantiation, not only per witness —
+      needs the lowering to emit them first, which `Core/Lower/Expression.hs`
+      declined at M1a for a reason that still holds: an instantiation computed
+      at every use site for a node nothing reads. Not a defect; the precondition,
+      written down.
 
 - [ ] **A witness-abstracted binding's Core type omits its witnesses**
       (§G26.1, 2026-09-07). The `EGlobal` for one carries the type it has after
       they are applied, and so does the `EWitApp` at the use site. It is L2's
-      simplification for binder types rather than a new one, and it ends with
-      the specializer, which is the only thing that reads those types.
+      simplification for binder types rather than a new one.
+      *__Amended__ (§G27.6, 2026-09-08): it does __not__ end with the
+      specializer, because the specializer does not read those types — it reads
+      the witness expressions, which name their instances outright. A copy's own
+      type is the generic one with the constraint list dropped and the `TForall`
+      kept, so it still quantifies variables the instantiation has fixed. Same
+      looseness, one more instance of it, and it ends when something reads these
+      types.*
 
 - [ ] **A method whose own signature names a second class is refused**
       (§G26.5, 2026-09-07). §G21.1 lets `class Ord a where compare : Eq a => …`

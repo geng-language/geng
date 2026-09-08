@@ -344,7 +344,41 @@ class GengPasses(GengHaskell):
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GENG_CORE_PASSES"] = "case,tailcall"
+        e["GENG_CORE_PASSES"] = "specialize,case,tailcall"
+        return e
+
+
+class GengSpecialize(GengHaskell):
+    """The fork with specialization on, and nothing else.
+
+    `docs/m1b-classes.md` §G27 is the pass and this is its gate: the same
+    programs, with and without it, answering the same. It gets a target of its
+    own rather than riding on `geng-hs-passes` because it is the one pass that
+    is not a function of a single module — it reads every module's Core to find
+    what instantiations a program asks for, and it writes new bindings into the
+    module that declared the generic one. A failure here is the specializer's; a
+    failure only in `geng-hs-passes` is the three of them interacting, which is
+    the other thing worth being able to tell apart.
+
+    What it erases is witnesses, not types (D126): `Core.Lower.Expression` emits
+    no `ETyLam` or `ETyApp` and nothing else does either, so the two type-level
+    nodes C2 marks have nothing to erase until something produces them.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-spec"
+        self.description = "the geng fork, witnesses specialized away -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CORE_PASSES"] = "specialize"
+        # D127: the claim is about a linked program, so the compiler checks it
+        # where the roots are known and refuses to emit one that still carries a
+        # witness node. §G27.3 lets the pass give up on a site, so this is the
+        # target's flag rather than an ordinary build's — what it turns into a
+        # standing gate is that the pass is *complete* on every case here.
+        e["GENG_SPECIALIZE_STRICT"] = "1"
         return e
 
 
@@ -381,6 +415,7 @@ TARGETS: dict[str, Target] = {
         StockGren(),
         GengHaskell(),
         GengPasses(),
+        GengSpecialize(),
         GengWire(),
     ]
 }

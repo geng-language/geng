@@ -138,8 +138,20 @@ Literal ::= LInt Int32 | LInt64 Int64 | LUInt32 UInt32 | LUInt64 UInt64
 
 Type and witness abstraction/application are **separate nodes**, not folded into
 `ELam`/`EApp`, because R1's specialization pass erases exactly these four and
-nothing else. After specialization a well-formed Core module contains none of
-them.
+nothing else.
+
+*Amended, 2026-09-08 — `m1b-classes.md` §G27.* Two things this used to say
+loosely. **`ETyLam` and `ETyApp` have no producer**: `Core.Lower.Expression`
+emits neither, deliberately and since M1a, and nothing else does either. So the
+specializer written at M1b erases the two *witness* nodes (D126), and the two
+type nodes are a shape the IR can express and no frontend builds yet. And "after
+specialization a well-formed Core **module** contains none of them" is the wrong
+scale: a module legitimately holds a witness-abstracted binding whose only
+instantiations are in another module, which is what an exported constrained
+function is. `Core.AST.isSpecialized` is therefore an *expression* predicate, and
+the claim about reach belongs to a linked program — `Core.Program.unspecialized`
+is where it is made, and `GENG_SPECIALIZE_STRICT=1` is where it is enforced
+(D127).
 
 `EJoin` and `EJump` are C15's: a body reached from more than one place, and the
 jump to it. They are the only nodes with a well-formedness rule beyond their
@@ -461,6 +473,14 @@ at M2.**
 | M1b | specialization, DCE, decision trees, tail-call rewrite | Haskell, in the frontend |
 | M2 | the same passes, as a standalone program consuming and producing serialized Core, shared by the JS and BEAM backends | **Geng** |
 | M4 | unchanged | Geng |
+
+*Written, 2026-09-08 — `m1b-classes.md` §G27.* Specialization is behind the same
+switch as the other two, `GENG_CORE_PASSES=specialize`, and it is the first pass
+that is **not a function of a single module**: `Core.Pass.run` hands it every
+module's Core because that is what it takes to know which instantiations a
+program asks for, and it writes new bindings into the module that declared the
+generic one. It runs before the other two, so a copy is a definition they see
+like any other.
 
 M1b's specialization is entangled with the elaborator, which is Haskell, so
 writing it in Geng first would mean bootstrapping a Geng-hosted pass program
