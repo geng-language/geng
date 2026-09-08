@@ -1124,15 +1124,34 @@ from a run.
       than built: nothing declares such a method, and `classes.md` §1.3 keeps
       the open classes free of superclasses on purpose.
 
-- [ ] **Calling a method on a literal needs verb 5** (§G23.5, 2026-09-07).
+- [x] **Calling a method on a literal needs verb 5** (§G23.5, 2026-09-07).
       `size 5` reports `UNRESOLVED CLASS METHOD` naming `number`: a numeric
       literal's type is an unsolved numeric variable and a variable is not a
-      lookup key. §G5 ordered verb 5 after verb 3 "because defaulting is a
-      decision about unsolved constraints"; the dependency is stronger than an
-      ordering, because until `classes.md` §0's rule closes that variable a
-      method cannot be called on a literal at all — which is most of what `Eq`,
-      `Ord`, `Num` and `Inspect` are for, and so is a precondition of `core`'s
-      rewrite rather than a follow-on from it.
+      lookup key.
+      *__Done__ (§G28, D128, D129, 2026-09-08). `same 3 3` compiles and runs.
+      __D128__: the rule has __two moments__, not the one §G4's brief named —
+      an annotated definition whose type has no variables is a
+      `CLet [] [] header …`, which pops no rank and generalizes nothing, so
+      `main : String` with a literal in it never reaches generalization time at
+      all. Measured before it was written down: with only the
+      generalization-time rule, not one `FlexSuper` reached `generalize` in the
+      whole module. The second moment is the end of the solve, and the two are
+      one rule with two witnesses that nothing can reach the variable — the
+      header, or the module environment plus never having been generalized.
+      __D129__: the rule is an ordered candidate list checked against the
+      unifier's own membership table, so §0's `Fractional` clause falls out and
+      its "type error" clause turns out to be `Class.inhabited`'s already.
+      Measured: it fires nowhere in `core` (`deps.sha256` unmoved) and nowhere
+      in the pre-existing corpus, so its evidence is `accept/defaulting` and
+      `reject/method-at-a-magic-variable`.*
+
+- [ ] **§0's ambiguity error is not built** (§G28.5, 2026-09-08). A variable
+      that is unresolved and __not__ defaultable — an ambiguous `appendable`, or
+      a user class alone — is left as it is rather than reported. Nothing
+      produces one today: a declared class's constraint never reaches the
+      unifier's vocabulary (§G21.3), so the only non-defaultable sets are
+      `Appendable`'s and D13 deletes those. It becomes reachable, and therefore
+      writable, in verb 7.
 
 - [x] **A method call at a type variable is not compiled** (§G23.4, 2026-09-07).
       Inside `f : Sizey a => a -> Int`, and inside the body of
@@ -1248,7 +1267,10 @@ from a run.
       106 sites, not a data-type swap. `core` is 30 modules and 15,421 lines,
       and the three magic type variables appear __246 times across 20 of
       them__. There is __no defaulting anywhere__ in `Type/`, so `classes.md`
-      §0's rule is new machinery rather than an extension. And every syntax
+      §0's rule is new machinery rather than an extension. *(Built 2026-09-08,
+      §G28: about sixty lines in `Type/Solve.hs` and one function in
+      `Type/Class.hs`, which is the size §G4 predicted — the cost was the
+      placement, not the code.)* And every syntax
       addition lands __twice__, because `compiler-common` is a second frontend
       of 4,950 lines that `harness/fmt.py` holds to agreement (D86).*
 

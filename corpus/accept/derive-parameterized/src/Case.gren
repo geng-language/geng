@@ -10,6 +10,10 @@ Nesting is where that has to compose rather than merely work once: the witness
 for `Eq (Box (Box String))` is the `Box` instance applied to the `Box` instance
 applied to the one for `String`.
 
+`box 3` names no `Int`. It did until verb 5 landed — a literal's type is an
+unsolved numeric variable, and `classes.md` §0's defaulting rule is what closes
+one (`m1b-classes.md` §G23.5, §G28).
+
 -}
 
 
@@ -17,18 +21,13 @@ results : Array { name : String, value : String }
 results =
     [ { name = "Box String, equal", value = show (eq (box "x") (box "x")) }
     , { name = "Box String, differing", value = show (eq (box "x") (box "y")) }
-    , { name = "Box Int, equal", value = show (eq (box three) (box three)) }
+    , { name = "Box Int, equal", value = show (eq (box 3) (box 3)) }
     , { name = "nested, equal", value = show (eq (box (box "x")) (box (box "x"))) }
     , { name = "nested, differing", value = show (eq (box (box "x")) (box (box "y"))) }
     , { name = "two variables, equal", value = show (eq (pair "x" 'c') (pair "x" 'c')) }
     , { name = "two variables, first differs", value = show (eq (pair "x" 'c') (pair "y" 'c')) }
     , { name = "two variables, second differs", value = show (eq (pair "x" 'c') (pair "x" 'd')) }
     ]
-
-
-three : Int
-three =
-    3
 
 
 @derive(Eq)

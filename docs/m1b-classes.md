@@ -2286,3 +2286,153 @@ Three things registered rather than fixed:
 What is next is not verb 6. It is **verb 5**, defaulting: `same 3 3` still does
 not compile, and both class corpus cases still name their integers rather than
 writing literals (§G23.5).
+
+## G28 · Verb 5: an ambiguous constrained variable takes the default
+
+2026-09-08. `same 3 3` compiles and runs. `classes.md` §0's rule is in
+`Type/Class.hs` and its two moments are in `Type/Solve.hs`.
+
+```
+same 3 3          ⟹   witapp Helper.same Basics.$i$Eq$Int
+                        3int
+                        3int
+```
+
+The pieces are small — `Class.defaultsTo`, two calls and about sixty lines in
+the solver — and §G4 predicted that: *"cost: small in code, high in placement
+risk."* The placement is what this section is about, and the risk was real: the
+placement the brief gave is wrong, and the corpus case is the thing that says so.
+
+### G28.1 · D128 · Defaulting has two moments, and the brief named one of them
+
+**D128: a constrained variable takes the default at two points — where a
+generalization pops a rank and the header does not mention it, and at the end of
+the solve where the module's environment does not mention it and generalization
+never made it generic.**
+
+§G4's verb 5 said: *"It runs at generalization time, which is `Type/Solve.hs`,
+which is the file with the ranks in it."* Half right. Written that way and
+measured, `same 3 3` **still** reported `UNCONSTRAINED TYPE VARIABLE`, and the
+reason was visible the moment the young pools were printed: across the whole
+module, **not one `FlexSuper` ever reached `generalize`**.
+
+`main : String` is why. `Type.Solve` has four `CLet` cases and only the last of
+them pops a rank; a definition whose annotation has no type variables is
+`CLet [] [] header headerCon subCon`, which solves its body at the *current*
+rank and generalizes nothing. So the most ordinary program in the language —
+an annotated definition with a literal in it — never reaches generalization
+time at all, and the one moment the brief named is the one that does not fire
+for it.
+
+The second moment is the end of `Solve.run`, and it is not a patch on the first.
+They are one rule with two witnesses for the same fact, which is that **nothing
+can reach the variable**:
+
+| | the candidates | what says nobody owns them |
+|---|---|---|
+| a rank is popped | what generalization just made generic | the header does not mention it |
+| the solve is over | every variable in a recorded node type | the environment does not mention it, **and** it was never generalized |
+
+Both are needed and the corpus says so: with the first moment disabled,
+`accept/defaulting`'s `whatever : a -> String` row fails — that definition's
+annotation *does* have a variable, so it pops a rank and generalizes the
+literal's variable into nothing. With the second disabled, every other row does.
+
+### G28.2 · The `noRank` half is what protects a local polymorphic binding
+
+The end-of-solve test has two clauses and dropping either one breaks something
+real.
+
+Without the environment clause, `zero = 0` — unannotated, exported — becomes
+`Int`, and `zero + 1.5` becomes a type error. §0 says in as many words that an
+exported polymorphic numeric constant is not an ambiguity case; this is that
+sentence as a condition. A **rigid** variable needs no clause at all: it is the
+annotation's by construction, which is why `zero : Num a => a` keeps its `a`
+without a rule about annotations and why `reject/method-at-a-magic-variable`
+still reports the error it did.
+
+Without the "never generalized" clause, a local one breaks instead:
+
+```gren
+let n = 1
+in String.fromInt (n + 1) ++ "/" ++ String.fromFloat (n + 0.5)
+```
+
+`n` generalizes to `number` and each use instantiates its own copy, so the two
+uses really are `Int` and `Float`. The generic variable is in no top-level type,
+so the environment clause alone would default it — leaving a binding typed `Int`
+underneath a use typed `Float`, which is a *lie* in Core where `number` was
+merely vague. It was generalized, so it is somebody's, and it is left alone.
+
+Both are rows in `accept/defaulting`, because both are the kind of thing that
+passes review and fails a program.
+
+### G28.3 · D129 · The rule is a candidate list, not a case on which class is present
+
+**D129: `Class.defaultsTo` is an ordered candidate list checked against
+`admitsAtom`, which is the same membership table the unifier reads.**
+
+§0 states the rule as a case analysis — `Float` if `Fractional` is among the
+constraints, `Int` otherwise, with a separate clause making
+`{Fractional, Integral}` a type error and another listing which open classes do
+not block. Written as `[Int, Float]` filtered by "does this type satisfy every
+class on the variable", all four clauses collapse into one line, and three
+things follow that the case analysis leaves as prose:
+
+- **The defaulting rule and the unifier read one table.** "Does the default
+  satisfy the constraints" stops being a second statement of what is in each
+  class. D2 adds four integer types to `admitsAtom`; there is nothing to
+  remember to change here.
+- **§0's `Fractional` clause falls out rather than being written.** `Int` is
+  first and `Fractional` will not admit it, so a `Fractional` variable lands on
+  `Float` the day that class exists, with no edit.
+- **§0's "type error" clause is already `Class.inhabited`'s** (§G18). A variable
+  constrained by both `Fractional` and `Integral` is refused where it is
+  *created*, which is earlier than defaulting and names a better place. §0 was
+  right that it is a type error rather than an ambiguity; it did not have to be
+  this rule's business to say so.
+
+`Appendable` is excluded by the same table — no candidate is appendable — which
+is §0's list of defaultable classes read off `admitsAtom` instead of restated.
+It leaves with D13.
+
+### G28.4 · Measured: it fires nowhere in `core` and nowhere in the old corpus
+
+`harness/core-golden.py`'s `deps.sha256` did not move. Not one of `core`'s 46
+modules emits different Core with the rule on, and neither did any corpus case
+that existed before this section — `core` is annotated throughout, so its
+numeric variables are rigid or reach a header, and the corpus's class cases were
+written around the gap on purpose.
+
+So the rule's own evidence had to be written:
+
+| | |
+|---|---|
+| `accept/defaulting` | nine rows: both moments, both clauses of the second, and the shapes that need no rule |
+| `reject/method-at-a-magic-variable` | the boundary — `number` bound by a signature is not ambiguous, and closing it would silently narrow the function |
+
+The second is a rejection on purpose. A naive rule that defaulted rigid
+variables turns it *green*, which no acceptance case would notice.
+
+And the payoff §G23.5 promised is spent: `accept/constrained-function` and
+`accept/derive-parameterized` now write `same 3 3` and `box 3` where they had
+`three` and `four` bound to `Int` beside them. Three golden files moved, all of
+them by losing those bindings.
+
+### G28.5 · What verb 5 leaves
+
+- **The ambiguity error of §0 is not built.** A variable that is unresolved and
+  *not* defaultable — an ambiguous `appendable`, or a user class alone — is left
+  as it is rather than reported. Nothing produces one today: a declared class's
+  constraint is not in the unifier's vocabulary at all (§G21.3), so the only
+  non-defaultable sets are `Appendable`'s, which D13 deletes. The error becomes
+  reachable, and therefore writable, in verb 7.
+- **`Eq number =>` is what the error still suggests** when a method is called at
+  a rigid magic variable. It is the right shape and the wrong name, and the name
+  stops being magic in verb 7.
+- **`Fractional`, `Integral` and `Bits` do not exist**, so every default today is
+  `Int`. D129 is what makes that a fact about the vocabulary rather than about
+  the rule.
+
+Next is **verb 7**, `core`'s rewrite — the last one, and the flag day §G5
+described.

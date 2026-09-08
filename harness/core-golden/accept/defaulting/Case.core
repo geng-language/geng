@@ -1,0 +1,182 @@
+module Case
+
+-- exports
+  Case.results
+  Case.zero
+
+-- files
+  0 Case
+
+locally : String.String
+locally =
+  let
+    n =
+      1int
+  in
+    app
+      Basics.append
+      app
+        String.fromInt
+        app
+          Basics.add
+          n
+          1int
+      app
+        Basics.append
+        "/"
+        app
+          String.fromFloat
+          app
+            Basics.add
+            n
+            0.5f64
+
+same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+same =
+  \wit $w0 ->
+    \x, y ->
+      app
+        access .eq
+          $w0
+        x
+        y
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+whatever : (a -> String.String)
+whatever =
+  \$0 ->
+    app
+      Case.show
+      app
+        witapp
+          Case.same
+          Basics.$i$Eq$Int
+        3int
+        3int
+
+zero : number
+zero =
+  0int
+
+bothWays : String.String
+bothWays =
+  app
+    Basics.append
+    app
+      String.fromInt
+      app
+        Basics.add
+        Case.zero
+        1int
+    app
+      Basics.append
+      "/"
+      app
+        String.fromFloat
+        app
+          Basics.add
+          Case.zero
+          1.5f64
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "method at a literal"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Case.same
+              Basics.$i$Eq$Int
+            3int
+            3int
+    record
+      .name =
+        "method at a literal, differing"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Case.same
+              Basics.$i$Eq$Int
+            3int
+            4int
+    record
+      .name =
+        "under an annotation with a variable"
+      .value =
+        app
+          Case.whatever
+          record
+    record
+      .name =
+        "an unannotated constant stays polymorphic"
+      .value =
+        Case.bothWays
+    record
+      .name =
+        "a local binding stays polymorphic"
+      .value =
+        Case.locally
+    record
+      .name =
+        "comparable with nowhere to go"
+      .value =
+        app
+          Case.show
+          app
+            Basics.lt
+            1int
+            2int
+    record
+      .name =
+        "a literal array nobody keeps"
+      .value =
+        app
+          String.fromInt
+          app
+            Array.length
+            array
+              1int
+              2int
+              3int
+    record
+      .name =
+        "a float literal needs no rule"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Case.same
+              Basics.$i$Eq$Float
+            1.5f64
+            1.5f64
+    record
+      .name =
+        "and neither does a string"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Case.same
+              String.$i$Eq$String
+            "a"
+            "a"
+

@@ -77,6 +77,27 @@ weaker — that option would demand an annotation on `inspect (1 + 2)`.
 
 **D11 should be amended to "a closed mechanism with one fixed defaulting rule."**
 
+*Written, 2026-09-08 — `m1b-classes.md` §G28, D128, D129.* The rule is in
+`Type/Class.defaultsTo` and `Type/Solve.hs`. Three amendments this section
+should carry, all of them found by building it:
+
+- **The four clauses above are one line.** `defaultsTo` is the ordered candidate
+  list `[Int, Float]` filtered by the membership table the unifier already
+  reads, so the `Fractional` clause falls out rather than being written, and
+  which open classes block is read off that table rather than listed here (D129).
+- **The "type error" clause was already somewhere better.** A variable
+  constrained by both `Fractional` and `Integral` is refused where it is
+  *created*, by the inhabitance check `m1b-classes.md` §G18 added. §0 was right
+  that it is a type error and wrong that it is this rule's job to say so.
+- **Defaulting is not a generalization-time decision.** It has two moments
+  (D128), because an annotated definition whose type has no variables never
+  generalizes anything, and that is where the literals are.
+
+Still open from §0 and now registered rather than assumed: the **ambiguity
+error** for a variable that is unresolved and not defaultable. Nothing produces
+one until a declared class's constraint reaches the unifier, which is `core`'s
+rewrite.
+
 ### 0.1 Alternatives considered
 
 **Reject ambiguity as a hard error.** `inspect (1 + 2)` would demand an

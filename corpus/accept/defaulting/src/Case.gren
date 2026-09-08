@@ -1,0 +1,85 @@
+module Case exposing (results, zero)
+
+{-| `classes.md` §0 is the rule that closes a numeric type variable nothing else
+will, and D2 is why it has to exist: once `Int` is a machine word and `Float` is
+a float64, an unresolved `number` has no representation to compile to.
+
+The rule fires on a variable **nothing can reach** — one that is in no
+definition's type, so no use site can pin it down and no later constraint can
+touch it. `same 3 3` is the smallest example and the one `m1b-classes.md` §G23.5
+measured: the literal's type is a numeric variable, the class parameter unifies
+with it, and a variable is not something an instance can be picked by.
+
+The rows below are the two halves of the rule, because getting only the first
+half right is easy and wrong. Defaulting has to fire on an ambiguous variable
+**and stay off a polymorphic one** — `zero` here is exported, unannotated and
+used at `Int` and at `Float` in the same expression, which is exactly what §0
+means by "an exported polymorphic numeric constant is not an ambiguity case at
+all". A rule that defaulted it would make the fourth row a type error.
+
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "method at a literal", value = show (same 3 3) }
+    , { name = "method at a literal, differing", value = show (same 3 4) }
+    , { name = "under an annotation with a variable", value = whatever {} }
+    , { name = "an unannotated constant stays polymorphic", value = bothWays }
+    , { name = "a local binding stays polymorphic", value = locally }
+    , { name = "comparable with nowhere to go", value = show (1 < 2) }
+    , { name = "a literal array nobody keeps", value = String.fromInt (Array.length [ 1, 2, 3 ]) }
+    , { name = "a float literal needs no rule", value = show (same 1.5 1.5) }
+    , { name = "and neither does a string", value = show (same "a" "a") }
+    ]
+
+
+{-| The call at the variable, so that a literal has an instance to fail to find. -}
+same : Eq a => a -> a -> Bool
+same x y =
+    eq x y
+
+
+{-| The other moment the rule has to fire at.
+
+This definition's annotation has a type variable, so solving it pops a rank and
+the literal's variable is generalized — into nothing, because `a -> String` does
+not mention it. `main : String` pops no rank at all and the same literal is never
+generalized. Two ways for a variable to end up unreachable, and the rule has to
+answer for both.
+
+-}
+whatever : a -> String
+whatever _ =
+    show (same 3 3)
+
+
+{-| Unannotated and exported: `number`, and it has to stay `number`. -}
+zero =
+    0
+
+
+bothWays : String
+bothWays =
+    String.fromInt (zero + 1) ++ "/" ++ String.fromFloat (zero + 1.5)
+
+
+{-| A `let` generalizes too, and each use instantiates its own copy. Defaulting
+the generic variable would type the binding `Int` under a use that is `Float`.
+-}
+locally : String
+locally =
+    let
+        n =
+            1
+    in
+    String.fromInt (n + 1) ++ "/" ++ String.fromFloat (n + 0.5)
+
+
+show : Bool -> String
+show value =
+    if value then
+        "True"
+
+    else
+        "False"

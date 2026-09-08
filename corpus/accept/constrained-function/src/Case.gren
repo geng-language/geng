@@ -12,10 +12,11 @@ itself constrained: `twice` does not know what `a` is either, so it hands on
 what it was given. That is the whole of what a constraint buys, and it is what
 `compare` needs before `core` can declare `Ord`.
 
-The two `Int`s are named rather than written as literals, because a literal's
-type is an unsolved numeric variable until the defaulting rule of `classes.md`
-§0 lands and a variable is not something an instance can be picked by
-(`m1b-classes.md` §G23.5).
+The `Int`s are written as literals. They were named until verb 5 landed, because
+a literal's type is an unsolved numeric variable and a variable is not something
+an instance can be picked by (`m1b-classes.md` §G23.5); `classes.md` §0's
+defaulting rule is what closes one, and `accept/defaulting` is the case about
+the rule itself.
 
 The definitions themselves are in `Helper`, so that every call here crosses a
 module boundary: the constraint travels on the published signature and the
@@ -26,8 +27,8 @@ caller is the one that resolves it.
 
 results : Array { name : String, value : String }
 results =
-    [ { name = "Int, equal", value = show (same three three) }
-    , { name = "Int, differing", value = show (same three four) }
+    [ { name = "Int, equal", value = show (same 3 3) }
+    , { name = "Int, differing", value = show (same 3 4) }
     , { name = "String, equal", value = show (same "a" "a") }
     , { name = "String, differing", value = show (same "a" "b") }
     , { name = "Char, equal", value = show (same 'x' 'x') }
@@ -35,16 +36,6 @@ results =
     , { name = "passed on, differing", value = show (twice "a" "b") }
     , { name = "not a method call", value = show (firstOf [ "a", "b" ] "a") }
     ]
-
-
-three : Int
-three =
-    3
-
-
-four : Int
-four =
-    4
 
 
 show : Bool -> String
