@@ -1,0 +1,288 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Point
+  | 0 Case.Point { x : Basics.Int, y : Basics.Int }
+
+data Case.Shape
+  | 0 Case.Dot
+  | 1 Case.Line { a : Basics.Int, b : Basics.Int }
+  | 2 Case.Named { name : String.String, size : Basics.Int }
+
+
+derived instance Basics.Eq Case.Point
+  eq =
+    Case.$i$Eq$Point$eq
+
+derived instance Basics.Eq Case.Shape
+  eq =
+    Case.$i$Eq$Shape$eq
+
+
+$i$Eq$Point$eq : (Case.Point, Case.Point -> Basics.Bool)
+$i$Eq$Point$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Point#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Point#0 $r0) ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                access .x
+                  $l0
+                access .x
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .y
+                    $l0
+                  access .y
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Shape$eq : (Case.Shape, Case.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Dot#0 ->
+        case
+          $1
+        of
+          Case.Dot#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Case.Line#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Line#1 $r0) ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                access .a
+                  $l0
+                access .a
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .b
+                    $l0
+                  access .b
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+          _ ->
+            Basics.False#1
+
+      (Case.Named#2 $l0) ->
+        case
+          $1
+        of
+          (Case.Named#2 $r0) ->
+            case
+              app
+                String.$i$Eq$String$eq
+                access .name
+                  $l0
+                access .name
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .size
+                    $l0
+                  access .size
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+          _ ->
+            Basics.False#1
+
+
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Dot vs Dot"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Shape$eq
+            Case.Dot#0
+            Case.Dot#0
+    record
+      .name =
+        "Dot vs Line"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Shape$eq
+            Case.Dot#0
+            Case.Line#1
+              record
+                .a =
+                  1int
+                .b =
+                  2int
+    record
+      .name =
+        "Line vs itself"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Shape$eq
+            Case.Line#1
+              record
+                .a =
+                  1int
+                .b =
+                  2int
+            Case.Line#1
+              record
+                .a =
+                  1int
+                .b =
+                  2int
+    record
+      .name =
+        "Line differing late"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Shape$eq
+            Case.Line#1
+              record
+                .a =
+                  1int
+                .b =
+                  2int
+            Case.Line#1
+              record
+                .a =
+                  1int
+                .b =
+                  3int
+    record
+      .name =
+        "Named vs itself"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Shape$eq
+            Case.Named#2
+              record
+                .name =
+                  "a"
+                .size =
+                  1int
+            Case.Named#2
+              record
+                .name =
+                  "a"
+                .size =
+                  1int
+    record
+      .name =
+        "Named differing early"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Shape$eq
+            Case.Named#2
+              record
+                .name =
+                  "a"
+                .size =
+                  1int
+            Case.Named#2
+              record
+                .name =
+                  "b"
+                .size =
+                  1int
+    record
+      .name =
+        "Point vs itself"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Point$eq
+            Case.Point#0
+              record
+                .x =
+                  1int
+                .y =
+                  2int
+            Case.Point#0
+              record
+                .x =
+                  1int
+                .y =
+                  2int
+    record
+      .name =
+        "Point differing"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Point$eq
+            Case.Point#0
+              record
+                .x =
+                  1int
+                .y =
+                  2int
+            Case.Point#0
+              record
+                .x =
+                  1int
+                .y =
+                  3int
+

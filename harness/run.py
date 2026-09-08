@@ -297,7 +297,9 @@ class GengHaskell(GrenJsTarget):
             description="the geng fork: Core -> JS -> node",
             # `core` is the fork's, so what the fork's `core` has is a feature
             # of the target. `task-bracket` is the first of them (D103).
-            features={"task-bracket", "task-race"},
+            # `classes` is D124's `class Eq` and the `@derive` that fills it in:
+            # stock has neither the class nor a parser for the attribute.
+            features={"task-bracket", "task-race", "classes"},
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
 

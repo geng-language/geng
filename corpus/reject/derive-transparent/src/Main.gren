@@ -1,0 +1,26 @@
+module Main exposing (main, UserId(..))
+
+-- `classes.md` §8.1: `@derive` is only meaningful on an *abstract* type, and on
+-- a transparent one it is a redundancy error rather than a no-op. §2.5 is the
+-- reason: structure is the meaning only when structure is public, and a type
+-- that exposes its constructors has already published its structure.
+--
+-- `UserId(..)` in the exposing list above is the whole of the difference
+-- between this case and `accept/derive-abstract`, which is the same file with
+-- the constructors kept in.
+--
+-- This was the third of `docs/m1b-classes.md` §G16.1's temporary rejections and
+-- it was temporary for a reason no other one had: the attribute would have been
+-- a no-op rather than a lie, and what made accepting it wrong was that the one
+-- case the spec says must fail is the one that would have been let through.
+-- Telling transparent from abstract is what removed it (§G25).
+
+
+@derive(Eq)
+type UserId
+    = UserId Int
+
+
+main : String
+main =
+    "unreachable"

@@ -1,0 +1,26 @@
+module Main exposing (main, UserId)
+
+-- `classes.md` §2.5: an abstract type derives *nothing* implicitly. Its module
+-- writes the instances or the type has none, and having none is what this case
+-- pins — the same type with `@derive(Eq)` above it is `accept/derive-abstract`.
+--
+-- §2.5 is a correctness requirement rather than a convenience, and `Dict` is
+-- the evidence: two dictionaries with the same contents inserted in different
+-- orders have different tree shapes, so the structural answer for an abstract
+-- type is not merely private, it is *wrong*. The alternative — derive
+-- everything and oblige a module to suppress what is wrong — makes correctness
+-- the opt-out, and `Gren/Kernel/Utils.js`'s hand-written special case for
+-- `Dict` and `Set` is proof that people miss it.
+--
+-- §8.5 asks for this beside `accept/derive-abstract`: the type without the
+-- attribute does not work, and the error says which class is missing for which
+-- type rather than reporting something structural.
+
+
+type UserId
+    = UserId Int
+
+
+main : Bool
+main =
+    eq (UserId 1) (UserId 1)

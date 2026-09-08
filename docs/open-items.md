@@ -927,6 +927,28 @@ from a run.
       it, and an instance lives with its type. That is the orphan rule, which
       D54 defers to D10, so §8.3's restriction stands in for it here too.*
 
+      *__Verb 4 is done for `Eq`__ (§G25, D124, 2026-09-08). `@derive(Eq)` on an
+      abstract type produces a working instance, `UNSUPPORTED ATTRIBUTE` is gone
+      — the last of §G16.1's four temporary rejections — and
+      `corpus/accept/derive-abstract` compares eight pairs through generated
+      code. The instance is generated as __`Can`__: not as source, which would
+      let a module's own `eq` capture the generated call, and not as Core, which
+      would leave the generator unchecked. As `Can` it is type-checked against
+      the signature `Canonicalize.Instance.specialize` computes, so a generator
+      bug is a `TYPE MISMATCH` rather than wrong JavaScript, and §G23's
+      resolution and D123's binding treat it as the ordinary instance it is.*
+
+      *__Transparent from abstract is the export list__ (§G25.2), and that was
+      the whole of §G16.1's blocker: `Can.isAbstract` is eleven lines. A type the
+      module does not expose at all is __transparent__, because structure is the
+      meaning when structure is public and a private type's structure is public
+      to everyone who can name it. Four refusals and four different facts:
+      `REDUNDANT DERIVE` (§8.1), `DUPLICATE DERIVE`, `CANNOT DERIVE THIS` for a
+      function component (§2.3's headline), and `CANNOT DERIVE THIS YET` for a
+      type with a variable in it — which is verb 6's, reported by the generator
+      rather than by the resolver because the resolver's message would be about
+      a call the author did not write.*
+
       *__An instance method is a definition with a type it did not write__
       (§G22.4): specialize the class's published signature at the head and the
       method takes the path an annotated top-level definition takes, down to
@@ -983,6 +1005,22 @@ from a run.
       answers for an `Array (Int -> Int)`, measured, and the context that says
       it should not is the constraint nothing checks. Nothing is unsound that
       was not unsound before; what changed is that a program can now reach it.*
+
+- [ ] **Implicit structural derivation is not implemented** (§G25.4,
+      2026-09-08). §2.1 has two halves and `@derive` is the explicit one; the
+      implicit one — every transparent type derives structurally with no
+      attribute — needs each component type's class set, which for a component
+      in another module means `Gren.Interface` publishing one per type and a
+      fixpoint over the import graph. §2.4 makes that set semver-relevant, so it
+      is a published property to design rather than a cache to add.
+
+      *The consequence to state plainly: a __transparent__ type has no `Eq`
+      instance today. `eq` works on the five primitives, on anything that asked
+      with `@derive`, and on nothing else, while `==` still compares everything
+      through the kernel. `Core.DataDecl._dataTransparency` and `_dataClasses`
+      stay the placeholders `Core.Lower.Type`'s comment calls them for the same
+      reason: a class set that is exact for an abstract type and a lower bound
+      for a transparent one is a guess in a field a backend reads for layout.*
 
 - [ ] **`Inspect` has no module to declare it in** (§G24.3, 2026-09-08).
       `inspect : a -> String` and `Basics` cannot name `String`, because

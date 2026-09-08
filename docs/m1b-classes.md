@@ -704,6 +704,9 @@ separating because only two of them are the same reason.
   verb 4's. Accepting the attribute now would accept it in the one place the
   spec says must fail.
 
+*Gone as of §G25: telling transparent from abstract is the export list, which
+is the one fact this rejection was waiting on.*
+
 ### G16.2 · What is left of verb 1
 
 `compiler-common`: `=>`, `class`, `instance` and `@derive` again in the Gren
@@ -1693,3 +1696,125 @@ Verb 7 ends it by pointing `(==)` at `eq`, which is the same edit as every other
 constrained signature in `core` and needs verb 6 for the same reason `Ord` does.
 Until then `==` is what every program uses and `eq` is what `@derive` produces,
 and the golden shows both.
+
+## G25 · Verb 4: `@derive` writes the instance, and it is an ordinary one
+
+2026-09-08. `@derive(Eq)` on an abstract type produces a working instance.
+`UNSUPPORTED ATTRIBUTE` is gone — the last of §G16.1's four temporary
+rejections — and `corpus/accept/derive-abstract` compares three constructor
+shapes and eight pairs of values through generated code.
+
+The whole of it is `Canonicalize/Derive.hs` plus a field: `Can.Instance` gains
+an `Origin`, and `Core.Origin = Derived` has a producer for the first time.
+
+### G25.1 · A derived instance is generated as `Can`, not as source and not as Core
+
+Three places it could be built, and the middle one is right.
+
+**Not source.** Generating the Gren an author would have written and running it
+through the parser is what GHC does for `deriving`, and it inherits the
+canonicalizer's whole vocabulary for free. It also inherits the module's
+namespace: a module with its own `eq` would capture the generated call, and the
+error would be about code nobody can see.
+
+**Not Core.** It is what the output is, but building it directly means the
+generator is unchecked. A structural comparison that is subtly wrong — the wrong
+field, the wrong constructor index — becomes JavaScript.
+
+**`Can`, which is what this does.** The generated instance goes into
+`Can.Module._instances` beside the written ones, so it is checked by
+`Type.Constrain.Module`'s existing `CLet` for instance methods against the
+signature `Canonicalize.Instance.specialize` computes for it — the same function
+a hand-written method's annotation comes from. A generator bug is a
+`TYPE MISMATCH` on generated code rather than a wrong answer at runtime.
+References are already resolved, so nothing the author writes can capture one.
+And resolution (§G23) and D123's binding treat it as what it is:
+
+```
+derived instance Basics.Eq Case.Point
+  eq =
+    Case.$i$Eq$Point$eq
+```
+
+### G25.2 · Transparent from abstract is the export list, and that is the whole of §G16.1's blocker
+
+§G16.1 refused `@derive` for a reason no other rejection had: the attribute
+would have been a *no-op* rather than a lie, and what made accepting it wrong
+was §8.1 — `@derive` on a **transparent** type is a redundancy error, and
+transparent was what the compiler could not tell from abstract.
+
+It is `Can.isAbstract`, and it is eleven lines: a custom type exposed **without**
+its constructors is abstract, and everything else is transparent. The case worth
+writing down is the third one — **a type the module does not expose at all is
+transparent**, because structure is the meaning when structure is public and a
+private type's structure is public to everyone who can name it, which is the
+module that declares it and nobody else.
+
+That is also why `deriveInstances` had to move *after* `canonicalizeExports`,
+which is the only ordering this section changed.
+
+### G25.3 · What the generator knows, and what it refuses
+
+`eq` is built from the type's shape. A constructor with no payload compares by
+being the same constructor; one with a payload compares the payloads; two
+different constructors are never equal, which is what the generated inner
+`case`'s fall-through is for and why a single-constructor type does not get one.
+
+A **component** is compared by its own instance — `Basics.$i$Eq$Int$eq` for an
+`Int` field — which is the whole point of §2.5: `Dict`'s structural answer is
+*wrong*, so a type with a `Dict` field has to reach `Dict`'s own. The exception
+is a **record**, which has no type constructor and so can have no instance; its
+fields are compared inline, in the alphabetical order §2.2 fixes for derived
+ordering and for the same reason — a Gren record's field declaration order is
+not a property of its type.
+
+Four refusals, and they are four different facts:
+
+| | |
+|---|---|
+| `REDUNDANT DERIVE` | the type is transparent (§8.1) |
+| `DUPLICATE DERIVE` | one class named twice |
+| `CANNOT DERIVE THIS` | a component is a function — §2.3's headline: comparing functions is a compile error, not a runtime crash |
+| `CANNOT DERIVE THIS YET` | the type has a variable in it |
+
+The last one is verb 6's. `@derive(Eq)` on `type Box a = Box a` writes
+`instance Eq a => Eq (Box a)`, whose body compares a field at `a` — a method
+call at a type variable, which is §G23.4. It is reported here rather than left
+to the resolver because the resolver's message is about a call the author did
+not write, at a variable they cannot see.
+
+A class that resolves but is not one of the structural three is
+`CANNOT DERIVE THIS`, and a class that does not resolve is the ordinary
+`NAMING ERROR` — which today is what `@derive(Ord)` gets, because §G24.2 has not
+declared `Ord` yet.
+
+### G25.4 · Implicit derivation is not this, and it needs the interface to carry a class set
+
+§2.1 has two halves. **Explicit** — an abstract type asks — is what landed.
+**Implicit** — every transparent type derives structurally, with no attribute —
+did not, and the difference is not effort but an interface change: deciding
+whether `T` derives `Eq` means knowing whether each of its components does, for
+components in other modules, so `Gren.Interface` has to publish a class set per
+type and the answer is a fixpoint over the import graph. §2.4 makes that class
+set semver-relevant, so it is a published property being designed, not a cache.
+
+The consequence to state plainly: **a transparent type has no `Eq` instance
+today.** `eq` works on the five primitives, on anything that asked with
+`@derive`, and on nothing else, while `==` still works on everything through the
+kernel (§G24.4). `corpus/reject/eq-without-derive` pins the abstract half of
+that; the transparent half is registered.
+
+`Core.DataDecl._dataTransparency` and `_dataClasses` are still the placeholders
+`Core.Lower.Type`'s comment calls them, for the same reason: the transparency is
+computable now, but a class set that is exact for an abstract type and a lower
+bound for a transparent one is a field a backend reads for layout carrying an
+answer that is sometimes a guess. Both land with implicit derivation.
+
+### G25.5 · What verb 4 leaves
+
+`@derive` is done for `Eq`, which is the only class there is to derive
+(§G24.2, §G24.3). `Ord` and `Inspect` each add a generator to
+`Canonicalize/Derive.hs` — a different combiner over the same traversal — and
+each needs its class declared first. Implicit derivation is §G25.4. The
+remaining verbs are unchanged: 5 (defaulting, §G23.5), 6 (specialization, which
+three separate findings now point at), and 7 (`core`'s rewrite, which needs 6).

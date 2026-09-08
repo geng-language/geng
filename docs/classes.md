@@ -317,6 +317,15 @@ This kills the silently-wrong-instance hazard at the root. The alternative —
 implicit derivation everywhere plus an obligation to override — makes
 correctness the opt-out, and `Dict` is proof that people will miss it.
 
+**Implicit derivation is not implemented** (`m1b-classes.md` §G25.4,
+2026-09-08). The *explicit* half — an abstract type asking with `@derive` — is,
+and it produces a real instance. The implicit half needs each component type's
+class set, which for a component in another module means `Gren.Interface`
+publishing one per type and a fixpoint over the import graph; §2.4 makes that
+set semver-relevant, so it is a published property to design rather than a cache
+to add. Until then a **transparent** type has no instance of anything, and `==`
+is what compares one.
+
 #### Interim, under D10
 
 Until user-written instances are implemented, `core`'s abstract types
@@ -594,9 +603,16 @@ are written.
 
 - `corpus/accept/derive-abstract` — an abstract type with `@derive(Ord)` works
   as a `Dict` key; one without it does not, and the error says so rather than
-  reporting a missing structural component (§7).
+  reporting a missing structural component (§7). **Written 2026-09-07 for `Eq`
+  rather than `Ord`** (`m1b-classes.md` §G25): `Ord` is not declared yet
+  (§G24.2), and a `Dict` key is a second thing again, because `Dict`'s own
+  signature says `comparable` until verb 7. What the case does check is the
+  rule — three constructor shapes, a record payload compared field by field in
+  alphabetical order, and two different constructors never equal.
+  `corpus/reject/eq-without-derive` is the "one without it does not" half, split
+  out because it is a rejection and cannot live in an accept case.
 - `corpus/reject/derive-transparent` — `@derive` on a transparent type is a
-  redundancy error.
+  redundancy error. **Written 2026-09-07.**
 - `corpus/accept/instance-recursive` — `Eq a => Eq (Array a)` resolves at
   several depths. **Waits for verb 7**: a corpus accept case is a third-party
   package by construction, so the instance it exercises has to be one `core`

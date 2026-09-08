@@ -1,0 +1,53 @@
+module Case exposing (results, Shape, Point)
+
+{-| §2.1: derivation is structural — a type derives `C` when every component
+does — and §2.5 makes an abstract type ask for it rather than get it implicitly.
+`@derive(Eq)` is the asking, and what it produces is an ordinary instance:
+resolved at the call site the way a hand-written one is, and a definition in the
+generated code the way a hand-written one is.
+
+The shapes here are the ones the rule has separate answers for. A constructor
+with no payload compares by being the same constructor. A constructor with a
+record payload compares field by field, in alphabetical order, which §2.2 fixes
+because a Gren record's field *declaration* order is not a property of its type.
+Two different constructors are never equal, which is the fall-through the
+generated `case` needs and the reason it has one at all.
+
+`Shape` and `Point` are exposed **without** their constructors above, which is
+what makes them abstract and what makes the attribute meaningful;
+`reject/derive-transparent` is this file with the constructors exposed, and
+`reject/eq-without-derive` is it without the attribute.
+
+-}
+@derive(Eq)
+type Shape
+    = Dot
+    | Line { a : Int, b : Int }
+    | Named { name : String, size : Int }
+
+
+@derive(Eq)
+type Point
+    = Point { x : Int, y : Int }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Dot vs Dot", value = show (eq Dot Dot) }
+    , { name = "Dot vs Line", value = show (eq Dot (Line { a = 1, b = 2 })) }
+    , { name = "Line vs itself", value = show (eq (Line { a = 1, b = 2 }) (Line { a = 1, b = 2 })) }
+    , { name = "Line differing late", value = show (eq (Line { a = 1, b = 2 }) (Line { a = 1, b = 3 })) }
+    , { name = "Named vs itself", value = show (eq (Named { name = "a", size = 1 }) (Named { name = "a", size = 1 })) }
+    , { name = "Named differing early", value = show (eq (Named { name = "a", size = 1 }) (Named { name = "b", size = 1 })) }
+    , { name = "Point vs itself", value = show (eq (Point { x = 1, y = 2 }) (Point { x = 1, y = 2 })) }
+    , { name = "Point differing", value = show (eq (Point { x = 1, y = 2 }) (Point { x = 1, y = 3 })) }
+    ]
+
+
+show : Bool -> String
+show value =
+    if value then
+        "True"
+
+    else
+        "False"
