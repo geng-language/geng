@@ -589,7 +589,16 @@ are written.
 - `corpus/accept/instance-recursive` — `Eq a => Eq (Array a)` resolves at
   several depths. **Waits for verb 7**: a corpus accept case is a third-party
   package by construction, so the instance it exercises has to be one `core`
-  declares (`docs/m1b-classes.md` §G22.2).
+  declares (`docs/m1b-classes.md` §G22.2). **And for verb 6** (§G23.6): the
+  head resolves today, but the instance's own body calls the method at its
+  context variable, which is the witness case.
+- `corpus/accept/method-call` and `corpus/reject/method-no-instance` — a call
+  that resolves, and one whose type has no instance. **Neither has a source to
+  write**, for §8.3's reason and not for want of the feature: a corpus case is
+  third-party, so no class is in scope for it to call a method of. Both are
+  verified today by writing the class into `core` and reading the Core and the
+  program's output (`docs/m1b-classes.md` §G23), and both become writable the
+  day `core` declares a class of its own, which is verb 7.
 - `corpus/reject/instance-nontermination` — an instance violating the Paterson
   conditions is rejected, with an error naming the offending constraint.
   **Amended 2026-09-07: there is no source to write.** A constraint's argument

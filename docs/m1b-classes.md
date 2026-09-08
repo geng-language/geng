@@ -215,6 +215,11 @@ hatch (D54).
 
 *Cost: the largest new-code item, and the one with no existing shape to copy.*
 
+*Two of the three turned out to belong elsewhere. The Paterson check has
+nothing left to reject once a head is a constructor applied to arguments
+(§G22.2), and the recursive case is the witness case rather than a deeper
+lookup, so it is verb 6's (§G23.6).*
+
 ### 4. Derive instances structurally
 
 `@derive` on a declaration; the structural rule of `classes.md` §2.1; §2.5's
@@ -1061,6 +1066,9 @@ This is the same shape of judgement §G16.1 made three times and it lands in the
 same place: a rejection whose whole justification is that the alternative
 compiles.
 
+*Gone as of §G23: a call resolves, and what it lowers to is a reference to the
+instance's method.*
+
 ### G20.4 · Two things this found
 
 **A higher-kinded class is refused by the grammar, one level below where §8.3
@@ -1421,3 +1429,183 @@ which needs `core` to declare the instance and so needs verb 7 beside it.
 
 Then verb 4 (`@derive`), which is what will ever produce `Core.Origin =
 Derived` — every instance is `Written` today — and verb 7's flag day.
+
+## G23 · A call resolves to an instance, and an instance method is a binding
+
+2026-09-07. `UNSUPPORTED CLASS METHOD` is gone. With
+`class Sizey a where size : a -> Int` and instances for `Int` and `Float`
+written into `core`, a program that calls `size five` compiles to a call of the
+`Sizey Int` instance's method, links, runs and prints `5`; `size half` prints
+the `Float` instance's answer. That is §G4's third verb proper — elaboration —
+and the last of §G16.1's four temporary rejections that verb 3 was ever going
+to remove. The one left is `@derive`, which is verb 4's.
+
+What carries a call from its use site to its instance:
+
+| | |
+|---|---|
+| `Can.VarMethod` | a method use is its own node: a class, its parameter, the method and the class's published signature. It names no binding, because there is none to name |
+| `Type.Type.CMethod` | `CForeign` plus one line — the same check against the same published signature, and the class parameter's variable kept |
+| `Type.Solve.MethodUse` | what that variable came out as, zonked with the node types |
+| `Type/Resolve.hs` | the lookup: a type constructor is an `InstanceKey`, and the answer is a name |
+| `Reporting/Error/Instance.hs` | `NO INSTANCE` and `UNRESOLVED CLASS METHOD`, reported as `E.BadInstances` |
+| `Can._ih_witness` | what the declaring module called this instance, published so that a resolved call can name its methods |
+| `Core.Lower.Module` | the instance's methods, as ordinary `_moduleDefs` bindings (D123) |
+
+### G23.1 · Resolution runs between the solver and the lowering, and neither would do
+
+The canonicalizer cannot resolve, and §G19.1 said why from the other side: the
+instance is chosen by the **type at the call site**, and canonicalization has no
+types. A method use canonicalizes to a node that names its class and stops.
+
+The lowering cannot resolve either, and the reason is not types — it has one for
+every node (`docs/m1a-node-types.md`) — but errors. "There is no instance for
+this type" is a message a person reads and fixes, and `Core.Lower` is total: a
+missing node type there is an `error` with a doc reference, because it is a
+broken invariant rather than a bad program. Putting a real diagnosis behind that
+door would make a user's mistake look like a compiler bug.
+
+So it is a phase of its own between them, and `Compile.compile` reads in order:
+canonicalize, solve, check the node types, **resolve**, nitpick, lower. The
+lowering then reads answers and is total again, exactly as it is with node
+types.
+
+**What the solver hands it is not the node's type but the class parameter's.**
+`CForeign` instantiates a published signature and unifies it with what the use
+site expects; `CMethod` does that and keeps the instantiation's variable for the
+class parameter, which is the one the use site's type flows into. The
+alternative is to recover it afterwards by matching the node's solved type
+against the declared one — a second, weaker way of computing something the
+solver had in its hand at the moment it mattered. That is why the class
+parameter is carried on `Can.VarMethod` rather than recovered from the
+annotation's constraint list: a method's own context may name the class being
+declared on a second variable (§G21.1), and then the list has two candidates and
+no way to choose.
+
+### G23.2 · An instance method is a Core binding with a compiler-made name — D123
+
+§G19.2 settled the shape of a method from the IR: a class declares signatures,
+the instances hold the bodies, a method is not a top-level binding, it has no
+`Bind`, and a use of one is an `EGlobal` naming something the class table
+declares. The first three clauses stand. The fourth does not survive a resolved
+call, because a call has to name the code it calls and that code is in another
+module's Core — reachable through the interface as a *declaration*, and not as
+anything a reference can point at.
+
+**D123: an instance's methods are ordinary `_moduleDefs` bindings, and
+`InstanceDecl._instMethods` names them rather than holding them.** Core's field
+is `[(Name, Expr)]` and stays that; the expression is now an `EGlobal`. C10's
+wire format, its schema and `harness/wire.py`'s second codec are untouched, and
+the Core reads as what it is:
+
+```
+instance Basics.Sizey Basics.Int
+  size =
+    Basics.$i$Sizey$Int$size
+
+$i$Sizey$Int$size : (Basics.Int -> Basics.Int)
+$i$Sizey$Int$size =
+  \n ->
+    n
+```
+
+What that buys is that **nothing else has to learn what an instance is**.
+`Core.Refs`, `Core.Program`'s reachability and its missing-value classification,
+the `Case` and `TailCall` passes, dead-code elimination and `Generate.CoreJS`
+all treat an instance method as the definition it now is, and none of them
+mentions `_moduleInstances` — which is what §G4's verb 6 predicted of the
+backend and is still true of it. Measured, on a program calling only the `Int`
+instance: `$i$Sizey$Int$size` is in the generated JavaScript once and
+`$i$Sizey$Float$size` is not in it at all, so an instance nothing calls costs
+nothing.
+
+The alternative was to leave the bodies in `_moduleInstances` and teach the
+backend to emit them. That is the same work once per backend, plus a case in
+every pass that walks a module, plus a second notion of what defines a name for
+`Core.Program` to check against — to keep a property (§G19.2's "no name anything
+may refer to") whose whole justification was that nothing could refer to one.
+
+### G23.3 · The name is published rather than derived, because deriving it is not injective
+
+A resolved call is made in one module and the binding is in another, so both
+ends need the same name from the same facts. The facts are the `InstanceKey` —
+a class and a head constructor, each of them a module plus a name — and the
+method.
+
+Deriving the name from those means flattening four names into one, and there is
+no separator that keeps that injective. `$` is the obvious candidate, since it
+cannot appear in a Gren identifier; but a module name is itself several
+identifiers, so `A$B$C$D$E$size` is `(A.B).C` for `(D).E` and `(A).B` for
+`(C.D).E` at the same time. Both are writable, and the collision is silent: two
+different instances, one binding.
+
+So the declaring module picks the name and publishes it, on the
+`InstanceHead` the interface already carries. It sees all of its own instances,
+so it can pick one that is unique among them — `$i$<class>$<constructor>`, with
+an index appended in declaration order in the case the two short names are not
+enough. One rule in one place, instead of two that have to agree, and the name
+stays readable in a Core dump.
+
+### G23.4 · Two errors, because there are two questions
+
+`NO INSTANCE` is a fact about the program: the type at the call is settled,
+nothing declares an instance for it, and no later version of this compiler will
+change that. `size` on a `String`, and equally on a function or a record, which
+no instance head can ever be (§G22.1).
+
+`UNRESOLVED CLASS METHOD` is a fact about this compiler: the class parameter is
+still a **type variable** at the call, so there is nothing to look up and the
+instance has to be passed in rather than picked. That is witness passing — R1
+has it in Core and on no backend's path — or specialization, which is verb 6.
+Inside `twice : Sizey a => a -> Int`, both uses of `size` report it, and both
+are reported rather than the first: they are independent questions about
+independent call sites.
+
+Keeping them apart matters because only one of them is the author's fault. A
+single "cannot resolve" would tell someone to change a program that is correct.
+
+### G23.5 · Resolution at a literal needs verb 5, which is more than an ordering
+
+`size 5` does not compile. It reports `UNRESOLVED CLASS METHOD` naming the
+variable `number`: a numeric literal's type is an unsolved numeric variable, the
+class parameter unifies with it, and a variable is not a lookup key.
+
+§G5 put verb 5 after verb 3 "because defaulting is a decision about *unsolved
+constraints* and there are none until there is a solver". That is true and it
+undersells the dependency. `classes.md` §0 is what closes a numeric variable,
+and until it lands **a method cannot be called on a literal at all** — which is
+most of what `Eq`, `Ord`, `Num` and `Inspect` exist for. Verb 5 is not a
+refinement that follows verb 3; it is half of what makes verb 3 usable, and
+`core`'s rewrite needs both. Registered.
+
+### G23.6 · An instance's context is not discharged, and the recursive case is verb 6's
+
+§G4 put "resolution including the recursive case (`Eq a => Eq (Array a)`)"
+inside verb 3. Resolution is the lookup, and the lookup is done; the recursive
+case is not, and the two halves of why are worth separating.
+
+**The head resolves and the context is ignored.** `InstanceKey` is (class, head
+constructor), so `instance Sizey a => Sizey (Array a)` answers for every
+`Array`. Measured: a program calling `size` on an `Array (Int -> Int)` compiles
+and runs, and there is no `instance Sizey (Int -> Int)`. Nothing here checks
+`_ih_context`, and it is not an oversight to fix in this file — it is §G21.3's
+unenforced constraint seen from resolution's side, and it ends when the
+unifier's class vocabulary becomes the declared one.
+
+**The body is where the recursion actually is.** `size` inside
+`instance Sizey a => Sizey (Array a)` is a call at the instance's own context
+variable, which is `UNRESOLVED CLASS METHOD` by §G23.4 — the same answer a
+constrained function's body gets, for the same reason. So the recursive case is
+not a deeper lookup; it is the witness case, and it needs verb 6 beside it.
+§G22.6 already said `accept/instance-recursive` waits for verb 7 because the
+instance has to be `core`'s. It waits for verb 6 as well.
+
+### G23.7 · What verb 3 leaves
+
+Verb 3 is done. What a class declares, what an instance provides, what a
+constraint says and where a call goes are all real, in that order, and the
+things left over belong to other verbs and are registered as such: defaulting is
+verb 5 (§G23.5), witnesses and the recursive case are verb 6 (§G23.6),
+enforcement and `core`'s 246 signatures are verb 7 (§G21.3), and `@derive` — the
+last temporary rejection, and the only producer of `Core.Origin = Derived` — is
+verb 4.

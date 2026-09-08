@@ -76,6 +76,14 @@ because the class set is a published, semver-relevant property
 (`classes.md` §2.4). `openness` distinguishes `Eq`/`Ord`/`Inspect` from the
 closed `Num`/`Integral`/`Fractional`/`Bits`, whose membership is a table lookup.
 
+An `InstanceDecl`'s methods are **references, not bodies** — each `Expr` is an
+`EGlobal` naming a binding in `defs` (`m1b-classes.md` D123). The grammar is
+unchanged and so is the wire format; what changed is that a resolved call has
+to name the code it calls, so the code is a definition like any other and every
+pass, the linker and each backend already know what to do with it. The name is
+the instance's own, published on the interface, and holds a `$` so that nothing
+written can collide with it.
+
 ### Expressions
 
 ```

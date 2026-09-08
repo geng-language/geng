@@ -935,6 +935,37 @@ from a run.
       the head and not the class body — and capture is a bug that __compiles__,
       so what pins it is a program that must be rejected.*
 
+      *__Verb 3 is done: a call resolves to an instance__ (§G23, 2026-09-07).
+      `UNSUPPORTED CLASS METHOD` is gone, and a program calling `size` on an
+      `Int` compiles, links and runs against the `Sizey Int` instance written
+      in `core`. Resolution is a phase between the solver and the lowering
+      because it needs both halves of them: the canonicalizer has no type to
+      pick an instance by, and `Core.Lower` is total and has no way to say
+      there is no instance. What the solver hands it is not the node's type but
+      the __class parameter's__ — `CMethod` is `CForeign` plus the one line that
+      keeps the instantiation's variable, rather than a second, weaker match of
+      the solved type against the declared one afterwards.*
+
+      *__D123: an instance method is a Core binding with a compiler-made name.__
+      §G19.2's "no name anything may refer to" does not survive a resolved call,
+      which has to name code that lives in another module's Core. So the bodies
+      are ordinary `_moduleDefs` bindings and `_instMethods` holds an `EGlobal`
+      naming one — the field is still `[(Name, Expr)]`, so C10's wire format and
+      its second codec are untouched, and `Core.Refs`, `Core.Program`, both
+      passes, DCE and `Generate.CoreJS` need to learn nothing. Measured: the
+      instance method a program calls is in the JavaScript once and the one it
+      does not call is not in it at all. The name is __published__ on the
+      instance head rather than derived from its key, because deriving it means
+      flattening four names into one and `$` does not keep that injective —
+      `A$B$C$D$E$size` reads as two different instances (§G23.3).*
+
+      *__Two errors, because there are two questions__ (§G23.4). `NO INSTANCE`
+      is about the program: the type is settled and nothing declares an instance
+      for it. `UNRESOLVED CLASS METHOD` is about this compiler: the class
+      parameter is still a variable, so the instance has to be passed in rather
+      than picked, which is verb 6's. A single message would tell someone to
+      change a program that is correct.*
+
 - [ ] **A resolved constraint is not enforced** (§G21.3, 2026-09-07), and what
       it waits on is __verb 7__, more specifically than D113 made it sound.
       `Solve.srcTypeToVariable` still reads the variable's name rather than its
@@ -942,9 +973,35 @@ from a run.
       because `Type.Class.Class` is the three-constructor enum
       `Num`/`Ord`/`Appendable` and `Basics.Sizey` is not one of them. The
       unifier's class vocabulary has to become the declared one, which is the
-      same edit that deletes `Class.fromName`. Nothing can depend on the
-      unchecked promise meanwhile: the only thing a constraint buys is calling
-      a method, and a method call is rejected (§G20.3).
+      same edit that deletes `Class.fromName`.
+
+      *__Something does depend on it now__ (§G23.6, 2026-09-07). The sentence
+      here used to end "nothing can depend on the unchecked promise meanwhile:
+      the only thing a constraint buys is calling a method, and a method call is
+      rejected". Method calls resolve as of §G23, and resolution keys on
+      (class, head constructor) alone — so `instance Sizey a => Sizey (Array a)`
+      answers for an `Array (Int -> Int)`, measured, and the context that says
+      it should not is the constraint nothing checks. Nothing is unsound that
+      was not unsound before; what changed is that a program can now reach it.*
+
+- [ ] **Calling a method on a literal needs verb 5** (§G23.5, 2026-09-07).
+      `size 5` reports `UNRESOLVED CLASS METHOD` naming `number`: a numeric
+      literal's type is an unsolved numeric variable and a variable is not a
+      lookup key. §G5 ordered verb 5 after verb 3 "because defaulting is a
+      decision about unsolved constraints"; the dependency is stronger than an
+      ordering, because until `classes.md` §0's rule closes that variable a
+      method cannot be called on a literal at all — which is most of what `Eq`,
+      `Ord`, `Num` and `Inspect` are for, and so is a precondition of `core`'s
+      rewrite rather than a follow-on from it.
+
+- [ ] **A method call at a type variable is not compiled** (§G23.4, 2026-09-07).
+      Inside `f : Sizey a => a -> Int`, and inside the body of
+      `instance Sizey a => Sizey (Array a)`, `size` is used at a variable and
+      there is no instance to pick: the call needs a witness passed in. Core has
+      `EWitLam`/`EWitApp` and R1 says every backend must emit them; none does,
+      and `Generate.CoreJS` errors on both. So it is an error message today,
+      and what removes it is verb 6 — specialization, or the witness path R1
+      keeps for the semantics.
 
 - [ ] **`gren docs` has nowhere to put a class** (§G20.5, 2026-09-07). The
       published docs format has values, unions, aliases and binops, and a
