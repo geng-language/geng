@@ -205,6 +205,13 @@ class Bits a         -- Int, Int64, UInt32, UInt64
 
 Membership is fixed by the compiler; users cannot add instances, now or later.
 
+**`Num` and `Appendable` are declared as of §G32** (D135), in `Basics`, with no
+methods and no instances — the declaration exists so that the constraint can be
+*named*, and `Type.Class` is what it means. An `instance Num Bool` is refused
+with `INSTANCE FOR A CLOSED CLASS`, which is a different refusal from §8.3's
+and not one that lifts when D10 opens. `Integral`, `Fractional` and `Bits`
+arrive with D2.
+
 **Amended by M0.** `Bits` was added because D2's four integer types left the
 bitwise operations with no home (`arithmetic.md` A5); `divFloor` was added so
 each remainder has a matching division and the names explain themselves
@@ -381,17 +388,23 @@ user-written instance once D10 opens up.
 | `(<) (>) (<=) (>=)` on `comparable` | `Ord a => a -> a -> Bool` — **done** |
 | `Dict.get : comparable -> Dict comparable v -> Maybe v` | `Ord k => k -> Dict k v -> Maybe v` — **done** |
 | `Set.member : comparable -> Set comparable -> Bool` | `Ord a => a -> Set a -> Bool` — **done** |
-| `pow : number -> number -> number` | `Num a => a -> a -> a` |
+| `pow : number -> number -> number` | `Num a => a -> a -> a` — **done** (§G32), with `add`, `sub`, `mul` and `negate` |
 | `fdiv : Float -> Float -> Float` | `Fractional a => a -> a -> a` |
 | `idiv : Int -> Int -> Int` | `Integral a => a -> a -> a` |
 | `isNaN`, `isInfinite : Float -> Bool` | `Fractional a => a -> Bool` |
-| `append : appendable -> appendable -> appendable`, `(++)` | **removed** — `String.append`, `Array.append` |
+| `append : appendable -> appendable -> appendable`, `(++)` | **removed** — `String.append`, `Array.append`. Not yet: `class Appendable a` is declared and `append : Appendable a => a -> a -> a` (§G32), so no name is magic, but `++` itself is still here and dropping it is a corpus-wide edit (D13) |
 | `toFloat : Int -> Float` | replaced by an explicit conversion family (§4) |
 | `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) |
 
 `Dict` and `Set` were the largest mechanical change — every signature in both
 modules mentioned `comparable` — and it is **done** (§G29): 38 lines of `Dict`
 and `Set` between them, which is 126 occurrences over four modules and no more.
+
+The numeric half is **done** too (§G32) and is far smaller: eleven `number`s in
+`Basics`, three `appendable`s, and one each in `Math` and `Bytes.Encode`.
+Nothing mentions its numeric type as often as `Dict` mentions its key, which is
+what §1.2's "membership is fixed by the compiler" implies and what an estimate
+made by grepping for the word did not see.
 
 ---
 

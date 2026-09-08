@@ -1,0 +1,109 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+showInts : (Array.Array Basics.Int -> String.String)
+showInts =
+  \items ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromInt
+        items
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "double at Int"
+      .value =
+        app
+          String.fromInt
+          app
+            Helper.double
+            21int
+    record
+      .name =
+        "double at Float"
+      .value =
+        app
+          String.fromFloat
+          app
+            Helper.double
+            1.5f64
+    record
+      .name =
+        "sum at Int"
+      .value =
+        app
+          String.fromInt
+          app
+            Helper.sum
+            array
+              1int
+              2int
+              3int
+            0int
+    record
+      .name =
+        "sum at Float"
+      .value =
+        app
+          String.fromFloat
+          app
+            Helper.sum
+            array
+              0.5f64
+              0.25f64
+            0.0f64
+    record
+      .name =
+        "join at String"
+      .value =
+        app
+          Helper.join
+          "he"
+          "llo"
+    record
+      .name =
+        "join at Array"
+      .value =
+        app
+          Case.showInts
+          app
+            Helper.join
+            array
+              1int
+              2int
+            array
+              3int
+    record
+      .name =
+        "both, total"
+      .value =
+        app
+          String.fromInt
+          access .total
+            app
+              Helper.wrap
+              4int
+              "a"
+              "b"
+    record
+      .name =
+        "both, text"
+      .value =
+        access .text
+          app
+            Helper.wrap
+            4int
+            "a"
+            "b"
+

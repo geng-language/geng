@@ -1031,6 +1031,16 @@ from a run.
       `Solve.srcTypeToVariable` reads the variable's name, so a constraint on an
       annotation still buys nothing at unification time, and that is verb 7's.*
 
+      *__Closed__ (§G32, D135, 2026-09-08). `core` declares `class Num a` and
+      `class Appendable a`, `Type.Class` is keyed by those declared names rather
+      than by a type variable's spelling, and `Solve.srcTypeToVariable` reads
+      the resolved constraint list. So a signature's promise is checked at the
+      definition, at every use, and across a module boundary —
+      `corpus/reject/num-constraint-violated` is the program that used to
+      compile. `Type.Type.toAnnotation` publishes the constraint too, which is
+      what carries it across the boundary; it returned every variable
+      unconstrained until now because the enum had no module to name.*
+
 - [ ] **Implicit structural derivation is not implemented** (§G25.4,
       2026-09-08). §2.1 has two halves and `@derive` is the explicit one; the
       implicit one — every transparent type derives structurally with no
@@ -1164,7 +1174,7 @@ from a run.
       its "type error" clause turns out to be `Class.inhabited`'s already.
       Measured: it fires nowhere in `core` (`deps.sha256` unmoved) and nowhere
       in the pre-existing corpus, so its evidence is `accept/defaulting` and
-      `reject/method-at-a-magic-variable`.*
+      `reject/method-at-a-numeric-variable`.*
 
 - [ ] **An unannotated definition cannot carry an inferred constraint**
       (§G29.6, 2026-09-08). `countDown n = if n <= 0 then [] else …` has type
@@ -1261,12 +1271,21 @@ from a run.
       publishes, so this is a docs-format question (and `packaging.md` K4's)
       rather than a missing case.
 
-- [ ] **Every declared class lowers as `Core.Open`** (§G20.5, 2026-09-07).
+- [x] **Every declared class lowers as `Core.Open`** (§G20.5, 2026-09-07).
       `classes.md` §1.2's four closed classes are compiler-known — their
       membership is a table in `Type/Class.hs` — and there is no source syntax
       that says `closed`, so nothing a module can write is one. What marks them
       when `core` declares `class Num a where` is verb 7's question; guessing
       at it now would put an answer in a field a backend reads for layout.
+
+      *__Done__ (§G32, D135, 2026-09-08). The table is what marks them.
+      `Core.Lower.Type.lowerClass` asks `Class.isClosed` of the qualified name,
+      so `Basics.Num` and `Basics.Appendable` are `Core.Closed` and everything a
+      user declares is `Core.Open` — which is §8.3's gate said in the IR, since
+      an instance is the only way into an open class and there is no way at all
+      into a closed one. The declaration itself is ordinary source: __D133__
+      makes a class body optional, because a closed class has no methods and the
+      constraint still has to be nameable.*
 
 - [ ] **`gren-format-lib`'s suite has four stale comment fixtures** (§G17.3,
       found 2026-09-07). Its `tests/` pinned the published `compiler-common`

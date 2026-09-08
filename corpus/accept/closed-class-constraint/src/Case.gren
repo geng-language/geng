@@ -1,0 +1,33 @@
+module Case exposing (results)
+
+import Helper exposing (double, join, sum, wrap)
+
+{-| A user-written constraint on a closed class, used at every type in it.
+
+`Num` admits `Int` and `Float`; `Appendable` admits `String` and `Array a`. Each
+is used at both, from a module that does not declare them, so the constraint
+travels on the published signature and is checked again where it is used.
+
+The `Int` literals rely on `classes.md` §0's defaulting where nothing else fixes
+them, which is `accept/defaulting`'s subject; here they are pinned by the other
+argument in most rows.
+
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "double at Int", value = String.fromInt (double 21) }
+    , { name = "double at Float", value = String.fromFloat (double 1.5) }
+    , { name = "sum at Int", value = String.fromInt (sum [ 1, 2, 3 ] 0) }
+    , { name = "sum at Float", value = String.fromFloat (sum [ 0.5, 0.25 ] 0.0) }
+    , { name = "join at String", value = join "he" "llo" }
+    , { name = "join at Array", value = showInts (join [ 1, 2 ] [ 3 ]) }
+    , { name = "both, total", value = String.fromInt (wrap 4 "a" "b").total }
+    , { name = "both, text", value = (wrap 4 "a" "b").text }
+    ]
+
+
+showInts : Array Int -> String
+showInts items =
+    String.join "," (Array.map String.fromInt items)

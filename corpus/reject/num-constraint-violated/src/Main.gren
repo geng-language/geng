@@ -1,0 +1,22 @@
+module Main exposing (main)
+
+-- `Num a =>` is a promise about `a`, and this is the case that says the promise
+-- is kept. It was not, from verb 3 until verb 7: the canonicalizer resolved a
+-- constraint onto the annotation and the unifier read the type *variable's
+-- name* instead, so a constraint on a declared class was recorded and never
+-- checked (`m1b-classes.md` §G21.3). Now `Basics` declares `Num` and the
+-- unifier reads the constraint, so a `String` here is a mismatch at the call.
+--
+-- The refusal is unification's, not an instance lookup's — that is what makes
+-- `Num` closed, and it is why `double` compiles to a function of one argument
+-- with nothing passed alongside it (D130, D135).
+
+
+double : Num a => a -> a
+double n =
+    n + n
+
+
+main : String
+main =
+    double "not a number"

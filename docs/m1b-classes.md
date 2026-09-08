@@ -2348,7 +2348,7 @@ Without the environment clause, `zero = 0` — unannotated, exported — becomes
 exported polymorphic numeric constant is not an ambiguity case; this is that
 sentence as a condition. A **rigid** variable needs no clause at all: it is the
 annotation's by construction, which is why `zero : Num a => a` keeps its `a`
-without a rule about annotations and why `reject/method-at-a-magic-variable`
+without a rule about annotations and why `reject/method-at-a-numeric-variable`
 still reports the error it did.
 
 Without the "never generalized" clause, a local one breaks instead:
@@ -2409,7 +2409,7 @@ So the rule's own evidence had to be written:
 | | |
 |---|---|
 | `accept/defaulting` | nine rows: both moments, both clauses of the second, and the shapes that need no rule |
-| `reject/method-at-a-magic-variable` | the boundary — `number` bound by a signature is not ambiguous, and closing it would silently narrow the function |
+| `reject/method-at-a-numeric-variable` | the boundary — a variable a signature binds is not ambiguous, and closing it would silently narrow the function (renamed from `method-at-a-magic-variable` with D135, when `number` stopped being one) |
 
 The second is a rejection on purpose. A naive rule that defaulted rigid
 variables turns it *green*, which no acceptance case would notice.
@@ -2780,10 +2780,16 @@ Registered.
 
 ### G29.9 · What is left of verb 7
 
+*Written before §G32; the first item is done and the second is half done.*
+
 - **`number` → `Num a =>`**, the closed half: declare `Num` in `Basics`, point
   the unifier's remaining vocabulary at the declared name, delete
   `Class.fromName`, and with it the last of §G21.3's unenforced promise.
-- **`++` and `Appendable`** (D2, D8, D13, D112).
+  **Done** (§G32, D135) — and it took `appendable` with it, because leaving one
+  magic name behind would have kept `Class.fromName` alive for it.
+- **`++` and `Appendable`** (D2, D8, D13, D112). The *class* is declared now;
+  what is left is dropping `++` itself in favour of `String.append` and
+  `Array.append`, which is a corpus-wide edit rather than a compiler one.
 - **`(==)` → `eq`**, which needs implicit structural derivation (§G25.4) first.
 - **§0's ambiguity error**, which becomes reachable when a non-defaultable
   constraint can exist, and writable when §G29.6 is closed.
@@ -2930,3 +2936,186 @@ Three things it cost, one per layer:
   what I had written" — which is the check earning its keep on a syntax change
   rather than on a comment. The test is structural: the body is the only child
   that is not a text leaf, so a last child that is one means there is no body.
+
+## G32 · Verb 7, part two: `number` and `appendable` stop being magic
+
+`core` declares `class Num a` and `class Appendable a`, the unifier's remaining
+vocabulary is keyed by those declared names, and **no type-variable name means
+anything to the compiler any more.** `Class.fromName` is gone,
+`Data.Name.isNumberType` and `isAppendableType` are gone, and with them the last
+of §G21.3's unenforced promise.
+
+### G32.1 · Measured first: the flag day was 14 lines, not 108
+
+§G29.9 said "108 occurrences over twenty modules". That number came from
+grepping for the word, and the word is mostly not a type variable:
+`Bytes.Encode` has a record **field** called `number`, `String.Regex` has
+another, `Math.logBase` has a **parameter** called `number`, and `Basics`'
+prose says "number" in every third sentence. Filtered to code, outside comments
+and strings, the whole of it is:
+
+| where | what |
+|---|---|
+| `Basics.add`, `sub`, `mul`, `pow` | `number -> number -> number` — 11 occurrences |
+| `Basics.negate` | `number -> number` |
+| `Basics.append` | `appendable -> appendable -> appendable` — 3 occurrences |
+| `Math.abs` | `Ord number => number -> number`, §G29's leftover |
+| `Bytes.Encode.WithEndian` | a type **alias parameter** named `number`, used only at `Int` and `Float` |
+
+Fourteen signatures' worth, in four modules. `comparable` was the big one and it
+was done in §G29 — 126 occurrences over four modules — because `Dict` and `Set`
+mention their key type in every signature, and nothing mentions its *numeric*
+type nearly as often. §3 of `classes.md` said as much and the estimate did not
+believe it.
+
+*Method worth reusing, again:* a grep for an identifier counts comments, field
+names and prose. Ten lines of Python that skips block comments and strings is
+the difference between "twenty modules" and "four".
+
+### G32.2 · D133 was the prerequisite, and D135 is the rule
+
+**D135: a closed class is declared in `core` like any other class, and what
+makes it closed is the compiler-known table in `Type.Class`.**
+
+Three things follow, and they are the whole change:
+
+1. **`Type.Class.fromDeclared` reads a qualified name.** `(Basics, "Num")` is
+   `Class.Num`; anything else is `Nothing`, which means an /open/ class the
+   elaborator owns. A package declaring its own `Num` gets an ordinary open
+   class, because the table is keyed by module as well as by name.
+2. **`Can.witnessOrder` is `Can.contextOrder` without the closed classes.**
+   Everything that binds, builds or applies a witness asks it —
+   `Type.Resolve`'s four sites and `Core.Lower.Expression`'s one — and they have
+   to agree exactly, because the lowering's binders and the elaborator's answers
+   are the same list seen twice. So `Basics.add : Num a => a -> a -> a` compiles
+   to a function of two arguments with nothing beside them, which is D132's
+   silent-arity-break avoided by construction rather than by care.
+3. **`Type.Type.toAnnotation` publishes what the solver knew.** It returned
+   every variable unconstrained until now, because `Class.Class` had no module
+   to name; `Class.toDeclared` has one, so an interface carries `Num a =>` and
+   an importer's `srcTypeToVariable` demands it again. That is §G21.3 closed for
+   the closed half: a constraint is checked at the definition, at every use, and
+   across a module boundary.
+
+`Core.ClassDecl` has had an `Openness` field since M1a with no producer for
+`Closed`; `lowerClass` fills it from the same table. `classes.md` §1.2's claim
+that membership is compiler-known is now a thing the IR says.
+
+### G32.3 · An inferred closed constraint is publishable, and that is half of §G29.6
+
+A consequence worth naming: because a closed class needs no witness, an
+*inferred* one costs a caller nothing, so `toAnnotation` may hand it back and
+`Compile.withContexts` leaves it alone on an unannotated definition. An
+exported `zero = 0` publishes `Num a => a`.
+
+§G29.6's two shapes divide exactly here. The *closed* half now works — an
+unannotated definition can carry an inferred `Num`. The *open* half does not,
+and it is the one that blocks: `countDown n = if n <= 0 …` still needs an
+inferred `Ord`, still has nowhere to put it, and still refuses. §G30.2 is what
+that costs.
+
+### G32.4 · What `Deps.Diff` has left, which is nothing
+
+`compatibleVars` decided whether renaming a published signature's type variable
+is a breaking change. It had four categories in M1a, lost two in §G29, and loses
+the last two here — so it is `const True`. Every type variable in a published
+signature is an ordinary name that may be renamed to any other, and what
+constrains it is written in the **context**, which is part of the signature this
+compares. The question is asked where it can be answered exactly instead of
+being guessed from a spelling.
+
+### G32.5 · The escape hatch that should have existed three detours ago
+
+`Gren.Details.compile` discards a dependency's compile error — `Left _ -> return
+Nothing` — and what the user sees is `PROBLEM BUILDING DEPENDENCIES`, naming the
+package and guessing that "it has package constraints that are too wide". That
+guess is wrong every time the package is a vendored working tree, which in this
+repository is every time. It cost three separate debugging detours in one day
+(§G30 twice, and once more here), and D132 was found *in spite of* it.
+
+`GENG_DEP_ERRORS=1` now prints the dependency's real report to stderr — the
+typecheck path and the parse path both, since `crawlFile` is as silent as
+`compile` is. Behind a variable rather than always on, because a *published*
+package failing to compile really is a packaging problem for someone who is only
+trying to build their program, and pages of someone else's type errors would
+bury that.
+
+It found the parse bug in D133's own parser on its first use: `class Num a`
+consumed no trailing whitespace, because the declaration convention is that a
+declaration chomps its own trailing space and hands back the comments in it, and
+the `oneOfWithFallback` fallback is a *value* and cannot chomp anything. The fix
+is `Space.chomp` in the no-body branch, and the shape is a `lookAhead` that
+answers a `Bool` rather than a fallback that supplies a result.
+
+### G32.6 · Two messages moved, one for the better and one not
+
+**`number` is a name a program may bind now, and the error layer invents it.**
+An unnamed numeric variable is still displayed as `number` — it is the
+friendliest name for it and `Reporting.Error.Type`'s hints are keyed on the
+class, not the spelling — but a *user* may now write `isZero : number -> Bool`,
+and `Type.Unify` rendered the two sides of a mismatch against two independent
+name states. The result was a report that said
+
+```
+This argument is a number of type:      number
+But `eq` needs the 2nd argument to be:  number
+```
+
+`Type.Type.toErrorTypePair` shares one state across the pair, which is the same
+fix `toNodeTypes` already makes for the same reason. Reachable before D135 too,
+with an ordinary `a` on one side and an invented `a` on the other; what changed
+is how easy it is to reach.
+
+**A constraint's class is not in the message where the variable is annotated.**
+`double : Num a => a -> a` applied to a `String` reports
+
+```
+But `double` needs the 1st argument to be:
+
+    a
+```
+
+which is true and less than `number` used to say. The hint below it is still
+right — "Try using String.toInt" — because `ET.Super` still classifies the
+variable; what is missing is the context, and rendering a context in an error
+type is D12's, not a line here. **Registered.** The wording that *is* under
+this change moved to the class: `toASuperThing` says "a `Num` value — an `Int`
+or a `Float`", and `badRigidSuper` says "The `Num` constraint in your type
+annotation", because "the `number` in your type annotation" now points at
+nothing.
+
+### G32.7 · What moved, measured
+
+**The corpus.** Two cases changed and two are new.
+
+- `reject/method-at-a-magic-variable` is **`reject/method-at-a-numeric-variable`**.
+  Its subject survives — §0's defaulting must not close a variable a signature
+  binds — but its source was written in the old language, and the case's own
+  comment predicted this: "what `Eq number =>` will look like once `number`
+  stops being a magic name is verb 7's question". It looks like `Eq a =>`.
+- `reject/constraint-unknown-class` re-recorded: the near-name list for an
+  unknown class now offers `Basics.Num` and `Appendable`, which is D135 visible
+  from outside.
+- **`accept/closed-class-constraint`** is new — `Num` and `Appendable` written by
+  a user in one module and used in another at every type in each, including
+  `join` at both `String` and `Array`. Two modules, because the constraint has to
+  travel on a published signature.
+- **`reject/num-constraint-violated`** is new, and it is the one §G21.3 has been
+  owed since verb 3: a `String` at a `Num a =>` is refused.
+
+**An instance for a closed class is refused**, and there is no corpus case for
+it, because §8.3 makes every corpus case third-party and `checkFirstParty` fires
+first. Measured by writing `instance Num Bool` into `core`:
+
+```
+-- INSTANCE FOR A CLOSED CLASS ------------- gren-lang/core/Basics
+`Num` is a closed class, so nothing may declare an instance of it
+```
+
+`@derive(Num)` needed no work: `Canonicalize.Derive` already accepts only
+`Basics.Eq`.
+
+**The Haskell tests.** `Type.ClassSpec`'s "magic names" group is now "the
+declared names" and asks what replaced them, including the two facts a
+qualified-name table has that a spelling did not: `Basics.Eq` is *not* in it, and
+a `Num` declared in another module is a different class.

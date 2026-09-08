@@ -1,0 +1,56 @@
+module Helper
+
+-- exports
+  Helper.double
+  Helper.join
+  Helper.sum
+  Helper.wrap
+
+-- files
+  0 Helper
+
+double : forall a. (Basics.Num a) => (a -> a)
+double =
+  \n ->
+    app
+      Basics.add
+      n
+      n
+
+join : forall a. (Basics.Appendable a) => (a, a -> a)
+join =
+  \a, b ->
+    app
+      Basics.append
+      a
+      b
+
+sum : forall a. (Basics.Num a) => (Array.Array a, a -> a)
+sum =
+  \items, start ->
+    app
+      Array.foldl
+      \item, acc ->
+        app
+          Basics.add
+          acc
+          app
+            Helper.double
+            item
+      start
+      items
+
+wrap : forall a b. (Basics.Num a, Basics.Appendable b) => (a, b, b -> { text : b, total : a })
+wrap =
+  \n, before, after ->
+    record
+      .text =
+        app
+          Helper.join
+          before
+          after
+      .total =
+        app
+          Helper.double
+          n
+
