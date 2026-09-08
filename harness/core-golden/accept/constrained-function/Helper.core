@@ -1,0 +1,58 @@
+module Helper
+
+-- exports
+  Helper.firstOf
+  Helper.same
+  Helper.twice
+
+-- files
+  0 Helper
+
+firstOf : forall a. (Basics.Eq a) => (Array.Array a, a -> Basics.Bool)
+firstOf =
+  \wit $w2 ->
+    \items, wanted ->
+      case
+        app
+          Array.first
+          items
+      of
+        (Maybe.Just#0 head) ->
+          app
+            access .eq
+              $w2
+            head
+            wanted
+        Maybe.Nothing#1 ->
+          Basics.False#1
+
+
+same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+same =
+  \wit $w0 ->
+    \x, y ->
+      app
+        access .eq
+          $w0
+        x
+        y
+
+twice : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+twice =
+  \wit $w1 ->
+    \x, y ->
+      app
+        Basics.and
+        app
+          witapp
+            Helper.same
+            $w1
+          x
+          y
+        app
+          witapp
+            Helper.same
+            $w1
+          y
+          x
+

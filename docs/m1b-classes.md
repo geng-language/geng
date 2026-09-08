@@ -1818,3 +1818,259 @@ answer that is sometimes a guess. Both land with implicit derivation.
 each needs its class declared first. Implicit derivation is §G25.4. The
 remaining verbs are unchanged: 5 (defaulting, §G23.5), 6 (specialization, which
 three separate findings now point at), and 7 (`core`'s rewrite, which needs 6).
+
+## G26 · Verb 6, part one: a witness is a value, and a definition takes one
+
+2026-09-07. `UNRESOLVED CLASS METHOD` is gone. A signature may say
+`Eq a =>` and its body may then call `eq` at `a`; there is no instance to pick
+at that call, so one is passed in.
+
+```
+same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+same =
+  \wit $w0 ->
+    \x, y ->
+      app
+        access .eq
+          $w0
+        x
+        y
+```
+
+R1 says two things and verb 6 is both of them: **every backend monomorphizes
+whole-program by default**, and **witness passing exists in Core and in every
+backend as the semantics**. The second is not optional to implement and the
+first is a code-size knob over it, so the halves land in that order — witnesses
+first, because they are what specialization is defined as optimizing away, and
+because until they exist `core` cannot declare `Ord` (§G24.2) and `@derive`
+cannot write an instance for a parameterized type (§G25.3). This section is the
+first half. The specializer is the second, and R1's "nothing is expected to
+reach that path at M1b" becomes true again when it lands.
+
+The pieces:
+
+- `Type/Resolve.hs` is now the **elaborator**: a walk of the module that answers,
+  at every use of a constrained name, where its instances come from. It was a
+  map over the solver's method uses.
+- `Reporting/Error/Instance.hs` has three errors instead of two, and the one
+  that changed changed meaning rather than wording (§G26.5).
+- `Core/Lower/Expression.hs` binds the witness parameters, applies them, and
+  projects a method out of one.
+- `Core/Lower/Module.hs` emits one more binding per instance — D125.
+- `Generate/CoreJS/Expression.hs` gained two lines and no machinery.
+- `Type/Type.hs` lost `CMethod`, `Type/Solve.hs` lost `MethodUse`, and
+  `AST/Canonical.hs` gained `contextOrder` and `InstanceHead._ih_methods`.
+
+### G26.1 · A witness is a record, and an instance's table is a binding — D125
+
+**D125: every instance gets one Core binding holding its method table, named by
+the `_ih_witness` the head already publishes, and a witness value is a reference
+to it.**
+
+D123 made an instance's *methods* ordinary bindings, because a resolved call has
+to name the code it calls. A witness is the same argument one level up: a call
+at a type variable has to name the *table* it is handed, and handing one over
+means there is a value to hand. So:
+
+```
+$i$Eq$Int : { eq : (Basics.Int, Basics.Int -> Basics.Bool) }
+$i$Eq$Int =
+  record
+    .eq =
+      Basics.$i$Eq$Int$eq
+```
+
+**A witness for `C t` is a record with one field per method of `C`, at `t`.**
+That is the whole representation, and it is chosen because it needs nothing new
+anywhere: `EWitLam` and `EWitApp` are a lambda and a call, `EAccess` is the
+projection, and `Generate.CoreJS` emits all three with the code it already had.
+The two nodes stay separate from `ELam`/`EApp` for the reason C2 gives — R1's
+specialization erases exactly those four and nothing else — rather than because
+they behave differently.
+
+An instance with a context builds a table from tables, so its binding is an
+`EWitLam` over that context and its fields are its own methods applied to the
+parameters:
+
+```
+$i$Eq$Box : forall a. (Basics.Eq a) => { eq : (Case.Box a, Case.Box a -> Basics.Bool) }
+$i$Eq$Box =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Box$eq
+          $w0
+```
+
+which makes the witness for `Eq (Box (Box String))` that binding applied to
+itself applied to `String`'s — the recursive case §G23.6 left open, arrived at
+by construction rather than by a deeper lookup.
+
+**What that buys is that nothing else has to learn what a witness is.** It is a
+definition, so `Core.Refs`, the linker's reachability, the passes, DCE and the
+backend already know what to do with it. Measured: not one `link/` golden moved.
+`accept/derive-abstract` gains two witness bindings in its module's Core and its
+linked program is the same 88 bindings it was, because every call in it resolves
+to an instance directly and nothing needs a table. **An instance nothing needs a
+witness for costs nothing**, exactly as D123 measured for an instance nothing
+calls.
+
+The alternative was to build the record at each use site. It needs no published
+name, and it puts a fresh record at every call — the cost of a class method
+would then depend on how many times it is called, which is the one property a
+dictionary representation is judged on.
+
+**Three things are still not quantified**, and each is the same simplification
+L2 makes for binder types rather than a new one: the `EGlobal` for a
+witness-abstracted binding carries the type it has *after* its witnesses are
+applied, and so does the use site's `EWitApp`. A definition is quantified in
+Core exactly when it is constrained — `lowerAnnotation` for those, `lowerType`
+for the rest — and no `ETyLam` binds the variables that `TForall` names, because
+type abstraction is specialization's half of verb 6 and a `TForall` with nothing
+to bind it is what L2 refused to write.
+
+### G26.2 · The elaborator reads the node's type, because the solver has no one place
+
+§G23 recorded the class parameter's variable in the solver — `CMethod` was
+"`CForeign` plus one line" — and wrote down why: recovering it later "would mean
+matching the node's solved type back against the declared one, which is a
+second, weaker way of computing something the solver already knows."
+
+**That reason does not survive the general case, and `CMethod` is gone.** The
+question is no longer asked only of method uses: every use of a name whose
+annotation carries a context needs to know what its constrained variables came
+out as. There are four ways a name is used and the solver has a different
+constraint for each — and one of them, `CLocal`, is a use of a *top-level name
+in its own module*, which is most of what a constrained `core` does (`Dict.set`
+calls `Dict.setHelp`). `CLocal` copies a generalized variable through
+`makeCopy` and never names its parts; recovering the instantiation there means
+either giving `Env` more than a `Variable` or giving `Can.VarTopLevel` its
+annotation and letting a recursive use typecheck against it, which is what
+`reject/polymorphic-recursion` exists to stop.
+
+So the elaborator matches instead: the declared type of the name against the
+type the solver recorded for that node. It is first-order and total — §G21
+already checks that a constrained variable is one the type binds — it is one
+rule for all four use forms, and it is possible only because M1a records a type
+per node for an unrelated reason. A `Binop` is the one node whose own type is
+not the operator's; its operator's type is rebuilt from the operands', which is
+what the lowering already does with it.
+
+`Type.Type.Constraint` is back to the seven constructors it had before §G23,
+and `Type.Solve.Solved` to two fields.
+
+### G26.3 · A rigid variable's name is the signature's, so node types may not rename one
+
+Found by the second corpus case, which is what a second one is for. A module
+with two `@derive(Eq)` parameterized types reported
+
+```
+`eq` is a method of the `Eq` class, and here it is used at the type variable `a1`
+```
+
+for a body whose signature says `a`. `Type.Type.addName` renames a duplicate:
+two distinct rigid variables both called `a` come out as `a` and `a1`. That is
+right for an annotation and for a message showing one type at a time, and wrong
+for node types, which are **every node in the module at once**: a rigid variable
+is scoped to the definition whose signature names it, no node type mentions two
+of them, and two definitions each writing `a` is ordinary rather than a clash.
+
+So `toNodeTypes` collects with `keepVarNames`, which registers a name and never
+renames it. `toAnnotation` is unchanged.
+
+This was already wrong before verb 6 and was invisible: a definition's Core type
+comes from its annotation and its binders' types come from node types, so a
+renamed rigid made the two disagree and nothing read them together. A witness
+parameter is looked up by class and variable *name*, which is what made it
+visible.
+
+### G26.4 · The solver strips a context, so the interface puts it back
+
+Found by widening the same case to two modules, which is the other thing a
+corpus case is for. `same` called from another module returned `True` for
+everything.
+
+`Type.Type.toAnnotation` returns every variable unconstrained and has to: the
+unifier's classes are its own three-way enum and `Basics.Num` is not declared
+anywhere until verb 7, so pointing a `Can.Class` at one would be inventing a
+reference (§G21.3). `Gren.Interface._values` is built from those annotations, so
+**a constrained function published no constraint** — and an importer that sees
+no constraint passes no witness, which compiles and is wrong. The witness
+parameter was read as the first argument.
+
+`Compile.withContexts` puts each written context back before the annotation is
+published. Only the payloads move; the variables and the type are the solved
+annotation's, and the two agree about names because a rigid comes back from the
+solver under the name the signature gave it — which is §G26.3 again, from the
+other side.
+
+Worth stating as a rule, because verb 7 will delete the reason for it: **what a
+module wrote is the authority on its context, and what the solver returns is the
+authority on its type.** The two are separate today because the solver has no
+vocabulary for a declared class.
+
+### G26.5 · What this closes
+
+Three findings pointed at verb 6 and a fourth was a temporary rejection.
+
+| | |
+|---|---|
+| §G23.4 · a method call at a type variable is not compiled | closed. `UNRESOLVED CLASS METHOD` is gone |
+| §G23.6 · an instance's context is not discharged | closed. `reject/instance-context-not-discharged` |
+| §G25.3 · `@derive` refuses a parameterized type | closed. `CANNOT DERIVE THIS YET` is deleted |
+| §G24.2 · `core` cannot declare `Ord` | unblocked, not done. Declaring it is verb 7's edit |
+
+**`UNRESOLVED CLASS METHOD` did not move, it changed meaning.** It said "I
+cannot do that in this version"; the same program now reports
+`UNCONSTRAINED TYPE VARIABLE`, which is a fact about the *signature* — the fix
+is `Eq a =>` and the message says so. `reject/method-at-unconstrained-variable`
+is that file and `accept/constrained-function` is the same file with the
+constraint written.
+
+A method whose own signature names a second class (§G21.1) is
+`UNSUPPORTED METHOD SIGNATURE`: one class picks the instance, and there is no
+second one to pass. Registered rather than built, because nothing declares such
+a method.
+
+The corpus grew four cases:
+
+| | |
+|---|---|
+| `accept/constrained-function` | two modules, so the constraint crosses one |
+| `accept/derive-parameterized` | `Box a` and `Pair a b`, nested two deep |
+| `reject/method-at-unconstrained-variable` | the message that names the fix |
+| `reject/instance-context-not-discharged` | `Eq (Box (Int -> Int))`, which used to compile |
+
+`tests/Type/ResolveSpec.hs` is ten cases about building one witness, and
+`tests/Core/LowerExpressionSpec.hs` two more about lowering one; 285 pass.
+
+Two things the wire format gained without being touched: `wit_lam` and `wit_app`
+have producers, and the corpus reaches them — 7 and 22 occurrences across 73
+modules, where `harness/wire/COVERAGE.txt` had them marked "specialization is
+M1b's; there are no witnesses yet". Fifteen of C2's twenty-one expression nodes
+are now round-tripped by real programs rather than only by
+`tests/Core/WireSpec.hs`.
+
+### G26.6 · What verb 6 leaves
+
+The specializer. It is a whole-program Core→Core pass, it runs where
+`Core.Pass.run` already runs — after every module's Core is in hand and before
+`Core.Program.link` — and what it erases is the four nodes C2 marks: `ETyLam`,
+`ETyApp`, `EWitLam` and `EWitApp`. Two things have to be decided when it is
+written and neither is decided here: whether it monomorphizes every polymorphic
+definition or only the ones a constraint rides on, and what `Core.AST.isSpecialized`
+should say about a module the pass has not reached. Its gate is the harness's own
+shape — the same programs, with and without it, answering the same — which is
+what `geng-hs` and `geng-hs-passes` are already for.
+
+Until it lands, the default path carries dictionaries, which R1 says it should
+not. That is a schedule statement and not a design one: nothing about the
+witnesses above is a fallback the specializer keeps, and R1's own reason for
+monomorphizing — that it is a code-size knob rather than a semantic choice — is
+what makes landing them first safe.
+
+Verb 5 (defaulting) is unchanged and is what `same 3 3` still needs: both corpus
+cases name their integers rather than writing literals, because a literal's type
+is an unsolved numeric variable and a variable is not something an instance can
+be picked by (§G23.5).

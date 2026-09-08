@@ -52,6 +52,22 @@ carries a quantified type at M1a, and `isSpecialized` answers `True` for a
 module that has not been specialized — which is honest about the nodes and
 misleading about the name. It becomes true at M1b.
 
+*Amended at M1b, 2026-09-07 (`m1b-classes.md` §G26).* **The two halves come
+apart, and it is the witness half that arrived first.** A witness parameter is a
+value parameter: `EWitLam` binds one, `EWitApp` passes one, and neither needs a
+type to be abstracted or applied first. Type abstraction is what a
+*monomorphizer* needs, so it lands with the specializer rather than with the
+elaborator, and this section's argument survives in the form it was really
+about — an `ETyApp` with no `ETyLam` to answer it is still decoration.
+
+The rule that replaces "no expression node carries a quantified type" is
+narrower and statable: **a definition is quantified in Core exactly when it is
+constrained.** Those are the ones with witness binders, so their `TForall` names
+something real; every other definition keeps the unquantified type this section
+gives it. `isSpecialized` still answers `True` for an unspecialized module, and
+now says something false rather than merely misleading — it becomes true when
+the specializer lands.
+
 ## L3 · Partial application stays implicit
 
 C3 says a partial application is "an `ELam` closing over the supplied

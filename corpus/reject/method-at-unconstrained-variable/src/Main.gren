@@ -1,0 +1,22 @@
+module Main exposing (main)
+
+-- An instance is picked from the type at the call, so a call at a type variable
+-- needs the caller to supply one. `Eq a =>` in the signature is how a
+-- definition says that its caller does; without it the variable stands for every
+-- type at once, including the ones with no instance, and there is nothing to
+-- pass.
+--
+-- The error is about the *signature* rather than about this compiler:
+-- `accept/constrained-function` is this file with the constraint written, and it
+-- compiles and runs. That is the difference verb 6 makes, and this case is what
+-- pins it — the message names the variable and says what to write.
+
+
+same : a -> a -> Bool
+same x y =
+    eq x y
+
+
+main : Bool
+main =
+    same "a" "a"

@@ -947,7 +947,10 @@ from a run.
       function component (§2.3's headline), and `CANNOT DERIVE THIS YET` for a
       type with a variable in it — which is verb 6's, reported by the generator
       rather than by the resolver because the resolver's message would be about
-      a call the author did not write.*
+      a call the author did not write. __The fourth is gone__ (§G26, 2026-09-07):
+      `@derive(Eq)` on `type Box a` writes `instance Eq a => Eq (Box a)`, whose
+      body compares the payload with the witness the instance was handed.
+      `corpus/accept/derive-parameterized` nests it two deep.*
 
       *__An instance method is a definition with a type it did not write__
       (§G22.4): specialize the class's published signature at the head and the
@@ -1006,6 +1009,16 @@ from a run.
       it should not is the constraint nothing checks. Nothing is unsound that
       was not unsound before; what changed is that a program can now reach it.*
 
+      *__That half is closed__ (§G26, 2026-09-07), and by the elaborator rather
+      than by the unifier. Choosing an instance is still a lookup on
+      (class, head constructor); __using__ one means building its witness, and
+      building the witness for `Eq (Box a)` means building one for `Eq a` — so
+      `Eq (Box (Int -> Int))` now has no answer and says which half of it does
+      not. `corpus/reject/instance-context-not-discharged` is the program that
+      used to compile. What is still unenforced is the __signature's__ promise:
+      `Solve.srcTypeToVariable` reads the variable's name, so a constraint on an
+      annotation still buys nothing at unification time, and that is verb 7's.*
+
 - [ ] **Implicit structural derivation is not implemented** (§G25.4,
       2026-09-08). §2.1 has two halves and `@derive` is the explicit one; the
       implicit one — every transparent type derives structurally with no
@@ -1032,14 +1045,43 @@ from a run.
       `classes.md` §1.1 shows the three open classes together and never says
       where they live.
 
-- [ ] **`Ord` is blocked on verb 6, not on verb 7** (§G24.2, 2026-09-08).
-      `Basics.compare` is exposed and `core` calls it at a type variable in
-      `Dict`, `Set` and every sort, so the moment it is a method each of those
-      is `UNRESOLVED CLASS METHOD`. This is the sharpest statement of why
-      specialization comes before `core`'s rewrite: the first constrained
-      signature `core` writes for a function with a body does not compile until
-      verb 6 exists. `Eq` slipped through because its five instances are all at
+- [ ] **`Ord` is not declared** (§G24.2, 2026-09-08). `Basics.compare` is exposed
+      and `core` calls it at a type variable in `Dict`, `Set` and every sort, so
+      the moment it is a method each of those is a call at a variable. That was
+      the sharpest statement of why verb 6 comes before `core`'s rewrite: the
+      first constrained signature `core` writes for a function with a body did
+      not compile. `Eq` slipped through because its five instances are all at
       concrete types.
+
+      *__Unblocked, not done__ (§G26, 2026-09-07). A call at a variable compiles
+      and runs; what remains is `core`'s own edit — declaring the class,
+      writing the instances, and putting `Ord k =>` on every `comparable`
+      signature in `Dict`, `Set` and the sorts, which is verb 7's 246 and not a
+      separate item.*
+
+- [ ] **The specializer is not written** (§G26.6, 2026-09-07). Verb 6's other
+      half. It is a whole-program Core→Core pass, it runs where `Core.Pass.run`
+      already runs — every module's Core in hand, before `Core.Program.link` —
+      and what it erases is C2's four marked nodes. Two things are undecided:
+      whether it monomorphizes every polymorphic definition or only the ones a
+      constraint rides on (R1 says every backend does the first and also calls
+      the extent a code-size knob), and what `Core.AST.isSpecialized` should say
+      about a module it has not reached. Until it lands the default path carries
+      dictionaries, which R1 says it should not — a schedule statement, since a
+      knob is safe to turn late.
+
+- [ ] **A witness-abstracted binding's Core type omits its witnesses**
+      (§G26.1, 2026-09-07). The `EGlobal` for one carries the type it has after
+      they are applied, and so does the `EWitApp` at the use site. It is L2's
+      simplification for binder types rather than a new one, and it ends with
+      the specializer, which is the only thing that reads those types.
+
+- [ ] **A method whose own signature names a second class is refused**
+      (§G26.5, 2026-09-07). §G21.1 lets `class Ord a where compare : Eq a => …`
+      canonicalize; one class picks the instance and nothing passes a witness
+      for the other, so it is `UNSUPPORTED METHOD SIGNATURE`. Registered rather
+      than built: nothing declares such a method, and `classes.md` §1.3 keeps
+      the open classes free of superclasses on purpose.
 
 - [ ] **Calling a method on a literal needs verb 5** (§G23.5, 2026-09-07).
       `size 5` reports `UNRESOLVED CLASS METHOD` naming `number`: a numeric
@@ -1051,7 +1093,7 @@ from a run.
       `Ord`, `Num` and `Inspect` are for, and so is a precondition of `core`'s
       rewrite rather than a follow-on from it.
 
-- [ ] **A method call at a type variable is not compiled** (§G23.4, 2026-09-07).
+- [x] **A method call at a type variable is not compiled** (§G23.4, 2026-09-07).
       Inside `f : Sizey a => a -> Int`, and inside the body of
       `instance Sizey a => Sizey (Array a)`, `size` is used at a variable and
       there is no instance to pick: the call needs a witness passed in. Core has
@@ -1059,6 +1101,24 @@ from a run.
       and `Generate.CoreJS` errors on both. So it is an error message today,
       and what removes it is verb 6 — specialization, or the witness path R1
       keeps for the semantics.
+
+      *__Done, and it is the witness path__ (§G26, D125, 2026-09-07). A witness
+      for `C t` is a __record of the class's methods at `t`__, so `EWitLam` is a
+      function, `EWitApp` is a call and `EAccess` takes a method out of one:
+      `Generate.CoreJS` gained two lines and no machinery. Every instance now
+      has one more Core binding holding its method table, under the name its
+      head already published, and an instance with a context is an `EWitLam`
+      over that context — so the recursive case falls out by construction rather
+      than by a deeper lookup. Measured: no `link/` golden moved, because a
+      witness nothing needs is dead code the linker already drops.*
+
+      *`CMethod` is gone with it. The question is no longer asked only of method
+      uses, and the solver has a different constraint form for each of the four
+      ways a name is used — one of which, `CLocal`, copies a generalized
+      variable without naming its parts. So the elaborator matches a name's
+      declared type against the type the solver recorded for the node instead,
+      which is one rule for all four and is possible only because M1a records a
+      type per node for an unrelated reason (§G26.2).*
 
 - [ ] **`gren docs` has nowhere to put a class** (§G20.5, 2026-09-07). The
       published docs format has values, unions, aliases and binops, and a

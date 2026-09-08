@@ -84,6 +84,17 @@ pass, the linker and each backend already know what to do with it. The name is
 the instance's own, published on the interface, and holds a `$` so that nothing
 written can collide with it.
 
+**An instance's method table is a binding too** (`m1b-classes.md` D125), under
+that same published name without a method appended. A witness for `C t` is a
+record with one field per method of `C`, at `t`; the table is that record, and
+an instance with a context is an `EWitLam` over it whose fields are its own
+methods applied to the parameters. So `EWitLam` and `EWitApp` are a lambda and a
+call, `EAccess` is how a method comes out of a witness, and no backend needs a
+representation for an instance — the four specialization nodes stay separate
+from `ELam`/`EApp` because the pass erases exactly them, not because they behave
+differently. `InstanceDecl` is unchanged: nothing reads it, and a witness is
+found through the interface's instance table rather than through Core's.
+
 ### Expressions
 
 ```

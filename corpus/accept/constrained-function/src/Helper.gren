@@ -1,0 +1,36 @@
+module Helper exposing (same, twice, firstOf)
+
+{-| The constrained definitions, in a module of their own.
+
+An instance is global and a constraint is published: an importer resolves
+`Eq a` at whatever it uses `same` at, and hands the instance over across the
+module boundary. So this file exists to make the case cross one — the witness a
+caller builds names a binding in the module that declares the instance, which
+is a third module again.
+
+-}
+
+
+{-| The call at the variable. -}
+same : Eq a => a -> a -> Bool
+same x y =
+    eq x y
+
+
+{-| A constrained function calling a constrained function: the witness it was
+handed is the one it hands on, rather than one it picks.
+-}
+twice : Eq a => a -> a -> Bool
+twice x y =
+    same x y && same y x
+
+
+{-| A constrained function whose constraint is not the whole of its signature. -}
+firstOf : Eq a => Array a -> a -> Bool
+firstOf items wanted =
+    when Array.first items is
+        Just head ->
+            eq head wanted
+
+        Nothing ->
+            False

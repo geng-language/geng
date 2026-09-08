@@ -1,0 +1,25 @@
+module Main exposing (main, Box)
+
+-- An instance is chosen by its head's type constructor, and `instance Eq a =>
+-- Eq (Box a)` is the one `@derive` writes for `Box`. Choosing it is not the end
+-- of the question: it holds only when `a` does, and `Int -> Int` does not —
+-- `classes.md` §2.3 makes comparing functions a compile error rather than a
+-- runtime crash.
+--
+-- Until verb 6 this compiled and ran, because the key was the head's
+-- constructor and nothing read the context (`m1b-classes.md` §G23.6). Building
+-- the witness is what reads it: there is no table to pass for `Eq (Int -> Int)`,
+-- so there is nothing to hand the `Box` instance, so the call has no answer.
+--
+-- The message says both halves — the type asked about and the one that has no
+-- instance — because the second is not written anywhere in this file.
+
+
+@derive(Eq)
+type Box a
+    = Box a
+
+
+main : Bool
+main =
+    eq (Box identity) (Box identity)

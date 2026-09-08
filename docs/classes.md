@@ -619,6 +619,23 @@ are written.
   declares (`docs/m1b-classes.md` §G22.2). **And for verb 6** (§G23.6): the
   head resolves today, but the instance's own body calls the method at its
   context variable, which is the witness case.
+
+  *__Verb 6 is done and the case is written another way__ (§G26, 2026-09-07):
+  `corpus/accept/derive-parameterized` is a recursive instance nested two deep,
+  because `@derive(Eq)` on `type Box a` writes one and a third-party package may
+  write that. What still waits for verb 7 is a __hand-written__ recursive
+  instance, and it waits only for `core` to have one.*
+- `corpus/accept/constrained-function` — a signature says `Eq a =>`, the body
+  calls `eq` at `a`, and the caller passes the instance. **Written 2026-09-07**
+  (§G26), in two modules so that the constraint crosses one — which is what
+  caught the interface publishing a context-free annotation for a constrained
+  function (§G26.4). `corpus/reject/method-at-unconstrained-variable` is the
+  same file without the constraint, and its message names the variable and says
+  what to write.
+- `corpus/reject/instance-context-not-discharged` — an instance holds only where
+  its own context does: `eq` on a `Box (Int -> Int)` has no answer even though
+  `Box` has an instance. **Written 2026-09-07**, and it is the program §G23.6
+  measured compiling and running.
 - `corpus/accept/method-call` and `corpus/reject/method-no-instance` — a call
   that resolves, and one whose type has no instance. **Neither has a source to
   write**, for §8.3's reason and not for want of the feature: a corpus case is

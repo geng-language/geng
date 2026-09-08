@@ -33,6 +33,16 @@ elaborator inserts (D10) and what specialization is defined as optimizing away,
 so Core carries them and every backend must be able to emit them. Nothing is
 expected to reach that path at M1b.
 
+*Written, 2026-09-07 — `m1b-classes.md` §G26 and D125.* The elaborator inserts
+them and the JS backend emits them, and the second cost two lines: a witness is
+a **record of the class's methods**, so `EWitLam` is a function, `EWitApp` is a
+call and taking a method out of one is `EAccess`. The order was witnesses first
+and the specializer second, because this half is the one R1 calls mandatory,
+because it is what `core` needs before it can declare `Ord`, and because a
+code-size knob is safe to turn late. **Until the specializer lands, the default
+path does reach this one** — which is a fact about the schedule and not about
+the design, and the sentence above becomes true again when it does.
+
 **Open, deliberately: the JS bundle-size number.** It is unmeasured until M1b
 ships and may need a fast follow. That is an accepted risk rather than an
 oversight — the alternative was designing the mitigation before knowing whether
