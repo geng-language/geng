@@ -680,3 +680,25 @@ top-level names `typeé`, `letｚ`, `import𝐚`, `portö`, two more bound in a 
 and every target has to agree on what it prints. All four do, stock Gren
 included — which is the point, because stock is the oracle and stock's frontend
 is the Haskell one.
+
+## F11 · The wiring stopped working, and the gate could not say so — 2026-09-08
+
+§F10's `local:` paths are the reason the front-end reads the fork's own
+`core`, `compiler-common` and `gren-format-lib`. They are also the reason it
+stopped being buildable: `npm run build` compiles the front-end with **stock**
+Gren 0.6.3, and `core` on the `geng` branch declares classes now, which stock
+cannot parse. Every `devbox run build` since 2026-09-08 failed with D132's
+detail-free `PROBLEM BUILDING DEPENDENCIES`, and the `app` this gate drives was
+two days old.
+
+The fix is `docs/m1b-classes.md` §G30 (D134): the front-end is built by the
+fork's own backend, `build_front_end.sh`, and `devbox run build` builds the
+backend first because the front-end now needs it.
+
+What this says about the gate is worth keeping. **`harness/fmt.py` checks that
+the formatter agrees with the compiler; it does not check that the formatter it
+runs was built from the source on disk.** A stale `app` passes every one of its
+four checks — it parses the corpus, `--check` agrees with itself, it is
+idempotent, and it changes no Core — because all four are questions about the
+binary, not about the tree. The binary being current is the build's job, and the
+build was failing for a reason nobody read.

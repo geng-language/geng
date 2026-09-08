@@ -2790,3 +2790,143 @@ Registered.
 - **`Array` has no `Eq` instance.** `Ord (Array a)` exists and its `Eq` twin does
   not, because nothing needs it yet; `@derive(Eq)` on a type containing an array
   will.
+
+## G30 · The front-end had stopped building, and no gate said so
+
+Verb 7's second half started by trying to change the syntax, and could not
+prove it: the formatter that `harness/fmt.py` drives is a Gren program that
+had not been rebuildable since the day before, and nothing had noticed.
+
+### G30.1 · D134 · The front-end is built by the fork, because `core` is
+
+`devbox run build` in the fork does two things: `build_dev_bin.sh` compiles the
+Haskell backend, and `npm run build` compiles the Gren front-end — `Main.gren`,
+the CLI, the package manager and `geng fmt` — with **stock** Gren 0.6.3 pulled
+from npm. §F10 made that front-end read the vendored `core`, `compiler-common`
+and `gren-format-lib` working trees rather than the registry, precisely so a fix
+in one of them reaches the binary.
+
+Those two facts became incompatible on 2026-09-08. D124 had `core` declare
+`class Eq`, and stock Gren cannot parse a `class` declaration. Every
+`devbox run build` since has failed:
+
+```
+-- PROBLEM BUILDING DEPENDENCIES ---------------
+    gren-lang/core 1.0.0
+```
+
+which is D132's uninformative dependency error, saying nothing about what is
+wrong. The `app` on disk was from 2026-09-07 18:29, and `harness/fmt.py` had
+been driving it for two days of compiler work.
+
+**D134: the front-end bundle is built by the fork's own backend.** `core` on the
+`geng` branch is written in a language only the fork parses, and the front-end
+is compiled against `core`, so there is no stock toolchain that can produce it.
+`build_front_end.sh` runs `GREN_BIN=$PWD/gren node app make Main`, and
+`devbox run build` runs the backend build first because the front-end now needs
+it. `gren.json`'s `gren-version` becomes `0.6.6`, which is what the backend
+answers.
+
+The cost is a **bootstrap**: `app` builds the next `app`. It is not circular in
+practice — a checkout with no `app` makes the first one with stock Gren against
+`core` at the last commit before class syntax landed there — but it is a real
+step change, and it is the moment the fork stopped being a compiler that stock
+Gren can build.
+
+Two things follow that are worth stating separately:
+
+- **Stock 0.6.3's front-end does not honour `GREN_BIN`.** Pointing it at the
+  fork's backend and letting it drive was the cheaper fix and it is not
+  available: it reports its own bundled version, so the compatibility check in
+  `gren.json` refuses. Only the fork's own front-end reads the variable, which
+  is what makes self-hosting the only shape.
+- **`gren-lang/node` had to become a `local:` path here too.** D131 said that
+  about a `geng-*` corpus target; the front-end is an application against `core`
+  like any other and needs the same treatment. The published 6.1.3 does not
+  compile.
+
+### G30.2 · §G29.6 is not a gap, it is a blocker — three sites in the formatter
+
+With the build wired up, it failed for a second reason, and this one is the
+finding: **`gilramir/gren-format-lib` does not compile against the rewritten
+`core`.** Three sites, in two modules, all the same shape:
+
+```gren
+firstBreak =
+    Array.foldl
+        (\c acc ->
+            if acc.found >= 0 || c.inline then
+                { acc | i = acc.i + 1 }
+            else
+                { i = acc.i + 1, found = acc.i }
+        )
+        { i = 0, found = -1 }
+        lead
+```
+
+```
+-- UNCONSTRAINED TYPE VARIABLE ------------------
+`>=` needs an `instance Ord`, and here it is used at the type variable
+`number1`:
+```
+
+A fold whose accumulator is a record of counters seeded with integer literals,
+compared with `>=`. The literals make the field a `number`; `>=` is `Ord a =>`
+now; the definition has no annotation, so there is nowhere for the inferred
+context to live. §G29.6 recorded exactly this and called it a gap with two
+shapes. It is a blocker: **the fork's own tooling is one of the packages that
+stops compiling**, and the reason nothing said so is that the build it broke
+was already broken for D134's unrelated reason. A red gate that is red for
+another reason carries no information.
+
+Fixed the way §G29.6's four sites in `core` and `node` were, by annotating the
+local — `firstBreak : Int` and `anyLaterSiblingStartsAtOrBefore : Int -> Bool`,
+each with a comment naming §G29.6 so the annotation is removable when it closes.
+Registered, not solved: this is the second package in two days to need edits,
+and the first that is a *tool* rather than a library.
+
+## G31 · D133 · A class may have no body
+
+`classes.md` §1.2 writes the closed classes with no methods:
+
+```gren
+class Num a          -- Int, Int64, UInt32, UInt64, Float, Float32
+```
+
+and it has to be able to, because the constraint has to be **nameable**. A
+closed class's membership is a table in `Type.Class` and its operations are
+kernel calls that one implementation serves for every member — `Basics.add` is
+`Gren.Kernel.Basics.add` whether the arguments are `Int` or `Float`. There is
+nothing for an instance to implement and so nothing for a method to declare.
+Yet `Num a =>` cannot be written until something declares `Num`.
+
+**D133: the body of a class declaration is optional, and a class with no
+methods is an ordinary declaration.** Both parsers, the formatter and
+`Compiler.Ast.Compare` learned it; `Can.ClassDecl` already held a
+`Map.Map Name Annotation` that can be empty.
+
+What makes a class closed is *not* the empty body — a user writing
+`class Marker a` gets an ordinary open class with no methods, which is inert and
+harmless (§8.3 gates it to first-party anyway). What makes a class closed is the
+compiler-known table, which is §1.2's own claim that membership is fixed by the
+compiler.
+
+Three things it cost, one per layer:
+
+- **The parsers.** `where` is read once without committing — `lookAhead` in the
+  Haskell parser, `backtrackable` in the Gren one — which is the same shape both
+  already use for a contextual keyword and for an annotation's context. Its
+  known cost is the one §G14 already pays: a misindented `where` now reads as
+  "no body" rather than as an indentation error.
+- **The formatter's logical tree.** `where` is a zero-width leaf anchored to the
+  end of the class variable, so that a comment can sit beside it; with no body
+  there is nothing for the keyword to introduce and both it and the block are
+  left out.
+- **The renderer, which is where it went wrong first.**
+  `renderHeaderIndentedBody` splits header from body by popping the **last**
+  child, so a declaration with no body had its class *variable* popped and
+  rendered as the body: `class Num a` came back as `class Num`. The formatter's
+  own re-parse caught it — "I formatted this file and then could not read back
+  what I had written" — which is the check earning its keep on a syntax change
+  rather than on a comment. The test is structural: the body is the only child
+  that is not a text leaf, so a last child that is one means there is no body.
