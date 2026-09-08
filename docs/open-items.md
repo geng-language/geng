@@ -1007,6 +1007,15 @@ from a run.
       published docs format has values, unions, aliases and binops, and a
       package that declares a class cannot generate documentation — it is a
       hard error rather than a silent omission, so it cannot be forgotten.
+
+      *__It was a silent omission on a warm cache__, found 2026-09-08 while
+      making `core` declare one and fixed in the same breath. `Build.crawlKnown`
+      took the cached path for any module whose bytes had not changed, and
+      `SCached` carries no docs — so the second `gren docs` of an unchanged
+      package wrote `{}` and exited 0, for every package, class or no class.
+      Measured on `core`: 310,869 bytes cold and 2 bytes warm, against stock
+      producing the same 310,869 both times. A module whose docs are wanted is
+      no longer eligible for that path.*
       `classes.md` §2.4 makes a type's class set part of what a package
       publishes, so this is a docs-format question (and `packaging.md` K4's)
       rather than a missing case.
