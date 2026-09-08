@@ -1,4 +1,4 @@
-# targets: stock-gren, geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# targets: stock-gren
 # why: `_Utils_cmp` answers GT for every comparison involving NaN, in both
 # directions, so `Dict.set nan` is placed by a comparison that is not an order.
 # `3.0` was already in the tree, is still counted and still listed by `keys`,
@@ -6,7 +6,9 @@
 # exception is raised, so the loss surfaces as missing data somewhere else.
 # Reported upstream: gren-lang/core#139 —
 # docs/upstream/core-compare-float-is-not-an-order.md
-# resolved-by: M1b (A2)
+# resolved-by: M1b (A2) -- done in the fork 2026-09-08 (§G29): `Ord Float` is
+# an instance written in Gren that orders NaN last, and `_Utils_eqHelp` makes
+# every NaN one equivalence class. Only `stock-gren` is excused now.
 Dict.count d1 = 4
 Dict.keys d1 = 1,2,3,NaN
 Dict.get 1.0 d1 = Just "one"

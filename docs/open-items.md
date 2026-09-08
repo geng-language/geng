@@ -1057,7 +1057,7 @@ from a run.
       `classes.md` §1.1 shows the three open classes together and never says
       where they live.
 
-- [ ] **`Ord` is not declared** (§G24.2, 2026-09-08). `Basics.compare` is exposed
+- [x] **`Ord` is not declared** (§G24.2, 2026-09-08). `Basics.compare` is exposed
       and `core` calls it at a type variable in `Dict`, `Set` and every sort, so
       the moment it is a method each of those is a call at a variable. That was
       the sharpest statement of why verb 6 comes before `core`'s rewrite: the
@@ -1070,6 +1070,16 @@ from a run.
       writing the instances, and putting `Ord k =>` on every `comparable`
       signature in `Dict`, `Set` and the sorts, which is verb 7's 246 and not a
       separate item.*
+
+      *__Done__ (§G29, D130, 2026-09-08). `Basics` declares `class Ord a where
+      compare : a -> a -> Order` with five instances, the last of them the
+      recursive `Ord a => Ord (Array a)` that `comparable` was hardcoding.
+      `comparable` is an ordinary variable name; `Class.Ord` is deleted from the
+      unifier rather than pointed at the declared name, because __D130__ makes
+      an open class's constraint the elaborator's and a closed one's the
+      unifier's — which is also what splits verb 7's flag day in two. `Ord
+      Float` is `arithmetic.md` A2's total order, and both float corpus cases
+      pass on the fork.*
 
 - [x] **The specializer is not written** (§G26.6, 2026-09-07).
       *__Done__ (§G27, D126, D127, 2026-09-08). `Core/Pass/Specialize.hs`,
@@ -1117,6 +1127,17 @@ from a run.
       looseness, one more instance of it, and it ends when something reads these
       types.*
 
+      *__The copy's half is done__ (§G29.8, 2026-09-08), and the thing that read
+      the types was the Core → C spike: `Low` gave a specialized copy boxed
+      parameters where the call site passed an `int32_t`. A copy's type is now
+      the generic one with the variables its key fixed substituted in, read off
+      the witnesses — an instance's table binding carries the concrete type, and
+      matching it against the generic witness parameter is where the answer was
+      already written. `Core.Pass.Specialize` grew `fixed`, `witType`, `matchT`
+      and a `retype` traversal. What remains open is the __use site__: an
+      `EGlobal` for a witness-abstracted binding still carries the type it has
+      after the witnesses are applied.*
+
 - [ ] **A method whose own signature names a second class is refused**
       (§G26.5, 2026-09-07). §G21.1 lets `class Ord a where compare : Eq a => …`
       canonicalize; one class picks the instance and nothing passes a witness
@@ -1144,6 +1165,49 @@ from a run.
       Measured: it fires nowhere in `core` (`deps.sha256` unmoved) and nowhere
       in the pre-existing corpus, so its evidence is `accept/defaulting` and
       `reject/method-at-a-magic-variable`.*
+
+- [ ] **An unannotated definition cannot carry an inferred constraint**
+      (§G29.6, 2026-09-08). `countDown n = if n <= 0 then [] else …` has type
+      `(Num a, Ord a) => a -> Array a` and nobody wrote that context, so the
+      `<=` in its body has no witness to reach for and the definition is
+      refused. A written context reaches the elaborator on the annotation; an
+      inferred one has nowhere to live, because an unannotated definition's type
+      is the solver's and `Type.Type.toAnnotation` returns it with the
+      constraint list emptied. Before classes it compiled, because `number`
+      entailed `comparable` inside the unifier — the entailment D130 deleted.
+
+      It has two shapes. A __function__ wants the context inferred and published,
+      which is `Gren.Interface` and the elaborator. A __value__ —
+      `Set.fromArray [3, 1, 2]` at the REPL — wants `classes.md` §0's
+      defaulting, which D128 deliberately withholds from a variable the
+      environment mentions and which cannot see an `Ord` demand at all now that
+      `Ord` is not in the unifier's vocabulary. Closing either means the
+      elaborator's answers reaching the solver, which is D113's "constraint
+      solving is a phase after unification, carrying unsolved constraints
+      through generalization" — the part the current design simplified away.
+
+      Recorded rather than remembered: `corpus/reject/inferred-constraint` pins
+      the message and two `harness/repl` sessions record the two shapes.
+
+- [ ] **What `Ord` costs at runtime is not measured** (§G29.8, 2026-09-08).
+      Every `<` is a `compare` and an `Order` now, `Array.sort` is
+      `sortWith compare` rather than the kernel's structural sort, and comparing
+      two arrays is a Gren loop rather than `_Utils_cmp`. The specializer removes
+      the witness and folds the projection, so what is left is a call and an
+      allocation per comparison. `bench/` is where that gets a number and it has
+      not been run against this.
+
+      *One of them is asymptotic rather than constant and is worth naming:
+      `Array.sortBy` was `_Array_sortBy`, which computed each key once; it is
+      `sortWith (\x y -> compare (toKey x) (toKey y))` now, which computes two
+      per comparison. Decorating and undecorating in Gren would restore the
+      count at the price of an allocation per element, and which is better is a
+      measurement rather than a preference.*
+
+- [ ] **`Array` has no `Eq` instance** (§G29.9, 2026-09-08). `Ord (Array a)`
+      exists because `comparable` admitted an array of comparables; its `Eq`
+      twin was not written because nothing needs it yet. `@derive(Eq)` on a type
+      with an array component will.
 
 - [ ] **§0's ambiguity error is not built** (§G28.5, 2026-09-08). A variable
       that is unresolved and __not__ defaultable — an ambiguous `appendable`, or

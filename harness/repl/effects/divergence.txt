@@ -1,0 +1,27 @@
+# targets: geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# why: `Set.fromArray [3, 1, 2]` is `Set number` at the REPL's top level, and
+# `Set.fromArray` needs an `Ord` instance the element type does not name yet.
+# The value half of §G29.6: the answer here is not an inferred context but
+# `classes.md` §0's defaulting, which D128 deliberately does not apply to a
+# variable the environment mentions.
+# resolved-by: M1b — an inferred context (`docs/m1b-classes.md` §G29.6)
+---- Gren 0.6.6 -----------------------------------------------------------------
+Say :help for help and :exit to exit!
+--------------------------------------------------------------------------------
+> > > > > > <internals> : Task.Task x number
+> <internals> : Task.Task x number
+> Posix 0 : Time.Posix
+> Seed { increment = 1013904223, state = 1208087437 } : Random.Seed
+> Dict.fromArray [{ key = "a", value = 1 }] : Dict.Dict String number
+> > "Dict.fromArray [{ key = \"a\", value = 1 }]" : String
+>
+-- UNCONSTRAINED TYPE VARIABLE -------------------------------------------- REPL
+
+`fromArray` needs an `instance Ord`, and here it is used at the type variable
+`number`:
+
+8|   Set.fromArray [3, 1, 2]
+     ^^^^^^^^^^^^^
+I pick an instance from the type, and `number` does not say which one. Writing
+`Ord number =>` in the signature of the definition this is in says that the
+caller supplies it.

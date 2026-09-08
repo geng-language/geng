@@ -54,6 +54,15 @@ fed to the REPL, one per line, and an optional `src/` beside it holds project
 modules the session imports. `:exit` is appended by the runner, so a session
 file does not write it — forgetting it would be a timeout rather than a failure.
 
+An optional `divergence.txt` beside them is `corpus/**/divergence.txt`'s shape
+and does its job: a `# targets:` header naming the targets it excuses, a
+`# why:` and a `# resolved-by:`, and the transcript those targets actually
+produce. It exists because from M1b the fork *means* to differ from the
+reference — `compare` is a class method now, so it is not a value in `Basics`
+and every near-name list that offered it offers something else
+(`docs/m1b-classes.md` §G29.8). A target that agrees again while a record still
+names it is a failure, exactly as it is in the corpus.
+
 `./harness/fmt.py` is the formatter's gate (`docs/m1a-fmt.md` §F6, D86). Four
 checks over the corpus, the `core-golden` probes and the benches: every source
 **parses**, `geng fmt --check` **agrees** with what a real run does to it,

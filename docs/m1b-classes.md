@@ -2436,3 +2436,357 @@ them by losing those bindings.
 
 Next is **verb 7**, `core`'s rewrite — the last one, and the flag day §G5
 described.
+
+## G29 · Verb 7, part one: `core` declares `Ord` and `comparable` stops being magic
+
+2026-09-08. `comparable` is an ordinary type-variable name. `Basics` declares
+
+```gren
+class Ord a where
+    compare : a -> a -> Order
+```
+
+with instances for `Int`, `Float`, `String`, `Char` and `Array a`; `Dict`, `Set`,
+`Array` and `Basics` are written against it; and `Type.Class.Class` has lost a
+constructor. `Class.fromName` — D120's bridge — is down to two clauses from four.
+
+The window §G5 warned about, the one in which nothing builds, was **zero**.
+`Ord a =>` compiled before `comparable` stopped meaning anything, because verb 6
+had already built the witnesses, so `core` was rewritten first and the enum edit
+was a no-op for it. That is worth stating because §G5's forced constraint —
+"7 cannot be split from 2" — was read as *one edit*, and it is only *one order*.
+
+### G29.1 · D130 · An open class leaves the unifier and a closed one stays, so the flag day is two
+
+§G5 counted 246 magic type variables and called their replacement a single
+moment. Measured, they are two populations with two mechanisms:
+
+| | occurrences | modules | becomes | checked by |
+|---|---|---|---|---|
+| `comparable`, `comparable2` | 126, now none | four: `Dict` 23 lines, `Set` 15, `Basics` 11, `Array` 4 | `Ord a =>` | the elaborator, at an instance |
+| `number` | 108 left | twenty | `Num a =>` | the unifier, at a table |
+| `appendable` | 4 left | `Basics` | deleted with `++` | — |
+
+The `comparable` column is the surprise inside §G2's 246. It is 126
+*occurrences* over **four modules**, because `Dict` and `Set` write the word on
+every line of themselves and nothing outside those four writes it at all — so
+the half of the flag day that sounded largest was the one that touched the
+fewest files.
+
+`Ord` is an **open** class: it has a method, instances and witnesses, so "is
+this type ordered?" is the instance lookup §G23 and §G26 already built, and the
+unifier has nothing left to do. `Class.Ord` therefore **deletes** rather than
+being pointed at a declared name, and `admitsAtom Ord`, `arrayObligations Ord`
+and the `Num`-entails-`Ord` rule go with it.
+
+`Num` cannot go the same way. `classes.md` §1.2 keeps it **closed** —
+membership fixed by the compiler, no user instances — precisely so that `(+)`
+stays a kernel primitive rather than a method reached through a witness record.
+A closed constraint is a fact about a type, and the place a fact about a type is
+checked is unification.
+
+**D130: an open class's constraint is enforced by witness resolution and leaves
+the unifier; a closed class's is enforced by unification and stays.** So verb 7
+has two flag days rather than one, `Class.fromName` loses two clauses now and
+the rest with `Num` and D13, and each half can be measured on its own.
+
+### G29.2 · What `core` says now
+
+| before | after |
+|---|---|
+| `compare : comparable -> comparable -> Order` | a method of `class Ord` |
+| `lt, gt, le, ge : comparable -> comparable -> Bool` | `Ord a => a -> a -> Bool`, written in Gren over `compare` |
+| `min, max : comparable -> comparable -> comparable` | `Ord a => a -> a -> a` |
+| `clamp : number -> number -> number -> number` | `Ord a => a -> a -> a -> a` |
+| `Array.sort : Array comparable -> Array comparable` | `Ord a => Array a -> Array a`, `= sortWith compare` |
+| `Array.sortBy : (a -> comparable) -> …` | `Ord b => (a -> b) -> Array a -> Array a` |
+| `Dict.get : comparable -> Dict comparable v -> Maybe v` | `Ord k => k -> Dict k v -> Maybe v` |
+| `Set.member : comparable -> Set comparable -> Bool` | `Ord a => a -> Set a -> Bool` |
+| `Math.abs : number -> number` | `Ord number => number -> number` |
+
+Three of those rows are worth a sentence each.
+
+**`lt` and its three siblings stop being kernel calls.** They were
+`Gren.Kernel.Utils.lt`, and a kernel comparison cannot read a witness: it would
+go on answering structurally for `Int` and `String` and be wrong for every type
+with a written instance — `Float` included, which is the next section. So they
+are `when compare a b is …` now, and every `<` in every program is a `compare`
+and an `Order`. §1.1 always said they "desugar to `compare`"; this is that
+sentence costing something.
+
+**`clamp` loses its numeric constraint rather than gaining a second one.** It
+compares three values and adds none, so `Ord a => a -> a -> a -> a` is both more
+general and more honest. It was the one place `number` and `comparable` met in
+`core`, and the meeting was spurious.
+
+**`Math.abs` is the one place they really meet**, and it is written
+`Ord number => number -> number`: both mechanisms at once, on one variable, one
+of them by name and one of them written down. It reads oddly and it is exactly
+what the interim is. Verb 7's second half writes it `(Num a, Ord a) => a -> a`.
+
+`Array`'s instance is the recursive one §G22.2 promised and had no source for:
+
+```gren
+instance Ord a => Ord (Array a) where
+    compare a b =
+        compareFrom 0 a b
+```
+
+Lexicographic, written in Gren, because the element's ordering is the witness the
+instance is handed and the kernel cannot call one. `_Array_sort` and
+`_Array_sortBy` now have no callers.
+
+### G29.3 · A2 lands with it, because half of A2 is the `Ord Float` instance
+
+`arithmetic.md` A2 makes every NaN one equivalence class sorting after
+everything, so that `Ord Float` is a total order and a `Dict Float v` cannot
+silently lose a key. Writing `instance Ord Float` is the moment to write it, and
+`_Utils_eqHelp` gains the other half — `x !== x && y !== y`, four lines, one
+comparison on the unequal path, exactly as A2 costed it.
+
+Both corpus cases flip for every `geng-*` target and `stock-gren` is the only one
+still excused:
+
+| | before | after |
+|---|---|---|
+| `accept/float-eq-total` | diverges everywhere | passes on the fork |
+| `accept/float-nan-dict-key` | diverges everywhere | passes on the fork |
+
+The kernel half was not optional. `compare` is a method now, so its rows would
+have flipped on their own and `==`'s would not, and a corpus case has **one**
+`divergence.txt` for all its targets by construction ("one file for all of
+them"). Half a flipped case is a second record and new harness machinery; A2 is
+decided and its `==` half is four lines of JavaScript.
+
+Note what did *not* land: `(==)` still calls the kernel's structural walker
+rather than `Eq`'s method. §G24.4 makes that verb 7's too, and it needs implicit
+derivation (§G25.4) first — every `==` on a user type would otherwise be a
+missing instance. What is true now is that the kernel's answer and the class's
+agree about NaN, which is what makes them the same specification rather than two.
+
+### G29.4 · D131 · A published package cannot compile against the rewritten `core`
+
+`gren-lang/node` 6.1.3 stopped compiling. Not because it is wrong: `HttpServer`
+and `FileSystem` each build a `Dict` in a `let` whose key type generalizes, and a
+generic `Dict.set` needs an `Ord` witness that a `comparable` never had to
+supply.
+
+**D131: from this point a `geng-*` target's `gren-lang/node` is the fork's
+checkout, as a `local:` path** — which is D104 for `core`, said again about the
+package above it. `harness/run.py` grew a `node()` beside its `core()`, and
+`stock-gren` keeps the published 6.1.3 because it is still the pre-fork oracle.
+
+§G10 said stock stops being an oracle at M1b. This is that sentence about the
+*package set* rather than about the compiler: a package written against magic
+type variables is a package written against a language the fork no longer has,
+and there is no version of `core` that is both.
+
+### G29.5 · D132 · Kernel JavaScript cannot call a constrained binding
+
+`Gren/Kernel/Node.js` built the environment-variable dictionary like this:
+
+```js
+dict = A3(__Dict_set, key, obj[key], dict);
+```
+
+and `HttpClient.js` built two header dictionaries the same way. `Dict.set` takes
+an `Ord` witness before its key now, so `A3` on a one-argument function curries
+into nonsense: the witness slot gets the key, the dictionary is a partial
+application, and every later lookup misses.
+
+**It is a wrong answer at runtime, not a compile error.** The corpus did not
+catch it — no case reads an environment variable — and neither did any type. What
+caught it was `GENG_SPECIALIZE_STRICT`: the kernel's reference kept the *generic*
+`Dict.set` reachable, so `geng-hs-spec` refused to emit the program and named the
+two bindings. That gate exists because D127 made "has this been specialized?" a
+question about a linked program; it turns out to answer a different question too.
+
+**D132: a binding kernel code calls must be unconstrained.**
+`Dict.fromStringPairs : Array { key : String, value : v } -> Dict String v` is
+the constructor the three call sites use; `Ord String` is resolved where the type
+is known, so the compiled function takes only its argument. It has to be
+*exposed*, because a kernel chunk's `import Dict exposing (…)` header is an
+exposing list like any other — an unexposed name is a `CrawlCorruption` in the
+dependency build, which reports "PROBLEM BUILDING DEPENDENCIES" and no detail at
+all.
+
+The rule generalizes past this fix: every constrained signature `core` writes is
+a potential arity change under the kernel, and the arity change is silent. The
+next class to reach a kernel-called function should be checked against
+`GENG_SPECIALIZE_STRICT` before anything else.
+
+### G29.6 · An unannotated definition cannot carry an inferred constraint
+
+This is the gap the flag day opened, and it is bigger than a footnote.
+
+```gren
+countDown n =
+    if n <= 0 then
+        []
+
+    else
+        Array.pushLast n (countDown (n - 1))
+```
+
+Its type is `(Num a, Ord a) => a -> Array a` — a context nobody wrote. A written
+context reaches the elaborator on the annotation; an inferred one has nowhere to
+live, because an unannotated definition's type is the solver's and
+`Type.Type.toAnnotation` hands it back with the constraint list emptied. So the
+`<=` inside the body has no witness to reach for and the definition is refused.
+Before classes it compiled, because `number` entailed `comparable` *inside the
+unifier* — which is exactly the entailment D130 deleted.
+
+Four sites in `core` and `node` hit it, each fixed by annotating the local or
+inlining it — `Random.weighted`'s `normalize`, `HttpServer.dictFromPairs`'s
+`mapper`, and `FileSystem.onEffects`'s `taskStopper` and `taskSpawner` — and two
+REPL sessions hit it in a form that has nothing to annotate.
+
+It has two shapes and they want different answers:
+
+| | | |
+|---|---|---|
+| `countDown n = … n <= 0 …` | a **function**, and staying polymorphic is right | infer the context |
+| `Set.fromArray [3, 1, 2]` at the REPL | a **value**, and `Set Int` is right | `classes.md` §0's defaulting |
+
+The second is the sharper one. §0's rule exists for it and D128 deliberately does
+not apply it to a variable the environment mentions, because that is what keeps
+an exported `zero = 0` polymorphic. The rule cannot see the demand either way:
+`Ord` is not in the unifier's vocabulary any more, so the solver generalizes a
+variable it does not know is constrained. Closing this means the elaborator's
+answers reaching the solver — D113's "constraint solving is a phase after
+unification, carrying unsolved constraints through generalization", which the
+current design simplified away and verb 7 has now outgrown.
+
+Registered, with the evidence written down: `corpus/reject/inferred-constraint`
+pins the message, and `harness/repl/declarations` and `harness/repl/effects`
+record the two shapes as REPL divergences.
+
+This is not the registered "a local constrained definition is not specialized",
+which is about an *annotated* one and is a speed question. This one does not
+compile.
+
+### G29.7 · An instance method could not call a constrained definition, and a corpus case is what said so
+
+`classes.md` §8.5 has asked for `accept/instance-recursive` since M0 and it could
+not be written: an accept case is a third-party package by construction (§8.3),
+so the recursive instance it exercises has to be one `core` declares, and `core`
+declared none. `instance Ord a => Ord (Array a)` is the first. The case was
+finally writable, and it failed on its second row.
+
+Every array comparison answered `GT` — including two empty arrays, which the
+instance's own first branch answers `EQ` for. The Core says why:
+
+```
+$i$Ord$Array$compare =
+  \wit $w5 ->
+    \a, b ->
+      app Array.compareFrom 0int a b
+```
+
+`compareFrom : Ord a => Int -> Array a -> Array a -> Order` is constrained, and
+that call has no `witapp`. At runtime it was handed `0` where its witness goes
+and everything after shifted by one: `index` was the first array, `a` the second,
+`b` nothing at all.
+
+One line. `Type.Resolve.run` passed `Map.empty` as the top-level annotations when
+it walked an instance's methods, so a use of one of the module's own annotated
+definitions found no annotation, and a use with no annotation is a use that needs
+no witness. §G22.4 said an instance method is an ordinary definition with a type
+it did not write; this was the one place it was not being treated as one.
+
+**Nothing else could have caught it.** No type is wrong — the elaborator's whole
+job is to notice that a name needs a witness, and this is that job not being
+done. `GENG_SPECIALIZE_STRICT` cannot see it either, because there is no witness
+application left behind to complain about; the pass has nothing to do and says
+so. What caught it is a program that ran and printed the wrong answer.
+
+The reason it survived §G23 through §G28 is worth keeping: **every instance
+`core` had before this one is one kernel call deep.** `Eq Int`, `Eq String`,
+`Ord Int`, `Ord Char` — each body is `Gren.Kernel.Utils.something a b` and names
+nothing else. `Ord (Array a)` is the first instance in the fork whose body calls
+a definition of its own module, and it found this on the first run.
+
+### G29.8 · What moved, measured
+
+**The corpus.** 200 case-runs, 0 failures: 38 divergences where there were 46,
+144 passes where there were 128. The eight divergences that went are the two
+float cases across the four `geng-*` targets. Ten of the case-runs are new and
+`stock-gren` skips both cases: `reject/inferred-constraint` is §G29.6's gap and
+`accept/instance-recursive` is the obligation §8.5 has carried since M0.
+
+**The REPL gate learned to record a divergence.** It had none — it compares
+targets against the pre-fork baseline and had nothing to say when the fork means
+to differ — and now four of its five sessions carry one. Two are §G29.6's gap.
+The other two are permanent and correct: `compare` is a method, so it is not a
+value in `Basics`, so a near-name list that used to offer it offers the next
+name instead. That is D121 being visible from outside for the first time.
+
+**The Core → C spike found the specializer's loose types.** `int-arith` and
+`deep-self-recursion` stopped compiling, in two stages, and both stages were
+findings:
+
+1. `Basics.le` has a Gren body now, so an `Int` comparison reaches `Core.Low` as
+   a witness record and a projection out of it, and `Low` has a node for neither.
+   The fix is the pass §G27 built: the spike runs with
+   `GENG_CORE_PASSES=specialize,case,tailcall`, which is R1's own claim about a
+   backend with no closures to spare.
+2. With the witness gone, the *copy* was still typed
+   `forall a. a -> a -> Bool`, so `Low` gave it boxed parameters where the call
+   site passed an `int32_t`. **That is §G26.1's open item, and it is now
+   closed**: a copy's type is the generic one with the variables its key fixed
+   substituted in, read off the witnesses — an instance's table binding carries
+   the concrete type, and matching it against the generic witness parameter is
+   where the answer was written down all along. `Core.Pass.Specialize` grew
+   `fixed`, `witType`, `matchT` and a `retype` traversal, and `discharged` takes
+   a substitution.
+
+   A JS backend never noticed because it does not read a binder's type. This is
+   what the spike is for.
+
+302 Haskell tests. `Type.ClassSpec` lost the facts that were about `Ord` —
+every entailment case was `Num`-entails-`Ord` and every interesting union was
+the old `CompAppend` pair — and gained the two names that mean nothing now;
+`Core.PassSpecializeSpec` gained three about a copy's types, which its own
+fixture could not have caught, because every witness in it was already concrete.
+
+`Generate.LowC` also emits `Basics.Order`'s three tags beside `Bool`'s, for the
+same reason it emits those: `Utils.compare` is the body of `instance Ord Int`
+and the hand-written C kernel may not guess which integer `LT` is.
+
+`Deps.Diff` lost two categories with the enum. `compatibleVars` decided whether
+renaming a published signature's type variable is a breaking change, and it had
+a rule that a `number` may widen into a `comparable`. Both are ordinary variable
+names now, so they categorize as `Var` and the widening has nothing to widen
+into — a constraint is written in the context today, and a context is part of
+the signature this compares.
+
+**The goldens.** `harness/core-golden`'s `deps.sha256` moved for **24** of its
+modules — `Basics`, `Dict`, `Set`, `Array` and everything downstream of them,
+`gren-lang/url`'s two parsers included — and gained five rows, which are the
+modules the fork's `node` has and the published one does not (D131). Five
+`Case.core` files and every `link/` file moved with them.  `harness/wire.py`
+rewrote its two reports because the Core it reads moved; every check in it, in
+`harness/fmt.py` and in `harness/cache.py` is unmoved.
+
+**What it costs at runtime is not measured yet.** Every `<` is a `compare` and an
+`Order` allocation, `Array.sort` is `sortWith compare` rather than the kernel's
+structural sort, and an `Array` comparison is a Gren loop rather than
+`_Utils_cmp`. The specializer removes the witness and folds the projection, so
+what is left is the extra call and the `Order`. One of the changes is asymptotic
+rather than constant and should be said out loud: `Array.sortBy` computed each
+key once in the kernel and computes two per comparison now. The benches are the
+place to put numbers on all of it and they have not been run against this.
+Registered.
+
+### G29.9 · What is left of verb 7
+
+- **`number` → `Num a =>`**, the closed half: declare `Num` in `Basics`, point
+  the unifier's remaining vocabulary at the declared name, delete
+  `Class.fromName`, and with it the last of §G21.3's unenforced promise.
+- **`++` and `Appendable`** (D2, D8, D13, D112).
+- **`(==)` → `eq`**, which needs implicit structural derivation (§G25.4) first.
+- **§0's ambiguity error**, which becomes reachable when a non-defaultable
+  constraint can exist, and writable when §G29.6 is closed.
+- **`Array` has no `Eq` instance.** `Ord (Array a)` exists and its `Eq` twin does
+  not, because nothing needs it yet; `@derive(Eq)` on a type containing an array
+  will.

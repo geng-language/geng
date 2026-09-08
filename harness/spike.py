@@ -214,7 +214,14 @@ class Runner:
         env["GENG_SPIKE_ROOT"] = program.root
         # X7: the spike runs with the passes on. It is the first consumer for
         # which C15's join point is the natural form rather than a translation.
-        env["GENG_CORE_PASSES"] = "case,tailcall"
+        #
+        # `specialize` joined them at the `Ord` flag day (`docs/m1b-classes.md`
+        # §G29.8). `Basics.lt` is `Ord a => a -> a -> Bool` now, so an `Int`
+        # comparison reaches `Low` as a witness record and a projection out of
+        # it, and `Low` has no node for either. The pass that erases a witness
+        # is the one §G27 built; running it here is the C backend taking the
+        # program R1 says a backend without closures should take anyway.
+        env["GENG_CORE_PASSES"] = "specialize,case,tailcall"
         # Named `app` and not `app.js`, exactly as `run.py` names it. The
         # extension is not cosmetic: `geng make --output=x.js` emits a module
         # that exports rather than a script that runs, so a `.js` output runs

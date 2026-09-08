@@ -20,6 +20,9 @@ directory under `harness/repl/`:
 
     harness/repl/<name>/session.repl   the lines fed to the REPL, one per line
     harness/repl/<name>/src/           optional project modules the session imports
+    harness/repl/<name>/divergence.txt optional: the transcript of targets that
+                                       are known not to match the reference,
+                                       in `corpus/**/divergence.txt`'s shape
 
 `:exit` is appended, so a session file does not write it.
 """
@@ -36,12 +39,16 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from run import (  # noqa: E402
+    DIVERGES,
     FAIL,
     PASS,
     SKIP,
     TARGETS,
     diff_text,
+    divergence_headers,
+    divergence_reason,
     normalize,
+    strip_comments,
 )
 
 import json  # noqa: E402
@@ -71,6 +78,27 @@ class Session:
     def src(self) -> Path | None:
         d = self.path / "src"
         return d if d.is_dir() else None
+
+    def divergence(self, target: str) -> str | None:
+        """The recorded transcript of targets known not to match the reference.
+
+        The same thing `run.py`'s `Case.divergence` is and for the same reason:
+        the reference is the pre-fork baseline, and from M1b on the fork means
+        to differ from it (`DESIGN.md` §9, `docs/m1b-classes.md` §G10). A
+        session had nowhere to say so until `compare` stopped being a value and
+        three sessions started printing a different near-name list (§G29.8).
+
+        Its `# targets:` header names the targets it excuses, one file for all
+        of them, and a target that is not named is not excused.
+        """
+        f = self.path / "divergence.txt"
+        if not f.exists():
+            return None
+        text = f.read_text()
+        listed = divergence_headers(text).get("targets", "")
+        if target not in [t.strip() for t in listed.split(",")]:
+            return None
+        return text
 
 
 def load_sessions() -> list[Session]:
@@ -215,29 +243,47 @@ def main() -> int:
                 print(f"  {'--':4} {target.name:24} reference")
                 continue
 
+            recorded = session.divergence(target.name)
+
             if got == want:
+                if recorded is not None:
+                    results.append(
+                        Result(
+                            session.name,
+                            target.name,
+                            FAIL,
+                            "matches the reference — drop it from divergence.txt",
+                        )
+                    )
+                    print(
+                        f"  {FAIL} {target.name:24} agrees now; the record is stale"
+                    )
+                    continue
                 results.append(Result(session.name, target.name, PASS))
                 print(f"  {PASS} {target.name:24}")
+            elif recorded is not None and got == normalize(strip_comments(recorded)):
+                why = divergence_reason(recorded)
+                results.append(Result(session.name, target.name, DIVERGES, why))
+                print(f"  {DIVERGES} {target.name:20} {why}")
             else:
-                detail = diff_text(
-                    want + "\n", got + "\n", args.reference, target.name
+                label = args.reference if recorded is None else "divergence.txt"
+                base = want if recorded is None else normalize(strip_comments(recorded))
+                detail = diff_text(base + "\n", got + "\n", label, target.name)
+                note = (
+                    "transcript differs from the reference"
+                    if recorded is None
+                    else "matches neither the reference nor the recorded divergence"
                 )
-                results.append(
-                    Result(
-                        session.name,
-                        target.name,
-                        FAIL,
-                        "transcript differs from the reference",
-                        detail,
-                    )
-                )
-                print(f"  {FAIL} {target.name:24} transcript differs")
+                results.append(Result(session.name, target.name, FAIL, note, detail))
+                print(f"  {FAIL} {target.name:24} {note}")
                 if args.verbose:
                     print("".join("      " + l for l in detail.splitlines(True)))
 
     failed = [r for r in results if r.status == FAIL]
+    diverged = [r for r in results if r.status == DIVERGES]
     ran = [r for r in results if r.status != SKIP]
-    print(f"\n{len(ran) - len(failed)}/{len(ran)} comparisons agree")
+    agree = len(ran) - len(failed) - len(diverged)
+    print(f"\n{agree}/{len(ran)} comparisons agree, {len(diverged)} known to diverge")
     if failed and not args.verbose:
         print("\nre-run with -v for the diffs")
     return 1 if failed else 0

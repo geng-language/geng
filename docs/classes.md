@@ -165,10 +165,16 @@ of the rest — `Basics.eq` was an unexposed internal name, so the class could
 take it without `(==)` changing. The desugaring above is **not** done yet: `==`
 still calls the kernel, and pointing it at `eq` is verb 7's.
 
-**`Ord` and `Inspect` are not.** `compare` is exposed and `core` calls it at a
-type variable, so making it a method needs witnesses (verb 6, §G24.2); and this
-section does not say what module declares `Inspect`, which turns out to matter
-because `Basics` cannot name `String` (§G24.3).
+**`Ord` is real as of 2026-09-08 too** (D130, `m1b-classes.md` §G29), declared
+in `Basics` with instances for `Int`, `Float`, `String`, `Char` and
+`Array a` — the last of them recursive, which is what `comparable` was
+hardcoding. `<`, `>`, `<=`, `>=`, `max`, `min` and `clamp` are `compare` in
+Gren rather than kernel comparisons, `Dict` and `Set` are keyed by `Ord k`, and
+`comparable` is an ordinary variable name. `Ord Float` is `arithmetic.md` A2's
+total order.
+
+**`Inspect` is not.** This section does not say what module declares it, which
+turns out to matter because `Basics` cannot name `String` (§G24.3).
 
 **`Inspect` is user-implementable, exactly like `Eq` and `Ord`.** Its output
 format is still documented as unstable (D16) — those two properties are
@@ -369,12 +375,12 @@ user-written instance once D10 opens up.
 | Today | Under this spec |
 |---|---|
 | `(==) : a -> a -> Bool` | `Eq a => a -> a -> Bool` |
-| `compare : comparable -> comparable -> Order` | `Ord a => a -> a -> Order` |
-| `min`, `max : comparable -> …` | `Ord a => …` |
-| `clamp : comparable -> …` | `Ord a => …` |
-| `(<) (>) (<=) (>=)` on `comparable` | `Ord a => a -> a -> Bool` |
-| `Dict.get : comparable -> Dict comparable v -> Maybe v` | `Ord k => k -> Dict k v -> Maybe v` |
-| `Set.member : comparable -> Set comparable -> Bool` | `Ord a => a -> Set a -> Bool` |
+| `compare : comparable -> comparable -> Order` | `Ord a => a -> a -> Order` — **done** (§G29) |
+| `min`, `max : comparable -> …` | `Ord a => …` — **done** |
+| `clamp : comparable -> …` | `Ord a => a -> a -> a -> a` — **done**, and it never needed `Num` |
+| `(<) (>) (<=) (>=)` on `comparable` | `Ord a => a -> a -> Bool` — **done** |
+| `Dict.get : comparable -> Dict comparable v -> Maybe v` | `Ord k => k -> Dict k v -> Maybe v` — **done** |
+| `Set.member : comparable -> Set comparable -> Bool` | `Ord a => a -> Set a -> Bool` — **done** |
 | `pow : number -> number -> number` | `Num a => a -> a -> a` |
 | `fdiv : Float -> Float -> Float` | `Fractional a => a -> a -> a` |
 | `idiv : Int -> Int -> Int` | `Integral a => a -> a -> a` |
@@ -383,8 +389,9 @@ user-written instance once D10 opens up.
 | `toFloat : Int -> Float` | replaced by an explicit conversion family (§4) |
 | `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) |
 
-`Dict` and `Set` are the largest mechanical change — every signature in both
-modules mentions `comparable`.
+`Dict` and `Set` were the largest mechanical change — every signature in both
+modules mentioned `comparable` — and it is **done** (§G29): 38 lines of `Dict`
+and `Set` between them, which is 126 occurrences over four modules and no more.
 
 ---
 
@@ -625,9 +632,9 @@ are written.
 - `corpus/accept/derive-abstract` — an abstract type with `@derive(Ord)` works
   as a `Dict` key; one without it does not, and the error says so rather than
   reporting a missing structural component (§7). **Written 2026-09-07 for `Eq`
-  rather than `Ord`** (`m1b-classes.md` §G25): `Ord` is not declared yet
-  (§G24.2), and a `Dict` key is a second thing again, because `Dict`'s own
-  signature says `comparable` until verb 7. What the case does check is the
+  rather than `Ord`** (`m1b-classes.md` §G25): `Ord` was not declared yet
+  (§G24.2, and it is now — §G29), and a `Dict` key is a second thing again.
+  What the case does check is the
   rule — three constructor shapes, a record payload compared field by field in
   alphabetical order, and two different constructors never equal.
   `corpus/reject/eq-without-derive` is the "one without it does not" half, split
@@ -646,6 +653,15 @@ are written.
   because `@derive(Eq)` on `type Box a` writes one and a third-party package may
   write that. What still waits for verb 7 is a __hand-written__ recursive
   instance, and it waits only for `core` to have one.*
+
+  *__Written 2026-09-08__ (§G29.7), against `instance Ord a => Ord (Array a)`,
+  which is the first hand-written recursive instance `core` has. It earned its
+  keep on the first run: every array comparison answered `GT`, because an
+  instance method's body was elaborated without the module's top-level
+  annotations and so called a constrained definition with no witness. Nothing
+  in the type system can catch that — the elaborator not passing a witness is
+  the elaborator's own job undone — and no earlier instance could have shown it,
+  because every one of them is a single kernel call.*
 - `corpus/accept/constrained-function` — a signature says `Eq a =>`, the body
   calls `eq` at `a`, and the caller passes the instance. **Written 2026-09-07**
   (§G26), in two modules so that the constraint crosses one — which is what

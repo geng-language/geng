@@ -113,6 +113,14 @@ int32_t geng_kernel_Utils_gt_i_i(int32_t a, int32_t b) { return GENG_BOOL(a > b)
 int32_t geng_kernel_Utils_ge_i_i(int32_t a, int32_t b) { return GENG_BOOL(a >= b); }
 int32_t geng_kernel_Utils_equal_i_i(int32_t a, int32_t b) { return GENG_BOOL(a == b); }
 
+/* `Basics.compare` is a method of `class Ord` now (`docs/m1b-classes.md`
+ * §G29), and `instance Ord Int`'s body is this. The tags are Core's, from the
+ * generated `geng_tags.h`, for exactly the reason the Bool ones are.
+ */
+int32_t geng_kernel_Utils_compare_i_i(int32_t a, int32_t b) {
+  return a < b ? GENG_LT : (a > b ? GENG_GT : GENG_EQ);
+}
+
 int32_t geng_kernel_Utils_lt_d_d(double a, double b) { return GENG_BOOL(a < b); }
 int32_t geng_kernel_Utils_le_d_d(double a, double b) { return GENG_BOOL(a <= b); }
 

@@ -46,9 +46,15 @@ NaN/Infinity unsupported with a crashing producer (makes `Float` semantics
 target-dependent, against D17); a bit-pattern representation via NIFs (breaks
 the pure-Erlang backend and distribution story).
 
-## A2 · `Eq Float` and `Ord Float` — **DECIDED**
+## A2 · `Eq Float` and `Ord Float` — **DECIDED**, and **done** 2026-09-08
 
 **`Float` is lawful, and IEEE equality is given up.**
+
+Implemented in the fork with the `Ord` flag day (`m1b-classes.md` §G29.3):
+`instance Ord Float` is written in Gren and orders NaN last, and
+`_Utils_eqHelp` answers `True` for two NaNs — so `==`, `/=`, `compare`, `Dict`
+and `Set` all agree. `accept/float-eq-total` and `accept/float-nan-dict-key`
+pass on every `geng-*` target and `stock-gren` is the only one still excused.
 
 | | Geng | IEEE / everyone else |
 |---|---|---|

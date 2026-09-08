@@ -222,10 +222,21 @@ D80 wrote C15's join point with this backend in mind — "a labelled block and a
 `break` on JS, a local tail call on the BEAM, **a `goto` in C**" — and D82 made
 `Core.Pass.TailCall` the producer for self recursion. So:
 
-- **The spike runs with the passes on** (`GENG_CORE_PASSES=case,tailcall`).
-  It is the first consumer for which the join point is the *natural* form rather
-  than a translation, and `harness/run.py`'s `geng-hs-passes` target already
-  says the passes preserve behaviour.
+- **The spike runs with the passes on**
+  (`GENG_CORE_PASSES=specialize,case,tailcall`). It is the first consumer for
+  which the join point is the *natural* form rather than a translation, and
+  `harness/run.py`'s `geng-hs-passes` target already says the passes preserve
+  behaviour.
+
+  *`specialize` joined the list at the `Ord` flag day (`m1b-classes.md` §G29.8),
+  and it is not a convenience: `Basics.lt` is `Ord a => a -> a -> Bool` now, so
+  an `Int` comparison reaches `Low` as a witness record and a projection out of
+  it, and `Low` has a node for neither. R1 says a backend with no closures to
+  spare should take the specialized program, and this is that sentence being
+  true rather than planned. It also found a defect no JS backend could: a
+  specialized copy's Core type still quantified the variable its witness had
+  fixed, so `Low` gave it a boxed parameter where the call site passed an
+  `int32_t`.*
 - **`EJoin` is a label, `EJump` is `goto`.** Self tail calls therefore cost
   nothing and D14's "self tail calls are already loops" holds literally.
 - **The trampoline is for the rest**, and the spike must contain at least one

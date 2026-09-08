@@ -1,0 +1,67 @@
+module Case exposing (results)
+
+{-| `instance Ord a => Ord (Array a)` is the one `core` writes by hand, and this
+is the case `classes.md` §8.5 has been waiting for since M0. It could not be
+written earlier for a reason that is about the corpus rather than about the
+compiler: an accept case is a third-party package by construction (§8.3), so the
+recursive instance it exercises has to be one `core` declares, and `core`
+declared none until the `Ord` flag day (`m1b-classes.md` §G29).
+
+What "resolves at several depths" means is the last two rows. `Ord (Array Int)`
+is the array instance applied to a witness for `Ord Int`; `Ord (Array (Array
+Int))` is it applied to a witness for itself applied to one for `Ord Int`. The
+depth is where a naive resolver stops: the instance is chosen by the head's
+constructor, which is `Array` at both depths, and only the context tells them
+apart.
+
+The ordering is lexicographic and a prefix sorts first, which is the answer
+`_Utils_cmp` gave for a `comparable` array — the instance is written in Gren
+now, and these rows are what says it kept the answer.
+
+It earned its keep on the first run: every row but the first answered `GT`.
+`Ord (Array a)`'s method calls `Array.compareFrom`, which is itself `Ord a =>`,
+and an instance's body was being elaborated without the module's own top-level
+annotations — so the call passed no witness and every argument after it moved
+along one. No type was wrong, so nothing in the compiler could have said so
+(`m1b-classes.md` §G29.7).
+
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int", value = show (compare 1 2) }
+    , { name = "Array Int, differing", value = show (compare [ 1, 2, 3 ] [ 1, 3, 3 ]) }
+    , { name = "Array Int, equal", value = show (compare [ 1, 2, 3 ] [ 1, 2, 3 ]) }
+    , { name = "Array Int, a prefix sorts first", value = show (compare [ 1, 2 ] [ 1, 2, 3 ]) }
+    , { name = "Array Int, empty", value = show (compare noInts noInts) }
+    , { name = "Array (Array Int)", value = show (compare [ [ 1 ], [ 2 ] ] [ [ 1 ], [ 3 ] ]) }
+    , { name = "Array (Array Int), equal", value = show (compare [ [ 1 ], [ 2 ] ] [ [ 1 ], [ 2 ] ]) }
+    , { name = "Array String", value = show (compare [ "a", "b" ] [ "a", "c" ]) }
+    , { name = "sort, at Array Int", value = shown (Array.sort [ [ 2 ], [ 1, 0 ], [ 1 ] ]) }
+    ]
+
+
+noInts : Array Int
+noInts =
+    []
+
+
+show : Order -> String
+show order =
+    when order is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"
+
+
+shown : Array (Array Int) -> String
+shown arrays =
+    arrays
+        |> Array.map (\each -> Array.map String.fromInt each |> String.join ",")
+        |> String.join " | "

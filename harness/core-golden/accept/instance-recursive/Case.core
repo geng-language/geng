@@ -1,0 +1,209 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+noInts : Array.Array Basics.Int
+noInts =
+  array
+
+show : (Basics.Order -> String.String)
+show =
+  \order ->
+    case
+      order
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+shown : (Array.Array (Array.Array Basics.Int) -> String.String)
+shown =
+  \arrays ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        arrays
+        app
+          Array.map
+          \each ->
+            app
+              Basics.apR
+              app
+                Array.map
+                String.fromInt
+                each
+              app
+                String.join
+                ","
+      app
+        String.join
+        " | "
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int"
+      .value =
+        app
+          Case.show
+          app
+            Basics.$i$Ord$Int$compare
+            1int
+            2int
+    record
+      .name =
+        "Array Int, differing"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              Basics.$i$Ord$Int
+            array
+              1int
+              2int
+              3int
+            array
+              1int
+              3int
+              3int
+    record
+      .name =
+        "Array Int, equal"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              Basics.$i$Ord$Int
+            array
+              1int
+              2int
+              3int
+            array
+              1int
+              2int
+              3int
+    record
+      .name =
+        "Array Int, a prefix sorts first"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              Basics.$i$Ord$Int
+            array
+              1int
+              2int
+            array
+              1int
+              2int
+              3int
+    record
+      .name =
+        "Array Int, empty"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              Basics.$i$Ord$Int
+            Case.noInts
+            Case.noInts
+    record
+      .name =
+        "Array (Array Int)"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              witapp
+                Array.$i$Ord$Array
+                Basics.$i$Ord$Int
+            array
+              array
+                1int
+              array
+                2int
+            array
+              array
+                1int
+              array
+                3int
+    record
+      .name =
+        "Array (Array Int), equal"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              witapp
+                Array.$i$Ord$Array
+                Basics.$i$Ord$Int
+            array
+              array
+                1int
+              array
+                2int
+            array
+              array
+                1int
+              array
+                2int
+    record
+      .name =
+        "Array String"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              String.$i$Ord$String
+            array
+              "a"
+              "b"
+            array
+              "a"
+              "c"
+    record
+      .name =
+        "sort, at Array Int"
+      .value =
+        app
+          Case.shown
+          app
+            witapp
+              Array.sort
+              witapp
+                Array.$i$Ord$Array
+                Basics.$i$Ord$Int
+            array
+              array
+                2int
+              array
+                1int
+                0int
+              array
+                1int
+

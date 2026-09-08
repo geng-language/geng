@@ -95,6 +95,15 @@ PROJECT_SHELL = {
 # being one.
 FORK_CORE = REPO / "vendor" / "gren-lang" / "core"
 
+# ... and `node` with it, from the `Ord` flag day on (D131, `m1b-classes.md`
+# §G29.4). A package written before classes uses `Dict` at a type variable and
+# never had to say the key was ordered; the published 6.1.3 does it twice, and
+# both are an `UNCONSTRAINED TYPE VARIABLE` now. That is not a defect in the
+# package — it is what `DESIGN.md` §9 and §G10 mean by the fork's `core`
+# diverging — and the fork's own checkout is where the corresponding edit lives.
+# `stock-gren` keeps the published one, because it is still the pre-fork oracle.
+FORK_NODE = REPO / "vendor" / "gren-lang" / "node"
+
 # The wrapper that turns a case's pure `results` into observable output. It is
 # per-runtime by construction (`DESIGN.md` §6): the BEAM and native targets
 # will each need their own, and the corpus source stays free of any of them.
@@ -191,10 +200,15 @@ class Target:
         """Where this target's `gren-lang/core` comes from."""
         return "7.4.2"
 
+    def node(self) -> str:
+        """Where this target's `gren-lang/node` comes from."""
+        return "6.1.3"
+
     def shell(self) -> dict:
-        """`PROJECT_SHELL` with this target's `core` in it."""
+        """`PROJECT_SHELL` with this target's `core` and `node` in it."""
         shell = json.loads(json.dumps(PROJECT_SHELL))
         shell["dependencies"]["direct"]["gren-lang/core"] = self.core()
+        shell["dependencies"]["direct"]["gren-lang/node"] = self.node()
         return shell
 
     def compile_cmd(self, root_module: str, output: str | None) -> list[str]:
@@ -323,6 +337,9 @@ class GengHaskell(GrenJsTarget):
 
     def core(self) -> str:
         return f"local:{FORK_CORE}"
+
+    def node(self) -> str:
+        return f"local:{FORK_NODE}"
 
 
 class GengPasses(GengHaskell):
