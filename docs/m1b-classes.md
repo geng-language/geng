@@ -1609,3 +1609,87 @@ verb 5 (§G23.5), witnesses and the recursive case are verb 6 (§G23.6),
 enforcement and `core`'s 246 signatures are verb 7 (§G21.3), and `@derive` — the
 last temporary rejection, and the only producer of `Core.Origin = Derived` — is
 verb 4.
+
+## G24 · `core` declares `Eq`, because `@derive` has nothing to derive without it
+
+2026-09-08. Verb 4 is `@derive`, and the first thing measuring it found is that
+it has no target. Structural derivation is defined for `Eq`, `Ord` and
+`Inspect` **only** (`classes.md` §8.3 — a user class has no structural rule, so
+`@derive(Hashable)` means nothing), and `core` declared none of the three. Every
+`@derive` would still have been rejected, just with a better sentence.
+
+§G5 put verb 7 last and called it a flag day. It is one, and **declaring `Eq` is
+not part of it**, which is the whole of this section.
+
+### G24.1 · D124 · `class Eq` lands ahead of the flag day, because it costs no flag day
+
+`Basics.eq` was the function `infix non 4 (==) = eq` points at, and it is **not
+in Basics's exposing list** — it is an internal name for the kernel's
+`Utils.equal`. So renaming it to `equal` frees `eq`, and
+
+```gren
+class Eq a where
+    eq : a -> a -> Bool
+```
+
+is an addition rather than a replacement: `(==)` still points at the kernel and
+still works on everything, and `eq` is a method with five instances — `Int`,
+`Float` and `Bool` in `Basics`, `String` in `String`, `Char` in `Char`, each of
+them the kernel call the operator already made.
+
+**D124: `core` declares `Eq` now.** What it buys is that `@derive(Eq)` has
+something to derive and that a corpus case can call the result, which is the
+difference between verb 4 landing and verb 4 being described.
+
+Measured. The corpus golden moved in exactly one way — `Basics.eq` became
+`Basics.equal`, in 25 files — and no program's output changed; all eight gates
+are green. One recording moved and is better for it:
+`reject/constraint-unknown-class`'s `NAMING ERROR` now offers `Eq` as a near
+name, because there is now a class to be near. An application can write
+`eq one one` and `one == one` in one expression and both answer `True`.
+
+### G24.2 · `Ord` could not come with it, and that is verb 6's fault rather than verb 7's
+
+`Basics.compare` **is** exposed, and `core` calls it at a **type variable** —
+`Dict`, `Set`, sorting, every `comparable`-constrained function there is. The
+moment `compare` is a method, each of those is a class-method call at a variable,
+which is §G23.4's `UNRESOLVED CLASS METHOD`: the instance has to be passed in,
+and no backend can emit a witness.
+
+So `Ord` is not blocked on rewriting 246 signatures. It is blocked on **verb 6**,
+and it is the sharpest available statement of why verb 6 comes before verb 7:
+the first constrained signature `core` writes for a function with a body is
+uncompilable until specialization exists. `Eq` slipped through because the five
+instances it needs are all at concrete types and nothing in `core` calls `eq`
+polymorphically yet.
+
+### G24.3 · `Inspect` has no module to live in
+
+`inspect : a -> String`, and `Basics` cannot name `String`: `String` imports
+`Basics`, so the reverse import is a cycle. The class has to live somewhere that
+can see `String` and that every module can see, and the intersection of those
+two is `Debug` — whose own module comment says it "is not available for use in
+packages or production", and whose `toString` is documented as unavailable under
+`--optimize`. That is the wrong home for a class that `classes.md` §1.1 makes
+user-implementable and §2.5 makes a correctness requirement.
+
+`classes.md` §1.1 shows the three classes together and does not say what module
+declares them. The candidates are a new default-imported `core` module — which
+means adding `inspect` to every program's namespace, and D121 makes exposing the
+class expose the method — or `String`, or `Debug`. Registered rather than
+guessed; `Eq` did not need the answer and `@derive(Eq)` is enough to land verb 4.
+
+### G24.4 · What the interim looks like, and when it ends
+
+Two spellings of equality coexist, and they do not agree about their domain:
+
+| | `==` | `eq` |
+|---|---|---|
+| defined on | everything, functions included | `Int`, `Float`, `Bool`, `String`, `Char`, and whatever `@derive(Eq)` adds |
+| how | the kernel's structural walker | an instance, resolved at the call (§G23) |
+| what `classes.md` §2.3 says | comparing functions must become a compile error | this is what makes it one |
+
+Verb 7 ends it by pointing `(==)` at `eq`, which is the same edit as every other
+constrained signature in `core` and needs verb 6 for the same reason `Ord` does.
+Until then `==` is what every program uses and `eq` is what `@derive` produces,
+and the golden shows both.

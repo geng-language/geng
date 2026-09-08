@@ -138,6 +138,17 @@ class Inspect a where
 `==` and `/=` desugar to `eq`; `<`, `>`, `<=`, `>=`, `max`, `min`, `clamp`
 desugar to `compare`.
 
+**`Eq` is real as of 2026-09-08** (D124, `m1b-classes.md` §G24), declared in
+`Basics` with instances for `Int`, `Float`, `Bool`, `String` and `Char`, ahead
+of the rest — `Basics.eq` was an unexposed internal name, so the class could
+take it without `(==)` changing. The desugaring above is **not** done yet: `==`
+still calls the kernel, and pointing it at `eq` is verb 7's.
+
+**`Ord` and `Inspect` are not.** `compare` is exposed and `core` calls it at a
+type variable, so making it a method needs witnesses (verb 6, §G24.2); and this
+section does not say what module declares `Inspect`, which turns out to matter
+because `Basics` cannot name `String` (§G24.3).
+
 **`Inspect` is user-implementable, exactly like `Eq` and `Ord`.** Its output
 format is still documented as unstable (D16) — those two properties are
 independent, as Rust demonstrates: `Debug` is derivable, manually

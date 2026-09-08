@@ -984,6 +984,25 @@ from a run.
       it should not is the constraint nothing checks. Nothing is unsound that
       was not unsound before; what changed is that a program can now reach it.*
 
+- [ ] **`Inspect` has no module to declare it in** (§G24.3, 2026-09-08).
+      `inspect : a -> String` and `Basics` cannot name `String`, because
+      `String` imports `Basics`. The only default-imported module that can name
+      it is `Debug`, whose own comment says it is not for packages or
+      production. The candidates are a new default-imported `core` module —
+      which adds `inspect` to every program's namespace, since D121 makes
+      exposing a class expose its methods — or `String`, or `Debug`.
+      `classes.md` §1.1 shows the three open classes together and never says
+      where they live.
+
+- [ ] **`Ord` is blocked on verb 6, not on verb 7** (§G24.2, 2026-09-08).
+      `Basics.compare` is exposed and `core` calls it at a type variable in
+      `Dict`, `Set` and every sort, so the moment it is a method each of those
+      is `UNRESOLVED CLASS METHOD`. This is the sharpest statement of why
+      specialization comes before `core`'s rewrite: the first constrained
+      signature `core` writes for a function with a body does not compile until
+      verb 6 exists. `Eq` slipped through because its five instances are all at
+      concrete types.
+
 - [ ] **Calling a method on a literal needs verb 5** (§G23.5, 2026-09-07).
       `size 5` reports `UNRESOLVED CLASS METHOD` naming `number`: a numeric
       literal's type is an unsolved numeric variable and a variable is not a
