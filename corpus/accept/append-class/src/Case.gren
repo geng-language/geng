@@ -1,0 +1,58 @@
+module Case exposing (results)
+
+import Helper exposing (join, surround, tally)
+
+{-| `++` at both of `Appendable`'s instances, written and passed on.
+
+D13 said the `appendable` overload would be dropped and `++` with it. D138
+amends that: the *magic* is dropped — `Appendable` is an ordinary class with
+`append : a -> a -> a` as its method, `String` and `Array a` are its instances,
+and `++` is the method rather than a kernel function that asks `typeof` what it
+was handed (`m1b-classes.md` §G34.3).
+
+Three things are worth a row here and the third is the one that could not be
+written before:
+
+  - the operator applied directly, at each instance;
+  - the operator inside a definition constrained on `Appendable`, called at
+    each instance, so the witness travels across a module boundary;
+  - the operator as a **value**, `(++)` passed to `Array.foldl`, which is a use
+    of the method with no operands next to it.
+
+`a ++ b` is `prepend`, not `append`: `String.append` and `Array.append` are the
+*reversed* functions, which is why D13's replacement would have silently
+reversed every concatenation in the tree (§G34.2). The `prepend` rows are here
+to pin that.
+
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "++ at String", value = "he" ++ "llo" }
+    , { name = "++ at Array", value = showInts ([ 1, 2 ] ++ [ 3 ]) }
+    , { name = "++ chain at String", value = "{-" ++ "text" ++ "-}" }
+    , { name = "join at String", value = join "he" "llo" }
+    , { name = "join at Array", value = showInts (join [ 1, 2 ] [ 3 ]) }
+    , { name = "surround at String", value = surround "|" "mid" }
+    , { name = "surround at Array", value = showInts (surround [ 0 ] [ 9 ]) }
+    , { name = "operator as a value", value = Array.foldl (++) "" [ "a", "b", "c" ] }
+    , { name = "mixed, total", value = String.fromInt (tally 4 "a" "b").total }
+    , { name = "mixed, text", value = (tally 4 "a" "b").text }
+    , { name = "++ agrees with prepend", value = showAgrees ("he" ++ "llo") (String.prepend "he" "llo") }
+    , { name = "append is reversed", value = String.append "he" "llo" }
+    ]
+
+
+showInts : Array Int -> String
+showInts items =
+    String.join "," (Array.map String.fromInt items)
+
+
+showAgrees : String -> String -> String
+showAgrees a b =
+    if a == b then
+        "yes, " ++ a
+
+    else
+        "no, " ++ a ++ " /= " ++ b

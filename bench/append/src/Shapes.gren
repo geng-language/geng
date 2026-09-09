@@ -1,0 +1,92 @@
+module Shapes exposing (rounds, run, wrapped, joined, stacked)
+
+{-| What `++` costs, before and after D138 (`docs/m1b-classes.md` §G34, §G36).
+
+Three shapes, because the change did three different things to them:
+
+  - `wrapped` is `"{-" ++ text ++ "-}"`, the commonest chain in the corpus
+    measurement (§G34.2). It has a **literal** in it, so
+    `Generate.CoreJS.Expression` used to flatten the run into one JavaScript
+    `+`. That special case was keyed on the name `Basics.append`, which D138
+    deletes, so this is the shape that could have got slower.
+  - `joined` is `a ++ b` with neither side a literal. It was
+    `A2(_Utils_append, a, b)` — the `typeof` — and is now the `String`
+    instance's method, which is `_String_append` and no test.
+  - `stacked` is the same at `Array a`: the other half of the `typeof`, now
+    the `Array` instance's.
+
+Each loop folds into a length rather than building anything up, so what is
+measured is the appends and not the garbage collector.
+
+-}
+
+import Init
+import Math
+import Node
+import Stream
+import Task exposing (Task)
+
+
+rounds : Int
+rounds =
+    2000000
+
+
+inputs : Array String
+inputs =
+    Array.initialize 1024 0 (\i -> "t" ++ String.fromInt i ++ "x")
+
+
+chunks : Array (Array Int)
+chunks =
+    Array.initialize 1024 0 (\i -> [ i, i + 1, i + 2 ])
+
+
+at : Int -> Array a -> a -> a
+at i array fallback =
+    when Array.get (Math.modBy 1024 i) array is
+        Just found ->
+            found
+
+        Nothing ->
+            fallback
+
+
+wrapped : Int -> Int -> Int
+wrapped i acc =
+    if i == 0 then
+        acc
+
+    else
+        wrapped (i - 1) (acc + String.count ("{-" ++ at i inputs "" ++ "-}"))
+
+
+joined : Int -> Int -> Int
+joined i acc =
+    if i == 0 then
+        acc
+
+    else
+        joined (i - 1) (acc + String.count (at i inputs "" ++ at (i + 1) inputs ""))
+
+
+stacked : Int -> Int -> Int
+stacked i acc =
+    if i == 0 then
+        acc
+
+    else
+        stacked (i - 1) (acc + Array.length (at i chunks [] ++ at (i + 1) chunks []))
+
+
+run : String -> (Int -> Int -> Int) -> Node.SimpleProgram a
+run label shape =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (label ++ " = " ++ String.fromInt (shape rounds 0)
+                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )

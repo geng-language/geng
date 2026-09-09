@@ -1,0 +1,54 @@
+module Helper
+
+-- exports
+  Helper.join
+  Helper.surround
+  Helper.tally
+
+-- files
+  0 Helper
+
+join : forall a. (Basics.Appendable a) => (a, a -> a)
+join =
+  \wit $w0 ->
+    \a, b ->
+      app
+        access .append
+          $w0
+        a
+        b
+
+surround : forall a. (Basics.Appendable a) => (a, a -> a)
+surround =
+  \wit $w1 ->
+    \edge, middle ->
+      app
+        witapp
+          Helper.join
+          $w1
+        edge
+        app
+          witapp
+            Helper.join
+            $w1
+          middle
+          edge
+
+tally : forall a b. (Basics.Num a, Basics.Appendable b) => (a, b, b -> { text : b, total : a })
+tally =
+  \wit $w2 ->
+    \n, before, after ->
+      record
+        .text =
+          app
+            witapp
+              Helper.join
+              $w2
+            before
+            after
+        .total =
+          app
+            Basics.add
+            n
+            n
+

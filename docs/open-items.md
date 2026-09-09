@@ -1204,8 +1204,9 @@ from a run.
       workarounds came out of three vendored packages, `core`'s `Random`
       included, and only those three modules' Core moved.
 
-- [ ] **`Appendable` is closed, method-less, and dispatches on `typeof`**
-      (§G34, D138, 2026-09-08). `class Appendable a` has no methods, so
+- [x] **`Appendable` is closed, method-less, and dispatches on `typeof`**
+      (§G34, D138, 2026-09-08). **Closed the same day** (§G35, §G36).
+      `class Appendable a` has no methods, so
       `append : Appendable a => a -> a -> a` passes no witness, so
       `Gren.Kernel.Utils.append` decides what it was handed at runtime:
       `if (typeof xs === "string")`. It is the last such test in the operator
@@ -1230,6 +1231,37 @@ from a run.
       starting: 17 of 51 pinned dependency modules and 13 corpus goldens move,
       `appendable` leaves the error vocabulary, and D132's silent arity break
       cannot fire because no kernel JavaScript calls `_Utils_append`.
+
+      *__Built__ (§G35, §G36, 2026-09-08). `Gren.Kernel.Utils.append` is
+      deleted, `Type.Class.Class` is one constructor, and no call site changed.
+      __The step order was wrong and the plan says why__ (§G34.7): steps 1 and 3
+      are one step, because a module may not declare a method and a value of one
+      name (§G20), so the compiler work had to come first rather than second.
+      Against the estimate: __19__ of 51 dependency modules moved, not 17 — the
+      count was made by grepping `++`, and a module that only reaches it through
+      another is invisible to that; 13 corpus goldens, exactly; and __no__
+      reject recording moved at all. `accept/append-class` is the new case and
+      `accept/closed-class-constraint` was rewritten to `Num`, which is now the
+      only closed class.*
+
+- [ ] **`++` no longer folds a literal chain into one JavaScript `+`**
+      (§G36.6, 2026-09-08). `Generate.CoreJS.Expression.append` flattened a run
+      of `Basics.append` and emitted one `+` chain whenever a literal appeared
+      in it. D138 deletes the name it was keyed on, so `"{-" ++ text ++ "-}"` is
+      now two calls to the `String` instance's method where it was one `+`.
+
+      Measured in `bench/append`: about 5% on the operation with nothing else in
+      the loop, about 2% on a whole program, and nothing at all at `Array a`.
+      The same change made the *non*-literal case about 30% faster by deleting
+      the `typeof`, so `++` is ahead on balance.
+
+      The fix is to key the special case on the `String` instance's binding
+      instead, which is **sounder** than what it replaced — chosen by the type
+      rather than by asking the value at run time — and is five lines. What is
+      wrong with it is that it writes a mangled instance name,
+      `String.$i$Appendable$String$append`, into the backend. Left undone
+      deliberately; do it if `++` shows up in a profile, and do it for
+      `Array a`'s `.concat` at the same time.
 
 - [ ] **What `Ord` costs at runtime is not measured** (§G29.8, 2026-09-08).
       Every `<` is a `compare` and an `Order` now, `Array.sort` is
@@ -1337,7 +1369,7 @@ from a run.
 
       *__Done__ (§G32, D135, 2026-09-08). The table is what marks them.
       `Core.Lower.Type.lowerClass` asks `Class.isClosed` of the qualified name,
-      so `Basics.Num` and `Basics.Appendable` are `Core.Closed` and everything a
+      so `Basics.Num` is `Core.Closed` and everything a
       user declares is `Core.Open` — which is §8.3's gate said in the IR, since
       an instance is the only way into an open class and there is no way at all
       into a closed one. The declaration itself is ordinary source: __D133__

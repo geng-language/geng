@@ -6,17 +6,6 @@ module Case
 -- files
   0 Case
 
-showInts : (Array.Array Basics.Int -> String.String)
-showInts =
-  \items ->
-    app
-      String.join
-      ","
-      app
-        Array.map
-        String.fromInt
-        items
-
 results : Array.Array { name : String.String, value : String.String }
 results =
   array
@@ -65,25 +54,24 @@ results =
             0.0f64
     record
       .name =
-        "join at String"
+        "scale at Int"
       .value =
         app
-          Helper.join
-          "he"
-          "llo"
+          String.fromInt
+          app
+            Helper.scale
+            6int
+            7int
     record
       .name =
-        "join at Array"
+        "scale at Float"
       .value =
         app
-          Case.showInts
+          String.fromFloat
           app
-            Helper.join
-            array
-              1int
-              2int
-            array
-              3int
+            Helper.scale
+            0.5f64
+            3.0f64
     record
       .name =
         "both, total"
@@ -94,16 +82,16 @@ results =
             app
               Helper.wrap
               4int
-              "a"
-              "b"
+              2.0f64
     record
       .name =
-        "both, text"
+        "both, scaled"
       .value =
-        access .text
-          app
-            Helper.wrap
-            4int
-            "a"
-            "b"
+        app
+          String.fromFloat
+          access .scaled
+            app
+              Helper.wrap
+              4int
+              2.0f64
 

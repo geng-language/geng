@@ -1,0 +1,37 @@
+module Helper exposing (join, surround, tally)
+
+{-| Definitions that use `++` at a variable, in a module of their own so that
+every call in `Case` crosses a module boundary.
+
+`Appendable` is an **open** class as of D138 (`m1b-classes.md` §G34), so this is
+the other side of D130's divide from `accept/closed-class-constraint`: `join`
+is handed a witness at each call and reaches `append` through it, where
+`Helper.double` there is handed nothing. `wrap` in this module has one
+constraint of each kind, which is the case for D130 having a divide at all.
+
+-}
+
+
+{-| `++` at a variable the caller fixes. The witness is what makes this one
+definition serve `String` and `Array a`, and it is passed at the call.
+-}
+join : Appendable a => a -> a -> a
+join a b =
+    a ++ b
+
+
+{-| A constrained function calling a constrained function, so the witness is
+handed on rather than resolved a second time.
+-}
+surround : Appendable a => a -> a -> a
+surround edge middle =
+    join edge (join middle edge)
+
+
+{-| One constraint of each kind on one definition: `Num a` is discharged where
+the types are worked out and costs this function no argument, `Appendable b` is
+discharged by an instance and costs it one.
+-}
+tally : (Num a, Appendable b) => a -> b -> b -> { total : a, text : b }
+tally n before after =
+    { total = n + n, text = join before after }

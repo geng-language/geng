@@ -3574,3 +3574,252 @@ In this order, because each step leaves the gates green:
 
 `classes.md` §1.1, §1.2 and §4, `DESIGN.md` D13 and `syntax.md`'s operator table
 all say the old thing and are corrected with this section.
+
+### G34.7 · Steps 1 and 3 are one step, and step 2 comes first
+
+Written after the plan was executed. **The order above does not survive
+contact**, for a reason the plan could have found and did not.
+
+Step 1 declares `class Appendable a where append : a -> a -> a` in `Basics` and
+leaves `infix right 5 (++) = append` pointing at the old `Basics.append`
+function "so nothing else has to move yet". Those two cannot coexist:
+
+```
+-- NAME CLASH ---------------------------------- src/Basics.gren
+
+This file has multiple `append` declarations.
+```
+
+§G20 is the rule — `Canonicalize.Environment.Local.collectVars` runs one
+`Dups.detect` over the module's values *and* its methods, because a use of the
+name would otherwise have two answers — and it is a rule this work wants, not an
+obstacle to it. So the compiler work is not optional-first, it is **required**
+first, and what actually landed is:
+
+1. **§G35**: the compiler learns that an infix may name a class method. No user
+   of it yet, and the eight gates stay green because nothing about the value
+   path changed.
+2. **§G36**: `core` declares the method and its instances, `++` points at the
+   method, and `Basics.append` and `Gren.Kernel.Utils.append` are deleted — all
+   in one step, because the name clash makes it one.
+3. Steps 4, 5 and 6 as written, in §G36.
+
+## G35 · An infix may name a class method
+
+2026-09-08. `infix right 5 (++) = append` where `append` is a method and not a
+binding. No infix could do that before, and `(==) → eq` needs the same thing
+next, which is why §G34.5 priced it here rather than twice.
+
+### G35.1 · What an infix used to be, and what it is now
+
+`Can.Binop` cached the operator's target as a `ModuleName.Canonical` and a
+`Name` — "CACHE real name for optimization", in the comment Elm left. A method
+has no such name to cache: it has no binding (§G19.2), and what a use of one
+compiles to is whatever instance the type *at that use* picks. So the pair
+becomes a sum:
+
+```haskell
+data OpTarget
+  = OpValue ModuleName.Canonical Name
+  | OpMethod Class Name Name
+```
+
+`OpMethod` carries exactly what `Can.VarMethod` carries — the class, the class's
+parameter and the method's name — because a use of the operator *is* a use of
+the method and every question the compiler asks about one it must ask about the
+other. Making it a sum rather than an extra `Maybe` field was deliberate: it
+turns "did you think about the method case here?" into a compile error at each
+of the eight sites that read the node.
+
+### G35.2 · Three seams, and only three
+
+The pass structure did most of the work. Constraint generation needed **no**
+change at all: `Type.Constrain.Expression` already treats a binop as a
+`CForeign` against the operator's published annotation, which is precisely what
+it does for a `Can.VarMethod`. What did need changing:
+
+- **`Gren.Interface.toOp`** was `Binop name (types ! name) assoc prec`, and
+  `types` is the module's values. D121 keeps a method out of that map, so this
+  was a crash and not a lookup failure. It now looks in the values first and the
+  class methods second — an order it cannot get wrong, because §G20 says a
+  module may not have both. The interface's `Binop` grows a
+  `Maybe (className, param)`, which is what lets an importing module rebuild an
+  `OpMethod`. Nothing had to be versioned for it: `Directories.artifactKey`
+  fingerprints the backend executable, so every rebuild of the fork already
+  invalidates every artifact (`docs/m1a-cache.md`).
+- **`Type.Resolve`'s `Can.Binop` case** called `constrainedAt`, the `Applied`
+  path. It now calls `methodUse` for an `OpMethod`, with the same `actual` type
+  it already built — the operator's type at this use, rebuilt from the operands'
+  types, because the node's own type is the *result*.
+- **`Core.Lower.Expression`'s `Can.Binop` case** emitted one `EGlobal` wrapped
+  in `applied`. It now has the three-way dispatch `Can.VarMethod` has:
+  `Instantiated` is a direct call to the instance's binding, `Projected` is the
+  method taken out of the witness the definition was handed, and neither being
+  recorded is the same impossible case §G23 already errors on.
+
+### G35.3 · The operator as a value falls out
+
+`(++)` passed to `Array.foldl` goes through `Src.Op`, which built a
+`Can.VarOperator`. For an `OpMethod` it now builds a `Can.VarMethod` directly —
+not a new path, the *existing* one — so an operator used as a value resolves
+exactly as a written method name does, and `Type.Resolve`, `Core.Lower` and the
+error layer needed nothing added for it. `accept/append-class` has the row.
+
+### G35.4 · What an exported infix keeps alive
+
+`Core.Lower.Module.exports` listed an exported infix's target as a root, so that
+`Basics.append` survived linking because `Basics` exposes `(++)`. A method is
+not a declaration and cannot be a root, so `binopTarget` returns a list and the
+method case returns none. What an importer's `++` actually reaches is the
+instance binding, which is a root because the instance is (§G26).
+
+### G35.5 · What it cost
+
+15 files, 152 lines added and 78 deleted, and the eight gates green with the
+`core` side untouched — which is the whole point of landing it on its own: a
+capability with no user cannot have broken the value path, and the corpus says
+it did not (210 case-runs, 38 known divergences, exactly as before).
+
+## G36 · `Appendable` is an ordinary class, and the last `typeof` is gone
+
+2026-09-08. D138 is built. `class Appendable a where append : a -> a -> a` is in
+`Basics`, `instance Appendable String` is in `String.gren`, `instance Appendable
+(Array a)` is in `Array.gren`, `infix right 5 (++) = append` names the method,
+and `Gren.Kernel.Utils.append` — the `if (typeof xs === "string")` — is deleted.
+
+The last runtime type test in the operator set is gone, and no call site
+changed: all 852 of them still say `++`.
+
+### G36.1 · What `core` says now
+
+```gren
+-- Basics.gren
+class Appendable a where
+    append : a -> a -> a
+
+-- String.gren
+instance Appendable String where
+    append a b =
+        Gren.Kernel.String.append a b
+
+-- Array.gren
+instance Appendable (Array a) where
+    append a b =
+        Gren.Kernel.Array.append a b
+```
+
+Two things about those bodies are worth saying out loud, because both were
+places to get it silently wrong:
+
+- **The kernel primitives were already the `++` order.**
+  `String.prepend = Gren.Kernel.String.append` and
+  `Array.prepend = Gren.Kernel.Array.append`, and `a ++ b` is `prepend`. So the
+  method's body is the primitive with its arguments as they stand.
+  `String.append` and `Array.append`, the Gren-level functions, are the
+  *reversed* ones and are untouched — §G34.2's whole point.
+- **`instance Appendable (Array a)` has no context**, where `Ord (Array a)`
+  needed `Ord a`. Appending two arrays does not look at an element, so there is
+  nothing for the instance to be handed. §G24.3's "`Basics` cannot name
+  `String`" does not bite either: that is about a method *signature* mentioning
+  a type, and `append : a -> a -> a` mentions nothing.
+
+The class's doc comment holds the examples, because a class body takes method
+signatures and not doc comments — which is the same hole §G20.5 left when it
+noted that `gren docs` has nowhere to put a class.
+
+### G36.2 · What left the compiler
+
+`Type.Class.Class` is **one constructor**. `Appendable` is gone from it, and
+with it `admitsAtom`'s `String` row, `isString`, `arrayObligations`' appendable
+half, `Class.fromDeclared`'s and `toDeclared`'s rows, `ET.Appendable`,
+`classesToSuper`'s only interesting case, `NameState`'s `_appendables` counter
+and `getFreshSuperName`'s branch, and four cases in `Reporting.Error.Type`.
+
+`classesToSuper` and `getFreshSuperName` now ignore their argument entirely,
+which is honest: with one closed class there is one answer. They stay as
+functions rather than being inlined away because D2's `Integral`, `Fractional`
+and `Bits` are the next three and each one puts a case back.
+
+### G36.3 · What the error vocabulary lost, measured
+
+§G34.5 predicted that "some reject recordings move". **None did.** All fourteen
+`corpus/reject` cases pass with their recorded wording unchanged, including
+`constraint-unknown-class`, whose message lists `Appendable` among the classes
+in scope — it is still declared and still exposed, so the list is the same.
+
+What actually left is a *hint*: a stuck appendable variable used to print as
+`appendable` with "I only know how to append strings and arrays", and now prints
+as an ordinary `a` with an instance-resolution error. Nothing in the corpus
+produced one, which is why nothing moved and also why this is worth writing
+down rather than assuming.
+
+### G36.4 · The Core churn, measured against the estimate
+
+| | §G34.5 said | measured |
+|---|---|---|
+| pinned dependency modules whose Core moved | 17 of 51 | **19 of 51** |
+| corpus goldens whose Core moved | 13 | **13** |
+| reject recordings that moved | "some" | **0** |
+
+The nineteen are `Array`, `Basics`, `Json.Decode`, `Stream`, `Stream.Log`,
+`String`, `String.Parser`, `String.Parser.Advanced` and `Time` in `core`; seven
+modules of `gren-lang/node`; and three of `gren-lang/url`. The two the estimate
+missed are the two the estimate was made by counting `++` in — a module that
+uses `++` only through a module that does is not visible to that count.
+
+Every link map lost one line and gained two, which is the change stated as
+plainly as it can be:
+
+```
+-  kernel gren-lang/kernel:Utils.append  <- gren-lang/core:Basics.append
++  kernel gren-lang/kernel:Array.append  <- gren-lang/core:Array.$i$Appendable$Array$append
++  kernel gren-lang/kernel:String.append <- gren-lang/core:String.$i$Appendable$String$append
+```
+
+### G36.5 · The corpus
+
+`accept/append-class` is new: `++` applied directly at each instance, inside a
+definition constrained on `Appendable` so the witness crosses a module boundary,
+inside a definition with one closed constraint and one open one, and as a
+**value** passed to `Array.foldl`. Two of its rows exist only to pin §G34.2 —
+that `a ++ b` agrees with `String.prepend` and that `String.append` is the
+reversed function — because that is the mistake this whole section exists to
+have avoided.
+
+`accept/closed-class-constraint` was rewritten. It was written at `Num` **and**
+`Appendable` as the two closed classes, and there is only one now; its
+`Appendable` half moved into `append-class`, where the same shapes now
+demonstrate the *other* side of D130's divide. That is a better pair of cases
+than the one it replaced: one case where a constraint costs the call nothing and
+one where it costs it a witness, with a definition in each that carries one of
+each kind.
+
+### G36.6 · What it costs at run time
+
+`bench/append` has the numbers and the method. The short version:
+
+- The direct kernel call **beats the `typeof`** by about 30% on the operation
+  itself — 105 ms to 74 ms for ten million appends with nothing else in the
+  loop.
+- It **loses about 5%** to a thing the plan did not anticipate.
+  `Generate.CoreJS.Expression` flattened a run of `Basics.append` into one
+  JavaScript `+` chain whenever a literal appeared in it, and that special case
+  was keyed on the name D138 deletes. `"{-" ++ text ++ "-}"` is now two calls
+  where it was one `+`.
+- In a whole program neither is visible: 322 → 328 ms, 331 → 340 ms, 215 → 215
+  ms for two million appends of each shape, wall clock including startup.
+
+**The folding was not restored.** Restoring it means writing an instance
+binding's mangled name — `String.$i$Appendable$String$append` — into the
+backend, which is a worse thing to own than 2%. It would be *sounder* than what
+it replaced, because it would be chosen by the type rather than by asking the
+value at run time; if `++` ever shows up in a profile, that is the fix and it is
+five lines. It is recorded in `docs/open-items.md` rather than done.
+
+### G36.7 · What is still not delivered
+
+Nobody can write `instance Appendable MyRope`. §8.3 refuses a third-party
+instance until D10 opens, exactly as for `Ord`, and
+`corpus/reject/instance-third-party` still records that. The extensibility is
+banked; what shipped today is the `typeof` and one fewer special case in the
+typechecker, which is what §G34.4 said it would be.

@@ -2,7 +2,7 @@ module Helper
 
 -- exports
   Helper.double
-  Helper.join
+  Helper.scale
   Helper.sum
   Helper.wrap
 
@@ -17,13 +17,13 @@ double =
       n
       n
 
-join : forall a. (Basics.Appendable a) => (a, a -> a)
-join =
-  \a, b ->
+scale : forall a. (Basics.Num a) => (a, a -> a)
+scale =
+  \factor, n ->
     app
-      Basics.append
-      a
-      b
+      Basics.mul
+      factor
+      n
 
 sum : forall a. (Basics.Num a) => (Array.Array a, a -> a)
 sum =
@@ -40,15 +40,15 @@ sum =
       start
       items
 
-wrap : forall a b. (Basics.Num a, Basics.Appendable b) => (a, b, b -> { text : b, total : a })
+wrap : forall a b. (Basics.Num a, Basics.Num b) => (a, b -> { scaled : b, total : a })
 wrap =
-  \n, before, after ->
+  \n, m ->
     record
-      .text =
+      .scaled =
         app
-          Helper.join
-          before
-          after
+          Helper.scale
+          m
+          m
       .total =
         app
           Helper.double

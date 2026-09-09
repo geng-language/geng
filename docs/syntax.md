@@ -34,7 +34,7 @@ and their associativity, and each desugars to a named function:
 | `//` | `Integral.//` | closed class |
 | `^` | `Num.^` | `arithmetic.md` A7 |
 | `<<`, `>>` | `Basics.composeL`, `composeR` | |
-| `++` | `Appendable.append` | class method (D138 amends D13; `m1b-classes.md` §G34). *Not yet* — it is still `Basics.append`, a closed-class function over a kernel `typeof` |
+| `++` | `Appendable.append` | class method (D138 amends D13; `m1b-classes.md` §G34, §G35), and the first infix that names one |
 
 Rationale: allowing them later is purely additive, forbidding them later is not,
 and D10 is about to create real pressure for `<$>`, `<*>` and `>>=` — which

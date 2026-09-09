@@ -1,0 +1,191 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+showAgrees : (String.String, String.String -> String.String)
+showAgrees =
+  \a, b ->
+    case
+      app
+        Basics.equal
+        a
+        b
+    of
+      Basics.True#0 ->
+        app
+          String.$i$Appendable$String$append
+          "yes, "
+          a
+      Basics.False#1 ->
+        app
+          String.$i$Appendable$String$append
+          "no, "
+          app
+            String.$i$Appendable$String$append
+            a
+            app
+              String.$i$Appendable$String$append
+              " /= "
+              b
+
+
+showInts : (Array.Array Basics.Int -> String.String)
+showInts =
+  \items ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromInt
+        items
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "++ at String"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          "he"
+          "llo"
+    record
+      .name =
+        "++ at Array"
+      .value =
+        app
+          Case.showInts
+          app
+            Array.$i$Appendable$Array$append
+            array
+              1int
+              2int
+            array
+              3int
+    record
+      .name =
+        "++ chain at String"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          "{-"
+          app
+            String.$i$Appendable$String$append
+            "text"
+            "-}"
+    record
+      .name =
+        "join at String"
+      .value =
+        app
+          witapp
+            Helper.join
+            String.$i$Appendable$String
+          "he"
+          "llo"
+    record
+      .name =
+        "join at Array"
+      .value =
+        app
+          Case.showInts
+          app
+            witapp
+              Helper.join
+              Array.$i$Appendable$Array
+            array
+              1int
+              2int
+            array
+              3int
+    record
+      .name =
+        "surround at String"
+      .value =
+        app
+          witapp
+            Helper.surround
+            String.$i$Appendable$String
+          "|"
+          "mid"
+    record
+      .name =
+        "surround at Array"
+      .value =
+        app
+          Case.showInts
+          app
+            witapp
+              Helper.surround
+              Array.$i$Appendable$Array
+            array
+              0int
+            array
+              9int
+    record
+      .name =
+        "operator as a value"
+      .value =
+        app
+          Array.foldl
+          String.$i$Appendable$String$append
+          ""
+          array
+            "a"
+            "b"
+            "c"
+    record
+      .name =
+        "mixed, total"
+      .value =
+        app
+          String.fromInt
+          access .total
+            app
+              witapp
+                Helper.tally
+                String.$i$Appendable$String
+              4int
+              "a"
+              "b"
+    record
+      .name =
+        "mixed, text"
+      .value =
+        access .text
+          app
+            witapp
+              Helper.tally
+              String.$i$Appendable$String
+            4int
+            "a"
+            "b"
+    record
+      .name =
+        "++ agrees with prepend"
+      .value =
+        app
+          Case.showAgrees
+          app
+            String.$i$Appendable$String$append
+            "he"
+            "llo"
+          app
+            String.prepend
+            "he"
+            "llo"
+    record
+      .name =
+        "append is reversed"
+      .value =
+        app
+          String.append
+          "he"
+          "llo"
+

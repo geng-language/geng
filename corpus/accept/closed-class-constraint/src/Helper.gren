@@ -1,14 +1,20 @@
-module Helper exposing (double, sum, join, wrap)
+module Helper exposing (double, sum, scale, wrap)
 
 {-| Definitions constrained by a **closed** class, in a module of their own so
 that every call in `Case` crosses a module boundary.
 
-`Num` and `Appendable` are declared in `Basics` and their membership is fixed by
-the compiler (`classes.md` §1.2). There is no instance to pass, so unlike
+`Num` is declared in `Basics` and its membership is fixed by the compiler
+(`classes.md` §1.2). There is no instance to pass, so unlike
 `accept/constrained-function` nothing is handed across this boundary at run
 time: the constraint is discharged where the types are worked out, and the
 compiled functions take exactly the arguments written here. That is the whole
 difference between the two mechanisms `docs/m1b-classes.md` D130 divides.
+
+`Num` is the **only** closed class as of D138 (`m1b-classes.md` §G34):
+`Appendable` used to be the second one and this case used to be written at
+both, until `++` became an ordinary method. What that half of the case tested
+now lives in `accept/append-class`, which is the other side of D130's divide —
+and `wrap` there has one constraint of each kind on one definition.
 
 -}
 
@@ -27,13 +33,13 @@ sum items start =
     Array.foldl (\item acc -> acc + double item) start items
 
 
-{-| The other closed class. `++` is still the only thing in it. -}
-join : Appendable a => a -> a -> a
-join a b =
-    a ++ b
+{-| The constraint at a second variable, so that one signature carries two. -}
+scale : Num a => a -> a -> a
+scale factor n =
+    factor * n
 
 
-{-| Both at once, on two different variables. -}
-wrap : (Num a, Appendable b) => a -> b -> b -> { total : a, text : b }
-wrap n before after =
-    { total = double n, text = join before after }
+{-| Two constrained variables at once, and they need not be the same type. -}
+wrap : (Num a, Num b) => a -> b -> { total : a, scaled : b }
+wrap n m =
+    { total = double n, scaled = scale m m }
