@@ -150,11 +150,11 @@ Each document ends with its own obligations. Collected:
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
-The corpus today holds **32 accept cases and 15 reject cases**, run against five
-targets — 235 case-runs — by `harness/run.py`. It started as one
-entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-two of the
-forty-seven are the class cases D111–D142 brought in, and `corpus/README.md`'s
-table is the index.
+The corpus today holds **33 accept cases and 15 reject cases**, run against five
+targets — 240 case-runs — by `harness/run.py`. It started as one
+entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-three of
+the forty-eight are the class cases D111–D142 brought in, and
+`corpus/README.md`'s table is the index.
 
 **Expected outputs are authored, never captured** (D68). Stock Gren is a valid
 oracle only until M1b, where D2, D8 and the class signatures deliberately
@@ -1142,7 +1142,7 @@ from a run.
       and `Dict`/`Set` would go from comparing wrongly to not comparing at all,
       which is §2.5's intent and is still a change to announce.
 
-- [ ] **`Dict`, `Set`, `Bytes` and `Array.Builder` cannot be compared at all**
+- [x] **`Dict`, `Set`, `Bytes` and `Array.Builder` cannot be compared at all**
       (§G40.2, 2026-09-09). Not a D142 change — D141 made it so, and D142 is
       only where it was noticed. All four are abstract with no written instance,
       so `a == b` at one is `NO INSTANCE`. For `Bytes` and `Array.Builder` that
@@ -1153,6 +1153,30 @@ from a run.
       compare equal" as a test. That instance is unwritten. It is `Eq k => Eq v
       => Eq (Dict k v)` over `toArray`, and it wants `Ord`'s generator (the item
       below) no more than `Eq` does — it is a `core` edit and a corpus case.
+
+      **Done for `Dict` and `Set`** (§G41, 2026-09-09), as
+      `instance (Eq k, Eq v) => Eq (Dict k v)` over `keys` and `values` and
+      `instance Eq a => Eq (Set a)` over `toArray`, with
+      `corpus/accept/eq-at-a-dict` as §7's test. Two things came with it that
+      the estimate did not have: the parser's `instance` lookahead could not see
+      a **two-constraint** context and had to learn `Type.context` (§G41.2),
+      and writing the instance made `gren-lang-node`'s
+      `ChildProcess.EnvironmentVariables` start **deriving** `Eq`, because D139
+      derives for a transparent type once its components have instances
+      (§G41.3). `Bytes` and `Array.Builder` are left with none deliberately;
+      the item below is what `Ord` for all of them waits on.
+
+- [ ] **No gate formats a multi-constraint instance head** (§G41.5,
+      2026-09-09). `harness/fmt.py` formats the corpus, the `core-golden`
+      probes and the benches, and §8.3's gate makes every corpus case
+      third-party, so no corpus source may contain an `instance` at all. The
+      only `instance (Eq k, Eq v) => …` in the tree is `core`'s, and `fmt.py`
+      does not read `core`. It was checked by hand when it was written and the
+      formatter round-trips it unchanged; nothing would say so again. The fix
+      is either a probe that may declare an instance or `fmt.py` reading
+      `core`'s sources, and the second is the stronger check — formatting is
+      already allowed to change a file, so the 30-odd unformatted modules in
+      `core` are not an obstacle.
 
 - [ ] **`compare` at a primitive still runs a type dispatch** (§G40.7,
       2026-09-09). The `Eq` half of `Gren/Kernel/Utils.js` is deleted; the `Ord`

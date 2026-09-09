@@ -68,6 +68,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/float-nan-dict-key` | A2 | diverges — a NaN key makes `Dict` lose entries it still lists; **closed in the fork** (D131, §G29) |
 | `accept/eq-at-a-primitive` | `classes.md` §2.1, D142 | passes — the five primitive `Eq` instances, `Char`'s dev-mode box included |
 | `accept/eq-at-a-record` | `classes.md` §2.1, §8.5; §G38 | skipped on stock — needs classes |
+| `accept/eq-at-a-dict` | `classes.md` §2.5, §7; §G41 | skipped on stock — needs classes |
 | `accept/derive-implicit` | `classes.md` §2.1, §2.5, §8.5; §G37 | skipped on stock — needs classes |
 | `accept/derive-abstract` | `classes.md` §2.1, §2.5, §8.1, §8.5 | skipped on stock — needs classes |
 | `accept/derive-parameterized` | `classes.md` §2.1, §8.1; §G26 | skipped on stock — needs classes |
@@ -92,7 +93,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
 
-Ten of the thirty-two accept cases diverge from stock, which is the point: they
+Ten of the thirty-three accept cases diverge from stock, which is the point: they
 are the M1b work list written as tests that change colour when the work lands.
 **Three have changed colour** — `float-eq-total` and `float-nan-dict-key` when
 `core` declared `Ord` (D131, §G29), `string-literal-codepoints` when the fork
@@ -103,11 +104,11 @@ are not design divergences at all but stock defects, filed in `docs/upstream/`.
 
 ### The class cases
 
-**Twenty-two of the forty-seven**, eleven accept and eleven reject, and they are
-`classes.md` §8.5's obligations plus what the build turned up on the way. All
-eleven rejections record their error text for `geng-hs` alone, and fifteen of
-the twenty-two say `"requires": ["classes"]` so that the target with no classes
-is not asked at all.
+**Twenty-three of the forty-eight**, twelve accept and eleven reject, and they
+are `classes.md` §8.5's obligations plus what the build turned up on the way.
+All eleven rejections record their error text for `geng-hs` alone, and sixteen
+of the twenty-three say `"requires": ["classes"]` so that the target with no
+classes is not asked at all.
 
 Seven do not, and they split in two. `accept/eq-at-a-primitive` needs no flag
 because `==` is `==` on both compilers: what changed underneath it — D141, the
@@ -126,6 +127,12 @@ the six is where stock's accidental answer happens to be the right colour, and
 nothing more principled than that — `reject/derive-transparent` and
 `reject/eq-without-derive` are semantic checks that sit on the unflagged side
 only because stock cannot parse or resolve them.
+
+`accept/eq-at-a-dict` is the one that is not §8.5's but §7's: `Dict` and `Set`
+are the two types `classes.md` §2.5 names as writing their own instance because
+the derived answer would be *wrong*, and the case is that section's own example
+— two dictionaries with the same contents built in different orders, which have
+different tree shapes and must compare equal (`m1b-classes.md` §G41).
 
 `classes.md` §8.5 lists two cases that are still unwritten and one that will
 never be: `accept/method-call` and `reject/method-no-instance` became writable

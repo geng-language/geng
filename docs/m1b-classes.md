@@ -4364,3 +4364,153 @@ with `compare` in place of `eq` and is registered rather than done.
 question the crash used to answer: a function has no `Eq` instance, so
 `reject/eq-on-a-function` is a compile error and there is nothing left to throw
 at run time.
+
+---
+
+## G41 · `Dict` and `Set` write the instance §2.5 says they must
+
+`classes.md` §2.5 is the section that argues abstract types derive nothing, and
+its evidence is `Dict`: two dictionaries with the same contents inserted in
+different orders have different red-black tree shapes, so the structural answer
+is not merely private but **wrong**. Stock Gren corrects that inside
+`_Utils_eqHelp` by matching constructor tags, a kernel privilege no package
+could use. D142 deleted the walker that held the correction (§G40), and §G40.2
+recorded what was left behind: `Dict` and `Set` had been comparing *not at all*
+since D141, which is §2.5's intent and also a gap, registered as one.
+
+This closes it. `core` writes both instances, `classes.md` §7's own test is in
+the corpus, and no decision was needed — §2.5 decided this in M0 and the only
+thing missing was the two declarations.
+
+### G41.1 · What `core` says now
+
+```gren
+-- Dict.gren
+instance (Eq k, Eq v) => Eq (Dict k v) where
+    eq a b =
+        keys a == keys b && values a == values b
+
+-- Set.gren
+instance Eq a => Eq (Set a) where
+    eq a b =
+        toArray a == toArray b
+```
+
+Both reduce a tree to its **in-order traversal**, which is canonical where the
+shape is not: the tree is ordered by `Ord k` and D114 makes an instance global,
+so there is exactly one `Ord k` for it to be ordered by and exactly one
+sequence any dictionary with those contents can produce. `keys` before `values`
+because a difference in the keys is the common one and `&&` will not build the
+second pair of arrays once the first pair has answered.
+
+Two things about the context are worth stating. It is **`Eq`, not `Ord`** —
+ordering built the tree, but comparing two built trees only ever asks whether
+two elements are the same — and it is the first instance in the tree with
+**more than one constraint**, which is what §G41.2 is about.
+
+`Set`'s is written over `toArray` rather than over the dictionary it wraps.
+The shorter version, `eq (Set_gren_builtin a) (Set_gren_builtin b) = a == b`,
+asks for `Eq (Dict a {})`, whose second argument is an **empty record** and
+whose witness the resolver would have to build out of no fields at all (D140).
+That may well work; it is a question this instance does not need to ask.
+
+### G41.2 · The parser could not see a two-constraint instance
+
+`instance (Eq k, Eq v) => Eq (Dict k v) where` did not parse. It failed as an
+**unfinished pattern**, which is the giveaway:
+
+```
+-- UNFINISHED PARENTHESES
+I was partway through parsing a pattern, but I got stuck here:
+809| instance (Eq k, Eq v) => Eq (Dict k v) where
+                   ^
+```
+
+`instance` is a contextual keyword (D117), so `Parse.Declaration.instanceDecl`
+is guarded by a `lookAhead` that reads `instance` and then insists on an
+upper-case name. Every instance written until now satisfied that whether or not
+it had a context, because a one-constraint context starts with its class:
+`instance Eq Int` and `instance Eq a => Eq (Array a)` both begin `Eq`. A
+context of *two* constraints begins `(`, the guard failed, and the declaration
+fell through to being an ordinary definition of a function named `instance`
+whose first argument is a parenthesized pattern — which is a real thing to
+write, and why `(` cannot simply be added to the guard.
+
+The fix is the one `Type.annotation` already makes for the same ambiguity, four
+lines further down its own file: a context and a type are told apart by reading
+the whole thing and looking for the `=>`, under a `lookAhead` that throws the
+reading away. `instanceDeclAhead` now accepts an upper-case name **or** a
+complete `Type.context`, which `Parse.Type` had to export. A pattern has no
+`=>`, so `instance (Just x) = …` still parses as the definition it is, and the
+cost is parsing the context twice on the declarations that have one.
+
+**Nothing else was needed.** The resolver, the elaborator and `Core` took a
+two-constraint instance without a change, which is worth recording as the
+non-event it is: §G21 keys a constraint list off the annotation's bound
+variables and never cared how long the list was.
+
+`tests/Parse/InstanceSpec.hs` is where this is held, because the corpus cannot
+hold it — §8.3's gate makes every corpus case third-party, so no corpus source
+may contain an `instance` at all. Two examples: a head with two constraints
+parses and **both** survive, which is why the spec now counts a context's
+entries rather than asking whether there is one; and `instance (Just x) = x` is
+still an ordinary definition of a function named `instance`, which is the case
+the guard could not be widened past.
+
+### G41.3 · Writing one instance made a type in another package derive
+
+`harness/core-golden.py`'s `deps.sha256` moved three lines, and the third was
+not `Dict` or `Set`:
+
+```
+-92378fd…  gren-lang-core.Dict          +9ccfcd4…
+-125787b…  gren-lang-core.Set           +76f7152…
+-249c6c0…  gren-lang-node.ChildProcess  +91333bd…
+```
+
+`ChildProcess` exposes `EnvironmentVariables(..)`, a **transparent** custom type
+two of whose constructors carry a `Dict String String`. D139 derives `Eq` for a
+transparent type when its components have one (§G37), so that type derived
+**nothing** while `Dict` had no instance and derives now. Nine other modules
+import `Dict` and none of their hashes moved: they use it inside records and
+effect-module state, not in a transparent type's payload.
+
+This is the rule working, and it is the answer to a question §2.5 raises and
+does not settle — what a written instance for an abstract type is *worth*
+beyond the type itself. It is worth every transparent type that contains one.
+`corpus/accept/eq-at-a-dict` holds the finding in the corpus: it declares
+`type Env = Inherit | Merge (Dict Int String)` and compares two of them, and
+with the two instances stashed that row is `NO INSTANCE` at `Env` rather than
+at `Dict`.
+
+### G41.4 · The corpus
+
+`corpus/accept/eq-at-a-dict` is `classes.md` §7's own bullet — "two `Dict`s with
+identical contents built by different insertion orders compare equal" — and
+twenty-two rows around it. The insertion orders are ascending against
+descending, which is what puts a red-black tree in its two most different
+shapes; a row that passed by accident on three keys does not on eight. Beside
+the headline it pins the answers that must stay `False` (an equality that says
+`True` everywhere passes the headline), the same contents reached by `remove`
+and by setting a key twice, a `Dict` **inside** a `Dict` — where the instance
+discharges its own context against itself — a `Dict` behind `Array` and
+`Maybe`, a record value whose witness is built at the use site (D140), and
+§G41.3's derived type.
+
+Every expectation is authored rather than captured (D68), and all twenty-three
+were right on the first run.
+
+### G41.5 · What is left
+
+`Ord` for both. §2.3's headline — a custom type or a record as a `Dict` key —
+is `Ord`'s generator and is the next item; a `Dict` **as** a key is a second
+thing again and nothing asks for it, since stock Gren's `comparable` never
+admitted one either.
+
+There is also a **gate that does not cover this syntax**. `harness/fmt.py`
+formats the corpus, the `core-golden` probes and the benches, and a corpus
+source can never contain an `instance` at all — §8.3's gate makes every corpus
+case third-party. So the only multi-constraint instance head in the tree is
+`core`'s, which `fmt.py` does not read. It was checked by hand today and the
+formatter round-trips it unchanged; nothing would catch it if that stopped
+being true, and that is registered.

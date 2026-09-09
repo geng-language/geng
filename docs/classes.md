@@ -422,23 +422,27 @@ This kills the silently-wrong-instance hazard at the root. The alternative —
 implicit derivation everywhere plus an obligation to override — makes
 correctness the opt-out, and `Dict` is proof that people will miss it.
 
-**Implicit derivation is not implemented** (`m1b-classes.md` §G25.4,
-2026-09-08). The *explicit* half — an abstract type asking with `@derive` — is,
-and it produces a real instance. The implicit half needs each component type's
-class set, which for a component in another module means `Gren.Interface`
-publishing one per type and a fixpoint over the import graph; §2.4 makes that
-set semver-relevant, so it is a published property to design rather than a cache
-to add. Until then a **transparent** type has no instance of anything, and `==`
-is what compares one.
+~~**Implicit derivation is not implemented** (`m1b-classes.md` §G25.4,
+2026-09-08).~~ **Built** (D139, §G37, 2026-09-08). A transparent type derives
+`Eq` without asking, and across a module boundary. What §G25.4 priced — each
+component type's class set published per type, with a fixpoint over the import
+graph — turned out to be already in the interface, which §G37.2 records.
+
+The rule's reach is larger than the type it is applied to, and §G41.3 is the
+measurement: writing `Eq (Dict k v)` made `gren-lang-node`'s
+`ChildProcess.EnvironmentVariables` — a transparent type with a
+`Dict String String` payload — start deriving `Eq`, having derived nothing
+while its component had no instance.
 
 #### Interim, under D10
 
-Until user-written instances are implemented, `core`'s abstract types
+~~Until user-written instances are implemented, `core`'s abstract types
 (`Dict`, `Set`, and any others) get **compiler-provided instances from a
-privileged list**, exactly as the primitives do. Zero new machinery: the list
-already has to exist for `Int`, `String` and `Char`. It replaces Gren's
-tag-matching with something type-directed, and it becomes an ordinary
-user-written instance once D10 opens up.
+privileged list**, exactly as the primitives do.~~ **Never built, and it is not
+wanted** (§G41, 2026-09-09). User-written instances arrived first: `Dict` and
+`Set` write ordinary ones, in Gren, in their own modules, with nothing
+privileged about them. The privileged list this paragraph proposed would have
+been a third thing to delete.
 
 #### Syntax
 
@@ -563,9 +567,12 @@ Per `DESIGN.md` §8, these belong in the conformance corpus from the start:
   a breaking change to its class set (§2.4).
 - **Two `Dict`s with identical contents built by different insertion orders
   compare equal**, and inspect identically. This is the case Gren corrects by
-  hand in `_Utils_eqHelp`; it is the regression test for §2.5. In the fork
-  today `Dict` has no `Eq` instance and the comparison does not compile, which
-  is registered in `open-items.md` — this test is what closing it looks like.
+  hand in `_Utils_eqHelp`; it is the regression test for §2.5. **The `Eq` half
+  is written**, 2026-09-09, as `corpus/accept/eq-at-a-dict`
+  (`m1b-classes.md` §G41): `core` declares `instance (Eq k, Eq v) =>
+  Eq (Dict k v)` and `instance Eq a => Eq (Set a)`, both over the in-order
+  traversal, which is canonical where the tree shape is not. The `inspect` half
+  waits on `Inspect` having a module to live in.
 - An abstract type with no declared instances cannot be used as a `Dict` key,
   and the error says so rather than reporting a missing structural component.
 

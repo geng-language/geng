@@ -1,0 +1,876 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Env
+  | 0 Case.Inherit
+  | 1 Case.Merge (Dict.Dict Basics.Int String.String)
+
+
+derived instance Basics.Eq Case.Env
+  eq =
+    Case.$i$Eq$Env$eq
+
+
+$i$Eq$Env$eq : (Case.Env, Case.Env -> Basics.Bool)
+$i$Eq$Env$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Inherit#0 ->
+        case
+          $1
+        of
+          Case.Inherit#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Case.Merge#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Merge#1 $r0) ->
+            app
+              witapp
+                Dict.$i$Eq$Dict$eq
+                Basics.$i$Eq$Int
+                String.$i$Eq$String
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Env : { eq : (Case.Env, Case.Env -> Basics.Bool) }
+$i$Eq$Env =
+  record
+    .eq =
+      Case.$i$Eq$Env$eq
+
+ascending : Dict.Dict Basics.Int String.String
+ascending =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  Dict.empty
+                  app
+                    witapp
+                      Dict.set
+                      Basics.$i$Ord$Int
+                    1int
+                    "a"
+                app
+                  witapp
+                    Dict.set
+                    Basics.$i$Ord$Int
+                  2int
+                  "b"
+              app
+                witapp
+                  Dict.set
+                  Basics.$i$Ord$Int
+                3int
+                "c"
+            app
+              witapp
+                Dict.set
+                Basics.$i$Ord$Int
+              4int
+              "d"
+          app
+            witapp
+              Dict.set
+              Basics.$i$Ord$Int
+            5int
+            "e"
+        app
+          witapp
+            Dict.set
+            Basics.$i$Ord$Int
+          6int
+          "f"
+      app
+        witapp
+          Dict.set
+          Basics.$i$Ord$Int
+        7int
+        "g"
+    app
+      witapp
+        Dict.set
+        Basics.$i$Ord$Int
+      8int
+      "h"
+
+descending : Dict.Dict Basics.Int String.String
+descending =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  Dict.empty
+                  app
+                    witapp
+                      Dict.set
+                      Basics.$i$Ord$Int
+                    8int
+                    "h"
+                app
+                  witapp
+                    Dict.set
+                    Basics.$i$Ord$Int
+                  7int
+                  "g"
+              app
+                witapp
+                  Dict.set
+                  Basics.$i$Ord$Int
+                6int
+                "f"
+            app
+              witapp
+                Dict.set
+                Basics.$i$Ord$Int
+              5int
+              "e"
+          app
+            witapp
+              Dict.set
+              Basics.$i$Ord$Int
+            4int
+            "d"
+        app
+          witapp
+            Dict.set
+            Basics.$i$Ord$Int
+          3int
+          "c"
+      app
+        witapp
+          Dict.set
+          Basics.$i$Ord$Int
+        2int
+        "b"
+    app
+      witapp
+        Dict.set
+        Basics.$i$Ord$Int
+      1int
+      "a"
+
+emptied : Dict.Dict Basics.Int String.String
+emptied =
+  app
+    Array.foldl
+    witapp
+      Dict.remove
+      Basics.$i$Ord$Int
+    Case.ascending
+    array
+      1int
+      2int
+      3int
+      4int
+      5int
+      6int
+      7int
+      8int
+
+emptiedSet : Set.Set Basics.Int
+emptiedSet =
+  app
+    witapp
+      Set.remove
+      Basics.$i$Ord$Int
+    1int
+    app
+      witapp
+        Set.singleton
+        Basics.$i$Ord$Int
+      1int
+
+keyChanged : Dict.Dict Basics.Int String.String
+keyChanged =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Case.descending
+      app
+        witapp
+          Dict.remove
+          Basics.$i$Ord$Int
+        5int
+    app
+      witapp
+        Dict.set
+        Basics.$i$Ord$Int
+      9int
+      "e"
+
+recordsDown : Dict.Dict String.String { size : Basics.Int, tag : String.String }
+recordsDown =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Dict.empty
+      app
+        witapp
+          Dict.set
+          String.$i$Ord$String
+        "two"
+        record
+          .size =
+            2int
+          .tag =
+            "b"
+    app
+      witapp
+        Dict.set
+        String.$i$Ord$String
+      "one"
+      record
+        .size =
+          1int
+        .tag =
+          "a"
+
+recordsOff : Dict.Dict String.String { size : Basics.Int, tag : String.String }
+recordsOff =
+  app
+    witapp
+      Dict.set
+      String.$i$Ord$String
+    "one"
+    record
+      .size =
+        1int
+      .tag =
+        "z"
+    Case.recordsDown
+
+recordsUp : Dict.Dict String.String { size : Basics.Int, tag : String.String }
+recordsUp =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Dict.empty
+      app
+        witapp
+          Dict.set
+          String.$i$Ord$String
+        "one"
+        record
+          .size =
+            1int
+          .tag =
+            "a"
+    app
+      witapp
+        Dict.set
+        String.$i$Ord$String
+      "two"
+      record
+        .size =
+          2int
+        .tag =
+          "b"
+
+setDown : Set.Set Basics.Int
+setDown =
+  app
+    Array.foldl
+    witapp
+      Set.set
+      Basics.$i$Ord$Int
+    Set.empty
+    array
+      8int
+      7int
+      6int
+      5int
+      4int
+      3int
+      2int
+      1int
+
+setUp : Set.Set Basics.Int
+setUp =
+  app
+    Array.foldl
+    witapp
+      Set.set
+      Basics.$i$Ord$Int
+    Set.empty
+    array
+      1int
+      2int
+      3int
+      4int
+      5int
+      6int
+      7int
+      8int
+
+small : Dict.Dict Basics.Int String.String
+small =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                Dict.empty
+                app
+                  witapp
+                    Dict.set
+                    Basics.$i$Ord$Int
+                  1int
+                  "a"
+              app
+                witapp
+                  Dict.set
+                  Basics.$i$Ord$Int
+                2int
+                "b"
+            app
+              witapp
+                Dict.set
+                Basics.$i$Ord$Int
+              3int
+              "c"
+          app
+            witapp
+              Dict.set
+              Basics.$i$Ord$Int
+            5int
+            "e"
+        app
+          witapp
+            Dict.set
+            Basics.$i$Ord$Int
+          6int
+          "f"
+      app
+        witapp
+          Dict.set
+          Basics.$i$Ord$Int
+        7int
+        "g"
+    app
+      witapp
+        Dict.set
+        Basics.$i$Ord$Int
+      8int
+      "h"
+
+nestedDown : Dict.Dict String.String (Dict.Dict Basics.Int String.String)
+nestedDown =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Dict.empty
+      app
+        witapp
+          Dict.set
+          String.$i$Ord$String
+        "y"
+        Case.small
+    app
+      witapp
+        Dict.set
+        String.$i$Ord$String
+      "x"
+      Case.descending
+
+nestedOff : Dict.Dict String.String (Dict.Dict Basics.Int String.String)
+nestedOff =
+  app
+    witapp
+      Dict.set
+      String.$i$Ord$String
+    "y"
+    Case.ascending
+    Case.nestedDown
+
+nestedUp : Dict.Dict String.String (Dict.Dict Basics.Int String.String)
+nestedUp =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Dict.empty
+      app
+        witapp
+          Dict.set
+          String.$i$Ord$String
+        "x"
+        Case.ascending
+    app
+      witapp
+        Dict.set
+        String.$i$Ord$String
+      "y"
+      Case.small
+
+valueChanged : Dict.Dict Basics.Int String.String
+valueChanged =
+  app
+    witapp
+      Dict.set
+      Basics.$i$Ord$Int
+    5int
+    "E"
+    Case.descending
+
+yes : (Basics.Bool -> String.String)
+yes =
+  \answer ->
+    case
+      answer
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Dict, insertion orders reversed"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              Basics.$i$Eq$Int
+              String.$i$Eq$String
+            Case.ascending
+            Case.descending
+    record
+      .name =
+        "Set, insertion orders reversed"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Set.$i$Eq$Set$eq
+              Basics.$i$Eq$Int
+            Case.setUp
+            Case.setDown
+    record
+      .name =
+        "Dict, a value differs"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              Basics.$i$Eq$Int
+              String.$i$Eq$String
+            Case.ascending
+            Case.valueChanged
+    record
+      .name =
+        "Dict, a key differs"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              Basics.$i$Eq$Int
+              String.$i$Eq$String
+            Case.ascending
+            Case.keyChanged
+    record
+      .name =
+        "Dict, one key short"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              Basics.$i$Eq$Int
+              String.$i$Eq$String
+            Case.ascending
+            app
+              witapp
+                Dict.remove
+                Basics.$i$Ord$Int
+              4int
+              Case.ascending
+    record
+      .name =
+        "Dict, empty against full"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              Basics.$i$Eq$Int
+              String.$i$Eq$String
+            Dict.empty
+            Case.ascending
+    record
+      .name =
+        "Dict, two empties"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              Basics.$i$Eq$Int
+              String.$i$Eq$String
+            Dict.empty
+            Case.emptied
+    record
+      .name =
+        "Set, a member differs"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Set.$i$Eq$Set$eq
+              Basics.$i$Eq$Int
+            Case.setUp
+            app
+              witapp
+                Set.set
+                Basics.$i$Ord$Int
+              99int
+              Case.setUp
+    record
+      .name =
+        "Set, two empties"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Set.$i$Eq$Set$eq
+              Basics.$i$Eq$Int
+            Set.empty
+            Case.emptiedSet
+    record
+      .name =
+        "Dict, removed down to a shape nothing else has"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              Basics.$i$Eq$Int
+              String.$i$Eq$String
+            Case.small
+            app
+              witapp
+                Dict.remove
+                Basics.$i$Ord$Int
+              4int
+              Case.ascending
+    record
+      .name =
+        "Dict, a key set twice"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              Basics.$i$Eq$Int
+              String.$i$Eq$String
+            Case.ascending
+            app
+              witapp
+                Dict.set
+                Basics.$i$Ord$Int
+              4int
+              "d"
+              Case.ascending
+    record
+      .name =
+        "Dict of Dict, orders reversed at both levels"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              String.$i$Eq$String
+              witapp
+                Dict.$i$Eq$Dict
+                Basics.$i$Eq$Int
+                String.$i$Eq$String
+            Case.nestedUp
+            Case.nestedDown
+    record
+      .name =
+        "Dict of Dict, an inner value differs"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              String.$i$Eq$String
+              witapp
+                Dict.$i$Eq$Dict
+                Basics.$i$Eq$Int
+                String.$i$Eq$String
+            Case.nestedUp
+            Case.nestedOff
+    record
+      .name =
+        "Dict in an Array"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Array.$i$Eq$Array$eq
+              witapp
+                Dict.$i$Eq$Dict
+                Basics.$i$Eq$Int
+                String.$i$Eq$String
+            array
+              Case.ascending
+            array
+              Case.descending
+    record
+      .name =
+        "Dict in a Maybe"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Maybe.$i$Eq$Maybe$eq
+              witapp
+                Dict.$i$Eq$Dict
+                Basics.$i$Eq$Int
+                String.$i$Eq$String
+            Maybe.Just#0
+              Case.ascending
+            Maybe.Just#0
+              Case.descending
+    record
+      .name =
+        "Dict of records"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              String.$i$Eq$String
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .size
+                          $el
+                        access .size
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            String.$i$Eq$String
+                          access .tag
+                            $el
+                          access .tag
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            Case.recordsUp
+            Case.recordsDown
+    record
+      .name =
+        "Dict of records, a field differs"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Dict.$i$Eq$Dict$eq
+              String.$i$Eq$String
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .size
+                          $el
+                        access .size
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            String.$i$Eq$String
+                          access .tag
+                            $el
+                          access .tag
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            Case.recordsUp
+            Case.recordsOff
+    record
+      .name =
+        "Custom type with a Dict field"
+      .value =
+        app
+          Case.yes
+          app
+            Case.$i$Eq$Env$eq
+            Case.Merge#1
+              Case.ascending
+            Case.Merge#1
+              Case.descending
+    record
+      .name =
+        "Custom type with a Dict field, different constructors"
+      .value =
+        app
+          Case.yes
+          app
+            Case.$i$Eq$Env$eq
+            Case.Inherit#0
+            Case.Merge#1
+              Case.ascending
+    record
+      .name =
+        "Custom type with a Dict field, contents differ"
+      .value =
+        app
+          Case.yes
+          app
+            Case.$i$Eq$Env$eq
+            Case.Merge#1
+              Case.ascending
+            Case.Merge#1
+              Case.small
+    record
+      .name =
+        "Record with a Set field"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    app
+                      access .eq
+                        witapp
+                          Set.$i$Eq$Set
+                          Basics.$i$Eq$Int
+                      access .members
+                        $el
+                      access .members
+                        $er
+            record
+              .members =
+                Case.setUp
+            record
+              .members =
+                Case.setDown
+    record
+      .name =
+        "/= at a Dict"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Basics.notEqual
+              witapp
+                Dict.$i$Eq$Dict
+                Basics.$i$Eq$Int
+                String.$i$Eq$String
+            Case.ascending
+            Case.descending
+    record
+      .name =
+        "/= at a Set"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Basics.notEqual
+              witapp
+                Set.$i$Eq$Set
+                Basics.$i$Eq$Int
+            Case.setUp
+            app
+              witapp
+                Set.set
+                Basics.$i$Ord$Int
+              99int
+              Case.setUp
+

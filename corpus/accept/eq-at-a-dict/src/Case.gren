@@ -1,0 +1,206 @@
+module Case exposing (results, Env(..))
+
+import Dict exposing (Dict)
+import Set exposing (Set)
+
+
+{-| `==` at a `Dict` and at a `Set`, which is `classes.md` §2.5's own example
+and §7's own test: **two dictionaries with identical contents built by
+different insertion orders compare equal**.
+
+They are the two types the spec names as writing their instance by hand, and
+the reason is that the derived answer is not merely private but *wrong*. A
+`Dict` is a red-black tree, so the order its keys arrived in is recorded in its
+shape; two dictionaries with the same contents are different values
+structurally and the same value in every sense a program cares about. Stock
+Gren corrects this by matching constructor tags inside `_Utils_eqHelp`, a
+kernel privilege no package could use. That walker is deleted (D142), and these
+instances are what replaces the correction.
+
+The insertion orders below are ascending against descending on purpose: those
+are the two that put a red-black tree in its most different shapes, so a row
+that passed by accident on three keys would not pass on eight.
+
+The rows in order:
+
+  - the headline, at `Dict` and at `Set`;
+  - the answers that must stay **False**, since an equality that says `True`
+    everywhere passes the headline;
+  - `remove` and `Dict.set` over an existing key, which reach the same contents
+    from a third and fourth direction;
+  - a `Dict` **inside** a `Dict`, which is the instance discharging its own
+    context — `Eq v` is satisfied by the very instance being defined;
+  - a `Dict` behind `Array` and `Maybe`, whose instances are handed this one as
+    a witness rather than comparing anything themselves;
+  - a record value, whose witness is *built* at the use site (D140) and then
+    passed to a hand-written instance;
+  - a **transparent type with a `Dict` field**, which is the consequence
+    writing these two instances had on everything else. D139 derives `Eq` for a
+    transparent type when its components have one, so a type with a `Dict` in
+    it derived nothing until today and derives now. `gren-lang-node`'s
+    `ChildProcess.EnvironmentVariables` is the real instance of that and it is
+    why `harness/core-golden.py`'s `deps.sha256` moved a third line.
+
+`Set` carries no rows of its own beyond the first pair: it is a
+`Dict a {}` under the constructor and its instance is written over `toArray`,
+so what is left to test is that the wrapper resolves, not the tree again.
+
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "Dict, insertion orders reversed", value = yes (ascending == descending) }
+    , { name = "Set, insertion orders reversed", value = yes (setUp == setDown) }
+    , { name = "Dict, a value differs", value = yes (ascending == valueChanged) }
+    , { name = "Dict, a key differs", value = yes (ascending == keyChanged) }
+    , { name = "Dict, one key short", value = yes (ascending == Dict.remove 4 ascending) }
+    , { name = "Dict, empty against full", value = yes (Dict.empty == ascending) }
+    , { name = "Dict, two empties", value = yes (Dict.empty == emptied) }
+    , { name = "Set, a member differs", value = yes (setUp == Set.set 99 setUp) }
+    , { name = "Set, two empties", value = yes (Set.empty == emptiedSet) }
+    , { name = "Dict, removed down to a shape nothing else has", value = yes (small == Dict.remove 4 ascending) }
+    , { name = "Dict, a key set twice", value = yes (ascending == Dict.set 4 "d" ascending) }
+    , { name = "Dict of Dict, orders reversed at both levels", value = yes (nestedUp == nestedDown) }
+    , { name = "Dict of Dict, an inner value differs", value = yes (nestedUp == nestedOff) }
+    , { name = "Dict in an Array", value = yes ([ ascending ] == [ descending ]) }
+    , { name = "Dict in a Maybe", value = yes (Just ascending == Just descending) }
+    , { name = "Dict of records", value = yes (recordsUp == recordsDown) }
+    , { name = "Dict of records, a field differs", value = yes (recordsUp == recordsOff) }
+    , { name = "Custom type with a Dict field", value = yes (Merge ascending == Merge descending) }
+    , { name = "Custom type with a Dict field, different constructors", value = yes (Inherit == Merge ascending) }
+    , { name = "Custom type with a Dict field, contents differ", value = yes (Merge ascending == Merge small) }
+    , { name = "Record with a Set field", value = yes ({ members = setUp } == { members = setDown }) }
+    , { name = "/= at a Dict", value = yes (ascending /= descending) }
+    , { name = "/= at a Set", value = yes (setUp /= Set.set 99 setUp) }
+    ]
+
+
+{-| Transparent — its constructors are exposed — so D139 derives its `Eq`
+without being asked, and the derivation needs `Eq (Dict String String)` to
+exist. It did not until this commit. -}
+type Env
+    = Inherit
+    | Merge (Dict Int String)
+
+
+{-| The same eight pairs, inserted lowest key first and highest key first. -}
+ascending : Dict Int String
+ascending =
+    Dict.empty
+        |> Dict.set 1 "a"
+        |> Dict.set 2 "b"
+        |> Dict.set 3 "c"
+        |> Dict.set 4 "d"
+        |> Dict.set 5 "e"
+        |> Dict.set 6 "f"
+        |> Dict.set 7 "g"
+        |> Dict.set 8 "h"
+
+
+descending : Dict Int String
+descending =
+    Dict.empty
+        |> Dict.set 8 "h"
+        |> Dict.set 7 "g"
+        |> Dict.set 6 "f"
+        |> Dict.set 5 "e"
+        |> Dict.set 4 "d"
+        |> Dict.set 3 "c"
+        |> Dict.set 2 "b"
+        |> Dict.set 1 "a"
+
+
+{-| `ascending` with the key 4 never inserted, so that removing 4 from
+`ascending` has to match a tree that was never that shape. -}
+small : Dict Int String
+small =
+    Dict.empty
+        |> Dict.set 1 "a"
+        |> Dict.set 2 "b"
+        |> Dict.set 3 "c"
+        |> Dict.set 5 "e"
+        |> Dict.set 6 "f"
+        |> Dict.set 7 "g"
+        |> Dict.set 8 "h"
+
+
+valueChanged : Dict Int String
+valueChanged =
+    Dict.set 5 "E" descending
+
+
+keyChanged : Dict Int String
+keyChanged =
+    descending
+        |> Dict.remove 5
+        |> Dict.set 9 "e"
+
+
+{-| An emptied dictionary is `RBEmpty_gren_builtin` again, so this row is the
+one place the structural answer and the written one agree. -}
+emptied : Dict Int String
+emptied =
+    Array.foldl Dict.remove ascending [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+
+
+nestedUp : Dict String (Dict Int String)
+nestedUp =
+    Dict.empty
+        |> Dict.set "x" ascending
+        |> Dict.set "y" small
+
+
+nestedDown : Dict String (Dict Int String)
+nestedDown =
+    Dict.empty
+        |> Dict.set "y" small
+        |> Dict.set "x" descending
+
+
+nestedOff : Dict String (Dict Int String)
+nestedOff =
+    Dict.set "y" ascending nestedDown
+
+
+recordsUp : Dict String { size : Int, tag : String }
+recordsUp =
+    Dict.empty
+        |> Dict.set "one" { size = 1, tag = "a" }
+        |> Dict.set "two" { size = 2, tag = "b" }
+
+
+recordsDown : Dict String { size : Int, tag : String }
+recordsDown =
+    Dict.empty
+        |> Dict.set "two" { size = 2, tag = "b" }
+        |> Dict.set "one" { size = 1, tag = "a" }
+
+
+recordsOff : Dict String { size : Int, tag : String }
+recordsOff =
+    Dict.set "one" { size = 1, tag = "z" } recordsDown
+
+
+{-| Annotated rather than written inline, so that the row is about `Eq` and
+not about §0 closing a numeric variable nothing else reaches. -}
+emptiedSet : Set Int
+emptiedSet =
+    Set.remove 1 (Set.singleton 1)
+
+
+setUp : Set Int
+setUp =
+    Array.foldl Set.set Set.empty [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+
+
+setDown : Set Int
+setDown =
+    Array.foldl Set.set Set.empty [ 8, 7, 6, 5, 4, 3, 2, 1 ]
+
+
+yes : Bool -> String
+yes answer =
+    if answer then
+        "True"
+
+    else
+        "False"
