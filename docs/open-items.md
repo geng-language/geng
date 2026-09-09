@@ -150,9 +150,11 @@ Each document ends with its own obligations. Collected:
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
-The corpus today holds **16 accept cases and 4 reject cases**, run against three
-targets — 60 case-runs — by `harness/run.py`. It started as one
-entry, `corpus/reject/polymorphic-recursion`, the D9 evidence.
+The corpus today holds **32 accept cases and 15 reject cases**, run against five
+targets — 235 case-runs — by `harness/run.py`. It started as one
+entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-two of the
+forty-seven are the class cases D111–D142 brought in, and `corpus/README.md`'s
+table is the index.
 
 **Expected outputs are authored, never captured** (D68). Stock Gren is a valid
 oracle only until M1b, where D2, D8 and the class signatures deliberately

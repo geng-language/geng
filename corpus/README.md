@@ -5,10 +5,12 @@ definition rather than a vibe. `DESIGN.md` §8.
 
 ## Why it exists before the fork does
 
-Two of these tests are not about Geng at all — they pin properties of **stock
-Gren** that Geng design decisions depend on. `DESIGN.md` §9 argues the baseline
-is only trustworthy if it predates the fork, so entries are recorded against a
-stated stock compiler version and re-checked when that version moves.
+Every case records what **stock Gren** does with it, and for four of them that
+recording is stock's own wording rather than a note — `reject/polymorphic-recursion`
+and the three `reject/main-*` cases, whose `case.json` says
+`"error-recorded-for": ["stock-gren", "geng-hs"]`. `DESIGN.md` §9 argues the
+baseline is only trustworthy if it predates the fork, so entries are recorded
+against a stated stock compiler version and re-checked when that version moves.
 
 ## Layout
 
@@ -37,6 +39,8 @@ stays free of any platform package — the BEAM and native targets have no
 ## Entries
 
 The table is the index; each case's `case.json` says what decision it backs.
+`A`, `C`, `D` and `U` numbers are `docs/arithmetic.md`, `docs/core.md`,
+`docs/open-items.md` and `docs/unicode.md`; a bare `§G` is `docs/m1b-classes.md`.
 
 | Case | Backs | State against stock Gren |
 |---|---|---|
@@ -48,18 +52,35 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/higher-kinded-class` | `classes.md` §5, §8.3 | rejected — likewise |
 | `reject/instance-third-party` | `classes.md` §8.3, §8.4, §8.5 | rejected — likewise, `instance` being an ordinary identifier |
 | `reject/constraint-unknown-class` | D111 | rejected — likewise, `=>` not being in its type grammar |
+| `reject/derive-transparent` | `classes.md` §2.5, §8.1 | rejected — likewise, `@derive` not being an attribute there |
+| `reject/eq-without-derive` | `classes.md` §2.5, §8.5 | rejected — but as a naming error, stock having no `eq` |
+| `reject/eq-on-a-function` | `classes.md` §2.3, §8.5; §G39 | skipped on stock — it compiles `f == g` and crashes at run time |
+| `reject/instance-context-not-discharged` | `classes.md` §2.3, §8.5; §G23.6, §G26 | skipped on stock — needs classes |
+| `reject/method-at-unconstrained-variable` | `classes.md` §1.1, §8.2; §G26 | skipped on stock — needs classes |
+| `reject/method-at-a-numeric-variable` | `classes.md` §0; §G28, §G32 | skipped on stock — needs classes |
+| `reject/num-constraint-violated` | `classes.md` §1.2; §G21.3, §G32 | skipped on stock — needs classes |
 | `accept/int-division-by-zero` | A3 | passes |
 | `accept/int-remainder-by-zero` | A3 | diverges — `NaN` in an `Int` |
 | `accept/int-mod-by-zero` | A3 | diverges — crashes, and exits 0 |
 | `accept/pow-negative-exponent` | A7 | diverges — `0.5` and `Infinity` in an `Int` |
 | `accept/int-wrapping` | D2, A6 | diverges — `Int` is a double |
-| `accept/float-eq-total` | A2 | diverges — `Ord Float` is not antisymmetric |
-| `accept/float-nan-dict-key` | A2 | diverges — a NaN key makes `Dict` lose entries it still lists |
+| `accept/float-eq-total` | A2 | diverges — `Ord Float` is not antisymmetric; **closed in the fork** (D131, §G29) |
+| `accept/float-nan-dict-key` | A2 | diverges — a NaN key makes `Dict` lose entries it still lists; **closed in the fork** (D131, §G29) |
 | `accept/eq-at-a-primitive` | `classes.md` §2.1, D142 | passes — the five primitive `Eq` instances, `Char`'s dev-mode box included |
+| `accept/eq-at-a-record` | `classes.md` §2.1, §8.5; §G38 | skipped on stock — needs classes |
+| `accept/derive-implicit` | `classes.md` §2.1, §2.5, §8.5; §G37 | skipped on stock — needs classes |
+| `accept/derive-abstract` | `classes.md` §2.1, §2.5, §8.1, §8.5 | skipped on stock — needs classes |
+| `accept/derive-parameterized` | `classes.md` §2.1, §8.1; §G26 | skipped on stock — needs classes |
+| `accept/instance-recursive` | `classes.md` §8.5; §G22.2, §G29 | skipped on stock — needs classes |
+| `accept/constrained-function` | `classes.md` §1.1, §8.2; §G26 | skipped on stock — needs classes |
+| `accept/inferred-constraint` | `classes.md` §0, §1.1; §G33 | skipped on stock — needs classes |
+| `accept/closed-class-constraint` | `classes.md` §1.2; §G32, §G34 | skipped on stock — needs classes |
+| `accept/defaulting` | `classes.md` §0, §0.2; §G28 | skipped on stock — needs classes |
+| `accept/append-class` | `classes.md` §4; §G34, §G35 | skipped on stock — needs classes |
 | `accept/char-astral` | C8 | passes |
 | `accept/char-fromcode-invalid` | C8 | skipped — needs `char-fromcode-maybe`, an M1b signature change |
 | `accept/char-predicates-ascii` | U2 | passes |
-| `accept/string-literal-codepoints` | C8 | diverges — a `\u{FFFF}` literal comes out as a surrogate pair |
+| `accept/string-literal-codepoints` | C8 | diverges — a `\u{FFFF}` literal comes out as a surrogate pair; **closed in the fork**, stock waits on `compiler#384` |
 | `accept/string-compare-codepoint-order` | D8 | diverges — `compare` orders UTF-16 code units |
 | `accept/string-case-mapping` | U2 | diverges — JS case mapping, not `unicode.md`'s |
 | `accept/string-trim-whitespace` | U2 | diverges — JS `WhiteSpace`, not `White_Space` |
@@ -71,22 +92,54 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
 
-The three class cases are the first whose `expected.txt` is recorded for
-`geng-hs` alone. Stock Gren rejects all three, which is what the corpus asks of
-every target, but it rejects them in the parser for a reason that has nothing to
-do with what they are testing, so there is no stock wording worth pinning.
+Ten of the thirty-two accept cases diverge from stock, which is the point: they
+are the M1b work list written as tests that change colour when the work lands.
+**Three have changed colour** — `float-eq-total` and `float-nan-dict-key` when
+`core` declared `Ord` (D131, §G29), `string-literal-codepoints` when the fork
+stopped writing a surrogate pair for a `\u{FFFF}` escape — and their
+`divergence.txt` now names `stock-gren` alone. The seven still open on every
+target are `Int` and Unicode work: A3, A6, A7, D2, D8 and D75. Most of the ten
+are not design divergences at all but stock defects, filed in `docs/upstream/`.
 
-Nine of the twenty-one accept cases diverge, which is the point: they are the
-M1b work list written as tests that change colour when the work lands. Most of
-the nine are not design divergences at all but stock defects, filed in
-`docs/upstream/`.
+### The class cases
+
+**Twenty-two of the forty-seven**, eleven accept and eleven reject, and they are
+`classes.md` §8.5's obligations plus what the build turned up on the way. All
+eleven rejections record their error text for `geng-hs` alone, and fifteen of
+the twenty-two say `"requires": ["classes"]` so that the target with no classes
+is not asked at all.
+
+Seven do not, and they split in two. `accept/eq-at-a-primitive` needs no flag
+because `==` is `==` on both compilers: what changed underneath it — D141, the
+operator becoming `Eq`'s method, and D142, the structural walker it used to call
+being deleted — is invisible to the program. The other six are rejections stock
+makes for a reason that has nothing to do with what they test: `class`,
+`instance` and `@derive` are ordinary identifiers or a syntax error there, and
+`eq` is simply not a name. That is still a rejection, which is what the corpus
+asks of every target, so there is no reason to skip them; there is just no stock
+wording worth pinning.
+
+`reject/eq-on-a-function` is the one that had to be flagged rather than left to
+reject accidentally: stock **accepts** `double == triple` and crashes at run
+time, so an unflagged case would fail rather than pass. The line between it and
+the six is where stock's accidental answer happens to be the right colour, and
+nothing more principled than that — `reject/derive-transparent` and
+`reject/eq-without-derive` are semantic checks that sit on the unflagged side
+only because stock cannot parse or resolve them.
+
+`classes.md` §8.5 lists two cases that are still unwritten and one that will
+never be: `accept/method-call` and `reject/method-no-instance` became writable
+when `core` declared a class of its own (verb 7), and are covered in substance
+by `accept/eq-at-a-primitive` and `reject/eq-without-derive` under other names;
+`reject/instance-nontermination` has no source to write at all, because every
+constraint that parses already satisfies the Paterson conditions.
 
 ### The four `Task` cases
 
 **Back D57, D107, D109 and D110**, and they are the first cases that are an
 **effect** rather than a value. A case is normally `module Case exposing (results)`, a pure array the
 runner prints; `Task.bracket`'s release handler is a `Task Never {}` and has
-nothing it can contribute to a result, so what these two assert is the order of
+nothing it can contribute to a result, so what these four assert is the order of
 the lines a task writes. `case.json` says `"shape": "task"` and the case exposes
 `run : (String -> Task Never {}) -> Task Never {}`, taking the writer as an
 argument because `Console.write` (`docs/portable-core.md` P1) does not exist

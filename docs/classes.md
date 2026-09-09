@@ -766,6 +766,16 @@ are written.
   verified today by writing the class into `core` and reading the Core and the
   program's output (`docs/m1b-classes.md` §G23), and both become writable the
   day `core` declares a class of its own, which is verb 7.
+
+  *__Verb 7 landed and both are written, under other names__ (D140, D141,
+  §G38–§G40). `corpus/accept/eq-at-a-primitive` is the resolving call — `eq` at
+  each of the five primitive instances `core` declares — and
+  `corpus/reject/eq-without-derive` is the one whose type has no instance, which
+  it reaches by being an abstract type that did not ask (§2.5). Neither is named
+  `method-*` because neither is about the mechanism in the abstract any more:
+  the class is `Eq`, the instances are the ones `core` ships, and the error names
+  the class and the type rather than reporting something structural, which is
+  what this line asked for.*
 - `corpus/reject/instance-nontermination` — an instance violating the Paterson
   conditions is rejected, with an error naming the offending constraint.
   **Amended 2026-09-07: there is no source to write.** A constraint's argument
