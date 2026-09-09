@@ -1176,28 +1176,33 @@ from a run.
       in the pre-existing corpus, so its evidence is `accept/defaulting` and
       `reject/method-at-a-numeric-variable`.*
 
-- [ ] **An unannotated definition cannot carry an inferred constraint**
-      (§G29.6, 2026-09-08). `countDown n = if n <= 0 then [] else …` has type
-      `(Num a, Ord a) => a -> Array a` and nobody wrote that context, so the
-      `<=` in its body has no witness to reach for and the definition is
-      refused. A written context reaches the elaborator on the annotation; an
-      inferred one has nowhere to live, because an unannotated definition's type
-      is the solver's and `Type.Type.toAnnotation` returns it with the
-      constraint list emptied. Before classes it compiled, because `number`
-      entailed `comparable` inside the unifier — the entailment D130 deleted.
+- [x] **An unannotated definition cannot carry an inferred constraint**
+      (§G29.6, 2026-09-08). **Done** the same day (§G33, D136, D137).
 
-      It has two shapes. A __function__ wants the context inferred and published,
-      which is `Gren.Interface` and the elaborator. A __value__ —
-      `Set.fromArray [3, 1, 2]` at the REPL — wants `classes.md` §0's
-      defaulting, which D128 deliberately withholds from a variable the
-      environment mentions and which cannot see an `Ord` demand at all now that
-      `Ord` is not in the unifier's vocabulary. Closing either means the
-      elaborator's answers reaching the solver, which is D113's "constraint
-      solving is a phase after unification, carrying unsolved constraints
-      through generalization" — the part the current design simplified away.
+      Both shapes, and they got the two different answers §G29.6 predicted they
+      would want. __D136__: an unannotated definition that takes *arguments*
+      carries the context the elaborator infers for it, and `Type.Resolve.run`
+      is a fixpoint over the module — a use of a name is answered against the
+      contexts the pass before it knew, an error saying "this constraint is at
+      an unconstrained variable" is attributed instead of reported, and a pass
+      that learned nothing is a pass whose errors are real. Recursion needs no
+      special case; it is what the second pass is for. __D137__: one that takes
+      *none* does not, because a witness would turn a value into a function —
+      `classes.md` §0's rule closes its variable instead, which is Haskell's
+      monomorphism restriction reached from the cost rather than from the
+      syntax. The closed half is exempt for the same reason it is the rule: a
+      closed constraint passes nothing, so `zero = 0` keeps `Num a => a`.
 
-      Recorded rather than remembered: `corpus/reject/inferred-constraint` pins
-      the message and two `harness/repl` sessions record the two shapes.
+      §G29.6 said closing it meant "the elaborator's answers reaching the
+      solver", which is D113's phase-after-unification design. **That was
+      wrong** and the estimate is worth keeping: the missing piece was not a
+      phase but a scope — the elaborator was asking one question per use site
+      when the question is one per module. About 300 non-comment lines over
+      seven modules, no new phase, and `Ord` stayed out of the unifier.
+
+      What it unblocked, which is what §G30.2 said was the point: six
+      workarounds came out of three vendored packages, `core`'s `Random`
+      included, and only those three modules' Core moved.
 
 - [ ] **What `Ord` costs at runtime is not measured** (§G29.8, 2026-09-08).
       Every `<` is a `compare` and an `Order` now, `Array.sort` is
@@ -1226,6 +1231,31 @@ from a run.
       unifier's vocabulary (§G21.3), so the only non-defaultable sets are
       `Appendable`'s and D13 deletes those. It becomes reachable, and therefore
       writable, in verb 7.
+
+      *__Reachable now__ (§G33.2, D137, 2026-09-08), and with a program that
+      says so: `empty = Set.fromArray []` is a value whose only constraint is an
+      open class, so §0's rule has no candidate to close it with. What it
+      reports is `UNCONSTRAINED TYPE VARIABLE`, which is true and whose
+      suggested fix — write the context down — works. The message §0 asks for
+      is still owed.*
+
+- [ ] **An inferred closed constraint does not reach Core** (§G33.5,
+      2026-09-08). `countDown`'s published annotation says `(Num a, Ord a) =>`
+      and its `Core.TForall` names only `Ord`, because `Core.Lower` reads the
+      elaborator's answer and the elaborator only ever sees open classes. Not a
+      regression — an unannotated definition's Core type has never carried a
+      closed constraint, and `zero = 0` still lowers as `zero : number` with no
+      quantifier at all — but half a context reaching Core is worse to explain
+      than none of it. The closed half is on the solved annotation, so what is
+      missing is a merge, at the one place that has both.
+
+- [ ] **A signature may promise more than it delivers, in dead code** (§G33.1,
+      2026-09-08). `f : a -> Bool` with an unused `let g y = x <= y` in its body
+      compiles: `g` gets an inferred `Ord a` and a witness parameter that
+      nothing ever supplies. Sound — the parameter is never applied, and any
+      *use* of `g` is refused — and looser than GHC, which rejects it outright.
+      It is the cost of `quantifier` not consulting an enclosing signature,
+      which it cannot do by name (§G33.3) and has no other handle for.
 
 - [x] **A method call at a type variable is not compiled** (§G23.4, 2026-09-07).
       Inside `f : Sizey a => a -> Int`, and inside the body of

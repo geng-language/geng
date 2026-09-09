@@ -1,10 +1,13 @@
 # targets: geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
-# why: `Set.fromArray [3, 1, 2]` is `Set number` at the REPL's top level, and
-# `Set.fromArray` needs an `Ord` instance the element type does not name yet.
-# The value half of §G29.6: the answer here is not an inferred context but
-# `classes.md` §0's defaulting, which D128 deliberately does not apply to a
-# variable the environment mentions.
-# resolved-by: M1b — an inferred context (`docs/m1b-classes.md` §G29.6)
+# why: `Set.fromArray [3, 1, 2]` is a `Set Int` here and a `Set number` in
+# stock. `Set.fromArray` needs `Ord`, which is an open class in the fork, and
+# this entry is a value — so `classes.md` §0's rule closes the element type
+# instead of handing the value a witness parameter and making it a function
+# (`docs/m1b-classes.md` §G33.2).
+# The `Dict.set` line above is why the rule has to be this precise: its
+# `number` is the *value* type, which nothing constrains, so it generalizes and
+# both agree.
+# resolved-by: never — this is the fork (`docs/m1b-classes.md` §G33)
 ---- Gren 0.6.6 -----------------------------------------------------------------
 Say :help for help and :exit to exit!
 --------------------------------------------------------------------------------
@@ -13,15 +16,6 @@ Say :help for help and :exit to exit!
 > Posix 0 : Time.Posix
 > Seed { increment = 1013904223, state = 1208087437 } : Random.Seed
 > Dict.fromArray [{ key = "a", value = 1 }] : Dict.Dict String number
-> > "Dict.fromArray [{ key = \"a\", value = 1 }]" : String
+> Set.fromArray [1, 2, 3] : Set.Set Int
+> "Dict.fromArray [{ key = \"a\", value = 1 }]" : String
 >
--- UNCONSTRAINED TYPE VARIABLE -------------------------------------------- REPL
-
-`fromArray` needs an `instance Ord`, and here it is used at the type variable
-`number`:
-
-8|   Set.fromArray [3, 1, 2]
-     ^^^^^^^^^^^^^
-I pick an instance from the type, and `number` does not say which one. Writing
-`Ord number =>` in the signature of the definition this is in says that the
-caller supplies it.

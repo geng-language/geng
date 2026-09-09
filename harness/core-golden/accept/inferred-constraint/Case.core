@@ -1,0 +1,230 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+firstOver : Basics.Int
+firstOver =
+  app
+    Basics.apR
+    app
+      Array.foldl
+      \item, acc ->
+        case
+          app
+            Basics.or
+            app
+              witapp
+                Basics.ge
+                Basics.$i$Ord$Int
+              access .found
+                acc
+              0int
+            app
+              witapp
+                Basics.lt
+                Basics.$i$Ord$Int
+              item
+              6int
+        of
+          Basics.True#0 ->
+            update
+              acc
+              .i =
+                app
+                  Basics.add
+                  access .i
+                    acc
+                  1int
+          Basics.False#1 ->
+            record
+              .found =
+                access .i
+                  acc
+              .i =
+                app
+                  Basics.add
+                  access .i
+                    acc
+                  1int
+
+      record
+        .found =
+          app
+            Basics.negate
+            1int
+        .i =
+          0int
+      array
+        4int
+        5int
+        9int
+        2int
+    \acc ->
+      case
+        app
+          witapp
+            Basics.lt
+            Basics.$i$Ord$Int
+          access .found
+            acc
+          0int
+      of
+        Basics.True#0 ->
+          access .i
+            acc
+        Basics.False#1 ->
+          access .found
+            acc
+
+
+show : (Array.Array Basics.Int -> String.String)
+show =
+  \items ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromInt
+        items
+
+showFloats : (Array.Array Basics.Float -> String.String)
+showFloats =
+  \items ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromFloat
+        items
+
+sorted : Array.Array Basics.Int
+sorted =
+  app
+    Set.toArray
+    app
+      witapp
+        Set.fromArray
+        Basics.$i$Ord$Int
+      array
+        3int
+        1int
+        2int
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "inferred, at Int"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Helper.countDown
+              Basics.$i$Ord$Int
+            4int
+    record
+      .name =
+        "inferred, at Float"
+      .value =
+        app
+          Case.showFloats
+          app
+            witapp
+              Helper.countDown
+              Basics.$i$Ord$Float
+            2.5f64
+    record
+      .name =
+        "inferred, one deep"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Helper.countDown
+              Basics.$i$Ord$Int
+            1int
+    record
+      .name =
+        "inferred inside a let"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Helper.atLeastOne
+              Basics.$i$Ord$Int
+            array
+              3int
+              1int
+              2int
+    record
+      .name =
+        "and at another type"
+      .value =
+        app
+          Case.showFloats
+          app
+            witapp
+              Helper.atLeastOne
+              Basics.$i$Ord$Float
+            array
+              0.5f64
+              2.5f64
+    record
+      .name =
+        "a value takes the default"
+      .value =
+        app
+          Case.show
+          Case.sorted
+    record
+      .name =
+        "a value pinned by its use"
+      .value =
+        app
+          String.fromInt
+          Case.firstOver
+    record
+      .name =
+        "and the use agrees"
+      .value =
+        app
+          Case.show
+          app
+            Array.dropFirst
+            Case.firstOver
+            array
+              5int
+              6int
+              7int
+    record
+      .name =
+        "a closed constraint still generalizes"
+      .value =
+        app
+          Basics.append
+          app
+            String.fromInt
+            app
+              Basics.add
+              Helper.zero
+              1int
+          app
+            Basics.append
+            "/"
+            app
+              String.fromFloat
+              app
+                Basics.add
+                Helper.zero
+                1.5f64
+

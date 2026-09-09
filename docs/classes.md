@@ -98,6 +98,36 @@ error** for a variable that is unresolved and not defaultable. Nothing produces
 one until a declared class's constraint reaches the unifier, which is `core`'s
 rewrite.
 
+*Amended again, 2026-09-08 — `m1b-classes.md` §G33, D137.* The rule has a third
+place to fire, and it is the one that makes it a rule about **open** classes as
+well as closed ones.
+
+An unannotated definition may need an instance nobody wrote a context for. When
+it takes arguments, the context is inferred and it stays polymorphic (D136);
+when it takes none, it is **this rule that closes its variable**, because a
+witness is a value that has to be passed and a definition that takes no
+arguments would have to become a function to receive one:
+
+> `Set.fromArray [3, 1, 2]` is a `Set Int`. `Ord a => Set a` is the other
+> answer, and it is a recipe for a set rather than a set — recomputed at every
+> use, and shown as `<function>`.
+
+Three consequences worth stating here rather than leaving to the section that
+built it:
+
+- **The closed half is exempt, and not as a special case.** `zero = 0` keeps
+  `Num a => a` because a closed constraint passes no witness, so nothing about
+  the value's shape would change. What decides is whether the context costs a
+  parameter, not which class it names.
+- **A written context is never touched.** `empty : Ord a => Set.Set a` is the
+  author asking for the function-of-a-witness this rule declines to invent, and
+  it compiles.
+- **The ambiguity error is still owed, and now reachable.** `empty =
+  Set.fromArray []` has `Ord a` and no closed class, so no candidate admits it —
+  which is exactly the case above that this section calls an ambiguity error.
+  What it reports is `UNCONSTRAINED TYPE VARIABLE`, which is true and whose
+  suggested fix works, but it is not the message §0 asks for.
+
 ### 0.1 Alternatives considered
 
 **Reject ambiguity as a hard error.** `inspect (1 + 2)` would demand an

@@ -133,7 +133,7 @@ def warm(target, work: Path, timeout: int) -> None:
         subprocess.run(
             target.compile_cmd("Warm", None),
             cwd=work,
-            env=target.env(),
+            env=target.repl_env(),
             capture_output=True,
             timeout=timeout,
         )
@@ -160,7 +160,7 @@ def transcript(target, session: Session, timeout: int) -> str:
     proc = subprocess.run(
         target.repl_cmd(),
         cwd=work,
-        env=target.env(),
+        env=target.repl_env(),
         input=session.stdin().encode("utf-8"),
         capture_output=True,
         timeout=timeout,

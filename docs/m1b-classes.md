@@ -2618,6 +2618,8 @@ next class to reach a kernel-called function should be checked against
 ### G29.6 · An unannotated definition cannot carry an inferred constraint
 
 This is the gap the flag day opened, and it is bigger than a footnote.
+**Closed the same day, in §G33** (D136, D137) — including the last paragraph's
+estimate of what closing it would take, which was wrong.
 
 ```gren
 countDown n =
@@ -2891,6 +2893,11 @@ each with a comment naming §G29.6 so the annotation is removable when it closes
 Registered, not solved: this is the second package in two days to need edits,
 and the first that is a *tool* rather than a library.
 
+*Removed the same day (§G33.5). Both of them, and the four in `core` and
+`node`, and the two locals here are the two shapes §G29.6 named — `firstBreak`
+is a value that takes §0's default and `anyLaterSiblingStartsAtOrBefore` is a
+function whose context is inferred.*
+
 ## G31 · D133 · A class may have no body
 
 `classes.md` §1.2 writes the closed classes with no methods:
@@ -3119,3 +3126,249 @@ first. Measured by writing `instance Num Bool` into `core`:
 declared names" and asks what replaced them, including the two facts a
 qualified-name table has that a spelling did not: `Basics.Eq` is *not* in it, and
 a `Num` declared in another module is a different class.
+
+## G33 · An unannotated definition carries the context it needs
+
+2026-09-08. `countDown n = if n <= 0 then [] else Array.pushLast n (countDown (n
+- 1))` compiles, at `Int` and at `Float` and across a module boundary, and no
+line of it says `(Num a, Ord a) =>`.
+
+```
+countDown : forall number. (Basics.Ord number) => (number -> Array.Array number)
+countDown =
+  \wit $w0 ->
+    \n -> …
+```
+
+§G29.6 registered this as a gap and §G30.2 said it was a blocker: the fork's own
+formatter is one of the packages that stopped compiling without it, and every
+third-party package would want the same. It is closed, and the two shapes §G29.6
+described get the two different answers it predicted they would want. What it
+did **not** predict is that the answer would fit inside the elaborator: §G29.6
+said closing it "means the elaborator's answers reaching the solver", which is
+D113's phase-after-unification design. It does not. An open class left the
+unifier with D130 and never went back; what was missing was that the elaborator
+was answering one question per use site when the question is one per *module*.
+
+### G33.1 · D136 · A function's context is inferred, and the elaborator is a fixpoint
+
+**D136: an unannotated definition that takes arguments carries the context the
+elaborator infers for it. `Type.Resolve.run` passes over the module until
+nothing new is inferred, and a pass that learned nothing is a pass whose errors
+are real.**
+
+The elaborator already computes, at every use of a constrained name, which
+instance discharges it — and reports `UNCONSTRAINED TYPE VARIABLE` when the
+answer is a type variable the definition does not say has one. **That report is
+the input.** When the definition it is in wrote no signature, "this constraint
+is at a variable nobody constrained" is not a fact about the program; it is the
+definition's own context, arriving from the one place that can see it.
+
+So `refuse` attributes rather than reports, and `run` asks again:
+
+- Contexts only grow, and a definition's type has finitely many variables, so it
+  terminates. There is no iteration cap and there is nothing to tune.
+- A caller sees a definition's context one pass after the definition does, so
+  **recursion and mutual recursion need no special case**. `countDown`'s own
+  recursive call is a use of the definition being inferred; it resolves on the
+  second pass, and that is all the second pass is for.
+- Reporting is not a separate mode, because a pass that attributed nothing
+  attributed nothing *to anything* — every error it collected is an error.
+
+Three smaller decisions inside it, each of which was wrong at least once first:
+
+**The quantifier is an enclosing definition, chosen outermost-first.** A
+variable that is in an inner definition's type and in an outer one's is the
+outer one's — the inner is monomorphic in it — so attributing it there gives the
+inner definition no witness parameter it does not need, and the inner body finds
+the outer's parameter in scope already. Innermost-first also compiles; it just
+abstracts `g` over a witness that `f` is standing right there holding.
+
+**An annotated definition is not a quantifier.** A signature says what a
+definition's callers supply, so a constraint at one of its own variables that it
+does not name is the error it has always been — `f : a -> Bool; f x = x <= x` is
+still refused, and unchanged.
+
+**But an enclosing signature does not veto one either**, and this cost a
+detour. The first version of `quantifier` refused to attribute anything at a
+variable an enclosing annotation had named, so that `f : a -> Bool` with a
+`let g y = x <= y` inside it would report at the operator rather than at the
+call. It broke `core`: `Random.weighted : { weight : Float, value : a } -> …`
+has an unannotated `normalize` in it whose own inferred variable is *also*
+called `a`, because a use of `abs : (Num a, Ord a) => a -> a` makes a flexible
+variable carrying that signature's name (§G33.3). The veto was consulting a
+spelling, and `a` is the commonest spelling there is. What it bought was where
+an error is reported, not whether: a constraint attributed to an inner
+definition still has to be discharged by whatever calls it, and nothing outside
+can. Measured, on `f : a -> Bool` with `let g y = x <= y in g x`:
+
+```
+`g` needs an `instance Ord`, and here it is used at the type variable `a`:
+
+10|     g x
+```
+
+which names the right signature to fix. **Registered:** if that inner `g` is
+never used, the module compiles — a signature promising more than it delivers,
+in dead code, with a witness parameter nothing ever supplies. Sound, and looser
+than GHC, which rejects it.
+
+### G33.2 · D137 · A value's context is not inferred — §0's rule closes it
+
+**D137: an unannotated definition that takes no arguments does not carry an
+inferred open constraint. `classes.md` §0's rule closes its variable instead,
+and if no candidate admits it the program is refused.**
+
+`Set.fromArray [3, 1, 2]` is the sharp case §G29.6 named, and the reason it is
+sharp is not that a context cannot be inferred for it. One can:
+`(Num a, Ord a) => Set a` is its principal type, and inferring it compiles.
+The reason is what that *is*:
+
+| | with the context | with §0's rule |
+|---|---|---|
+| what it is | a function of a witness | a `Set Int` |
+| when it runs | afresh at every use | once |
+| at the REPL | `<function> : Set.Set number` | `Set.fromArray [1,2,3] : Set.Set Int` |
+
+**A witness parameter turns a value into a function, and nothing the author
+wrote asked for that.** That is the whole of the rule, and it is also why the
+closed half is exempt rather than special-cased: `zero = 0` keeps `Num a => a`
+because a closed constraint passes no witness (§G32.3), so nothing about its
+shape would change. The line is drawn on what the context *costs*, not on what
+kind of class it names.
+
+It is Haskell's monomorphism restriction, arrived at from the other end and
+milder for it — there is no need to say "a simple pattern binding", because the
+thing being avoided is nameable directly.
+
+Three things it is not:
+
+- **Not a restriction on what an author may write.** `empty : Ord a => Set.Set
+  a` compiles; a written context on a value is the author asking for exactly
+  the function-of-a-witness the rule declines to invent. Measured.
+- **Not a loss where a later use pins the variable.** `firstOver` in
+  `accept/inferred-constraint` — the fold-with-a-counter shape that stopped the
+  formatter (§G30.2) — is an `Int` because §0 says so, and the
+  `Array.dropFirst firstOver …` below it agrees. Inferring a context there also
+  works; defaulting gets the same answer for less.
+- **Not blind to which variable is which.** `Dict.set "a" 1 Dict.empty` at the
+  REPL still prints `Dict.Dict String number`: that `number` is the *value*
+  type, which nothing constrains, so it generalizes. Only a variable an open
+  class is waiting on is closed.
+
+**A value with no default is refused, and the message is the old one.** `empty =
+Set.fromArray []` has `Ord a` and no closed class, so no candidate admits it and
+§0 calls that an ambiguity error. Nothing produces an ambiguity error yet — that
+is still §0's open item — so what it says is `UNCONSTRAINED TYPE VARIABLE`, which
+is true, and whose suggested fix works.
+
+**Where it happens is `Compile`, and it took two goes.** The elaborator cannot
+default anything: the types are the solver's and it only reads them. So
+`Resolve.run` answers one of three things — `Answered`, `Refused`, or
+`Defaulted`, which names the variables §0 has to close — and `Compile` applies
+the substitution and asks again. Each round replaces at least one variable with
+a type that has none, so there are at most as many rounds as the module has
+constrained variables. `Type.Solve.Solved` grew a `_defaults` field for it,
+because `Type.Class` is the table the rule is read off and the solver is where
+that table is already consulted.
+
+### G33.3 · A type variable's name is not an identity, and a substitution has to know it
+
+The first version of the defaulting substitution applied `number := Int` to the
+whole module's node types. It monomorphized `countDown`, which had nothing to do
+with the value being defaulted.
+
+**Two variables in one module can share a name, and neither of the two reasons
+is a defect.** `Type.Type.keepName` says the first one out loud: node types are
+every node in the module at once, two definitions each writing `a` in their own
+signature is ordinary, and renaming there would make a body's type disagree with
+the signature it is checked against — which is exactly what a witness parameter
+is looked up by (§G26). The second is that instantiating a signature copies its
+variable *names* along with its structure, so every use of `abs : (Num a, Ord
+a) => a -> a` puts another variable called `a` into the module.
+
+So a substitution is scoped to the definition that asked for it. That is not a
+compromise: the variable an unannotated definition quantifies occurs in that
+definition's own nodes and nowhere else — every use of it elsewhere is a copy —
+so those nodes are the whole of where the substitution belongs.
+`Canonicalize.NodeId.defNodes` already computes them and now exports.
+
+**A second finding, fixed on the way past.** `varNames` marks each variable it
+visits with `getVarNamesMark`, which is the constant `Mark 0`, so a variable one
+walk has visited is invisible to every later one. That is right for
+`toAnnotation`, which is asked about each definition's type once. It is wrong
+for `toNodeTypes`, which runs *after* all of them and was therefore collecting
+almost nothing — and what it collects is the set of names a freshly invented one
+has to avoid. So the module-wide naming pass could invent a name another
+variable in the module already had. `toNodeTypes` takes a mark of its own now.
+Measured: **no corpus module's Core moved**, which is the honest report — the
+bug was latent, this pass did not depend on fixing it, and it is fixed because
+the naming does what its own comment says it does.
+
+### G33.4 · What the strict specializer cannot be asked about a REPL
+
+`geng-hs-spec` sets `GENG_SPECIALIZE_STRICT=1`, and D127 puts its question to a
+*linked program*: after specialization, does anything reachable still carry a
+witness node? For a program the roots are `main`, which is never constrained, so
+a witness left behind is the pass giving up.
+
+A REPL session's roots are its declarations, and one of those may now be
+constrained on purpose. `countDown` at the REPL keeps its witness parameter
+because the call site that would fix it is an entry the user has not typed yet:
+
+```
+GENG_SPECIALIZE_STRICT: 2 reachable binding(s) still carry a witness…
+  gren-lang/core:Basics.le
+  author/project:Gren_Repl.countDown
+```
+
+Nothing is wrong. `harness/run.py` grew `Target.repl_env`, and `geng-hs-spec`
+drops the flag there — the pass still runs, so the target is still the
+specialized one; what it drops is an assertion about a shape a REPL cannot have.
+It could not fire before this change, because before it no unannotated
+declaration could be constrained.
+
+### G33.5 · What moved, measured
+
+**About 300 lines that are not comments, over seven modules** —
+`Type/Resolve.hs` 182 of them, `Compile.hs` 49, `Core/Lower/Expression.hs` 24,
+`Type/Type.hs` 28, `Type/Solve.hs` 9, `Core/Lower/Module.hs` 7,
+`Canonicalize/NodeId.hs` 1.
+
+**The corpus.** 210 case-runs, 0 failures. `reject/inferred-constraint` is
+**`accept/inferred-constraint`**, two modules, nine rows: the function shape at
+two types and across a module boundary, the recursive call, an inferred context
+reaching a definition nested inside one, both value shapes, and `zero` staying
+polymorphic beside them. Nothing else in the corpus moved, with or without
+`--optimize`.
+
+**The workarounds came out, which is the evidence that matters.** Five
+annotations and one inlining, in three vendored packages:
+
+| | |
+|---|---|
+| `core` | `Random.weighted`'s `normalize`, un-inlined back to what upstream wrote |
+| `node` | `HttpServer.dictFromPairs`'s `mapper`, `FileSystem.onEffects`'s `taskStopper` and `taskSpawner` |
+| `gren-format-lib` | `CommentBox`'s `firstBreak` (a value — §0's rule), `Comments`' `anyLaterSiblingStartsAtOrBefore` (a function — an inferred context) |
+
+Three modules' Core moved in `deps.sha256` and they are exactly those three
+files. **Every corpus module's Core is byte-identical**, which is the claim that
+an unconstrained definition's lowering is untouched.
+
+**The REPL gate's two §G29.6 divergences are gone and two permanent ones
+replace them**, both D137: `countDown 5` is `Array Int` where stock is `Array
+number`, and `Set.fromArray [3, 1, 2]` is `Set.Set Int` where stock is `Set.Set
+number`. Stock needs no rule for either, because `number` entailed `comparable`
+inside its unifier. The `countDown` *declaration* on the line above does not
+diverge: it is a function, so it stays polymorphic in both.
+
+**The wire gate counted the new nodes**: `wit_lam` 54 → 60, `wit_app` 221 →
+239, over 84 modules instead of 82.
+
+**Registered, not fixed.** An inferred *closed* constraint is published but does
+not reach Core: `countDown`'s interface entry says `(Num a, Ord a) =>` and its
+`Core.TForall` names only `Ord`, because `Core.Lower` reads the elaborator's
+answer and the elaborator only ever sees open classes. Unannotated definitions
+have always been this way — `zero = 0` lowers as `zero : number` with no
+quantifier at all — so nothing regressed; what is new is that half of a context
+now reaches Core and half does not, which is worse to explain than either.

@@ -1,11 +1,14 @@
 # targets: geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
-# why: `countDown n = if n <= 0 …` has no annotation, so its numeric argument
-# generalizes and the `Ord` its `<=` needs has nowhere to be written down. An
-# unannotated definition's type is the solver's and comes back with an empty
-# constraint list, so the elaborator has no witness to reach for.
-# `corpus/reject/inferred-constraint` is the same program with the message
-# pinned.
-# resolved-by: M1b — an inferred context (`docs/m1b-classes.md` §G29.6)
+# why: `countDown 5` prints `Array Int` where stock prints `Array number`.
+# `countDown n = if n <= 0 …` needs `Ord`, which is an open class in the fork,
+# and the REPL's entry for it is a value — so `classes.md` §0's rule closes its
+# variable rather than publishing a context that would make a value a function
+# (`docs/m1b-classes.md` §G33.2). Stock has no such rule to reach for, because
+# `number` entailed `comparable` inside its unifier.
+# The declaration above it is the same program and it does not diverge:
+# `countDown` itself is a function, so its context is inferred and it stays
+# polymorphic. `corpus/accept/inferred-constraint` is both halves as a program.
+# resolved-by: never — this is the fork (`docs/m1b-classes.md` §G33)
 ---- Gren 0.6.6 -----------------------------------------------------------------
 Say :help for help and :exit to exit!
 --------------------------------------------------------------------------------
@@ -16,30 +19,7 @@ Say :help for help and :exit to exit!
 > { x = 0, y = 0 } : { x : number, y : number1 }
 > <function> : Array number -> number
 > 15 : number
-> > > <function> : number -> number
+> <function> : number -> Array number
+> [1, 2, 3, 4, 5] : Array Int
+> <function> : number -> number
 >
--- UNCONSTRAINED TYPE VARIABLE -------------------------------------------- REPL
-
-`<=` needs an `instance Ord`, and here it is used at the type variable `number`:
-
-5| countDown n = if n <= 0 then [] else Array.pushLast n (countDown (n - 1))
-                    ^^^^^^
-I pick an instance from the type, and `number` does not say which one. Writing
-`Ord number =>` in the signature of the definition this is in says that the
-caller supplies it.
-
--- NAMING ERROR ----------------------------------------------------------- REPL
-
-I cannot find a `countDown` variable:
-
-9|   countDown 5
-     ^^^^^^^^^
-These names seem close though:
-
-    Cmd.none
-    Sub.none
-    double
-    identity
-
-Hint: Read <https://github.com/gren-lang/compiler/blob/0.6.6/hints/imports.md>
-to see how `import` declarations work in Gren.

@@ -1,0 +1,42 @@
+module Helper exposing (atLeastOne, countDown, zero)
+
+{-| The definitions nobody annotated, in a module of their own so that every use
+of them crosses a boundary.
+
+An inferred context is a published one. `countDown`'s interface entry says
+`(Num a, Ord a) =>` even though no line here writes it, and the importer is what
+resolves it and hands the witness over — which is the same path a written
+context takes (`m1b-classes.md` §G26), reached without a signature.
+
+-}
+
+
+{-| The function shape. `<=` is `Ord a =>` and `-` is `Num a =>`, and this
+definition is written with neither, so the context is inferred and it stays
+polymorphic. The recursive call is a use of the definition being inferred, which
+is why the elaborator's answer is a fixpoint rather than one pass.
+-}
+countDown n =
+    if n <= 0 then
+        []
+
+    else
+        Array.pushLast n (countDown (n - 1))
+
+
+{-| An inferred context reaching a definition nested inside one: `keepOver` needs
+`Ord` at a variable `atLeastOne` is the quantifier of, so the witness it uses is
+the one `atLeastOne` was passed rather than one of its own.
+-}
+atLeastOne items =
+    let
+        keepOver limit =
+            Array.keepIf (\item -> item >= limit) items
+    in
+    keepOver 1
+
+
+{-| A value whose only constraint is closed, which costs a caller nothing — so
+it stays polymorphic and is used at two types below. -}
+zero =
+    0

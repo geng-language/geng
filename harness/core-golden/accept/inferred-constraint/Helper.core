@@ -1,0 +1,64 @@
+module Helper
+
+-- exports
+  Helper.atLeastOne
+  Helper.countDown
+  Helper.zero
+
+-- files
+  0 Helper
+
+atLeastOne : forall number. (Basics.Ord number) => (Array.Array number -> Array.Array number)
+atLeastOne =
+  \wit $w1 ->
+    \items ->
+      let
+        keepOver =
+          \limit ->
+            app
+              Array.keepIf
+              \item ->
+                app
+                  witapp
+                    Basics.ge
+                    $w1
+                  item
+                  limit
+              items
+      in
+        app
+          keepOver
+          1int
+
+countDown : forall number. (Basics.Ord number) => (number -> Array.Array number)
+countDown =
+  \wit $w0 ->
+    \n ->
+      case
+        app
+          witapp
+            Basics.le
+            $w0
+          n
+          0int
+      of
+        Basics.True#0 ->
+          array
+        Basics.False#1 ->
+          app
+            Array.pushLast
+            n
+            app
+              witapp
+                Helper.countDown
+                $w0
+              app
+                Basics.sub
+                n
+                1int
+
+
+zero : number
+zero =
+  0int
+

@@ -263,6 +263,11 @@ class GrenJsTarget(Target):
         """
         return self.gren() + ["repl"]
 
+    def repl_env(self) -> dict[str, str]:
+        """The environment a REPL session runs under, which is the same one
+        unless the target asserts something a session cannot satisfy."""
+        return self.env()
+
 
 class StockGren(GrenJsTarget):
     """The published compiler, from devbox. The pre-fork baseline.
@@ -396,6 +401,26 @@ class GengSpecialize(GengHaskell):
         # target's flag rather than an ordinary build's — what it turns into a
         # standing gate is that the pass is *complete* on every case here.
         e["GENG_SPECIALIZE_STRICT"] = "1"
+        return e
+
+    def repl_env(self) -> dict[str, str]:
+        """The same, without the strict check.
+
+        D127 asks whether a *linked program* still carries a witness node, and
+        a program's roots are `main` — never constrained, so a witness left
+        behind is the pass giving up. A REPL session's roots are its
+        declarations, and one of those may be constrained on purpose:
+        `countDown n = if n <= 0 …` publishes the context §G33 infers for it,
+        and it has to keep the witness parameter because the call site that
+        would fix it is an entry the user has not typed yet. Asking the
+        program's question of a session would make an inferred context look
+        like a defect in the pass.
+
+        The pass itself still runs, so this target is still the specialized
+        one; what it drops is an assertion about a shape a REPL cannot have.
+        """
+        e = self.env()
+        e.pop("GENG_SPECIALIZE_STRICT", None)
         return e
 
 

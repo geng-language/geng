@@ -1,0 +1,78 @@
+module Case exposing (results)
+
+import Helper exposing (atLeastOne, countDown, zero)
+import Set
+
+{-| A definition nobody annotated may still need an instance, and the two shapes
+of that want opposite answers (`m1b-classes.md` §G33).
+
+A **function** stays polymorphic and the context is inferred: `Helper.countDown`
+compares its argument and subtracts from it, so its type is
+`(Num a, Ord a) => a -> Array a` and this module supplies the instance at two
+different types.
+
+A **value** does not. Giving one a witness would make it a function — computed
+afresh at every use rather than once, and shown as `<function>` rather than as
+what it is — so `classes.md` §0's rule closes its variable instead. `sorted` is
+a `Set Int` and not an `Ord a => Set a`; `firstOver` is an `Int`, and what says
+so is the `Array.dropFirst` two rows below it rather than anything in its own
+body.
+
+The two are not a special case of each other. `zero` is a value too and stays
+polymorphic, because the constraint a literal puts on it is *closed*: there is
+no witness to pass, so nothing about its shape would change. That is the line
+the rule is drawn on.
+
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "inferred, at Int", value = show (countDown 4) }
+    , { name = "inferred, at Float", value = showFloats (countDown 2.5) }
+    , { name = "inferred, one deep", value = show (countDown 1) }
+    , { name = "inferred inside a let", value = show (atLeastOne [ 3, 1, 2 ]) }
+    , { name = "and at another type", value = showFloats (atLeastOne [ 0.5, 2.5 ]) }
+    , { name = "a value takes the default", value = show sorted }
+    , { name = "a value pinned by its use", value = String.fromInt firstOver }
+    , { name = "and the use agrees", value = show (Array.dropFirst firstOver [ 5, 6, 7 ]) }
+    , { name = "a closed constraint still generalizes", value = String.fromInt (zero + 1) ++ "/" ++ String.fromFloat (zero + 1.5) }
+    ]
+
+
+{-| The value shape, with nothing to pin it: §0 makes it `Int`. -}
+sorted =
+    Set.toArray (Set.fromArray [ 3, 1, 2 ])
+
+
+{-| The value shape, pinned by a later use. A fold whose accumulator is a record
+of counters seeded with literals and compared with `>=` is the shape that stopped
+the formatter compiling (`m1b-classes.md` §G30.2). -}
+firstOver =
+    Array.foldl
+        (\item acc ->
+            if acc.found >= 0 || item < 6 then
+                { acc | i = acc.i + 1 }
+
+            else
+                { i = acc.i + 1, found = acc.i }
+        )
+        { i = 0, found = -1 }
+        [ 4, 5, 9, 2 ]
+        |> (\acc ->
+                if acc.found < 0 then
+                    acc.i
+
+                else
+                    acc.found
+           )
+
+
+show : Array Int -> String
+show items =
+    String.join "," (Array.map String.fromInt items)
+
+
+showFloats : Array Float -> String
+showFloats items =
+    String.join "," (Array.map String.fromFloat items)
