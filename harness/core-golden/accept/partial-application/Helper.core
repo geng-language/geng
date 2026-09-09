@@ -23,6 +23,10 @@ derived instance Basics.Ord Helper.Pair
   compare =
     Helper.$i$Ord$Pair$compare
 
+derived instance Inspect.Inspect Helper.Pair
+  inspect =
+    Helper.$i$Inspect$Pair$inspect
+
 
 $i$Eq$Pair$eq : (Helper.Pair, Helper.Pair -> Basics.Bool)
 $i$Eq$Pair$eq =
@@ -61,6 +65,46 @@ $i$Eq$Pair =
   record
     .eq =
       Helper.$i$Eq$Pair$eq
+
+$i$Inspect$Pair$inspect : (Helper.Pair -> String.String)
+$i$Inspect$Pair$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $c0) ->
+        app
+          Inspect.ctor
+          "Pair"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "a"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .a
+                          $c0
+                  record
+                    .name =
+                      "b"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .b
+                          $c0
+
+
+$i$Inspect$Pair : { inspect : (Helper.Pair -> String.String) }
+$i$Inspect$Pair =
+  record
+    .inspect =
+      Helper.$i$Inspect$Pair$inspect
 
 $i$Ord$Pair$compare : (Helper.Pair, Helper.Pair -> Basics.Order)
 $i$Ord$Pair$compare =

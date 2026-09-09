@@ -21,6 +21,10 @@ derived instance Basics.Ord Case.Shape
   compare =
     Case.$i$Ord$Shape$compare
 
+derived instance Inspect.Inspect Case.Shape
+  inspect =
+    Case.$i$Inspect$Shape$inspect
+
 
 rec $i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
 $i$Eq$Shape =
@@ -95,6 +99,73 @@ $i$Eq$Shape$eq =
           _ ->
             Basics.False#1
 
+
+
+rec $i$Inspect$Shape : { inspect : (Case.Shape -> String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Case.$i$Inspect$Shape$inspect
+
+rec $i$Inspect$Shape$inspect : (Case.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Dot#0 ->
+        app
+          Inspect.ctor
+          "Dot"
+          array
+      (Case.Line#1 $c0) ->
+        app
+          Inspect.ctor
+          "Line"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Int$inspect
+                $c0
+      (Case.Box#2 $c0) ->
+        app
+          Inspect.ctor
+          "Box"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "h"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .h
+                          $c0
+                  record
+                    .name =
+                      "w"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .w
+                          $c0
+      (Case.Group#3 $c0) ->
+        app
+          Inspect.ctor
+          "Group"
+          array
+            app
+              Inspect.arg
+              app
+                witapp
+                  Inspect.$i$Inspect$Array$inspect
+                  Case.$i$Inspect$Shape
+                $c0
 
 
 rec $i$Ord$Shape : { compare : (Case.Shape, Case.Shape -> Basics.Order) }

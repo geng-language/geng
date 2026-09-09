@@ -18,6 +18,10 @@ derived instance Basics.Ord Case.Local
   compare =
     Case.$i$Ord$Local$compare
 
+derived instance Inspect.Inspect Case.Local
+  inspect =
+    Case.$i$Inspect$Local$inspect
+
 
 $i$Eq$Local$eq : (Case.Local, Case.Local -> Basics.Bool)
 $i$Eq$Local$eq =
@@ -56,6 +60,46 @@ $i$Eq$Local =
   record
     .eq =
       Case.$i$Eq$Local$eq
+
+$i$Inspect$Local$inspect : (Case.Local -> String.String)
+$i$Inspect$Local$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Local#0 $c0) ->
+        app
+          Inspect.ctor
+          "Local"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "on"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Bool$inspect
+                        access .on
+                          $c0
+                  record
+                    .name =
+                      "tag"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$String$inspect
+                        access .tag
+                          $c0
+
+
+$i$Inspect$Local : { inspect : (Case.Local -> String.String) }
+$i$Inspect$Local =
+  record
+    .inspect =
+      Case.$i$Inspect$Local$inspect
 
 $i$Ord$Local$compare : (Case.Local, Case.Local -> Basics.Order)
 $i$Ord$Local$compare =

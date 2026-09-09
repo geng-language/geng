@@ -18,6 +18,10 @@ derived instance Basics.Ord MainProgram.Msg
   compare =
     MainProgram.$i$Ord$Msg$compare
 
+derived instance Inspect.Inspect MainProgram.Msg
+  inspect =
+    MainProgram.$i$Inspect$Msg$inspect
+
 
 main program
   flags =
@@ -104,6 +108,25 @@ $i$Eq$Msg =
   record
     .eq =
       MainProgram.$i$Eq$Msg$eq
+
+$i$Inspect$Msg$inspect : (MainProgram.Msg -> String.String)
+$i$Inspect$Msg$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      MainProgram.Tick#0 ->
+        app
+          Inspect.ctor
+          "Tick"
+          array
+
+
+$i$Inspect$Msg : { inspect : (MainProgram.Msg -> String.String) }
+$i$Inspect$Msg =
+  record
+    .inspect =
+      MainProgram.$i$Inspect$Msg$inspect
 
 $i$Ord$Msg$compare : (MainProgram.Msg, MainProgram.Msg -> Basics.Order)
 $i$Ord$Msg$compare =

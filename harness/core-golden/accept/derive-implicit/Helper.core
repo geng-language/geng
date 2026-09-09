@@ -37,6 +37,14 @@ derived instance forall a. (Basics.Ord a) => Basics.Ord (Helper.Wrapped a)
   compare =
     Helper.$i$Ord$Wrapped$compare
 
+derived instance Inspect.Inspect Helper.Shape
+  inspect =
+    Helper.$i$Inspect$Shape$inspect
+
+derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Helper.Wrapped a)
+  inspect =
+    Helper.$i$Inspect$Wrapped$inspect
+
 
 rec $i$Eq$Shape : { eq : (Helper.Shape, Helper.Shape -> Basics.Bool) }
 $i$Eq$Shape =
@@ -151,6 +159,107 @@ $i$Eq$Wrapped =
       .eq =
         witapp
           Helper.$i$Eq$Wrapped$eq
+          $w0
+
+rec $i$Inspect$Shape : { inspect : (Helper.Shape -> String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Helper.$i$Inspect$Shape$inspect
+
+rec $i$Inspect$Shape$inspect : (Helper.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Helper.Dot#0 ->
+        app
+          Inspect.ctor
+          "Dot"
+          array
+      (Helper.Line#1 $c0) ->
+        app
+          Inspect.ctor
+          "Line"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Int$inspect
+                $c0
+      (Helper.Box#2 $c0) ->
+        app
+          Inspect.ctor
+          "Box"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "h"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .h
+                          $c0
+                  record
+                    .name =
+                      "w"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .w
+                          $c0
+      (Helper.Group#3 $c0) ->
+        app
+          Inspect.ctor
+          "Group"
+          array
+            app
+              Inspect.arg
+              app
+                witapp
+                  Inspect.$i$Inspect$Array$inspect
+                  Helper.$i$Inspect$Shape
+                $c0
+
+
+$i$Inspect$Wrapped$inspect : forall a. (Inspect.Inspect a) => (Helper.Wrapped a -> String.String)
+$i$Inspect$Wrapped$inspect =
+  \wit $w2 ->
+    \$0 ->
+      case
+        $0
+      of
+        (Helper.Wrapped#0 $c0) ->
+          app
+            Inspect.ctor
+            "Wrapped"
+            array
+              app
+                Inspect.arg
+                app
+                  access .inspect
+                    $w2
+                  $c0
+        Helper.Empty#1 ->
+          app
+            Inspect.ctor
+            "Empty"
+            array
+
+
+$i$Inspect$Wrapped : forall a. (Inspect.Inspect a) => { inspect : (Helper.Wrapped a -> String.String) }
+$i$Inspect$Wrapped =
+  \wit $w0 ->
+    record
+      .inspect =
+        witapp
+          Helper.$i$Inspect$Wrapped$inspect
           $w0
 
 rec $i$Ord$Shape : { compare : (Helper.Shape, Helper.Shape -> Basics.Order) }

@@ -150,11 +150,11 @@ Each document ends with its own obligations. Collected:
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
-The corpus today holds **34 accept cases and 15 reject cases**, run against five
-targets — 245 case-runs — by `harness/run.py`. It started as one
-entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-four of
-the forty-nine are the class cases D111–D142 brought in, and
-`corpus/README.md`'s table is the index.
+The corpus today holds **35 accept cases and 15 reject cases**, run against five
+targets — 250 case-runs — by `harness/run.py`. It started as one
+entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-five of
+the fifty are the class cases D111–D142 brought in, and `corpus/README.md`'s
+table is the index.
 
 **Expected outputs are authored, never captured** (D68). Stock Gren is a valid
 oracle only until M1b, where D2, D8 and the class signatures deliberately
@@ -1221,6 +1221,33 @@ from a run.
       byte-identical, because a derived instance nothing compares is dropped
       (§G42.2). `Inspect` is the item below and is not blocked on this.
 
+- [ ] **Ryu, which is R5's `Float` row and `String.fromFloat`'s at once**
+      (§G43.4, 2026-09-09). `inspect` at a `Float` renders `nan`, `infinity`,
+      `-infinity`, the sign of `-0.0` and a decimal point where JavaScript
+      omits one — all on top of `String.fromFloat`, which is
+      `Number.prototype.toString`. `representation.md` R5's shortest
+      round-trip and its `1.0e21` exponent form are not built, and R5 says why
+      delegating cannot work: JS and Erlang disagree on exponent rendering in
+      exactly the cases the differential harness exists to catch.
+      `corpus/accept/inspect-format` keeps to values where they agree, and
+      R6's `inspect-floats` vector case waits on this.
+
+- [ ] **`core`'s own transparent types above `String` derive no `Inspect`**
+      (§G43.6, 2026-09-09). Implicit derivation fires only where the module can
+      see the class, and `Inspect` names `String`, so `Basics`, `Maybe`,
+      `Result` and `Array` are beneath it and have their instances written in
+      `Inspect` itself. The modules *above* it — `Time`, `Json.Decode`,
+      `Bytes`, `Crypto`, `Stream` — could derive and do not, because they do
+      not import `Inspect`. One import each; mechanical, and deliberately not
+      in the same commit as the class.
+
+- [ ] **`Debug.toString` is still there** (§G43.6, 2026-09-09).
+      `syntax.md` S8 and D66 say it goes and D16 says `inspect` replaces it.
+      `inspect` exists now, so this is a flag day rather than a blocked item:
+      delete `toString`, delete `Gren/Kernel/Debug.js`'s tag-matching for
+      `Dict` and `Set` — which `Inspect`'s instances have already replaced —
+      and find every use.
+
 - [ ] **`Ord` for `Dict` and `Set`** (§G42.5, 2026-09-09). §G41 wrote their
       `Eq` and `classes.md` §2.5 names `Eq` and `Ord` together; both are
       abstract, so neither derives and `compare` at one is `NO INSTANCE`.
@@ -1240,7 +1267,7 @@ from a run.
       *nothing* and there is nobody to report to, so what says so is a missing
       instance where someone used one (§G37's split).
 
-- [ ] **`Inspect` has no module to declare it in** (§G24.3, 2026-09-08).
+- [x] **`Inspect` has no module to declare it in** (§G24.3, 2026-09-08).
       `inspect : a -> String` and `Basics` cannot name `String`, because
       `String` imports `Basics`. The only default-imported module that can name
       it is `Debug`, whose own comment says it is not for packages or
@@ -1290,6 +1317,21 @@ from a run.
       every corpus case where it does anything the emitted program got smaller
       (−194 bytes on `accept/derive-parameterized`), and a program with no
       classes is emitted byte-for-byte unchanged.*
+
+      **A new default-imported module, `Inspect`** (§G43, 2026-09-09), chosen
+      over `String` and `Debug`: `String` is the module about one type and this
+      is a class about every type, and `Debug` says it is not for packages or
+      production, which is the opposite of what D16 makes `inspect`. The module
+      holds the class, the instances for everything beneath it in the import
+      graph, and the three functions a derived body calls, so R5's format is one
+      Gren file. `corpus/accept/inspect-format` is 48 rows of R5.
+
+      Two things came with it. A **record** needed its witness built at the use
+      site for `Inspect` and for `Ord` — `Type.Resolve.isStructural` still said
+      `Eq` alone, so §G42 had shipped with `compare { x = 1 } { x = 2 }` failing
+      and nothing asking; both are built and `derive-ord` has the rows now
+      (§G43.3). And R5 needed four corrections, including that its `Cons 1 Nil`
+      example is not a program: a Gren constructor takes at most one parameter.
 
 - [ ] **A local constrained definition is not specialized** (§G27.6,
       2026-09-08). `Core.Pass.Specialize` indexes top-level bindings, so a

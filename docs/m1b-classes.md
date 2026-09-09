@@ -4645,3 +4645,125 @@ so it is registered rather than guessed.
 `Error.DeriveComponentIsFunction` names the field and now fires for `@derive(Ord)`
 too, but §7's bullet — "a record with a function field derives none of the three
 classes, and the error names the field" — has no corpus case for either class.
+
+---
+
+## G43 · `Inspect` gets a module, and §2.1's third class arrives
+
+`classes.md` §1.1 shows three open classes and never says what module declares
+them, which §G24.3 found out matters: `inspect : a -> String` has to name
+`String`, `String` imports `Basics`, and the reverse import is a cycle. The
+candidates were a new default-imported `core` module, `String`, or `Debug`.
+
+**A new module, `Inspect`.** `String` is the module about one type and this is a
+class about every type; `Debug`'s own comment says it is not for packages or
+production, which is the opposite of what D16 makes `inspect`. The cost is the
+one §G24.3 named — D121 makes exposing a class expose its method, so `inspect`
+is a new name in every program's namespace — and it is the smaller cost.
+
+### G43.1 · What the module is, and what it is not
+
+`Inspect` declares the class, writes the instances for everything beneath it in
+the import graph, and holds the **format**. It is a default import for every
+module outside `core` (`Gren.Compiler.Imports`), so `inspect` is in scope
+without asking, the way `Debug` and `Maybe` are.
+
+It is not where derivation happens. `Canonicalize.Derive` decides which
+components a value has and in what order — the same question it answers for
+`Eq` and `Ord` — and calls three ordinary functions for the shapes:
+
+```gren
+ctor   : String -> Array String -> String
+record : Array { name : String, value : String } -> String
+arg    : String -> String
+```
+
+So `representation.md` R5 is one Gren file that can be read against the
+specification rather than a format spread between an IR generator and a runtime.
+A hand-written instance uses the same three and comes out looking derived, which
+is what `Dict` and `Set` do.
+
+### G43.2 · `inspect` is a rendering, not a relation, and shares no walk
+
+`eq` and `compare` differ only at the leaf, which is why §G42.1 could name three
+fields and write one walk. `inspect` is a different shape: one value in, a
+string out. Forcing it into the same `Verb` would have made every field a
+`Maybe` of something, so it has `inspectBody` beside `body` and the two share
+what they should — `Position`'s refusals, which are §2.1's and are the same for
+all three classes.
+
+**Nesting had to be decided from the string.** R5 parenthesizes a nested
+constructor and §1.1 fixes `inspect : a -> String`, so there is no precedence
+parameter to hand an instance and no way to tell it that it is in an argument
+position. `Inspect.arg` looks for a **top-level space** — one outside every
+bracket, brace, paren and quote — which is exact rather than a heuristic,
+because R5's grammar is closed and a constructor application is the only shape
+in it that has one. `Just "a b"` is not parenthesized, `Just { x = 1 }` is not,
+and `Just (Dict { "a" = 1 })` is.
+
+### G43.3 · A record needed two more witnesses, and `Ord`'s was already missing
+
+`Type.Resolve.isStructural` decided whether a **record** gets a witness built at
+the use site (§G38), and it said `Eq` and nothing else — with a comment saying
+the list grows where `Canonicalize.Derive` grows and that the two have to grow
+together. They had already come apart: §G42 made `Ord` derive without opening
+this, so `compare { x = 1 } { x = 2 }` was `NO INSTANCE` and nothing in the
+corpus asked. `inspect { x = 1 }` is what found it.
+
+Both are built now. `Resolve.FromRecord` carries the class, because the three
+build different bodies — a conjunction, a chain, and a call to `Inspect.record`
+— and `Core.Lower.Expression.recordWitness` dispatches on it.
+`corpus/accept/derive-ord` gained four bare-record rows, which is the hole that
+should not have been open for a checkpoint.
+
+### G43.4 · The corpus, and the one row R5 has that this does not
+
+`corpus/accept/inspect-format`, 48 rows, is `representation.md` R5's two tables
+read as a test: every scalar D2 has built, every escape, the three non-finite
+floats and negative zero, and every composite — a record with alphabetical
+fields, a constructor with and without a payload, a nested one, an array, and
+`Dict { "a" = 1 }` and `Set [1, 2]`, which are the instances that replace
+`Gren/Kernel/Debug.js`'s tag-matching special case with ordinary Gren.
+
+Four corrections to R5 came out of writing it and are in §R5 now: `Cons 1 Nil`
+is not a program, because a Gren constructor takes at most one parameter; the
+parenthesization rule above; `'\u{1F600}'` is an example of the escape syntax
+rather than a claim that a printable emoji is escaped; and **`Float` is R5's
+unfinished row** — the shortest round-trip and the `1.0e21` exponent form are
+the Ryu R5 asks for, shared with `String.fromFloat`, and it is not written. The
+case keeps to values where JavaScript's formatter and R5 agree, and the gap is
+registered rather than hidden behind a `divergence.txt`.
+
+Every expectation authored (D68) and every row right on the first run.
+
+### G43.5 · What it cost, measured
+
+15 of the dependency modules `core-golden` pins changed: `Inspect` itself, `Dict`
+and `Set` for their new instances, and **every module of `gren-lang/node` and
+`gren-lang/url` with a transparent type** — because those packages get the
+default import and therefore derive. `core`'s own modules did **not**, and that
+is the design rather than an omission: `Inspect` names `String`, so `Basics`,
+`Maybe`, `Result`, `Array` and everything else `String` imports is beneath it
+and cannot import back. Their instances are written in `Inspect`, which D11
+allows because it is the class's own module.
+
+One `link/*.txt` moved, by two field names, and that was `derive-ord`'s new
+rows. §G42.2's measurement holds for a third class: what §2.1's rule costs is
+module Core, and what it costs a program is nothing until the program uses it.
+
+The near-name list for an unknown class now offers `Inspect`, which
+`corpus/reject/constraint-unknown-class` records and which is the default import
+being real.
+
+### G43.6 · What is left
+
+- **Ryu**, which is R5's `Float` row and `String.fromFloat`'s at the same time.
+- **`core`'s own transparent types above `String`** — `Time.Month`,
+  `Json.Decode.Error` and the rest — derive nothing, because their modules do
+  not import `Inspect`. Adding the import to each turns derivation on and is
+  mechanical; it is registered rather than done in the same commit as the class.
+- **`Debug.toString` is still there.** `syntax.md` S8 and D66 say it goes, and
+  D16 says `inspect` replaces it. That is a flag day of its own.
+- **Sized numeric types.** R5 suffixes `Int64`, `UInt32`, `UInt64` and
+  `Float32`; D2 has not built them, so `Inspect` has two numeric instances and
+  the suffix rule has nothing to apply to yet.

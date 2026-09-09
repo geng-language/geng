@@ -73,6 +73,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/derive-abstract` | `classes.md` §2.1, §2.5, §8.1, §8.5 | skipped on stock — needs classes |
 | `accept/derive-parameterized` | `classes.md` §2.1, §8.1; §G26 | skipped on stock — needs classes |
 | `accept/derive-ord` | `classes.md` §2.1, §2.2, §2.3, §7; §G42 | skipped on stock — needs classes |
+| `accept/inspect-format` | `representation.md` R5, R6; §G43 | skipped on stock — needs the `Inspect` module |
 | `accept/instance-recursive` | `classes.md` §8.5; §G22.2, §G29 | skipped on stock — needs classes |
 | `accept/constrained-function` | `classes.md` §1.1, §8.2; §G26 | skipped on stock — needs classes |
 | `accept/inferred-constraint` | `classes.md` §0, §1.1; §G33 | skipped on stock — needs classes |
@@ -94,7 +95,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
 
-Ten of the thirty-four accept cases diverge from stock, which is the point: they
+Ten of the thirty-five accept cases diverge from stock, which is the point: they
 are the M1b work list written as tests that change colour when the work lands.
 **Three have changed colour** — `float-eq-total` and `float-nan-dict-key` when
 `core` declared `Ord` (D131, §G29), `string-literal-codepoints` when the fork
@@ -105,11 +106,13 @@ are not design divergences at all but stock defects, filed in `docs/upstream/`.
 
 ### The class cases
 
-**Twenty-four of the forty-nine**, thirteen accept and eleven reject, and they
-are `classes.md` §8.5's obligations plus what the build turned up on the way.
-All eleven rejections record their error text for `geng-hs` alone, and seventeen
-of the twenty-four say `"requires": ["classes"]` so that the target with no
-classes is not asked at all.
+**Twenty-five of the fifty**, fourteen accept and eleven reject, and they are
+`classes.md` §8.5's obligations plus what the build turned up on the way. All
+eleven rejections record their error text for `geng-hs` alone, and eighteen of
+the twenty-five are flagged so that the target with no classes is not asked at
+all — seventeen with `"requires": ["classes"]` and one, `accept/inspect-format`,
+with `"requires": ["inspect"]`, because a case can need classes without needing
+a class stock has no module for (§G43).
 
 Seven do not, and they split in two. `accept/eq-at-a-primitive` needs no flag
 because `==` is `==` on both compilers: what changed underneath it — D141, the
@@ -128,6 +131,13 @@ the six is where stock's accidental answer happens to be the right colour, and
 nothing more principled than that — `reject/derive-transparent` and
 `reject/eq-without-derive` are semantic checks that sit on the unflagged side
 only because stock cannot parse or resolve them.
+
+`accept/inspect-format` is the odd one out twice over. It backs
+`representation.md` rather than `classes.md`, and it is the only case that
+compares a **format** rather than an answer: R5 pins what `inspect` writes so
+that §8's harness can compare it byte for byte across backends, and a format
+that is pinned but not written down is neither. Forty-eight rows, and writing
+them corrected R5 four times (§G43.4).
 
 `accept/derive-ord` is §2.2's, and it is the only case in the corpus whose
 subject is what an answer *means* rather than whether there is one: a custom

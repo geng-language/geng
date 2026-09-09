@@ -1,0 +1,727 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Shape
+  | 0 Case.Dot
+  | 1 Case.Line { a : Basics.Int, b : Basics.Int }
+
+data Case.Tree
+  | 0 Case.Leaf
+  | 1 Case.Node Case.Tree
+
+
+derived instance Basics.Eq Case.Tree
+  eq =
+    Case.$i$Eq$Tree$eq
+
+derived instance Basics.Ord Case.Tree
+  compare =
+    Case.$i$Ord$Tree$compare
+
+derived instance Inspect.Inspect Case.Shape
+  inspect =
+    Case.$i$Inspect$Shape$inspect
+
+derived instance Inspect.Inspect Case.Tree
+  inspect =
+    Case.$i$Inspect$Tree$inspect
+
+
+$i$Eq$Tree$eq : (Case.Tree, Case.Tree -> Basics.Bool)
+$i$Eq$Tree$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Leaf#0 ->
+        case
+          $1
+        of
+          Case.Leaf#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Case.Node#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Node#1 $r0) ->
+            app
+              Case.$i$Eq$Tree$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Tree : { eq : (Case.Tree, Case.Tree -> Basics.Bool) }
+$i$Eq$Tree =
+  record
+    .eq =
+      Case.$i$Eq$Tree$eq
+
+$i$Inspect$Shape$inspect : (Case.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Dot#0 ->
+        app
+          Inspect.ctor
+          "Dot"
+          array
+      (Case.Line#1 $c0) ->
+        app
+          Inspect.ctor
+          "Line"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "a"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .a
+                          $c0
+                  record
+                    .name =
+                      "b"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .b
+                          $c0
+
+
+$i$Inspect$Shape : { inspect : (Case.Shape -> String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Case.$i$Inspect$Shape$inspect
+
+$i$Inspect$Tree$inspect : (Case.Tree -> String.String)
+$i$Inspect$Tree$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Leaf#0 ->
+        app
+          Inspect.ctor
+          "Leaf"
+          array
+      (Case.Node#1 $c0) ->
+        app
+          Inspect.ctor
+          "Node"
+          array
+            app
+              Inspect.arg
+              app
+                Case.$i$Inspect$Tree$inspect
+                $c0
+
+
+$i$Inspect$Tree : { inspect : (Case.Tree -> String.String) }
+$i$Inspect$Tree =
+  record
+    .inspect =
+      Case.$i$Inspect$Tree$inspect
+
+$i$Ord$Tree$compare : (Case.Tree, Case.Tree -> Basics.Order)
+$i$Ord$Tree$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Leaf#0 ->
+        case
+          $1
+        of
+          Case.Leaf#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      (Case.Node#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Node#1 $r0) ->
+            app
+              Case.$i$Ord$Tree$compare
+              $l0
+              $r0
+          Case.Leaf#0 ->
+            Basics.GT#2
+
+
+
+$i$Ord$Tree : { compare : (Case.Tree, Case.Tree -> Basics.Order) }
+$i$Ord$Tree =
+  record
+    .compare =
+      Case.$i$Ord$Tree$compare
+
+noEntries : Dict.Dict String.String Basics.Int
+noEntries =
+  Dict.empty
+
+noMembers : Set.Set Basics.Int
+noMembers =
+  Set.empty
+
+noNumber : Maybe.Maybe Basics.Int
+noNumber =
+  Maybe.Nothing#1
+
+noNumbers : Array.Array Basics.Int
+noNumbers =
+  array
+
+okOne : Result.Result String.String Basics.Int
+okOne =
+  Result.Ok#0
+    1int
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          42int
+    record
+      .name =
+        "Int, negative"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Basics.negate
+            42int
+    record
+      .name =
+        "Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          1.5f64
+    record
+      .name =
+        "Float, whole"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          1.0f64
+    record
+      .name =
+        "Float, negative"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Basics.negate
+            2.25f64
+    record
+      .name =
+        "Bool, True"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          Basics.True#0
+    record
+      .name =
+        "Bool, False"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          Basics.False#1
+    record
+      .name =
+        "Char"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          char#97
+    record
+      .name =
+        "Char, newline"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          char#10
+    record
+      .name =
+        "Char, backslash"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          char#92
+    record
+      .name =
+        "Char, its own quote"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          char#39
+    record
+      .name =
+        "Char, the other quote"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          char#34
+    record
+      .name =
+        "Char, non-printable"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          app
+            Char.fromCode
+            1int
+    record
+      .name =
+        "Char, delete"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          app
+            Char.fromCode
+            127int
+    record
+      .name =
+        "Char, astral"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          app
+            Char.fromCode
+            128512int
+    record
+      .name =
+        "String"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "hi"
+    record
+      .name =
+        "String, empty"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          ""
+    record
+      .name =
+        "String, escapes"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "a\b"c
+d	e"
+    record
+      .name =
+        "String, the other quote"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          "it's"
+    record
+      .name =
+        "String, non-printable"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          app
+            String.fromChar
+            app
+              Char.fromCode
+              11int
+    record
+      .name =
+        "Float, nan"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Basics.fdiv
+            0.0f64
+            0.0f64
+    record
+      .name =
+        "Float, infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Basics.fdiv
+            1.0f64
+            0.0f64
+    record
+      .name =
+        "Float, -infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Basics.fdiv
+            app
+              Basics.negate
+              1.0f64
+            0.0f64
+    record
+      .name =
+        "Float, negative zero"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Basics.negate
+            0.0f64
+    record
+      .name =
+        "record, alphabetical"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "x"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .x
+                              $el
+                      record
+                        .name =
+                          "y"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .y
+                              $el
+          record
+            .x =
+              1int
+            .y =
+              2int
+    record
+      .name =
+        "record, empty"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+          record
+    record
+      .name =
+        "record, mixed"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "name"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$String
+                            access .name
+                              $el
+                      record
+                        .name =
+                          "size"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .size
+                              $el
+          record
+            .name =
+              "a"
+            .size =
+              1int
+    record
+      .name =
+        "constructor, no payload"
+      .value =
+        app
+          Case.$i$Inspect$Shape$inspect
+          Case.Dot#0
+    record
+      .name =
+        "constructor, record payload"
+      .value =
+        app
+          Case.$i$Inspect$Shape$inspect
+          Case.Line#1
+            record
+              .a =
+                1int
+              .b =
+                2int
+    record
+      .name =
+        "constructor, derived without asking"
+      .value =
+        app
+          Case.$i$Inspect$Tree$inspect
+          Case.Leaf#0
+    record
+      .name =
+        "constructor, one payload"
+      .value =
+        app
+          Case.$i$Inspect$Tree$inspect
+          Case.Node#1
+            Case.Leaf#0
+    record
+      .name =
+        "constructor, nested is parenthesized"
+      .value =
+        app
+          Case.$i$Inspect$Tree$inspect
+          Case.Node#1
+            Case.Node#1
+              Case.Leaf#0
+    record
+      .name =
+        "Maybe, nothing"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          Case.noNumber
+    record
+      .name =
+        "Maybe, just"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          Maybe.Just#0
+            1int
+    record
+      .name =
+        "Maybe, nested"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$Int
+          Maybe.Just#0
+            Maybe.Just#0
+              1int
+    record
+      .name =
+        "Result"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Result$inspect
+            Inspect.$i$Inspect$String
+            Inspect.$i$Inspect$Int
+          Case.okOne
+    record
+      .name =
+        "Order"
+      .value =
+        app
+          Inspect.$i$Inspect$Order$inspect
+          Basics.LT#0
+    record
+      .name =
+        "Array"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int
+          array
+            1int
+            2int
+            3int
+    record
+      .name =
+        "Array, empty"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int
+          Case.noNumbers
+    record
+      .name =
+        "Array of constructors is not parenthesized"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Case.$i$Inspect$Tree
+          array
+            Case.Node#1
+              Case.Leaf#0
+            Case.Leaf#0
+    record
+      .name =
+        "Array of strings"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$String
+          array
+            "a b"
+            "c"
+    record
+      .name =
+        "Dict"
+      .value =
+        app
+          witapp
+            Dict.$i$Inspect$Dict$inspect
+            Inspect.$i$Inspect$String
+            Inspect.$i$Inspect$Int
+          app
+            witapp
+              Dict.set
+              String.$i$Ord$String
+            "b"
+            2int
+            app
+              witapp
+                Dict.singleton
+                String.$i$Ord$String
+              "a"
+              1int
+    record
+      .name =
+        "Dict, empty"
+      .value =
+        app
+          witapp
+            Dict.$i$Inspect$Dict$inspect
+            Inspect.$i$Inspect$String
+            Inspect.$i$Inspect$Int
+          Case.noEntries
+    record
+      .name =
+        "Set"
+      .value =
+        app
+          witapp
+            Set.$i$Inspect$Set$inspect
+            Inspect.$i$Inspect$Int
+          app
+            witapp
+              Set.fromArray
+              Basics.$i$Ord$Int
+            array
+              2int
+              1int
+    record
+      .name =
+        "Set, empty"
+      .value =
+        app
+          witapp
+            Set.$i$Inspect$Set$inspect
+            Inspect.$i$Inspect$Int
+          Case.noMembers
+    record
+      .name =
+        "a Dict inside a constructor"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            witapp
+              Dict.$i$Inspect$Dict
+              Inspect.$i$Inspect$String
+              Inspect.$i$Inspect$Int
+          Maybe.Just#0
+            app
+              witapp
+                Dict.singleton
+                String.$i$Ord$String
+              "a"
+              1int
+    record
+      .name =
+        "a string with a space is not parenthesized"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$String
+          Maybe.Just#0
+            "a b"
+    record
+      .name =
+        "a record inside a constructor"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "x"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .x
+                              $el
+          Maybe.Just#0
+            record
+              .x =
+                1int
+

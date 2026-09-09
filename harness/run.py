@@ -318,7 +318,10 @@ class GengHaskell(GrenJsTarget):
             # of the target. `task-bracket` is the first of them (D103).
             # `classes` is D124's `class Eq` and the `@derive` that fills it in:
             # stock has neither the class nor a parser for the attribute.
-            features={"task-bracket", "task-race", "classes"},
+            # `inspect` is the `Inspect` module and its default import (§G43),
+            # which is a second thing again: a case may need classes without
+            # needing a class stock has no module for.
+            features={"task-bracket", "task-race", "classes", "inspect"},
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
 

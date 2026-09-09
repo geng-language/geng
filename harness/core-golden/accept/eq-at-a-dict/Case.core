@@ -15,6 +15,10 @@ derived instance Basics.Eq Case.Env
   eq =
     Case.$i$Eq$Env$eq
 
+derived instance Inspect.Inspect Case.Env
+  inspect =
+    Case.$i$Inspect$Env$inspect
+
 
 $i$Eq$Env$eq : (Case.Env, Case.Env -> Basics.Bool)
 $i$Eq$Env$eq =
@@ -53,6 +57,38 @@ $i$Eq$Env =
   record
     .eq =
       Case.$i$Eq$Env$eq
+
+$i$Inspect$Env$inspect : (Case.Env -> String.String)
+$i$Inspect$Env$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Inherit#0 ->
+        app
+          Inspect.ctor
+          "Inherit"
+          array
+      (Case.Merge#1 $c0) ->
+        app
+          Inspect.ctor
+          "Merge"
+          array
+            app
+              Inspect.arg
+              app
+                witapp
+                  Dict.$i$Inspect$Dict$inspect
+                  Inspect.$i$Inspect$Int
+                  Inspect.$i$Inspect$String
+                $c0
+
+
+$i$Inspect$Env : { inspect : (Case.Env -> String.String) }
+$i$Inspect$Env =
+  record
+    .inspect =
+      Case.$i$Inspect$Env$inspect
 
 ascending : Dict.Dict Basics.Int String.String
 ascending =

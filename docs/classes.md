@@ -214,8 +214,14 @@ Gren rather than kernel comparisons, `Dict` and `Set` are keyed by `Ord k`, and
 `comparable` is an ordinary variable name. `Ord Float` is `arithmetic.md` A2's
 total order.
 
-**`Inspect` is not.** This section does not say what module declares it, which
-turns out to matter because `Basics` cannot name `String` (§G24.3).
+**`Inspect` is real as of 2026-09-09** (`m1b-classes.md` §G43), declared in a
+module of its own called `Inspect`, which is **default-imported** so that the
+method is in scope everywhere. It could not go in `Basics`: `inspect` names
+`String` and `String` imports `Basics`, which §G24.3 registered and which the
+new module answers. The same module holds the primitive instances, the
+instances for everything beneath it in the import graph — `Order`, `Maybe`,
+`Result`, `Array` — and the three functions a derived body calls, so that
+`representation.md` R5's format is one Gren file.
 
 **`Inspect` is user-implementable, exactly like `Eq` and `Ord`.** Its output
 format is still documented as unstable (D16) — those two properties are
@@ -319,10 +325,10 @@ building made, and both belong in the table above:
   constructor* is compared by that constructor's instance, which needs a witness
   for its element, and a record can have no instance to supply one (§G37.4). The
   gap is registered, not closed.
-- ~~**`Ord` and `Inspect` do not derive yet.**~~ **`Ord` derives as of §G42**
-  (2026-09-09), so §2.3's headline — custom types and records as `Dict` keys —
-  is true. `Inspect` is the one left and is not waiting on the generator but on
-  §G24.3: it has no module it can be declared in.
+- ~~**`Ord` and `Inspect` do not derive yet.**~~ **All three derive as of §G42
+  and §G43** (2026-09-09), so §2.3's headline — custom types and records as
+  `Dict` keys — is true and `inspect` renders R5's format. This bullet is
+  spent.
 
 ### 2.2 Derived ordering semantics
 
@@ -484,7 +490,7 @@ been a third thing to delete.
 | `isNaN`, `isInfinite : Float -> Bool` | `Fractional a => a -> Bool` |
 | `append : appendable -> appendable -> appendable`, `(++)` | **kept, as a class method** — `class Appendable a where append : a -> a -> a`, with instances for `String` and `Array a`, and `++` is the method (**D138** amends D13; `m1b-classes.md` §G34) — **done** (§G35, §G36), `Gren.Kernel.Utils.append` deleted. *This row said "removed — `String.append`, `Array.append`" until D138, and those are the __reversed__ functions: `a ++ b` is `prepend`.* |
 | `toFloat : Int -> Float` | replaced by an explicit conversion family (§4) |
-| `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) — the class has no module it can be declared in yet (§G24.3) |
+| `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) — **done** (§G43), in a default-imported `Inspect` module. `Debug.toString` itself is still there and its removal is a flag day of its own |
 
 `Dict` and `Set` were the largest mechanical change — every signature in both
 modules mentioned `comparable` — and it is **done** (§G29): 38 lines of `Dict`
@@ -567,6 +573,8 @@ will be asked for immediately and repeatedly.
 Per `DESIGN.md` §8, these belong in the conformance corpus from the start:
 
 - `==` on a function is rejected, with an error naming the offending position.
+  **Written** as `corpus/reject/eq-on-a-function` (D141, §G39). `inspect` on one
+  is rejected for the same reason and has no case of its own.
 - A record with a function field derives none of the three classes, and the
   error names the field.
 - Derived `Ord` on records is alphabetical by field name, not declaration order
@@ -587,7 +595,8 @@ Per `DESIGN.md` §8, these belong in the conformance corpus from the start:
 - Adding a function field to a transparent record is reported by `geng diff` as
   a breaking change to its class set (§2.4).
 - **Two `Dict`s with identical contents built by different insertion orders
-  compare equal**, and inspect identically. This is the case Gren corrects by
+  compare equal**, and inspect identically. `Dict`'s `Inspect` instance renders
+  `keys` in order, so the second half follows from the first (§G43). This is the case Gren corrects by
   hand in `_Utils_eqHelp`; it is the regression test for §2.5. **The `Eq` half
   is written**, 2026-09-09, as `corpus/accept/eq-at-a-dict`
   (`m1b-classes.md` §G41): `core` declares `instance (Eq k, Eq v) =>

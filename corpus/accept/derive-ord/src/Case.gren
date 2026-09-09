@@ -30,6 +30,12 @@ them. Neither compiles without this generator, and between them they are what
 `classes.md` §7 means by "a custom type works as a `Dict` key, round-tripping
 insert/get/remove".
 
+Four rows before the last three are a **bare record**, which is a different
+route to the same rule: a record has no constructor to hang an instance on, so
+its witness is *built* where it is needed (D140, §G38) rather than derived.
+`Eq`'s builder was written then and `Ord`'s was not; `inspect`'s arrived with
+it (§G43.3).
+
 The last three rows are `Bool`, and what they pin is in `core` rather than in
 the generator. `Bool` is declared `True | False`, so §2.2's rule derives
 `True < False`, and §7 wants `False < True` — which is what every earlier Gren
@@ -80,6 +86,10 @@ results =
     , { name = "Dict keyed by a derived type, count", value = String.fromInt (Dict.count shapes) }
     , { name = "Dict orders its keys by the derived instance", value = String.join " " (Array.map describeShape (Dict.keys shapes)) }
     , { name = "sorted by the derived instance", value = String.join " " (Array.map describeColour (Array.sort [ Blue, Red, Green, Red ])) }
+    , { name = "bare record, alphabetical", value = show (compare { z = 1, a = 2 } { z = 2, a = 1 }) }
+    , { name = "bare record, equal", value = show (compare { x = 1, y = 2 } { x = 1, y = 2 }) }
+    , { name = "bare record, empty", value = show (compare {} {}) }
+    , { name = "bare record through a witness", value = show (compare [ { x = 1 } ] [ { x = 2 } ]) }
     , { name = "Bool, which core writes rather than derives", value = show (compare False True) }
     , { name = "Bool, the other way", value = show (compare True False) }
     , { name = "Bool, equal", value = show (compare False False) }

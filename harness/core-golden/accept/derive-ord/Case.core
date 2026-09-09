@@ -40,6 +40,10 @@ derived instance Basics.Ord Case.Shape
   compare =
     Case.$i$Ord$Shape$compare
 
+derived instance Inspect.Inspect Case.Colour
+  inspect =
+    Case.$i$Inspect$Colour$inspect
+
 
 $i$Eq$Colour$eq : (Case.Colour, Case.Colour -> Basics.Bool)
 $i$Eq$Colour$eq =
@@ -156,6 +160,35 @@ $i$Eq$Shape =
   record
     .eq =
       Case.$i$Eq$Shape$eq
+
+$i$Inspect$Colour$inspect : (Case.Colour -> String.String)
+$i$Inspect$Colour$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Case.Red#0 ->
+        app
+          Inspect.ctor
+          "Red"
+          array
+      Case.Green#1 ->
+        app
+          Inspect.ctor
+          "Green"
+          array
+      Case.Blue#2 ->
+        app
+          Inspect.ctor
+          "Blue"
+          array
+
+
+$i$Inspect$Colour : { inspect : (Case.Colour -> String.String) }
+$i$Inspect$Colour =
+  record
+    .inspect =
+      Case.$i$Inspect$Colour$inspect
 
 $i$Ord$Colour$compare : (Case.Colour, Case.Colour -> Basics.Order)
 $i$Ord$Colour$compare =
@@ -750,6 +783,129 @@ results =
                 Case.Red#0
                 Case.Green#1
                 Case.Red#0
+    record
+      .name =
+        "bare record, alphabetical"
+      .value =
+        app
+          Case.show
+          app
+            access .compare
+              record
+                .compare =
+                  \$el, $er ->
+                    case
+                      app
+                        access .compare
+                          Basics.$i$Ord$Int
+                        access .a
+                          $el
+                        access .a
+                          $er
+                    of
+                      Basics.EQ#1 ->
+                        app
+                          access .compare
+                            Basics.$i$Ord$Int
+                          access .z
+                            $el
+                          access .z
+                            $er
+                      $o ->
+                        $o
+
+            record
+              .a =
+                2int
+              .z =
+                1int
+            record
+              .a =
+                1int
+              .z =
+                2int
+    record
+      .name =
+        "bare record, equal"
+      .value =
+        app
+          Case.show
+          app
+            access .compare
+              record
+                .compare =
+                  \$el, $er ->
+                    case
+                      app
+                        access .compare
+                          Basics.$i$Ord$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.EQ#1 ->
+                        app
+                          access .compare
+                            Basics.$i$Ord$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      $o ->
+                        $o
+
+            record
+              .x =
+                1int
+              .y =
+                2int
+            record
+              .x =
+                1int
+              .y =
+                2int
+    record
+      .name =
+        "bare record, empty"
+      .value =
+        app
+          Case.show
+          app
+            access .compare
+              record
+                .compare =
+                  \$el, $er ->
+                    Basics.EQ#1
+            record
+            record
+    record
+      .name =
+        "bare record through a witness"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              record
+                .compare =
+                  \$el, $er ->
+                    app
+                      access .compare
+                        Basics.$i$Ord$Int
+                      access .x
+                        $el
+                      access .x
+                        $er
+            array
+              record
+                .x =
+                  1int
+            array
+              record
+                .x =
+                  2int
     record
       .name =
         "Bool, which core writes rather than derives"

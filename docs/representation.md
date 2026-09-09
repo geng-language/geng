@@ -247,24 +247,59 @@ decimal exponent is below −5 or above 20.
 |---|---|
 | record | `{ x = 1, y = "hi" }` — fields **alphabetical by name**, matching §2.2's derived `Ord`, because Gren records are structural and declaration order is not a property of the type |
 | constructor, no payload | `Nothing` |
-| constructor, with payload | `Just 1`, `Cons 1 Nil` |
+| constructor, with payload | `Just 1` |
 | nested constructor | parenthesized: `Just (Just 1)` |
 | `Array` | `[1, 2, 3]`, `[]` |
 | abstract type | whatever its module's instance produces (`classes.md` §2.5); `Dict` renders `Dict { "a" = 1 }` and `Set` renders `Set [1, 2]`, replacing the `Gren/Kernel/Debug.js:90-107` special case with an ordinary instance |
 | function | **no instance** — `inspect` on a function is a compile error |
+
+**Built 2026-09-09** (`m1b-classes.md` §G43), and `corpus/accept/inspect-format`
+is 48 rows of the two tables above. Four corrections the building made:
+
+- **`Cons 1 Nil` was not a program.** A Gren constructor takes **at most one**
+  parameter, so a constructor's argument list is never longer than one and the
+  row above has been shortened to `Just 1`. Nothing else in this section
+  depended on it.
+- **A nested constructor is parenthesized from the rendered string.** §1.1 fixes
+  `inspect : a -> String`, so an instance cannot be told it is in an argument
+  position and there is no precedence parameter to pass it. `Inspect.arg` makes
+  the decision by looking for a **top-level space** — one outside every `[]`,
+  `{}`, `()` and quote — which is exact rather than approximate, because the
+  grammar above is closed and a constructor application is the only shape that
+  has one. `Just "a b"` and `Just { x = 1 }` are therefore not parenthesized and
+  `Just (Dict { "a" = 1 })` is.
+- **"Non-printable" is the rule and the `'\u{1F600}'` above is an example of the
+  escape syntax, not of an emoji being escaped.** U+1F600 is printable, so
+  `inspect '😀'` is `'😀'`; what is escaped is C0, DEL, and the five named ones.
+- **Float is R5's unfinished row.** `nan`, `infinity`, `-infinity`, the sign of
+  `-0.0` and a decimal point where JavaScript omits one are all built on top of
+  `String.fromFloat`, which is `Number.prototype.toString`. The shortest
+  round-trip and the `1.0e21` exponent form below are **not**: they are the Ryu
+  this section asks for, shared with `String.fromFloat`, and it is registered
+  rather than written. `corpus/accept/inspect-format` keeps to values where the
+  two agree.
 
 ## R6 · Corpus obligations
 
 - `corpus/reject/row-polymorphic-recursion` — the row-level analogue of D9's
   evidence (§R3).
 - `corpus/accept/inspect-all-shapes` — one value of every shape in §R5,
-  byte-identical on all four backends.
+  byte-identical on all four backends. **Written 2026-09-09** as
+  `corpus/accept/inspect-format` (§G43.4), 48 rows; one backend so far, because
+  there is one.
 - `corpus/accept/inspect-floats` — shortest round-trip over a vector set
   including subnormals, `1e21`, `1e-7`, `nan`, both infinities and `-0.0`.
+  **`nan`, both infinities and `-0.0` are written** in the case above; the
+  round-trip vectors wait on Ryu, which is what would make them mean anything.
 - `corpus/accept/record-field-order` — the same structural record written with
-  fields in two different orders inspects and compares identically.
+  fields in two different orders inspects and compares identically. **The
+  compare half is `corpus/accept/derive-ord`** (§2.2), and the inspect half is
+  the `record, alphabetical` row of `inspect-format`, which builds the record
+  with its fields written out of order.
 - `corpus/accept/dict-insertion-order` — two `Dict`s with equal contents built
-  in different orders inspect identically (`classes.md` §7).
+  in different orders inspect identically (`classes.md` §7). **The compare half
+  is `corpus/accept/eq-at-a-dict`** (§G41); the inspect half is not written,
+  and follows from `Dict`'s instance rendering `keys` in order.
 - `corpus/accept/int64-wrap` — `Int64` and `UInt64` arithmetic at and across
   the 64-bit boundary, and across 2^53, is bit-identical on all four backends
   (R2.1).
