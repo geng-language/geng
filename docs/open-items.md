@@ -1204,6 +1204,33 @@ from a run.
       workarounds came out of three vendored packages, `core`'s `Random`
       included, and only those three modules' Core moved.
 
+- [ ] **`Appendable` is closed, method-less, and dispatches on `typeof`**
+      (§G34, D138, 2026-09-08). `class Appendable a` has no methods, so
+      `append : Appendable a => a -> a -> a` passes no witness, so
+      `Gren.Kernel.Utils.append` decides what it was handed at runtime:
+      `if (typeof xs === "string")`. It is the last such test in the operator
+      set, and D2, D8 and R2 leave it nowhere to live — a string append and an
+      array append are different machine operations on different
+      representations.
+
+      **D138 is taken and the plan is §G34.6**: promote `Appendable` to an open
+      class with `append : a -> a -> a` and instances for `String` and
+      `Array a`, and make `++` its method. This *amends* D13's second half,
+      which said `++` would be dropped. Three things moved the decision — the
+      "typechecker magic" it was argued on is already gone (§G18, D135, leaving
+      31 occurrences over seven files); the replacement it named is the
+      **reversed** function, so applying it literally would have silently
+      reversed 852 concatenations; and the drop measured at 852 `++` in 532
+      chains over nine trees, a third of them chains with no two-argument form.
+
+      Six steps, each leaving the gates green, ending with a corpus case at both
+      types and a `bench/` note on whether the direct kernel call beats the
+      `typeof`. The one piece of compiler work — an infix declaration naming a
+      class method — is what `(==) → eq` needs next anyway. Priced before
+      starting: 17 of 51 pinned dependency modules and 13 corpus goldens move,
+      `appendable` leaves the error vocabulary, and D132's silent arity break
+      cannot fire because no kernel JavaScript calls `_Utils_append`.
+
 - [ ] **What `Ord` costs at runtime is not measured** (§G29.8, 2026-09-08).
       Every `<` is a `compare` and an `Order` now, `Array.sort` is
       `sortWith compare` rather than the kernel's structural sort, and comparing

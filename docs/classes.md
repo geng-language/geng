@@ -184,10 +184,20 @@ class Ord a where
 
 class Inspect a where
     inspect : a -> String
+
+class Appendable a where
+    append : a -> a -> a
 ```
 
 `==` and `/=` desugar to `eq`; `<`, `>`, `<=`, `>=`, `max`, `min`, `clamp`
-desugar to `compare`.
+desugar to `compare`; `++` desugars to `append`.
+
+**`Appendable` is here as of D138** (`m1b-classes.md` §G34), and it was in §1.2
+until then. D13 meant to delete it with `++`; what deletes instead is the
+*magic*, because a closed class with no methods has no witness to dispatch on
+and `Gren.Kernel.Utils.append` is therefore a runtime `typeof` test — which D2,
+D8 and R2 leave nowhere to live. Its instances are `String` and `Array a`, and
+it is the one open class whose members are all built in. **Not built yet.**
 
 **`Eq` is real as of 2026-09-08** (D124, `m1b-classes.md` §G24), declared in
 `Basics` with instances for `Int`, `Float`, `Bool`, `String` and `Char`, ahead
@@ -237,7 +247,10 @@ Membership is fixed by the compiler; users cannot add instances, now or later.
 
 **`Num` and `Appendable` are declared as of §G32** (D135), in `Basics`, with no
 methods and no instances — the declaration exists so that the constraint can be
-*named*, and `Type.Class` is what it means. An `instance Num Bool` is refused
+*named*, and `Type.Class` is what it means. **`Appendable` leaves this group
+with D138** (§G34) for §1.1's: it is the only one of the five whose single
+kernel body has to ask what it was handed, and an open class with two instances
+is what stops it asking. An `instance Num Bool` is refused
 with `INSTANCE FOR A CLOSED CLASS`, which is a different refusal from §8.3's
 and not one that lifts when D10 opens. `Integral`, `Fractional` and `Bits`
 arrive with D2.
@@ -422,7 +435,7 @@ user-written instance once D10 opens up.
 | `fdiv : Float -> Float -> Float` | `Fractional a => a -> a -> a` |
 | `idiv : Int -> Int -> Int` | `Integral a => a -> a -> a` |
 | `isNaN`, `isInfinite : Float -> Bool` | `Fractional a => a -> Bool` |
-| `append : appendable -> appendable -> appendable`, `(++)` | **removed** — `String.append`, `Array.append`. Not yet: `class Appendable a` is declared and `append : Appendable a => a -> a -> a` (§G32), so no name is magic, but `++` itself is still here and dropping it is a corpus-wide edit (D13) |
+| `append : appendable -> appendable -> appendable`, `(++)` | **kept, as a class method** — `class Appendable a where append : a -> a -> a`, with instances for `String` and `Array a`, and `++` is the method (**D138** amends D13; `m1b-classes.md` §G34). Not yet: the class is declared and method-less, `append` is a closed-class function, and `Gren.Kernel.Utils.append` is still a runtime `typeof` test. *This row said "removed — `String.append`, `Array.append`" until D138, and those are the __reversed__ functions: `a ++ b` is `prepend`.* |
 | `toFloat : Int -> Float` | replaced by an explicit conversion family (§4) |
 | `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) |
 

@@ -2792,6 +2792,11 @@ Registered.
 - **`++` and `Appendable`** (D2, D8, D13, D112). The *class* is declared now;
   what is left is dropping `++` itself in favour of `String.append` and
   `Array.append`, which is a corpus-wide edit rather than a compiler one.
+  *Reversed by **D138** (§G34): `++` is kept and `Appendable` is promoted to an
+  open class with a method. The corpus-wide edit measured at 852 sites over nine
+  trees, `String.append` turned out to be the reversed function, and the only
+  claim in D13 that survived was one it never made — the kernel body is a
+  runtime `typeof` test. It is a compiler change after all, and no call sites.*
 - **`(==)` → `eq`**, which needs implicit structural derivation (§G25.4) first.
 - **§0's ambiguity error**, which becomes reachable when a non-defaultable
   constraint can exist, and writable when §G29.6 is closed.
@@ -3372,3 +3377,200 @@ answer and the elaborator only ever sees open classes. Unannotated definitions
 have always been this way — `zero = 0` lowers as `zero : number` with no
 quantifier at all — so nothing regressed; what is new is that half of a context
 now reaches Core and half does not, which is worse to explain than either.
+
+## G34 · D138 · `Appendable` is promoted, not dropped
+
+2026-09-08, in review. **This section is a plan, not a report** — nothing below
+is built yet. It is written before the work because the work is 852 call sites
+across nine trees under D13 as written, and the measurement that priced it is
+also the measurement that changed the decision.
+
+D13 has two halves. The first — `comparable` becomes an ordinary `Ord` class —
+landed in §G29. The second says the `appendable` overload is **dropped** and
+`++` with it, and it is the last piece of D13 outstanding.
+
+### G34.1 · What D13's second half argued, and what is left of it
+
+> `appendable` exists only to overload `++` across `String` and `Array`: a lot
+> of typechecker magic for very little, and explicit `String.append` /
+> `Array.append` costs users almost nothing. Two of the four `SuperType` cases
+> disappear outright, leaving `Num`. — `DESIGN.md` §3.3
+
+Three claims. Two of them are no longer true, and one of them was never true.
+
+**"A lot of typechecker magic" — spent, by our own hand.** `SuperType` is gone
+(§G18, D112) and D135 made `Appendable` an ordinary declared class in `Basics`.
+What is left is 31 occurrences over seven Haskell files: a constructor in
+`Type.Class.Class`, a row in `admitsAtom`, a branch in `getFreshSuperName`, an
+`ET.Appendable`. That is a table entry, not magic.
+
+**"Two of four `SuperType` cases disappear" — already banked**, and banked
+without dropping `++`.
+
+**"Explicit costs users almost nothing" — measured, and it names the wrong
+function.** See §G34.2 and §G34.3.
+
+### G34.2 · The replacement D13 names would silently reverse 852 concatenations
+
+`Gren` reversed `append` for pipelines, and `DESIGN.md` and `classes.md` §4 were
+both written as if it had not:
+
+```gren
+String.append "butter" "fly"  == "flybutter"
+String.prepend "butter" "fly" == "butterfly"
+Array.append  [1,2,3] [4,5,6] == [4,5,6,1,2,3]
+Array.prepend [1,2,3] [4,5,6] == [1,2,3,4,5,6]
+```
+
+`a ++ b` is **`prepend`**. Applying D13's own words literally would reverse every
+concatenation in the tree, and *silently*, because both operands have the same
+type and nothing a typechecker can see changes. Both documents are corrected
+with this section. The kernel primitives are already the `++` order —
+`String.prepend = Gren.Kernel.String.append` and
+`Array.prepend = Gren.Kernel.Array.append` — so the confusion is entirely in the
+Gren-level names.
+
+**And the cost is 852 sites.** `++` appears 852 times in 532 chains across nine
+trees:
+
+| tree | `++` | chains |
+|---|---|---|
+| `corpus` | 50 | 34 |
+| `bench` | 9 | 4 |
+| `gren-lang/core` | 43 | 27 |
+| `gren-lang/node` | 24 | 11 |
+| `gren-lang/compiler` (the front end) | 109 | 71 |
+| `gren-lang/compiler-common` | 56 | 21 |
+| `gren-lang/compiler-node` | 60 | 33 |
+| `gilramir/gren-format` | 46 | 25 |
+| `gilramir/gren-format-lib` | 455 | 306 |
+
+64% of the chains are two operands, which `prepend` fits. **36% are chains of
+three to nine operands, which have no two-argument form at all** — they become
+`String.join "" [ … ]` or a nested right-fold of `prepend`. `"{-" ++ text ++
+"-}"` is the commonest shape in the set.
+
+### G34.3 · The argument that settles it, which D13 did not make
+
+`++` is the last **runtime type test** in the operator set:
+
+```js
+function _Utils_ap(xs, ys) {
+  if (typeof xs === "string") { return xs + ys; }
+  return xs.concat(ys);
+}
+```
+
+`Appendable` is closed and has no methods, so `append : Appendable a => a -> a
+-> a` passes no witness (D135, `Can.witnessOrder`) — there is nothing to
+dispatch on but the value's shape. Under D2, D8 (`String` is UTF-8 on native)
+and R2 (no uniform boxed representation), one body cannot serve both: a string
+append and an array append are different machine operations on different
+representations.
+
+**That kills the implementation, not the operator.** A class with a real method
+and two instances has a witness to dispatch on and needs no `typeof` — which is
+the same fix `comparable` got in D13's other half, and the asymmetry between the
+two halves was never argued on cost. It was argued on payoff: `Ord` unlocked
+custom `Dict` keys and `appendable` unlocked nothing.
+
+### G34.4 · D138
+
+**D138: `class Appendable a where append : a -> a -> a` is an open class with
+instances for `String` and `Array a`, `++` is its method, and D13's "the
+`appendable` overload is dropped" is amended to "the `appendable` *magic* is
+dropped".**
+
+The magic is already gone (D135 and this). What survives is an ordinary class
+method, spelled with an operator, exactly as `<` is `compare` and `==` will be
+`eq`.
+
+Three reasons, in the order they matter:
+
+1. **It removes the `typeof`**, which is the thing that actually has to go.
+2. **It costs zero of the 852 call sites.** `++` keeps working everywhere.
+3. **It removes the asymmetry** between D13's two halves, which had no argument
+   behind it once classes were cheap.
+
+**What it does not do, and this was on the table when the decision was taken:**
+nobody can write `instance Appendable MyRope` the day it lands. §8.3 still
+refuses a third-party instance until D10 opens
+(`corpus/reject/instance-third-party`), exactly as for `Ord`. The extensibility
+is banked, not delivered; what is delivered today is the `typeof` and one fewer
+special case in the typechecker.
+
+### G34.5 · What it touches, priced before it is built
+
+**The one piece of real compiler work: an infix declaration has to be able to
+name a class method.** No infix does today — `<` points at `lt`, an ordinary
+constrained function that *does work* (`when compare a b is LT -> …`). For `++`
+the operator **is** the method, so a wrapper would be pure indirection. Two
+places say no:
+
+- `Gren.Interface.toOp` is `Binop name (types ! name) assoc prec`, and `types`
+  is the module's `_values`. D121 keeps a method out of `_values`, so this is a
+  crash rather than a lookup failure. (`Basics.append` is not exposed today and
+  that works, because `toOp` reads the unrestricted map — so exposure is not the
+  problem; membership is.)
+- `Type.Resolve`'s `Can.Binop` case calls `constrainedAt`, which is the
+  `Applied` path. A method needs the `Projected`/`Instantiated` path
+  `Can.VarMethod` gets, and `Core.Lower.Expression`'s `Can.Binop` case — an
+  `EGlobal` wrapped in `applied` — needs the matching three-way dispatch.
+
+**This is work we owe anyway**: it is exactly what `(==) → eq` needs, and that
+is the next item after this one. Doing it here means doing it once.
+
+**Where the instances go is already settled by precedent.** The class stays in
+`Basics`; each instance lives with its type, as `Ord`'s do — `instance Ord
+String` is in `String.gren`, `instance Ord Char` in `Char.gren`, `instance Ord a
+=> Ord (Array a)` in `Array.gren`. §G24.3's "`Basics` cannot name `String`"
+does not bite here: it is about a method *signature* mentioning `String`
+(`inspect : a -> String`), and `append : a -> a -> a` mentions nothing.
+`instance Appendable (Array a)` needs no context, where `Ord (Array a)` needed
+`Ord a`.
+
+**Deletions, the same shape as §G29's** (which measured 137 lines deleted, 104
+added): `Type.Class.Class` loses `Appendable` and becomes a single constructor;
+`admitsAtom`'s `String` row, `isString`, `arrayObligations`' appendable half,
+`classesToSuper`, `getFreshSuperName`'s `_appendables` counter, `ET.Appendable`
+and the `appendable` hints in `Reporting.Error.Type` all go.
+
+**The risk that is not there.** D132 — kernel JavaScript cannot call a
+constrained binding, and the arity break is silent — does not apply.
+`_Utils_append` has exactly one reference in the whole tree, its own definition.
+Checked before the decision was taken, because `Dict.set` cost a day.
+
+**Two costs, named:**
+
+- **Golden churn.** Every module using `++` changes its Core: **17 of the 51
+  pinned dependency modules** and **13 corpus goldens**. Large, explainable, and
+  the same thing `Ord` did.
+- **`appendable` leaves the error vocabulary.** A stuck one prints as an
+  ordinary `a` with an `Appendable a` instance error instead of as `appendable`.
+  Some reject recordings move.
+
+### G34.6 · The plan
+
+In this order, because each step leaves the gates green:
+
+1. **`core` declares the class and its instances.** `class Appendable a where
+   append : a -> a -> a` in `Basics`, `instance Appendable String` in
+   `String.gren` and `instance Appendable (Array a)` in `Array.gren`, each body
+   the kernel primitive that already has the right order. `++` still points at
+   the old `Basics.append` at this step, so nothing else has to move yet.
+2. **The compiler learns that an infix may name a class method** — `toOp`,
+   `Type.Resolve`'s `Can.Binop` case, `Core.Lower.Expression`'s. This is the
+   step `(==) → eq` reuses.
+3. **`infix right 5 (++) = append` points at the method**, and the old
+   `Basics.append` function and `Gren.Kernel.Utils.append` are deleted. The
+   `typeof` is gone here, and this is where the Core churn lands.
+4. **`Appendable` leaves `Type.Class`** and the closed-class table, taking the
+   error vocabulary with it.
+5. **Goldens and recordings** regenerate, with the reason in the same commit.
+6. **A corpus accept case** for `++` at `String` and at `Array a`, including one
+   inside a constrained definition so the witness travels; and **a `bench/`
+   note** on whether the direct kernel call beats the `typeof` it replaces —
+   written down as measured, either way.
+
+`classes.md` §1.1, §1.2 and §4, `DESIGN.md` D13 and `syntax.md`'s operator table
+all say the old thing and are corrected with this section.

@@ -6,7 +6,7 @@ later is impossible* — plus the small specifications that will otherwise be se
 by whatever the JS backend happens to do.
 
 Governing decisions: **D10/D11** (typeclasses, tractable subset), **D13**
-(`++` dropped), **D35** (`effect module` leaves the language), **D45** (the
+(`++` dropped — *amended by D138*: kept, as an open-class method), **D35** (`effect module` leaves the language), **D45** (the
 kernel splicer dies at M1b), **D53** (`@derive` and `instance`), **F1**
 (`@extern` attributes).
 
@@ -34,7 +34,7 @@ and their associativity, and each desugars to a named function:
 | `//` | `Integral.//` | closed class |
 | `^` | `Num.^` | `arithmetic.md` A7 |
 | `<<`, `>>` | `Basics.composeL`, `composeR` | |
-| ~~`++`~~ | — | dropped by D13 |
+| `++` | `Appendable.append` | class method (D138 amends D13; `m1b-classes.md` §G34). *Not yet* — it is still `Basics.append`, a closed-class function over a kernel `typeof` |
 
 Rationale: allowing them later is purely additive, forbidding them later is not,
 and D10 is about to create real pressure for `<$>`, `<*>` and `>>=` — which

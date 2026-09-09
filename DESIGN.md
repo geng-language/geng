@@ -492,6 +492,19 @@ overload is dropped.** `Ord` as a real class is what unlocks custom types as
 and explicit `String.append` / `Array.append` costs users almost nothing. Two of
 the four `SuperType` cases disappear outright, leaving `Num` (closed, per D11).
 
+**Amended 2026-09-08 by D138** (`docs/m1b-classes.md` §G34), and every sentence
+above about `appendable` is why. The typechecker magic is already gone — §G18
+deleted `SuperType` and D135 made `Appendable` an ordinary declared class, so
+what remained was 31 occurrences over seven files. "Explicit costs users almost
+nothing" measured at **852 `++` in 532 chains over nine trees**, a third of them
+chains of three to nine operands with no two-argument form. And
+`String.append` / `Array.append` are the **reversed** functions —
+`String.append "butter" "fly" == "flybutter"` — so the replacement this
+paragraph names would have silently reversed all 852. What survives the
+re-derivation is that `Gren.Kernel.Utils.append` is a runtime `typeof` test,
+which a closed method-less class cannot avoid and R2 cannot keep; an *open*
+`Appendable` with two real instances removes it and costs no call site.
+
 ##### The tractable subset
 
 Not all typeclass designs cost the same. Constrain the design up front:
@@ -1178,7 +1191,7 @@ Independent of how §5's ordering question resolves:
 | D10 | **Typeclasses are the direction.** Surface and witness encoding designed now so `core` carries constrained signatures; resolution implemented later, closed (compiler-derived) instance set in the interim. Opening it is additive | §3.3 |
 | D11 | Typeclass design is constrained to the tractable subset: **single-parameter classes, enforced orphan rule, Paterson-style termination, numeric literals on a closed mechanism with one fixed defaulting rule** — *amended*: "no defaulting" proved unachievable under D2, see `docs/classes.md` §0 | §3.3 |
 | D12 | **Constraint-failure provenance is a solver design goal**, not a later reporting pass: the solver retains the originating call site and instance chain | §3.3, §8 |
-| D13 | `comparable` → an ordinary **`Ord` class**; the **`appendable` overload is dropped**. Two of four `SuperType` cases disappear; only closed `Num` remains | §3.3 |
+| D13 | `comparable` → an ordinary **`Ord` class**; the **`appendable` overload is dropped**. Two of four `SuperType` cases disappear; only closed `Num` remains. *Amended* by **D138**: the appendable *magic* is dropped and `++` is kept, as an ordinary open-class method — the "typechecker magic" the drop was argued on is already gone, and the replacement it named was the wrong function, see `docs/m1b-classes.md` §G34 | §3.3 |
 | D14 | Tail calls: **trampoline now**, `musttail` only if measured. Self tail calls are already loops, so only mutual/general calls pay | §4.3b |
 | D15 | Embedding v1 exposes **synchronous, pure entry points only**. Host-stepped scheduling is the later extension; an embedded runtime with its own thread is rejected | §4.3d |
 | D16 | Derived stringification is **`inspect`, available in optimized builds and in packages**, format documented as unstable across versions but **pinned per version** so §8's differential harness can compare it. `Debug.todo` stays dev-only | §3.3, `docs/classes.md` |
