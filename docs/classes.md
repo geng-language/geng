@@ -329,6 +329,15 @@ building made, and both belong in the table above:
   and §G43** (2026-09-09), so §2.3's headline — custom types and records as
   `Dict` keys — is true and `inspect` renders R5's format. This bullet is
   spent.
+- **The rule is scoped by what the module can see the class, and inside `core`
+  that is not everything.** `Eq` and `Ord` are `Basics`'s and every module
+  imports `Basics`; `Inspect` is its own module's and is a default import only
+  *outside* `core`, because it names `String` and everything `String` imports
+  is beneath it. So `core`'s own transparent types derived `Inspect` only where
+  the module wrote `import Inspect` — eight modules had to be given the import,
+  and `Json.Decode.Error` still does not derive because it holds a
+  `Json.Encode.Value` (`m1b-classes.md` §G44). A package outside `core` is
+  unaffected: the class is in scope everywhere and the rule is unconditional.
 
 ### 2.2 Derived ordering semantics
 
@@ -602,7 +611,10 @@ Per `DESIGN.md` §8, these belong in the conformance corpus from the start:
   (`m1b-classes.md` §G41): `core` declares `instance (Eq k, Eq v) =>
   Eq (Dict k v)` and `instance Eq a => Eq (Set a)`, both over the in-order
   traversal, which is canonical where the tree shape is not. The `inspect` half
-  waits on `Inspect` having a module to live in.
+  no longer waits on anything — `Inspect` has its module and `Dict` writes the
+  instance (§G43) — and is **unwritten**: `corpus/accept/inspect-format` pins
+  what one `Dict` renders as, and nothing yet pins that two built in different
+  orders render alike.
 - An abstract type with no declared instances cannot be used as a `Dict` key,
   and the error says so rather than reporting a missing structural component.
 

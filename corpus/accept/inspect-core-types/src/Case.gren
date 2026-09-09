@@ -1,0 +1,72 @@
+module Case exposing (results)
+
+{-| `inspect` at a transparent type that `core` itself declares.
+
+`classes.md` §2.1 says a transparent type derives without asking, and §G43 made
+that true of `Inspect` for every module outside `core`, because `Inspect` is a
+default import there. Inside `core` it is true only where the module says
+`import Inspect`, and §G43 shipped the class with two such modules — `Dict` and
+`Set`, which write instances by hand. Everything else `core` declares derived
+`Eq` and `Ord` and not `Inspect`, which is a rule about `core`'s import graph
+showing through as a hole in the language.
+
+The rows below cover every module that gained the import in §G44, at a
+constructor of each of its transparent types — one row per *shape* rather than
+per type, since `Crypto`'s twenty-four payload-free enumerations and the three
+names `String.Parser.Advanced` re-declares from `String.Parser` are the same
+row written again. They are ordinary derived
+renderings — R5's `ctor` shape, nothing new — and what they are here to catch
+is a module dropping back out: an import removed, or a type whose components
+stop deriving, makes a row stop compiling rather than stop matching.
+
+Two of the rows carry a **type variable**. `Bytes.Decode.Step` and
+`Stream.CustomTransformationAction` are parameterized, so their derived
+instances have a context, and the values below are annotated at a concrete
+instantiation because `inspect` at an unresolved variable is `UNCONSTRAINED
+TYPE VARIABLE` rather than a default (`classes.md` §0.1).
+
+`Json.Decode.Error` is the one transparent type in the group that does **not**
+derive, and it is deliberately absent: it holds a `Json.Encode.Value`, which is
+abstract and has no instance, so the greatest fixpoint strikes `Error` out with
+nobody to report to (§G37). `m1b-classes.md` §G44.3 registers what a `Value`
+would have to render as.
+
+-}
+
+import Bytes
+import Bytes.Decode
+import Crypto
+import Stream
+import String.Parser
+import String.Parser.Advanced
+import Time
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Bytes.Endianness", value = inspect Bytes.LE }
+    , { name = "Bytes.Decode.Step", value = inspect step }
+    , { name = "Crypto.DigestAlgorithm", value = inspect Crypto.Sha256 }
+    , { name = "Crypto.AesLength", value = inspect Crypto.AesLength192 }
+    , { name = "Crypto.Extractable", value = inspect Crypto.CanBeExtracted }
+    , { name = "Crypto.EcNamedCurve", value = inspect Crypto.P521 }
+    , { name = "Stream.Error", value = inspect (Stream.Cancelled "closed early") }
+    , { name = "Stream.CustomTransformationAction", value = inspect action }
+    , { name = "String.Parser.Trailing", value = inspect String.Parser.Mandatory }
+    , { name = "String.Parser.Nestable", value = inspect String.Parser.Nestable }
+    , { name = "String.Parser.Problem", value = inspect (String.Parser.Expecting "a digit") }
+    , { name = "String.Parser.Advanced.Expected", value = inspect (String.Parser.Advanced.Other "\n") }
+    , { name = "Time.Month", value = inspect Time.Jan }
+    , { name = "Time.Weekday", value = inspect Time.Sun }
+    , { name = "Time.ZoneName", value = inspect (Time.Offset -300) }
+    ]
+
+
+step : Bytes.Decode.Step String Int
+step =
+    Bytes.Decode.Loop "so far"
+
+
+action : Stream.CustomTransformationAction Int Int
+action =
+    Stream.Close [ 1, 2 ]

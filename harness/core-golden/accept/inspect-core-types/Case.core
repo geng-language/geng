@@ -1,0 +1,142 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+action : Stream.CustomTransformationAction Basics.Int Basics.Int
+action =
+  Stream.Close#2
+    array
+      1int
+      2int
+
+step : Bytes.Decode.Step String.String Basics.Int
+step =
+  Bytes.Decode.Loop#0
+    "so far"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Bytes.Endianness"
+      .value =
+        app
+          Bytes.$i$Inspect$Endianness$inspect
+          Bytes.LE#0
+    record
+      .name =
+        "Bytes.Decode.Step"
+      .value =
+        app
+          witapp
+            Bytes.Decode.$i$Inspect$Step$inspect
+            Inspect.$i$Inspect$Int
+            Inspect.$i$Inspect$String
+          Case.step
+    record
+      .name =
+        "Crypto.DigestAlgorithm"
+      .value =
+        app
+          Crypto.$i$Inspect$DigestAlgorithm$inspect
+          Crypto.Sha256#0
+    record
+      .name =
+        "Crypto.AesLength"
+      .value =
+        app
+          Crypto.$i$Inspect$AesLength$inspect
+          Crypto.AesLength192#1
+    record
+      .name =
+        "Crypto.Extractable"
+      .value =
+        app
+          Crypto.$i$Inspect$Extractable$inspect
+          Crypto.CanBeExtracted#0
+    record
+      .name =
+        "Crypto.EcNamedCurve"
+      .value =
+        app
+          Crypto.$i$Inspect$EcNamedCurve$inspect
+          Crypto.P521#2
+    record
+      .name =
+        "Stream.Error"
+      .value =
+        app
+          Stream.$i$Inspect$Error$inspect
+          Stream.Cancelled#1
+            "closed early"
+    record
+      .name =
+        "Stream.CustomTransformationAction"
+      .value =
+        app
+          witapp
+            Stream.$i$Inspect$CustomTransformationAction$inspect
+            Inspect.$i$Inspect$Int
+            Inspect.$i$Inspect$Int
+          Case.action
+    record
+      .name =
+        "String.Parser.Trailing"
+      .value =
+        app
+          String.Parser.$i$Inspect$Trailing$inspect
+          String.Parser.Mandatory#2
+    record
+      .name =
+        "String.Parser.Nestable"
+      .value =
+        app
+          String.Parser.$i$Inspect$Nestable$inspect
+          String.Parser.Nestable#1
+    record
+      .name =
+        "String.Parser.Problem"
+      .value =
+        app
+          String.Parser.$i$Inspect$Problem$inspect
+          String.Parser.Expecting#0
+            "a digit"
+    record
+      .name =
+        "String.Parser.Advanced.Expected"
+      .value =
+        app
+          String.Parser.Advanced.$i$Inspect$Expected$inspect
+          String.Parser.Advanced.Other#1
+            "
+"
+    record
+      .name =
+        "Time.Month"
+      .value =
+        app
+          Time.$i$Inspect$Month$inspect
+          Time.Jan#0
+    record
+      .name =
+        "Time.Weekday"
+      .value =
+        app
+          Time.$i$Inspect$Weekday$inspect
+          Time.Sun#6
+    record
+      .name =
+        "Time.ZoneName"
+      .value =
+        app
+          Time.$i$Inspect$ZoneName$inspect
+          Time.Offset#1
+            app
+              Basics.negate
+              300int
+

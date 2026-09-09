@@ -4762,8 +4762,166 @@ being real.
   `Json.Decode.Error` and the rest — derive nothing, because their modules do
   not import `Inspect`. Adding the import to each turns derivation on and is
   mechanical; it is registered rather than done in the same commit as the class.
+  *Done in §G44, where the list turned out to be eight modules rather than five
+  and `Json.Decode.Error` turned out not to derive at all.*
 - **`Debug.toString` is still there.** `syntax.md` S8 and D66 say it goes, and
   D16 says `inspect` replaces it. That is a flag day of its own.
 - **Sized numeric types.** R5 suffixes `Int64`, `UInt32`, `UInt64` and
   `Float32`; D2 has not built them, so `Inspect` has two numeric instances and
   the suffix rule has nothing to apply to yet.
+
+## G44 · `core`'s own transparent types derive `Inspect` too
+
+§G43 registered this as "one import each; mechanical", and the mechanical part
+was true. The list was not.
+
+`Inspect` is a default import for every module **outside** `core`
+(`Gren.Compiler.Imports`), so `Canonicalize.Module.structuralClasses` finds the
+class in every package that depends on `core` and every transparent type there
+derives. Inside `core` the class is found only where the module says
+`import Inspect`, and §G43 shipped two such modules — `Dict` and `Set`, which
+write instances by hand. So `core` was the one package in which §2.1's third
+class did not apply, which is a property of an import graph showing through as
+a hole in the language.
+
+### G44.1 · Eight modules, not five
+
+§G43.6 named `Time`, `Json.Decode`, `Bytes`, `Crypto` and `Stream`. Computing
+it rather than recalling it gives a different set. Take the transitive closure
+of `Inspect`'s own imports — `Array`, `Basics`, `Bitwise`, `Char`, `Math`,
+`Maybe`, `Result`, `String`, and nothing else — subtract it and the two modules
+that already import `Inspect`, and keep what has a union exposed with `(..)`,
+which is what `Canonicalize.Implicit` counts as transparent:
+
+| module | transparent types |
+|---|---|
+| `Bytes` | `Endianness` |
+| `Bytes.Decode` | `Step` |
+| `Crypto` | twenty-four |
+| `Json.Decode` | `Error` |
+| `Stream` | `Error`, `CustomTransformationAction` |
+| `String.Parser` | `Trailing`, `Step`, `Nestable`, `Problem` |
+| `String.Parser.Advanced` | `Trailing`, `Step`, `Nestable`, `Expected` |
+| `Time` | `Month`, `Weekday`, `ZoneName` |
+
+`Bytes.Decode` and the two parser modules were missed because §G43.6 was
+written from the modules that had come up while building the class, and the
+parsers had not. `Crypto`'s twenty-four are all payload-free enumerations of
+error and parameter names — `Sha256`, `AesLength192`, `CanBeExtracted` — which
+is the shape a derived `inspect` is most obviously for and the largest single
+block of it in `core`.
+
+Two of the types are **parameterized**, so their instances carry a context:
+`Bytes.Decode.Step state a` and `Stream.CustomTransformationAction state value`.
+Nothing new was needed for that — §G26 built parameterized derivation and §G41
+the multi-constraint head — but it is why the corpus case annotates two of its
+values: `inspect` at an unresolved variable is `UNCONSTRAINED TYPE VARIABLE`
+rather than a default (`classes.md` §0.1), so a `Step` has to be written at a
+concrete instantiation to be inspected at all.
+
+### G44.2 · `Json.Decode.Error` is the one that does not derive
+
+Seven of the eight imports turn something on. `Json.Decode`'s turns on nothing,
+and the import was removed again rather than left as a line that does nothing.
+
+`Json.Decode.Error` is transparent, and one of its four constructors —
+`Failure { message : String, value : Value }` — holds a `Json.Decode.Value`,
+which is `Json.Encode.Value` and is **abstract with no instance**. The other
+three are recursive in `Error`, so the greatest fixpoint (§G37) assumes the
+whole type derives, strikes it out on that one field, and the recursion carries
+the refusal to every constructor. Because this is the implicit half of §2.1
+there is nobody to report to: no error is produced, the instance simply is not
+there, and what says so is `NO INSTANCE` at the first place anyone writes
+`inspect` on a decode failure.
+
+That is the rule working, and it is also the most useful type in the group. What
+it waits on is a written `instance Inspect Json.Encode.Value`, and that is a
+decision rather than an omission, so it is registered:
+
+- the obvious rendering is `Json.Encode.encode 0 value`, the compact JSON text,
+  which round-trips and is what a person wants to see;
+- and it is exactly the kind of thing R5 exists to stop being decided
+  accidentally. A JSON object's **key order** is its backend's — insertion order
+  in a JavaScript object, term order in an Erlang map — so `inspect` at a
+  `Value` would be the one row of R5 that is not byte-identical across
+  backends by construction. Pinning it means pinning a key order in R5 first.
+
+`Json.Decode.errorToString` already exists and is the tool for this today, so
+nothing regresses by waiting.
+
+### G44.3 · The corpus, and a negative argument
+
+`corpus/accept/inspect-core-types` is fifteen rows over the seven modules that
+gained the import — every module, and one row per shape rather than per type,
+since `Crypto`'s twenty-four payload-free enumerations and the three names
+`String.Parser.Advanced` re-declares from `String.Parser` are the same row
+written again. The renderings are ordinary — R5's `ctor` shape and nothing new — so what
+the case is for is the direction it fails in: a module dropping the import, or a
+type whose components stop deriving, makes a row stop **compiling** rather than
+stop matching.
+
+One row is a finding rather than a repetition. `Time.ZoneName` holds an
+`Offset Int` and the case builds it at `-300`, which renders:
+
+```
+Offset -300
+```
+
+`Inspect.arg` parenthesizes on a top-level space (§G43.2) and `-300` has none,
+so a negative number is the one constructor argument whose rendering does not
+re-read as the Gren that produced it: `Offset -300` parses as subtraction. R5
+does not promise that `inspect` output is a Gren expression — it promises a
+pinned, byte-identical, human-readable line — and `Gren/Kernel/Debug.js` makes
+the same call for the same reason (its `parenless` test is `indexOf(" ") < 0`),
+so this is not a regression against what `inspect` replaces. It is registered
+because R5 is pinned and this is the one place the rule was decided by
+implication rather than in writing, and because Ryu will add `-infinity` to the
+same category.
+
+### G44.4 · What it cost, measured
+
+**Seven modules moved and nothing else did.** `core-golden`'s `deps.sha256` is
+52 dependency modules and exactly seven lines changed — one per module edited.
+`Dict` and `Set` did not move, and neither did any module of `gren-lang/node` or
+`gren-lang/url`. That last one is worth stating, because §G41.3 is the case
+where it went the other way: writing `Eq (Dict k v)` made
+`ChildProcess.EnvironmentVariables` start deriving in another package. Nothing
+outside `core` holds a `Time.Month` or a `Bytes.Endianness` in a transparent
+type, so nothing outside `core` noticed.
+
+**Those seven grew 13.6%**, +44,033 bytes of lowered Core, measured by dumping
+the dependency Core with and without the imports:
+
+| module | Core before | after | |
+|---|---|---|---|
+| `Bytes` | 2,274 | 2,850 | +25.3% |
+| `Bytes.Decode` | 17,643 | 18,855 | +6.9% |
+| `Crypto` | 110,199 | 127,555 | +15.7% |
+| `Stream` | 19,370 | 22,744 | +17.4% |
+| `String.Parser` | 25,519 | 29,867 | +17.0% |
+| `String.Parser.Advanced` | 117,609 | 131,563 | +11.9% |
+| `Time` | 31,266 | 34,479 | +10.3% |
+| **the seven** | **323,880** | **367,913** | **+13.6%** |
+
+Across all 52 dependency modules that is +5.4%. `Bytes` is the largest
+percentage because it is the smallest module — one two-constructor type and
+little else — and `Crypto` the largest absolute, 17,356 bytes for
+twenty-four instances, about 720 bytes each.
+
+**No program grew.** Every one of `harness/core-golden/link/*.txt` is
+byte-identical, for every case in the corpus, which is §G42.2's measurement for
+a third time: what §2.1's rule costs is module Core, interface size and cache
+bytes, and what it costs a program is nothing until the program uses it. The
+only `link/` file this commit adds is the new case's own.
+
+### G44.5 · What is left
+
+- **`instance Inspect Json.Encode.Value`**, and the R5 row that has to be
+  written before it can be (§G44.2).
+- **Whether `arg` parenthesizes a leading `-`** (§G44.3).
+- **`classes.md` §7's `Dict` inspect obligation is writable and unwritten.**
+  Its bullet said the `inspect` half waited on `Inspect` having a module; it has
+  one, so what is left is two rows saying that two `Dict`s built in different
+  orders render alike. §7 now says that rather than the stale reason.
+- **`Debug.toString` is still there**, and it is now the only item between
+  `inspect` and S8. Everything §G43.6 said it was waiting for exists.

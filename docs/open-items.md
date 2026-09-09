@@ -1232,7 +1232,7 @@ from a run.
       `corpus/accept/inspect-format` keeps to values where they agree, and
       R6's `inspect-floats` vector case waits on this.
 
-- [ ] **`core`'s own transparent types above `String` derive no `Inspect`**
+- [x] **`core`'s own transparent types above `String` derive no `Inspect`**
       (§G43.6, 2026-09-09). Implicit derivation fires only where the module can
       see the class, and `Inspect` names `String`, so `Basics`, `Maybe`,
       `Result` and `Array` are beneath it and have their instances written in
@@ -1240,6 +1240,41 @@ from a run.
       `Bytes`, `Crypto`, `Stream` — could derive and do not, because they do
       not import `Inspect`. One import each; mechanical, and deliberately not
       in the same commit as the class.
+
+      *__Done__ (§G44, 2026-09-09), and the list was wrong. Computing the set
+      rather than recalling it gives __eight__ modules, not five: `Bytes.Decode`
+      and both `String.Parser` modules were missed. Seven of the eight imports
+      turn something on and __`Json.Decode`'s turns on nothing__ —
+      `Json.Decode.Error`'s `Failure` constructor holds a `Json.Encode.Value`,
+      which is abstract and has no instance, and the other three constructors
+      are recursive in `Error`, so §G37's greatest fixpoint strikes the whole
+      type out with nobody to report to. That import was removed again rather than
+      left as a line that does nothing, and the `Value` instance is the item
+      below. `corpus/accept/inspect-core-types` is fifteen rows over the seven
+      that did.*
+
+- [ ] **`Json.Encode.Value` has no `Inspect` instance, so
+      `Json.Decode.Error` does not derive** (§G44.2, 2026-09-09). The obvious
+      rendering is `Json.Encode.encode 0 value` — the compact JSON text, which
+      round-trips and is what a person wants to see when a decoder fails. It is
+      registered rather than written because a JSON object's **key order** is
+      its backend's (insertion order in a JavaScript object, term order in an
+      Erlang map), so this would be the one row of `representation.md` R5 that
+      is not byte-identical across backends by construction. Pinning the
+      instance means pinning a key order in R5 first.
+      `Json.Decode.errorToString` is the tool for this today, so nothing
+      regresses by waiting.
+
+- [ ] **Whether `Inspect.arg` parenthesizes a leading `-`** (§G44.3,
+      2026-09-09). `arg` parenthesizes on a top-level space, and `-300` has
+      none, so `inspect (Time.Offset -300)` is `Offset -300` — which parses as
+      subtraction. R5 promises a pinned, byte-identical, readable line and not
+      a Gren expression, and `Gren/Kernel/Debug.js` makes the same call for the
+      same reason (`indexOf(" ") < 0`), so this is not a regression against what
+      `inspect` replaces. It is registered because R5 is pinned and this is the
+      one place the rule was decided by implication, and because Ryu adds
+      `-infinity` to the same category.
+      `corpus/accept/inspect-core-types` pins the current answer.
 
 - [ ] **`Debug.toString` is still there** (§G43.6, 2026-09-09).
       `syntax.md` S8 and D66 say it goes and D16 says `inspect` replaces it.

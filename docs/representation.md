@@ -268,6 +268,14 @@ is 48 rows of the two tables above. Four corrections the building made:
   grammar above is closed and a constructor application is the only shape that
   has one. `Just "a b"` and `Just { x = 1 }` are therefore not parenthesized and
   `Just (Dict { "a" = 1 })` is.
+- **A negative number as a constructor argument is not parenthesized.**
+  `-300` has no top-level space, so `inspect (Time.Offset -300)` is
+  `Offset -300`, which re-reads as subtraction. That is deliberate rather than
+  overlooked: this section pins a byte-identical, readable line and does not
+  promise a Gren expression, and `Gren/Kernel/Debug.js` makes the same call for
+  the same reason. `corpus/accept/inspect-core-types` pins it and
+  `m1b-classes.md` §G44.3 registers the question, which Ryu reopens with
+  `-infinity`.
 - **"Non-printable" is the rule and the `'\u{1F600}'` above is an example of the
   escape syntax, not of an emoji being escaped.** U+1F600 is printable, so
   `inspect '😀'` is `'😀'`; what is escaped is C0, DEL, and the five named ones.
@@ -286,7 +294,10 @@ is 48 rows of the two tables above. Four corrections the building made:
 - `corpus/accept/inspect-all-shapes` — one value of every shape in §R5,
   byte-identical on all four backends. **Written 2026-09-09** as
   `corpus/accept/inspect-format` (§G43.4), 48 rows; one backend so far, because
-  there is one.
+  there is one. `corpus/accept/inspect-core-types` is its companion and is
+  about `core` rather than about the format: fifteen transparent types that
+  `core` itself declares, which derived nothing until §G44 gave their modules
+  the import.
 - `corpus/accept/inspect-floats` — shortest round-trip over a vector set
   including subnormals, `1e21`, `1e-7`, `nan`, both infinities and `-0.0`.
   **`nan`, both infinities and `-0.0` are written** in the case above; the
