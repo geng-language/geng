@@ -3823,3 +3823,133 @@ instance until D10 opens, exactly as for `Ord`, and
 `corpus/reject/instance-third-party` still records that. The extensibility is
 banked; what shipped today is the `typeof` and one fewer special case in the
 typechecker, which is what §G34.4 said it would be.
+
+## G37 · D139 · A transparent type derives without asking
+
+2026-09-08. §2.1's second half. `class Eq` has had five instances and whatever
+`@derive` was asked for since §G24; now every **transparent** type in every
+module has one, generated where the type is declared and published from there,
+and nobody wrote a word to ask for it.
+
+This is what `(==) → eq` was waiting on (§G29.9), and it is the only thing it
+was waiting on.
+
+### G37.1 · D139
+
+**D139: a transparent type's structural instances are generated at
+canonicalization, by the same generator `@derive` uses, and the instance
+environment is the published class set §2.4 asks for.**
+
+Two halves, and the second is the one that made this small.
+
+### G37.2 · §G25.4 priced an interface change that is already in the interface
+
+§G25.4 said implicit derivation "needs the interface to carry a class set" —
+`Gren.Interface` publishing one per type, and "a fixpoint over the import
+graph", with §2.4 making that a designed, semver-relevant published property
+rather than a cache. **That was one measurement short.**
+
+An instance for `Eq Foo`, published in `Foo`'s module, *is* the statement that
+`Foo` derives `Eq`. `Gren.Interface._instances` already carries it; D122 already
+makes it the transitive closure of the module's imports; and
+`Canonicalize.Module` already has the union of them in hand before it
+canonicalizes an expression. The class set is not a property to add — it is
+`_instances` read the other way round, and it is already semver-relevant for
+exactly the reason §2.4 gives.
+
+What is left of the fixpoint is **the module's own types**: `A` may hold a `B`
+that holds an `A`, and neither instance exists while the other is being decided.
+That is a local problem over one module's declarations, not a graph one, and it
+is `Canonicalize.Implicit.settle` — thirteen lines.
+
+It is the **greatest** fixpoint, which is §2.1's word "coinductively": start by
+assuming every candidate derives and strike out the ones whose components say
+otherwise. Starting from the empty set and adding would give a recursive type no
+instance at all.
+
+### G37.3 · An effect module had never had an instance, and the constraint was dropped
+
+`Time` stopped compiling, with a generated `eq` reporting itself used at the
+class's own parameter `a`.
+
+`Type.Constrain.Module.constrain` builds the instance methods' constraint and
+threads it in as the innermost one — §G22's decision, so that an instance body
+may call anything the module defines. The `NoEffects` and `Ports` branches did
+that. **The three `Manager` branches dropped it on the floor** and used
+`constrainEffects`' own `CSaveTheEnvironment` instead, so an effect module's
+instance methods were never constrained: their nodes had no solved type, and
+`Type.Resolve` then matched the method's published signature against a type
+variable and asked for an instance at the class parameter itself.
+
+Latent since §G22, because no effect module had an instance to lose until every
+transparent type got one. `Time.ZoneName` is the first. `constrainEffects` takes
+the final constraint now, as the other two branches always did.
+
+### G37.4 · A record derives in one position and not the other, and §2.1 does not say so
+
+§2.1's table has one row for a record — it derives `C` when every field does —
+and one for `Array a`, which derives when `a` does. Compose them and
+`Array { start : Int }` derives. **It cannot**, and the reason is not an
+implementation limit:
+
+- a record that is a **component** — a constructor's argument, or a field of
+  one — is compared **inline**, field by field, by the generated code. That has
+  worked since §G25 and needs no instance, which is just as well: an instance is
+  keyed by a type constructor (§G22.1) and a record has none.
+- a record that is an **argument** of a type constructor — the `{ start : Int }`
+  of `Array { start : Int }` — is compared by `Array`'s instance, which is
+  handed a **witness** for its element. A witness is a value that an instance
+  supplies, and there is no instance to supply one.
+
+So `Canonicalize.Implicit.componentDerives` carries a `Position`, and a type
+whose components put a record in argument position simply does not derive.
+`Time.Zone` is `core`'s example: it holds an `Array Era` and `Era` is an alias
+for a record, so `Zone` has no `Eq` — which costs nothing today, because `Zone`
+is abstract anyway.
+
+Closing it means synthesizing a **structural witness** for a record type at the
+use site, which is a third kind of `Type.Resolve.Witness` and a per-class
+generator in `Core.Lower`. Registered in `docs/open-items.md`, not built, and
+the measurement that says how much it matters is §G38's.
+
+### G37.5 · What it does and does not cover
+
+- **`Eq` only.** `Canonicalize.Derive` writes `Eq` and refuses everything else
+  (§G25's `DeriveNotStructural`), so implicit derivation writes `Eq` and
+  nothing else. `Ord` is declared and would give §2.3's headline — custom types
+  and records as `Dict` keys — the day the generator grows a `compare` body;
+  `Inspect` has nowhere to live yet (§G24.3).
+- **A written instance wins.** Implicit derivation runs after the written and
+  `@derive`d instances and skips any key they already answer. A module writing
+  `instance Eq MyTransparentType` is saying the structural answer is not the one
+  it wants, which is §2.5's reason arriving at a type whose structure happens to
+  be public.
+- **Third-party modules derive.** §8.3 refuses a third-party *declaration* of a
+  class or an instance; a structural instance is the language's rule rather than
+  a declaration, and it has to work everywhere or `==` would stop working
+  outside `core` when §G38 lands. `accept/derive-implicit`'s two modules are a
+  third-party package by construction and both of them derive.
+- **`@derive` on a transparent type is still an error.** §8.1's redundancy
+  rejection is now literally true — it *is* redundant — and
+  `reject/derive-transparent` still records it.
+
+### G37.6 · What it cost, measured
+
+| | |
+|---|---|
+| compiler | `Canonicalize/Implicit.hs`, 200 lines, plus the effect-module fix and the `Bool`/`Eq` lookups `Basics` needed to find in its own declarations |
+| `core` | one instance: `instance Eq a => Eq (Array a)`, which §G29.9 had registered and which `Array Shape` needs before anything recursive derives |
+| dependency modules whose Core moved | **24 of 51** |
+| corpus goldens whose Core moved | 3 |
+| **programs whose Core grew** | **none** |
+
+The last row is the one worth stating. Every module now carries an instance for
+every transparent type it declares, whether anything uses it or not — that is
+what publishing a class set means — and not one link map moved, because
+`Core.Program.link` reaches instances through the code that uses them and drops
+the rest. The cost is per-module IR, paid at compile time; the program is the
+same program.
+
+`accept/derive-implicit` is the case: four shapes over two modules, including
+the recursive one that needs its own instance while it is being decided, one
+with a context, and one declared in the module doing the comparing.

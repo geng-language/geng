@@ -15,6 +15,49 @@ data Helper.Pair
   | 0 Helper.Pair { a : Basics.Int, b : Basics.Int }
 
 
+derived instance Basics.Eq Helper.Pair
+  eq =
+    Helper.$i$Eq$Pair$eq
+
+
+$i$Eq$Pair$eq : (Helper.Pair, Helper.Pair -> Basics.Bool)
+$i$Eq$Pair$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Pair#0 $r0) ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                access .a
+                  $l0
+                access .a
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .b
+                    $l0
+                  access .b
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Pair : { eq : (Helper.Pair, Helper.Pair -> Basics.Bool) }
+$i$Eq$Pair =
+  record
+    .eq =
+      Helper.$i$Eq$Pair$eq
+
 add2 : (Basics.Int, Basics.Int -> Basics.Int)
 add2 =
   \a, b ->

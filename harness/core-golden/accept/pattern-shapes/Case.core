@@ -13,6 +13,86 @@ data Case.Shape
   | 3 Case.Group (Array.Array Case.Shape)
 
 
+derived instance Basics.Eq Case.Shape
+  eq =
+    Case.$i$Eq$Shape$eq
+
+
+rec $i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Case.$i$Eq$Shape$eq
+
+rec $i$Eq$Shape$eq : (Case.Shape, Case.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Dot#0 ->
+        case
+          $1
+        of
+          Case.Dot#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Case.Line#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Line#1 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.Box#2 $l0) ->
+        case
+          $1
+        of
+          (Case.Box#2 $r0) ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                access .h
+                  $l0
+                access .h
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .w
+                    $l0
+                  access .w
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+          _ ->
+            Basics.False#1
+
+      (Case.Group#3 $l0) ->
+        case
+          $1
+        of
+          (Case.Group#3 $r0) ->
+            app
+              witapp
+                Array.$i$Eq$Array$eq
+                Case.$i$Eq$Shape
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
 flag : (Basics.Bool -> String.String)
 flag =
   \b ->

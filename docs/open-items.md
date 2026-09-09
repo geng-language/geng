@@ -1041,7 +1041,7 @@ from a run.
       what carries it across the boundary; it returned every variable
       unconstrained until now because the enum had no module to name.*
 
-- [ ] **Implicit structural derivation is not implemented** (§G25.4,
+- [x] **Implicit structural derivation is not implemented** (§G25.4,
       2026-09-08). §2.1 has two halves and `@derive` is the explicit one; the
       implicit one — every transparent type derives structurally with no
       attribute — needs each component type's class set, which for a component
@@ -1049,13 +1049,43 @@ from a run.
       fixpoint over the import graph. §2.4 makes that set semver-relevant, so it
       is a published property to design rather than a cache to add.
 
-      *The consequence to state plainly: a __transparent__ type has no `Eq`
-      instance today. `eq` works on the five primitives, on anything that asked
-      with `@derive`, and on nothing else, while `==` still compares everything
-      through the kernel. `Core.DataDecl._dataTransparency` and `_dataClasses`
-      stay the placeholders `Core.Lower.Type`'s comment calls them for the same
-      reason: a class set that is exact for an abstract type and a lower bound
-      for a transparent one is a guess in a field a backend reads for layout.*
+      *__Done__ (§G37, D139, 2026-09-08), and __the interface change was
+      already in the interface__. An instance for `Eq Foo` published in `Foo`'s
+      module __is__ the statement that `Foo` derives `Eq`;
+      `Gren.Interface._instances` carries it, D122 already makes it the
+      transitive closure, and `Canonicalize.Module` already holds the union
+      before it canonicalizes anything. What was left of the fixpoint is the
+      module's __own__ types, which is thirteen lines and a local SCC rather
+      than a graph problem. 24 of 51 dependency modules' Core moved and __no
+      program's did__: every module now carries an instance per transparent
+      type and the linker drops the ones nothing reaches.*
+
+- [ ] **A record derives structurally only where it is compared inline**
+      (§G37.4, 2026-09-08). §2.1's table gives a record one row and `Array a`
+      another, and composing them says `Array { start : Int }` derives. It does
+      not. A record that is a __component__ — a constructor's argument, or a
+      field of one — is compared inline by the generated code and needs no
+      instance, which is just as well because an instance is keyed by a type
+      constructor and a record has none. A record that is an __argument__ of a
+      type constructor is compared by that constructor's instance, which is
+      handed a witness for its element, and there is no instance to supply one.
+
+      So `Canonicalize.Implicit.componentDerives` carries a `Position` and a
+      type that puts a record in argument position does not derive.
+      `Time.Zone` is `core`'s example — an `Array Era` where `Era` is a record
+      alias — and it costs nothing there because `Zone` is abstract anyway.
+
+      Closing it means a __structural witness__ for a record type synthesized
+      at the use site: a third kind of `Type.Resolve.Witness` and a per-class
+      generator in `Core.Lower`, because only `Eq`, `Ord` and `Inspect` have a
+      structural definition to generate. The same mechanism is what would make
+      a bare `record == record` work.
+
+- [ ] **Only `Eq` derives** (§G37.5, 2026-09-08). `Canonicalize.Derive` writes
+      an `eq` body and refuses every other class, so both halves of §2.1 write
+      `Eq` and nothing else. `Ord` is declared and its generator is what §2.3's
+      headline — custom types and records as `Dict` keys — is actually waiting
+      on; `Inspect` has nowhere to live yet (the item below).
 
 - [ ] **`Inspect` has no module to declare it in** (§G24.3, 2026-09-08).
       `inspect : a -> String` and `Basics` cannot name `String`, because
@@ -1278,10 +1308,16 @@ from a run.
       count at the price of an allocation per element, and which is better is a
       measurement rather than a preference.*
 
-- [ ] **`Array` has no `Eq` instance** (§G29.9, 2026-09-08). `Ord (Array a)`
+- [x] **`Array` has no `Eq` instance** (§G29.9, 2026-09-08). `Ord (Array a)`
       exists because `comparable` admitted an array of comparables; its `Eq`
       twin was not written because nothing needs it yet. `@derive(Eq)` on a type
       with an array component will.
+
+      *__Written__ (§G37, 2026-09-08), because implicit derivation needed it
+      immediately: a recursive transparent type reaches itself through an
+      `Array` more often than through anything else. Lengths first, then an
+      element walk that stops at the first difference — which `Ord`'s cannot do,
+      because it has to say which way round the difference goes.*
 
 - [ ] **§0's ambiguity error is not built** (§G28.5, 2026-09-08). A variable
       that is unresolved and __not__ defaultable — an ambiguous `appendable`, or

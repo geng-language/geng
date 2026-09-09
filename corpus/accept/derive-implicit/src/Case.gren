@@ -1,0 +1,56 @@
+module Case exposing (results)
+
+import Helper exposing (Shape(..), Wrapped(..))
+
+{-| `eq` on types nobody wrote an instance for.
+
+`classes.md` §2.1 has two halves and only one of them was built at §G25:
+**explicit** derivation, where an abstract type asks with `@derive(Eq)`, and
+**implicit**, where a transparent type derives because its structure is already
+public. This is the second half (§G37), and what it means is that the four rows
+below are calls to code no one wrote and no one asked for.
+
+The last rows are the ones the rule is interesting for:
+
+  - `Group` holds an `Array Shape`, so `Shape`'s instance is used while it is
+    being decided that `Shape` has one — §2.1's "coinductively", and the reason
+    the fixpoint is the greatest one rather than the least;
+  - `Wrapped a` derives with a context, so `Eq (Wrapped Shape)` is one
+    generated instance applied to the witness of another;
+  - a type this module declares itself derives too, which is what says the rule
+    is about transparency and not about which package a type is in.
+
+-}
+
+
+type Local
+    = Local { tag : String, on : Bool }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "enum, same", value = yes (eq Dot Dot) }
+    , { name = "enum, different", value = yes (eq Dot (Line 1)) }
+    , { name = "payload, same", value = yes (eq (Line 3) (Line 3)) }
+    , { name = "payload, different", value = yes (eq (Line 3) (Line 4)) }
+    , { name = "record payload, same", value = yes (eq (Box { w = 1, h = 2 }) (Box { w = 1, h = 2 })) }
+    , { name = "record payload, different", value = yes (eq (Box { w = 1, h = 2 }) (Box { w = 1, h = 3 })) }
+    , { name = "recursive, same", value = yes (eq (Group [ Dot, Line 1 ]) (Group [ Dot, Line 1 ])) }
+    , { name = "recursive, different", value = yes (eq (Group [ Dot, Line 1 ]) (Group [ Dot, Line 2 ])) }
+    , { name = "nested recursion", value = yes (eq (Group [ Group [ Dot ] ]) (Group [ Group [ Dot ] ])) }
+    , { name = "context, same", value = yes (eq (Wrapped Dot) (Wrapped Dot)) }
+    , { name = "context, different", value = yes (eq (Wrapped Dot) (Wrapped (Line 1))) }
+    , { name = "context, other constructor", value = yes (eq (Wrapped Dot) Empty) }
+    , { name = "declared here, same", value = yes (eq (Local { tag = "a", on = True }) (Local { tag = "a", on = True })) }
+    , { name = "declared here, different", value = yes (eq (Local { tag = "a", on = True }) (Local { tag = "a", on = False })) }
+    , { name = "abstract has no instance", value = yes (Helper.sameOpaque (Helper.opaque 1) (Helper.opaque 1)) }
+    ]
+
+
+yes : Bool -> String
+yes answer =
+    if answer then
+        "True"
+
+    else
+        "False"

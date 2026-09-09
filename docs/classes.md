@@ -309,6 +309,20 @@ group derives `C`, check the components, and the assumption stands if nothing
 contradicts it. Termination follows from D9: type structure cannot grow
 unboundedly, so structural derivation cannot diverge.
 
+**Built for `Eq` as of D139** (`m1b-classes.md` §G37). Two corrections the
+building made, and both belong in the table above:
+
+- **A record derives where it is compared inline, not where a witness is
+  needed.** The two rows compose to say `Array { start : Int }` derives, and it
+  does not: a record that is a constructor's argument is compared field by field
+  by the generated code, but a record that is an *argument of a type
+  constructor* is compared by that constructor's instance, which needs a witness
+  for its element, and a record can have no instance to supply one (§G37.4). The
+  gap is registered, not closed.
+- **`Ord` and `Inspect` do not derive yet.** The generator writes an `eq` body
+  and nothing else, so §2.3's headline — custom types and records as `Dict`
+  keys — is waiting on the `compare` body rather than on this rule (§G37.5).
+
 ### 2.2 Derived ordering semantics
 
 - **Custom types:** by constructor declaration order first, then payload order.
@@ -343,6 +357,13 @@ a transparent type, adding a function field removes `Eq` from it, and that is a
 breaking change to every downstream `Dict Foo v`. Gren already has the machinery
 to catch this — `gren diff` / `gren bump` (`terminal/Package/Diff.hs`,
 `Bump.hs`) — and it must be taught to compare class sets.
+
+*Amended by D139* (`m1b-classes.md` §G37.2). **The published class set is the
+published instances**, read the other way round: an instance for `Eq Foo` in
+`Foo`'s module is the statement that `Foo` derives `Eq`, and
+`Gren.Interface._instances` has carried it — transitively, per D122 — since
+instances existed. Nothing had to be added to the interface, and what `gren
+diff` has to be taught to compare is the instance map it already reads.
 
 ### 2.5 Abstract types do not implicitly derive
 

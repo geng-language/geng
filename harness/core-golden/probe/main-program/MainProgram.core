@@ -10,6 +10,11 @@ data MainProgram.Msg
   | 0 MainProgram.Tick
 
 
+derived instance Basics.Eq MainProgram.Msg
+  eq =
+    MainProgram.$i$Eq$Msg$eq
+
+
 main program
   flags =
   app
@@ -74,6 +79,27 @@ main program
         Json.Decode.array
         Json.Decode.string
 
+
+$i$Eq$Msg$eq : (MainProgram.Msg, MainProgram.Msg -> Basics.Bool)
+$i$Eq$Msg$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      MainProgram.Tick#0 ->
+        case
+          $1
+        of
+          MainProgram.Tick#0 ->
+            Basics.True#0
+
+
+
+$i$Eq$Msg : { eq : (MainProgram.Msg, MainProgram.Msg -> Basics.Bool) }
+$i$Eq$Msg =
+  record
+    .eq =
+      MainProgram.$i$Eq$Msg$eq
 
 main : Platform.Program { count : Basics.Int, flag : Basics.Bool, label : String.String, note : Maybe.Maybe String.String, ratio : Basics.Float, tags : Array.Array String.String } Basics.Int MainProgram.Msg
 main =

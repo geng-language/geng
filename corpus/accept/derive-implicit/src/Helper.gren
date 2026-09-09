@@ -1,0 +1,45 @@
+module Helper exposing (Shape(..), Wrapped(..), Opaque, opaque, sameOpaque)
+
+{-| Types in a module of their own, so that `Case` compares values whose
+instances were generated where they were declared and published from there.
+
+Nothing here writes `@derive`, and nothing here writes an instance. §2.1's rule
+is that a **transparent** type derives structurally because its structure is
+already public, and the four shapes below are the four the rule has cases for.
+
+-}
+
+
+{-| Payloads at a primitive, at a record, and at the type itself through an
+`Array` — the recursive case §2.1 handles coinductively.
+-}
+type Shape
+    = Dot
+    | Line Int
+    | Box { w : Int, h : Int }
+    | Group (Array Shape)
+
+
+{-| A parameter, which becomes the instance's context: `Eq a => Eq (Wrapped a)`.
+-}
+type Wrapped a
+    = Wrapped a
+    | Empty
+
+
+{-| Exposed without its constructors, so §2.5 gives it nothing. The module that
+declares it is the only place that can say what equality means for it, and this
+one says so with a function rather than an instance.
+-}
+type Opaque
+    = Opaque Int
+
+
+opaque : Int -> Opaque
+opaque =
+    Opaque
+
+
+sameOpaque : Opaque -> Opaque -> Bool
+sameOpaque (Opaque a) (Opaque b) =
+    a == b

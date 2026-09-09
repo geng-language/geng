@@ -1,0 +1,171 @@
+module Helper
+
+-- exports
+  Helper.opaque
+  Helper.sameOpaque
+
+-- files
+  0 Helper
+
+data Helper.Opaque
+  | 0 Helper.Opaque Basics.Int
+
+data Helper.Shape
+  | 0 Helper.Dot
+  | 1 Helper.Line Basics.Int
+  | 2 Helper.Box { h : Basics.Int, w : Basics.Int }
+  | 3 Helper.Group (Array.Array Helper.Shape)
+
+data Helper.Wrapped a
+  | 0 Helper.Wrapped a
+  | 1 Helper.Empty
+
+
+derived instance Basics.Eq Helper.Shape
+  eq =
+    Helper.$i$Eq$Shape$eq
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Helper.Wrapped a)
+  eq =
+    Helper.$i$Eq$Wrapped$eq
+
+
+rec $i$Eq$Shape : { eq : (Helper.Shape, Helper.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Helper.$i$Eq$Shape$eq
+
+rec $i$Eq$Shape$eq : (Helper.Shape, Helper.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Helper.Dot#0 ->
+        case
+          $1
+        of
+          Helper.Dot#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Helper.Line#1 $l0) ->
+        case
+          $1
+        of
+          (Helper.Line#1 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Helper.Box#2 $l0) ->
+        case
+          $1
+        of
+          (Helper.Box#2 $r0) ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                access .h
+                  $l0
+                access .h
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .w
+                    $l0
+                  access .w
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+          _ ->
+            Basics.False#1
+
+      (Helper.Group#3 $l0) ->
+        case
+          $1
+        of
+          (Helper.Group#3 $r0) ->
+            app
+              witapp
+                Array.$i$Eq$Array$eq
+                Helper.$i$Eq$Shape
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Wrapped$eq : forall a. (Basics.Eq a) => (Helper.Wrapped a, Helper.Wrapped a -> Basics.Bool)
+$i$Eq$Wrapped$eq =
+  \wit $w0 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Helper.Wrapped#0 $l0) ->
+          case
+            $1
+          of
+            (Helper.Wrapped#0 $r0) ->
+              app
+                access .eq
+                  $w0
+                $l0
+                $r0
+            _ ->
+              Basics.False#1
+
+        Helper.Empty#1 ->
+          case
+            $1
+          of
+            Helper.Empty#1 ->
+              Basics.True#0
+            _ ->
+              Basics.False#1
+
+
+
+$i$Eq$Wrapped : forall a. (Basics.Eq a) => { eq : (Helper.Wrapped a, Helper.Wrapped a -> Basics.Bool) }
+$i$Eq$Wrapped =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Helper.$i$Eq$Wrapped$eq
+          $w0
+
+opaque : (Basics.Int -> Helper.Opaque)
+opaque =
+  \$0 ->
+    Helper.Opaque#0
+      $0
+
+sameOpaque : (Helper.Opaque, Helper.Opaque -> Basics.Bool)
+sameOpaque =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Opaque#0 a) ->
+        case
+          $1
+        of
+          (Helper.Opaque#0 b) ->
+            app
+              Basics.equal
+              a
+              b
+
+
+
