@@ -1,0 +1,595 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+origin : { x : Basics.Int, y : Basics.Int }
+origin =
+  record
+    .x =
+      0int
+    .y =
+      0int
+
+yes : (Basics.Bool -> String.String)
+yes =
+  \answer ->
+    case
+      answer
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "record, same"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            record
+              .x =
+                1int
+              .y =
+                2int
+            record
+              .x =
+                1int
+              .y =
+                2int
+    record
+      .name =
+        "record, different"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            record
+              .x =
+                1int
+              .y =
+                2int
+            record
+              .x =
+                1int
+              .y =
+                3int
+    record
+      .name =
+        "through an alias"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            Case.origin
+            record
+              .x =
+                0int
+              .y =
+                0int
+    record
+      .name =
+        "mixed field types"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .n
+                          $el
+                        access .n
+                          $er
+                    of
+                      Basics.True#0 ->
+                        case
+                          app
+                            access .eq
+                              Basics.$i$Eq$Bool
+                            access .on
+                              $el
+                            access .on
+                              $er
+                        of
+                          Basics.True#0 ->
+                            app
+                              access .eq
+                                String.$i$Eq$String
+                              access .tag
+                                $el
+                              access .tag
+                                $er
+                          Basics.False#1 ->
+                            Basics.False#1
+
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            record
+              .n =
+                1int
+              .on =
+                Basics.True#0
+              .tag =
+                "a"
+            record
+              .n =
+                1int
+              .on =
+                Basics.True#0
+              .tag =
+                "a"
+    record
+      .name =
+        "inside a Maybe"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Maybe.$i$Eq$Maybe$eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            Maybe.Just#0
+              Case.origin
+            Maybe.Just#0
+              record
+                .x =
+                  0int
+                .y =
+                  0int
+    record
+      .name =
+        "inside an Array"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Array.$i$Eq$Array$eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            array
+              Case.origin
+              Case.origin
+            array
+              record
+                .x =
+                  0int
+                .y =
+                  0int
+              Case.origin
+    record
+      .name =
+        "array of records, different"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Array.$i$Eq$Array$eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            array
+              Case.origin
+            array
+              record
+                .x =
+                  1int
+                .y =
+                  0int
+    record
+      .name =
+        "nested record"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          record
+                            .eq =
+                              \$el, $er ->
+                                case
+                                  app
+                                    access .eq
+                                      Basics.$i$Eq$Int
+                                    access .x
+                                      $el
+                                    access .x
+                                      $er
+                                of
+                                  Basics.True#0 ->
+                                    app
+                                      access .eq
+                                        Basics.$i$Eq$Int
+                                      access .y
+                                        $el
+                                      access .y
+                                        $er
+                                  Basics.False#1 ->
+                                    Basics.False#1
+
+                        access .at
+                          $el
+                        access .at
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            String.$i$Eq$String
+                          access .label
+                            $el
+                          access .label
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            record
+              .at =
+                Case.origin
+              .label =
+                "o"
+            record
+              .at =
+                record
+                  .x =
+                    0int
+                  .y =
+                    0int
+              .label =
+                "o"
+    record
+      .name =
+        "nested, different"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          record
+                            .eq =
+                              \$el, $er ->
+                                case
+                                  app
+                                    access .eq
+                                      Basics.$i$Eq$Int
+                                    access .x
+                                      $el
+                                    access .x
+                                      $er
+                                of
+                                  Basics.True#0 ->
+                                    app
+                                      access .eq
+                                        Basics.$i$Eq$Int
+                                      access .y
+                                        $el
+                                      access .y
+                                        $er
+                                  Basics.False#1 ->
+                                    Basics.False#1
+
+                        access .at
+                          $el
+                        access .at
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            String.$i$Eq$String
+                          access .label
+                            $el
+                          access .label
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            record
+              .at =
+                Case.origin
+              .label =
+                "o"
+            record
+              .at =
+                record
+                  .x =
+                    1int
+                  .y =
+                    0int
+              .label =
+                "o"
+    record
+      .name =
+        "empty record"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    Basics.True#0
+            record
+            record
+    record
+      .name =
+        "passed as a witness"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Helper.allSame
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            array
+              Case.origin
+              record
+                .x =
+                  0int
+                .y =
+                  0int
+    record
+      .name =
+        "passed, different"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Helper.allSame
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            array
+              Case.origin
+              record
+                .x =
+                  1int
+                .y =
+                  0int
+    record
+      .name =
+        "/= at a record"
+      .value =
+        app
+          Case.yes
+          app
+            witapp
+              Basics.notEqual
+              record
+                .eq =
+                  \$el, $er ->
+                    case
+                      app
+                        access .eq
+                          Basics.$i$Eq$Int
+                        access .x
+                          $el
+                        access .x
+                          $er
+                    of
+                      Basics.True#0 ->
+                        app
+                          access .eq
+                            Basics.$i$Eq$Int
+                          access .y
+                            $el
+                          access .y
+                            $er
+                      Basics.False#1 ->
+                        Basics.False#1
+
+            Case.origin
+            record
+              .x =
+                1int
+              .y =
+                0int
+

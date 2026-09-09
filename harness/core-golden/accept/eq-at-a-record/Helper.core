@@ -1,0 +1,31 @@
+module Helper
+
+-- exports
+  Helper.allSame
+
+-- files
+  0 Helper
+
+allSame : forall a. (Basics.Eq a) => (Array.Array a -> Basics.Bool)
+allSame =
+  \wit $w0 ->
+    \items ->
+      case
+        app
+          Array.popFirst
+          items
+      of
+        Maybe.Nothing#1 ->
+          Basics.True#0
+        (Maybe.Just#0 { first = first, rest = rest }) ->
+          app
+            Array.all
+            \item ->
+              app
+                access .eq
+                  $w0
+                item
+                first
+            rest
+
+

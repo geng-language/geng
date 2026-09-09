@@ -1,0 +1,17 @@
+module Helper exposing (allSame)
+
+{-| A definition constrained on `Eq`, in a module that knows nothing about
+records. What `Case` hands it for a record is a witness the resolver built on
+the spot, and it is an ordinary witness: this module's code is the same code it
+runs for an `Int`.
+-}
+
+
+allSame : Eq a => Array a -> Bool
+allSame items =
+    when Array.popFirst items is
+        Nothing ->
+            True
+
+        Just { first, rest } ->
+            Array.all (\item -> item == first) rest

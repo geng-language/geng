@@ -337,6 +337,9 @@ building made, and both belong in the table above:
 
 - **`==` on a function is a compile error**, not a runtime crash. This is the
   §3.3 payoff, and it is the single most visible correctness improvement.
+  **Built** (D141, `m1b-classes.md` §G39); `corpus/reject/eq-on-a-function` is
+  the program, and the message says that an instance is declared for a type
+  constructor and a function is not one, rather than that one is missing.
 - A record with a function field derives neither `Eq` nor `Ord` nor `Inspect`.
   That is correct, and it will surprise people; the error message needs to say
   *which field* caused it (D12).

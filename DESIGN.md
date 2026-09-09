@@ -443,6 +443,12 @@ it and `core` is M0. `==` is either `a -> a -> Bool` or `Eq a => a -> a -> Bool`
 is every function in `Dict`, `Set`, `Json` and much of `Basics`. Deciding late
 means a breaking change to every package in the ecosystem.
 
+**Settled, 2026-09-09.** `Dict` takes `Ord k` (D130, `docs/m1b-classes.md`
+§G29) and `==` is `Eq`'s method (**D141**, §G39). What that last one turned out
+to need was not the signatures: it was implicit structural derivation (D139,
+§G37) and a witness for a record type (D140, §G38), because `==` works on
+everything and a class method works on whatever has an instance.
+
 ##### The four costs
 
 **1. Coherence — corrupts data rather than failing.** If two packages can both

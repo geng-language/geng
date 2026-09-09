@@ -1697,6 +1697,12 @@ constrained signature in `core` and needs verb 6 for the same reason `Ord` does.
 Until then `==` is what every program uses and `eq` is what `@derive` produces,
 and the golden shows both.
 
+*Ended 2026-09-09 by **D141** (§G39). What it actually needed was neither of the
+two things this section names: verb 6 was done long before, and the blocker was
+implicit structural derivation (§G37) and a witness for a record type (§G38),
+because `==` works on everything and a class method works on what has an
+instance.*
+
 ## G25 · Verb 4: `@derive` writes the instance, and it is an ordinary one
 
 2026-09-08. `@derive(Eq)` on an abstract type produces a working instance.
@@ -3953,3 +3959,233 @@ same program.
 `accept/derive-implicit` is the case: four shapes over two modules, including
 the recursive one that needs its own instance while it is being decided, one
 with a context, and one declared in the module doing the comparing.
+
+## G38 · D140 · A record's witness is built, because it can never be declared
+
+2026-09-09. `{ x = 1 } == { x = 1 }` compiles. It could not be made to by
+declaring anything.
+
+### G38.1 · The shape of the hole
+
+`classes.md` §2.1 says a record derives `C` when every field does, and §G37
+built that for a record in a **component** position: a constructor's argument,
+or a field of one, compared inline field by field by the generated code. That
+covers `type Point = Point { x : Int }`, and it does not cover:
+
+- a bare record compared with `==`, which is what a user writes;
+- a record as an **argument** of a type constructor — the `Era` of
+  `Array Era` — because there the comparison is `Array`'s instance and an
+  instance is handed a **witness** for its element (§G37.4).
+
+Neither can be closed by declaring an instance. `Can.InstanceKey` is a class and
+a **type constructor** (§G22.1), and a record has none. That is not an
+implementation limit to lift: a record type is structural, so there is nowhere
+for an instance to live and no way to say which record it is for.
+
+`core` has one of these today and it is not hypothetical: `String.Parser`'s
+`gatherEqualsBy` groups dead ends by a projection whose result is
+`{ row : Int, col : Int, context : String }`.
+
+### G38.2 · D140
+
+**D140: a witness for a record type is built where it is needed, out of its
+fields' witnesses, for a class with a structural definition.**
+
+`Type.Resolve.Witness` gains a third shape. The other two name something — a
+parameter the definition was handed, an instance's binding — and this one is a
+value written out:
+
+```haskell
+FromRecord [(Name, Witness)] Can.Type Can.Type
+```
+
+`Core.Lower.Expression.recordWitness` turns it into
+`{ eq = \$el $er -> … }`, the same nested `case` on `Bool` that
+`Canonicalize.Derive` writes for the inline case, in alphabetical field order —
+which is §2.2's rule, and it has to be the same order for the same reason.
+
+"For a class with a structural definition" is `Type.Resolve.isStructural`, and
+it is `Eq` today for the same reason implicit derivation is (§G37.5). A class
+whose meaning is an author's has nothing to build.
+
+### G38.3 · Two IRs saying the same thing, and why that is right
+
+§G25.1 argued against generating a derived instance in Core: build it as `Can`
+and the type checker checks it, so a generator bug is a `TYPE MISMATCH` rather
+than bad JavaScript. This builds one in **Core**, and the argument does not
+transfer.
+
+A derived instance is generated at canonicalization because there is a
+*declaration* to hang it on and the types are not known yet. A record witness is
+needed at a *use site* and is chosen by the solved type of that use — which does
+not exist until after the checker has run. There is no earlier place to put it.
+What is lost is the checking, and what replaces it is that the generator has one
+shape to handle rather than a user's declaration: a record type, whose fields
+each already have a witness.
+
+### G38.4 · A built witness specializes, and that took a fourth `Wit`
+
+`Core.Pass.Specialize` reads a witness expression into a `Wit` that "names its
+instances all the way down", and a built witness names nothing. Left alone, the
+pass gave up at every site that passes one — which is allowed (§G27.3) and which
+the `geng-hs-spec` target's strict mode is entitled to refuse, and did:
+six reachable bindings still carrying a witness node in
+`accept/eq-at-a-record`.
+
+`Wit` gains `Built`, and two things make it work. A built witness is **closed**
+when it mentions no witness parameter, which is `Core.Refs.freeLocals` — the
+same question the pass already asks of an `EVar`, asked of a bigger expression.
+And it is **keyed by its type**: a witness for `Eq { x : Int }` is the same
+witness wherever it is built, so the type determines it and `Core.Type` is
+already `Ord`. The expression rides along for writing back.
+
+### G38.5 · What it does not do
+
+`Ord` and `Inspect` are the other two structural classes and neither has a
+generator, in either IR (§G37.5). An **extensible** record — `{ r | x : Int }` —
+does not derive, for the reason `Canonicalize.Derive` already refuses one: the
+row variable is a component whose type nothing knows.
+
+`accept/eq-at-a-record` is the case: a record compared directly, through an
+alias, inside a `Maybe` and an `Array`, nested in another record, empty, and
+passed to a definition constrained on `Eq` in another module — which is the row
+that says the built thing is an ordinary witness.
+
+## G39 · D141 · `(==)` is `Eq`'s method
+
+2026-09-09. Verb 7's last piece, and the one §G24.4 wrote the interim table for.
+
+`infix non 4 (==) = eq`. `Gren.Kernel.Utils.notEqual` is deleted and `/=` is
+`notEqual : Eq a => a -> a -> Bool`, which is `not (eq a b)`. Two spellings of
+equality became one, and the one that is left is the one whose domain is stated
+in the type.
+
+### G39.1 · D141
+
+**D141: `(==)` names `Eq`'s method and `(/=)` is its negation, so equality is
+defined exactly where an instance says it is.**
+
+The three things §G24.4's table said would change, changed:
+
+| | before | after |
+|---|---|---|
+| defined on | everything, functions included | whatever has an instance |
+| how | the kernel's structural walker | an instance, resolved at the call |
+| `==` on a function | `Debug.crash(5)`, at run time | `NO INSTANCE`, at the expression |
+
+`reject/eq-on-a-function` is the last of those, and `classes.md` §2.3 calls it
+"the single most visible correctness improvement in the spec". Its message says
+why rather than what: an instance is declared for a type constructor and a
+function is not one, so this is not an instance somebody forgot to write.
+
+### G39.2 · What it cost in `core`, which is less than the count suggested
+
+370 `==` and `/=` over nine trees, in 65 files — and the flag day touched
+**seven of them**, because §G37 had already given every transparent type an
+instance and §G38 had given every record one. What is left is the two kinds of
+thing that need a person:
+
+- **A comparison at a type variable**, which needs `Eq a =>` on the signature:
+  `Maybe.hasValue`, `Result.hasValue`, `Array.member`,
+  `String.Parser.Advanced.gatherEqualsBy`. Four signatures, and each of them is
+  more honest for it.
+- **A comparison at an abstract type**, which needs the module to say what
+  equality means: `Compiler.PackageName` and `SemanticVersionRange` in
+  `compiler-common`, `Terminal.Permission` in `node`. Three `@derive(Eq)`
+  attributes — §2.5's rule doing exactly what it was written for, and verb 4
+  earning its keep outside a corpus case for the first time.
+
+One comparison changed rather than gained a constraint. `Dict.removeHelpEQGT`
+asked `targetKey == key` inside a function constrained on `Ord k` alone, which
+would have needed `Eq k` on `Dict.remove`'s published signature. It asks
+`compare targetKey key is EQ` now, which is what the rest of `Dict` asks four
+lines earlier: a `Dict` is ordered by `compare` and searched by it, so a second
+question was a latent disagreement as well as a constraint.
+
+### G39.3 · An effect module's instances were never constrained
+
+Found by §G37 and fixed there; recorded here because it is the shape of thing a
+flag day finds. `Type.Constrain.Module` threaded the instance-methods constraint
+in as the innermost one in two of its five branches and dropped it in the three
+`Manager` ones. Latent since §G22 because no effect module had an instance.
+
+### G39.4 · §0's defaulting did not reach a use of a polymorphic local
+
+`probe/let-order` stopped compiling, and it is the probe that pins Core's
+ordering of `let` bindings rather than anything about classes:
+
+```gren
+isEven n = if n == 0 then True else isOdd (n - 1)
+isOdd  n = if n == 0 then False else isEven (n - 1)
+...
+if isEven 4 then 1 else 0
+```
+
+`isEven` is inferred `(Eq a, Num a) => a -> Bool` (D136), and `isEven 4`
+instantiates a fresh variable that **no definition's type mentions**. §0 says
+that variable defaults to `Int`; `Type.Resolve.refuse` only consulted the
+defaults when some enclosing *unannotated* definition quantified the variable,
+and here the enclosing definition is annotated and quantifies nothing.
+
+Not new with D141 — the same program with `<` instead of `==` fails on the
+committed tree, and `Ord` landed in §G29 — but `==` is where a reader meets it.
+The scope now carries the innermost definition, annotated or not, so a
+substitution has somewhere to be scoped to.
+
+**And the fix needed a second half immediately.** `Env._envDefaults` is keyed by
+a variable *name*, and `a` is the commonest name there is: closing every
+unquantified `a` turned `reject/method-at-a-numeric-variable` green, which is
+the case that exists to say §0 must not reach a variable a signature binds. The
+scope carries the rigid variables of every enclosing written signature too, and
+the fallback stops at them.
+
+### G39.5 · The operator table had named nothing for two checkpoints
+
+`Generate.CoreJS.Expression.basicsCall` turns `Basics.add` into `+` and had an
+entry turning `Basics.eq` into `===` or a direct kernel call. **D124 renamed
+`Basics.eq` to `Basics.equal`** to free the name for the class's method
+(§G24.1), and the entry kept the old name — so from that checkpoint until this
+one, every `==` compiled to a generic two-argument call and nobody noticed,
+because nothing measures the JavaScript.
+
+Renamed, and `bench/equality` measures what it was worth: 10% at `String`.
+`"neq"` is gone rather than renamed, because `notEqual` is no longer a kernel
+call at all.
+
+### G39.6 · What it costs at run time, measured
+
+`bench/equality`, 2,000,000 equal comparisons of each shape, best of seven:
+
+| | before | after | |
+|---|---|---|---|
+| `==` at `Int` | 86 ms | 85 ms | unchanged |
+| `==` at `String` | 95 ms | 85 ms | 10% faster, and §G39.5 is why |
+| `==` at a record | 129 ms | 142 ms | 10% slower |
+| `==` at a three-constructor type | 138 ms | **84 ms** | **39% faster** |
+
+The last row is the point. The walker read `typeof`, `Array.isArray` and a
+`for…in` over the fields at every comparison; a derived instance is a `case` on
+the constructor and one comparison per payload, decided when the module was
+compiled. The gap grows with the type.
+
+**`Int` did not move, and that is the open item.** `Eq Int`'s method is
+`Basics.equal`, so `a == b` at `Int` still reaches the same structural walker —
+the flag day changed which name gets there, not what it does. A structural walk
+is the wrong tool for an `Int` and is correct for one only by accident; giving
+the primitive instances a reference-equality primitive (`Eq Float` keeping A2's
+NaN rule) is what deletes `_Utils_eq` altogether, which is the payoff
+`reject/eq-without-derive` has been describing since §G24. Registered, measured
+and not done.
+
+A record is 10% slower because a built witness is a real record with a real
+lambda in it and the walker allocated nothing. It is also the row with the most
+room: §G38.4 made a built witness something the specializer understands, so
+hoisting and sharing one is available.
+
+### G39.7 · What is left of verb 7
+
+Nothing. `comparable` became `Ord` (§G29), `number` and `appendable` stopped
+being magic (§G32), `appendable` became a real class with `++` as its method
+(§G36), and `==` is `eq`. `Type.Class.Class` is one constructor, `Num`, and the
+only magic left in the language is the numeric literal — which is §0's subject
+and D2's, not a class's.

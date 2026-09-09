@@ -1,0 +1,181 @@
+module Shapes exposing (rounds, run, ints, texts, records, unions)
+
+{-| What `==` costs, before and after D141 (`docs/m1b-classes.md` §G39).
+
+Four shapes, because `==` reached four different answers before the flag day
+and reaches four different ones after it:
+
+  - `ints` is `a == b` at `Int`. It was `A2(Basics.equal, a, b)` and is now the
+    `Eq Int` instance's method — which is still the kernel's **structural
+    walker**, because that is what the instance was written to call when D124
+    declared the class. This is the row the open item about deleting the walker
+    is about.
+  - `texts` is the same at `String`, which is the other primitive instance and
+    the one whose kernel call goes through `A2` rather than a direct call.
+  - `records` is `==` at a record, which had no answer at all before: the
+    witness is built where it is needed (§G38), so this is the cost of a
+    mechanism rather than a change to one.
+  - `unions` is `==` at a transparent custom type, which the kernel used to walk
+    field by field at run time and which now runs generated code that knows the
+    shape.
+
+Each loop compares one array's element with the **same element of a second
+array holding the same values**, so every comparison is an equal one and runs
+to the end. That is the path worth timing: an unequal comparison stops at the
+first difference and says more about the data than about the mechanism. Two
+arrays rather than one because a compiler is entitled to notice that `x == x`.
+
+-}
+
+import Init
+import Math
+import Node
+import Stream
+import Task exposing (Task)
+
+
+rounds : Int
+rounds =
+    2000000
+
+
+type Shape
+    = Dot
+    | Line Int
+    | Named { tag : String, size : Int }
+
+
+numbers : Array Int
+numbers =
+    Array.initialize 1024 0 (\i -> Math.modBy 7 i)
+
+
+numbersAgain : Array Int
+numbersAgain =
+    Array.initialize 1024 0 (\i -> Math.modBy 7 i)
+
+
+words : Array String
+words =
+    Array.initialize 1024 0 (\i -> "t" ++ String.fromInt (Math.modBy 7 i))
+
+
+wordsAgain : Array String
+wordsAgain =
+    Array.initialize 1024 0 (\i -> "t" ++ String.fromInt (Math.modBy 7 i))
+
+
+points : Array { x : Int, y : Int }
+points =
+    Array.initialize 1024 0 (\i -> { x = Math.modBy 3 i, y = Math.modBy 5 i })
+
+
+pointsAgain : Array { x : Int, y : Int }
+pointsAgain =
+    Array.initialize 1024 0 (\i -> { x = Math.modBy 3 i, y = Math.modBy 5 i })
+
+
+makeShape : Int -> Shape
+makeShape i =
+    when Math.modBy 3 i is
+        0 ->
+            Dot
+
+        1 ->
+            Line (Math.modBy 5 i)
+
+        _ ->
+            Named { tag = "n", size = Math.modBy 5 i }
+
+
+shapes : Array Shape
+shapes =
+    Array.initialize 1024 0 makeShape
+
+
+shapesAgain : Array Shape
+shapesAgain =
+    Array.initialize 1024 0 makeShape
+
+
+at : Int -> Array a -> a -> a
+at i array fallback =
+    when Array.get (Math.modBy 1024 i) array is
+        Just found ->
+            found
+
+        Nothing ->
+            fallback
+
+
+ints : Int -> Int -> Int
+ints i acc =
+    if i == 0 then
+        acc
+
+    else
+        ints (i - 1)
+            (if at i numbers 0 == at i numbersAgain 0 then
+                acc + 1
+
+             else
+                acc
+            )
+
+
+texts : Int -> Int -> Int
+texts i acc =
+    if i == 0 then
+        acc
+
+    else
+        texts (i - 1)
+            (if at i words "" == at i wordsAgain "" then
+                acc + 1
+
+             else
+                acc
+            )
+
+
+records : Int -> Int -> Int
+records i acc =
+    if i == 0 then
+        acc
+
+    else
+        records (i - 1)
+            (if at i points { x = 0, y = 0 } == at i pointsAgain { x = 0, y = 0 } then
+                acc + 1
+
+             else
+                acc
+            )
+
+
+unions : Int -> Int -> Int
+unions i acc =
+    if i == 0 then
+        acc
+
+    else
+        unions (i - 1)
+            (if at i shapes Dot == at i shapesAgain Dot then
+                acc + 1
+
+             else
+                acc
+            )
+
+
+run : String -> (Int -> Int -> Int) -> Node.SimpleProgram a
+run label shape =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (label ++ " = " ++ String.fromInt (shape rounds 0)
+                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )

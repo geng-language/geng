@@ -1,0 +1,32 @@
+module Main exposing (main)
+
+-- `classes.md` §2.3: "`==` on a function is a compile error, not a runtime
+-- crash. This is the §3.3 payoff, and it is the single most visible correctness
+-- improvement in the spec."
+--
+-- It was a runtime crash until D141 pointed `==` at `Eq`'s method: the kernel's
+-- structural walker reached `typeof x === "function"` and called
+-- `Debug.crash(5)`, which is a message at the wrong time in the wrong place and
+-- says nothing about which function or where. A class method has no answer for
+-- a function type at all — an instance head is a type constructor applied to
+-- arguments (§G22.1), and a function is neither — so the rejection is a
+-- resolution failure at the expression that asked for it.
+--
+-- `reject/eq-without-derive` is the abstract-type half of the same sentence,
+-- and `accept/derive-implicit` is what leaves this one the only refusal a
+-- transparent program can still meet.
+
+
+double : Int -> Int
+double n =
+    n + n
+
+
+triple : Int -> Int
+triple n =
+    n + n + n
+
+
+main : Bool
+main =
+    double == triple

@@ -1,0 +1,65 @@
+module Case exposing (results)
+
+{-| `==` at a **record**, which can have no instance and needs one anyway.
+
+An instance is declared for a type constructor applied to arguments
+(`m1b-classes.md` §G22.1) and a record has no constructor, so there is nothing
+to declare `instance Eq { x : Int }` on and there never will be. `classes.md`
+§2.1 says a record derives `Eq` when its fields do, all the same, and D140 is
+how: the resolver **builds** the method table out of the fields' own witnesses,
+at the place that needs one.
+
+Four rows are the four the rule has separate answers for:
+
+  - a record compared directly, which is the shape the whole mechanism exists
+    for;
+  - a record behind an **alias**, because an alias is not a type and the
+    witness has to be built for what it stands for;
+  - a record **inside** something with an instance — `Maybe`, `Array` — which
+    is the case that cannot be inlined, because `Array`'s instance is handed a
+    witness for its element rather than comparing it itself;
+  - a record **nested** in a record, which is the recursion.
+
+The last row is the one that says the built witness is a real witness: it is
+passed to a definition constrained on `Eq`, in another module, which knows
+nothing about records.
+
+-}
+
+import Helper exposing (allSame)
+
+
+type alias Point =
+    { x : Int, y : Int }
+
+
+origin : Point
+origin =
+    { x = 0, y = 0 }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "record, same", value = yes ({ x = 1, y = 2 } == { x = 1, y = 2 }) }
+    , { name = "record, different", value = yes ({ x = 1, y = 2 } == { x = 1, y = 3 }) }
+    , { name = "through an alias", value = yes (origin == { x = 0, y = 0 }) }
+    , { name = "mixed field types", value = yes ({ tag = "a", n = 1, on = True } == { tag = "a", n = 1, on = True }) }
+    , { name = "inside a Maybe", value = yes (Just origin == Just { x = 0, y = 0 }) }
+    , { name = "inside an Array", value = yes ([ origin, origin ] == [ { x = 0, y = 0 }, origin ]) }
+    , { name = "array of records, different", value = yes ([ origin ] == [ { x = 1, y = 0 } ]) }
+    , { name = "nested record", value = yes ({ at = origin, label = "o" } == { at = { x = 0, y = 0 }, label = "o" }) }
+    , { name = "nested, different", value = yes ({ at = origin, label = "o" } == { at = { x = 1, y = 0 }, label = "o" }) }
+    , { name = "empty record", value = yes ({} == {}) }
+    , { name = "passed as a witness", value = yes (allSame [ origin, { x = 0, y = 0 } ]) }
+    , { name = "passed, different", value = yes (allSame [ origin, { x = 1, y = 0 } ]) }
+    , { name = "/= at a record", value = yes (origin /= { x = 1, y = 0 }) }
+    ]
+
+
+yes : Bool -> String
+yes answer =
+    if answer then
+        "True"
+
+    else
+        "False"

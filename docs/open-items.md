@@ -1060,8 +1060,18 @@ from a run.
       program's did__: every module now carries an instance per transparent
       type and the linker drops the ones nothing reaches.*
 
-- [ ] **A record derives structurally only where it is compared inline**
-      (§G37.4, 2026-09-08). §2.1's table gives a record one row and `Array a`
+- [x] **A record derives structurally only where it is compared inline**
+      (§G37.4, 2026-09-08). **Closed by D140** (§G38, 2026-09-09): a witness for
+      a record type is built where it is needed, out of its fields' witnesses,
+      so `Array { start : Int }` derives and so does a bare
+      `{ x = 1 } == { x = 1 }`. It could not be closed by declaring anything —
+      an instance is keyed by a type constructor and a record has none — and it
+      is the one witness that is a value written out rather than a reference.
+      `accept/eq-at-a-record` is the case; `Core.Pass.Specialize` learned a
+      fourth `Wit` so that a built witness still erases (§G38.4). The original
+      statement follows.
+
+      §2.1's table gives a record one row and `Array a`
       another, and composing them says `Array { start : Int }` derives. It does
       not. A record that is a __component__ — a constructor's argument, or a
       field of one — is compared inline by the generated code and needs no
@@ -1080,6 +1090,40 @@ from a run.
       generator in `Core.Lower`, because only `Eq`, `Ord` and `Inspect` have a
       structural definition to generate. The same mechanism is what would make
       a bare `record == record` work.
+
+- [ ] **`==` at a primitive still runs the structural walker** (§G39.6,
+      2026-09-09). `Eq Int`'s method is `Basics.equal`, which is
+      `Gren.Kernel.Utils.equal`, which is `_Utils_eq` — a loop with an explicit
+      stack that reads the shape of two values at run time. D141 changed which
+      name gets there and not what it does, and `bench/equality` measures `==`
+      at `Int` as unchanged across the flag day for exactly that reason.
+
+      A structural walk is the wrong tool for an `Int` and is correct for one
+      only by accident. Giving the five primitive instances a reference-equality
+      kernel primitive — with `Eq Float` keeping `arithmetic.md` A2's rule that
+      all NaNs are one equivalence class — makes `_Utils_eq`, `_Utils_equal` and
+      `Basics.equal` unreferenced, and **the whole walker deletes**. That is the
+      payoff `reject/eq-without-derive`'s comment has been describing since
+      §G24: the hand-written `Dict` and `Set` special cases inside it are proof
+      that structural equality on an abstract type is wrong, and they go with it.
+
+      Three things to settle first, which is why it is registered rather than
+      done: `Char` is a boxed `String` object under `_Utils_chr__DEBUG`, so
+      `===` on one is reference equality and would be wrong if that path is
+      live; `Bytes` is a `DataView` and `Array.Builder` is an object, and both
+      are compared by the walker today and would need instances or nothing;
+      and `Dict`/`Set` would go from comparing wrongly to not comparing at all,
+      which is §2.5's intent and is still a change to announce.
+
+- [ ] **A built record witness is rebuilt at every use** (§G38.4, 2026-09-09).
+      `Type.Resolve` builds one witness expression per site that needs one, so
+      two `==` at the same record type build two identical records with two
+      identical lambdas in them. `bench/equality` measures a record comparison
+      as 10% slower than the walker it replaced, and this is where that goes.
+
+      `Core.Pass.Specialize` already treats a built witness as a value keyed by
+      its type, so hoisting one to a module-level binding and sharing it is a
+      pass rather than a redesign.
 
 - [ ] **Only `Eq` derives** (§G37.5, 2026-09-08). `Canonicalize.Derive` writes
       an `eq` body and refuses every other class, so both halves of §2.1 write
