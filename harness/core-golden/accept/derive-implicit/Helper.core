@@ -29,6 +29,14 @@ derived instance forall a. (Basics.Eq a) => Basics.Eq (Helper.Wrapped a)
   eq =
     Helper.$i$Eq$Wrapped$eq
 
+derived instance Basics.Ord Helper.Shape
+  compare =
+    Helper.$i$Ord$Shape$compare
+
+derived instance forall a. (Basics.Ord a) => Basics.Ord (Helper.Wrapped a)
+  compare =
+    Helper.$i$Ord$Wrapped$compare
+
 
 rec $i$Eq$Shape : { eq : (Helper.Shape, Helper.Shape -> Basics.Bool) }
 $i$Eq$Shape =
@@ -143,6 +151,131 @@ $i$Eq$Wrapped =
       .eq =
         witapp
           Helper.$i$Eq$Wrapped$eq
+          $w0
+
+rec $i$Ord$Shape : { compare : (Helper.Shape, Helper.Shape -> Basics.Order) }
+$i$Ord$Shape =
+  record
+    .compare =
+      Helper.$i$Ord$Shape$compare
+
+rec $i$Ord$Shape$compare : (Helper.Shape, Helper.Shape -> Basics.Order)
+$i$Ord$Shape$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Helper.Dot#0 ->
+        case
+          $1
+        of
+          Helper.Dot#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      (Helper.Line#1 $l0) ->
+        case
+          $1
+        of
+          (Helper.Line#1 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              $l0
+              $r0
+          Helper.Dot#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Helper.Box#2 $l0) ->
+        case
+          $1
+        of
+          (Helper.Box#2 $r0) ->
+            case
+              app
+                Basics.$i$Ord$Int$compare
+                access .h
+                  $l0
+                access .h
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  Basics.$i$Ord$Int$compare
+                  access .w
+                    $l0
+                  access .w
+                    $r0
+              $o ->
+                $o
+
+          Helper.Dot#0 ->
+            Basics.GT#2
+          (Helper.Line#1 $_0) ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Helper.Group#3 $l0) ->
+        case
+          $1
+        of
+          (Helper.Group#3 $r0) ->
+            app
+              witapp
+                Array.$i$Ord$Array$compare
+                Helper.$i$Ord$Shape
+              $l0
+              $r0
+          Helper.Dot#0 ->
+            Basics.GT#2
+          (Helper.Line#1 $_0) ->
+            Basics.GT#2
+          (Helper.Box#2 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Wrapped$compare : forall a. (Basics.Ord a) => (Helper.Wrapped a, Helper.Wrapped a -> Basics.Order)
+$i$Ord$Wrapped$compare =
+  \wit $w1 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Helper.Wrapped#0 $l0) ->
+          case
+            $1
+          of
+            (Helper.Wrapped#0 $r0) ->
+              app
+                access .compare
+                  $w1
+                $l0
+                $r0
+            _ ->
+              Basics.LT#0
+
+        Helper.Empty#1 ->
+          case
+            $1
+          of
+            Helper.Empty#1 ->
+              Basics.EQ#1
+            (Helper.Wrapped#0 $_0) ->
+              Basics.GT#2
+
+
+
+$i$Ord$Wrapped : forall a. (Basics.Ord a) => { compare : (Helper.Wrapped a, Helper.Wrapped a -> Basics.Order) }
+$i$Ord$Wrapped =
+  \wit $w0 ->
+    record
+      .compare =
+        witapp
+          Helper.$i$Ord$Wrapped$compare
           $w0
 
 opaque : (Basics.Int -> Helper.Opaque)

@@ -14,6 +14,10 @@ derived instance Basics.Eq Case.Local
   eq =
     Case.$i$Eq$Local$eq
 
+derived instance Basics.Ord Case.Local
+  compare =
+    Case.$i$Ord$Local$compare
+
 
 $i$Eq$Local$eq : (Case.Local, Case.Local -> Basics.Bool)
 $i$Eq$Local$eq =
@@ -52,6 +56,44 @@ $i$Eq$Local =
   record
     .eq =
       Case.$i$Eq$Local$eq
+
+$i$Ord$Local$compare : (Case.Local, Case.Local -> Basics.Order)
+$i$Ord$Local$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Local#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Local#0 $r0) ->
+            case
+              app
+                Basics.$i$Ord$Bool$compare
+                access .on
+                  $l0
+                access .on
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  String.$i$Ord$String$compare
+                  access .tag
+                    $l0
+                  access .tag
+                    $r0
+              $o ->
+                $o
+
+
+
+
+$i$Ord$Local : { compare : (Case.Local, Case.Local -> Basics.Order) }
+$i$Ord$Local =
+  record
+    .compare =
+      Case.$i$Ord$Local$compare
 
 yes : (Basics.Bool -> String.String)
 yes =

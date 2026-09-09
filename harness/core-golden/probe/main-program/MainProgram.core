@@ -14,6 +14,10 @@ derived instance Basics.Eq MainProgram.Msg
   eq =
     MainProgram.$i$Eq$Msg$eq
 
+derived instance Basics.Ord MainProgram.Msg
+  compare =
+    MainProgram.$i$Ord$Msg$compare
+
 
 main program
   flags =
@@ -100,6 +104,27 @@ $i$Eq$Msg =
   record
     .eq =
       MainProgram.$i$Eq$Msg$eq
+
+$i$Ord$Msg$compare : (MainProgram.Msg, MainProgram.Msg -> Basics.Order)
+$i$Ord$Msg$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      MainProgram.Tick#0 ->
+        case
+          $1
+        of
+          MainProgram.Tick#0 ->
+            Basics.EQ#1
+
+
+
+$i$Ord$Msg : { compare : (MainProgram.Msg, MainProgram.Msg -> Basics.Order) }
+$i$Ord$Msg =
+  record
+    .compare =
+      MainProgram.$i$Ord$Msg$compare
 
 main : Platform.Program { count : Basics.Int, flag : Basics.Bool, label : String.String, note : Maybe.Maybe String.String, ratio : Basics.Float, tags : Array.Array String.String } Basics.Int MainProgram.Msg
 main =

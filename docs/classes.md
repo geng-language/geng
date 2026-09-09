@@ -319,9 +319,10 @@ building made, and both belong in the table above:
   constructor* is compared by that constructor's instance, which needs a witness
   for its element, and a record can have no instance to supply one (§G37.4). The
   gap is registered, not closed.
-- **`Ord` and `Inspect` do not derive yet.** The generator writes an `eq` body
-  and nothing else, so §2.3's headline — custom types and records as `Dict`
-  keys — is waiting on the `compare` body rather than on this rule (§G37.5).
+- ~~**`Ord` and `Inspect` do not derive yet.**~~ **`Ord` derives as of §G42**
+  (2026-09-09), so §2.3's headline — custom types and records as `Dict` keys —
+  is true. `Inspect` is the one left and is not waiting on the generator but on
+  §G24.3: it has no module it can be declared in.
 
 ### 2.2 Derived ordering semantics
 
@@ -332,6 +333,20 @@ building made, and both belong in the table above:
 - **`String`:** codepoint order. Under D8 (UTF-8) byte order and codepoint order
   coincide, so the primitive instance is a plain byte comparison — a small
   free win from D8 that UTF-16 would not have given.
+
+**Built as of §G42** (2026-09-09), and `corpus/accept/derive-ord` is where both
+of the first two rules are pinned — the second by a record whose declaration
+order and alphabetical order disagree, which is the only shape that can tell
+them apart.
+
+**`Bool` is the exception, and it is written rather than derived.** It is
+declared `True | False`, so the first rule derives `True < False` while §7 asks
+for `False < True`. `core` writes `instance Ord Bool` and §2.5's escape — a
+manual instance in the defining module overrides the implicit derivation — is
+what makes that legal. It is the first time that escape has been needed at a
+*transparent* type (`m1b-classes.md` §G42.3), and the need is not a flaw in the
+rule: declaration order is the only thing a derivation can read, and a type
+whose declaration order disagrees with its meaning is what the escape is for.
 
 ### 2.3 Consequences worth stating
 
@@ -469,7 +484,7 @@ been a third thing to delete.
 | `isNaN`, `isInfinite : Float -> Bool` | `Fractional a => a -> Bool` |
 | `append : appendable -> appendable -> appendable`, `(++)` | **kept, as a class method** — `class Appendable a where append : a -> a -> a`, with instances for `String` and `Array a`, and `++` is the method (**D138** amends D13; `m1b-classes.md` §G34) — **done** (§G35, §G36), `Gren.Kernel.Utils.append` deleted. *This row said "removed — `String.append`, `Array.append`" until D138, and those are the __reversed__ functions: `a ++ b` is `prepend`.* |
 | `toFloat : Int -> Float` | replaced by an explicit conversion family (§4) |
-| `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) |
+| `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) — the class has no module it can be declared in yet (§G24.3) |
 
 `Dict` and `Set` were the largest mechanical change — every signature in both
 modules mentioned `comparable` — and it is **done** (§G29): 38 lines of `Dict`
@@ -556,10 +571,16 @@ Per `DESIGN.md` §8, these belong in the conformance corpus from the start:
   error names the field.
 - Derived `Ord` on records is alphabetical by field name, not declaration order
   — the same record type written with fields in a different order compares
-  identically.
+  identically. **Written 2026-09-09** in `corpus/accept/derive-ord` (§G42.4),
+  as a record whose two orders disagree.
 - Derived `Ord` on custom types follows constructor declaration order.
-- `Bool` is orderable and `False < True`.
+  **Written**, in the same case.
+- `Bool` is orderable and `False < True`. **Written**, and it is the one thing
+  in this list `core` had to supply by hand rather than derive: §2.2's rule
+  applied to `type Bool = True | False` gives the opposite answer (§G42.3).
 - A custom type works as a `Dict` key, round-tripping insert/get/remove.
+  **Written**, and it is §2.3's headline: it did not compile until `Ord`
+  derived.
 - `String` ordering agrees with codepoint order across multi-byte UTF-8.
 - The defaulting rule of §0: an exported polymorphic numeric constant with no
   concrete use compiles, and lands on `Int` / `Float` as specified.

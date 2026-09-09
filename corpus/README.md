@@ -72,6 +72,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/derive-implicit` | `classes.md` §2.1, §2.5, §8.5; §G37 | skipped on stock — needs classes |
 | `accept/derive-abstract` | `classes.md` §2.1, §2.5, §8.1, §8.5 | skipped on stock — needs classes |
 | `accept/derive-parameterized` | `classes.md` §2.1, §8.1; §G26 | skipped on stock — needs classes |
+| `accept/derive-ord` | `classes.md` §2.1, §2.2, §2.3, §7; §G42 | skipped on stock — needs classes |
 | `accept/instance-recursive` | `classes.md` §8.5; §G22.2, §G29 | skipped on stock — needs classes |
 | `accept/constrained-function` | `classes.md` §1.1, §8.2; §G26 | skipped on stock — needs classes |
 | `accept/inferred-constraint` | `classes.md` §0, §1.1; §G33 | skipped on stock — needs classes |
@@ -93,7 +94,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
 
-Ten of the thirty-three accept cases diverge from stock, which is the point: they
+Ten of the thirty-four accept cases diverge from stock, which is the point: they
 are the M1b work list written as tests that change colour when the work lands.
 **Three have changed colour** — `float-eq-total` and `float-nan-dict-key` when
 `core` declared `Ord` (D131, §G29), `string-literal-codepoints` when the fork
@@ -104,10 +105,10 @@ are not design divergences at all but stock defects, filed in `docs/upstream/`.
 
 ### The class cases
 
-**Twenty-three of the forty-eight**, twelve accept and eleven reject, and they
+**Twenty-four of the forty-nine**, thirteen accept and eleven reject, and they
 are `classes.md` §8.5's obligations plus what the build turned up on the way.
-All eleven rejections record their error text for `geng-hs` alone, and sixteen
-of the twenty-three say `"requires": ["classes"]` so that the target with no
+All eleven rejections record their error text for `geng-hs` alone, and seventeen
+of the twenty-four say `"requires": ["classes"]` so that the target with no
 classes is not asked at all.
 
 Seven do not, and they split in two. `accept/eq-at-a-primitive` needs no flag
@@ -127,6 +128,13 @@ the six is where stock's accidental answer happens to be the right colour, and
 nothing more principled than that — `reject/derive-transparent` and
 `reject/eq-without-derive` are semantic checks that sit on the unflagged side
 only because stock cannot parse or resolve them.
+
+`accept/derive-ord` is §2.2's, and it is the only case in the corpus whose
+subject is what an answer *means* rather than whether there is one: a custom
+type ordered by constructor declaration order and a record ordered
+alphabetically, pinned by a record whose two candidate orders disagree
+(`m1b-classes.md` §G42). Its last group is §2.3's headline — a `Dict` keyed by
+a derived type — which is the thing the whole of §2 was for.
 
 `accept/eq-at-a-dict` is the one that is not §8.5's but §7's: `Dict` and `Set`
 are the two types `classes.md` §2.5 names as writing their own instance because

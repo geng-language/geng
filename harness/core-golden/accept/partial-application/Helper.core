@@ -19,6 +19,10 @@ derived instance Basics.Eq Helper.Pair
   eq =
     Helper.$i$Eq$Pair$eq
 
+derived instance Basics.Ord Helper.Pair
+  compare =
+    Helper.$i$Ord$Pair$compare
+
 
 $i$Eq$Pair$eq : (Helper.Pair, Helper.Pair -> Basics.Bool)
 $i$Eq$Pair$eq =
@@ -57,6 +61,44 @@ $i$Eq$Pair =
   record
     .eq =
       Helper.$i$Eq$Pair$eq
+
+$i$Ord$Pair$compare : (Helper.Pair, Helper.Pair -> Basics.Order)
+$i$Ord$Pair$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Pair#0 $r0) ->
+            case
+              app
+                Basics.$i$Ord$Int$compare
+                access .a
+                  $l0
+                access .a
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  Basics.$i$Ord$Int$compare
+                  access .b
+                    $l0
+                  access .b
+                    $r0
+              $o ->
+                $o
+
+
+
+
+$i$Ord$Pair : { compare : (Helper.Pair, Helper.Pair -> Basics.Order) }
+$i$Ord$Pair =
+  record
+    .compare =
+      Helper.$i$Ord$Pair$compare
 
 add2 : (Basics.Int, Basics.Int -> Basics.Int)
 add2 =

@@ -3920,11 +3920,11 @@ the measurement that says how much it matters is §G38's.
 
 ### G37.5 · What it does and does not cover
 
-- **`Eq` only.** `Canonicalize.Derive` writes `Eq` and refuses everything else
-  (§G25's `DeriveNotStructural`), so implicit derivation writes `Eq` and
-  nothing else. `Ord` is declared and would give §2.3's headline — custom types
-  and records as `Dict` keys — the day the generator grows a `compare` body;
-  `Inspect` has nowhere to live yet (§G24.3).
+- ~~**`Eq` only.**~~ **`Eq` and `Ord`** as of §G42 (2026-09-09), which is when
+  the generator grew a `compare` body and §2.3's headline — custom types and
+  records as `Dict` keys — became true. `Inspect` is the third and has nowhere
+  to live yet (§G24.3), which is a decision about where a class is declared
+  rather than a body to write.
 - **A written instance wins.** Implicit derivation runs after the written and
   `@derive`d instances and skips any key they already answer. A module writing
   `instance Eq MyTransparentType` is saying the structural answer is not the one
@@ -4514,3 +4514,134 @@ case third-party. So the only multi-constraint instance head in the tree is
 `core`'s, which `fmt.py` does not read. It was checked by hand today and the
 formatter round-trips it unchanged; nothing would catch it if that stopped
 being true, and that is registered.
+
+---
+
+## G42 · `Ord` derives, and §2.3's headline arrives with it
+
+`Canonicalize.Derive` wrote an `eq` body and refused every other class, which
+§G37.5 recorded as the reason §2.3's headline — **a custom type or a record as
+a `Dict` key** — was not yet true. `Ord` had been declared since §G29 and
+`Dict.set` had asked for `Ord k` since the same checkpoint; what was missing was
+a `compare` body. It is written, and the headline is a corpus case.
+
+No new decision. §2.1 fixes the shape of a structural instance and §2.2 fixes
+what a derived ordering *means*, both in M0; this is the second of §2.1's three
+classes arriving where the first already was.
+
+### G42.1 · One walk, three differences
+
+`eq` and `compare` look at the same components in the same order and refuse the
+same shapes, so the walk is written once and the differences are named. `Verb`
+is those differences and there are exactly three:
+
+| | `eq` | `compare` |
+|---|---|---|
+| what a component reduces to | `Bool` | `Order` |
+| how a constructor's components combine | all of them | the first that is not `EQ` |
+| two different constructors | `False` | the answer §2.2 fixes |
+
+The third is the one that costs something. `eq` does not care *which* other
+constructor it was handed — every one of them is `False` — so its inner `case`
+has had two branches since §G25 whatever the type looks like. `compare` does
+care, because §2.2 orders a custom type by **constructor declaration order**,
+and there is no expression in Canonical AST that reads a constructor's index.
+So the `i`th constructor's inner `case` lists the `i` constructors declared
+before it explicitly, answers for itself, and lets a wildcard cover the ones
+declared after: `i + 2` branches, and quadratically many for the type.
+
+That is the price of deriving an ordering without a primitive to read an index
+with, and it is paid by the generator alone. `Gren` custom types are small —
+nothing in `core` has more than a handful of constructors — and the alternative
+was a second generated definition per type mapping constructors to integers,
+which trades the branches for a top-level binding and an `Ord Int` call at
+every comparison.
+
+The payload chain is `case c of EQ -> rest; $o -> $o`. The fall-through
+**binds** rather than repeating `c`, because `c` is a call and repeating it
+would compare the component twice on the unequal path, which is the common one.
+
+### G42.2 · What it cost, measured
+
+Two numbers, and they say opposite things on purpose.
+
+**Every transparent type in every module now carries a second instance.** 23 of
+the 51 dependency modules `core-golden` pins changed hash, and the Core of the
+corpus's accept cases grew **4.3%** in total — `accept/partial-application` by
+36%, `accept/pattern-shapes` by 18%, and `accept/derive-implicit`'s second
+module by 89%, which is a two-constructor type in a module that holds little
+else.
+
+**No program grew at all.** Every one of `harness/core-golden/link/*.txt` — what
+actually reaches the backend after linking — is **byte-identical**, for every
+case in the corpus. A derived instance that nothing compares is dead and is
+dropped, so what §2.1's rule costs is module Core, interface size and cache
+bytes, and what it costs a *program* is nothing until the program uses it.
+
+That is the right shape for a rule that has to fire on every type whether or not
+anyone wanted it, and it is worth stating next to §G36.4's Core churn, which was
+the same measurement with the opposite answer: `++` becoming a method moved code
+that every program links.
+
+### G42.3 · `Bool` is the first written instance at a transparent type
+
+`type Bool = True | False`. §2.2 orders a custom type by constructor declaration
+order, so the derived `Ord Bool` is `True < False` — and `classes.md` §7 asks
+for **`False < True`**, which is what every earlier Gren answers, what
+`_Utils_cmp` answers, and what `false < true` means in the JavaScript a `Bool`
+compiles to.
+
+It was measured rather than reasoned about: a probe row in the corpus case
+answered `GT` for `compare False True` before `core` was changed.
+
+`core` writes `instance Ord Bool` by hand, over `Gren.Kernel.Utils.compare`,
+exactly as `Eq Bool` is written over `identical`. §G37.5 says a written instance
+wins over the implicit one, and §2.5 is the section that designed the escape —
+"a manual instance in the type's defining module overrides the implicit
+derivation". This is the **first time it has been needed at a transparent
+type**, and it is worth saying why the need is not a flaw in §2.2: declaration
+order is the only rule available to a derivation, and a type whose declaration
+order disagrees with its meaning is exactly the case the escape exists for.
+
+`Bool` is the only one in `core`. Every other transparent type there —
+`Order` at `LT | EQ | GT`, `Maybe` at `Just | Nothing`, `Result` at
+`Ok | Err` — has a declaration order that is the order stock Gren's walker gave
+it, because that walker compared constructor indices too.
+
+### G42.4 · The corpus
+
+`corpus/accept/derive-ord`, 24 rows, and the two it exists for are the two rules
+§2.2 states:
+
+- **Constructor declaration order beats payload.** `compare Dot (Line { a = -99, b = -99 })` is `LT` because `Dot` is written first, whatever its payload would say.
+- **A record's fields are alphabetical, not declared.** `Pair` is declared `{ z : Int, a : Int }` so that the two rules disagree: `Pair { z = 1, a = 2 }` against `Pair { z = 2, a = 1 }` is `GT` alphabetically and `LT` by declaration. One row tells them apart, which no record with alphabetically-ordered fields could.
+
+Both halves of §2.1 are in it — `Shape` and `Pair` ask with `@derive`, `Colour`
+is transparent and derives without asking — and the last group is the headline
+rather than the rule: a `Dict` keyed by a derived type, inserted out of order,
+read back by `get`, emptied by `remove`, and its `keys` coming back in the
+derived order; and `Array.sort` over an array of them. None of it compiled
+yesterday.
+
+Every expectation authored (D68), and every row right on the first run except
+the three `Bool` ones, which is §G42.3 and was the case doing its job.
+
+### G42.5 · What is left
+
+**`Inspect` is the third of §2.1's classes and is not blocked on this
+generator.** It is blocked on §G24.3: `inspect : a -> String` cannot be declared
+in `Basics`, because `String` imports `Basics`, and the only default-imported
+module that can name `String` is `Debug`, whose own comment says it is not for
+packages or production. That is a decision about where a class lives rather than
+a body to write, and it is registered as one.
+
+**`Ord` for `Dict` and `Set`.** §G41 wrote their `Eq` and §2.5 names `Eq` and
+`Ord` together. Nothing asks for it — a `Dict` was never a `Dict` key under
+`comparable` either — and the ordering a written instance would have to pick
+(keys lexicographically, then values) is a choice rather than a reading of §2.2,
+so it is registered rather than guessed.
+
+**A component that is a function still reports for `Eq`.**
+`Error.DeriveComponentIsFunction` names the field and now fires for `@derive(Ord)`
+too, but §7's bullet — "a record with a function field derives none of the three
+classes, and the error names the field" — has no corpus case for either class.

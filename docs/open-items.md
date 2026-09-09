@@ -150,10 +150,10 @@ Each document ends with its own obligations. Collected:
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
-The corpus today holds **33 accept cases and 15 reject cases**, run against five
-targets — 240 case-runs — by `harness/run.py`. It started as one
-entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-three of
-the forty-eight are the class cases D111–D142 brought in, and
+The corpus today holds **34 accept cases and 15 reject cases**, run against five
+targets — 245 case-runs — by `harness/run.py`. It started as one
+entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-four of
+the forty-nine are the class cases D111–D142 brought in, and
 `corpus/README.md`'s table is the index.
 
 **Expected outputs are authored, never captured** (D68). Stock Gren is a valid
@@ -1205,11 +1205,40 @@ from a run.
       its type, so hoisting one to a module-level binding and sharing it is a
       pass rather than a redesign.
 
-- [ ] **Only `Eq` derives** (§G37.5, 2026-09-08). `Canonicalize.Derive` writes
+- [x] **Only `Eq` derives** (§G37.5, 2026-09-08). `Canonicalize.Derive` writes
       an `eq` body and refuses every other class, so both halves of §2.1 write
       `Eq` and nothing else. `Ord` is declared and its generator is what §2.3's
       headline — custom types and records as `Dict` keys — is actually waiting
       on; `Inspect` has nowhere to live yet (the item below).
+
+      **`Ord` derives** (§G42, 2026-09-09). `corpus/accept/derive-ord` is
+      §2.2's two rules and §2.3's headline, and `Bool` was the surprise: it is
+      declared `True | False`, so the derived answer is `True < False` where §7
+      asks for `False < True`, and `core` writes `instance Ord Bool` by hand —
+      the first time §2.5's escape has been needed at a *transparent* type
+      (§G42.3). Measured: the accept corpus's Core grew 4.3% and 23 of 51
+      dependency modules changed hash, while every linked program is
+      byte-identical, because a derived instance nothing compares is dropped
+      (§G42.2). `Inspect` is the item below and is not blocked on this.
+
+- [ ] **`Ord` for `Dict` and `Set`** (§G42.5, 2026-09-09). §G41 wrote their
+      `Eq` and `classes.md` §2.5 names `Eq` and `Ord` together; both are
+      abstract, so neither derives and `compare` at one is `NO INSTANCE`.
+      Nothing asks for it — a `Dict` was not a `Dict` key under `comparable`
+      either — and the ordering a written instance would pick (keys
+      lexicographically, then values) is a choice rather than a reading of
+      §2.2, which is why this is registered rather than guessed. `Bytes` and
+      `Array.Builder` are the same question with a likelier answer of "none".
+
+- [ ] **§7's function-component bullet has no corpus case** (§G42.5,
+      2026-09-09). "A record with a function field derives none of the three
+      classes, and the error names the field."
+      `Error.DeriveComponentIsFunction` does name it, for `@derive(Eq)` and now
+      for `@derive(Ord)`, and nothing in the corpus reads the wording. It is a
+      reject case with an `expected.txt`, and the implicit half needs a
+      different case again: a transparent type with a function field derives
+      *nothing* and there is nobody to report to, so what says so is a missing
+      instance where someone used one (§G37's split).
 
 - [ ] **`Inspect` has no module to declare it in** (§G24.3, 2026-09-08).
       `inspect : a -> String` and `Basics` cannot name `String`, because

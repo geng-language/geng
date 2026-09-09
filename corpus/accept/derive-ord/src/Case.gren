@@ -1,0 +1,145 @@
+module Case exposing (results, Shape, Pair, Colour(..))
+
+import Dict exposing (Dict)
+
+
+{-| `compare` at a derived instance, which is `classes.md` §2.2 and the thing
+§2.3's headline was waiting on: a custom type or a record as a `Dict` key.
+
+§2.1 gives derivation its shape and §2.2 gives the ordering its **content**,
+and the two rules in it are the two this case is built around.
+
+  - **A custom type is ordered by constructor declaration order first, then by
+    payload order.** So `Dot` before `Line` before `Named` because that is how
+    they are written, whatever their payloads say, and two `Line`s by their
+    first differing field.
+  - **A record is ordered alphabetically by field name**, not by declaration
+    order, because a Gren record's field declaration order is not a property of
+    its type at all. `Pair` is declared `{ z : Int, a : Int }` so that the two
+    rules disagree: `Pair { z = 1, a = 2 }` against `Pair { z = 2, a = 1 }` is
+    `GT` under the alphabetical rule and `LT` under the declaration one, and one
+    row can therefore tell them apart.
+
+Both halves of §2.1 are here. `Shape` and `Pair` are **abstract** — exposed
+without their constructors — and ask with `@derive`; `Colour` is transparent and
+derives without asking, which is D139's rule reaching a second class.
+
+The last group is the payoff rather than the rule: `Dict` keyed by a derived
+type, inserted out of order and read back, and `Array.sort` over an array of
+them. Neither compiles without this generator, and between them they are what
+`classes.md` §7 means by "a custom type works as a `Dict` key, round-tripping
+insert/get/remove".
+
+The last three rows are `Bool`, and what they pin is in `core` rather than in
+the generator. `Bool` is declared `True | False`, so §2.2's rule derives
+`True < False`, and §7 wants `False < True` — which is what every earlier Gren
+answers and what `false < true` means in the JavaScript a `Bool` compiles to.
+`core` writes `instance Ord Bool` by hand for that reason, which is the escape
+§2.5 designed for a type whose structural answer is wrong, arriving for the
+first time at a *transparent* type (`m1b-classes.md` §G42.3).
+
+-}
+@derive(Eq, Ord)
+type Shape
+    = Dot
+    | Line { a : Int, b : Int }
+    | Named { name : String, size : Int }
+
+
+@derive(Ord)
+type Pair
+    = Pair { z : Int, a : Int }
+
+
+type Colour
+    = Red
+    | Green
+    | Blue
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "same constructor, no payload", value = show (compare Dot Dot) }
+    , { name = "declaration order beats payload", value = show (compare Dot (Line { a = -99, b = -99 })) }
+    , { name = "declaration order, the other way", value = show (compare (Named { name = "a", size = 1 }) Dot) }
+    , { name = "two Lines, first field decides", value = show (compare (Line { a = 1, b = 9 }) (Line { a = 2, b = 0 })) }
+    , { name = "two Lines, first field ties", value = show (compare (Line { a = 1, b = 9 }) (Line { a = 1, b = 0 })) }
+    , { name = "two Lines, equal", value = show (compare (Line { a = 1, b = 2 }) (Line { a = 1, b = 2 })) }
+    , { name = "a String field", value = show (compare (Named { name = "a", size = 9 }) (Named { name = "b", size = 0 })) }
+    , { name = "record fields are alphabetical, not declared", value = show (compare (Pair { z = 1, a = 2 }) (Pair { z = 2, a = 1 })) }
+    , { name = "record fields, alphabetically first ties", value = show (compare (Pair { z = 1, a = 2 }) (Pair { z = 2, a = 2 })) }
+    , { name = "record fields, equal", value = show (compare (Pair { z = 1, a = 2 }) (Pair { z = 1, a = 2 })) }
+    , { name = "transparent type derives without asking", value = show (compare Red Blue) }
+    , { name = "transparent type, the other way", value = show (compare Blue Green) }
+    , { name = "transparent type, equal", value = show (compare Green Green) }
+    , { name = "derived Ord through Array's instance", value = show (compare [ Red, Green ] [ Red, Blue ]) }
+    , { name = "derived Ord through Maybe's", value = show (compare (Just Red) (Just Blue)) }
+    , { name = "Dict keyed by a derived type, get", value = describe (Dict.get (Line { a = 1, b = 2 }) shapes) }
+    , { name = "Dict keyed by a derived type, missing", value = describe (Dict.get (Line { a = 1, b = 3 }) shapes) }
+    , { name = "Dict keyed by a derived type, after remove", value = describe (Dict.get Dot (Dict.remove Dot shapes)) }
+    , { name = "Dict keyed by a derived type, count", value = String.fromInt (Dict.count shapes) }
+    , { name = "Dict orders its keys by the derived instance", value = String.join " " (Array.map describeShape (Dict.keys shapes)) }
+    , { name = "sorted by the derived instance", value = String.join " " (Array.map describeColour (Array.sort [ Blue, Red, Green, Red ])) }
+    , { name = "Bool, which core writes rather than derives", value = show (compare False True) }
+    , { name = "Bool, the other way", value = show (compare True False) }
+    , { name = "Bool, equal", value = show (compare False False) }
+    ]
+
+
+{-| Built in an order no rule would produce, so that reading the keys back is
+the derived ordering and not the insertion one. -}
+shapes : Dict Shape String
+shapes =
+    Dict.empty
+        |> Dict.set (Named { name = "a", size = 1 }) "named"
+        |> Dict.set (Line { a = 1, b = 2 }) "line"
+        |> Dict.set Dot "dot"
+
+
+show : Order -> String
+show order =
+    when order is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"
+
+
+describe : Maybe String -> String
+describe found =
+    when found is
+        Just value ->
+            value
+
+        Nothing ->
+            "nothing"
+
+
+describeShape : Shape -> String
+describeShape shape =
+    when shape is
+        Dot ->
+            "dot"
+
+        Line _ ->
+            "line"
+
+        Named _ ->
+            "named"
+
+
+describeColour : Colour -> String
+describeColour colour =
+    when colour is
+        Red ->
+            "red"
+
+        Green ->
+            "green"
+
+        Blue ->
+            "blue"

@@ -17,6 +17,10 @@ derived instance Basics.Eq Case.Shape
   eq =
     Case.$i$Eq$Shape$eq
 
+derived instance Basics.Ord Case.Shape
+  compare =
+    Case.$i$Ord$Shape$compare
+
 
 rec $i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
 $i$Eq$Shape =
@@ -90,6 +94,91 @@ $i$Eq$Shape$eq =
               $r0
           _ ->
             Basics.False#1
+
+
+
+rec $i$Ord$Shape : { compare : (Case.Shape, Case.Shape -> Basics.Order) }
+$i$Ord$Shape =
+  record
+    .compare =
+      Case.$i$Ord$Shape$compare
+
+rec $i$Ord$Shape$compare : (Case.Shape, Case.Shape -> Basics.Order)
+$i$Ord$Shape$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Case.Dot#0 ->
+        case
+          $1
+        of
+          Case.Dot#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      (Case.Line#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Line#1 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              $l0
+              $r0
+          Case.Dot#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Case.Box#2 $l0) ->
+        case
+          $1
+        of
+          (Case.Box#2 $r0) ->
+            case
+              app
+                Basics.$i$Ord$Int$compare
+                access .h
+                  $l0
+                access .h
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  Basics.$i$Ord$Int$compare
+                  access .w
+                    $l0
+                  access .w
+                    $r0
+              $o ->
+                $o
+
+          Case.Dot#0 ->
+            Basics.GT#2
+          (Case.Line#1 $_0) ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Case.Group#3 $l0) ->
+        case
+          $1
+        of
+          (Case.Group#3 $r0) ->
+            app
+              witapp
+                Array.$i$Ord$Array$compare
+                Case.$i$Ord$Shape
+              $l0
+              $r0
+          Case.Dot#0 ->
+            Basics.GT#2
+          (Case.Line#1 $_0) ->
+            Basics.GT#2
+          (Case.Box#2 $_0) ->
+            Basics.GT#2
 
 
 
