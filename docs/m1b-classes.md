@@ -4189,3 +4189,178 @@ being magic (§G32), `appendable` became a real class with `++` as its method
 (§G36), and `==` is `eq`. `Type.Class.Class` is one constructor, `Num`, and the
 only magic left in the language is the numeric literal — which is §0's subject
 and D2's, not a class's.
+
+## G40 · D142 · The structural walker is deleted
+
+2026-09-09. `docs/open-items.md` registered this the day §G39 landed, with
+`bench/equality` measuring `==` at `Int` as **unchanged** across the flag day
+and saying why: `Eq Int`'s method was `Basics.equal`, which was
+`Gren.Kernel.Utils.equal`, which was `_Utils_eq` — a loop with an explicit
+stack that read `typeof`, `Array.isArray` and a `for…in` over two values at run
+time. D141 changed which name reached the walker and not what the walker did.
+
+It is gone. 95 lines of `Gren/Kernel/Utils.js` deleted and 13 written, plus
+14 in `Gren/Kernel/Char.js` for the one instance that is not `===`.
+
+### G40.1 · D142
+
+**D142: `Eq`'s five primitive instances are reference equality, and the kernel
+has no structural equality.**
+
+`Gren.Kernel.Utils.identical` is `===`, and it is what `Eq Int`, `Eq Float`,
+`Eq Bool` and `Eq String` are. `Gren.Kernel.Char.identical` is the same
+comparison at a `Char`, which is a boxed `String` object in a dev build.
+`_Utils_eq`, `_Utils_eqHelp`, `_Utils_equal` and `Basics.equal` are deleted,
+and so is `Debug.crash(5)`.
+
+Each of the five is one line in `core` and none of them is a walk. A structural
+walk is the wrong tool for an `Int` and was correct for one only by accident;
+every type that genuinely has structure now carries generated code that knows
+its shape, which is what §G37 and §G38 built.
+
+### G40.2 · Three things were registered to settle first, and D141 had already spent two of them
+
+The open item would not commit to the work because three questions were open.
+Two of them had been answered a checkpoint earlier and nobody had gone and
+looked — the same shape as §G37.2, where the interface change was already in the
+interface.
+
+- **`Bytes` is a `DataView` and `Array.Builder` is an object**, both compared by
+  the walker and both needing "instances or nothing".
+- **`Dict` and `Set` would go from comparing wrongly to not comparing at all**,
+  which is §2.5's intent and was still "a change to announce".
+
+Neither is a change. All four are **abstract** types with no written instance,
+and §G37's implicit derivation is for transparent ones, so the moment `==`
+became `Eq`'s method every one of them stopped compiling under `==`:
+
+```
+-- NO INSTANCE
+`eq` is a method of the `Eq` class, and here it is used at this type:
+    Dict.Dict String Int
+There is no `instance Eq` for it, so there is no definition for this call to use.
+```
+
+The same for `Set.Set String`, `Bytes.Bytes` and `Array.Builder.Builder a`. So
+the walker's hand-written `Dict`/`Set` special case, its `DataView` branch and
+its `_Array_Builder` branch had been **unreachable from Gren since D141**, and
+deleting them announces nothing. `classes.md` §2.5 wanting a written instance
+for `Dict` and `Set` is a real gap and is registered as one — but it is a gap
+D141 opened, not one D142 opens.
+
+The third question was real.
+
+### G40.3 · `Char` is the one instance that is not `===`
+
+A `Char` is a one-character string. `_Utils_chr` is the identity in
+`Mode.Prod` and `new String(c)` in `Mode.Dev`, so that `Debug.toString` can
+tell a `Char` from a `String` — which makes a dev-mode `Char` a boxed object,
+and `===` on two boxes reference equality. `'a' == 'a'` would be `False`.
+
+The walker got this right by accident: a boxed `String` is `typeof "object"`,
+so it fell through to the `for…in` and compared the characters one at a time.
+
+`Gren.Kernel.Char.identical` is the answer, with a `__PROD` and a `__DEBUG`
+body, and the backend writes `a === b` or `a.valueOf() === b.valueOf()`
+according to the mode. That is the same unwrapping
+`Generate.CoreJS.Expression.scrutinised` already does for a character
+**pattern**, for the same reason — `Optimize.DecisionTree` has compared against
+the bare string since long before any of this.
+
+`accept/eq-at-a-primitive` is the case, and it is written so that the rows that
+would notice actually run: two `Char` literals are two separate `_Utils_chr`
+calls, and `Char.fromCode` builds a third box. It passes on `stock-gren` too,
+so it pins the behaviour on both sides of the change rather than only after it.
+
+### G40.4 · A saturated call to a primitive is an operator, not a call
+
+`Eq Int`'s method used to compile to `_Utils_eq(a, b)`; if
+`Gren.Kernel.Utils.identical` were an ordinary kernel value it would compile to
+`A2(_Utils_identical, a, b)`, which is a curried dispatch to a wrapper around
+one machine comparison. §G39.5 measured exactly that cost at `String` and
+called it 10%.
+
+So `Generate.CoreJS.Expression.kernelCall` writes the operator: a saturated
+call to one of the two `identical` names becomes `===` in place, and every
+other kernel value stays an ordinary global. The kernel `F2` definitions still
+exist, because a reference to the name that is not a saturated call has to
+compile to something.
+
+The method body is then the whole method:
+
+```js
+var $gren_lang$core$Basics$$i$Eq$Int$eq$ = function(a, b) {
+	return a === b;
+};
+```
+
+This is the second row of the table `basicsCall` keeps — the first was
+`Basics.equal`, which this deletes. It is also the shape C13's `@prim`
+declarations are for: `core` naming a primitive in a declaration rather than the
+backend recognising a name.
+
+### G40.5 · What it costs at run time, measured
+
+`bench/equality`, 2,000,000 equal comparisons of each shape, best of seven,
+wall clock for the whole process — of which 31 ms is startup, measured the same
+way with a loop that compares nothing.
+
+| | before D141 | after D141 | after D142 | net of startup |
+|---|---|---|---|---|
+| `==` at `Int` | 86 ms | 82 ms | **54 ms** | 51 ms → 23 ms, **55% less** |
+| `==` at `String` | 95 ms | 86 ms | **60 ms** | 55 ms → 29 ms, **47% less** |
+| `==` at a record | 129 ms | 143 ms | **126 ms** | 112 ms → 95 ms, **15% less** |
+| `==` at a three-constructor type | 138 ms | 85 ms | **61 ms** | 54 ms → 30 ms, **44% less** |
+
+The "after D141" column is a re-measurement, not §G39.6's numbers: the fork was
+rebuilt at the previous commit in the same session on the same machine so that
+the two columns are one experiment. It agrees with §G39.6 to within 3 ms in
+every row.
+
+**Every row moved, including the two D142 does not touch.** That is the part
+worth reading. A derived instance for `Line Int` compares its payload with
+`Eq Int`'s method, and a record witness compares each field with that field's
+method, so the primitive instances are the **leaves** of every other instance
+in the program. Making a leaf cheap is not a fifth of the work, it is most of
+it — a custom type is 44% faster on top of the 39% §G39.6 already measured.
+
+The record row is the one still carrying something: §G38.4's built witness is
+rebuilt at every site, which is registered and is where the remaining 95 ms
+mostly is.
+
+### G40.6 · A seven-member recursive group left every program
+
+The link goldens moved in a way the benchmark cannot see:
+
+```
+-recursive-groups 3
+-  gren-lang/core:Array.length, gren-lang/core:Array.pushLast, gren-lang/kernel:Array.$,
+-  gren-lang/kernel:Debug.$, gren-lang/core:Dict.keys, gren-lang/core:Set.toArray,
+-  gren-lang/kernel:Utils.$
++recursive-groups 2
+```
+
+`Gren/Kernel/Utils.js` imported `Dict.foldl`, `Set.toArray`,
+`Gren.Kernel.Array.fromBuilder` and `Gren.Kernel.Debug.crash` — all four for the
+walker, and nothing else in the file wanted any of them. Those imports made the
+kernel `Utils` chunk mutually recursive with `Array`, `Debug`, `Dict` and `Set`
+in **every program in the corpus**, which is why `Core.Program.link` reported a
+seven-member group in all of them. It is gone, `Utils.js`'s import list is one
+line, and the kernel chunks are emitted in dependency order instead.
+
+`bindings` did not change and neither did `kernels`: a kernel is spliced whole,
+so nothing was dropped from any program. What changed is that a cycle stopped
+being a cycle.
+
+### G40.7 · What is left
+
+`Gren/Kernel/Utils.js` is `_Utils_cmp` and its five wrappers, `_Utils_ap`,
+`_Utils_chr` and `_Utils_update` — the comparison walker, the append and the
+record update. `docs/ffi.md` prices the whole file as deleted by D10; half of
+that has now happened, and the other half is `Ord`, which is the same argument
+with `compare` in place of `eq` and is registered rather than done.
+
+`hints/5.md` is deleted with `Debug.crash(5)`. The type checker asks the
+question the crash used to answer: a function has no `Eq` instance, so
+`reject/eq-on-a-function` is a compile error and there is nothing left to throw
+at run time.

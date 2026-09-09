@@ -55,6 +55,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/int-wrapping` | D2, A6 | diverges — `Int` is a double |
 | `accept/float-eq-total` | A2 | diverges — `Ord Float` is not antisymmetric |
 | `accept/float-nan-dict-key` | A2 | diverges — a NaN key makes `Dict` lose entries it still lists |
+| `accept/eq-at-a-primitive` | `classes.md` §2.1, D142 | passes — the five primitive `Eq` instances, `Char`'s dev-mode box included |
 | `accept/char-astral` | C8 | passes |
 | `accept/char-fromcode-invalid` | C8 | skipped — needs `char-fromcode-maybe`, an M1b signature change |
 | `accept/char-predicates-ascii` | U2 | passes |

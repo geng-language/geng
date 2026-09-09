@@ -1,23 +1,25 @@
 module Shapes exposing (rounds, run, ints, texts, records, unions)
 
-{-| What `==` costs, before and after D141 (`docs/m1b-classes.md` §G39).
+{-| What `==` costs, across D141 and D142 (`docs/m1b-classes.md` §G39, §G40).
 
 Four shapes, because `==` reached four different answers before the flag day
 and reaches four different ones after it:
 
-  - `ints` is `a == b` at `Int`. It was `A2(Basics.equal, a, b)` and is now the
-    `Eq Int` instance's method — which is still the kernel's **structural
-    walker**, because that is what the instance was written to call when D124
-    declared the class. This is the row the open item about deleting the walker
-    is about.
-  - `texts` is the same at `String`, which is the other primitive instance and
-    the one whose kernel call goes through `A2` rather than a direct call.
+  - `ints` is `a == b` at `Int`. It was `A2(Basics.equal, a, b)`; D141 made it
+    the `Eq Int` instance's method, which was still the kernel's **structural
+    walker** because that is what the instance was written to call when D124
+    declared the class; D142 made that method `a === b`, written in place.
+  - `texts` is the same at `String`, the other primitive instance, and the one
+    whose kernel call went through `A2` rather than a direct call until §G39.5.
   - `records` is `==` at a record, which had no answer at all before: the
     witness is built where it is needed (§G38), so this is the cost of a
     mechanism rather than a change to one.
   - `unions` is `==` at a transparent custom type, which the kernel used to walk
     field by field at run time and which now runs generated code that knows the
     shape.
+
+The last two are the ones to watch across D142, which does not touch either:
+both are built out of primitive instances at the leaves, and both moved.
 
 Each loop compares one array's element with the **same element of a second
 array holding the same values**, so every comparison is an equal one and runs

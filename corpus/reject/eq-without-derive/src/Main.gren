@@ -10,7 +10,10 @@ module Main exposing (main, UserId)
 -- type is not merely private, it is *wrong*. The alternative — derive
 -- everything and oblige a module to suppress what is wrong — makes correctness
 -- the opt-out, and `Gren/Kernel/Utils.js`'s hand-written special case for
--- `Dict` and `Set` is proof that people miss it.
+-- `Dict` and `Set` was proof that people miss it. That special case is gone
+-- with the walker that held it (D142, `m1b-classes.md` §G40); it had been
+-- unreachable since D141, because this rule is what leaves `Dict` with no
+-- `Eq` instance to reach it through.
 --
 -- §8.5 asks for this beside `accept/derive-abstract`: the type without the
 -- attribute does not work, and the error says which class is missing for which

@@ -52,8 +52,10 @@ the pure-Erlang backend and distribution story).
 
 Implemented in the fork with the `Ord` flag day (`m1b-classes.md` §G29.3):
 `instance Ord Float` is written in Gren and orders NaN last, and
-`_Utils_eqHelp` answers `True` for two NaNs — so `==`, `/=`, `compare`, `Dict`
-and `Set` all agree. `accept/float-eq-total` and `accept/float-nan-dict-key`
+`instance Eq Float` answers `True` for two NaNs — so `==`, `/=`, `compare`,
+`Dict` and `Set` all agree. The NaN rule was the kernel walker's until D142
+(`m1b-classes.md` §G40) and is now the instance's own second line:
+`identical a b || (isNaN a && isNaN b)`, paid on the unequal path only. `accept/float-eq-total` and `accept/float-nan-dict-key`
 pass on every `geng-*` target and `stock-gren` is the only one still excused.
 
 | | Geng | IEEE / everyone else |

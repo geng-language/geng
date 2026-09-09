@@ -1,0 +1,70 @@
+module Case exposing (results)
+
+{-| `==` at `Int`, `Float`, `Bool`, `String` and `Char` — the five types whose
+`Eq` instance is written rather than derived.
+
+D142 (`m1b-classes.md` §G40) made all five **reference equality**, deleting the
+kernel's structural walker. Four of them are a JavaScript primitive and `===`
+is simply what "the same" means at one. `Char` is the fifth and is the reason
+this case exists: a `Char` is a one-character string in a release build and a
+**boxed `String` object** in a dev build, so that `Debug.toString` can tell one
+from a `String`, and `===` on two boxes is reference equality — `'a' == 'a'`
+would be `False`. So `Eq Char` is the one instance that compiles to different
+JavaScript in the two modes, and the rows below are the ones that would notice.
+
+`Char.fromCode` is what makes them notice: it builds a fresh value, so a row
+comparing a computed `Char` with a literal one is comparing two distinct boxes
+in a dev build. A row comparing two literals is too — each literal is its own
+`_Utils_chr` call.
+
+The last group is the same five reached **through a witness**: an element of an
+`Array` is compared by `Eq (Array a)`'s instance, which is handed the element's
+instance rather than comparing it itself, so it is a different path to the same
+five methods.
+
+`accept/float-eq-total` owns the NaN row, which is the one thing in these five
+that is not `===` alone.
+
+-}
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int, same", value = yes (1 == 1) }
+    , { name = "Int, different", value = yes (1 == 2) }
+    , { name = "Int, computed", value = yes (2 + 2 == 4) }
+    , { name = "Int, negative zero", value = yes (0 == -0) }
+    , { name = "Float, same", value = yes (1.5 == 1.5) }
+    , { name = "Float, different", value = yes (1.5 == 1.75) }
+    , { name = "Float, computed", value = yes (0.5 + 0.25 == 0.75) }
+    , { name = "Bool, same", value = yes (True == True) }
+    , { name = "Bool, different", value = yes (True == False) }
+    , { name = "Bool, computed", value = yes (not True == False) }
+    , { name = "String, same", value = yes ("ab" == "ab") }
+    , { name = "String, different", value = yes ("ab" == "ac") }
+    , { name = "String, computed", value = yes ("a" ++ "b" == "ab") }
+    , { name = "String, empty", value = yes ("" == "") }
+    , { name = "Char, two literals", value = yes ('a' == 'a') }
+    , { name = "Char, different", value = yes ('a' == 'b') }
+    , { name = "Char, computed and literal", value = yes (Char.fromCode 97 == 'a') }
+    , { name = "Char, two computed", value = yes (Char.fromCode 97 == Char.fromCode 97) }
+    , { name = "Char, computed, different", value = yes (Char.fromCode 97 == Char.fromCode 98) }
+    , { name = "Char, astral", value = yes (Char.fromCode 0x0001F600 == Char.fromCode 0x0001F600) }
+    , { name = "Int through a witness", value = yes ([ 1, 2 ] == [ 1, 2 ]) }
+    , { name = "Float through a witness", value = yes ([ 1.5 ] == [ 1.5 ]) }
+    , { name = "Bool through a witness", value = yes ([ True, False ] == [ True, False ]) }
+    , { name = "String through a witness", value = yes ([ "ab" ] == [ "ab" ]) }
+    , { name = "Char through a witness", value = yes ([ 'a', 'b' ] == [ 'a', Char.fromCode 98 ]) }
+    , { name = "Char through a witness, different", value = yes ([ 'a' ] == [ 'b' ]) }
+    , { name = "Char in a Maybe", value = yes (Just 'a' == Just (Char.fromCode 97)) }
+    , { name = "Char in a record", value = yes ({ c = 'a' } == { c = Char.fromCode 97 }) }
+    , { name = "/= at a Char", value = yes ('a' /= Char.fromCode 97) }
+    ]
+
+
+yes : Bool -> String
+yes answer =
+    if answer then
+        "True"
+
+    else
+        "False"

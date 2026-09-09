@@ -460,7 +460,7 @@ is **deleted** by decisions already made:
 | `String.js` | 275 | **becomes backend intrinsics** behind `core.md` C13's `str_*` primitives (D73), reduced by D8 dropping the `*Units` family |
 | `Array.js` | 247 | **becomes backend intrinsics** — the `arr_*` and `tr_*` primitives for `Array` and the C7 transient |
 | `Scheduler.js` | 212 | the JS runtime's `Task` interpreter; private, not a language contract. Its mailbox and `RECEIVE` node are what implement `Source` (F4) |
-| `Utils.js` | 182 | deleted — `_Utils_eq` and `cmp` die with the runtime type walk (D10) |
+| `Utils.js` | 182 | deleted — `_Utils_eq` and `cmp` die with the runtime type walk (D10). **Half done**: `_Utils_eq` is gone (D142, `m1b-classes.md` §G40), `_Utils_cmp` is not |
 | `Bytes.js` | 175 | **becomes backend intrinsics** behind the `bytes_*` primitives |
 | `Regex.js` | 88 | leaves `core` for the `geng/regex` package (P1) |
 | `Math.js` | 49 | deleted — becomes the fdlibm port in Geng (A9) |

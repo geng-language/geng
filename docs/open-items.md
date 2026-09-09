@@ -1091,8 +1091,33 @@ from a run.
       structural definition to generate. The same mechanism is what would make
       a bare `record == record` work.
 
-- [ ] **`==` at a primitive still runs the structural walker** (§G39.6,
-      2026-09-09). `Eq Int`'s method is `Basics.equal`, which is
+- [x] **`==` at a primitive still runs the structural walker** (§G39.6,
+      2026-09-09). **Closed by D142** (§G40, 2026-09-09). The five primitive
+      instances are `Gren.Kernel.Utils.identical` — `===`, written as the
+      operator by `Generate.CoreJS.Expression.kernelCall` rather than reached
+      through `A2` — and `Gren.Kernel.Char.identical`, which unwraps the dev
+      build's boxed `Char` the way `scrutinised` already unwraps a character
+      pattern. `_Utils_eq`, `_Utils_eqHelp`, `_Utils_equal`, `Basics.equal`,
+      `Debug.crash(5)` and `hints/5.md` are all deleted: 95 lines of
+      `Utils.js` for 13.
+
+      **Two of the three things this item said to settle first had been settled
+      by D141 and nobody had looked** (§G40.2). `Bytes`, `Array.Builder`, `Dict`
+      and `Set` are abstract types with no written instance, so `==` at any of
+      them has been a `NO INSTANCE` error since the flag day — the walker's
+      `DataView` branch, its `_Array_Builder` branch and its hand-written
+      `Dict`/`Set` special case were already unreachable from Gren, and deleting
+      them announces nothing. Only `Char` was real.
+
+      Every benchmark row moved, including the two the change does not touch,
+      because a primitive instance is the **leaf** of every derived one:
+      `Int` 51 ms → 23 ms of work, `String` 55 → 29, a three-constructor type
+      54 → 30, a record 112 → 95 (§G40.5). A seven-member recursive group left
+      every program with the walker's imports (§G40.6). `accept/eq-at-a-primitive`
+      is the case, and it passes on `stock-gren` too. The original statement
+      follows.
+
+      `Eq Int`'s method is `Basics.equal`, which is
       `Gren.Kernel.Utils.equal`, which is `_Utils_eq` — a loop with an explicit
       stack that reads the shape of two values at run time. D141 changed which
       name gets there and not what it does, and `bench/equality` measures `==`
@@ -1114,6 +1139,35 @@ from a run.
       are compared by the walker today and would need instances or nothing;
       and `Dict`/`Set` would go from comparing wrongly to not comparing at all,
       which is §2.5's intent and is still a change to announce.
+
+- [ ] **`Dict`, `Set`, `Bytes` and `Array.Builder` cannot be compared at all**
+      (§G40.2, 2026-09-09). Not a D142 change — D141 made it so, and D142 is
+      only where it was noticed. All four are abstract with no written instance,
+      so `a == b` at one is `NO INSTANCE`. For `Bytes` and `Array.Builder` that
+      may well be the right answer. For `Dict` and `Set` it is not: `classes.md`
+      §2.5 names them as the two types whose structural answer is *wrong* and
+      which therefore write their own instance, and §7's conformance list has
+      "two `Dict`s with identical contents built by different insertion orders
+      compare equal" as a test. That instance is unwritten. It is `Eq k => Eq v
+      => Eq (Dict k v)` over `toArray`, and it wants `Ord`'s generator (the item
+      below) no more than `Eq` does — it is a `core` edit and a corpus case.
+
+- [ ] **`compare` at a primitive still runs a type dispatch** (§G40.7,
+      2026-09-09). The `Eq` half of `Gren/Kernel/Utils.js` is deleted; the `Ord`
+      half is the same argument with `compare` in place of `eq` and is not.
+      `Ord Int`, `Ord Float`, `Ord Char` and `Ord String` all call
+      `Gren.Kernel.Utils.compare`, which is `_Utils_cmp`, which asks
+      `typeof x !== "object"` before doing anything — and `Ord (Array a)` is
+      written in Gren (§G29), so the array recursion inside `_Utils_cmp` is as
+      unreachable as the walker's `Dict` branch was. What is *not* dead is its
+      `__DEBUG` `instanceof String` arm, for the same boxed `Char` §G40.3 is
+      about.
+
+      So this is one primitive per instance and a mode-aware one for `Char`,
+      exactly as D142 was, and `docs/ffi.md`'s "`Utils.js` deleted" row finishes
+      when it lands. What it needs first is a number: the item below says what
+      `Ord` costs has never been measured, and a three-way branch is a smaller
+      prize than a stack machine was.
 
 - [ ] **A built record witness is rebuilt at every use** (§G38.4, 2026-09-09).
       `Type.Resolve` builds one witness expression per site that needs one, so

@@ -563,7 +563,9 @@ Per `DESIGN.md` §8, these belong in the conformance corpus from the start:
   a breaking change to its class set (§2.4).
 - **Two `Dict`s with identical contents built by different insertion orders
   compare equal**, and inspect identically. This is the case Gren corrects by
-  hand in `_Utils_eqHelp`; it is the regression test for §2.5.
+  hand in `_Utils_eqHelp`; it is the regression test for §2.5. In the fork
+  today `Dict` has no `Eq` instance and the comparison does not compile, which
+  is registered in `open-items.md` — this test is what closing it looks like.
 - An abstract type with no declared instances cannot be used as a `Dict` key,
   and the error says so rather than reporting a missing structural component.
 

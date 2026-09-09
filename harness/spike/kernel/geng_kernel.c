@@ -111,7 +111,12 @@ int32_t geng_kernel_Utils_lt_i_i(int32_t a, int32_t b) { return GENG_BOOL(a < b)
 int32_t geng_kernel_Utils_le_i_i(int32_t a, int32_t b) { return GENG_BOOL(a <= b); }
 int32_t geng_kernel_Utils_gt_i_i(int32_t a, int32_t b) { return GENG_BOOL(a > b); }
 int32_t geng_kernel_Utils_ge_i_i(int32_t a, int32_t b) { return GENG_BOOL(a >= b); }
-int32_t geng_kernel_Utils_equal_i_i(int32_t a, int32_t b) { return GENG_BOOL(a == b); }
+/* `Eq Int`'s method, which is `===` in JavaScript and `==` here (D142,
+ * `docs/m1b-classes.md` §G40). It was `Utils.equal` -- the structural walker --
+ * until D142, and an `int32_t` comparison is what the walker was doing at an
+ * `Int` the whole time.
+ */
+int32_t geng_kernel_Utils_identical_i_i(int32_t a, int32_t b) { return GENG_BOOL(a == b); }
 
 /* `Basics.compare` is a method of `class Ord` now (`docs/m1b-classes.md`
  * §G29), and `instance Ord Int`'s body is this. The tags are Core's, from the

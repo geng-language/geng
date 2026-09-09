@@ -123,7 +123,7 @@ int32_t geng_kernel_Utils_lt_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_le_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_gt_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_ge_i_i(int32_t a, int32_t b);
-int32_t geng_kernel_Utils_equal_i_i(int32_t a, int32_t b);
+int32_t geng_kernel_Utils_identical_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_compare_i_i(int32_t a, int32_t b);
 
 int32_t geng_kernel_Utils_lt_d_d(double a, double b);
