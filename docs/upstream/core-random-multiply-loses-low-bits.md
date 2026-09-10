@@ -106,98 +106,15 @@ A narrower alternative is to leave `peel` alone and correct the comment to say
 that the low bits are not PCG's. That is worse: the reference implementation is
 the only specification the function has.
 
-## A second finding in the same module: `Random.int` above a range of 2^32
-
-Independent of the multiply, and worth its own issue if you would rather split
-them.
-
-`Random.int` picks between two algorithms with a power-of-two test:
-
-```gren
-                range =
-                    hi - lo + 1
-            in
-                -- fast path for power of 2
-                if (Bitwise.and (range - 1) range) == 0 then
-                    { value = (Bitwise.shiftRightZfBy 0 (Bitwise.and (range - 1) (peel seed0))) + lo, seed = next seed0 }
-```
-
-`Bitwise.and` is JavaScript `&`, which coerces **both** operands to a signed
-32-bit integer before it looks at them. An `Int` is a float64 and can hold far
-more than that, so for any `range` at or above 2^32 the test answers a question
-about the truncation rather than about `range` — and then the fast path masks
-with `range - 1` truncated the same way.
-
-Measured against `gren-lang/core` 7.4.2, six draws from `Random.initialSeed 7`:
-
-| call | `range` | result |
-|---|---|---|
-| `Random.int 0 0xFFFFFFFF` | 2^32 | `2412620543 962486949 4105077394 …` — correct, full spread |
-| `Random.int 0 0x100000000` | 2^32+1 | `0 0 0 0 0 0` — **always zero** |
-| `Random.int 0 0x17FFFFFFF` | 1.5 × 2^32 | `265136895 962486949 1957593746 …` — never exceeds 2^31−1, so a third of the stated range |
-
-The middle row is the sharp one: `range - 1` is 2^32, `2^32 | 0` is `0`, so the
-mask is zero and every draw is `lo`. The third row is the same arithmetic less
-visibly: the mask truncates to `0x7FFFFFFF` and two thirds of the requested
-interval is unreachable.
-
-**The first row works, and only by coincidence.** `range - 1` truncates to `-1`
-and `range` truncates to `0`, so `-1 & 0` is `0` — the test says "power of two",
-which for 2^32 is the right answer reached for the wrong reason, and a mask of
-`-1` then leaves `peel`'s 32 bits alone, which is also right. That is the call
-`independentSeed` makes (`Random.int 0 0xFFFFFFFF`), so the module's own use of
-this path is the one width where the accident is harmless.
-
-None of these widths is inside the contract the module documents, and none of
-them reports an error either — they answer, confidently and wrongly.
-
-### What the fix is not
-
-The one-line guard is the obvious move and it is a trap — I tried it before
-writing this paragraph:
-
-```gren
--- do NOT do this
-if range <= 4294967296 && Bitwise.and (range - 1) range == 0 then
-```
-
-It keeps 2^32 on the fast path, where it works, and sends everything wider to the
-rejection-sampling branch, where it is worse than the bug. That branch's
-threshhold is `2^32 % range` computed as `(Bitwise.shiftRightZfBy 0 -range)`,
-which for `range = 2^32 + 1` comes out as `4294967295` — and `peel` only ever
-produces values in `[0, 2^32)`, so exactly **one** of 4294967296 possible draws
-clears it:
-
-| range | threshhold | `peel` values accepted | acceptance rate |
-|---|---|---|---|
-| 2^32+1 | 4294967295 | 1 | 2.3 × 10⁻¹⁰ |
-| 1.5 × 2^32 | 2147483648 | 2147483648 | 0.5 |
-
-`accountForBias` recurses, so the first row is a hang or a blown stack rather
-than a wrong number.
-
-### What the fix is
-
-**`Random.int` cannot satisfy a range wider than 2^32 at all**, and that is the
-root of it: `peel` yields 32 bits, so at most 2^32 distinct values are reachable
-however they are post-processed. The 1.5 × 2^32 range terminates under either
-branch and is uniform under neither — the fast path reaches the low third of the
-interval (the mask truncates to `0x7FFFFFFF`) and the rejection branch would reach
-the low two thirds (`peel` is below 2^32). No post-processing fixes that; there
-are not enough bits.
-
-So the fix is to make the limit real rather than to reroute:
-
-- reject, or saturate, when `hi - lo + 1 > 2^32`, and say so; and
-- document the limit on `int` itself. `maxInt`'s "the `maxInt` that works well is
-  `2147483647`" is the only warning in the module, and it is attached to a
-  constant nobody reads on the way to calling `int`.
-
-Either way the `0 0 0 0 0 0` has to go: a generator silently returning its lower
-bound forever is the failure that gets diagnosed three modules away.
-
 ## Reproduction repository
 
 `~/prj/gren-bug-reports/2026-09-10-random-pcg-multiply` — `./run.sh` prints both
-numbers, both streams and the three `Random.int` rows above, and `reference.js`
-beside it is the BigInt implementation the expected stream comes from.
+numbers and both streams, and `reference.js` beside it is the BigInt
+implementation the expected stream comes from.
+
+## A sibling report, in the same module and independent of this one
+
+`core-random-int-truncates-above-2-32.md` — `Random.int`'s power-of-two test and
+the mask it selects are both answers about an int32 truncation, so a range at or
+above 2^32 is mishandled. It was found while reading `Random` for this report and
+shares nothing with it mechanically: fixing either leaves the other standing.

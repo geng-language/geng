@@ -24,13 +24,14 @@ corpus entry changes colour on its own.
 | `core-keyword-treats-non-ascii-as-a-word-boundary.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | [core#144](https://github.com/gren-lang/core/issues/144) |
 | `core-concurrent-stream-writes-are-lost.md` | `gren-lang/core` | — | already open as [core#114](https://github.com/gren-lang/core/issues/114) |
 | `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not filing** — reviewed and held back |
-| `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | not yet filed — **waiting for review**. Carries a second, separable finding: `Random.int` above a range of 2^32 |
+| `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | not yet filed — **waiting for review** |
+| `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | not yet filed — **waiting for review** |
 
-All thirteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Nine have been filed; four have not, and the
-four have different reasons — two because the behaviour was already recorded
-upstream, one because it was reviewed and judged not worth filing, and one
-because it has not been reviewed yet.
+All fourteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Nine have been filed; five have not, and the
+five have different reasons — two because the behaviour was already recorded
+upstream, one because it was reviewed and judged not worth filing, and two
+because they have not been reviewed yet.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a
@@ -68,6 +69,19 @@ same emitter and a program that trips this never reaches either of them. The
 copy that went upstream is
 `~/prj/gren-bug-reports/2026-09-06-port-emitted-early`, which names nothing of
 this project.
+
+**The two `Random` reports are one reading of one module and two unrelated
+defects**, which is why they are two files rather than one with a second section.
+Either can be fixed without touching the other: the first is one multiply in
+`peel`, the second is a comparison and a mask in `Random.int`. A report that
+bundles them asks a maintainer to agree to both before either can move.
+
+`core-random-int-truncates-above-2-32.md` **has no corpus entry and cannot have
+one.** Its subject is `Random.int 0 0x100000000`, and under D2 that bound is not
+an `Int` — `corpus/reject/literal-out-of-range` is what the fork says to it at
+`m1b-int.md` §I8's step 6. So the defect is real in stock Gren and
+unrepresentable in Geng, which is the first report in this directory with that
+shape: the reproduction in `~/prj/gren-bug-reports` is the only place it runs.
 
 `core-random-multiply-loses-low-bits.md` came out of the opposite of a search.
 The fork's D2 work needed a corpus case saying that making `Int` 32-bit did not

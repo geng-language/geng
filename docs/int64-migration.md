@@ -182,7 +182,13 @@ D2 still makes this module simpler and faster rather than harder, and it makes i
    exact `Float` path, both marked interim, and **both are deleted by this
    migration** rather than being carried into it. `Random.int 0 0xFFFFFFFF` in
    `independentSeed` is a third thing waiting on the same day: a literal outside
-   `Int`'s range, which D63's check refuses at §I8 step 6.
+   `Int`'s range, which D63's check refuses at §I8 step 6. Reading it found an
+   upstream defect that this migration deletes rather than fixes —
+   `Random.int`'s power-of-two test truncates to int32, so a `range` of 2^32 + 1
+   masks to `0` and every draw is the lower bound
+   (`docs/upstream/core-random-int-truncates-above-2-32.md`). A `UInt32` `Seed`
+   and a range computed at a declared width is the version of `int` that cannot
+   have it.
 
 ## M5 · The full migration table
 

@@ -876,6 +876,17 @@ remainder that is exact below 2^53, and both go when `Random.Seed` becomes a
 outside `Int`'s range, waiting for the same day. D63's range check refuses it at
 step 6.
 
+**Reading that line is what found the second upstream report.** The bound is
+fine in stock Gren, where an `Int` is a float64; what is not fine is that
+`Random.int`'s power-of-two test is `Bitwise.and (range - 1) range == 0` and
+`Bitwise.and` truncates both operands to int32, so at a `range` of 2^32 the test
+and the mask it picks are answers about the truncation. `Random.int 0 0x100000000`
+returns its lower bound on **every** draw, and `independentSeed`'s own call works
+only because `-1 & 0` is `0` and a mask of `-1` is the identity.
+`docs/upstream/core-random-int-truncates-above-2-32.md`, waiting for review. It is
+the first report in that directory with **no corpus entry and no possibility of
+one**: its subject is a literal Geng refuses.
+
 ### I12.5 · The finding: stock Gren's `Random` is not the PCG it documents
 
 The corpus case written to say "D2 did not move `Random`'s stream" **failed**,
