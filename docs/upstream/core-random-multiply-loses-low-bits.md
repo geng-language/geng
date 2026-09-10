@@ -2,10 +2,13 @@
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
+**Reproduction:** `2026-09-10-random-pcg-multiply`, described under "Running the
+examples" at the end. Every figure below names the command that prints it.
 
 ## Summary
 
-`Random.peel` implements PCG's RXS-M-SH, and its own comment cites the
+`Random.peel` is the heart of the module — the function that turns a seed into a
+random 32-bit number. It implements PCG's RXS-M-SH, and its own comment cites the
 reference:
 
 ```gren
@@ -16,10 +19,35 @@ word =
     (Bitwise.xor state (Bitwise.shiftRightZfBy ((Bitwise.shiftRightZfBy 28 state) + 4) state)) * 277803737
 ```
 
-RXS-M-SH multiplies a 32-bit word by `277803737` **modulo 2^32**. In Gren that
-`*` is a float64 multiply, so for a 32-bit operand the product reaches 2^60 —
-well past the 2^53 a double holds exactly — and the low bits are already gone
-when `Bitwise.shiftRightZfBy 22` and the following `xor` go looking for them.
+That `*` does not do what the algorithm needs. Up to seven bits at the bottom of
+the value are lost to rounding before the next step goes looking for them, so the
+low bits of the numbers `Random` hands out are not the ones RXS-M-SH specifies.
+They are an artefact of float64 rounding, and the measurement below shows how
+completely: bit 0 of the multiply's result survives in 0.74 percent of draws.
+
+The numbers are still well spread out — this is **not** a "random numbers come
+out in a pattern" report, and nobody's dice are landing on six. What is broken is
+that `Random` is not the generator its documentation names, so the cited
+reference cannot be used to predict, test or reproduce the stream.
+
+## What the algorithm asks for, and what Gren does
+
+RXS-M-SH says: multiply the working value by `277803737`, and **keep only the
+bottom 32 bits of the answer**. Throwing the top away is the point — that is what
+"modulo 2^32" means, and it is free in C, where a `uint32_t` multiply wraps round
+on its own.
+
+Gren's `Int` is a JavaScript number, which is a float64. A float64 holds about 15
+to 16 decimal digits — 53 binary digits — and this product needs up to 60. So the
+answer comes back rounded, and rounding keeps the digits at the *top* and drops
+the ones at the *bottom*: exactly the ones the algorithm wanted.
+
+It is the pocket-calculator problem. Ask a ten-digit calculator for
+`123456789 × 987654321` and it answers `1.219326311e17`. The true product is
+`121932631112635269`, and if you now ask it for the last four digits, it cannot
+tell you — it never kept them. RXS-M-SH's next step asks precisely that.
+
+One value, both ways:
 
 ```
 2000000001 * 277803737, low 32 bits
@@ -27,26 +55,18 @@ when `Bitwise.shiftRightZfBy 22` and the following `xor` go looking for them.
   Gren / JavaScript float   3672204992
 ```
 
-Every state above roughly 2^24 loses bits this way, which is all but one in 256
-of them. So `Random`'s output is not the generator the comment names. The
-numbers are still well distributed — this is not a "random numbers come out in
-a pattern" report — but they are not PCG's, the low bits are not the ones the
-algorithm specifies, and the documented reference cannot be used to predict,
-test or reproduce the stream.
+The full product is 555607474277803737, a little under 2^59, and float64 returns
+555607474277803712 — a multiple of 64, its last six bits zeroed, off by the 25
+that rounding to the nearest multiple of 64 discarded. Those six bits are inside
+the low 32 the algorithm keeps. `Math.imul(2000000001, 277803737)` in the same
+node process returns
+`-622762279`, which is `3672205017` read as a signed 32-bit integer — the
+wrapping multiply keeps exactly the bits the float64 one loses.
 
-## Reproduction
-
-The defect is visible without `Random` at all — the multiply is the whole of it:
+`./run.sh` prints both numbers. The defect needs no seeds and no `Random` at all;
+`src/Main.gren` reduces it to two declarations:
 
 ```gren
-module Main exposing (main)
-
-import Bitwise
-import Node
-import Stream
-import Task
-
-
 state : Int
 state =
     -- computed rather than literal, so this is not constant folding, and below
@@ -60,34 +80,83 @@ lowBits n =
     Bitwise.shiftRightZfBy 0 (n * 277803737)
 ```
 
-`lowBits state` is `3672204992`. The exact low 32 bits of
-`2000000001 * 277803737` are `3672205017`, and `Math.imul(2000000001, 277803737)`
-in the same node process returns `-622762279` — which is `3672205017` read as a
-signed 32-bit integer. The wrapping multiply keeps exactly the bits the float64
-one loses.
+`lowBits state` is `3672204992` where it should be `3672205017`.
 
-End to end, eight `Random.int 1 6` draws from `Random.initialSeed 7`:
+## What it does to the stream
+
+Eight `Random.int 1 6` draws from `Random.initialSeed 7`:
 
 | | stream |
 |---|---|
 | `gren-lang/core` 7.4.2 | `6 4 5 5 3 3 6 4` |
 | RXS-M-SH, exact arithmetic | `4 3 5 1 5 5 6 3` |
 
-The second row is from an independent implementation of the same generator in
-JavaScript `BigInt` — `next`, `peel`, the `2^32 % range` rejection threshold and
-`initialSeed` transcribed from `Random.gren` with every step taken mod 2^32 and
-nothing else changed.
+Both rows come from `./run.sh`. The second is `reference.js`, an independent
+implementation of the same generator in JavaScript `BigInt` — `next`, `peel`, the
+`2^32 % range` rejection threshold and `initialSeed` transcribed from
+`Random.gren` with every step taken mod 2^32 and nothing else changed.
 
-## The bits that are gone, counted
+## Which bits are missing
 
-`peel` ends with `p = word ^ (word >>> 22)`, and a 32-bit value shifted right by
-22 twice is zero, so that step is its own inverse: `word = p ^ (p >>> 22)`
-recovers the pre-xor word from a number `Random` hands out. Nothing private is
-needed to see the defect, only to say what should have stood in its place.
+The rest of this section is one measurement, printed by `./bits.sh`. It takes a
+little setting up, because the interesting value is one the module keeps to
+itself; the payoff is that the evidence is then made entirely of numbers stock
+`gren-lang/core` hands out, with nothing to take on trust.
 
-Over 100000 draws of `Random.int 0 4294967295` from `Random.initialSeed 7` —
-a range of 2^32, which takes `int`'s power-of-two path with an all-ones mask and
-so returns `peel seed0` itself:
+### Reaching `peel`'s output from outside the module
+
+`peel` is not exported. `Random`'s exposing list is `int`, `float`, `uniform`,
+`weighted`, `step`, `initialSeed` and so on — no `peel`, no `next`. Everything
+the public API returns is `peel`'s output already chewed up: `Random.int 1 6`
+hands back a number from one to six, which is 32 bits of work reduced to three.
+
+But one public call returns it whole. This is `int`'s fast path:
+
+```gren
+range = hi - lo + 1
+
+if (Bitwise.and (range - 1) range) == 0 then
+    { value = (Bitwise.shiftRightZfBy 0 (Bitwise.and (range - 1) (peel seed0))) + lo, ... }
+```
+
+Call it as `Random.int 0 4294967295`, so `range` is 2^32:
+
+- **The test.** `Bitwise.and` compiles to JavaScript `&`, which converts both
+  sides to a signed 32-bit integer first. `range - 1` is 4294967295, which
+  converts to `-1` — all 32 bits set. `range` is 4294967296, whose only set bit
+  sits just outside the 32-bit window, so it converts to `0`. `-1 & 0` is `0`, so
+  the power-of-two branch is taken.
+- **The mask.** It masks with `range - 1`, which is that same `-1`, all ones.
+  Anding with all ones changes nothing.
+- **The rest.** `shiftRightZfBy 0` is the `>>> 0` that reads the result back as
+  unsigned, and `+ lo` adds zero.
+
+So `Random.int 0 4294967295` returns `peel seed0` itself, untouched, through a
+documented function called with ordinary arguments.
+
+This is *not* the sibling defect noted at the end, which concerns ranges above
+2^32. At exactly 2^32 the truncation happens and the answer is still right: 2^32
+really is a power of two and the mask really is all ones, so the draw is a
+correct uniform value over 0 to 2^32-1.
+
+### Undoing `peel`'s last step
+
+`peel` finishes by xoring `word` with a copy of itself shifted right 22 places:
+
+```gren
+Bitwise.shiftRightZfBy 0 (Bitwise.xor (Bitwise.shiftRightZfBy 22 word) word)
+```
+
+Shifting a 32-bit value right by 22 twice pushes everything off the end, so this
+step is its own inverse: doing it a second time gives `word` back. The number
+`Random` hands out still contains the damaged word, reversibly scrambled, and
+`word = p ^ (p >>> 22)` recovers it.
+
+### The count
+
+100000 draws of `Random.int 0 4294967295` from `Random.initialSeed 7`, counting
+how often each bit is 1. Bit 0 is the ones place; bit 31 is the top. A healthy
+bit is set in about half of the draws.
 
 ```
            Random's  recovered `word`
@@ -105,9 +174,21 @@ so returns `peel seed0` itself:
   ...       bits 10 through 31 stay within 0.29 points of 50% in all three columns
 ```
 
-The output is 32 fair coins, which is why this went unnoticed. The word it was
-made from is not. Each row of the recovered word, one draw per row, bit 31
-leftmost:
+The middle column is the recovered word as `Random` computes it today, the right
+column the same generator with a wrapping multiply and nothing else changed.
+
+`Random`'s own output, on the left, is 32 fair coins. That is why this went
+unnoticed, and why no distribution test would have caught it. The word it was
+made from is not: bit 0 is set in 0.74 percent of draws rather than 50, bit 1 in
+1.11, and so on up to bit 6. Those are the digits the rounding replaced with
+zeros. The effect thins out going up because how many bits are lost depends on
+how big the product is: almost every product clears 2^53 and loses at least one
+bit, but only the largest reach 2^59 and lose seven.
+
+### The same thing as a picture
+
+The same recovered word, one draw per row, written out in binary with `#` for a
+set bit and `.` for a clear one, bit 31 on the left:
 
 ```
   as written                           with imul
@@ -136,19 +217,27 @@ leftmost:
                            ^^^^^^^
                            bits 0-6, the room float64 ran out of. The
                            lower the bit, the more completely it is gone.
-
 ```
 
-Read without recovering anything, the same measurement says that `word` bit k is
-output bit k xor output bit k+22, so a zero there is two bits of `Random`'s own
-output that are always equal: bit 0 equals bit 22 in 99.26% of draws, against
-49.93% for RXS-M-SH, in which they are independent.
+Left is `Random` today; right is the same seed with the multiply fixed. Every row
+on the left ends in blanks.
 
-The program that prints this is `src/Bits.gren` in the reproduction repository
-below, run by `./bits.sh`. It draws through the published API and walks a
-transcription of `peel` alongside; the transcription with `*` reproduces all
-100000 draws exactly, which is what licenses reading the `imul` column beside
-them as the same generator with one operator changed.
+### Stated without undoing anything
+
+The recovered word's bit k is just output bit k xor output bit k+22, so a zero
+there means two bits of `Random`'s own published output that are equal. Reading
+the same measurement that way: **bit 0 of `Random.int 0 4294967295` equals bit 22
+in 99.26 percent of draws**, against 49.93 for RXS-M-SH, in which they are
+independent. No recovery step, no reference implementation, just two bits of the
+output.
+
+### Why the right-hand column can be trusted
+
+`src/Bits.gren` draws through the published API and walks its own transcription
+of `peel` alongside. The transcription **with `*` reproduces all 100000 draws
+exactly**, which is printed as a self-check at the top of `./bits.sh`. That is
+what licenses reading the `imul` column beside it as the same generator with one
+operator changed rather than as a second opinion about what PCG is.
 
 ## Cause
 
@@ -178,12 +267,26 @@ A narrower alternative is to leave `peel` alone and correct the comment to say
 that the low bits are not PCG's. That is worse: the reference implementation is
 the only specification the function has.
 
-## Reproduction repository
+## Running the examples
 
-`~/prj/gren-bug-reports/2026-09-10-random-pcg-multiply` — `./run.sh` prints both
-numbers and both streams, and `reference.js` beside it is the BigInt
-implementation the expected stream comes from. `./bits.sh` prints the bit counts
-and the bitmap above.
+`~/prj/gren-bug-reports/2026-09-10-random-pcg-multiply`. It is a stock Gren
+application; `devbox` pins `gren` 0.6.6 and node 22.
+
+| Figure | Command |
+|---|---|
+| `3672204992` against `3672205017` | `./run.sh` |
+| the eight `Random.int 1 6` draws | `./run.sh` |
+| the reference stream under them | `./run.sh`, which calls `node reference.js` |
+| the bit counts | `./bits.sh` |
+| the bitmap | `./bits.sh` |
+| the 99.26 percent figure | `./bits.sh`, last paragraph of its output |
+| the 100000/100000 self-check | `./bits.sh`, first lines of its output |
+
+| File | What it is |
+|---|---|
+| `src/Main.gren` | the two declarations above, and the eight draws |
+| `src/Bits.gren` | the measurement: draws through the public API, and a transcription of `peel` with `*` and with a wrapping multiply |
+| `reference.js` | the generator in `BigInt`, for the expected stream |
 
 ## A sibling report, in the same module and independent of this one
 
