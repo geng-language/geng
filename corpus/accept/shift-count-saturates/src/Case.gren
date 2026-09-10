@@ -1,0 +1,48 @@
+module Case exposing (results)
+
+import Bitwise
+
+{-| A4: the shift count is clamped to `[0, width]`, which is the limit of the
+shift as the count grows. The point of the rule is that it is the same rule on
+every backend: JavaScript masks the count to five bits so `x << 32 == x`, C
+leaves a count at or past the width undefined, and the BEAM's `bsl` grows a
+bignum. None of those is what anyone means.
+
+The counts here are computed rather than literal — A4's cost is one
+compare-and-branch per shift, and constant folding would erase it along with
+the test.
+
+**The last rows are A10's half of the same decision.** A logical right shift
+produces an `Int`, so `shiftRightZfBy 0` is the identity and not a conversion to
+an unsigned reading. Stock Gren returns `4294967295` from
+`shiftRightZfBy 0 -1` — a value typed `Int` that no 32-bit signed integer can
+hold, and the idiom `core`'s own `Random` was built on (§I12). The unsigned
+reading belongs to `UInt32`, where `shiftRightBy` and `shiftRightZfBy` coincide
+(A11), and that type arrives at §I8's step 4.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "shiftLeftBy 1 5", value = shown Bitwise.shiftLeftBy 1 5 }
+    , { name = "shiftLeftBy 0 5", value = shown Bitwise.shiftLeftBy 0 5 }
+    , { name = "shiftLeftBy -1 10", value = shown Bitwise.shiftLeftBy (negate 1) 10 }
+    , { name = "shiftLeftBy 31 1", value = shown Bitwise.shiftLeftBy 31 1 }
+    , { name = "shiftLeftBy 32 1", value = shown Bitwise.shiftLeftBy 32 1 }
+    , { name = "shiftLeftBy 33 1", value = shown Bitwise.shiftLeftBy 33 1 }
+    , { name = "shiftRightBy 1 -32", value = shown Bitwise.shiftRightBy 1 (negate 32) }
+    , { name = "shiftRightBy 32 8", value = shown Bitwise.shiftRightBy 32 8 }
+    , { name = "shiftRightBy 32 -8", value = shown Bitwise.shiftRightBy 32 (negate 8) }
+    , { name = "shiftRightBy 33 -8", value = shown Bitwise.shiftRightBy 33 (negate 8) }
+    , { name = "shiftRightBy -1 -8", value = shown Bitwise.shiftRightBy (negate 1) (negate 8) }
+    , { name = "shiftRightZfBy 1 -32", value = shown Bitwise.shiftRightZfBy 1 (negate 32) }
+    , { name = "shiftRightZfBy 32 -1", value = shown Bitwise.shiftRightZfBy 32 (negate 1) }
+    , { name = "shiftRightZfBy 0 -1", value = shown Bitwise.shiftRightZfBy 0 (negate 1) }
+    , { name = "shiftRightZfBy 0 5", value = shown Bitwise.shiftRightZfBy 0 5 }
+    ]
+
+
+{-| The count and the value both come through a function, so neither is a
+literal the generator can fold.
+-}
+shown : (Int -> Int -> Int) -> Int -> Int -> String
+shown shift count value =
+    String.fromInt (shift count value)

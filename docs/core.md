@@ -528,6 +528,18 @@ Three corollaries:
    `divFloor`/`modBy` are all Geng source over the raw primitives. One
    implementation, and the four backends audit it rather than each
    reimplementing it.
+
+   **All of those except A6's and A10's are written, 2026-09-10**
+   (`m1b-int.md` §I12): A3's guard and A11's correction in `Basics`, A4's clamp
+   in `Bitwise`, each once, each in front of a primitive that does not know
+   about it. The corollary earned its keep in a way worth recording — **the
+   three JavaScript tables that had been saying the same things a second time
+   are deleted**, `bitwiseCall` and `mathCall` entirely, and A7's `^` is written
+   Geng at both members because truncating a fraction toward zero is not a
+   machine instruction at either. The C kernel's last suffixed arithmetic name
+   went with them (`harness/spike/kernel`): a `core` function becoming a
+   primitive deletes its C entry on the same day, because X5 lets the kernel
+   implement only names the linker reports as missing.
 2. **Preconditions are the frontend's problem, not the backend's.** Some
    primitives have them: an in-range index, a non-zero divisor, a shift count
    in `[0, width)`. User code cannot reach a primitive directly — only `core`

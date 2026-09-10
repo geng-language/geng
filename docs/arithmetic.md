@@ -105,7 +105,19 @@ wrapper type).
 `n == (n // d) * d + remainderBy d n` at `d == 0`.
 
 `Integral` also carries `divChecked`, `remainderByChecked` and `modByChecked`,
-returning `Maybe`, for code that wants the failure.
+returning `Maybe`, for code that wants the failure. ***Not built, and not where
+this says*** — see A6.
+
+***Built 2026-09-10*** (D145, `m1b-int.md` §I12). `class Integral` is declared in
+`Basics` with `//`, `divFloor`, `remainderBy` and `modBy`, and `instance Integral
+Int` writes all four over `i32_div` and `i32_rem` — whose own precondition is a
+**non-zero** divisor, so the three rows above are a Geng guard in front of the
+primitive rather than anything a backend implements. `remainderBy` and `modBy`
+moved out of `Math` to get here: a method lives in its class's module, which also
+puts each remainder beside the division it is the remainder of.
+`accept/int-remainder-by-zero` and `accept/int-mod-by-zero` are green, and both
+**lost their `stock-gren` column** doing it — stock cannot compile a source that
+calls `remainderBy` unqualified (§I12.6).
 
 Today: JS gives `Math.trunc(x / 0)` = `Infinity`, which is not an `Int` at all
 (`Gren/Kernel/Basics.js:19`) though `|0` collapses it to `0`; BEAM raises
@@ -118,7 +130,10 @@ applies here.
 
 **Coupled case:** `minInt // -1` overflows — `-2147483648 // -1` is `2147483648`,
 not representable. Under D2's wrapping rule it wraps back to `minInt`. C's
-behaviour here is undefined, so the C backend guards it explicitly.
+behaviour here is undefined, so the C backend guards it explicitly — and it does:
+`geng_prim_i32_div` branches on a divisor of `-1` and negates in `uint32_t`,
+which `harness/spike/int-arith` reaches. On x86 the unguarded form raises SIGFPE,
+which is the failure this row exists to name.
 
 ## A4 · Shifts at, past, and below the width — **DECIDED**
 
@@ -142,6 +157,26 @@ Cost, accepted: a compare-and-branch per shift on JS and C. Shift counts are
 overwhelmingly literals, so constant folding erases it in the code that would
 notice.
 
+***Built 2026-09-10*** (D145, `m1b-int.md` §I12). The clamp is Geng in
+`Bitwise`, once, over `i32_shl`/`i32_shr`/`i32_ushr`, whose precondition is a
+count in `[0, width)`. `accept/shift-count-saturates` is the table above with a
+computed count, and `bitwiseCall` — the backend table that held the three shifts
+— is deleted.
+
+**The row this table did not have, and A10 owns it: the *result*.** A logical
+right shift on an `Int` produces an `Int`, so `shiftRightZfBy 0 x == x`. Stock
+Gren answers `4294967295` for `shiftRightZfBy 0 -1`, because `>>>` yields an
+unsigned 32-bit value and nothing stops an `Int` from holding it — the third
+`Int`-holding-a-non-`Int` row in this document after `remainderBy 0` and `2 ^ -1`,
+and the only one `core` itself was built on: `Random` used that idiom as its
+conversion to an unsigned reading (§I12.4). The unsigned reading belongs to
+`UInt32`, where A11 already makes the two right shifts coincide.
+
+**The width is per-instance and the class does not carry it.** `Bitwise`'s `32`
+is `Int`'s; `instance Bits Int64` needs `64`. That is the first thing in D2 that
+wants a per-width constant, and §I8.2 already puts `minValue`/`maxValue` in the
+four modules.
+
 Rejected: masking to width−1 (free, but `x << 32 == x` is the most surprising
 line in any bit API and turns an off-by-one into a no-op); crashing on an
 out-of-range count (fires on ordinary loop-derived counts, and adds a crashing
@@ -158,7 +193,20 @@ class Bits a         -- Int, Int64, UInt32, UInt64
 ```
 
 Membership is compiler-fixed, so per `classes.md` §1.2 it is a table lookup with
-no solver cost and no superclass entailment.
+no solver cost — though "no superclass entailment" turned out to mean less than
+it said once a closed class carried methods; see `classes.md` §1.2 as amended by
+D146.
+
+***Built 2026-09-10*** (D145, `m1b-int.md` §I12), **in `Bitwise` and not in
+`Basics`.** A5 chose a class over per-module functions and said nothing about
+where the class lives, and the answer is blunt: `and`, `or` and `xor` are
+`Basics`'s names for the `Bool` operations, and one module cannot hold two values
+of one name (§G20). Every spelling users already write — `Bitwise.and`,
+`Bitwise.shiftLeftBy` — is unchanged.
+
+A shift count is an `Int` rather than an `a`: `shiftLeftBy : Int -> a -> a`. A
+count is not a quantity of the same kind as the value, and an `Int64` count would
+make every call site convert a number that cannot exceed 64.
 
 Rationale: under D2 there are four integer types, so today's `Bitwise` module
 either becomes a class or is copied four times. A portable popcount, bitset or
@@ -172,8 +220,9 @@ constraint promising twelve operations.
 
 `classes.md` §6.3's question (do `remainderBy` and `modBy` coincide on unsigned
 types, and should both be exposed) now has a sibling: arithmetic and logical
-right shift also coincide on `UInt32`/`UInt64`. Both should be answered the same
-way. Still open.
+right shift also coincide on `UInt32`/`UInt64`. Both are answered the same way by
+A11: **both exposed**, and the redundant instance method binds to the other one's
+body.
 
 ## A6 · Overflow, and `negate` / `abs` at the minimum — **DECIDED**
 
@@ -184,7 +233,17 @@ way. Still open.
 an `i32` primitive, and `corpus/accept/int-wrapping` is green on every fork
 target and in the C spike. `Math.abs` needed no edit — it is `-n` at a negative
 `n`, so it wraps because `negate` does, which is what "one rule and no
-carve-out" buys. The `checked*` family and `abs` as a method are step 3's.
+carve-out" buys.
+
+***`^` joined them 2026-09-10*** (D145, §I12), which completes the wrapping
+rule's coverage of `Num`: `powInt` is square-and-multiply over the `i32`
+primitives, so `2 ^ 32` is `0` rather than a float.
+
+***`abs` stayed a function and is not a method*** (D145). It is already
+`(Num a, Ord a) => a -> a` and already right at every member, `abs minInt`
+included — one body serving six types rather than six identical ones. A method
+would buy `f64_abs` at a `Float`, which makes `abs -0.0` the IEEE `0` instead of
+`-0`; that is an improvement and nobody has decided it, so it is registered.
 
 | expression | `Int` |
 |---|---|
@@ -199,7 +258,22 @@ testable rule than one carrying a two-input carve-out, and because `negate x`
 and `0 - x` must agree — the second already wraps. C, Rust and Go all land here.
 
 The safety valve is a **`checked*` family** returning `Maybe`, on `Num`,
-`Integral` and `Bits`:
+`Integral` and `Bits`.
+
+***Amended, 2026-09-10 (D147, §I12.3): nine of the twelve cannot be there.***
+`Num` and `Integral` are declared in `Basics`, because that is where `+` and `//`
+are, and **`Basics` cannot name `Maybe`** — `Maybe` imports `Basics`, so the
+reverse import is a cycle. That is `m1b-classes.md` §G24.3 exactly, the rule that
+sent `inspect` out of `Basics` for naming `String`; this paragraph was written
+before it existed. `Bits`' three could stay, since `Bitwise` may import `Maybe`,
+and nine in one place with three in another is worse than twelve in one.
+
+So the family is **deferred with its home as the open question**, and §I12.3
+argues the answer is probably not a class at all: `addChecked`'s overflow test is
+`(b > 0 && r < a) || (b < 0 && r > a)`, which is correct for a signed *and* an
+unsigned two's-complement type, so one generic function over
+`(Integral a, Ord a)` serves all six widths — and `Float` leaves the family,
+because a float does not wrap, it reaches `Infinity`.
 
 ```
 addChecked, subChecked, mulChecked, negateChecked, absChecked, powChecked,
@@ -228,6 +302,15 @@ truncates the true value toward zero:
 | `0 ^ (-n)` | `0`, by A3 |
 
 Total, one branch, and it closes `classes.md` §6.2.
+
+***Built 2026-09-10*** (D145, `m1b-int.md` §I12). `^` is a `Num` method;
+`instance Num Int` binds it to `powInt`, which is the table above in front of
+square-and-multiply over the `i32` primitives — 31 wrapping multiplications at
+worst rather than the two billion repeated ones an `Int` exponent could ask for.
+`instance Num Float` keeps one `Math.pow`, which A9 destines for the fdlibm port
+rather than for a primitive. `accept/pow-negative-exponent` is green on the four
+fork targets and **keeps its `stock-gren` column**, because `^` is spelled the
+same in both languages however its method moves (§I12.6).
 
 Rejected: an unsigned exponent (`pow : Integral a => a -> UInt32 -> a`) — makes
 the bad case unrepresentable, but forces `UInt32.fromInt` at nearly every call
@@ -362,9 +445,30 @@ Zero divisors follow A3 for both pairings: `divFloor 0 n == 0`, `modBy 0 n == n`
 
 Closes `classes.md` §6.3.
 
+***Built 2026-09-10*** (D145, `m1b-int.md` §I12), minus the three `checked*`
+members, which are A6's and are deferred with the rest of that family. All four
+of the others are `instance Integral Int`, and the Euclidean correction is **one
+helper used twice**: a truncating remainder whose sign disagrees with the divisor
+is one divisor away from the flooring one, so `divFloor` and `modBy` are the same
+line with a different thing added to it. The identity rows are corpus rows —
+`accept/int-mod-by-zero` checks `divFloor 4 -5 * 4 + modBy 4 -5 == -5` and
+`accept/int-remainder-by-zero` checks the truncating one at `d == 0`.
+
 ---
 
 ## Still open in O2
 
-- A named `corpus/accept/` entry per row above. The corpus today holds one
-  entry (`corpus/reject/polymorphic-recursion`, the D9 evidence).
+- **The `checked*` family has no home** (A6, D147). Nine of its twelve members
+  cannot be where A6 puts them, the question is where and what, and
+  `m1b-int.md` §I12.3 lays out the three candidates and argues for generic
+  functions over a class.
+- **`abs` at a `Float`** (A6, D145). A method over `f64_abs` would make
+  `abs -0.0` the IEEE `0`; the function `Math` has makes it `-0`. Wants a
+  decision, and it is one corpus row either way.
+- ~~A named `corpus/accept/` entry per row above.~~ A3, A4, A6, A7 and A11 each
+  have one or more as of §I12: `int-division-by-zero`, `int-remainder-by-zero`,
+  `int-mod-by-zero`, `shift-count-saturates`, `int-wrapping`,
+  `pow-negative-exponent`, `bitwise-primitives` and
+  `random-is-the-documented-pcg`. A1, A2, A8, A9 and A10 do not — A2 has two
+  (`float-eq-total`, `float-nan-dict-key`), and the rest are waiting on backends
+  or types that do not exist.

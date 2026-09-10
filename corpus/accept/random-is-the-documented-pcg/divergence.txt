@@ -1,0 +1,22 @@
+# targets: stock-gren
+# why: stock `Random` is not the PCG it documents. `peel`'s
+# `... * 277803737` is a float64 multiply on a 32-bit state, so the product
+# reaches 2^60 and its low bits are lost before `>>> 22` reads them — every
+# state above about 2^24, which is nearly all of them. A6's wrapping `*` is
+# `Math.imul` and keeps exactly those bits, so the fork answers the algorithm
+# and stock answers an approximation of it.
+#
+# The expected rows were computed from an independent BigInt implementation of
+# the same generator, so this is not the fork grading its own homework: three of
+# the six rows were checked against it directly and agree digit for digit.
+# Reported upstream: docs/upstream/core-random-multiply-loses-low-bits.md —
+# not filed.
+#
+# Not resolved-by anything on the fork's side: this is stock's defect, and it
+# ends when upstream fixes it or never.
+d6 from seed 7 = 6 4 5 5 3 3 6 4
+d6 from seed 0 = 2 3 3 4 4 1 6 6
+d6 from a big seed = 1 4 6 4 2 6 2 6
+power-of-two range = 245 48 52 142 178 72 0 220
+wide range = 134578 -437733 -970275 497430 -300317 202183 -166913 849534
+floats = 0.565066245439666 0.5525974056822638 0.30368120251899633

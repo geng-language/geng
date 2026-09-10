@@ -1,14 +1,26 @@
 module Case exposing (results)
 
-import Math
-
 {-| A3: `remainderBy 0 n == n`, so that `n == (n // d) * d + remainderBy d n`
 still holds when `d` is `0` — with `0` as the remainder the identity would give
 `7 == 0`.
+
+`divFloor` and `modBy` are the other pairing and A11 gives them the same rule;
+`int-mod-by-zero` is the half of it that stock Gren crashes on rather than
+answering wrongly.
+
+**This case no longer runs against stock Gren, and that is the cost of A11.**
+`remainderBy` is an `Integral` method as of §I12, so it lives in `Basics` beside
+the `//` it is the remainder of, where stock has it in `Math`. A case that calls
+a `core` function by module-qualified name loses its stock column the day that
+function moves; one written with an operator does not, which is why
+`pow-negative-exponent` keeps its. The `NaN` stock answers here is recorded in
+`docs/upstream/core-remainder-by-zero-is-nan.md`, filed as `core#141`.
 -}
 results : Array { name : String, value : String }
 results =
-    [ { name = "remainderBy 0 7", value = String.fromInt (Math.remainderBy 0 7) }
-    , { name = "remainderBy 0 -7", value = String.fromInt (Math.remainderBy 0 -7) }
-    , { name = "remainderBy 0 0", value = String.fromInt (Math.remainderBy 0 0) }
+    [ { name = "remainderBy 0 7", value = String.fromInt (remainderBy 0 7) }
+    , { name = "remainderBy 0 -7", value = String.fromInt (remainderBy 0 -7) }
+    , { name = "remainderBy 0 0", value = String.fromInt (remainderBy 0 0) }
+    , { name = "remainderBy 4 -5", value = String.fromInt (remainderBy 4 -5) }
+    , { name = "identity at d == 0", value = String.fromInt ((7 // 0) * 0 + remainderBy 0 7) }
     ]

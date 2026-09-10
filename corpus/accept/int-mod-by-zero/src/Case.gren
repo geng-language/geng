@@ -1,16 +1,29 @@
 module Case exposing (results)
 
-import Math
+{-| A3: `modBy 0 n == n`, the Euclidean pairing's half of the same rule, and
+A11's `divFloor` with it — the division that pairing had been missing, which is
+why neither remainder's name ever managed to explain itself.
 
-{-| A3: `modBy 0 n == n`, the Euclidean pairing's half of the same rule.
+Kept apart from `int-remainder-by-zero` on purpose: stock Gren does not return a
+wrong answer here, it aborts the process, and a crash takes every later row of a
+case down with it.
 
-Kept apart from `int-remainder-by-zero` on purpose: stock Gren does not return
-a wrong answer here, it aborts the process, and a crash takes every later row
-of a case down with it.
+**This case no longer runs against stock Gren** — `modBy` is an `Integral`
+method and lives in `Basics` now, where stock has it in `Math`. Two upstream
+defects were recorded through this case and both are written down elsewhere:
+`Math.modBy 0` calling `_Debug_crash` (`core#141`'s sibling, in
+`docs/upstream/core-remainder-by-zero-is-nan.md`), and the crashed program
+exiting `0` because the generated JavaScript wraps the whole of it in a
+`try`/`catch` — `compiler#385`,
+`docs/upstream/compiler-crashing-program-exits-zero.md`.
 -}
 results : Array { name : String, value : String }
 results =
-    [ { name = "modBy 0 7", value = String.fromInt (Math.modBy 0 7) }
-    , { name = "modBy 0 -7", value = String.fromInt (Math.modBy 0 -7) }
-    , { name = "modBy 0 0", value = String.fromInt (Math.modBy 0 0) }
+    [ { name = "modBy 0 7", value = String.fromInt (modBy 0 7) }
+    , { name = "modBy 0 -7", value = String.fromInt (modBy 0 -7) }
+    , { name = "modBy 0 0", value = String.fromInt (modBy 0 0) }
+    , { name = "modBy 4 -5", value = String.fromInt (modBy 4 -5) }
+    , { name = "divFloor 4 -5", value = String.fromInt (divFloor 4 -5) }
+    , { name = "divFloor 0 7", value = String.fromInt (divFloor 0 7) }
+    , { name = "identity at d == 4", value = String.fromInt (divFloor 4 -5 * 4 + modBy 4 -5) }
     ]

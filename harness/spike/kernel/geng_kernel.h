@@ -94,9 +94,13 @@ geng_string *geng_string_literal(const char *bytes);
  * `_s` for a string. The suffix is that finding, not a decision taken here.
  *
  * `Basics.add` used to head that paragraph and does not belong to it any more:
- * it is a primitive since D144 and lives under `geng_prim_` below.
+ * it is a primitive since D144 and lives under `geng_prim_` below, and
+ * `Basics.fdiv` followed it with D145 -- so no suffixed *arithmetic* name is
+ * left in this file at all, only the comparisons further down. X5's budget is
+ * what made that visible rather than optional: the C kernel may implement only
+ * names the linker reports as missing, so a `core` function becoming a
+ * primitive deletes its entry here on the same day.
  */
-double geng_kernel_Basics_fdiv_d_d(double a, double b);
 
 /* THE PRIMITIVES (C13)
  *
@@ -106,7 +110,9 @@ double geng_kernel_Basics_fdiv_d_d(double a, double b);
  * names* rather than one `Basics.add` at two representations. `Core.Low` puts
  * `geng_prim_` in front of the name Core wrote and has nothing to work out --
  * one of the derivations the paragraph above describes is gone for exactly
- * these eight operations (`docs/m1b-int.md` §I11).
+ * these operations (`docs/m1b-int.md` §I11). `i32_div`, `i32_rem` and `f64_div`
+ * joined them with D145 (§I12), where `//`, `remainderBy` and `/` became
+ * `Integral`'s and `Fractional`'s methods.
  *
  * D2 and A6 still govern the integer group: `Int` is 32-bit and every integer
  * operation wraps, without exception. Signed overflow is undefined behaviour
@@ -117,11 +123,14 @@ int32_t geng_prim_i32_add(int32_t a, int32_t b);
 int32_t geng_prim_i32_sub(int32_t a, int32_t b);
 int32_t geng_prim_i32_mul(int32_t a, int32_t b);
 int32_t geng_prim_i32_neg(int32_t a);
+int32_t geng_prim_i32_div(int32_t a, int32_t b);
+int32_t geng_prim_i32_rem(int32_t a, int32_t b);
 
 double geng_prim_f64_add(double a, double b);
 double geng_prim_f64_sub(double a, double b);
 double geng_prim_f64_mul(double a, double b);
 double geng_prim_f64_neg(double a);
+double geng_prim_f64_div(double a, double b);
 
 /* Comparison. `Basics.le` is `Utils.le` in Core -- the alias `Core.Low` looks
  * through -- so these carry `Utils`' name and not `Basics`'. The names are the
@@ -139,6 +148,14 @@ int32_t geng_kernel_Utils_gt_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_ge_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_identical_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_compare_i_i(int32_t a, int32_t b);
+
+/* `Bool`'s own three, at the `REnum` representation `Core.Low` gives an
+ * all-nullary datatype. `int-arith` reaches them through A11's Euclidean
+ * correction in `Basics`, which asks whether two signs disagree.
+ */
+int32_t geng_kernel_Utils_identical_e_e(int32_t a, int32_t b);
+int32_t geng_kernel_Basics_not_e(int32_t a);
+int32_t geng_kernel_Basics_and_e_e(int32_t a, int32_t b);
 
 int32_t geng_kernel_Utils_lt_d_d(double a, double b);
 int32_t geng_kernel_Utils_le_d_d(double a, double b);

@@ -11,6 +11,13 @@ The wrapping term is A6 and D2: `Int` is 32-bit and every integer operation
 wraps without exception, so `2147483647 + 1` is `-2147483648`. C's signed
 overflow is undefined behaviour, so the kernel does the arithmetic in
 `uint32_t` — the same fact `corpus/accept/int-wrapping` pins for JS.
+
+The division terms are A3, and C is the backend where its guard matters most.
+`//` by zero is `0` and `remainderBy 0` is `n`, both written in Geng in `Basics`
+over primitives whose precondition is a non-zero divisor — so what this program
+proves is that the Geng wrapper, and not the C kernel, is what keeps `7 // 0`
+from being SIGFPE. `minInt // -1` is the other undefined case and the kernel
+branches on it by hand; A6 wraps it back to `minInt`.
 -}
 
 
@@ -26,5 +33,21 @@ sumTo n acc =
 answer : Int
 answer =
     -- 55 * 3 - 7 = 158, and 2147483647 + 1 wraps to -2147483648,
-    -- so the sum is 158 + -2147483648 = -2147483490.
-    (sumTo 10 0 * 3 - 7) + (2147483647 + 1)
+    -- so the sum is 158 + -2147483648 = -2147483490, and the division terms
+    -- below take it to 322.
+    (sumTo 10 0 * 3 - 7) + (2147483647 + 1) + divisionTerms
+
+
+divisionTerms : Int
+divisionTerms =
+    -- 158 // 7 = 22; remainderBy 7 158 = 4; 158 // 0 = 0 and
+    -- remainderBy 0 158 = 158, both A3; modBy 7 -158 = 3 and
+    -- divFloor 7 -158 = -23, A11's other pairing; -2147483648 // -1 wraps
+    -- back to -2147483648, A3's coupled case. The sum is -2147483484.
+    (158 // 7)
+        + remainderBy 7 158
+        + (158 // 0)
+        + remainderBy 0 158
+        + modBy 7 -158
+        + divFloor 7 -158
+        + (-2147483648 // -1)

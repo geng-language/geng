@@ -264,13 +264,34 @@ compiler today, and `Type.Class.Class` is one constructor.
 `mul` and `negate`, with `instance Num Int` over the `i32` primitives and
 `instance Num Float` over the `f64` ones. So a closed class is passed a witness
 like an open one — the no-witness property was a fact about having no methods,
-not about being closed, and `Can.witnessOrder` is deleted. `abs`, `^` and the
-`checked*` family are still on the list above and not yet in the class.
+not about being closed, and `Can.witnessOrder` is deleted. **`^` joined them with
+D145** and the list above is otherwise amended; see below.
+
+**All four classes exist as of D145** (`m1b-int.md` §I12, 2026-09-10), and three
+things about the list above turned out to be wrong:
+
+- **`Bits` is declared in `Bitwise`, not in `Basics`.** A closed class lives
+  where its operators are declared — `Num` with `+`, `Integral` with `//`,
+  `Fractional` with `/` — and `Bits` has no operators, so nothing forced it into
+  `Basics` and one thing forced it out: its methods are named `and`, `or` and
+  `xor`, which are `Basics`'s `Bool` operations, and §G20 allows one value per
+  name per module. A shift count is an `Int` rather than an `a`.
+- **`remainderBy` and `modBy` moved from `Math` into `Basics`**, because a
+  method lives in its class's module. That is also where Elm has them and it
+  puts each remainder beside its division, which is A11's argument.
+- **`abs` is not a method and did not move.** It is already
+  `(Num a, Ord a) => a -> a` in `Math` and already right at every member — one
+  body for six types rather than six copies of it. Still listed above because
+  A6's `absChecked` would need a home beside it.
+- **The `checked*` family is not in any of them** (D147). `Basics` cannot name
+  `Maybe`, which is §G24.3's rule — the one that sent `Inspect` out of `Basics`
+  for naming `String` — and nine of the twelve are `Basics`'s classes'. See
+  `arithmetic.md` A6 as amended, and `m1b-int.md` §I12.3 for the three
+  candidates.
 
 An `instance Num Bool` is refused
 with `INSTANCE FOR A CLOSED CLASS`, which is a different refusal from §8.3's
-and not one that lifts when D10 opens. `Integral`, `Fractional` and `Bits`
-arrive with D2.
+and not one that lifts when D10 opens.
 
 **A closed class's instances are written by `core`** — decided 2026-09-09
 (`m1b-int.md` §I3), built 2026-09-10 (§I11). The methods listed above have to
@@ -311,11 +332,28 @@ each remainder has a matching division and the names explain themselves
 (A11); the `checked*` family is the safety valve for total-but-wrapping
 arithmetic (A3, A6).
 
-**Closed classes pay no superclass cost.** `Integral a` implies `Num a` and
-`Fractional a` implies `Num a`, but because membership is known by construction
-the solver needs no entailment rule for it — it is a table lookup, not
-inference. This is the main reason to keep the numeric classes closed even after
-D10 opens the others.
+**Closed classes pay no superclass cost — at a concrete type.** `Integral a`
+implies `Num a` and `Fractional a` implies `Num a`, and where the type is known
+that costs nothing: `7 // 2 + 1` discharges `Integral Int` and `Num Int` by two
+lookups in `Type.Class.members`, with no entailment rule and no inference. That
+remains the main reason to keep the numeric classes closed after D10 opens the
+others.
+
+***Amended by D146*** (`m1b-int.md` §I12.2, 2026-09-10): **at a rigid variable
+the implication does not hold, and a function needing both writes
+`(Num a, Integral a) =>`.** There is no type to look up there, and since D144 a
+closed-class constraint binds a witness — so a `Num a` demand under
+`f : Integral a => a -> a` needs a `Num` witness nothing passed in, and `x + x`
+is refused. This is exactly §1.3's position for the open classes, one mechanism
+over. It is the same discovery D144 made about the *calling convention*: the
+free-superclass property and the no-witness property were both facts about a
+closed class having no methods.
+
+What it deleted: `Type.Class.reduce`, which dropped a class that another in the
+set implied, and the `entails` relation it asked. A reduction that fired would
+have been a bug — dropping `Num` from `{Num, Integral}` drops the witness `+`
+projects out of — and the comment above `union` had kept it on the explicit
+promise that `Integral` and `Fractional` would need it.
 
 ### 1.3 No superclasses among the open classes
 
@@ -534,9 +572,11 @@ been a third thing to delete.
 | `Dict.get : comparable -> Dict comparable v -> Maybe v` | `Ord k => k -> Dict k v -> Maybe v` — **done** |
 | `Set.member : comparable -> Set comparable -> Bool` | `Ord a => a -> Set a -> Bool` — **done** |
 | `pow : number -> number -> number` | `Num a => a -> a -> a` — **done** (§G32), with `add`, `sub`, `mul` and `negate`. `add`, `sub`, `mul` and `negate` are `Num`'s **methods** as of D144 (`m1b-int.md` §I11), one instance body per member; `pow` is still one function over `Math.pow` because A7's rule is written code and not a primitive |
-| `fdiv : Float -> Float -> Float` | `Fractional a => a -> a -> a` |
-| `idiv : Int -> Int -> Int` | `Integral a => a -> a -> a` |
-| `isNaN`, `isInfinite : Float -> Bool` | `Fractional a => a -> Bool` |
+| `fdiv : Float -> Float -> Float` | `Fractional`'s **method** — **done** (D145, `m1b-int.md` §I12), over `f64_div` |
+| `idiv : Int -> Int -> Int` | `Integral`'s **method** — **done** (D145), over `i32_div`, with A3's zero guard in Geng in front of it |
+| `isNaN`, `isInfinite : Float -> Bool` | `Fractional`'s **methods** — **done** (D145), over `f64_isnan`/`f64_isinf`, which retires two more `Gren/Kernel/Basics.js` entries |
+| `Math.remainderBy`, `Math.modBy : Int -> Int -> Int` | `Integral`'s methods **in `Basics`** — **done** (D145). A method lives in its class's module, so these left `Math`; `divFloor` joins them (A11) |
+| `Bitwise.and`, `.or`, `.xor`, `.complement`, the three shifts | `Bits`'s methods, **in `Bitwise`** — **done** (D145). The spellings do not change; A4's clamp is Geng in front of the shift primitives |
 | `append : appendable -> appendable -> appendable`, `(++)` | **kept, as a class method** — `class Appendable a where append : a -> a -> a`, with instances for `String` and `Array a`, and `++` is the method (**D138** amends D13; `m1b-classes.md` §G34) — **done** (§G35, §G36), `Gren.Kernel.Utils.append` deleted. *This row said "removed — `String.append`, `Array.append`" until D138, and those are the __reversed__ functions: `a ++ b` is `prepend`.* |
 | `toFloat : Int -> Float` | replaced by an explicit conversion family (§4) |
 | `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) — **done** (§G43), in a default-imported `Inspect` module, and **`Debug.toString` is deleted** (§G45). The kernel walker it called stays, because `Debug.log`, an incomplete `case` and the REPL all print a value of unconstrained type and have no instance to reach |
@@ -550,6 +590,14 @@ The numeric half is **done** too (§G32) and is far smaller: eleven `number`s in
 Nothing mentions its numeric type as often as `Dict` mentions its key, which is
 what §1.2's "membership is fixed by the compiler" implies and what an estimate
 made by grepping for the word did not see.
+
+**The signature count was the right measure and the wrong one.** D145 moved four
+functions between modules and that is a smaller edit than any row above — six call
+sites in `core`, one in `gren-format-lib` — but it is the edit that **cost two
+corpus cases their `stock-gren` column**, because a case calling
+`Math.remainderBy` cannot be compiled by a compiler whose `Math` still has it.
+A case written with an operator pays nothing. For the rest of D2's migration:
+prefer the operator (`m1b-int.md` §I12.6).
 
 ---
 
@@ -607,11 +655,17 @@ will be asked for immediately and repeatedly.
 2. ~~**Is `^` really `Num`?**~~ **Yes**, `Num a => a -> a -> a`, covering both
    `2 ^ 3` and `2.0 ^ 0.5`. The integer case with a negative exponent truncates
    toward zero: `0` for every base except `1` and `-1`. `arithmetic.md` A7.
+   **Built as a method 2026-09-10** (D145): `powInt` is square-and-multiply over
+   the `i32` primitives and `powFloat` is one `Math.pow`. It is the one `Num`
+   method with no primitive at either member, which is why it waited for the
+   step that writes arithmetic in Geng.
 3. ~~**`remainderBy` / `modBy` on unsigned types** — keep both or expose one?~~
    **Both**, and `divFloor` joins them so each pairing has its own division
    identity. They coincide on unsigned types and compile to the same code; a
    class member exists for every member type, so exposing one would mean
-   splitting `Integral`. `arithmetic.md` A11.
+   splitting `Integral`. `arithmetic.md` A11. **Built 2026-09-10** (D145), in
+   `Basics` rather than `Math`, with one `signsDisagree` helper serving both
+   `divFloor` and `modBy`.
 4. ~~Does `Inspect` bottom out on opaque types?~~ **Settled — see §2.5.**
    The surface syntax is now §8.
 

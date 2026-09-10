@@ -1,0 +1,184 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+floats : (Basics.Int -> String.String)
+floats =
+  \n ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Array.foldl
+          \$0, acc ->
+            let
+              drawn =
+                app
+                  Random.step
+                  app
+                    Random.float
+                    0int
+                    1int
+                  access .seed
+                    acc
+            in
+              record
+                .out =
+                  app
+                    Array.$i$Appendable$Array$append
+                    access .out
+                      acc
+                    array
+                      app
+                        String.fromFloat
+                        access .value
+                          drawn
+                .seed =
+                  access .seed
+                    drawn
+          record
+            .out =
+              array
+            .seed =
+              app
+                Random.initialSeed
+                n
+          array
+            1int
+            2int
+            3int
+        \$r ->
+          access .out
+            $r
+      app
+        String.join
+        " "
+
+ints : (Random.Generator Basics.Int, Basics.Int -> String.String)
+ints =
+  \generator, n ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Array.foldl
+          \$0, acc ->
+            let
+              drawn =
+                app
+                  Random.step
+                  generator
+                  access .seed
+                    acc
+            in
+              record
+                .out =
+                  app
+                    Array.$i$Appendable$Array$append
+                    access .out
+                      acc
+                    array
+                      app
+                        String.fromInt
+                        access .value
+                          drawn
+                .seed =
+                  access .seed
+                    drawn
+          record
+            .out =
+              array
+            .seed =
+              app
+                Random.initialSeed
+                n
+          array
+            1int
+            2int
+            3int
+            4int
+            5int
+            6int
+            7int
+            8int
+        \$r ->
+          access .out
+            $r
+      app
+        String.join
+        " "
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "d6 from seed 7"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1int
+            6int
+          7int
+    record
+      .name =
+        "d6 from seed 0"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1int
+            6int
+          0int
+    record
+      .name =
+        "d6 from a big seed"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1int
+            6int
+          2147483647int
+    record
+      .name =
+        "power-of-two range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            0int
+            255int
+          42int
+    record
+      .name =
+        "wide range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            app
+              Basics.$i$Num$Int$negate
+              1000000int
+            1000000int
+          11int
+    record
+      .name =
+        "floats"
+      .value =
+        app
+          Case.floats
+          3int
+

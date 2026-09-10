@@ -1,10 +1,21 @@
-# targets: stock-gren, geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# targets: stock-gren
 # why: stock `^` is JS `**` with no integer case, so an `Int`-typed expression
 # evaluates to `0.5` and to `Infinity`. Like `remainderBy 0`, this is an `Int`
 # holding something that is not an integer, and it is reachable from a computed
 # exponent with no cast, no `Float` and no warning.
 # Reported upstream: gren-lang/core#140 —
 # docs/upstream/core-pow-negative-exponent.md
+#
+# The fork answers the spec as of §I8's step 3 (D145): `^` is a `Num` method,
+# `instance Num Int` binds it to `powInt` — square-and-multiply over the `i32`
+# primitives, with A7's negative-exponent rule in front — and
+# `instance Num Float` keeps the one `Math.pow`, which A9 destines for the
+# fdlibm port rather than for a primitive.
+#
+# This case keeps its stock column where the two A3 cases lost theirs, and the
+# reason is worth knowing: it is written with an operator. `^` is spelled the
+# same in both languages however its method moves, while `Math.remainderBy`
+# named a module that A11 emptied.
 # resolved-by: M1b (A7)
 2 ^ -1 = 0.5
 1 ^ -5 = 1

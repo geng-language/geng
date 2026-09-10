@@ -722,8 +722,9 @@ from a run.
 
 - [ ] **D2, and it is a class change before it is a width change**
       (`docs/m1b-int.md`, surveyed 2026-09-09). D2 is final (D30), its API
-      table is written (`int64-migration.md` M5), and **§I8's steps 1 and 2 of
-      six are done — `Int` wraps.**
+      table is written (`int64-migration.md` M5), and **§I8's steps 1, 2 and 3
+      of six are done — `Int` wraps, and every arithmetic rule in
+      `arithmetic.md` that has a type to be written at is written.**
 
       ***Step 1, `@prim`, landed 2026-09-09 (§I10, D143)*** and closed
       `m1a-lowering.md` L4's `EPrim` half. The attribute parses in both
@@ -774,14 +775,58 @@ from a run.
       deletes `bitwiseCall`'s four entries, which were step 1's leftover
       duplication.*
 
-      *__`pow` is the loose end.__ `classes.md` §1.2 puts `^` on `Num` and it is
-      the one operation there with no primitive behind it — A7's negative-
-      exponent rule is written code — so it is still a top-level `Num a =>`
-      function over `Math.pow` and an `Int` result outside the 32-bit range
-      still does not wrap. It becomes a method at step 3, with A3 and A6.*
+      ***Step 3, the other three classes, landed 2026-09-10*** (§I12, D145,
+      D146, D147). `class Integral` and `class Fractional` in `Basics`,
+      `class Bits` in **`Bitwise`**, with an instance each and A3's total
+      division, A4's clamped shift count, A7's negative exponent and A11's
+      `divFloor` all written in Geng over the primitives. `^` joined `Num`, so
+      the loose end step 2 left is closed. **The three corpus cases §I8 promised
+      turned green** — `int-remainder-by-zero`, `int-mod-by-zero`,
+      `pow-negative-exponent` — and two more were written because the work
+      produced them: `shift-count-saturates` and
+      `random-is-the-documented-pcg`. Three backend tables are deleted
+      (`bitwiseCall`, `mathCall`, and `basicsCall`'s `fdiv`/`idiv`), and the C
+      kernel lost its last suffixed arithmetic name.
 
-      *The paragraphs below are the survey as written, and steps 3–6 are
-      unchanged by steps 1 and 2.*
+      *__D145 is where a closed class lives__: where its operators are declared,
+      which makes three of the four `Basics`'s. `Bits` has no operators and one
+      disqualification — its methods are named `and`, `or` and `xor`, which are
+      `Basics`'s `Bool` operations — so it is `Bitwise`'s, and every spelling
+      users already write is unchanged. `remainderBy` and `modBy` left `Math`
+      for `Basics` because a method lives in its class's module; `abs` did not,
+      because it is already generic and one body beats six.*
+
+      *__D146 amends `classes.md` §1.2's "closed classes pay no superclass
+      cost"__: true at a concrete type, false at a rigid variable, and the
+      difference is D144's witness. `f : Integral a => a -> a` may not say
+      `x + x`; a function wanting both writes `(Num a, Integral a) =>`, exactly
+      as §1.3 has `(Eq a, Ord a) =>`. `Type.Class.reduce` and `entails` are
+      deleted — a reduction that fired would have dropped the witness `+`
+      projects out of, which is §G43.3's failure shape a third time.*
+
+      *__What step 3 found__ (§I12.5): __stock Gren's `Random` is not the PCG it
+      documents.__ `peel`'s multiply by `277803737` is a float64 multiply on a
+      32-bit state, the product reaches 2^60, and the low bits are gone before
+      `>>> 22` reads them. A6's wrapping `*` is `Math.imul` and keeps them, so
+      the fork's stream is the algorithm and stock's is an approximation —
+      verified against an independent BigInt implementation, not against either
+      compiler. `docs/upstream/core-random-multiply-loses-low-bits.md` is
+      **waiting for review**. It was found by a corpus case written to say
+      nothing had changed, which is the lesson: __write that case anyway__, and
+      __a divergence is a question about the other side's callers__, not only a
+      row. `accept/int-wrapping` had held the same fact since step 2 and nobody
+      had asked what in `core` depended on the wrong answer.*
+
+      *__What it cost the corpus__ (§I12.6): `int-remainder-by-zero` and
+      `int-mod-by-zero` lost their `stock-gren` column and are
+      `requires: ["classes"]`, because `remainderBy` changed module and stock
+      cannot compile the source at all. `pow-negative-exponent` kept its,
+      because `^` is an operator and is spelled the same whatever its method
+      does. __Write a case against an operator where one exists__ — steps 4–6
+      are the broad API migration and this is how it goes dark.*
+
+      *The paragraphs below are the survey as written, and steps 4–6 are
+      unchanged by steps 1 to 3.*
 
       *__The IR is finished and the language has none of it__ (§I1), which is
       §G1's shape one layer down. `Core.Prim` has `IntType = I32|I64|U32|U64`,
@@ -1358,6 +1403,44 @@ from a run.
       dependency modules changed hash, while every linked program is
       byte-identical, because a derived instance nothing compares is dropped
       (§G42.2). `Inspect` is the item below and is not blocked on this.
+
+- [ ] **A6's `checked*` family has no home** (D147, `m1b-int.md` §I12.3,
+      2026-09-10). Twelve `Maybe`-returning siblings, and **nine of them cannot
+      be where `arithmetic.md` A6 puts them**: `Num` and `Integral` are declared
+      in `Basics`, because that is where `+` and `//` are, and `Basics` cannot
+      name `Maybe` — `Maybe` imports `Basics`. That is §G24.3's rule, the one
+      that sent `Inspect` out of `Basics` for naming `String`, and A6 predates
+      it. `Bits`' three could stay where they are, since `Bitwise` may import
+      `Maybe`, and nine in one place with three in another is worse than twelve
+      in one.
+
+      *Three candidates, and §I12.3 argues for the third: a class of its own
+      above `Maybe` (three more closed classes); `Maybe`'s type declaration moves
+      into `Basics` beside `Bool` and `Order`, so A6 stands as written (costs a
+      migration, and `Result` will want the same); or __plain generic functions
+      over `(Integral a, Ord a)` and `Bits a`__ — one implementation for all six
+      widths rather than one body per member, which is what A5 rejected
+      per-module functions for not being able to have. On that reading `Float`
+      leaves the family, and should: a float does not wrap, it reaches
+      `Infinity`, so `addChecked` at a `Float` is always `Just`.*
+
+      *Two facts for whoever takes it. Four of the twelve — `negateChecked`,
+      `absChecked` and the two right shifts — __cannot be tested__ until step 4's
+      unsigned widths exist, because what they detect does not happen at `Int`
+      or cannot be distinguished there. And `mulChecked` needs __both__ divisions
+      checked: `idiv r a /= b` alone answers `Just` for `minInt * -1`, where
+      `idiv r b /= a` catches it.*
+
+- [ ] **`abs` at a `Float`, and whether it is a method** (D145,
+      `m1b-int.md` §I12.1, 2026-09-10). `Math.abs` is
+      `(Num a, Ord a) => a -> a` written once and correct at every member,
+      `abs minInt == minInt` included, which is why D145 left it alone rather
+      than writing six identical instance bodies. The one thing a method buys is
+      `f64_abs` at a `Float`, and it **changes an answer**: `abs -0.0` becomes
+      `0` instead of `-0`. That is the IEEE result and agrees with A2's
+      `-0.0 == 0.0`, so it is probably right — but it is a semantic change
+      nobody has decided and `String.fromFloat` makes it visible. One corpus row
+      either way, and A6's `absChecked` will want to live wherever this lands.
 
 - [ ] **Ryu, which is R5's `Float` row and `String.fromFloat`'s at once**
       (§G43.4, 2026-09-09). `inspect` at a `Float` renders `nan`, `infinity`,

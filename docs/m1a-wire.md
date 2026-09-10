@@ -783,7 +783,12 @@ showing them the same way would be worse than not showing them:
   an `LFloat`. *`EPrim` left this list on 2026-09-09 (`m1b-int.md` §I10):
   `@prim` is built, `Bitwise` uses it, and the report reads `prim 4` over four
   corpus occurrences. Six nodes, and the paragraph above is otherwise
-  unchanged.*
+  unchanged.* *`prim` reads **33** as of §I12 — 4 at step 1, 12 at step 2, 33
+  now — which is the number to watch rather than the node count: the node is
+  covered once and then the coverage of the **set** grows, and nothing in this
+  report says how much of `Core.Prim`'s table any corpus program reaches. That
+  is the gap `tests/Core/WireSpec.hs` fills for the nodes and nothing fills for
+  the primitives.*
 - **One node with a producer that the corpus simply does not build**: `ECrash`.
   No corpus program writes `Debug.todo`.
 - Everything else, with counts.

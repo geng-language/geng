@@ -137,21 +137,52 @@ PCG whose unsigned arithmetic is emulated on float64 by `Bitwise.shiftRightZfBy
 0` after every step (lines 648, 661, 758). It works today only because
 `state * 1664525` stays under 2^53.
 
+***That last sentence is the part to read twice, and it is wrong about the other
+multiply*** (measured 2026-09-10, `m1b-int.md` §I12.5). `next`'s
+`state * 1664525` does stay under 2^53 — it reaches 2^52.6. **`peel`'s
+`* 277803737` does not**: it reaches 2^60, so the low bits are gone before
+`shiftRightZfBy 22` reads them, and stock Gren's generator has never been the
+RXS-M-SH its own comment cites. Filed as a report, not yet posted:
+`docs/upstream/core-random-multiply-loses-low-bits.md`.
+
 | today | under D2 |
 |---|---|
 | `Seed { state : Int, increment : Int }` | `Seed { state : UInt32, increment : UInt32 }` |
 | `peel : Seed -> Int` | `peel : Seed -> UInt32` |
 | `initialSeed : Int -> Seed` | `initialSeed : UInt32 -> Seed` |
 | `shiftRightZfBy 0` after every step | **deleted** — `UInt32` is unsigned by construction |
+| `unsignedRemainderBy`, `unsignedGreaterThan`, `unsignedToFloat` | **deleted** — they exist only because §I12 made the shift an identity before this type arrived |
 
-Wrapping `UInt32` multiplication gives the same low 32 bits as the current
+~~Wrapping `UInt32` multiplication gives the same low 32 bits as the current
 float64 emulation, so the generator is preserved bit-for-bit and existing seeds
-reproduce existing sequences. D2 makes this module simpler and faster rather
-than harder.
+reproduce existing sequences.~~ **It does not, and that is a feature.** Wrapping
+multiplication gives the low 32 bits the algorithm asks for; float64 gives
+something else for every state above about 2^24. So **D2 changes `Random`'s
+stream for every seed** — `accept/random-is-the-documented-pcg` is the eight
+draws either way, with the expected rows computed from an independent BigInt
+implementation rather than from either compiler. The sentence above was a
+prediction made by reading `next` and assuming `peel` was the same shape; it is
+the kind of claim that should have been a measurement from the start.
 
-**One hazard, and it needs a corpus entry.** `Random.int : Int -> Int -> Generator
-Int` computes a range as `hi - lo`, which overflows for `Random.int minInt
-maxInt` once `Int` is 32-bit. The range computation moves to `UInt32`.
+D2 still makes this module simpler and faster rather than harder, and it makes it
+**correct**, which the original claim did not know was on the table.
+
+**Two hazards, and the second arrived early.**
+
+1. `Random.int : Int -> Int -> Generator Int` computes a range as `hi - lo`,
+   which overflows for `Random.int minInt maxInt` once `Int` is 32-bit. The range
+   computation moves to `UInt32`. Still wants a corpus entry —
+   `accept/random-full-range` below.
+2. **`shiftRightZfBy 0` stopped being a conversion at §I12, two steps before
+   `UInt32` arrives to replace it.** A logical right shift yields an `Int`, so it
+   is the identity, and a seed's state is a negative `Int` whenever its top bit
+   is set. Four of `Random`'s five uses were sign-agnostic; two *readers* were
+   not — `int`'s remainder and `float`'s `n0 > n1`, which swaps `nHi` and `nLo`
+   for half of all pairs. Both are written unsigned in `Random` now, one over an
+   exact `Float` path, both marked interim, and **both are deleted by this
+   migration** rather than being carried into it. `Random.int 0 0xFFFFFFFF` in
+   `independentSeed` is a third thing waiting on the same day: a literal outside
+   `Int`'s range, which D63's check refuses at §I8 step 6.
 
 ## M5 · The full migration table
 
@@ -197,7 +228,12 @@ does not need re-litigating per function.
   `Posix` on every backend. Named in `DESIGN.md` §8 item 8.
 - `corpus/accept/random-full-range` — `Random.int minInt maxInt` is uniform and
   does not overflow.
-- `corpus/accept/random-sequence-stable` — a fixed `initialSeed` reproduces the
-  same sequence on all four backends, and the same sequence stock Gren produces.
+- ~~`corpus/accept/random-sequence-stable` — a fixed `initialSeed` reproduces the
+  same sequence on all four backends, and the same sequence stock Gren
+  produces.~~ **Written as `accept/random-is-the-documented-pcg`** (§I12.5), and
+  the second half of that sentence is deleted rather than met: the sequence
+  stock Gren produces is not the algorithm's. The case holds the four fork
+  targets to the PCG stream, computed independently, and records stock's as a
+  divergence.
 - `corpus/accept/file-size-past-2^31` — `Metadata.byteSize` on a >2 GB file.
 - `corpus/accept/duration-arithmetic` — `Time.add`/`Time.diff` round-trip.

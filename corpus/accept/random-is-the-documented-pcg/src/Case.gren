@@ -1,0 +1,70 @@
+module Case exposing (results)
+
+import Random
+
+{-| `Random` is the one `core` module built on 32-bit *unsigned* arithmetic, and
+D2 hands it a 32-bit *signed* `Int`. This case is the fence around that, and what
+it caught is bigger than the fence.
+
+**The expected numbers are the PCG `Random` documents.** `peel` is PCG's
+RXS-M-SH, whose middle step multiplies a 32-bit state by `277803737` and keeps
+the low 32 bits. Stock Gren does that multiply in float64, where the product
+reaches 2^60 and the low bits are gone before `>>> 22` ever looks at them:
+`2000000001 * 277803737` has low 32 bits `3672204992` there and `3672205017` in
+exact arithmetic. So stock's generator is not the algorithm its own comment cites.
+A6's wrapping `*` is `Math.imul`, which keeps exactly those bits, so the fork's
+stream is the real one — rows checked against an independent BigInt
+implementation of the same generator, not against either compiler.
+
+The signedness is the other half. `Bitwise.shiftRightZfBy 0 x` used to hand back
+a JavaScript number at or above 2^31 and nothing stopped an `Int` from holding
+it; under D2 nothing may, so a seed's state is a negative `Int` whenever its top
+bit is set. Every bitwise step in the generator reads the same 32 bits either
+way, but `Random.int`'s remainder and `Random.float`'s `n0 > n1` do not, and both
+are written unsigned in `Random` now (§I12). The float row is what caught the
+comparison: half of all pairs swap `nHi` and `nLo` without it.
+
+`Random.Seed` becomes a `UInt32` at M5, and the day it does, this case is what
+says the stream survived it.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "d6 from seed 7", value = ints (Random.int 1 6) 7 }
+    , { name = "d6 from seed 0", value = ints (Random.int 1 6) 0 }
+    , { name = "d6 from a big seed", value = ints (Random.int 1 6) 2147483647 }
+    , { name = "power-of-two range", value = ints (Random.int 0 255) 42 }
+    , { name = "wide range", value = ints (Random.int -1000000 1000000) 11 }
+    , { name = "floats", value = floats 3 }
+    ]
+
+
+ints : Random.Generator Int -> Int -> String
+ints generator n =
+    Array.foldl
+        (\_ acc ->
+            let
+                drawn =
+                    Random.step generator acc.seed
+            in
+            { out = acc.out ++ [ String.fromInt drawn.value ], seed = drawn.seed }
+        )
+        { out = [], seed = Random.initialSeed n }
+        [ 1, 2, 3, 4, 5, 6, 7, 8 ]
+        |> .out
+        |> String.join " "
+
+
+floats : Int -> String
+floats n =
+    Array.foldl
+        (\_ acc ->
+            let
+                drawn =
+                    Random.step (Random.float 0 1) acc.seed
+            in
+            { out = acc.out ++ [ String.fromFloat drawn.value ], seed = drawn.seed }
+        )
+        { out = [], seed = Random.initialSeed n }
+        [ 1, 2, 3 ]
+        |> .out
+        |> String.join " "

@@ -711,3 +711,282 @@ Two things step 3 should carry from here:
   `Integral`'s do (`i32_div`, `i32_rem`) while `Bits`' shifts do not — A4's
   clamped count is written Geng over `i32_shl`, and `bitwiseCall`'s three
   remaining entries come out when it is.
+
+---
+
+## I12 · `Integral`, `Fractional` and `Bits` — **DONE, 2026-09-10 (D145, D146, D147)**
+
+§I8's step 3, and the three corpus cases it promised are green:
+`accept/int-remainder-by-zero`, `accept/int-mod-by-zero` and
+`accept/pow-negative-exponent`. Two more were written because the work turned
+them up — `accept/shift-count-saturates` and
+`accept/random-is-the-documented-pcg` — and the second of those is the step's
+real finding.
+
+What landed:
+
+| | |
+|---|---|
+| `class Integral` — `idiv` (`//`), `divFloor`, `remainderBy`, `modBy` | `Basics`, with `instance Integral Int` over `i32_div`/`i32_rem` |
+| `class Fractional` — `fdiv` (`/`), `isNaN`, `isInfinite` | `Basics`, with `instance Fractional Float` over `f64_div`/`f64_isnan`/`f64_isinf` |
+| `class Bits` — `and`, `or`, `xor`, `complement`, the three shifts | **`Bitwise`**, with `instance Bits Int`; D145 says why not `Basics` |
+| `^` joins `Num` | `powInt` is A7; `powFloat` is one `Math.pow`, which A9 destines for fdlibm |
+| A3's total division | the zero guard is Geng in `Basics`, once, in front of primitives whose precondition is a non-zero divisor |
+| A4's clamped shift count | Geng in `Bitwise`, once, over `i32_shl`/`i32_shr`/`i32_ushr` |
+| A11's `divFloor` and `modBy` | one `signsDisagree` helper, used by both |
+| three tables deleted | `bitwiseCall` and `mathCall` entirely, `basicsCall`'s `fdiv`/`idiv` |
+| `Type.Class` grows three constructors | and loses `reduce` and `entails` — D146 |
+
+**What did *not* land, and it is A6's:** the `checked*` family. §I12.3.
+
+### I12.1 · D145 · A closed class lives where its operators are, except `Bits`
+
+`Num` is `Basics`'s because `+` is. So is `Integral`, because `//` is, and
+`Fractional`, because `/` is: an infix declaration and the method it names have
+to be in one module, and moving `//` out of `Basics` would move it out of every
+program's namespace.
+
+`Bits` has no operators at all — `arithmetic.md` A5 put the bitwise operations
+in a class precisely so they would not need four copies, not so they would get
+syntax — so the rule above says nothing about it, and the blunt fact decides:
+**its methods are spelled `and`, `or` and `xor`, which are `Basics`'s names for
+the `Bool` operations.** §G20 refuses a method and a top-level value of one name
+in one module, so `Bits` is `Bitwise`'s. That is not a consolation prize: every
+spelling users already write (`Bitwise.and`, `Bitwise.shiftLeftBy`) is unchanged,
+and `Type.Class.fromDeclared` reading two homes instead of one cost four lines.
+
+Three consequences worth having written down:
+
+- **A shift count is an `Int`, not an `a`.** `shiftLeftBy : Int -> a -> a`. A
+  count is not a quantity of the same kind as the value being shifted, and
+  `Int64.shiftLeftBy` taking an `Int64` would make every call site convert a
+  number that cannot exceed 64.
+- **`remainderBy` and `modBy` left `Math` for `Basics`**, because a method lives
+  in its class's module. That is where Elm has them and it puts each remainder
+  beside the division it is the remainder of, which is A11's whole argument.
+  `Math` keeps `round`, `floor`, `abs`, the constants and the trigonometry.
+- **`abs` did not move, and is not a method.** §1.2 lists it on `Num`; it is
+  already `(Num a, Ord a) => a -> a` in `Math` and already correct at every
+  member, including A6's `abs minInt == minInt`. One body serving six types is
+  better than six identical bodies, which is §I11's "a table that duplicates a
+  rule should be the rule" read the other way. The one thing a method would buy
+  is `f64_abs` at a `Float`, and that changes `abs -0.0` from `-0` to `0` — the
+  IEEE answer, an improvement, and nobody's decision yet. Registered.
+
+### I12.2 · D146 · A closed class does not entail another, and `reduce` was the cost of believing it did
+
+`classes.md` §1.2 promised this for free:
+
+> **Closed classes pay no superclass cost.** `Integral a` implies `Num a` and
+> `Fractional a` implies `Num a`, but because membership is known by
+> construction the solver needs no entailment rule for it — it is a table
+> lookup, not inference.
+
+**Half of that is right and the half that is wrong is the half D144 spent.** At a
+*concrete* type it is exactly right: `7 // 2 + 1` discharges `Integral Int` and
+`Num Int` by two lookups in `Type.Class.members`, with no entailment and no
+inference. At a *rigid* variable there is no type to look up, and since D144 a
+closed-class constraint binds a **witness** — so a `Num a` demand under
+`f : Integral a => a -> a` needs a `Num` witness that nothing passed in.
+
+So `Integral a` does not satisfy a demand for `Num a`, and a function wanting
+both writes `(Num a, Integral a) =>`, exactly as §1.3 has `(Eq a, Ord a) =>` for
+the open classes. This is §I11's lesson one turn further on: the no-witness
+property was a fact about `Num` having no methods, and so was the no-superclass
+property.
+
+**What it deletes.** `Type.Class.reduce` dropped any class another one in the set
+implied, and `entails` was the relation it asked. `entails` has been equality
+since `Ord` left (§G29), and the comment above `union` said it was kept *because
+D2's `Integral` and `Fractional` would need it* — a promise that comes due here
+and is refused. Both are gone; `union` is `Set.union` and `entailedBy` is
+`Set.isSubsetOf`. **A reduction that fired would have been a bug**, not a
+simplification: dropping `Num` from `{Num, Integral}` drops the witness `+`
+projects its method out of, which is §G43.3's and §I11.2's failure shape for a
+third time.
+
+### I12.3 · D147 · The `checked*` family cannot be on `Num`, and §G24.3 is why
+
+`arithmetic.md` A6 puts twelve `Maybe`-returning siblings on `Num`, `Integral`
+and `Bits`:
+
+```
+addChecked, subChecked, mulChecked, negateChecked, absChecked, powChecked,
+divChecked, remainderByChecked, modByChecked,
+shiftLeftByChecked, shiftRightByChecked, shiftRightZfByChecked
+```
+
+**Nine of them cannot be where A6 says.** `Num` and `Integral` are `Basics`'s by
+D145, and **`Basics` cannot name `Maybe`**: `Maybe` imports `Basics`, so the
+reverse import is a cycle. That is §G24.3 exactly — the rule that sent `inspect`
+out of `Basics` into a module of its own because `inspect : a -> String` names
+`String`. A6 was written before D121 and §G43 made that concrete, and it is a
+premise this step spends rather than a gap to paper over. (`Bits`' three *could*
+stay: `Bitwise` may import `Maybe`. Nine in one place and three in another is
+worse than twelve in one.)
+
+So the family is **deferred with its home as the open question**, and the
+question is not only where but what:
+
+- A class of its own, above `Maybe`, which means three more closed classes.
+- `Maybe`'s type declaration moves into `Basics`, the way `Bool` and `Order`
+  already live there, and A6 stands as written. Costs a migration — `Maybe` the
+  module stops exposing its own type, the default-import list changes, and
+  `Result` will want the same.
+- **Plain generic functions, over `(Integral a, Ord a)` and `Bits a` rather than
+  `Num`** — one implementation for all six widths instead of one body per
+  member. `addChecked` is
+  `(b > 0 && r < a) || (b < 0 && r > a)` and that predicate is correct for a
+  signed *and* an unsigned two's-complement type, which is the shape A5 rejected
+  per-module functions for not having. `Float` drops out of the family
+  altogether on this reading, and should: a float does not wrap, it reaches
+  `Infinity`, so `addChecked` at a `Float` is always `Just`.
+
+Two facts for whoever takes it: four of the twelve (`negateChecked`,
+`absChecked`, and the two right shifts) cannot be *tested* until step 4's
+unsigned widths exist, and `mulChecked` needs **both** divisions checked —
+`idiv r a /= b` alone answers `Just` for `minInt * -1`, where `idiv r b /= a`
+catches it.
+
+### I12.4 · A4's clamp and A10's unsigned result are one decision, and `core` was built on the wrong half
+
+A4 says the shift count saturates. It says nothing about the *result*, and
+`bitwise-primitives`' docstring had noticed: the three shifts stayed kernel calls
+at step 1 because "A4's shift-count clamp and A10's unsigned result are decisions
+D2 has not made yet".
+
+The result is forced, and D2 forces it: `Bits Int`'s `shiftRightZfBy` returns an
+`Int`, so a logical right shift yields the low 32 bits read as **signed**. For
+every count from 1 up that is the same number as the unsigned reading — the top
+bit is zero — so the whole of the change is at a count of `0`, where
+`shiftRightZfBy 0` is the identity. The unsigned reading belongs to `UInt32`,
+where A11 already says the two right shifts coincide, and that type is step 4's.
+
+**`core`'s own `Random` was built on the other answer.** `Bitwise.shiftRightZfBy 0 x`
+is stock Gren's conversion to an unsigned reading: `>>>` produces an unsigned
+32-bit value and nothing stopped an `Int` from holding it. `Random` used it in
+five places. Four were sign-agnostic — `xor`, `or` and a positive mask read the
+same 32 bits either way — and two were not: `Random.int`'s remainder, and
+`Random.float`'s `n0 > n1`, which swaps `nHi` and `nLo` for half of all pairs.
+Both are written out in `Random` now, with a `Float` path for the unsigned
+remainder that is exact below 2^53, and both go when `Random.Seed` becomes a
+`UInt32` at `int64-migration.md` M5.
+
+`Random.int 0 0xFFFFFFFF`, in `independentSeed`, is a second thing: a literal
+outside `Int`'s range, waiting for the same day. D63's range check refuses it at
+step 6.
+
+### I12.5 · The finding: stock Gren's `Random` is not the PCG it documents
+
+The corpus case written to say "D2 did not move `Random`'s stream" **failed**,
+and chasing it found a defect on the other side.
+
+`peel` is PCG's RXS-M-SH and multiplies a 32-bit word by `277803737` modulo 2^32.
+In stock Gren that `*` is a float64 multiply: the product reaches 2^60, the low
+bits are gone before `>>> 22` reads them, and every state above about 2^24 —
+all but one in 256 — comes out wrong. A6's wrapping `*` is `Math.imul`, which
+keeps exactly those bits.
+
+```
+2000000001 * 277803737, low 32 bits
+  exact                     3672205017
+  stock Gren / float64      3672204992
+```
+
+So the fork's stream is the algorithm and stock's is an approximation of it. The
+expected rows in `accept/random-is-the-documented-pcg` were computed from an
+independent `BigInt` implementation of the same generator rather than from either
+compiler, and three of them agree with the fork digit for digit.
+`docs/upstream/core-random-multiply-loses-low-bits.md` is the report, **not
+filed** — it is waiting for review.
+
+Two lessons, and the first is about the corpus:
+
+- **A case written to say "nothing changed" earns its keep even when nothing is
+  expected to change**, because the answer to "why did it change" is sometimes a
+  defect on the other side.
+- `accept/int-wrapping` had held the fact since step 2 — `2147483647 * 2`
+  diverging — and **nothing had asked what in `core` depended on the wrong
+  answer.** A divergence is a question about the other side's callers, not only a
+  row in a table.
+
+### I12.6 · Two corpus costs, and which kind of case pays them
+
+`int-remainder-by-zero` and `int-mod-by-zero` **lost their `stock-gren` column**
+and are `requires: ["classes"]` now. `remainderBy` moved module, so stock cannot
+compile the source at all, and a skipped target is not a divergence: the `NaN`
+and the crash those cases recorded live in `docs/upstream/` and nothing in the
+corpus exercises them any more.
+
+`pow-negative-exponent` kept its column, and the difference is the whole lesson:
+**it is written with an operator.** `^` is spelled the same in both languages
+however its method moves; `Math.remainderBy` named a module that A11 emptied. So
+for steps 4–6, which are the broad API migration: *write a case against an
+operator where one exists*, and expect a module-qualified case to go dark the day
+its function moves.
+
+### I12.7 · What the gates said
+
+- `run.py` — **285 case-runs, 231 pass, 22 known divergences, 32 skip** (was 275,
+  211, 34, 30). Two cases arrived; the three A3/A7 ones turned green; two went
+  from diverging-on-five-targets to skipped-on-one.
+- `spike.py` — **7 programs, 7 pass.** `float-arith` forced `geng_prim_f64_div`
+  and deleted `geng_kernel_Basics_fdiv_d_d`, which was the **last suffixed
+  arithmetic name in the C kernel** — X5's budget is what makes that automatic
+  rather than optional. `int-arith` grew A3's division terms and answers `322`,
+  a number authored from the spec; it pulled in `i32_div`, `i32_rem` and
+  `Bool`'s three at the `REnum` representation, which `signsDisagree` reaches.
+- The fork's own suite: **342 examples** (was 330), 0 failures. `Type.ClassSpec`
+  gained D146's two directions, the three membership tables and §0's
+  `Fractional` default falling out of `admitsAtom` rather than being written.
+- `core-golden.py` — **43 items** (was 41), all regenerated. **Twelve dependency
+  modules changed digest out of 52**, and every one is explicable by a line of
+  source: the six edited here, plus `Inspect`, `String` and
+  `String.Parser.Advanced` for `Bitwise`/`isNaN`, and `FileSystem`,
+  `FileSystem.FileHandle` and `Sqlite.Encode` for a single
+  `Time.posixToMillis // 1000` each. Twelve is fewer than "`//` is everywhere"
+  would predict, and the three `node` ones are the §G41.3 lesson working as
+  intended: chase the line you did not predict rather than update the golden.
+- `fmt.py` — **85 sources** (was 82), `--check` agrees, idempotent, and
+  formatting changed no Core.
+- `wire.py` — **101 modules** (was 98), 22 malformed files refused. `prim` in the
+  coverage report went from **12 to 33**, which is the number worth watching
+  rather than the node count: `EPrim` has been covered since step 1 and what
+  grows now is how much of `Core.Prim`'s table a corpus program reaches.
+- `cache.py` — **42 checks** (was 40), 0 failed.
+- `repl.py` — 0/20 agree, 20 known divergences, unmoved from §I11.6. The session
+  that prints `Random.initialSeed 7` prints the same seed it did: `initialSeed`'s
+  state is positive, so dropping its `shiftRightZfBy 0` left the number alone.
+- `spike.py` — see §I12.7's first bullet above.
+
+**One harness lesson, learned the annoying way.** `cache.py` and `fmt.py` were
+run at the same time and `cache.py` reported `derive-abstract` rebuilding five
+modules it should have cached. Run alone it is green. The two share the
+machine-wide package cache `$GREN_HOME` points at (D101), so concurrent gates can
+invalidate each other's artifacts and the failure looks exactly like a cache bug.
+**Run `cache.py` alone**, or give it a `GREN_HOME` of its own the way
+`core-golden.py`'s `Runner` already does.
+
+### I12.8 · Next
+
+§I8's step 4: the four modules, their `@prim` declarations, their instances and
+A10's conversion families. `Type.Class.members` is where each width goes and
+`Canonicalize.Module` makes a width without an instance a compile error in
+`Basics`, so the order inside the step is forced: the type, then the instance,
+then the table.
+
+Three things step 4 should carry:
+
+- **`Generate.CoreJS.Prim` and the C kernel both refuse a width that has no
+  Gren type**, by design (§I10.5), and that is now the only thing standing
+  between `i64_add` and working code. The JavaScript is `BigInt.asIntN(64, …)`
+  and the C is `int64_t`; neither is interesting, and the corpus cannot run
+  either until `Int64` is a type.
+- **`Bits`' and `Integral`'s widths arrive together or not at all.** A11 says
+  the two pairings coincide on an unsigned type and both are exposed anyway, so
+  `instance Integral UInt32` binds `divFloor` to `idiv`'s body and `modBy` to
+  `remainderBy`'s. That redundancy is accepted; writing it is four lines.
+- **A4's clamp is per-width.** `Bitwise`'s `32` is `Int`'s width and nothing in
+  the class says so. `instance Bits Int64` needs `64`, which is the first time
+  `minValue`/`maxValue`-shaped per-width constants matter, and §I8.2 already
+  puts those in the four modules.

@@ -63,6 +63,16 @@ was true when the spike was built, and X9's findings below are read in that
 light — the "monomorphized by representation" one in particular, which the
 arithmetic no longer holds up.*
 
+*__And `/`, `//` and `remainderBy` followed, 2026-09-10__ (§I12, D145). With
+them went `geng_kernel_Basics_fdiv_d_d`, **the last representation-suffixed
+arithmetic name in the C kernel** — what is left carrying a `_i_i` or `_d_d` is
+comparison and `++`. X5's budget is what makes that automatic rather than
+remembered: the kernel may implement only names the linker reports as missing, so
+the day a `core` function becomes a primitive its C entry stops being permitted.
+`spike/int-arith` grew A3's division rows and answers `322`, authored from the
+specification; reaching them pulled in `i32_div`, `i32_rem` and `Bool`'s three at
+the `REnum` representation, which A11's Euclidean correction asks for.*
+
 **There is no specialization.** R1 monomorphizes and R2 says native has "no
 uniform boxed representation; monomorphization is mandatory" — and the pass is
 M1b's, entangled with the elaborator. `Core.Lower.Expression` emits no `ETyLam`
@@ -453,6 +463,13 @@ gate is that the existing JS suite passes and a JS `Int` is a double exact to
   `geng_kernel_Basics_fdiv_d_i`, which does not exist. `Core.Low.repOfLiteral`
   takes the representation from the node's type and falls back to the literal's
   shape only when the type is still a bare `number`.
+
+  *__The name in that sentence is gone and the finding is not__ (§I12, D145). `/`
+  is `Fractional`'s method over `f64_div`, so the call is
+  `geng_prim_f64_div` and carries its own width — but the `2` is still an
+  `LIntLegacy` in a `Float` position, and `repOfLiteral` still has to read the
+  node's type to emit `2.0`. A primitive naming its own width removes the
+  derivation at the *call*, not at the *literal*, and the literal is D2's step 6.*
 
 Everything else Core carried.
 

@@ -95,6 +95,30 @@ int32_t geng_prim_i32_neg(int32_t a) {
     return wrap(0u - (uint32_t) a);
 }
 
+/* Truncating division and its remainder. A non-zero divisor is the
+ * precondition, so A3's `n // 0 == 0` is not here -- `Basics.idiv` guards it in
+ * Geng and a backend may treat a violation as unreachable.
+ *
+ * `minInt / -1` is the one place C needs a branch where JavaScript does not.
+ * The true quotient is `2147483648`, A6 wraps it back to `minInt`, and C's
+ * signed division of those two operands is *undefined behaviour* rather than a
+ * wrap -- on x86 it raises SIGFPE, which A3 names as the thing it is guarding.
+ * `%` has the same undefined case and answers `0`.
+ */
+int32_t geng_prim_i32_div(int32_t a, int32_t b) {
+    if (b == -1) {
+        return wrap(0u - (uint32_t) a);
+    }
+    return a / b;
+}
+
+int32_t geng_prim_i32_rem(int32_t a, int32_t b) {
+    if (b == -1) {
+        return 0;
+    }
+    return a % b;
+}
+
 /* COMPARISON
  *
  * `Bool` is an all-nullary datatype, so `Core.Low` gave it `REnum` and it is
@@ -125,6 +149,21 @@ int32_t geng_kernel_Utils_ge_i_i(int32_t a, int32_t b) { return GENG_BOOL(a >= b
  */
 int32_t geng_kernel_Utils_identical_i_i(int32_t a, int32_t b) { return GENG_BOOL(a == b); }
 
+/* `Bool` is an all-nullary datatype, so `Core.Low` gives it `REnum` and a
+ * `Bool` argument arrives as its tag. The `_e` suffix is that representation,
+ * and these three are `instance Eq Bool`, `not` and `&&` -- which `int-arith`
+ * reaches through `Basics.signsDisagree`, A11's Euclidean correction (§I12).
+ *
+ * Comparing tags with `==` is right and comparing them with `<` would not be:
+ * `core` declares `True` before `False`, so the tag order is not the truth
+ * order, which is the same trap the comment above the comparisons describes.
+ */
+int32_t geng_kernel_Utils_identical_e_e(int32_t a, int32_t b) { return GENG_BOOL(a == b); }
+int32_t geng_kernel_Basics_not_e(int32_t a) { return GENG_BOOL(a != GENG_TRUE); }
+int32_t geng_kernel_Basics_and_e_e(int32_t a, int32_t b) {
+    return GENG_BOOL(a == GENG_TRUE && b == GENG_TRUE);
+}
+
 /* `Basics.compare` is a method of `class Ord` now (`docs/m1b-classes.md`
  * §G29), and `instance Ord Int`'s body is this. The tags are Core's, from the
  * generated `geng_tags.h`, for exactly the reason the Bool ones are.
@@ -148,7 +187,14 @@ double geng_prim_f64_add(double a, double b) { return a + b; }
 double geng_prim_f64_sub(double a, double b) { return a - b; }
 double geng_prim_f64_mul(double a, double b) { return a * b; }
 double geng_prim_f64_neg(double a) { return -a; }
-double geng_kernel_Basics_fdiv_d_d(double a, double b) { return a / b; }
+
+/* IEEE division, which is total: a zero divisor gives an infinity or a NaN and
+ * `Fractional` wants exactly that. `geng_kernel_Basics_fdiv_d_d` was here until
+ * D145 made `/` a `Fractional` method over this primitive, and with it went the
+ * last `_d_d` suffix in this file -- the representation `Low` used to have to
+ * derive is in the primitive's own name.
+ */
+double geng_prim_f64_div(double a, double b) { return a / b; }
 
 /* OUTPUT */
 

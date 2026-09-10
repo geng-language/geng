@@ -6,7 +6,7 @@ the classifications are made in the compiler, as the lowering runs, so
 that this is a record of what happened rather than of what was
 remembered afterwards.
 
-derived — 21
+derived — 26
   Core carried it. This is what an IR waist is for.
 
   - a datatype whose constructors are all nullary is its tag, unboxed
@@ -23,7 +23,7 @@ derived — 21
       found by: deep-self-recursion, int-arith
   - a kernel name had to be monomorphized by representation
       core's Utils.le is `comparable` and Basics.fdiv is `Float -> Float -> Float` reached through a `number` wrapper, so one Core name is several C functions. The call site's Core types are solved, so Low computes which -- but Core names one function and C needs one per Rep. What used to head this list was Basics.add, and D144 took it off: an EPrim names its width
-      found by: deep-self-recursion, float-arith, int-arith, mutual-recursion
+      found by: deep-self-recursion, int-arith, mutual-recursion
   - a mutually-recursive group needed a trampoline
       Core.Program._progRecursive names the group and every binder carries its type, so the bounce's argument union is computed rather than guessed. D14 decided the trampoline; Core said who is in it
       found by: mutual-recursion
@@ -48,6 +48,9 @@ derived — 21
   - the C kernel must supply geng_prim_f64_add
       Core.AST.EPrim, which names the operation and its width
       found by: float-arith
+  - the C kernel must supply geng_prim_f64_div
+      Core.AST.EPrim, which names the operation and its width
+      found by: float-arith
   - the C kernel must supply geng_prim_f64_mul
       Core.AST.EPrim, which names the operation and its width
       found by: float-arith
@@ -57,21 +60,33 @@ derived — 21
   - the C kernel must supply geng_prim_i32_add
       Core.AST.EPrim, which names the operation and its width
       found by: closures, custom-types, deep-self-recursion, int-arith, records
+  - the C kernel must supply geng_prim_i32_div
+      Core.AST.EPrim, which names the operation and its width
+      found by: int-arith
   - the C kernel must supply geng_prim_i32_mul
       Core.AST.EPrim, which names the operation and its width
       found by: custom-types, int-arith, records
+  - the C kernel must supply geng_prim_i32_neg
+      Core.AST.EPrim, which names the operation and its width
+      found by: int-arith
+  - the C kernel must supply geng_prim_i32_rem
+      Core.AST.EPrim, which names the operation and its width
+      found by: int-arith
   - the C kernel must supply geng_prim_i32_sub
       Core.AST.EPrim, which names the operation and its width
       found by: deep-self-recursion, int-arith, mutual-recursion
-  - the C kernel must supply gren-lang/kernel:Basics.fdiv
+  - the C kernel must supply gren-lang/kernel:Basics.and
       Core.Program's missing list, which X5 makes the budget
-      found by: float-arith
+      found by: int-arith
+  - the C kernel must supply gren-lang/kernel:Basics.not
+      Core.Program's missing list, which X5 makes the budget
+      found by: int-arith
   - the C kernel must supply gren-lang/kernel:Utils.compare
       Core.Program's missing list, which X5 makes the budget
       found by: deep-self-recursion, int-arith
   - the C kernel must supply gren-lang/kernel:Utils.identical
       Core.Program's missing list, which X5 makes the budget
-      found by: mutual-recursion
+      found by: int-arith, mutual-recursion
 
 assumed — 2
   Core is silent and Low chose. A native-side obligation, not a Core gap.
