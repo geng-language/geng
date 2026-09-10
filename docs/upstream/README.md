@@ -24,7 +24,7 @@ corpus entry changes colour on its own.
 | `core-keyword-treats-non-ascii-as-a-word-boundary.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | [core#144](https://github.com/gren-lang/core/issues/144) |
 | `core-concurrent-stream-writes-are-lost.md` | `gren-lang/core` | — | already open as [core#114](https://github.com/gren-lang/core/issues/114) |
 | `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not filing** — reviewed and held back |
-| `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | not yet filed — **waiting for review** |
+| `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | not yet filed — **waiting for review**. Carries a second, separable finding: `Random.int` above a range of 2^32 |
 
 All thirteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Nine have been filed; four have not, and the
