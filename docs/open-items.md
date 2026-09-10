@@ -739,10 +739,35 @@ from a run.
       and why it is a separate constructor — deleting it is a compiler error at
       every site rather than a silent widening. 36 occurrences across 18 files.*
 
-      §I8 has the questions that block, headed by what a **closed** class's
-      instances are, given that closed means users cannot write one. The brief
-      recommends that `core` writes them and §8.3's first-party restriction is
-      what closes the class.
+      *__The three questions are answered__ (2026-09-09, in review).
+      __`core` writes the instances__: ordinary `class … where` and
+      `instance … where` declarations over `@prim` bodies, so D2 reuses what
+      §G15–§G27 built rather than adding machinery. "Closed" then means three
+      rules and only the first is new — `core` alone may write one (§8.3
+      already refuses a third party; a first-party package that is not `core`
+      is the new refusal), membership stays `Type.Class.admitsAtom`'s table
+      because §0's defaulting rule asks it before any instance exists, and
+      __the table and the instances must agree with nothing checking that__,
+      which is §G43.3's lesson and wants a check while there are two members.*
+
+      *__Four new modules__ — `Int64`, `UInt32`, `UInt64`, `Float32` — with the
+      types still in `Basics` the way `Int` and `Float` are, because `Num a`
+      and the defaulting rule name them. A10's conversions are three names per
+      lossy pair and that surface needs somewhere to live.*
+
+      *__The flag day converts with a range check__ rather than rejecting the
+      source first: `Core.Lower.Literal` emits `LInt` with D63's check, the 36
+      `LIntLegacy` sites become compile errors, and an out-of-range literal is
+      `corpus/reject/literal-out-of-range`. Rejecting in the parser cannot
+      express D63's rule that the check folds a directly enclosing `Negate` —
+      `-2147483648` is two tokens there and one value only after
+      canonicalization.*
+
+      *__The order__ is §I8's six steps, and the shape of it is that steps 1–3
+      (`@prim`; `Num` with methods and `Int`/`Float` instances; then
+      `Integral`/`Fractional`/`Bits`) turn all four corpus cases green
+      __before any new type exists__ — the hard part and the broad part kept
+      apart.*
 
 ### M1b — classes, the milestone's spine
 

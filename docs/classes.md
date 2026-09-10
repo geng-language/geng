@@ -265,16 +265,27 @@ with `INSTANCE FOR A CLOSED CLASS`, which is a different refusal from §8.3's
 and not one that lifts when D10 opens. `Integral`, `Fractional` and `Bits`
 arrive with D2.
 
-**What a closed class's instances are is D2's first question** and is not
-settled here (`m1b-int.md` §I3, §I8). The methods listed above have to reach
-six different bodies — `(a + b) | 0` at `Int`, `a + b` at `Float`,
-`BigInt.asIntN(64, …)` at `Int64` — and today `Num` has none and one kernel
-function serves both members. Either `core` writes `instance Num Int` and the
-closure is §8.3's first-party restriction, or the compiler synthesizes from the
-membership table `Type.Class` already holds. The brief recommends the first,
-because it makes `Num` look like every other class and needs no machinery that
-does not exist; the refusal above then has to exempt `core` itself, which wants
-writing down either way.
+**A closed class's instances are written by `core`** — decided 2026-09-09
+(`m1b-int.md` §I3). The methods listed above have to reach six different bodies
+— `(a + b) | 0` at `Int`, `a + b` at `Float`, `BigInt.asIntN(64, …)` at
+`Int64` — and today `Num` has none and one kernel function serves both members.
+They become ordinary `class … where` and `instance … where` declarations whose
+bodies are `@prim` calls, so D2 reuses the machinery §G15–§G27 built rather
+than adding any.
+
+"Closed" then means three separate rules, and only the first is new:
+
+1. **`core` may write one and no one else may.** §8.3 already refuses a
+   third-party `instance`; what is new is refusing a *first-party* one outside
+   `core`, and exempting `core`.
+2. **Membership stays a table.** `Type.Class.admitsAtom` is what a `Num a =>`
+   constraint is checked against during inference, and §1.2's "closed classes
+   pay no superclass cost" and §0's defaulting rule both depend on it — §0 asks
+   what a variable's classes admit before any instance is in hand.
+3. **The table and the instances must agree, and nothing checks that.** They
+   are two lists of one fact, which is how `Type.Resolve.isStructural` and
+   `Canonicalize.Derive` came apart for a checkpoint (§G43.3). A check at the
+   end of canonicalizing `Basics` is what that lesson cost.
 
 **Amended by M0.** `Bits` was added because D2's four integer types left the
 bitwise operations with no home (`arithmetic.md` A5); `divFloor` was added so

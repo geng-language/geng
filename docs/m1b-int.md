@@ -1,9 +1,12 @@
 # `Int` is 32-bit, and three more integer types arrive
 
-Status: **brief, written 2026-09-09. Nothing is built.** §I1–§I9 are the survey
-that ran before the work and what has to be decided before it starts; what
-happens then goes below them, the way `m1b-ryu.md` §Y10 and `m1a-wire.md` §B14
-do.
+Status: **brief, written 2026-09-09. Nothing is built, and the questions that
+blocked it are answered** (same day, in review): `core` writes the instances,
+the four types get four new modules, and the flag day converts every legacy
+literal with a range check. §I1–§I9 are the survey as written and are left as
+written; the answers are recorded in §I3, §I8 and §I8's own table. What happens
+when the code lands goes below them, the way `m1b-ryu.md` §Y10 and
+`m1a-wire.md` §B14 do.
 
 D2 is final — `int64-migration.md` says so, with both benchmarks run — and its
 migration *table* is written. What is not written is anything else. This
@@ -83,7 +86,7 @@ something that is not an integer, or a program dying on ordinary arithmetic.
 Two are filed upstream (`core#140`, `core#141`) and are stock defects as well as
 Geng divergences.
 
-## I3 · The crux: one JavaScript `+` cannot serve two types
+## I3 · The crux: one JavaScript `+` cannot serve two types — **DECIDED**
 
 This is the thing that makes D2 more than a signature migration, and it is one
 line of `core`:
@@ -136,6 +139,37 @@ generated code is the same as shape 3's once specialization has run. The
 "closed" in §1.2 then means what §8.3 already enforces plus the
 `INSTANCE FOR A CLOSED CLASS` refusal `core` itself must be exempt from, which
 is a rule that needs writing down either way.
+
+**Answered 2026-09-09: shape 1. `core` writes the instances.** So D2's frontend
+work is almost entirely work the class milestone already built:
+
+- `class Num a where add : a -> a -> a; …` is an ordinary class declaration
+  with methods (§G15 parses one, §G20 canonicalizes one);
+- `instance Num Int where add = addInt` is an ordinary instance (§G22), whose
+  body is a `@prim` call;
+- the elaborator picks it the way it picks `Eq Int` (§G26), and
+  `Core.Pass.Specialize` erases the witness at every monomorphic site (§G27) —
+  which is every site, because a numeric literal's type is closed by §0's
+  defaulting rule before it reaches Core.
+
+**What "closed" then means, precisely, and it needs writing into §1.2.** Three
+separate rules, and only the first is new:
+
+1. **`core` may write an instance for a closed class and no one else may.**
+   §8.3's first-party restriction already refuses a third-party `instance`
+   outright, so what is new is the `INSTANCE FOR A CLOSED CLASS` refusal for a
+   *first-party* package that is not `core` — and the exemption for `core`
+   itself.
+2. **Membership stays a table.** `Type.Class.admitsAtom` is what a `Num a =>`
+   constraint is checked against during inference, and it stays: §1.2's
+   "closed classes pay no superclass cost" depends on it, and so does §0's
+   defaulting rule, which asks what a variable's classes admit before any
+   instance exists.
+3. **So the table and the instances must agree**, and nothing checks that they
+   do. `Type.Resolve.isStructural` and `Canonicalize.Derive` came apart for a
+   whole checkpoint for exactly this reason (§G43.3). A check that every member
+   of `admitsAtom` has an instance in `core`, run once at the end of
+   canonicalizing `Basics`, is cheap and is the lesson §G43.3 paid for.
 
 ## I4 · `@prim` has to exist before any of it
 
@@ -204,28 +238,70 @@ Worth carrying: the float64 baseline in that benchmark **returned wrong
 answers** while being slower — `19999999867108864` for a sum whose true value is
 `19999999900000000`, and `Infinity` for an LCG.
 
-## I8 · What has to be decided before any code
+## I8 · What was decided, and the order the work goes in
 
-1. **§I3 — what a closed class's instances are.** Does `core` write
-   `instance Num Int` and rely on §8.3 to close it, does the compiler
-   synthesize from the membership table, or does the lowering special-case a
-   saturated operator? The brief recommends the first. This decides the shape
-   of `Basics` and of `Type.Class` both.
-2. **Does `core` get four new modules or four new types in `Basics`?** A10's
-   conversions are per-module functions — `Int64.fromInt`, `Int.fromInt64`,
-   `UInt32.fromInt` — with three names each for every lossy pair, which is a
-   lot of surface. `Int64`, `UInt32`, `UInt64` and `Float32` as modules is the
-   obvious reading of A10 and is not written down anywhere.
-3. **What is `Int`'s literal range at the boundary?** D63 already says an
-   out-of-range literal is a compile error and that `-2147483648 : Int`
-   compiles because the range check folds an enclosing `Negate`. That is
-   decided; what is *not* is what happens to `LIntLegacy`'s existing users —
-   whether the flag day converts every legacy literal to `LInt` with a range
-   check, or whether the frontend rejects the source first.
-4. **Ordering against Ryu.** §Y5 chose 24-bit limbs so Ryu would not wait on
-   this; if D2 lands first, `mulShift` is native `UInt64` and the limbs are
-   never written. That was the reason for doing D2 first and it should survive
-   contact with §I3's answer.
+Answered in review on 2026-09-09, the day the survey was written:
+
+| | question | answer |
+|---|---|---|
+| **§I3** | what a closed class's instances are | **`core` writes them.** Ordinary `class`/`instance` declarations; §8.3 plus a new refusal for a first-party package that is not `core` is what closes them |
+| **§I8.2** | four modules or four types in `Basics` | **four new modules** — `Int64`, `UInt32`, `UInt64`, `Float32` |
+| **§I8.3** | `LIntLegacy`'s users at the flag day | **convert with a range check**, rather than rejecting the source first |
+| **§I8.4** | D2 before Ryu | **stands**; §Y5's limbs are not written |
+
+**§I8.2, four modules.** A10 makes conversions per-module functions with three
+names for every lossy pair — plain, `*Wrap`, `*Checked` — so `Int64` alone
+carries `fromInt`, `fromUInt32`, and the `Int` module carries `fromInt64`,
+`fromInt64Wrap`, `fromInt64Checked`. As types in `Basics` that surface would
+have to be prefixed by hand and `Basics` is already the module every other one
+imports unqualified. Four modules also gives each width somewhere to put its
+`minValue`/`maxValue` and its `@prim` declarations, and it matches `Bitwise`
+and `Math` — a module per concern rather than a bag.
+
+The **type** still lives in `Basics`, the way `Int` and `Float` do, because
+`Num a` and the literal defaulting rule name them and `Basics` is beneath
+everything. `Int64` the module re-exposes `Int64` the type, which is what
+`String` does for `String`.
+
+**§I8.3, convert with a range check.** So the flag day is: `Core.Lower.Literal`
+stops emitting `LIntLegacy` and emits `LInt` with D63's range check, every one
+of the 36 sites becomes a compile error until it is dealt with, and a source
+literal outside `Int`'s range is `corpus/reject/literal-out-of-range` rather
+than a silent wrap. Rejecting the source *first* was the alternative and it is
+worse for a reason worth writing down: it would put the range check in the
+parser, where D63's "the check folds a directly enclosing `Negate`" cannot be
+expressed — `-2147483648` is two tokens there and one value only after
+canonicalization.
+
+**The order:**
+
+1. **`@prim`** (§I4) — the attribute in both parsers, the type check against
+   `Core.Prim`'s table, `EPrim` produced by the lowering and consumed by both
+   backends. Closes `m1a-lowering.md` L4. `corpus/reject/prim-outside-core` and
+   the type-mismatch case land with it.
+2. **`Num` grows methods, and `Int` and `Float` get instances** over `@prim`
+   bodies — before any new type exists, so the mechanism is proven on the two
+   members that are already there and `int-wrapping` is the only thing that
+   moves.
+3. **`Integral`, `Fractional`, `Bits`**, and A3/A6/A7's answers with them.
+   Three of the four corpus cases turn green here.
+4. **The four modules**, their `@prim` declarations, their instances, and A10's
+   conversion families.
+5. **Suffixed literals** (§I5), in both parsers, and
+   `corpus/accept/suffixed-literals`.
+6. **The flag day**: `LIntLegacy` deleted, the range check on, `Time.Posix` and
+   `Random.Seed` and `node`'s four signatures migrated (§I6).
+
+Steps 1–3 are the ones that change what `Int` *means*; 4–6 are what D2's
+register row describes. Doing them in that order means the four corpus cases
+turn green before any new type exists, which keeps the hard part and the broad
+part apart.
+
+**One thing to check rather than decide, and it is §G43.3's lesson**: nothing
+makes `Type.Class.admitsAtom` and `core`'s instances agree. They are two lists
+of the same fact and they came apart once already. A check at the end of
+canonicalizing `Basics` is cheap; put it in at step 2, while there are only two
+members and it is obviously right.
 
 ## I9 · Corpus obligations
 
