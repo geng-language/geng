@@ -20,7 +20,7 @@ word =
 ```
 
 That `*` does not do what the algorithm needs. Up to seven bits at the bottom of
-the value are lost to rounding before the next step goes looking for them, so the
+the value are lost to rounding  so the
 low bits of the numbers `Random` hands out are not the ones RXS-M-SH specifies.
 They are an artefact of float64 rounding, and the measurement below shows how
 completely: bit 0 of the multiply's result survives in 0.74 percent of draws.
