@@ -78,6 +78,78 @@ JavaScript `BigInt` — `next`, `peel`, the `2^32 % range` rejection threshold a
 `initialSeed` transcribed from `Random.gren` with every step taken mod 2^32 and
 nothing else changed.
 
+## The bits that are gone, counted
+
+`peel` ends with `p = word ^ (word >>> 22)`, and a 32-bit value shifted right by
+22 twice is zero, so that step is its own inverse: `word = p ^ (p >>> 22)`
+recovers the pre-xor word from a number `Random` hands out. Nothing private is
+needed to see the defect, only to say what should have stood in its place.
+
+Over 100000 draws of `Random.int 0 4294967295` from `Random.initialSeed 7` —
+a range of 2^32, which takes `int`'s power-of-two path with an all-ones mask and
+so returns `peel seed0` itself:
+
+```
+           Random's  recovered `word`
+           output    as written                       with imul
+  bit  0    50.05%     0.74% |                    |    50.07% |##########          |
+  bit  1    50.14%     1.11% |                    |    49.81% |##########          |
+  bit  2    50.06%     2.57% |#                   |    50.09% |##########          |
+  bit  3    49.94%     5.71% |#                   |    50.05% |##########          |
+  bit  4    50.05%    11.44% |##                  |    49.73% |##########          |
+  bit  5    50.00%    23.67% |#####               |    50.14% |##########          |
+  bit  6    50.02%    47.81% |##########          |    49.75% |##########          |
+  bit  7    49.98%    50.13% |##########          |    49.95% |##########          |
+  bit  8    50.15%    49.92% |##########          |    49.87% |##########          |
+  bit  9    50.06%    50.01% |##########          |    50.04% |##########          |
+  ...       bits 10 through 31 stay within 0.29 points of 50% in all three columns
+```
+
+The output is 32 fair coins, which is why this went unnoticed. The word it was
+made from is not. Each row of the recovered word, one draw per row, bit 31
+leftmost:
+
+```
+  as written                           with imul
+  #...######..##.##.#.#...##......     #...######..##.##.#.#...##..###.
+  ..###..#.#.####..##...#..#......     ..###..#.#.####..##...#..#..####
+  ####.#..#.#.###.#......#.#......     ####.#..#.#.###.#......#..##.#..
+  #..#.##.#..#..#..#.#..##.#......     #..#.##.#..#..#..#.#..##.#..#.#.
+  ..####..#...#.#...##.##.........     ..####..#...#.#...##.##....#....
+  #.#..##.#....####...##.##.......     #.#..##.#....####...##.#.##.###.
+  .#.#.....#.###..##.#..###.......     .#.#.....#.###..##.#..##.##.#.#.
+  ####....####.#......#.##........     ####....####.#......#.#.#####..#
+  .#...##...##...######.#.###.....     .#...##...##...######.#.##.#.##.
+  ......#.###......###..##........     ......#.###......###..##...#....
+  .#.##...#.###..#.##.##.#.#......     .#.##...#.###..#.##.##.#.#...##.
+  ##..##.#.###.#..#..##.##.#......     ##..##.#.###.#..#..##.##..##.#..
+  #...###.#.#..###...#..####......     #...###.#.#..###...#..###.##...#
+  ####.#...####..#.###....##......     ####.#...####..#.###....#.#####.
+  #....#...#.##..#.#..##...#......     #....#...#.##..#.#..##...#......
+  ##.#.##...#.####....###......#..     ##.#.##...#.####....###.......##
+  .#.##...#...##.###.#.#..##......     .#.##...#...##.###.#.#..#.#...#.
+  ......####..........#####.......     ......####..........#####.#.###.
+  #.##.##.####.#.##...#.####......     #.##.##.####.#.##...#.####...#..
+  ####.#....####.#####...##.......     ####.#....####.#####...#.####...
+  ..#.###.#..####.....#.#.##......     ..#.###.#..####.....#.#.##.####.
+  ###.##..##.#..##..###...##......     ###.##..##.#..##..###...#.#.#..#
+                           ^^^^^^^
+                           bits 0-6, the room float64 ran out of. The
+                           lower the bit, the more completely it is gone.
+
+```
+
+Read without recovering anything, the same measurement says that `word` bit k is
+output bit k xor output bit k+22, so a zero there is two bits of `Random`'s own
+output that are always equal: bit 0 equals bit 22 in 99.26% of draws, against
+49.93% for RXS-M-SH, in which they are independent.
+
+The program that prints this is `src/Bits.gren` in the reproduction repository
+below, run by `./bits.sh`. It draws through the published API and walks a
+transcription of `peel` alongside; the transcription with `*` reproduces all
+100000 draws exactly, which is what licenses reading the `imul` column beside
+them as the same generator with one operator changed.
+
 ## Cause
 
 `*` on `Int` compiles to JavaScript `*`, which is the float64 operation. The
@@ -110,7 +182,8 @@ the only specification the function has.
 
 `~/prj/gren-bug-reports/2026-09-10-random-pcg-multiply` — `./run.sh` prints both
 numbers and both streams, and `reference.js` beside it is the BigInt
-implementation the expected stream comes from.
+implementation the expected stream comes from. `./bits.sh` prints the bit counts
+and the bitmap above.
 
 ## A sibling report, in the same module and independent of this one
 
