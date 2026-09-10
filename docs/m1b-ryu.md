@@ -203,8 +203,12 @@ C13 already names, so building it early costs nothing that will have to be
 undone. The 64-bit path can replace the limbs later without moving a single
 expectation, which is the property to preserve.
 
-**Answered 2026-09-09: limbs.** So the first piece of code is `f64_bits` — a
-kernel primitive returning a double's 64 bits as two `Int`s, high half first —
+**Answered 2026-09-09: limbs.** *Then reopened the same day by the ordering:
+D2 goes first (`docs/m1b-int.md`), which gives Ryu a native `UInt64` and means
+the limb multiply below is never written. The limbs stay the answer if that
+ordering changes back; §I8's fourth question is where it is tracked.* So the
+first piece of code is `f64_bits` — a kernel primitive returning a double's 64
+bits as two `Int`s, high half first —
 and it is worth writing it in the shape C13 names rather than in whatever shape
 the algorithm happens to want, because C13 is what the other backends will
 implement. `f64_from_bits` is its pair and the round trip through them is the

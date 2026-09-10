@@ -4,6 +4,12 @@ Status: **decided.** This is the O5 deliverable from `docs/open-items.md`.
 With this list written and the two benchmarks run, **D2 is final** and its
 register row loses the "not final" note.
 
+**This document is the API table and not the plan.** `docs/m1b-int.md` is the
+implementation brief, surveyed 2026-09-09, and its first finding is that the
+table below is the small half of D2: about a dozen signatures move, and the
+work is that `class Num a` has no methods and one JavaScript `+` currently
+serves both `Int` and `Float`.
+
 Governing decisions: **D2** (`Int` is 32-bit wrapping; `Int64`, `UInt32`,
 `UInt64`, `Float32` added), **D23** (Gren package compatibility ends at the
 fork, so breaking `core` signatures costs nothing extra).

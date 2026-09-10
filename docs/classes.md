@@ -265,6 +265,17 @@ with `INSTANCE FOR A CLOSED CLASS`, which is a different refusal from §8.3's
 and not one that lifts when D10 opens. `Integral`, `Fractional` and `Bits`
 arrive with D2.
 
+**What a closed class's instances are is D2's first question** and is not
+settled here (`m1b-int.md` §I3, §I8). The methods listed above have to reach
+six different bodies — `(a + b) | 0` at `Int`, `a + b` at `Float`,
+`BigInt.asIntN(64, …)` at `Int64` — and today `Num` has none and one kernel
+function serves both members. Either `core` writes `instance Num Int` and the
+closure is §8.3's first-party restriction, or the compiler synthesizes from the
+membership table `Type.Class` already holds. The brief recommends the first,
+because it makes `Num` look like every other class and needs no machinery that
+does not exist; the refusal above then has to exempt `core` itself, which wants
+writing down either way.
+
 **Amended by M0.** `Bits` was added because D2's four integer types left the
 bitwise operations with no home (`arithmetic.md` A5); `divFloor` was added so
 each remainder has a matching division and the names explain themselves

@@ -100,6 +100,11 @@ have to keep in step with the real one. `Debug.log` and `Debug.todo` lower as
 the ordinary `Debug` functions they still are, and `ECrash` at M1a means
 `IncompleteMatch` only.
 
+*Still true 2026-09-09, and it is D2's first task rather than a leftover:
+`@prim` is unknown to the frontend — no parser, no check — so `EPrim` has no
+producer and both backends error on one. `docs/m1b-int.md` §I4 is what closes
+this, and `@derive` is the precedent for the parsing half.*
+
 ## L5 · `Gren.String` is not text
 
 `Can.Str` and `Can.Chr` hold `Gren.String`, and a `Gren.String` is **JavaScript

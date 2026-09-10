@@ -704,6 +704,46 @@ from a run.
       fresh `artifactKey` and a fresh directory. Stock has the same problem with
       `packages/` and neither has a `gren clean`.*
 
+### M1b — `Int` is 32-bit, and three more integer types
+
+- [ ] **D2, and it is a class change before it is a width change**
+      (`docs/m1b-int.md`, surveyed 2026-09-09). D2 is final (D30), its API
+      table is written (`int64-migration.md` M5), and **nothing is built**.
+
+      *__The IR is finished and the language has none of it__ (§I1), which is
+      §G1's shape one layer down. `Core.Prim` has `IntType = I32|I64|U32|U64`,
+      fifteen `IntPrim` operations, every conversion and every sized literal,
+      all with wire codes. Meanwhile `Int64`, `UInt32`, `UInt64` and `Float32`
+      are declared in __no `core` module__; `42i64` is `WEIRD NUMBER`, measured;
+      `@prim` is __unknown to the frontend__; `EPrim` has no producer and both
+      backends error on one; and `Integral`, `Fractional` and `Bits` do not
+      exist — `Type.Class.Class` is one constructor.*
+
+      *__The crux is one line of `core`__ (§I3). `class Num a` has __no
+      methods__, and `add`/`sub`/`mul` are `Num a => a -> a -> a` implemented by
+      a single kernel function, `a + b`. That works only because a JavaScript
+      `Int` and `Float` are both doubles. After D2 `add` at `Int` is
+      `(a + b) | 0`, at `Float` is `a + b`, at `Int64` is
+      `BigInt.asIntN(64, a + b)` — so `Num` grows methods and its six members
+      grow instances, which is the shape verb 7 already ran for `==` and `++`.
+      __That makes D2 a class change before it is a width change__, and it is
+      not what D2's register row suggests.*
+
+      *__The API migration is the small half__ (§I6). M1's rule keeps almost
+      everything `Int`: about a dozen signatures move, against 339 occurrences
+      of `Int` in `core` and 61 in `node`. All the ones that stay change
+      __meaning__, which is the work.*
+
+      *__The flag day is pre-wired__: `Core.AST.LIntLegacy` holds a pre-D2 `Int`
+      as an unbounded `Integer` and its own comment says it is removed at M1b
+      and why it is a separate constructor — deleting it is a compiler error at
+      every site rather than a silent widening. 36 occurrences across 18 files.*
+
+      §I8 has the questions that block, headed by what a **closed** class's
+      instances are, given that closed means users cannot write one. The brief
+      recommends that `core` writes them and §8.3's first-party restriction is
+      what closes the class.
+
 ### M1b — classes, the milestone's spine
 
 - [ ] **Classes in the Haskell frontend** — `DESIGN.md` §9's seven verbs, and
