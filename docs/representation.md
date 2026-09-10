@@ -241,6 +241,27 @@ Pinned form: shortest decimal that round-trips; always at least one digit each
 side of the point; scientific notation as `1.0e21` / `1.0e-7`, chosen when the
 decimal exponent is below −5 or above 20.
 
+**Two corrections are owed to this subsection and are not taken yet**, because
+each is a decision rather than an edit (`docs/m1b-ryu.md`, surveyed
+2026-09-09):
+
+- **The lower threshold does not match itself.** JavaScript switches to
+  exponential at decimal exponent ≥ 21 and ≤ −7; "below −5" is one decade
+  early, so `1e-6` would render `1.0e-6` here and `0.000001` in every Gren
+  there has been. The upper threshold agrees. Under the other reading of
+  "decimal exponent" the mismatch moves to the upper end instead — there is no
+  reading under which both agree — and the example `1.0e-7` above is the value
+  JavaScript switches at, which suggests the arithmetic slipped rather than the
+  intent (§Y3).
+- **"Delegating cannot work" is true of the rendering and not of the digits.**
+  `Number::toString` is shortest-round-trip by specification, and measured over
+  299,876 random finite doubles not one rendering could lose a digit and still
+  round-trip (§Y2). What JavaScript and Erlang disagree about is layout, which
+  is this paragraph's own example. The argument that survives unchanged is C:
+  it has no shortest-round-trip formatter at all, so one has to be written
+  whatever the other two do. Erlang's half is **unverified** — no `erl` in the
+  checkout — and §Y8 says to run it before relying on the distinction.
+
 ### Composites
 
 | shape | rendering |
@@ -302,6 +323,9 @@ is 48 rows of the two tables above. Four corrections the building made:
   including subnormals, `1e21`, `1e-7`, `nan`, both infinities and `-0.0`.
   **`nan`, both infinities and `-0.0` are written** in the case above; the
   round-trip vectors wait on Ryu, which is what would make them mean anything.
+  `docs/m1b-ryu.md` §Y6 argues they can be written one step earlier than that,
+  because on the one backend that exists the digits are already the ones Ryu
+  would produce.
 - `corpus/accept/record-field-order` — the same structural record written with
   fields in two different orders inspects and compares identically. **The
   compare half is `corpus/accept/derive-ord`** (§2.2), and the inspect half is

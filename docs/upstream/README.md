@@ -23,8 +23,9 @@ corpus entry changes colour on its own.
 | `compiler-a-port-is-emitted-before-its-kernel.md` | `gren-lang/compiler` | — | [compiler#387](https://github.com/gren-lang/compiler/issues/387) |
 | `core-keyword-treats-non-ascii-as-a-word-boundary.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | [core#144](https://github.com/gren-lang/core/issues/144) |
 | `core-concurrent-stream-writes-are-lost.md` | `gren-lang/core` | — | already open as [core#114](https://github.com/gren-lang/core/issues/114) |
+| `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not yet filed** |
 
-All eleven were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All twelve were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
@@ -103,3 +104,13 @@ would buy and this is the second time it has paid — `gren-lang/core#138` was
 the first. Its corpus entry is an ordinary `accept` case with no
 `divergence.txt`, because stock Gren gets this right: the bug is in a `core`
 library that stock's own frontend does not use.
+
+`core-fromfloat-nan-does-not-round-trip.md` is **waiting for review and has not
+been filed.** It has no corpus entry yet: the fork behaves exactly as stock does
+here, because `String.fromFloat` is still `Number::toString` in both, and the
+case that would record it is `corpus/accept/inspect-floats` — R6's obligation,
+which waits on Ryu (`docs/m1b-ryu.md`). It came out of preparing that work: R5
+pins what `inspect` writes for a NaN (`nan`) and says `inspect` and
+`String.fromFloat` share one implementation, which made the question "what does
+`String.fromFloat` write for a NaN, and can anything read it back?" the first
+one to ask.

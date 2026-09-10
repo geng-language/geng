@@ -4758,6 +4758,11 @@ being real.
 ### G43.6 · What is left
 
 - **Ryu**, which is R5's `Float` row and `String.fromFloat`'s at the same time.
+  *Surveyed 2026-09-09 as `docs/m1b-ryu.md`, and the survey moved the work:
+  JavaScript's digits are already shortest-round-trip (measured), R5's lower
+  exponent threshold disagrees with itself by one decade, and the 64-bit
+  arithmetic Ryu needs is designed in `Core.Prim` and declared in no `core`
+  module. Three decisions come before any code.*
 - **`core`'s own transparent types above `String`** — `Time.Month`,
   `Json.Decode.Error` and the rest — derive nothing, because their modules do
   not import `Inspect`. Adding the import to each turns derivation on and is

@@ -1232,6 +1232,48 @@ from a run.
       `corpus/accept/inspect-format` keeps to values where they agree, and
       R6's `inspect-floats` vector case waits on this.
 
+      *__Surveyed 2026-09-09, `docs/m1b-ryu.md`.__ Three things the survey
+      found, each of which changes what the work is.*
+
+      *__R5's digits are already right on JavaScript.__ `Number::toString` is
+      shortest-round-trip by specification, and measured: over 299,876 random
+      finite doubles, zero renderings could lose a significant digit and still
+      round-trip. So "digit generation" and "rendering" are separate questions
+      and the runtimes disagree on only the second — which R5's own wording
+      says, and which means the format can be closed before the algorithm is
+      written (§Y6). Erlang's half of R5's claim is __unverified__: there is no
+      `erl` in this checkout.*
+
+      *__R5's exponent threshold does not match itself__ (§Y3). It says
+      scientific "below −5 or above 20"; JavaScript switches at ≥ 21 and ≤ −7.
+      The upper agrees, the lower is one decade early, and there is no reading
+      of "decimal exponent" under which both ends match. R5's own example
+      `1.0e-7` is the value JavaScript switches at. This is a specification
+      question and it blocks: it decides whether the cheap path and the real
+      one produce the same bytes.*
+
+      *__The arithmetic does not exist__ (§Y5). Ryu's `mulShift` is 64×64→128,
+      and `Int64`/`UInt64` are designed in `Core.Prim` and declared in no `core`
+      module; A9's `Float.toBits : Float -> Int64` is a signature in a document.
+      Either Ryu waits on D2 or it is written over 32-bit limbs, which the
+      reference implementation has a path for. The brief recommends the limbs,
+      because the kernel `f64_bits` it needs is a primitive C13 already names.*
+
+- [ ] **`String.fromFloat` and `inspect` disagree on four values, and R5 says
+      they share an implementation** (§Y4, 2026-09-09). R5 pins `inspect` at
+      `nan`, `infinity`, `-infinity` and `-0.0`; `String.fromFloat` gives
+      `NaN`, `Infinity`, `-Infinity` and `0`. Either `String.fromFloat` adopts
+      R5's spellings (a breaking change that drags `String.toFloat` with it), or
+      the two keep different contracts — a debug rendering against a data
+      conversion whose inverse is `String.toFloat` — and R5 narrows "shared" to
+      the digit generator. `docs/m1b-ryu.md` recommends the second.
+
+      Underneath it is an upstream bug found while surveying:
+      `String.fromFloat` renders a NaN as `"NaN"` and `String.toFloat "NaN"` is
+      `Nothing`, so the pair does not compose on the one value nothing rules
+      out. `docs/upstream/core-fromfloat-nan-does-not-round-trip.md`, **waiting
+      for review, not filed.**
+
 - [x] **`core`'s own transparent types above `String` derive no `Inspect`**
       (§G43.6, 2026-09-09). Implicit derivation fires only where the module can
       see the class, and `Inspect` names `String`, so `Basics`, `Maybe`,
