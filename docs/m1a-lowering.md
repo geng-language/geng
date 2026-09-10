@@ -100,10 +100,17 @@ have to keep in step with the real one. `Debug.log` and `Debug.todo` lower as
 the ordinary `Debug` functions they still are, and `ECrash` at M1a means
 `IncompleteMatch` only.
 
-*Still true 2026-09-09, and it is D2's first task rather than a leftover:
-`@prim` is unknown to the frontend — no parser, no check — so `EPrim` has no
-producer and both backends error on one. `docs/m1b-int.md` §I4 is what closes
-this, and `@derive` is the precedent for the parsing half.*
+***`EPrim` is closed, 2026-09-09*** (`docs/m1b-int.md` §I10, D143). `@prim`
+parses in both frontends, is refused outside `core`, is checked against
+`Core.Prim`'s table by inferring the declaration's body against it, and lowers
+to an eta-expanded `EPrim` the way a bare constructor lowers to an
+eta-expanded `ECtor`. `Bitwise.and`, `.or`, `.xor` and `.complement` are the
+first four `core` functions written that way, and one kernel name —
+`gren-lang/kernel:Bitwise.and` — left the linked programs' `missing` list as a
+result.
+
+***`ECrash Todo` is still open***, and the reason above still holds for it: it
+waits on `Debug.todo`, not on `@prim`.
 
 ## L5 · `Gren.String` is not text
 
@@ -221,7 +228,11 @@ function.
 
 - [ ] `ETyLam`/`ETyApp` and quantified binder types, with the elaborator (L2).
 - [ ] The partial-application pass (L3), with the other Core→Core passes at M1b.
-- [ ] `EPrim` and `ECrash Todo`, with `core`'s `@prim` table (L4).
+- [x] `EPrim`, with `core`'s `@prim` table (L4). *Done, 2026-09-09:
+      `docs/m1b-int.md` §I10 (D143). The lowering eta-expands, so `EPrim` is
+      saturated wherever it appears; `Generate.CoreJS.Prim` is the JS side and
+      covers the widths whose Gren types exist.*
+- [ ] `ECrash Todo` (L4). Waits on `Debug.todo`, not on `@prim`.
 - [x] Effect managers (L8). *Done, 2026-09-06: `core.md` C17 (D83). A manager
       is a Core declaration and `command`/`subscription` are ordinary bindings,
       which is what took the last `MissingValue` out of a linked program.*

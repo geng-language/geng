@@ -82,7 +82,8 @@ is deliberately available to everyone and merely *visible*.
 2. **`@prim` is `core`-only, permanently** (`core.md` C13). That is not a
    package capability — a primitive is the language, and the compiler checks
    the declaration against its own table — but it is a thing only
-   `core` may write, and honesty requires saying so.
+   `core` may write, and honesty requires saying so. *Built 2026-09-09
+   (`m1b-int.md` §I10, D143); `corpus/reject/prim-outside-core` is the rule.*
 
 ### S1.2 · Binop resolution stops being a pass
 

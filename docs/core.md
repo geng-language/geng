@@ -555,6 +555,72 @@ declared type against its own table and rejects a mismatch. The class
 instances in `Basics` are then ordinary Geng: `instance Num Int` binds `+` to
 `addInt`.
 
+**Built 2026-09-09** (`m1b-int.md` §I10), and three things about the
+declaration are worth writing down because the shape decided them:
+
+- **There is no equation.** `@prim("i32_add")` names the body, so writing
+  `addInt = …` under the annotation would be writing the thing the attribute
+  already said. A primitive declaration is an attribute, a name, a colon and a
+  type.
+- **A primitive is never constrained.** The annotation is a type expression and
+  not a qualified one, so `@prim("i32_add") add : Num a => a -> a -> a` is not
+  a type error to be caught later — it is a sentence the grammar does not have.
+- **The name is a string literal.** `i32_add` is not spelled like a Gren name,
+  and a second lexical class for the inside of one attribute would be worse
+  than quoting it.
+
+#### D143 · The type check is inference against a partial table
+
+Two decisions, and the second is the one that will look odd later.
+
+**The check is unification, not a comparison.** The declaration's body node
+carries the table's type as its annotation, so `core`'s declared type is
+checked against it the way every published signature is checked at a use.
+Writing a second comparison by hand would be writing a type equality the
+compiler already has, and it would report "these two types differ" where the
+solver reports *where* they differ:
+
+```
+-- TYPE MISMATCH ---------------------------------------------- src/Bitwise.gren
+
+Something is off with the body of the `and` definition:
+
+34| @prim("i32_and")
+          ^^^^^^^^^
+This `i32_and` value is a:
+
+    Int -> Int -> Int
+
+But the type annotation on `and` says it should be:
+
+    Int -> Int -> Int -> Int
+
+Hint: It looks like it takes too few arguments. I was expecting 1 more.
+```
+
+One consequence: a declared type that *instantiates* the table's is accepted,
+because that is what unification means. No primitive with an entry today is
+polymorphic, so nothing exercises it; when the `arr_*` group lands,
+`@prim("arr_get") getInt : Array Int -> Int -> Int` will be legal and will be
+sound. That is a feature and not a hole — it is a specialization of the
+primitive, not a disagreement with it.
+
+**The table is partial, and a primitive with no entry is refused.** Every entry
+that exists is mechanical: an integer primitive's type is read off its width
+and its shape, a conversion's off the two widths in its name. Nothing in that
+is a judgement call, so nothing in it is a guess. The `str_`, `bytes_`, `arr_`,
+`tr_`, `bt_` and `task_` groups are not like that — the table below says what
+`str_cmp` *does* and not what it returns, and `Transient` and `Source` are
+types `core` does not have. An entry invented for one of those would be
+speculation compiled into the compiler and checked by nothing, so those
+primitives have no entry and a `@prim` naming one is `PRIMITIVE NOT AVAILABLE
+YET`. Each entry lands with the Geng type it names.
+
+The four widths are the exception that costs nothing: `i64_add` has an entry
+saying `Int64 -> Int64 -> Int64` even though `Basics.Int64` does not exist yet,
+because a declaration cannot mention a type `core` has not declared and the
+entry is therefore unreachable rather than wrong.
+
 ### The table
 
 Names are `<type>_<op>`. Integer types are `i32`, `i64`, `u32`, `u64`; float
@@ -1047,8 +1113,13 @@ has to be told which kind it is.
 - `corpus/accept/prim-coverage` — one program per C13 group, so a new backend
   that has not implemented a group fails here before it fails anywhere subtle.
 - `corpus/reject/prim-outside-core` — `@prim` in any package other than
-  `core` is rejected; a `@prim` whose declared type disagrees with
-  the table is rejected in `core` itself.
+  `core` is rejected. *Done, 2026-09-09.* The second half of this line — a
+  `@prim` whose declared type disagrees with the table — **cannot be a corpus
+  case**, and for the reason `classes.md` §8.3 already gives for `instance`:
+  every corpus case is third-party, so the only `@prim` a corpus source may
+  contain is one that is refused for who wrote it. The table lives in
+  `tests/Canonicalize/PrimSpec.hs` and the mismatch report is recorded in C13
+  above.
 - `corpus/accept/intrinsic-agreement` — every `core` function a backend
   replaces with an intrinsic is exercised against its Geng-source result on a
   backend that does not replace it (C13, corollary 3).

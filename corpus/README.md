@@ -60,6 +60,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/method-at-unconstrained-variable` | `classes.md` §1.1, §8.2; §G26 | skipped on stock — needs classes |
 | `reject/method-at-a-numeric-variable` | `classes.md` §0; §G28, §G32 | skipped on stock — needs classes |
 | `reject/num-constraint-violated` | `classes.md` §1.2; §G21.3, §G32 | skipped on stock — needs classes |
+| `reject/prim-outside-core` | C13; `m1b-int.md` §I4, §I10 | rejected — but as a parse error, `@` starting no declaration there |
 | `accept/int-division-by-zero` | A3 | passes |
 | `accept/int-remainder-by-zero` | A3 | diverges — `NaN` in an `Int` |
 | `accept/int-mod-by-zero` | A3 | diverges — crashes, and exits 0 |
@@ -97,8 +98,9 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/bracket-nested` | D57 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
+| `accept/bitwise-primitives` | C13; `m1b-int.md` §I10 | passes — the same answers through stock's kernel |
 
-Ten of the thirty-seven accept cases diverge from stock, which is the point:
+Ten of the thirty-eight accept cases diverge from stock, which is the point:
 they are the M1b work list written as tests that change colour when the work
 lands.
 **Three have changed colour** — `float-eq-total` and `float-nan-dict-key` when
@@ -110,7 +112,7 @@ are not design divergences at all but stock defects, filed in `docs/upstream/`.
 
 ### The class cases
 
-**Twenty-eight of the fifty-three**, sixteen accept and twelve reject, and they
+**Twenty-eight of the fifty-five**, sixteen accept and twelve reject, and they
 are `classes.md` §8.5's obligations plus what the build turned up on the way.
 All twelve rejections record their error text for `geng-hs` alone, and twenty-one
 of the twenty-eight are flagged so that the target with no classes is not asked

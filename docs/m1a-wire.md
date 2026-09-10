@@ -442,6 +442,9 @@ pins them anyway. That is correct — a format that only covers what today's
 lowering emits would need a version bump the day `@prim` lands — but it means
 the tags for `EPrim`, `ETyLam`, `ETyApp`, `EWitLam` and `EWitApp` are asserted
 rather than exercised, and §B12's checks 3 and 5 are what keep that honest.
+*`@prim` landed on 2026-09-09 and needed no version bump, which is this
+paragraph's own argument coming true: `EPrim`'s tag was already there and the
+corpus now exercises it.*
 
 **The artifact cache stays broken** (§B11). This work removes the reason it
 *cannot* be fixed and does not fix it. *Fixed since, `m1a-cache.md` D96–D100,
@@ -765,8 +768,10 @@ so that the one new order a wire format introduces is not a traversal order.
 
 ### What the corpus does not reach
 
-`harness/wire/COVERAGE.txt`, generated. **13 of 21 expression nodes, 7 of 7
-pattern forms, 4 of 9 literals.** The report keeps three facts apart, because
+`harness/wire/COVERAGE.txt`, generated. **16 of 21 expression nodes, 7 of 7
+pattern forms, 4 of 9 literals** — the report is the number, and this line has
+followed it (13 when it was written, 15 by `m1b-classes.md` §G43, 16 since
+`@prim`). The report keeps three facts apart, because
 showing them the same way would be worse than not showing them:
 
 - **Seven nodes nothing can emit yet.** `EPrim` (D81 keeps `@prim` out of M1a);
@@ -775,12 +780,15 @@ showing them the same way would be worse than not showing them:
   dump cannot contain by C11**, whatever `GENG_CORE_PASSES` is set to. The same
   goes for five of the nine literals: D2's sized integers and `Float32` arrive at
   M1b, so every integer literal in the corpus is an `LIntLegacy` and every float
-  an `LFloat`.
+  an `LFloat`. *`EPrim` left this list on 2026-09-09 (`m1b-int.md` §I10):
+  `@prim` is built, `Bitwise` uses it, and the report reads `prim 4` over four
+  corpus occurrences. Six nodes, and the paragraph above is otherwise
+  unchanged.*
 - **One node with a producer that the corpus simply does not build**: `ECrash`.
   No corpus program writes `Debug.todo`.
 - Everything else, with counts.
 
-**The eight the corpus cannot reach are round-tripped by hand instead**, in
+**The five the corpus cannot reach are round-tripped by hand instead**, in
 `tests/Core/WireSpec.hs`: a module built in Haskell holding every constructor of
 `Expr_`, `Pattern`, `Literal` and `CrashKind`, plus the three declarations C17,
 C18 and C19 added after C10 was written — `Manager`, `Port` and `Main`, including

@@ -150,11 +150,11 @@ Each document ends with its own obligations. Collected:
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
-The corpus today holds **35 accept cases and 15 reject cases**, run against five
-targets — 250 case-runs — by `harness/run.py`. It started as one
+The corpus today holds **38 accept cases and 17 reject cases**, run against five
+targets — 275 case-runs — by `harness/run.py`. It started as one
 entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-five of
-the fifty are the class cases D111–D142 brought in, and `corpus/README.md`'s
-table is the index.
+the fifty-five are the class cases D111–D142 brought in, and
+`corpus/README.md`'s table is the index.
 
 **Expected outputs are authored, never captured** (D68). Stock Gren is a valid
 oracle only until M1b, where D2, D8 and the class signatures deliberately
@@ -297,7 +297,13 @@ from a run.
       requires its serializer to be byte-identical to Haskell's. Both have to
       exist before M2 starts and neither was scheduled.
 - [ ] **The `@prim` type table** (`core.md` C13), one entry per primitive,
-      checked against `core` at M1b. *This item used to say the M1a Core → C
+      checked against `core` at M1b. **Partly done, 2026-09-09** (`m1b-int.md`
+      §I10, D143): the mechanism is built and the integer, float and conversion
+      groups have entries. What is left is the `str_`, `bytes_`, `arr_`, `tr_`,
+      `bt_`, `task_` and `source_` groups, and each of them is a design
+      question C13's table does not answer — what does `str_cmp` return, does
+      `arr_get` return a `Maybe` — rather than transcription. *This item used
+      to say the M1a Core → C
       spike is where the numeric, `str_*` and `arr_*` groups are first
       exercised. It is not: `m1a-c-spike.md` §X5 kept `@prim` out on purpose,
       per D81, and hand-wrote the C kernel instead — a spike that first rewrites
@@ -708,16 +714,37 @@ from a run.
 
 - [ ] **D2, and it is a class change before it is a width change**
       (`docs/m1b-int.md`, surveyed 2026-09-09). D2 is final (D30), its API
-      table is written (`int64-migration.md` M5), and **nothing is built**.
+      table is written (`int64-migration.md` M5), and **§I8's step 1 of six is
+      done**.
+
+      ***Step 1, `@prim`, landed 2026-09-09 (§I10, D143)*** and closed
+      `m1a-lowering.md` L4's `EPrim` half. The attribute parses in both
+      frontends, is refused outside `core`
+      (`corpus/reject/prim-outside-core`), is checked against `Core.Prim`'s
+      table by __inferring the declaration's body against it__ rather than by a
+      comparison written by hand, lowers to an eta-expanded `EPrim`, and has
+      JavaScript. `Bitwise.and`, `.or`, `.xor` and `.complement` are the first
+      four `core` functions written that way, and
+      `gren-lang/kernel:Bitwise.and` left the linked programs' `missing` list —
+      `ffi.md` F7's `Bitwise.js` row starting to come true. __The table is
+      partial on purpose__ (D143): the integer, float and conversion groups
+      have entries because their types are mechanical, and `str_`, `arr_`,
+      `bytes_`, `tr_`, `bt_` and `task_` have none because C13 does not say
+      what they return. The rule for the remaining steps is that __an entry
+      lands with the Geng type it names and its JavaScript lands with its
+      entry__.
+
+      *The paragraphs below are the survey as written, and steps 2–6 are
+      unchanged by step 1.*
 
       *__The IR is finished and the language has none of it__ (§I1), which is
       §G1's shape one layer down. `Core.Prim` has `IntType = I32|I64|U32|U64`,
       fifteen `IntPrim` operations, every conversion and every sized literal,
       all with wire codes. Meanwhile `Int64`, `UInt32`, `UInt64` and `Float32`
       are declared in __no `core` module__; `42i64` is `WEIRD NUMBER`, measured;
-      `@prim` is __unknown to the frontend__; `EPrim` has no producer and both
-      backends error on one; and `Integral`, `Fractional` and `Bits` do not
-      exist — `Type.Class.Class` is one constructor.*
+      ~~`@prim` is unknown to the frontend; `EPrim` has no producer~~ (step 1,
+      2026-09-09); and `Integral`, `Fractional` and `Bits` do not exist —
+      `Type.Class.Class` is one constructor.*
 
       *__The crux is one line of `core`__ (§I3). `class Num a` has __no
       methods__, and `add`/`sub`/`mul` are `Num a => a -> a -> a` implemented by

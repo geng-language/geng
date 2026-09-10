@@ -1,0 +1,24 @@
+module Main exposing (main)
+
+-- `core.md` C13: a primitive is named through `@prim`, and only `gren/core`
+-- may name one. This program is an ordinary application, so the declaration
+-- below is refused for who wrote it and not for anything it says: `i32_add` is
+-- a real primitive and `Int -> Int -> Int` is the type the compiler's own
+-- table gives it.
+--
+-- The rule is not a package capability of the kind D59 removes. A primitive is
+-- the language, and its preconditions -- a non-zero divisor, an in-range index,
+-- a shift count inside the width -- are guarded by the `core` functions that
+-- wrap it. A package that could name one could violate every one of them.
+--
+-- Stock Gren rejects this too, and earlier: it has never heard of `@` at the
+-- start of a declaration, so the file does not parse.
+
+
+@prim("i32_add")
+addInt : Int -> Int -> Int
+
+
+main : String
+main =
+    String.fromInt (addInt 1 2)

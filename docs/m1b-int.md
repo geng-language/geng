@@ -1,12 +1,13 @@
 # `Int` is 32-bit, and three more integer types arrive
 
-Status: **brief, written 2026-09-09. Nothing is built, and the questions that
-blocked it are answered** (same day, in review): `core` writes the instances,
-the four types get four new modules, and the flag day converts every legacy
-literal with a range check. §I1–§I9 are the survey as written and are left as
-written; the answers are recorded in §I3, §I8 and §I8's own table. What happens
-when the code lands goes below them, the way `m1b-ryu.md` §Y10 and
-`m1a-wire.md` §B14 do.
+Status: **§I8 step 1 is done (§I10, 2026-09-09). Five steps to go.** The brief
+was written the same day and the questions that blocked it were answered in
+review: `core` writes the instances, the four types get four new modules, and
+the flag day converts every legacy literal with a range check. §I1–§I9 are the
+survey as written and are left as written — including §I1's table, which said
+`@prim` was unknown to the frontend and was true when it was written; the
+answers are recorded in §I3, §I8 and §I8's own table. What happens when the code
+lands goes below them, the way `m1b-ryu.md` §Y10 and `m1a-wire.md` §B14 do.
 
 D2 is final — `int64-migration.md` says so, with both benchmarks run — and its
 migration *table* is written. What is not written is anything else. This
@@ -322,3 +323,164 @@ Not written:
   — D63's, and neither is written.
 - A `checked*` case: A3 and A6 give every wrapping operation a `Maybe`-returning
   sibling and nothing exercises one.
+
+---
+
+## I10 · `@prim` is built — **DONE, 2026-09-09 (D143)**
+
+§I8's step 1, and it closes `m1a-lowering.md` L4's `EPrim` half. What landed:
+
+| | |
+|---|---|
+| the attribute, in both parsers | `Parse.Declaration` and `Compiler.Parse.Declaration` (D86) |
+| the `core`-only rule | `corpus/reject/prim-outside-core` |
+| the type check | inference against `Canonicalize.Prim`'s table (**D143**) |
+| `EPrim` produced | `Core.Lower.Expression.primValue`, eta-expanded |
+| `EPrim` consumed | `Generate.CoreJS.Prim` |
+| a first customer | `Bitwise.and`, `.or`, `.xor`, `.complement`, and the kernel JavaScript for all four deleted |
+| the formatter | `Formatter.Logical.MakeLogical.processPrimDecl`, `StPrim` |
+
+**D143: a `@prim` declaration's type is checked by *inferring* its body against
+the compiler's table, and the table is partial by group.** The check is the one
+a use of any published signature already gets, so what a disagreement produces
+is an ordinary `TYPE MISMATCH` pointing at the `@prim` line and saying where
+the two types differ. A group whose Gren-facing types C13 does not settle —
+`str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_` — has no entry at all, and a
+`@prim` naming one is `PRIMITIVE NOT AVAILABLE YET`; the alternative was
+inventing return types nothing checks. Rejected: a hand-written type comparison
+in `Canonicalize` (a type equality the compiler already has, reporting less);
+and a complete table filled in by guessing (`core.md` C13's table says what
+`str_cmp` *does*, not what it returns).
+
+The rule and the report are written up in `core.md` C13, which is where a
+reader looking for it will go. What belongs here is what building it measured.
+
+### I10.1 · `@derive` was a smaller precedent than it looked
+
+§I4 called `@derive` the precedent and it was — but only for the *attribute*.
+`chompDerive` was one attribute name with the argument syntax inlined into it,
+so the first change was to make it `chompAttribute` returning a two-constructor
+`Attribute`, and the second parser needed the same split. That is thirty lines
+in each and it is the whole of the "attribute" half.
+
+The *declaration* half had no precedent at all, because `@prim` is the first
+declaration in the language that is **an annotation with no equation**. `port`
+is the only other annotation-shaped declaration, and it has a keyword rather
+than an attribute, so the two parsers took `portDecl` for the signature and
+`chompDerive` for the attribute row and joined them.
+
+### I10.2 · A primitive is a value, and that decided the Haskell AST
+
+`Can.Decls` has one shape for a definition and everything downstream walks it:
+duplicate detection, the export list, the dependency graph, the local
+environment. A primitive declaration participates in all of that — it is
+exposed, it is referred to, it can collide with another name — so it is an
+ordinary `Src.Value` whose *body* is a new `Src.Prim` node, rather than a
+declaration kind of its own. The frontend then needed no new namespace
+machinery, and the two new `Expr_` constructors (`Src.Prim`, `Can.VarPrim`) put
+`-Wall` on every walker that had to learn about it: six of them, and the
+compiler named all six.
+
+`compiler-common` went the other way — `Prim` is its own `DeclarationValue`,
+beside `Port` — because the formatter has to print the declaration back and a
+value with an invisible body is not a thing it can print.
+
+### I10.3 · The eta-expanded wrapper costs nothing, and the measurement says so
+
+`Core.Lower.Expression.primValue` turns `@prim("i32_and") and : Int -> Int ->
+Int` into `\a b -> EPrim (IntOp I32 IAnd) [a, b]`, which is `ctorValue`'s trick
+and for the same reason: `EPrim` is saturated everywhere it appears. §I3 worried
+that this is slower than shape 3's "emit `EPrim` in place at a saturated call",
+and it is not. The generated JavaScript for `corpus/accept/bitwise-primitives`,
+in a **dev** build:
+
+```js
+{ name: 'and', value: $gren_lang$core$String$fromInt(12 & 10) }
+```
+
+The wrapper survives only where the function is used as a value —
+`Array.foldl Bitwise.or 0 [1, 2, 4, 8]` compiles to `A3(…$Bitwise$or, 0, …)`
+over an `F2` — which is exactly the split §I3 predicted specialization would
+produce. So shape 1 and shape 3 emit the same code, and shape 1 is the one that
+needed no new machinery.
+
+### I10.4 · The type check is one line, because it is the check that already existed
+
+The plan was a table of `Can.Type` and a comparison against the declaration.
+What it became is a table of `Can.Annotation` and `CForeign` — the same
+constraint a use of any published signature gets. §I3's "shape 1 reuses every
+mechanism the class milestone built" turned out to be true one level lower than
+it was written about: the *check* is a mechanism too.
+
+The cost is that a declared type may **instantiate** the table's rather than
+equal it, which C13 records as sound and unexercised.
+
+### I10.5 · The table has holes on purpose, and that is a rule for later steps
+
+`Canonicalize.Prim.primType` covers the integer, float and conversion groups —
+about 100 of the 158 primitives — and nothing else. C13 says why. What matters
+for §I8's remaining steps is the working rule it implies:
+
+> **A primitive's entry lands with the Geng type it names, and its JavaScript
+> lands with its entry.**
+
+`Generate.CoreJS.Prim` covers `i32_*`, `f64_*` and the conversions between
+`Int`, `Float` and `Char` — that is, exactly the primitives whose types exist,
+so every line of it is reachable and the corpus can run it. The other three
+widths have table entries and no JavaScript, which is safe only because their
+Gren types do not exist: `@prim("i64_add")` fails to canonicalize its own
+annotation long before a backend sees it. Step 4 lands `Int64` the type, its
+table entry's reachability, and its JavaScript together, or it lands a crash.
+
+### I10.6 · What the gates said
+
+Eight gates, and one of them moved:
+
+- `run.py` — **275 case-runs**, 38 known divergences, 207 pass (was 265/38/197).
+  The ten new runs are `accept/bitwise-primitives` and
+  `reject/prim-outside-core` across the five targets each.
+- `core-golden.py` — 41 items. `gren-lang-core.Bitwise` changed hash, and
+  **one kernel name left the `missing` list** of `inspect-core-types` and
+  `inspect-format`: `gren-lang/kernel:Bitwise.and`. That is `ffi.md` F7's
+  `Bitwise.js` row starting to come true, and it is what a `@prim` declaration
+  looks like from the linker. `_Bitwise_and`, `_or`, `_xor` and `_complement`
+  are deleted from the kernel file; the three shifts and `countLeadingZeros`
+  are what is left of it.
+- `fmt.py` — 82 sources parse (was 81), `--check` agrees, idempotent, no Core
+  moved. The 82nd is `reject/prim-outside-core`, which is how D86's second
+  parser is held to `@prim`.
+- `wire.py` — 98 modules, and its coverage report lost a line. `prim` had been
+  one of the seven nodes marked *"nothing in the compiler can emit it yet, and
+  why is said"* (`m1a-wire.md` §B14), with the reason *"D81 keeps `@prim` out
+  of M1a; `Core.Lower.Expression` emits no `EPrim`"*. It now reads `prim 4`,
+  and `Expr.node` is 16 of 21 encoded rather than 15. Six nodes are left, and
+  none of them is D2's.
+- `cache.py` 40, `spike.py` 7 programs, `repl.py` 4/20 — all unmoved.
+- The fork's own suite: **326 examples** (was 299), 0 failures.
+  `tests/Parse/PrimSpec.hs` holds the syntax and
+  `tests/Canonicalize/PrimSpec.hs` holds the table, both of them because
+  §8.3 keeps every corpus case third-party and a corpus source therefore
+  cannot contain a `@prim` that is *accepted*.
+
+### I10.7 · §I9 asked for a corpus case that cannot exist
+
+§I9 lists "`corpus/reject/prim-outside-core` and a `@prim` type-mismatch case"
+together. The first is written; **the second cannot be a corpus case at all**,
+and the reason is one the class milestone already paid for: `classes.md` §8.3
+keeps every corpus case third-party, so the only `@prim` a corpus source may
+contain is one that is refused for who wrote it. §G41.2 hit the same wall for
+`instance` and answered it with `tests/Parse/InstanceSpec.hs`; this answers it
+with `tests/Parse/PrimSpec.hs` for the syntax and
+`tests/Canonicalize/PrimSpec.hs` for the table, and `core.md` C13 records the
+mismatch report itself so the wording is written down somewhere.
+
+The general shape, worth carrying: **a corpus obligation for a `core`-only
+feature is a category error.** `@extern` will have the same problem.
+
+### I10.8 · Next
+
+§I8 step 2 is unchanged: `class Num a` grows methods, `Int` and `Float` get
+instances over `@prim` bodies, and the `admitsAtom`-versus-instances check goes
+in while there are two members and it is obviously right. `i32_add`, `i32_sub`,
+`i32_mul`, `f64_add` and the rest of what step 2 needs are already in the table
+and already have JavaScript.

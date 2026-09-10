@@ -1,0 +1,45 @@
+module Case exposing (results)
+
+{-| `Bitwise.and`, `.or`, `.xor` and `.complement` — the first four functions in
+`core` written as `@prim` declarations rather than as kernel calls (`core.md`
+C13, `m1b-int.md` §I4).
+
+The rows are what a bitwise operation on a 32-bit two's-complement integer does,
+and they are the same rows stock Gren answers through `Gren/Kernel/Bitwise.js`.
+That is the point of the case: `@prim` is a change of *who writes the
+operation*, not of what it computes, so a divergence here is the mechanism
+being wrong rather than a semantic decision being made.
+
+The negative rows are the ones worth having. `complement 0` is `-1` and not
+`4294967295`, and `and` on a negative operand keeps the sign bits, because the
+primitive is `i32_and` — a signed 32-bit operation — rather than arithmetic on
+a double. Three of the four are already true in stock Gren for the same reason:
+JavaScript's `&`, `|`, `^` and `~` coerce to a signed 32-bit integer whatever
+their operands were.
+
+`shiftLeftBy`, `shiftRightBy`, `shiftRightZfBy` and `countLeadingZeros` are
+*not* here: A4's shift-count clamp and A10's unsigned result are decisions D2
+has not made yet, so those four stay kernel calls until §I8's later steps.
+
+-}
+
+import Bitwise
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "and", value = String.fromInt (Bitwise.and 12 10) }
+    , { name = "or", value = String.fromInt (Bitwise.or 12 10) }
+    , { name = "xor", value = String.fromInt (Bitwise.xor 12 10) }
+    , { name = "complement of zero", value = String.fromInt (Bitwise.complement 0) }
+    , { name = "complement of a positive", value = String.fromInt (Bitwise.complement 12) }
+    , { name = "complement of a negative", value = String.fromInt (Bitwise.complement -13) }
+    , { name = "and with a negative", value = String.fromInt (Bitwise.and -1 12) }
+    , { name = "and of two negatives", value = String.fromInt (Bitwise.and -12 -10) }
+    , { name = "or with a negative", value = String.fromInt (Bitwise.or -12 10) }
+    , { name = "xor with a negative", value = String.fromInt (Bitwise.xor -12 14) }
+    , { name = "and at the sign bit", value = String.fromInt (Bitwise.and -2147483648 -2147483648) }
+    , { name = "xor is its own inverse", value = String.fromInt (Bitwise.xor (Bitwise.xor 12345 6789) 6789) }
+    , { name = "partially applied", value = String.fromInt (Array.foldl Bitwise.or 0 [ 1, 2, 4, 8 ]) }
+    , { name = "complement as a value", value = String.fromInt (Array.foldl (\n acc -> acc + Bitwise.complement n) 0 [ 0, 1, 2 ]) }
+    ]

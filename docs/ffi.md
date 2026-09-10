@@ -466,7 +466,7 @@ is **deleted** by decisions already made:
 | `Math.js` | 49 | deleted — becomes the fdlibm port in Geng (A9) |
 | `Basics.js` | 48 | mostly deleted — arithmetic becomes Core primitives |
 | `Time.js` | 44 | **survives as FFI**, small |
-| `Bitwise.js` | 33 | deleted — becomes `Bits` primitives in Core (A5) |
+| `Bitwise.js` | 33 | deleted — becomes `Bits` primitives in Core (A5). **Partly done, 2026-09-09**: `and`, `or`, `xor` and `complement` are `@prim` declarations (`m1b-int.md` §I10) and `gren-lang/kernel:Bitwise.and` has left the linked programs' `missing` list. The three shifts and `countLeadingZeros` wait — A4's shift-count clamp and A10's unsigned right shift are decisions D2 has not reached |
 | `Process.js` | 17 | leaves `core` (P1) |
 | `Char.js` | 13 | deleted — a codepoint is an `Int32` (C8) |
 
