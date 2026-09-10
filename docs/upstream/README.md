@@ -23,10 +23,12 @@ corpus entry changes colour on its own.
 | `compiler-a-port-is-emitted-before-its-kernel.md` | `gren-lang/compiler` | — | [compiler#387](https://github.com/gren-lang/compiler/issues/387) |
 | `core-keyword-treats-non-ascii-as-a-word-boundary.md` | `gren-lang/core` | `accept/identifier-keyword-prefix` | [core#144](https://github.com/gren-lang/core/issues/144) |
 | `core-concurrent-stream-writes-are-lost.md` | `gren-lang/core` | — | already open as [core#114](https://github.com/gren-lang/core/issues/114) |
-| `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not yet filed** |
+| `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not filing** — reviewed and held back |
 
 All twelve were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22.
+`gren-lang/node` 6.1.3, node 22. Nine have been filed; three have not, and the
+three have different reasons — two because the behaviour was already recorded
+upstream, and one because it was reviewed and judged not worth filing.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a
@@ -105,12 +107,27 @@ the first. Its corpus entry is an ordinary `accept` case with no
 `divergence.txt`, because stock Gren gets this right: the bug is in a `core`
 library that stock's own frontend does not use.
 
-`core-fromfloat-nan-does-not-round-trip.md` is **waiting for review and has not
-been filed.** It has no corpus entry yet: the fork behaves exactly as stock does
-here, because `String.fromFloat` is still `Number::toString` in both, and the
-case that would record it is `corpus/accept/inspect-floats` — R6's obligation,
-which waits on Ryu (`docs/m1b-ryu.md`). It came out of preparing that work: R5
-pins what `inspect` writes for a NaN (`nan`) and says `inspect` and
-`String.fromFloat` share one implementation, which made the question "what does
+`core-fromfloat-nan-does-not-round-trip.md` was reviewed 2026-09-09 and **is
+not being filed.** The judgement is that upstream is unlikely to want it: it
+asks for `String.toFloat` to accept a spelling — `"NaN"` — that no Gren program
+writes on purpose, in order to close a round trip on the one `Float` value most
+programs never hold, and the three-line change touches a guard whose visible job
+is rejecting `"cats"`. That is a reasonable thing for a maintainer to decline,
+and filing it to find out is not worth the tracker's attention. It is the first
+report held back for that reason rather than because the behaviour was already
+recorded upstream.
+
+It stays here for what it documents rather than for what it asks. The defect is
+real and reproduces identically on stock 0.6.6 and the fork; it came out of
+preparing the Ryu work, where R5 pins `nan` for `inspect` and says `inspect` and
+`String.fromFloat` share one implementation, which made "what does
 `String.fromFloat` write for a NaN, and can anything read it back?" the first
-one to ask.
+question to ask. `m1b-ryu.md` §Y4's answer — that the two functions keep
+separate contracts — rests on `String.fromFloat` writing what `String.toFloat`
+reads, and this file is the evidence that today it does not.
+
+**So the round trip is Geng's own question now**, not something to wait on
+upstream for, and `docs/open-items.md` registers it as such. There is no corpus
+entry: `corpus/accept/inspect-floats` pins what `String.fromFloat` *writes* for
+a NaN and nothing pins what `String.toFloat` reads back, which is what a case
+for this would have to do.

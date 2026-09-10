@@ -1400,6 +1400,34 @@ from a run.
       below. `corpus/accept/inspect-core-types` is fifteen rows over the seven
       that did.*
 
+- [ ] **`String.fromFloat` writes a NaN that `String.toFloat` cannot read**
+      (§Y4, 2026-09-09, and Geng's own question as of the same day).
+      `String.fromFloat (0.0 / 0.0)` is `"NaN"` and `String.toFloat "NaN"` is
+      `Nothing`, so the pair does not compose on the one `Float` value nothing
+      in the language rules out — it arrives from `0/0`, from `sqrt -1`, and
+      from any JSON or FFI boundary. Identical on stock 0.6.6 and the fork,
+      measured.
+
+      `m1b-ryu.md` §Y4 decided that `inspect` and `String.fromFloat` keep
+      separate contracts **because `fromFloat` writes what `toFloat` reads**,
+      so this is that decision's own premise failing. The fix is three lines in
+      `_String_toFloat` — accept `"NaN"` before the `n === n` guard that is
+      there to reject `"cats"` — and the guard itself is right and stays.
+
+      Written up as
+      `docs/upstream/core-fromfloat-nan-does-not-round-trip.md` and **reviewed
+      2026-09-09 as not worth filing upstream**, which is what makes it an item
+      here: it is Geng's to fix or to decide against, and waiting on
+      `gren-lang/core` is no longer the reason it is open. What a corpus case
+      would have to pin is what `String.toFloat` *reads*;
+      `corpus/accept/inspect-floats` pins only what `fromFloat` writes.
+
+      The `-0.0` half of the report is the weaker sibling and travels with it:
+      `String.fromFloat -0.0` is `"0.0"`, so the sign does not survive either.
+      §Y4 decided that one deliberately — `inspect` keeps the sign and
+      `fromFloat` does not — so it is not a defect unless the round trip is
+      taken as the stronger contract, which is the same question.
+
 - [ ] **`Json.Encode.Value` has no `Inspect` instance, so
       `Json.Decode.Error` does not derive** (§G44.2, 2026-09-09). The obvious
       rendering is `Json.Encode.encode 0 value` — the compact JSON text, which

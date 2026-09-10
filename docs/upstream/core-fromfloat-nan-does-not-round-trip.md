@@ -2,6 +2,11 @@
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
+**Status: not filed.** Reviewed 2026-09-09 and held back — the judgement is
+that upstream is unlikely to want it, for the reasons in
+`docs/upstream/README.md`. The report is kept because the defect is real and
+because `m1b-ryu.md` §Y4 rests on it; what it asks for is Geng's own decision
+now, registered in `docs/open-items.md`.
 
 ## Summary
 
