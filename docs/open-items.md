@@ -1244,22 +1244,32 @@ from a run.
       written (§Y6). Erlang's half of R5's claim is __unverified__: there is no
       `erl` in this checkout.*
 
-      *__R5's exponent threshold does not match itself__ (§Y3). It says
+      *__R5's exponent threshold did not match itself__ (§Y3). It said
       scientific "below −5 or above 20"; JavaScript switches at ≥ 21 and ≤ −7.
-      The upper agrees, the lower is one decade early, and there is no reading
-      of "decimal exponent" under which both ends match. R5's own example
-      `1.0e-7` is the value JavaScript switches at. This is a specification
-      question and it blocks: it decides whether the cheap path and the real
-      one produce the same bytes.*
+      The upper agreed, the lower was one decade early, and there is no reading
+      of "decimal exponent" under which both ends match. __Decided 2026-09-09:
+      −6, matching JavaScript__, on the grounds that where to switch is
+      arbitrary in a way the digits are not. R5 is amended. That is what makes
+      §Y6's normalizer and §Y7's port produce identical bytes, so the corpus
+      case can be written before the algorithm.*
 
       *__The arithmetic does not exist__ (§Y5). Ryu's `mulShift` is 64×64→128,
       and `Int64`/`UInt64` are designed in `Core.Prim` and declared in no `core`
       module; A9's `Float.toBits : Float -> Int64` is a signature in a document.
-      Either Ryu waits on D2 or it is written over 32-bit limbs, which the
-      reference implementation has a path for. The brief recommends the limbs,
-      because the kernel `f64_bits` it needs is a primitive C13 already names.*
+      __Decided 2026-09-09: 32-bit limbs__, so this does not wait on D2, and the
+      kernel `f64_bits` it needs is a primitive C13 already names. Measured:
+      the limbs are __24 bits__ — `Bitwise` has no `imul`, so a 32×32 product
+      has nothing exact to compute it with, and 24 leaves an order of magnitude
+      of headroom under 2^53. 200,000 random 64×64 products checked against
+      `BigInt`, zero mismatches.*
 
-- [ ] **`String.fromFloat` and `inspect` disagree on four values, and R5 says
+      *__What is left is the ordering in §Y8__: `f64_bits` first, then the
+      renderer and `corpus/accept/inspect-floats` in full, then the port —
+      which must move no expectation the renderer pinned. And one thing to run
+      rather than decide: Erlang's `float_to_list(F, [short])`, which R5
+      asserts about and nothing has checked.*
+
+- [x] **`String.fromFloat` and `inspect` disagree on four values, and R5 says
       they share an implementation** (§Y4, 2026-09-09). R5 pins `inspect` at
       `nan`, `infinity`, `-infinity` and `-0.0`; `String.fromFloat` gives
       `NaN`, `Infinity`, `-Infinity` and `0`. Either `String.fromFloat` adopts
@@ -1267,6 +1277,15 @@ from a run.
       the two keep different contracts — a debug rendering against a data
       conversion whose inverse is `String.toFloat` — and R5 narrows "shared" to
       the digit generator. `docs/m1b-ryu.md` recommends the second.
+
+      *__Decided 2026-09-09: separate contracts.__ The four values stay
+      different and the difference is specified rather than incidental; R5
+      carries the sentence. The consequence for the port is that
+      `String.fromFloat` is not `inspect` without the quotes — the shared code
+      is the digit generator plus the finite-value layout, and each function
+      wraps it with its own answer for NaN, the infinities and negative zero.
+      `String.gren`'s two docstrings are the other half and are the
+      implementation's to write.*
 
       Underneath it is an upstream bug found while surveying:
       `String.fromFloat` renders a NaN as `"NaN"` and `String.toFloat "NaN"` is

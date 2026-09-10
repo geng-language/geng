@@ -239,28 +239,41 @@ the same reason A9 ports fdlibm. This is required, not preferred:
 
 Pinned form: shortest decimal that round-trips; always at least one digit each
 side of the point; scientific notation as `1.0e21` / `1.0e-7`, chosen when the
-decimal exponent is below −5 or above 20.
+decimal exponent is **below −6 or above 20**.
 
-**Two corrections are owed to this subsection and are not taken yet**, because
-each is a decision rather than an edit (`docs/m1b-ryu.md`, surveyed
-2026-09-09):
+**The threshold was −5 and is −6 as of 2026-09-09**, which is a specification
+change and not a typo fix, taken after `docs/m1b-ryu.md` §Y3 measured what the
+old number meant. JavaScript switches to exponential at decimal exponent ≥ 21
+and ≤ −7. "Above 20" already agreed; "below −5" was one decade early, so this
+section as written rendered `1e-6` as `1.0e-6` where every Gren there has been
+renders `0.000001`. There is no reading of "decimal exponent" under which both
+ends agreed — under the `0.ddd × 10^e` reading the mismatch moves to the upper
+end instead — and the example `1.0e-7` above is the value JavaScript switches
+at, so the intent was JavaScript's rule and the arithmetic had slipped.
 
-- **The lower threshold does not match itself.** JavaScript switches to
-  exponential at decimal exponent ≥ 21 and ≤ −7; "below −5" is one decade
-  early, so `1e-6` would render `1.0e-6` here and `0.000001` in every Gren
-  there has been. The upper threshold agrees. Under the other reading of
-  "decimal exponent" the mismatch moves to the upper end instead — there is no
-  reading under which both agree — and the example `1.0e-7` above is the value
-  JavaScript switches at, which suggests the arithmetic slipped rather than the
-  intent (§Y3).
-- **"Delegating cannot work" is true of the rendering and not of the digits.**
-  `Number::toString` is shortest-round-trip by specification, and measured over
-  299,876 random finite doubles not one rendering could lose a digit and still
-  round-trip (§Y2). What JavaScript and Erlang disagree about is layout, which
-  is this paragraph's own example. The argument that survives unchanged is C:
-  it has no shortest-round-trip formatter at all, so one has to be written
-  whatever the other two do. Erlang's half is **unverified** — no `erl` in the
-  checkout — and §Y8 says to run it before relying on the distinction.
+**Decided: match it.** The threshold is now JavaScript's exactly, on the
+grounds that it is the rule every Gren has had, that no expectation already
+written moves, and that nothing was gained by the decade of difference — the
+choice of where to switch is arbitrary in a way the choice of *digits* is not.
+
+**"Shared" means the digit generator, not the whole function.** `inspect` and
+`String.fromFloat` render the four non-finite values differently and
+**deliberately** — `nan` / `infinity` / `-infinity` / `-0.0` against `NaN` /
+`Infinity` / `-Infinity` / `0` — because they answer to different contracts.
+`inspect` is a debug rendering pinned by this section; `String.fromFloat` is a
+data conversion whose inverse is `String.toFloat`, and what it writes has to be
+what that reads. What the two share is the shortest-round-trip digits and the
+layout of a finite value. Decided 2026-09-09; `m1b-ryu.md` §Y4 has the
+alternatives.
+
+**"Delegating cannot work" is true of the rendering and not of the digits.**
+`Number::toString` is shortest-round-trip by specification, and measured over
+299,876 random finite doubles not one rendering could lose a digit and still
+round-trip (§Y2). What JavaScript and Erlang disagree about is layout, which is
+this subsection's own example. The argument that survives unchanged is C: it has
+no shortest-round-trip formatter at all, so one has to be written whatever the
+other two do. Erlang's half is **unverified** — no `erl` in the checkout — and
+§Y8 says to run it before relying on the distinction.
 
 ### Composites
 

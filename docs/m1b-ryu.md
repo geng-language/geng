@@ -1,8 +1,13 @@
 # Shortest round-trip floats
 
-Status: **brief, written 2026-09-09. Nothing is built.** §Y1–§Y9 are what the
-work is and what has to be decided before it starts; what happens then goes
-below them, the way `m1b-classes.md` §G13 and `m1a-wire.md` §B14 do.
+Status: **brief, written 2026-09-09. Nothing is built, and the three questions
+that blocked it are answered** (same day, in review): match JavaScript's lower
+exponent threshold at −6, keep `String.fromFloat`'s contract separate from
+`inspect`'s, and write the arithmetic over 32-bit limbs rather than waiting on
+D2. §Y1–§Y9 are the survey as written and are left as written; the answers are
+recorded in §Y3, §Y4 and §Y5 and gathered in §Y8. What happens when the code
+lands goes below them, the way `m1b-classes.md` §G13 and `m1a-wire.md` §B14
+do.
 
 `representation.md` R5 asks for one portable **Ryu** shared by `inspect` and
 `String.fromFloat`, and registers it as the last unbuilt row of the `inspect`
@@ -81,7 +86,7 @@ The claim that survives regardless is the third one: **C has no
 shortest-round-trip formatter in its standard library**, so the native backend
 needs one written whatever the other two do.
 
-## Y3 · R5's exponent threshold does not match itself
+## Y3 · R5's exponent threshold does not match itself — **DECIDED: −6**
 
 R5 says:
 
@@ -113,7 +118,18 @@ one decade of values renders differently from every other Gren? Answering it is
 a prerequisite, because it decides whether §Y6's cheap path produces the same
 bytes as §Y7's expensive one.
 
-## Y4 · `String.fromFloat` and `inspect` disagree on four values, and R5 says they share an implementation
+**Answered 2026-09-09: −6, matching JavaScript.** R5 now says "below −6 or
+above 20" and carries the reasoning. The argument for it is that where to
+switch is arbitrary in a way the digits are not, so the tie goes to the rule
+every Gren has had and to the expectations already written.
+
+**What that buys, and it is the whole reason this was the first question**:
+§Y6 and §Y7 now provably produce the same bytes on JavaScript. The cheap path
+is not an approximation of the real one, it is the same answer reached by
+delegation — which means `corpus/accept/inspect-floats` can be written in full
+now and must not move when the port lands. If it moves, the port is wrong.
+
+## Y4 · `String.fromFloat` and `inspect` disagree on four values — **DECIDED: deliberately**
 
 R5 pins `inspect` at `nan`, `infinity`, `-infinity` and `-0.0`. `String.fromFloat`
 gives `NaN`, `Infinity`, `-Infinity` and `0`. Both are in `core` today and R5
@@ -137,6 +153,17 @@ Shape 2 is the recommendation, on the grounds that the two functions already
 have different contracts and R5 only ever needed the digits to be shared. It
 needs one sentence in R5 and one in `String.gren`.
 
+**Answered 2026-09-09: shape 2.** The four values stay different and the
+difference is now specified rather than incidental. R5 carries the sentence;
+`String.gren`'s docstrings for `fromFloat` and `toFloat` are the other half and
+are the implementation's to write.
+
+The consequence for the port is that **`String.fromFloat` is not simply
+`inspect` without the quotes**: the shared code is the digit generator plus the
+finite-value layout, and each function wraps it with its own answer for NaN,
+the infinities and negative zero. Two thin wrappers over one core, not one
+function with a flag.
+
 **Whichever is chosen, `String.fromFloat` has an upstream bug underneath it**:
 it renders a NaN as `"NaN"` and `String.toFloat "NaN"` is `Nothing`, so the
 pair does not compose on the one value where nothing else in the language rules
@@ -146,7 +173,7 @@ three lines in `toFloat` and independent of everything here — but shape 1 woul
 make it *worse* before it makes it better, because `String.toFloat` would then
 have to learn `"nan"` and `"infinity"` as well.
 
-## Y5 · The arithmetic Ryu needs does not exist yet
+## Y5 · The arithmetic Ryu needs does not exist yet — **DECIDED: 32-bit limbs**
 
 Ryu decodes a double into a 53-bit mantissa and an 11-bit exponent — both of
 which fit exactly in Gren's `Int`, which is a JavaScript double — and then does
@@ -175,6 +202,41 @@ does not make Ryu wait on D2, and the kernel `f64_bits` it needs is a primitive
 C13 already names, so building it early costs nothing that will have to be
 undone. The 64-bit path can replace the limbs later without moving a single
 expectation, which is the property to preserve.
+
+**Answered 2026-09-09: limbs.** So the first piece of code is `f64_bits` — a
+kernel primitive returning a double's 64 bits as two `Int`s, high half first —
+and it is worth writing it in the shape C13 names rather than in whatever shape
+the algorithm happens to want, because C13 is what the other backends will
+implement. `f64_from_bits` is its pair and the round trip through them is the
+first thing to test, before any of Ryu exists.
+
+**The limbs are 24 bits, not 32, and that is measured.** `Int` is exact to 2^53
+and `Bitwise` offers `and`, `or`, `xor`, `complement`, `countLeadingZeros` and
+the three shifts — **no `imul`** — so a 32×32 product has nothing to compute it
+with: it is up to 64 bits and `*` on two `Int`s is a double multiply. The
+reference implementation's 32-bit path assumes a 32×32→64 instruction, so this
+is the one place the transcription is not mechanical.
+
+24 bits is the width that works. A 64-bit value is three limbs (24 + 24 + 16);
+a 64×64 product is six. The worst intermediate is three partial products of
+`(2^24 − 1)^2` plus a carry — **844,424,846,245,890**, against 2^53 =
+9,007,199,254,740,992, an order of magnitude of headroom. Checked against
+`BigInt`: **200,000 random 64×64 products, zero mismatches.** The sketch is:
+
+```js
+for (let i = 0; i < 3; i++)
+  for (let j = 0; j < 3; j++)
+    out[i + j] += a[i] * b[j];       // exact: <= 2^48, at most 3 terms
+// then normalise each limb mod 2^24, carrying up
+```
+
+Wider limbs run out fast — at 26 bits a single product is 2^52 and only two may
+be summed before the accumulator is inexact — so 24 is the comfortable choice
+rather than the maximal one.
+
+**The expectations are already pinned by §Y6**, so a limb bug shows up as a
+corpus failure rather than as a subtly wrong digit nobody notices. That is the
+ordering's whole value and is the reason §Y6 comes first.
 
 ## Y6 · There is a cheap first half, and it is not a hack
 
@@ -219,23 +281,42 @@ it, and check the script's output against the reference implementation's own
 tables. The exact sizes are not recorded here because they have not been
 counted against a specific version of the reference — do that first.
 
-## Y8 · What has to be decided before any code
+## Y8 · What was decided, and the order the work goes in
 
-Three questions, in the order they block:
+The three questions were answered in review on 2026-09-09, the day the survey
+was written:
 
-1. **§Y3** — R5's lower exponent threshold: −6 (JavaScript's, and every
-   expectation already written) or −5 (as R5 says)? This decides whether §Y6
-   and §Y7 produce the same bytes.
-2. **§Y4** — does `String.fromFloat` adopt R5's spellings for the four
-   non-finite values, or do the two functions keep different contracts and R5
-   narrow "shared" to the digits?
-3. **§Y5** — 32-bit limbs now, or wait for D2's `Int64`?
+| | question | answer |
+|---|---|---|
+| **§Y3** | R5's lower exponent threshold, −6 or −5 | **−6**, matching JavaScript. R5 is amended |
+| **§Y4** | does `String.fromFloat` adopt R5's non-finite spellings | **no** — the two keep separate contracts, and "shared" narrows to the digits |
+| **§Y5** | 32-bit limbs now, or wait for D2's `Int64` | **limbs**, and §Y5 measures them at 24 bits wide |
 
-And one thing to run before §Y2's argument is relied on: **Erlang's
-`float_to_list(F, [short])` against the same vectors**, to confirm that its
-digits agree with JavaScript's and only its rendering differs. R5 asserts this
-and nothing here has checked it. If the digits *also* differ, §Y6 stops being
-equivalent to §Y7 and the cheap path is worth much less.
+§Y3's answer is the one that shapes the rest: with the threshold matching
+JavaScript, §Y6's normalizer and §Y7's port produce identical bytes on the only
+backend that exists. That makes the ordering below safe rather than merely
+convenient.
+
+**The order:**
+
+1. **`f64_bits` and `f64_from_bits`**, as C13 names them, with the round trip
+   through them as the first test. Needed by §Y7 and by A9 later, and cheap.
+2. **§Y6's renderer**, and with it `corpus/accept/inspect-floats` in full — the
+   subnormal and round-trip vectors R6 asks for, plus the `1.0e21` and `1.0e-7`
+   rows `inspect-format` currently avoids. Register it as delegation in the
+   case's own comment, because that is the thing a reader will otherwise
+   mistake for the finished work.
+3. **§Y7's port**, which must move **no expectation from step 2**. If it moves
+   one, the port is wrong — that is what step 2 exists to buy.
+4. `String.fromFloat` stops calling `Number::toString`, and the JS backend has
+   no float formatting of its own left.
+
+**One thing still to run rather than decide**: Erlang's
+`float_to_list(F, [short])` against the same vectors, to confirm its digits
+agree with JavaScript's and only its rendering differs. R5 asserts it and
+nothing here has checked it — there is no `erl` in this checkout. It does not
+block steps 1–3; it decides how much step 3 is worth, and it wants doing before
+anyone concludes from §Y2 that the runtimes agree on digits in general.
 
 ## Y9 · Corpus obligations
 
