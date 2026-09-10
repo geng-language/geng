@@ -266,6 +266,19 @@ what that reads. What the two share is the shortest-round-trip digits and the
 layout of a finite value. Decided 2026-09-09; `m1b-ryu.md` §Y4 has the
 alternatives.
 
+**The layout is built and the digits are not** (2026-09-09, `m1b-ryu.md` §Y10).
+`String.fromFloat` lays out everything this subsection pins — the point, the
+thresholds, the `1.0e21` form — over digits that are still
+`Number::toString`'s, which is deliberate: §Y2 measured those to be the digits
+Ryu will produce, so `corpus/accept/inspect-floats` is written now and the port
+must move none of it. Validated over 3,001,680 doubles: no rendering fails to
+read back, none violates the grammar above, and none gains or loses a digit.
+
+What a user notices is that **`String.fromFloat 123` is `"123.0"`**. A `Float`
+never looks like an `Int` any more, which is what "always at least one digit
+each side of the point" means once it reaches the conversion as well as the
+debug rendering.
+
 **"Delegating cannot work" is true of the rendering and not of the digits.**
 `Number::toString` is shortest-round-trip by specification, and measured over
 299,876 random finite doubles not one rendering could lose a digit and still
@@ -334,11 +347,12 @@ is 48 rows of the two tables above. Four corrections the building made:
   the import.
 - `corpus/accept/inspect-floats` — shortest round-trip over a vector set
   including subnormals, `1e21`, `1e-7`, `nan`, both infinities and `-0.0`.
-  **`nan`, both infinities and `-0.0` are written** in the case above; the
-  round-trip vectors wait on Ryu, which is what would make them mean anything.
-  `docs/m1b-ryu.md` §Y6 argues they can be written one step earlier than that,
-  because on the one backend that exists the digits are already the ones Ryu
-  would produce.
+  **Written 2026-09-09** (§Y10), 33 rows: the exponent thresholds either side
+  of the decade §Y3 moved, the layout, the shortest-round-trip vectors
+  (`0.1 + 0.2` among them), the extremes down to the smallest subnormal, the
+  non-finite four, and the values `String.fromFloat` renders differently. It is
+  written *before* the Ryu port on purpose, so the port has something to be
+  wrong against.
 - `corpus/accept/record-field-order` — the same structural record written with
   fields in two different orders inspects and compares identically. **The
   compare half is `corpus/accept/derive-ord`** (§2.2), and the inspect half is

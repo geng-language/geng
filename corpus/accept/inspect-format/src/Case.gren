@@ -36,12 +36,19 @@ list is never longer than one and R5's table has been corrected to say so.
 with `@derive(Inspect)`. Both halves of `classes.md` §2.1, at the third of its
 three classes.
 
-The one shape R5 specifies and this case does not reach is a float that needs
-**scientific notation** — R5 pins `1.0e21`, and `String.fromFloat` is
-JavaScript's `Number.prototype.toString`, which writes `1e+21`. R5 says the
-shortest-round-trip formatter is Geng's own Ryu, shared with `String.fromFloat`,
-and it is not written; the gap is registered rather than papered over with a
-divergence file (`m1b-classes.md` §G43.4).
+This case used to stop short of one shape R5 specifies — a float needing
+**scientific notation**, because `String.fromFloat` was JavaScript's
+`Number.prototype.toString` and wrote `1e+21` where R5 pins `1.0e21`. R5's
+layout is built now (`m1b-ryu.md` §Y6) and the whole float table is reachable;
+`corpus/accept/inspect-floats` is where the exponent thresholds, the subnormals
+and the shortest-round-trip vectors live, and this case keeps the two rows the
+scalar table itself asks for.
+
+**Both zeros are here on purpose.** `inspect 0.0` was `-0.0` from §G43 until
+§Y6, because `isNegativeZero` asked whether `1.0 / f` was infinite rather than
+whether it was *negative*, and both zeros answer yes. The negative row was here
+and the positive one was not, so nothing asked. Writing
+`corpus/accept/inspect-floats` is what asked.
 
 -}
 @derive(Inspect)
@@ -80,6 +87,7 @@ results =
     , { name = "Float, nan", value = inspect (0.0 / 0.0) }
     , { name = "Float, infinity", value = inspect (1.0 / 0.0) }
     , { name = "Float, -infinity", value = inspect (-1.0 / 0.0) }
+    , { name = "Float, zero", value = inspect 0.0 }
     , { name = "Float, negative zero", value = inspect (-0.0) }
     , { name = "record, alphabetical", value = inspect { y = 2, x = 1 } }
     , { name = "record, empty", value = inspect {} }

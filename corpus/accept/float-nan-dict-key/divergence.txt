@@ -10,6 +10,14 @@
 # an instance written in Gren that orders NaN last, and `instance Eq Float`
 # makes every NaN one equivalence class -- the kernel walker's rule until D142
 # (§G40) and the instance's own line since. Only `stock-gren` is excused now.
+#
+# There are TWO differences in the transcript below and only the `Dict.get`
+# lines are the bug. `Dict.keys` reads `1,2,3` here and `1.0,2.0,3.0` in the
+# fork, which is `String.fromFloat` writing `representation.md` R5's layout
+# since `m1b-ryu.md` §Y6 -- a `Float` always carries a decimal point now, so it
+# never looks like an `Int`. That half resolves when stock adopts R5, which is
+# to say never; it is recorded here so that a reader does not read it as part
+# of the NaN defect.
 Dict.count d1 = 4
 Dict.keys d1 = 1,2,3,NaN
 Dict.get 1.0 d1 = Just "one"

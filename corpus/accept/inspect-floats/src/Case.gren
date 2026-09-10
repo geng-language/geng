@@ -1,0 +1,87 @@
+module Case exposing (results)
+
+{-| Every shape `representation.md` R5 pins for a `Float`, and the four values
+where `String.fromFloat` deliberately differs.
+
+R6 asks for this case by name — "shortest round-trip over a vector set
+including subnormals, `1e21`, `1e-7`, `nan`, both infinities and `-0.0`" — and
+it is the half of R5 that `corpus/accept/inspect-format` could not write, because
+that case "keeps to values where JavaScript's formatter and R5 agree" and the
+whole of the exponent form was outside it.
+
+**What produces these digits today is JavaScript**, and that is deliberate
+rather than provisional. `docs/m1b-ryu.md` §Y2 measured `Number::toString` to be
+shortest round-trip — 299,876 random doubles, not one of them shortenable — so
+the digits below are the digits Ryu will produce, and §Y6's renderer lays them
+out per R5. When the Ryu port lands (§Y7) **not one row here may move**. That is
+what this case is for: it is written before the port so that the port has
+something to be wrong against.
+
+The rows in order:
+
+  - the **thresholds**, which are §Y3's decision and the reason this case could
+    be written at all. R5 pins scientific notation below −6 and above 20, and
+    `1.0e-6` against `1.0e-5` is the decade that decision moved;
+  - the **layout**: always a digit either side of the point, so a `Float` never
+    looks like an `Int`;
+  - the **shortest round trip**, which is what the whole exercise is for —
+    `0.1` is not `0.1000000000000000055511151231257827`, and `0.1 + 0.2` is the
+    seventeen-digit answer rather than `0.3`;
+  - the **extremes**, including the smallest subnormal, where the digit count
+    and the exponent are both at their limits;
+  - the **non-finite four**, which A1 says exist on every backend;
+  - and `String.fromFloat` at the same values, which is where R5's "`inspect`
+    and `String.fromFloat` share one implementation" stops being true. §Y4
+    settled that they share the digits and the layout of a finite value, and
+    part company on `nan`, the infinities and the sign of `-0.0`, because
+    `fromFloat` writes what `String.toFloat` reads and `inspect` writes what R5
+    pins.
+
+-}
+
+nan : Float
+nan =
+    0.0 / 0.0
+
+
+inf : Float
+inf =
+    1.0 / 0.0
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "1.0e-5", value = inspect 1.0e-5 }
+    , { name = "1.0e-6", value = inspect 1.0e-6 }
+    , { name = "1.0e-7", value = inspect 1.0e-7 }
+    , { name = "1.5e-7", value = inspect 1.5e-7 }
+    , { name = "1.0e20", value = inspect 1.0e20 }
+    , { name = "1.0e21", value = inspect 1.0e21 }
+    , { name = "1.5e21", value = inspect 1.5e21 }
+    , { name = "whole", value = inspect 1.0 }
+    , { name = "negative whole", value = inspect -42.0 }
+    , { name = "zero", value = inspect 0.0 }
+    , { name = "fraction", value = inspect 1.5 }
+    , { name = "negative fraction", value = inspect -2.25 }
+    , { name = "hundred", value = inspect 100.0 }
+    , { name = "thousandth", value = inspect 0.001 }
+    , { name = "a tenth", value = inspect 0.1 }
+    , { name = "two tenths", value = inspect 0.2 }
+    , { name = "a tenth plus two", value = inspect (0.1 + 0.2) }
+    , { name = "a third", value = inspect (1.0 / 3.0) }
+    , { name = "two thirds", value = inspect (2.0 / 3.0) }
+    , { name = "largest", value = inspect 1.7976931348623157e308 }
+    , { name = "smallest normal", value = inspect 2.2250738585072014e-308 }
+    , { name = "smallest subnormal", value = inspect 5.0e-324 }
+    , { name = "nan", value = inspect nan }
+    , { name = "infinity", value = inspect inf }
+    , { name = "-infinity", value = inspect (negate inf) }
+    , { name = "negative zero", value = inspect -0.0 }
+    , { name = "fromFloat nan", value = String.fromFloat nan }
+    , { name = "fromFloat infinity", value = String.fromFloat inf }
+    , { name = "fromFloat -infinity", value = String.fromFloat (negate inf) }
+    , { name = "fromFloat negative zero", value = String.fromFloat -0.0 }
+    , { name = "fromFloat whole", value = String.fromFloat 1.0 }
+    , { name = "fromFloat 1.0e21", value = String.fromFloat 1.0e21 }
+    , { name = "fromFloat a tenth", value = String.fromFloat 0.1 }
+    ]

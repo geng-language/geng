@@ -149,11 +149,27 @@ void geng_print_int(int32_t value) {
 }
 
 void geng_print_float(double value) {
-    /* R5's pinned `inspect` format and its portable Ryu are A9/R5's work and
-     * are not in the spike (X10). `%.17g` round-trips, which is all the
-     * authored expectations need.
+    /* `representation.md` R5 has two halves and the spike implements one.
+     *
+     * The *layout* -- always a digit either side of the point -- is cheap and
+     * is here, because without it a whole-valued float prints as an integer
+     * and the spike disagrees with `geng-hs` on every such value. That started
+     * mattering when `String.fromFloat` began laying R5 out
+     * (`docs/m1b-ryu.md` §Y6); before it, both sides printed `4`.
+     *
+     * The *digits* are Ryu's and are not here (X10): `%.17g` round-trips but
+     * is not shortest, so this prints `0.10000000000000001` where R5 pins
+     * `0.1`. No spike program has such a value. When §Y7's port lands, the C
+     * side of it replaces this function.
      */
-    printf("%.17g\n", value);
+    char buffer[32];
+    snprintf(buffer, sizeof buffer, "%.17g", value);
+    if (strpbrk(buffer, ".eEn") == NULL) {
+        /* No point, no exponent, and not `nan`/`inf` -- so R5 wants `.0`. */
+        printf("%s.0\n", buffer);
+    } else {
+        printf("%s\n", buffer);
+    }
 }
 
 void geng_print_string(geng_string *value) {

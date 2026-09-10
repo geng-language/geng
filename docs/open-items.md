@@ -1263,11 +1263,32 @@ from a run.
       of headroom under 2^53. 200,000 random 64×64 products checked against
       `BigInt`, zero mismatches.*
 
-      *__What is left is the ordering in §Y8__: `f64_bits` first, then the
-      renderer and `corpus/accept/inspect-floats` in full, then the port —
-      which must move no expectation the renderer pinned. And one thing to run
-      rather than decide: Erlang's `float_to_list(F, [short])`, which R5
-      asserts about and nothing has checked.*
+      *__Step 2 of §Y8 is built__ (§Y10, 2026-09-09). `String.fromFloat` lays
+      out R5 — the point, the thresholds, the `1.0e21` form — over digits that
+      are still `Number::toString`'s, and `corpus/accept/inspect-floats` is
+      written in full, 33 rows. Validated over 3,001,680 doubles: no rendering
+      fails to read back, none violates R5's grammar, and __none gains or loses
+      a digit__, which is the property the port needs. The Gren and the
+      JavaScript transcription that was measured agree on 205 boundary vectors.*
+
+      *__What it cost__: two corpus expectations moved, both whole-valued floats
+      gaining `.0`, and the user-visible half is that `String.fromFloat 123` is
+      `"123.0"` — a `Float` no longer looks like an `Int`. The Core → C spike
+      needed R5's layout too, which is the first time this project has watched
+      two backends disagree about a float: `%.17g` printed `4` where `geng-hs`
+      said `4.0`. Four lines of C, and the comment there now separates the
+      layout half (done) from the digit half (Ryu's).*
+
+      *__And `inspect 0.0` had been `-0.0` since §G43__ (§Y10.3):
+      `isNegativeZero` asked whether `1.0 / f` was infinite rather than
+      negative, and both zeros answer yes. `inspect-format` had the negative row
+      and not the positive one, so nothing asked — a case that pins the
+      exceptional value and not the ordinary one beside it pins nothing.*
+
+      *__What is left__ is §Y7, the port itself: `f64_bits`, the
+      powers-of-five table, `mulShift` over 24-bit limbs, the shortest-digit
+      loop. No row of `inspect-floats` may move when it lands. And Erlang's
+      `float_to_list(F, [short])` is still unrun.*
 
 - [x] **`String.fromFloat` and `inspect` disagree on four values, and R5 says
       they share an implementation** (§Y4, 2026-09-09). R5 pins `inspect` at

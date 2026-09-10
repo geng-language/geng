@@ -329,3 +329,132 @@ anyone concludes from §Y2 that the runtimes agree on digits in general.
 - `corpus/accept/inspect-format` gains the exponent rows it currently avoids:
   it "keeps to values where JavaScript's formatter and R5 agree" (§G43.4), and
   after §Y6 there is no such restriction.
+
+---
+
+## Y10 · The layout is built; the digits are still JavaScript's
+
+§Y8's step 2. `String.fromFloat` lays out `representation.md` R5 — shortest
+round-trip digits, always a digit either side of the point, `1.0e21` past the
+thresholds — and `corpus/accept/inspect-floats` is R6's obligation, written in
+full. **The digits are still `Number::toString`'s**, which is the whole design
+of the ordering: §Y2 measured them to be the ones Ryu will produce, so the
+expectations below are the port's target rather than a stopgap it will have to
+move.
+
+### Y10.1 · What it is
+
+`String.floatLayout` reads `Number::toString`'s output apart into a sign, the
+significant digits, and the exponent of the first of them — the same three
+things Ryu's digit loop produces — and `place` lays them out again. About sixty
+lines in `String.gren`, no new module and no new public name, because §Y4's
+answer made one unnecessary: `Inspect Float` handles its four values and calls
+`String.fromFloat` for everything else, which is the shape it already had.
+
+`Inspect.withDecimalPoint` is gone with it. It existed to patch a `.0` onto a
+whole number and to leave anything containing `e` alone, which is exactly where
+R5's exponent form used to escape.
+
+### Y10.2 · What it cost, measured
+
+**Validated at a scale the corpus cannot reach.** The Gren is transcribed into
+JavaScript and the transcription run over **3,001,680** doubles — three million
+random bit patterns plus a dense sweep of every decade from 10^-330 to 10^310:
+
+| property | failures |
+|---|---|
+| the rendering reads back as the same double | **0** |
+| the rendering matches R5's grammar | **0** |
+| the digit set is unchanged from `Number::toString`'s | **0** |
+
+The third is the one that matters for §Y7: this renderer *rearranges* digits
+and never invents or drops one, so when Ryu supplies the digits instead, the
+layout around them is already right.
+
+**The Gren and the transcription agree**, on 205 boundary vectors — every
+decade from 10^-12 to 10^24 at five mantissas, plus the extremes — which is
+what licenses the three-million-double measurement as evidence about the Gren.
+
+**Two corpus expectations moved, and both are whole-valued floats gaining
+`.0`**: `accept/closed-class-constraint` (`3` → `3.0`, `4` → `4.0`) and
+`accept/float-nan-dict-key` (`Dict.keys` reading `1,2,3` → `1.0,2.0,3.0`). That
+is the public consequence of R5's "always at least one digit each side of the
+point" reaching `String.fromFloat`, and it is the change a user would notice:
+**`String.fromFloat 123` is `"123.0"`, not `"123"`,** and its docstring said the
+latter. A `Float` never looks like an `Int` now, which is the point.
+
+`float-nan-dict-key`'s `divergence.txt` gained a paragraph saying so, because
+stock's transcript now differs on two grounds and only one of them is the NaN
+defect it was written for.
+
+**Every program that calls `String.fromFloat` grew, by about a quarter.** It
+used to be a bare alias for a kernel function, so a program linked one binding
+for it; it is sixty lines of Gren over `firstIndexOf`, `replace`, `toInt`,
+`repeat` and `Array.popFirst` now, and the linker pulls all of that in:
+
+| linked program | bindings before | after | |
+|---|---|---|---|
+| `accept/closed-class-constraint` | 94 | 126 | +34% |
+| `accept/float-nan-dict-key` | 100 | 131 | +31% |
+| `accept/defaulting` | 103 | 132 | +28% |
+| `accept/inferred-constraint` | 109 | 135 | +24% |
+| `accept/inspect-format` | 149 | 167 | +12% |
+
+This is the opposite shape from §G42.2, where a derived instance cost module
+Core and no program anything. A derived instance nothing uses is dead and gets
+dropped; `String.fromFloat` is *called*, so its body is live in every program
+that calls it, and `inspect-format` grows least because it already linked most
+of `String` for other reasons.
+
+Worth carrying into §Y7: **Ryu's powers-of-five table is a few hundred 128-bit
+entries and will link the same way.** A program that prints one float would pay
+for the whole table. Whether that wants a size measurement, a smaller table
+variant, or nothing at all is registered rather than guessed — it is not a
+question this step could answer, because this step has no table.
+
+**The Core → C spike needed the same layout**, which is the first time anything
+in this project has watched the two backends disagree about a float. Its C
+kernel printed `%.17g`, so `4.0` came out `4` while `geng-hs` had started
+saying `4.0`. `geng_print_float` appends `.0` when there is no point and no
+exponent — the *layout* half of R5, four lines — and the comment now says
+explicitly that the *digit* half is still Ryu's and that `%.17g` renders `0.1`
+as `0.10000000000000001`. No spike program has such a value. §Y2's split
+between digits and rendering stopped being an argument and became a diff.
+
+### Y10.3 · `inspect 0.0` had been `-0.0` since §G43
+
+Writing the case found it, which is the fourth time a corpus case has corrected
+the thing it was written against (§G43.4 counted three in R5 alone).
+
+```gren
+isNegativeZero f =
+    f == 0.0 && isInfinite (1.0 / f)
+```
+
+`1.0 / 0.0` is `infinity` and `1.0 / -0.0` is `-infinity`. **Both are infinite**,
+so the predicate answered `True` for both zeros and `inspect 0.0` rendered
+`-0.0` for a milestone. It asks for the sign now.
+
+`corpus/accept/inspect-format` is where this should have been caught and is why
+it was not: it had a `Float, negative zero` row and no plain zero row, so the
+only value that could have failed was the one that was right. It has both now.
+A case that pins the *exceptional* value and not the ordinary one beside it
+pins nothing — the ordinary one is the control.
+
+### Y10.4 · What is left
+
+- **§Y7, the port.** `f64_bits`, the powers-of-five table, `mulShift` over the
+  24-bit limbs §Y5 measured, the shortest-digit loop. `place` and the wrappers
+  do not move, and **no row of `corpus/accept/inspect-floats` may move** — that
+  is what §Y10.2's third measurement is for.
+- **The table's link cost** (§Y10.2). Ryu's powers of five are a few hundred
+  128-bit entries and every program that prints a float will link them, on top
+  of the quarter this step already added. Measure it when the table exists;
+  do not design around it before then.
+- **Erlang's `float_to_list(F, [short])`** against the same vectors, still
+  unrun and still the thing that decides how much §Y7 is worth (§Y8).
+- **`String.fromFloat`'s docstring said `String.fromFloat 123 == "123"`** and
+  now says `"123.0"`. If that is the wrong trade it is cheap to reverse — it is
+  the last branch of `place` — but it is R5's rule and reversing it would mean
+  `fromFloat` and `inspect` disagreeing about finite values too, which §Y4
+  decided against.
