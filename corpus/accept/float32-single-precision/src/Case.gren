@@ -1,0 +1,103 @@
+module Case exposing (results)
+
+import Float32
+
+{-| `docs/arithmetic.md` A8: a `Float32` is an IEEE 754 binary32, so every
+operation on one rounds to single precision.
+
+**The rows are the same arithmetic twice**, once at `Float` and once at
+`Float32`, because the point of the type is that the two disagree: `0.1 + 0.2`
+is `0.30000000000000004` at 53 bits of significand and `0.30000001192092896` at
+24. A backend that stored a `Float32` as a double and never rounded would pass
+every row with the `Float` answer, so the case is written to make that failure
+loud rather than plausible.
+
+**A literal is rounded once, at compile time** (D149). `narrow` below is a
+`Float32` written as digits, and `0.1 : Float32` is not the double `0.1` sitting
+in a `Float32` -- it is the binary32 nearest `0.1`, which is a different number,
+and the frontend is where it becomes one.
+
+**A2's totalized `Eq` and `Ord` hold at this width too**: all NaNs are one
+equivalence class, they sort after every other value, and `-0.0` equals `0.0`.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "literal 0.1", value = shown narrow }
+    , { name = "fromFloat 0.1", value = shown (Float32.fromFloat 0.1) }
+    , { name = "0.1 + 0.2 at Float", value = String.fromFloat (0.1 + 0.2) }
+    , { name = "0.1 + 0.2 at Float32", value = shown (narrow + twoTenths) }
+    , { name = "1 / 3 at Float", value = String.fromFloat (1 / 3) }
+    , { name = "1 / 3 at Float32", value = shown (one / three) }
+    , { name = "16777217 rounds", value = shown (Float32.fromFloat 16777217) }
+    , { name = "largest", value = shown (Float32.fromFloat 3.4028234663852886e38) }
+    , { name = "1.0e40 overflows", value = shown (Float32.fromFloat 1.0e40) }
+    , { name = "2 ^ 10", value = shown (two ^ ten) }
+    , { name = "negate 1.5", value = shown (negate threeHalves) }
+    , { name = "isNaN (0 / 0)", value = showBool (isNaN (zero / zero)) }
+    , { name = "isNaN 1", value = showBool (isNaN one) }
+    , { name = "isInfinite (1 / 0)", value = showBool (isInfinite (one / zero)) }
+    , { name = "nan == nan", value = showBool (zero / zero == zero / zero) }
+    , { name = "nan == 1", value = showBool (zero / zero == one) }
+    , { name = "nan > 1", value = showBool (zero / zero > one) }
+    , { name = "-0.0 == 0.0", value = showBool (negate zero == zero) }
+    , { name = "0.1 < 0.2", value = showBool (narrow < twoTenths) }
+    ]
+
+
+{-| A `Float32` rendered through the widening, because `inspect`'s `0.1f32` row
+is R5's and lands with the suffixed literals at §I8 step 5. Widening is exact,
+so what this prints is the binary32 value written out in full as the double it
+also is.
+-}
+shown : Float32 -> String
+shown f =
+    String.fromFloat (Float32.toFloat f)
+
+
+showBool : Bool -> String
+showBool b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+narrow : Float32
+narrow =
+    0.1
+
+
+twoTenths : Float32
+twoTenths =
+    0.2
+
+
+zero : Float32
+zero =
+    0
+
+
+one : Float32
+one =
+    1
+
+
+two : Float32
+two =
+    2
+
+
+three : Float32
+three =
+    3
+
+
+ten : Float32
+ten =
+    10
+
+
+threeHalves : Float32
+threeHalves =
+    1.5

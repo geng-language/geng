@@ -628,10 +628,15 @@ speculation compiled into the compiler and checked by nothing, so those
 primitives have no entry and a `@prim` naming one is `PRIMITIVE NOT AVAILABLE
 YET`. Each entry lands with the Geng type it names.
 
-The four widths are the exception that costs nothing: `i64_add` has an entry
+~~The four widths are the exception that costs nothing: `i64_add` has an entry
 saying `Int64 -> Int64 -> Int64` even though `Basics.Int64` does not exist yet,
 because a declaration cannot mention a type `core` has not declared and the
-entry is therefore unreachable rather than wrong.
+entry is therefore unreachable rather than wrong.~~ ***They exist as of
+2026-09-10*** (`m1b-int.md` §I13), so those entries are reached, `core` declares
+a binding at every one of them, and `Generate.CoreJS.Prim` has the JavaScript.
+What is still a hole is the four `*_bits` conversions: nothing declares them,
+because taking a float apart is A9's requirement and `m1b-ryu.md` §Y7's port is
+what will need it.
 
 #### A saturated call to a primitive binding *is* the primitive
 

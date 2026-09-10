@@ -1,0 +1,273 @@
+module Case exposing (results)
+
+import Bitwise
+import Int64
+import UInt32
+import UInt64
+
+{-| D2's three integer types beside `Int`, exercised through the four class
+instances each of them has.
+
+**Nothing here is qualified but the conversions.** `+`, `//`, `remainderBy`,
+`modBy`, `^`, `==`, `<` and `Bitwise.shiftLeftBy` are the same names at every
+width, because `Num`, `Integral`, `Ord` and `Bitwise.Bits` are classes with a
+member per width rather than a module per width. That is A5's argument for a
+class made visible: this file would otherwise be three copies of itself.
+
+**A rendering is written here rather than imported.** `inspect` pins R5's
+suffixed forms -- `42i64`, `42u32` -- and does not have them yet; they land
+with the suffixed literals at §I8 step 5. So the decimal digits are produced by
+repeated division at the width itself, which is the same `//` and `remainderBy`
+the rows below are about, and means a wrong quotient shows up as a wrong digit
+rather than as a hidden one.
+-}
+results : Array { name : String, value : String }
+results =
+    int64Rows ++ uint32Rows ++ uint64Rows
+
+
+int64Rows : Array { name : String, value : String }
+int64Rows =
+    [ { name = "i64 Int64.maxValue", value = showInt64 Int64.maxValue }
+    , { name = "i64 Int64.minValue", value = showInt64 Int64.minValue }
+    , { name = "i64 maxValue + 1", value = showInt64 (Int64.maxValue + one64) }
+    , { name = "i64 minValue - 1", value = showInt64 (Int64.minValue - one64) }
+    , { name = "i64 minValue // -1", value = showInt64 (Int64.minValue // negate one64) }
+    , { name = "i64 2147483647 * 2147483647", value = showInt64 (bigInt64 * bigInt64) }
+    , { name = "i64 7 // 0", value = showInt64 (seven64 // zero64) }
+    , { name = "i64 remainderBy 0 7", value = showInt64 (remainderBy zero64 seven64) }
+    , { name = "i64 -5 // 4", value = showInt64 (negate five64 // four64) }
+    , { name = "i64 divFloor 4 -5", value = showInt64 (divFloor four64 (negate five64)) }
+    , { name = "i64 remainderBy 4 -5", value = showInt64 (remainderBy four64 (negate five64)) }
+    , { name = "i64 modBy 4 -5", value = showInt64 (modBy four64 (negate five64)) }
+    , { name = "i64 2 ^ 62", value = showInt64 (two64 ^ 62) }
+    , { name = "i64 2 ^ 63", value = showInt64 (two64 ^ 63) }
+    , { name = "i64 shiftLeftBy 63 1", value = showInt64 (Bitwise.shiftLeftBy 63 one64) }
+    , { name = "i64 shiftLeftBy 64 1", value = showInt64 (Bitwise.shiftLeftBy 64 one64) }
+    , { name = "i64 shiftRightBy 64 -1", value = showInt64 (Bitwise.shiftRightBy 64 (negate one64)) }
+    , { name = "i64 shiftRightZfBy 1 -1", value = showInt64 (Bitwise.shiftRightZfBy 1 (negate one64)) }
+    , { name = "i64 complement 0", value = showInt64 (Bitwise.complement zero64) }
+    , { name = "i64 Int64.toInt maxValue", value = String.fromInt (Int64.toInt Int64.maxValue) }
+    , { name = "i64 Int64.toInt minValue", value = String.fromInt (Int64.toInt Int64.minValue) }
+    , { name = "i64 Int64.toInt (fromInt -42)", value = String.fromInt (Int64.toInt (Int64.fromInt (negate 42))) }
+    , { name = "i64 Int64.toIntWrap maxValue", value = String.fromInt (Int64.toIntWrap Int64.maxValue) }
+    , { name = "i64 Int64.toIntChecked maxValue", value = showMaybeInt (Int64.toIntChecked Int64.maxValue) }
+    , { name = "i64 Int64.toIntChecked (fromInt -42)", value = showMaybeInt (Int64.toIntChecked (Int64.fromInt (negate 42))) }
+    , { name = "i64 Int64.toFloat (fromInt 42)", value = String.fromFloat (Int64.toFloat (Int64.fromInt 42)) }
+    , { name = "i64 Int64.toFloat maxValue", value = String.fromFloat (Int64.toFloat Int64.maxValue) }
+    ]
+
+
+uint32Rows : Array { name : String, value : String }
+uint32Rows =
+    [ { name = "u32 UInt32.maxValue", value = showUInt32 UInt32.maxValue }
+    , { name = "u32 UInt32.minValue", value = showUInt32 UInt32.minValue }
+    , { name = "u32 maxValue + 1", value = showUInt32 (UInt32.maxValue + one32) }
+    , { name = "u32 0 - 1", value = showUInt32 (zero32 - one32) }
+    , { name = "u32 3000000000 * 3", value = showUInt32 (threeBillion * three32) }
+    , { name = "u32 maxValue // 10", value = showUInt32 (UInt32.maxValue // ten32) }
+    , { name = "u32 remainderBy 10 maxValue", value = showUInt32 (remainderBy ten32 UInt32.maxValue) }
+    , { name = "u32 divFloor 10 maxValue", value = showUInt32 (divFloor ten32 UInt32.maxValue) }
+    , { name = "u32 shiftRightBy 1 maxValue", value = showUInt32 (Bitwise.shiftRightBy 1 UInt32.maxValue) }
+    , { name = "u32 shiftRightZfBy 1 maxValue", value = showUInt32 (Bitwise.shiftRightZfBy 1 UInt32.maxValue) }
+    , { name = "u32 complement 0", value = showUInt32 (Bitwise.complement zero32) }
+    , { name = "u32 UInt32.fromIntWrap -1", value = showUInt32 (UInt32.fromIntWrap (negate 1)) }
+    , { name = "u32 UInt32.fromInt -1", value = showUInt32 (UInt32.fromInt (negate 1)) }
+    , { name = "u32 UInt32.fromIntChecked -1", value = showMaybeUInt32 (UInt32.fromIntChecked (negate 1)) }
+    , { name = "u32 UInt32.toIntWrap maxValue", value = String.fromInt (UInt32.toIntWrap UInt32.maxValue) }
+    , { name = "u32 UInt32.toInt maxValue", value = String.fromInt (UInt32.toInt UInt32.maxValue) }
+    , { name = "u32 UInt32.toIntChecked maxValue", value = showMaybeInt (UInt32.toIntChecked UInt32.maxValue) }
+    , { name = "u32 UInt32.toFloat maxValue", value = String.fromFloat (UInt32.toFloat UInt32.maxValue) }
+    ]
+
+
+uint64Rows : Array { name : String, value : String }
+uint64Rows =
+    [ { name = "u64 UInt64.maxValue", value = showUInt64 UInt64.maxValue }
+    , { name = "u64 maxValue + 1", value = showUInt64 (UInt64.maxValue + one64u) }
+    , { name = "u64 0 - 1", value = showUInt64 (zero64u - one64u) }
+    , { name = "u64 maxValue // 10", value = showUInt64 (UInt64.maxValue // ten64u) }
+    , { name = "u64 remainderBy 10 maxValue", value = showUInt64 (remainderBy ten64u UInt64.maxValue) }
+    , { name = "u64 shiftRightBy 1 maxValue", value = showUInt64 (Bitwise.shiftRightBy 1 UInt64.maxValue) }
+    , { name = "u64 UInt64.fromIntWrap -1", value = showUInt64 (UInt64.fromIntWrap (negate 1)) }
+    , { name = "u64 UInt64.fromInt -1", value = showUInt64 (UInt64.fromInt (negate 1)) }
+    , { name = "u64 UInt64.toIntWrap maxValue", value = String.fromInt (UInt64.toIntWrap UInt64.maxValue) }
+    , { name = "u64 UInt64.toInt maxValue", value = String.fromInt (UInt64.toInt UInt64.maxValue) }
+    , { name = "u64 UInt64.toFloat maxValue", value = String.fromFloat (UInt64.toFloat UInt64.maxValue) }
+    ]
+
+
+
+-- THE CONSTANTS
+--
+-- A literal takes its width from its type, so each of these *is* a value of the
+-- width its annotation names -- no conversion runs. They are named rather than
+-- written inline only where an expression would otherwise have no annotation to
+-- read the width from.
+
+
+zero64 : Int64
+zero64 =
+    0
+
+
+one64 : Int64
+one64 =
+    1
+
+
+two64 : Int64
+two64 =
+    2
+
+
+four64 : Int64
+four64 =
+    4
+
+
+five64 : Int64
+five64 =
+    5
+
+
+seven64 : Int64
+seven64 =
+    7
+
+
+bigInt64 : Int64
+bigInt64 =
+    2147483647
+
+
+zero32 : UInt32
+zero32 =
+    0
+
+
+one32 : UInt32
+one32 =
+    1
+
+
+three32 : UInt32
+three32 =
+    3
+
+
+ten32 : UInt32
+ten32 =
+    10
+
+
+threeBillion : UInt32
+threeBillion =
+    3000000000
+
+
+zero64u : UInt64
+zero64u =
+    0
+
+
+one64u : UInt64
+one64u =
+    1
+
+
+ten64u : UInt64
+ten64u =
+    10
+
+
+
+-- RENDERING
+
+
+{-| The decimal digits of an `Int64`.
+
+The recursion runs over **non-positive** values so that `minValue` has a home:
+`negate Int64.minValue` is `Int64.minValue` again (A6), so a routine that starts
+by taking an absolute value cannot print the one value most worth printing.
+-}
+showInt64 : Int64 -> String
+showInt64 n =
+    if n < zero64 then
+        "-" ++ digitsInt64 n
+
+    else
+        digitsInt64 (negate n)
+
+
+digitsInt64 : Int64 -> String
+digitsInt64 n =
+    let
+        quotient =
+            n // ten64
+
+        digit =
+            String.fromInt (Int64.toInt (negate (remainderBy ten64 n)))
+    in
+    if quotient == zero64 then
+        digit
+
+    else
+        digitsInt64 quotient ++ digit
+
+
+ten64 : Int64
+ten64 =
+    10
+
+
+showUInt32 : UInt32 -> String
+showUInt32 n =
+    let
+        quotient =
+            n // ten32
+
+        digit =
+            String.fromInt (UInt32.toInt (remainderBy ten32 n))
+    in
+    if quotient == zero32 then
+        digit
+
+    else
+        showUInt32 quotient ++ digit
+
+
+showUInt64 : UInt64 -> String
+showUInt64 n =
+    let
+        quotient =
+            n // ten64u
+
+        digit =
+            String.fromInt (UInt64.toInt (remainderBy ten64u n))
+    in
+    if quotient == zero64u then
+        digit
+
+    else
+        showUInt64 quotient ++ digit
+
+
+showMaybeInt : Maybe Int -> String
+showMaybeInt m =
+    when m is
+        Just n ->
+            "Just " ++ String.fromInt n
+
+        Nothing ->
+            "Nothing"
+
+
+showMaybeUInt32 : Maybe UInt32 -> String
+showMaybeUInt32 m =
+    when m is
+        Just n ->
+            "Just " ++ showUInt32 n
+
+        Nothing ->
+            "Nothing"

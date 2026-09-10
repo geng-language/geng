@@ -248,7 +248,7 @@ Answered in review on 2026-09-09, the day the survey was written:
 | | question | answer |
 |---|---|---|
 | **§I3** | what a closed class's instances are | **`core` writes them.** Ordinary `class`/`instance` declarations; §8.3 plus a new refusal for a first-party package that is not `core` is what closes them |
-| **§I8.2** | four modules or four types in `Basics` | **four new modules** — `Int64`, `UInt32`, `UInt64`, `Float32` |
+| **§I8.2** | four modules or four types in `Basics` | **four new modules** — `Int64`, `UInt32`, `UInt64`, `Float32`; and the *instances* turned out to be `Basics`'s and `Bitwise`'s, D148 |
 | **§I8.3** | `LIntLegacy`'s users at the flag day | **convert with a range check**, rather than rejecting the source first |
 | **§I8.4** | D2 before Ryu | **stands**; §Y5's limbs are not written |
 
@@ -263,8 +263,13 @@ and `Math` — a module per concern rather than a bag.
 
 The **type** still lives in `Basics`, the way `Int` and `Float` do, because
 `Num a` and the literal defaulting rule name them and `Basics` is beneath
-everything. `Int64` the module re-exposes `Int64` the type, which is what
-`String` does for `String`.
+everything. ~~`Int64` the module re-exposes `Int64` the type, which is what
+`String` does for `String`.~~ **Neither half of that sentence is true** (§I13.1):
+`String` *declares* its own type, nothing in `core` re-exports an imported one,
+and none of this is needed — `Basics` is a default import, so `Int64` is in
+scope unqualified everywhere without `import Int64`. The real reason the type is
+`Basics`'s is D148: a closed class's instances must live in the module that
+declares the class, and `Basics` cannot import a module that imports `Basics`.
 
 **§I8.3, convert with a range check.** So the flag day is: `Core.Lower.Literal`
 stops emitting `LIntLegacy` and emits `LInt` with D63's range check, every one
@@ -292,7 +297,9 @@ canonicalization.
 3. **`Integral`, `Fractional`, `Bits`**, and A3/A6/A7's answers with them.
    Three of the four corpus cases turn green here.
 4. **The four modules**, their `@prim` declarations, their instances, and A10's
-   conversion families.
+   conversion families. **Half done 2026-09-10, §I13, D148–D150** — the types,
+   every instance, and the conversions to and from `Int`; A10's sized-to-sized
+   pairs and its float-to-integer family are what is left (§I13.8).
 5. **Suffixed literals** (§I5), in both parsers, and
    `corpus/accept/suffixed-literals`.
 6. **The flag day**: `LIntLegacy` deleted, the range check on, `Time.Posix` and
@@ -980,6 +987,11 @@ invalidate each other's artifacts and the failure looks exactly like a cache bug
 
 ### I12.8 · Next
 
+***Done 2026-09-10, §I13 (D148, D149, D150)*** — in half: the types, every
+instance, and the conversions to and from `Int`. What the three bullets below
+said to carry all came true, and one of them came true the other way round; see
+§I13.1.
+
 §I8's step 4: the four modules, their `@prim` declarations, their instances and
 A10's conversion families. `Type.Class.members` is where each width goes and
 `Canonicalize.Module` makes a width without an instance a compile error in
@@ -1001,3 +1013,310 @@ Three things step 4 should carry:
   the class says so. `instance Bits Int64` needs `64`, which is the first time
   `minValue`/`maxValue`-shaped per-width constants matter, and §I8.2 already
   puts those in the four modules.
+
+---
+
+## I13 · The four types arrive — **DONE, 2026-09-10 (D148, D149, D150)**
+
+§I8's step 4: `Int64`, `UInt32`, `UInt64` and `Float32` are Gren types, every
+class instance §1.2 promises is written, and each width has a module holding its
+bounds and its conversions to and from `Int`. `corpus/accept/sized-integer-widths`
+is 56 rows of the three integer widths and `corpus/accept/float32-single-precision`
+is 19 of the fourth.
+
+What is *not* here is the rest of A10's table — the conversions between two
+sized types, and the float-to-integer family — and §I13.8 says why that is the
+line.
+
+Three decisions, and the middle one is the one that was not in the plan.
+
+### I13.1 · D148 · A closed class's instances live where the class does, and that is why four types are declared in `Basics`
+
+**D148: the four types are declared in `Basics`, all six `Num` instances and all
+four `Integral` ones are written there, `Bits`' four are written in `Bitwise`,
+and the four modules named after the types hold no instance at all.**
+
+§I8.2 decided four modules and said the *types* stay in `Basics` "because
+`Num a` and the literal defaulting rule name them". That reason turns out to be
+weaker than it looks — `Type.Class.members` holds a qualified name and would
+just as happily hold `Int64.Int64` — and a stronger one was already in the
+compiler:
+
+> `Canonicalize.Module.checkClosedClassesCovered` checks that every member of a
+> closed class **declared in this module** has an instance **in this module**.
+
+That is `classes.md` §1.2's third rule as built at D144, and it is §G43.3's
+lesson made mechanical: the membership table and `core`'s instances are two
+statements of one fact, and the check is what stops them coming apart. It also
+decides where the instances go, because `Basics` cannot import a module that
+imports `Basics`. So `instance Num Int64` is `Basics`'s, its body needs
+`i64_add`, and the `@prim` declarations follow it there.
+
+The four modules are not empty and are not a fiction: they hold `minValue`,
+`maxValue` and A10's conversion families, which is what §I8.2 said they were
+for. What moved is only the instances.
+
+**§I8.2's supporting example was wrong and is worth correcting.** It said
+"`Int64` the module re-exposes `Int64` the type, which is what `String` does for
+`String`". `String` does not do that — `String.gren` *declares* `type String`,
+and so does `Char.gren`. There is no re-export of an imported type anywhere in
+`core`, and the four modules do not need one: `Basics` is a default import
+outside `core`, so `Int64` is in scope unqualified in every program without
+`import Int64` being written at all. A width that had to be imported before it
+could appear in a type annotation would be a width nobody used.
+
+### I13.2 · D149 · A numeric literal takes its width from its type
+
+**D149: `Core.Lower.Literal` is given the node's solved type, and a float
+literal is `Fractional a => a` rather than `Float`.**
+
+This was not in §I8's six steps and it is not optional. Until step 4 there were
+two numeric types and both were JavaScript numbers, so a literal could be
+lowered without asking what it was: `Core.Lower.Literal.int` took an `Int` and
+returned `LIntLegacy`, full stop. The moment `Int64` is a member of `Num`, the
+`1` in
+
+```gren
+count : Int64
+count =
+    1
+```
+
+has to be the JavaScript `1n`, and the old lowering emits `1`. On JavaScript
+that is a `TypeError` at the first arithmetic — `Cannot mix BigInt and other
+types` — which is loud. At `Float32` it would have been silent: the double `0.1`
+sitting in a `Float32` is a different number from the binary32 nearest a tenth,
+and nothing would have said so.
+
+So both literal lowerings take the type. `Core.AST` already had the
+constructors — `LInt64`, `LUInt32`, `LUInt64`, `LFloat32`, with wire codes, from
+M1a — and this is what finally produces them; `harness/wire/COVERAGE.txt` went
+from "4 of 9 encoded, 5 the corpus cannot reach" to "8 of 9". The one still at
+zero is `LInt`, which is the flag day's (step 6).
+
+**A `Float32` literal is rounded at compile time.** `realToFrac` from the
+exactly-read `Double` to a `Float` is the round-to-nearest that
+`Math.fround` would do, done once in the frontend. `0.1 : Float32` is the
+binary32, and the corpus row that says so is `literal 0.1 = 0.10000000149011612`.
+
+**The float literal's type is the other half, and it is a type-checker change.**
+`Can.Float` was constrained to `Type.float` outright, which is what Elm does and
+was right while there was one fractional type. `1.5 : Float32` has to be
+writable, so a float literal is now a fresh variable constrained by
+`Fractional` — and `classes.md` §0 already says what an unresolved one becomes:
+"a defaultable variable becomes `Float` if `Fractional` is among its
+constraints" is a sentence about exactly this variable, written a milestone
+before the variable existed. `Fractional` alone rather than `{Num, Fractional}`,
+because any arithmetic the literal takes part in unions `Num` in at the
+operator, and D146 says the entailment may not be assumed anywhere else either.
+
+Nothing in the REPL gate or the corpus moved for it: `1.5` was a `Float` and
+still is, by defaulting rather than by fiat.
+
+### I13.3 · The hole D149 leaves, and why it is registered rather than closed
+
+**A literal whose type is still a *variable* has no width to read.** The body of
+
+```gren
+double : Num a => a -> a
+double x =
+    x + 1
+```
+
+is legal Gren, and the `1` in it is a JavaScript number at every member. There
+is no honest answer available here: `classes.md` §0 closes an **ambiguous**
+numeric variable and a rigid one is not ambiguous, and `Num` has no `fromInt`
+method for a witness to carry the way Haskell's `fromInteger` does. So the `Int`
+case is what such a literal gets, which is what it got before D149 and is wrong
+at three of the six members.
+
+**`core` has exactly one such function and it survives by an accident worth
+naming.** `Math.abs : (Num a, Ord a) => a -> a` is `if n < 0 then -n else n`.
+The `0` is a JavaScript number and the value may be a `BigInt`, and it works —
+because JavaScript's `<` compares a BigInt to a number *numerically*, and `<`
+is the only thing `abs` asks. `==` would not: `1n === 1` is `False`, and
+`Eq Int64`'s method is `===`. The rule is that a polymorphic literal is
+numerically right and representationally wrong, and JavaScript's `===` is where
+that shows.
+
+Registered in `docs/open-items.md`. The candidates are a `fromInt` method on
+`Num` (correct, and it makes a literal at a rigid variable a witness projection
+the elaborator has to be taught to insert), or refusing such a literal outright
+(which costs `Math.abs` and every generic numeric helper a user might write).
+Neither is step 4's, and step 5's suffixed literals do not touch it: a suffix
+*pins* a width and this is about a literal that has none.
+
+### I13.4 · D150 · A conversion lives in the sized type's module
+
+**D150: every conversion is named for the direction it goes and lives in the
+module of the non-default type — `Int64.fromInt` and `Int64.toInt`, not
+`Int64.fromInt` and `Int.fromInt64`.**
+
+A10 wrote the second spelling: "`Int64` alone carries `fromInt`, `fromUInt32`,
+and the `Int` module carries `fromInt64`, `fromInt64Wrap`, `fromInt64Checked`".
+There is no `Int` module and there is no `Float` module — those two types are
+`Basics`'s, and `Basics` is imported unqualified by every program, so
+`Basics.fromInt64` would put a bare `fromInt64` in everyone's namespace. The
+choices were to invent two more modules or to name the direction, and naming the
+direction is also *fewer names*: `Int64.toInt` and `Int.fromInt64` would have
+been one function with two spellings.
+
+A10's substance is unchanged and is what the modules implement:
+
+| | | |
+|---|---|---|
+| lossless widening | `Int64.fromInt` | total and exact; one name |
+| lossy narrowing | `Int64.toInt`, `.toIntWrap`, `.toIntChecked` | saturate, low bits, `Maybe` |
+| lossy but total | `Int64.toFloat`, `UInt64.toFloat` | rounds to nearest, ties to even; no `*Wrap` sibling, because there is nothing for it to saturate at |
+
+**The saturating name is the plain one and that is the whole point.** A
+conversion that silently turns a large positive into a negative is the `Time` bug
+class D2 exists to end, so a caller who wants the low bits says `Wrap` and reads
+it in review.
+
+`UInt32.toFloat` is the one composed conversion: `Core.Prim` has no `u32_to_f64`,
+so it widens to `Int64` first. That is exact at 32 bits of magnitude by any
+path, and the path through the widest integer is the one every backend already
+has.
+
+### I13.5 · The five representations, and what the generic `pow` cost
+
+`Generate.CoreJS.Prim` is where the widths become JavaScript, and the table is
+the whole of what that module knows that the rest of the compiler does not:
+
+| type | JavaScript value | the wrap |
+|---|---|---|
+| `Int` | number | `x \| 0` |
+| `UInt32` | number | `x >>> 0` |
+| `Int64` | BigInt | `BigInt.asIntN(64, x)` |
+| `UInt64` | BigInt | `BigInt.asUintN(64, x)` |
+| `Float32` | number | `Math.fround(x)` |
+
+The wrap is applied where the operation can leave the range and nowhere else:
+`&`, `|`, `^`, `%` and `>>` on a BigInt cannot, and neither can `~` on a signed
+one. A 64-bit shift widens its count with `BigInt(n)`, because A5 makes a shift
+count an `Int` at every width and JavaScript refuses to mix the two in one
+operator. `i64_ushr` is the one operation with no host instruction — BigInt has
+no `>>>`, an arbitrary-precision integer having no top bit to shift into — so it
+is the unsigned reinterpretation, a shift, and back.
+
+**The measurement, and it changed the code.** A7's square-and-multiply is
+written once for all four integer widths, as
+`powIntegral : (Num a, Eq a, Ord a) => …`. The first version of it took no
+division argument and used `//` and `remainderBy`, which are total and needed
+none — and that put **`Integral Int` in the linked set of every program that
+says `+`**, because a witness is one binding and `pow` is a field of it.
+Measured on the smallest program in the corpus: **+8 bindings and +5 record
+fields**, to reach a guard against a divisor of `2`.
+
+Handing the raw `i32_div` and `i32_rem` in instead — their precondition is a
+non-zero divisor and `two` is the only divisor they ever see — costs this:
+
+| case | bindings | fields |
+|---|---|---|
+| `append-class` | 113 → 114 | 53 → 54 |
+| `int-wrapping` | 105 → 106 | 50 → 51 |
+| `closed-class-constraint` | 150 → 151 | 56 → 57 |
+| `inferred-constraint` | 160 → 161 | 56 → 57 |
+| `pow-negative-exponent` | 99 → **104** | 45 → **51** |
+
+Every program pays one binding and one field: `$i$Num$Int$pow` splits out of the
+witness record it is a field of, because its body takes a `Num a` witness and at
+`Int` that witness is the record — a new recursive group,
+`Basics.$i$Num$Int, Basics.$i$Num$Int$pow`. Only the program that actually uses
+`^` pays the other four, and those are the `Eq Int` and `Ord Int` witness
+*records* having to exist: a monomorphic `powInt` let the elaborator resolve
+`eq` and `lt` to direct calls, and a generic one projects them out of a witness.
+
+**The general rule, stated because it will come up again:** replacing a
+monomorphic helper with a generic one converts resolved method calls into
+witness projections, so the witness records it needs stop being droppable. That
+is the price of one implementation instead of four, it is paid per class the
+helper names, and it is worth checking which classes a helper *needs* before
+reaching for the convenient one.
+
+### I13.6 · The two corpus cases, and what they had to work around
+
+`accept/sized-integer-widths` and `accept/float32-single-precision` are
+`requires: ["classes", "sized-numeric-types"]` — a new feature name, because
+stock Gren has no such types and cannot compile the source at all. That is a
+**skip**, not a divergence: there is nothing for a divergence record to record.
+It is the second time steps 4–6's shape has shown up in the corpus (§I12.6 was
+the first), and it is the expected one: the API migration goes dark on stock by
+construction.
+
+**A rendering had to be written inside the case.** R5 pins `42i64` and `42u32`
+and `inspect` does not have those rows yet — they land with the suffixed
+literals at step 5, which is where §I9 already put them. So the case produces
+decimal digits by repeated division at the width itself. That is not a
+workaround so much as a second test: a wrong quotient shows up as a wrong digit
+rather than as a hidden one, and `Int64.minValue` forced the recursion to run
+over *non-positive* values, because `negate Int64.minValue` is
+`Int64.minValue` again (A6) and a routine that starts by taking an absolute
+value cannot print the one value most worth printing.
+
+**`Float32`'s case is the same arithmetic twice.** `0.1 + 0.2` is
+`0.30000000000000004` at 53 bits of significand and `0.30000001192092896` at 24.
+A backend that stored a `Float32` as a double and never rounded would pass every
+row with the `Float` answer, so the case is written to make that failure loud.
+
+**Two bounds are written as expressions, and that is a frontend limit worth
+recording.** `Int64.minValue` is `Bitwise.complement maxValue` and
+`UInt64.maxValue` is `Bitwise.complement 0`, because `Can.Int` holds a machine
+`Int`: `9223372036854775808` — one past `maxBound` — cannot be written down even
+though its negation is a perfectly good `Int64`, and every `UInt64` above
+`2^63 - 1` is out of reach the same way. D63's range check at step 6 has to
+widen that field before a suffixed `18446744073709551615u64` can exist.
+Registered.
+
+### I13.7 · What the gates said
+
+Eight gates, all green.
+
+| gate | before | after |
+|---|---|---|
+| `run.py` | 285 case-runs, 22 divergences | **295**, 22 |
+| `core-golden.py` | 43 items | **45** |
+| `cache.py` | 42 checks | **44** |
+| `fmt.py` | 85 sources | **86** |
+| `wire.py` | 101 modules | **106** |
+| `spike.py` | 7 of 7 | 7 of 7 |
+| `repl.py` | 0/20 agree, 20 known | unchanged |
+| the fork's suite | 342 examples | **345** |
+
+Five `core-golden` link reports moved, and §I13.5 is the whole of why.
+`deps.sha256` gained four modules and `Basics` and `Bitwise` changed hash.
+`harness/wire/COVERAGE.txt` gained four literal constructors, and three stale
+"no producer" reasons were deleted with them — `prim`, `wit_lam` and `wit_app`
+have had producers since §I10 and §G26 and the report was still explaining their
+absence.
+
+`spike.py` did not move and could not have: §X10 keeps `core` off the C
+backend, and no spike program names a width. The C kernel still has no
+`geng_prim_i64_add`, **by design** — §X5 makes the kernel budget "only names the
+linker reports as missing", so writing one before a spike program needs it would
+fail the gate rather than pass it.
+
+### I13.8 · Next
+
+**Step 4 is not finished; A10's third shape and the sized-to-sized pairs are
+left.** The line drawn here is that a width can be *entered and left from
+`Int`*, which is a complete idea and is what `int64-migration.md` M5's table
+actually needs — every signature in it crosses between `Int` and one sized type.
+What is left is the twelve ordered pairs among the four integer types that do
+not involve `Int`, and `truncate`/`round`/`floor`/`ceiling` at each of the four,
+which are A10's float-to-integer family and want saturation and `NaN -> 0`
+written once. Both are mechanical and both want a corpus case of their own.
+
+Then step 5 (suffixed literals) and step 6 (the flag day). Three things to
+carry:
+
+- **R5's suffix rows are `Inspect`'s and they are step 5's**, with
+  `accept/suffixed-literals`. They need a decimal rendering of a 64-bit value in
+  `core`, which is also `String.fromInt64`'s, and the corpus case written here
+  has a working one to read.
+- **`Can.Int` holds a machine `Int`.** D63's range check has to widen it, or
+  `18446744073709551615u64` cannot be parsed. §I13.6.
+- **The C kernel and a spike program go together.** `i64_add` is `int64_t` and
+  is not interesting; what makes it testable is a spike program that needs it,
+  and §X5's budget makes writing the kernel function first a failure.

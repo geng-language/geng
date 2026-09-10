@@ -1095,16 +1095,9 @@ def table(counts: dict[str, int], total: int) -> list[str]:
 # build is a different fact from a node nothing in the compiler can emit, and a
 # report that shows them the same way is worse than no report.
 NO_PRODUCER = {
-    "prim": "D81 keeps @prim out of M1a; Core.Lower.Expression emits no EPrim",
     "ty_lam": "specialization is M1b's; the frontend emits no type abstraction",
     "ty_app": "specialization is M1b's",
-    "wit_lam": "specialization is M1b's; there are no witnesses yet",
-    "wit_app": "specialization is M1b's",
-    "i32": "D2's 32-bit Int is M1b's; every integer literal is int_legacy today",
-    "i64": "D2 is M1b's",
-    "u32": "D2 is M1b's",
-    "u64": "D2 is M1b's",
-    "f32": "Float32 is M1b's; every float literal is f64 today",
+    "i32": "an Int literal is still int_legacy; D2's flag day at m1b-int.md \u00a7I8 step 6 is what replaces it",
 }
 
 # Nodes whose producer is a Core->Core pass, which C11 gives M1a none of by

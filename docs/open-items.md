@@ -825,8 +825,67 @@ from a run.
       does. __Write a case against an operator where one exists__ — steps 4–6
       are the broad API migration and this is how it goes dark.*
 
-      *The paragraphs below are the survey as written, and steps 4–6 are
-      unchanged by steps 1 to 3.*
+      ***Step 4, the four types, landed 2026-09-10 in half*** (§I13, D148,
+      D149, D150). `Int64`, `UInt32`, `UInt64` and `Float32` are Gren types;
+      every instance `classes.md` §1.2 promises is written; and each width has a
+      module holding its bounds and its conversions to and from `Int`.
+      `accept/sized-integer-widths` is 56 rows and
+      `accept/float32-single-precision` is 19. **What is left of step 4** is
+      A10's other two shapes — the twelve sized-to-sized pairs and
+      `truncate`/`round`/`floor`/`ceiling` at each of the four integer widths —
+      and the line drawn is that a width can be *entered and left from `Int`*,
+      which is what `int64-migration.md` M5's whole table needs.
+
+      *__D148 says where a closed class's instances live__: in the module that
+      declares the class, because `Canonicalize.Module` checks coverage there
+      and `Basics` cannot import a module that imports `Basics`. So the four
+      types are declared in `Basics`, twelve instances are `Basics`'s and four
+      are `Bitwise`'s, and the four modules hold the bounds and the conversions.
+      __§I8.2's supporting example was wrong__ — `String` declares its own type
+      rather than re-exposing one, nothing in `core` re-exports an imported
+      type, and none of it was needed: `Basics` is a default import, so `Int64`
+      is in scope unqualified without `import Int64`.*
+
+      *__D149 was not in the plan and is not optional__: a numeric literal takes
+      its width from its solved type. `1 : Int64` has to be the JavaScript `1n`,
+      and the old lowering emitted `1` — a `TypeError` at the first arithmetic,
+      which is loud, and at `Float32` it would have been __silent__, since the
+      double `0.1` in a `Float32` is a different number from the binary32
+      nearest a tenth. A float literal is `Fractional a => a` now rather than
+      `Float`, which is a type-checker change and which `classes.md` §0's
+      defaulting rule had already described a milestone before the variable
+      existed. `harness/wire/COVERAGE.txt` went from "4 of 9 literal
+      constructors encoded" to "8 of 9"; the one left is the flag day's.*
+
+      *__The hole D149 leaves is registered__: a literal whose type is still a
+      __variable__ has no width, so `f : Num a => a -> a` saying `x + 1` gets an
+      `Int` value at every member. `Math.abs` is `core`'s only such function and
+      it survives by accident — JavaScript's `<` compares a BigInt to a number
+      numerically and `<` is all it asks; `===` would not, and `1n === 1` is
+      `False`. See the item below.*
+
+      *__D150 names the direction rather than inventing two modules__:
+      `Int64.toInt`, not `Int.fromInt64`. A10 wrote the second spelling and
+      there is no `Int` module and no `Float` module — those types are
+      `Basics`'s, imported unqualified by every program, so `Basics.fromInt64`
+      would be a bare `fromInt64` in everyone's namespace. It is also fewer
+      names: the two spellings are one function. The saturating conversion keeps
+      the plain name and the low-bits one says `Wrap`, which is the `Time` bug
+      class D2 exists to end.*
+
+      *__What it measured__ (§I13.5): replacing a monomorphic helper with a
+      generic one converts resolved method calls into witness projections, so
+      the witness __records__ it needs stop being droppable. A7's
+      square-and-multiply written once over `//` and `remainderBy` put
+      `Integral Int` in the linked set of __every program that says `+`__ —
+      eight bindings and five record fields in the smallest program in the
+      corpus, to reach a guard against a divisor of `2`. Handing the raw
+      primitives in instead costs one binding and one field everywhere and five
+      more in the program that actually uses `^`. __Check which classes a
+      generic helper needs before reaching for the convenient one.__*
+
+      *The paragraphs below are the survey as written, and steps 5 and 6 are
+      unchanged by steps 1 to 4.*
 
       *__The IR is finished and the language has none of it__ (§I1), which is
       §G1's shape one layer down. `Core.Prim` has `IntType = I32|I64|U32|U64`,
@@ -886,6 +945,47 @@ from a run.
       `Integral`/`Fractional`/`Bits`) turn all four corpus cases green
       __before any new type exists__ — the hard part and the broad part kept
       apart.*
+
+- [ ] **A numeric literal at a rigid type variable has no width** (D149,
+      `m1b-int.md` §I13.3, 2026-09-10). The body of `f : Num a => a -> a` that
+      says `x + 1` compiles the `1` as a JavaScript number at every member,
+      which is right at `Int`, `UInt32` and `Float32` and is a `BigInt` type
+      error waiting at `Int64` and `UInt64`. Nothing closes the variable:
+      `classes.md` §0 defaults an **ambiguous** one and a rigid one is not
+      ambiguous, and `Num` has no `fromInt` for a witness to carry.
+
+      `core` has exactly one such function, `Math.abs`, and it works by
+      accident: JavaScript's `<` compares a BigInt to a number numerically and
+      `<` is the only thing `abs` asks. `==` would not — `1n === 1` is `False`
+      and `Eq Int64`'s method is `===`. **A polymorphic literal is numerically
+      right and representationally wrong**, and `===` is where that shows.
+
+      Two candidates. **`fromInt : Int -> a` as a `Num` method**, which is
+      Haskell's `fromInteger` and is correct — the cost is that a literal at a
+      rigid variable becomes a witness projection the elaborator has to be
+      taught to insert, which nothing in `Type.Resolve` does for a literal
+      today. Or **refuse the literal**, which costs `Math.abs` and every
+      generic numeric helper a user might write. Suffixed literals (step 5) do
+      not touch this: a suffix *pins* a width and this is a literal that has
+      none.
+
+- [ ] **`Can.Int` holds a machine `Int`, so two of D2's bounds cannot be
+      written as digits** (`m1b-int.md` §I13.6). `9223372036854775808` — one
+      past `maxBound :: Int` — cannot survive canonicalization even though its
+      negation is a perfectly good `Int64`, and every `UInt64` above `2^63 - 1`
+      is out of reach the same way. `Int64.minValue` and `UInt64.maxValue` are
+      written as `Bitwise.complement` expressions because of it. **D63's range
+      check at §I8 step 6 has to widen that field** — it is already the step
+      that rewrites this code path — or `18446744073709551615u64` cannot be
+      parsed at step 5.
+
+- [ ] **The C kernel has no primitive at the three new widths**, and that is
+      correct until a spike program needs one (`m1b-int.md` §I13.7). §X5 makes
+      the kernel budget "only names the linker reports as missing", so writing
+      `geng_prim_i64_add` before a program calls it fails `spike.py` rather than
+      passing it. The C is `int64_t` and `uint32_t` and is not interesting; the
+      work is the spike program, which is one module under `harness/spike/` and
+      an authored `expected`.
 
 ### M1b — classes, the milestone's spine
 

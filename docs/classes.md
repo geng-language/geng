@@ -301,6 +301,16 @@ members. They are ordinary `class … where` and `instance … where` declaratio
 whose bodies are `@prim` calls, so D2 reused the machinery §G15–§G27 built
 rather than adding any.
 
+***All six members have instances as of 2026-09-10*** (D148, `m1b-int.md` §I13).
+`Num` holds `Int`, `Int64`, `UInt32`, `UInt64`, `Float` and `Float32`;
+`Integral` and `Bits` hold the same four integer types; `Fractional` holds the
+two floats. **Every one of those instances is written in the module that
+declares the class** — twelve in `Basics`, four in `Bitwise` — and that is
+forced by rule 3 below rather than chosen: the coverage check looks in the
+declaring module, and `Basics` cannot import a module that imports `Basics`.
+The four modules named after the types hold the bounds and A10's conversions,
+which is what §I8.2 wanted them for.
+
 "Closed" then means three separate rules, and all three are in as of D144:
 
 1. **`core` may write one and no one else may.** §8.3 already refuses a
@@ -615,6 +625,14 @@ The open question is where they live: a conversion function per module
 (`Int64.fromInt`, `Float32.fromFloat`), which is verbose but explicit and
 greppable; or a single closed `Convert` class, which is tidier but reintroduces
 inference questions in exactly the place D11 wanted them closed. §6.
+
+***Answered by `arithmetic.md` A10*** — per-module functions, because a
+`Convert a b` class is multi-parameter and D11 rules that out. ***Built in half
+2026-09-10*** (D150, `m1b-int.md` §I13): the module is the **sized** type's and
+the name says the direction, so `Int64.fromInt` and `Int64.toInt` are a pair and
+there is no `Int` module to hold the other half. `Int` and `Float` are
+`Basics`'s types and `Basics` is imported unqualified by every program, which is
+what rules out putting a bare `fromInt64` there.
 
 ---
 

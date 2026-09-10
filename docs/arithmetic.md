@@ -175,7 +175,9 @@ conversion to an unsigned reading (§I12.4). The unsigned reading belongs to
 **The width is per-instance and the class does not carry it.** `Bitwise`'s `32`
 is `Int`'s; `instance Bits Int64` needs `64`. That is the first thing in D2 that
 wants a per-width constant, and §I8.2 already puts `minValue`/`maxValue` in the
-four modules.
+four modules. ***Built 2026-09-10*** (§I13): the four instances are four copies
+of the clamp with a different width in each, and `accept/sized-integer-widths`
+has the `>= 64` rows.
 
 Rejected: masking to width−1 (free, but `x << 32 == x` is the most surprising
 line in any bit API and turns an off-by-one into a no-op); crashing on an
@@ -212,6 +214,13 @@ Rationale: under D2 there are four integer types, so today's `Bitwise` module
 either becomes a class or is copied four times. A portable popcount, bitset or
 protobuf varint helper should be writable once. `classes.md` §1.2 as drafted had
 no home for these operations at all — this closes that gap.
+
+***All four members as of 2026-09-10*** (`m1b-int.md` §I13, D148). The three
+new instances are in `Bitwise` beside `Int`'s, because a closed class's
+instances live in the module that declares it — and A4's clamp is per width, so
+`instance Bits Int64` says `64` where `instance Bits Int` says `32`. On the two
+unsigned types both right shifts bind to `ushr`, which is A11's resolution
+applied here.
 
 Rejected: per-module functions (`Int64.and`) — every generic bit helper is then
 written four times or not at all, in exactly the module where sized types matter
@@ -332,6 +341,15 @@ when the wider format has more than `2p+2` bits, and float32's `p` is 24, so
 50 ≤ 53. `+`, `-`, `*`, `/` and `sqrt` computed in float64 and rounded to
 float32 give the correctly-rounded float32 result.
 
+***Built on JS 2026-09-10*** (`m1b-int.md` §I13). `Math.fround` wraps exactly
+the five operations above and nothing else: negation and absolute value touch
+only the sign bit, `floor`, `ceil` and `trunc` of a single-precision value are
+single-precision already, and the predicates return a `Bool`. **A literal is
+rounded in the frontend**, once, so `0.1 : Float32` is the binary32 nearest a
+tenth and not the double sitting in a `Float32` — D149, and the one width bug in
+this family that would have been silent. `accept/float32-single-precision` is
+the same arithmetic at both widths, side by side.
+
 That guarantee covers exactly the operations IEEE 754 requires to be correctly
 rounded. It does **not** cover the transcendentals — see A9.
 
@@ -404,6 +422,17 @@ modules rather than a combinatorial table.
 nearest, ties to even. They are conversions, so they saturate at nothing — the
 result is always a finite float — and they are the one lossy-but-total case with
 no `*Wrap` sibling.
+
+***Half built 2026-09-10*** (D150, `m1b-int.md` §I13): every conversion between
+`Int` and one of the four sized types, in the sized type's module. The
+sized-to-sized pairs and the float-to-integer family are what is left.
+
+**D150 amends the spelling and not the rule.** A conversion is named for the
+direction it goes and lives in the module of the **non-default** type:
+`Int64.toInt`, not `Int.fromInt64`. There is no `Int` module and no `Float`
+module — those two types are `Basics`'s, and `Basics` is imported unqualified by
+every program, so a bare `fromInt64` would be in everyone's namespace. Naming
+the direction is also fewer names: the two spellings above are one function.
 
 Rejected: wrapping conversions (silently yields a negative from a large
 positive, exactly the `Time` bug class D2 introduces, and wrapping a float to an
