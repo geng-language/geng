@@ -27,7 +27,7 @@ completely: bit 0 of the multiply's result survives in 0.74 percent of draws,
 where RXS-M-SH sets it in half of them. Rounding zeroed it in the other 99.
 
 The numbers are still well spread out — this is **not** a "random numbers come
-out in a pattern" report, and nobody's dice are landing on six. What is broken is
+out in a pattern" report. What is broken is
 that `Random` is not the generator its documentation names, so the cited
 reference cannot be used to predict, test or reproduce the stream.
 
