@@ -1,10 +1,15 @@
-# targets: stock-gren, geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# targets: stock-gren
 # why: stock `Int` is a JS double, exact to 2^53 and unbounded beyond that
 # through `Number`, so nothing wraps at the 32-bit boundary. This is D2's
-# deliberate divergence, not a defect — it is here so that the day `Int`
-# becomes 32-bit has a test that changes colour.
+# deliberate divergence, not a defect — it was written so that the day `Int`
+# becomes 32-bit has a test that changes colour, and on the fork it has.
 #
-# `-2147483648 // -1` already answers the way Geng specifies, for an unrelated
+# The fork answers the spec as of §I8's step 2 (D144): `+`, `-`, `*` and
+# `negate` are `Num`'s methods, `instance Num Int` binds each to an `i32`
+# primitive, and `Generate.CoreJS.Prim` is where the `| 0` and the `Math.imul`
+# are. `Math.abs` is `-n` at a negative `n`, so it wraps because `negate` does.
+#
+# `-2147483648 // -1` already answered the way Geng specifies, for an unrelated
 # reason: `//` ends in a `|0` coercion, which wraps.
 # resolved-by: M1b (D2)
 2147483647 + 1 = 2147483648

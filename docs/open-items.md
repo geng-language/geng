@@ -302,18 +302,26 @@ from a run.
       groups have entries. What is left is the `str_`, `bytes_`, `arr_`, `tr_`,
       `bt_`, `task_` and `source_` groups, and each of them is a design
       question C13's table does not answer — what does `str_cmp` return, does
-      `arr_get` return a `Maybe` — rather than transcription. *This item used
-      to say the M1a Core → C
-      spike is where the numeric, `str_*` and `arr_*` groups are first
-      exercised. It is not: `m1a-c-spike.md` §X5 kept `@prim` out on purpose,
-      per D81, and hand-wrote the C kernel instead — a spike that first rewrites
-      `core` is not a week. What the spike did establish is the shape the table
-      has to have. `core`'s `Basics.add` is `number -> number -> number` and
-      `Utils.le` is `comparable`, so __one Core name is several C functions__,
-      and `Core.Low` monomorphizes the kernel name by the argument's `Rep`
-      (`geng_kernel_Basics_add_i_i` against `_d_d`). A `@prim` table with one
-      entry per name would not be enough; it needs one per representation, or
-      the specializer has to reach the primitives too.*
+      `arr_get` return a `Maybe` — rather than transcription.
+
+      *__The shape question is answered__, and the spike answered it the other
+      way round from the way this item feared. It used to say: `core`'s
+      `Basics.add` is `number -> number -> number` and `Utils.le` is
+      `comparable`, so one Core name is several C functions — `Core.Low`
+      monomorphizes the kernel name by the argument's `Rep`
+      (`geng_kernel_Basics_add_i_i` against `_d_d`) — so a table with one entry
+      per name would not be enough. __It is enough__, because a primitive names
+      its own width: `i32_add` and `f64_add` are different names, and D144 made
+      the arithmetic reach C through them (`m1b-int.md` §I11.4). `Core.Low`
+      emits `geng_prim_i32_add` with nothing to work out, and the
+      monomorphize-by-representation finding in `harness/spike/FINDING.txt` is
+      held up by `Utils.le` and `Basics.fdiv` now — the two that are still
+      `comparable` and still kernel.*
+
+      *This item also used to say the M1a Core → C spike is where the numeric,
+      `str_*` and `arr_*` groups are first exercised. It was not:
+      `m1a-c-spike.md` §X5 kept `@prim` out on purpose, per D81, and hand-wrote
+      the C kernel instead — a spike that first rewrites `core` is not a week.*
 - [ ] **The Unicode table generator** (`unicode.md` U2) and the bundle-size
       measurement of its three tables under R1, at M1b with the `core`
       rewrite. `GraphemeBreakTest.txt` for the pinned version runs in full.
@@ -714,8 +722,8 @@ from a run.
 
 - [ ] **D2, and it is a class change before it is a width change**
       (`docs/m1b-int.md`, surveyed 2026-09-09). D2 is final (D30), its API
-      table is written (`int64-migration.md` M5), and **§I8's step 1 of six is
-      done**.
+      table is written (`int64-migration.md` M5), and **§I8's steps 1 and 2 of
+      six are done — `Int` wraps.**
 
       ***Step 1, `@prim`, landed 2026-09-09 (§I10, D143)*** and closed
       `m1a-lowering.md` L4's `EPrim` half. The attribute parses in both
@@ -734,8 +742,46 @@ from a run.
       lands with the Geng type it names and its JavaScript lands with its
       entry__.
 
-      *The paragraphs below are the survey as written, and steps 2–6 are
-      unchanged by step 1.*
+      ***Step 2, `Num` grows methods, landed 2026-09-10*** (§I11, D144).
+      `class Num a where add, sub, mul, negate`, with `instance Num Int` over
+      the `i32` primitives and `instance Num Float` over the `f64` ones, and
+      the three kernel functions deleted. **`corpus/accept/int-wrapping` is
+      green on every fork target** — `2147483647 + 1` is `-2147483648`,
+      `negate minInt` is `minInt`, and `Math.abs` needed no edit because it is
+      `-n` and `negate` wraps. `harness/spike/int-arith`'s divergence is
+      deleted too: the C spike and the JS backend agree on wrapping now.
+
+      *__D144 is the decision it took__: a closed class is passed a witness like
+      an open one. The no-witness property was a fact about `Num` having no
+      methods, not about being closed, so `Can.witnessOrder` is deleted and
+      `contextOrder` is the only list. What "closed" still means is the
+      membership table in `Type.Class` — `members`, one list, with `admitsAtom`
+      a lookup in it — and that only `core` may write an instance, which
+      `Canonicalize.Module` now checks in both directions it can.*
+
+      *__What it spends__ (§I11.2): §G32.3's licence for an unannotated __value__
+      to publish an inferred numeric constraint. `zero = 0` takes §0's default
+      and is an `Int`. That is one row of `accept/inferred-constraint` and every
+      REPL session — `harness/repl.py` went from 4/20 agreeing with stock to
+      0/20, because a bare numeric entry prints `42 : Int` where stock prints
+      `42 : number`. A __function__ still keeps its inferred context, which is
+      §G33's line and is visible three lines apart in the same session.*
+
+      *__What it cost to keep fast__ (§I11.3): `basicsCall`'s `add`/`sub`/`mul`/
+      `negate` entries are deleted, and a general rule replaced them — a
+      saturated call to a binding whose whole body is one primitive emits the
+      primitive. Without it `x + 1` would be two calls instead of one. It also
+      deletes `bitwiseCall`'s four entries, which were step 1's leftover
+      duplication.*
+
+      *__`pow` is the loose end.__ `classes.md` §1.2 puts `^` on `Num` and it is
+      the one operation there with no primitive behind it — A7's negative-
+      exponent rule is written code — so it is still a top-level `Num a =>`
+      function over `Math.pow` and an `Int` result outside the 32-bit range
+      still does not wrap. It becomes a method at step 3, with A3 and A6.*
+
+      *The paragraphs below are the survey as written, and steps 3–6 are
+      unchanged by steps 1 and 2.*
 
       *__The IR is finished and the language has none of it__ (§I1), which is
       §G1's shape one layer down. `Core.Prim` has `IntType = I32|I64|U32|U64`,
@@ -746,9 +792,9 @@ from a run.
       2026-09-09); and `Integral`, `Fractional` and `Bits` do not exist —
       `Type.Class.Class` is one constructor.*
 
-      *__The crux is one line of `core`__ (§I3). `class Num a` has __no
-      methods__, and `add`/`sub`/`mul` are `Num a => a -> a -> a` implemented by
-      a single kernel function, `a + b`. That works only because a JavaScript
+      *__The crux is one line of `core`__ (§I3, and it is built as of §I11).
+      `class Num a` had __no methods__, and `add`/`sub`/`mul` were
+      `Num a => a -> a -> a` implemented by a single kernel function, `a + b`. That works only because a JavaScript
       `Int` and `Float` are both doubles. After D2 `add` at `Int` is
       `(a + b) | 0`, at `Float` is `a + b`, at `Int64` is
       `BigInt.asIntN(64, a + b)` — so `Num` grows methods and its six members

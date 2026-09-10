@@ -76,16 +76,23 @@ static int32_t wrap(uint32_t v) {
     return (int32_t) v;
 }
 
-int32_t geng_kernel_Basics_add_i_i(int32_t a, int32_t b) {
+int32_t geng_prim_i32_add(int32_t a, int32_t b) {
     return wrap((uint32_t) a + (uint32_t) b);
 }
 
-int32_t geng_kernel_Basics_sub_i_i(int32_t a, int32_t b) {
+int32_t geng_prim_i32_sub(int32_t a, int32_t b) {
     return wrap((uint32_t) a - (uint32_t) b);
 }
 
-int32_t geng_kernel_Basics_mul_i_i(int32_t a, int32_t b) {
+int32_t geng_prim_i32_mul(int32_t a, int32_t b) {
     return wrap((uint32_t) a * (uint32_t) b);
+}
+
+/* `negate minInt` is `minInt`, which is A6's headline and falls out of the
+ * same `uint32_t` round trip: there is no branch here and no exception to it.
+ */
+int32_t geng_prim_i32_neg(int32_t a) {
+    return wrap(0u - (uint32_t) a);
 }
 
 /* COMPARISON
@@ -137,9 +144,10 @@ int32_t geng_kernel_Utils_le_d_d(double a, double b) { return GENG_BOOL(a <= b);
  * type error rather than as a wrong answer.
  */
 
-double geng_kernel_Basics_add_d_d(double a, double b) { return a + b; }
-double geng_kernel_Basics_sub_d_d(double a, double b) { return a - b; }
-double geng_kernel_Basics_mul_d_d(double a, double b) { return a * b; }
+double geng_prim_f64_add(double a, double b) { return a + b; }
+double geng_prim_f64_sub(double a, double b) { return a - b; }
+double geng_prim_f64_mul(double a, double b) { return a * b; }
+double geng_prim_f64_neg(double a) { return -a; }
 double geng_kernel_Basics_fdiv_d_d(double a, double b) { return a / b; }
 
 /* OUTPUT */

@@ -1,25 +1,32 @@
 # targets: geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
-# why: `countDown 5` prints `Array Int` where stock prints `Array number`.
-# `countDown n = if n <= 0 …` needs `Ord`, which is an open class in the fork,
-# and the REPL's entry for it is a value — so `classes.md` §0's rule closes its
-# variable rather than publishing a context that would make a value a function
-# (`docs/m1b-classes.md` §G33.2). Stock has no such rule to reach for, because
-# `number` entailed `comparable` inside its unifier.
-# The declaration above it is the same program and it does not diverge:
-# `countDown` itself is a function, so its context is inferred and it stays
-# polymorphic. `corpus/accept/inferred-constraint` is both halves as a program.
+# why: two fork rules meet in this session and both are `classes.md` §0's.
+#
+# **A value is closed to `Int`.** `42`, `origin`, `sum [1,2,3,4,5]`,
+# `countDown 5` and `double >> double` are entries with no arguments, so a
+# constraint on one has nowhere to go: giving it a witness would make it a
+# function (`docs/m1b-classes.md` §G33.2), and §0 closes the variable instead.
+# Stock prints `number` for all five because its `number` was a type variable
+# and nothing had to be decided. That covered `Ord` before D144 and covers
+# `Num` as well since — `Num` has methods now, so a closed constraint costs a
+# witness like any other (`docs/m1b-int.md` §I11).
+#
+# **A function keeps its context**, so `double n = n * 2` is still
+# `number -> number` and `countDown` is still `Array number -> number`: the
+# constraint is inferred, published, and discharged by the caller. That is the
+# line §G33 draws, and this session shows both sides of it three lines apart.
+# `corpus/accept/inferred-constraint` is the same pair as a program.
 # resolved-by: never — this is the fork (`docs/m1b-classes.md` §G33)
 ---- Gren 0.6.6 -----------------------------------------------------------------
 Say :help for help and :exit to exit!
 --------------------------------------------------------------------------------
 > > > > <function> : number -> number
-> 42 : number
+> 42 : Int
 > Box (Just Red) : Box (Maybe Color)
-> { x = 0, y = 0 } : { x : number, y : number1 }
-> { x = 0, y = 0 } : { x : number, y : number1 }
+> { x = 0, y = 0 } : { x : Int, y : Int }
+> { x = 0, y = 0 } : { x : Int, y : Int }
 > <function> : Array number -> number
-> 15 : number
+> 15 : Int
 > <function> : number -> Array number
 > [1, 2, 3, 4, 5] : Array Int
-> <function> : number -> number
+> <function> : Int -> Int
 >

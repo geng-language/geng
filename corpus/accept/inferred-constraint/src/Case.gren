@@ -18,10 +18,12 @@ a `Set Int` and not an `Ord a => Set a`; `firstOver` is an `Int`, and what says
 so is the `Array.dropFirst` two rows below it rather than anything in its own
 body.
 
-The two are not a special case of each other. `zero` is a value too and stays
-polymorphic, because the constraint a literal puts on it is *closed*: there is
-no witness to pass, so nothing about its shape would change. That is the line
-the rule is drawn on.
+The rule reaches a **closed** constraint too, and did not always. `zero` is a
+value whose only constraint is the one a literal puts on it; while `Num` had no
+methods there was no witness to pass and nothing about `zero`'s shape would have
+changed, so it stayed polymorphic and was used here at both members. D144 gave
+`Num` methods, so a witness is a witness and §0 closes `zero` to an `Int` like
+any other value (`docs/m1b-int.md` §I11).
 
 -}
 
@@ -36,7 +38,7 @@ results =
     , { name = "a value takes the default", value = show sorted }
     , { name = "a value pinned by its use", value = String.fromInt firstOver }
     , { name = "and the use agrees", value = show (Array.dropFirst firstOver [ 5, 6, 7 ]) }
-    , { name = "a closed constraint still generalizes", value = String.fromInt (zero + 1) ++ "/" ++ String.fromFloat (zero + 1.5) }
+    , { name = "a closed constraint takes it too", value = String.fromInt (zero + 1) }
     ]
 
 

@@ -36,19 +36,20 @@ surround =
 
 tally : forall a b. (Basics.Num a, Basics.Appendable b) => (a, b, b -> { text : b, total : a })
 tally =
-  \wit $w2 ->
+  \wit $w2, $w3 ->
     \n, before, after ->
       record
         .text =
           app
             witapp
               Helper.join
-              $w2
+              $w3
             before
             after
         .total =
           app
-            Basics.add
+            access .add
+              $w2
             n
             n
 

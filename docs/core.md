@@ -621,6 +621,22 @@ saying `Int64 -> Int64 -> Int64` even though `Basics.Int64` does not exist yet,
 because a declaration cannot mention a type `core` has not declared and the
 entry is therefore unreachable rather than wrong.
 
+#### A saturated call to a primitive binding *is* the primitive
+
+Added 2026-09-10 with D144 (`m1b-int.md` §I11.3). A `@prim` declaration lowers to
+a binding whose whole body is `\a b -> EPrim op a b`, so a backend that
+recognizes that shape can emit the operator at the call site instead of a call
+to the binding. `Generate.CoreJS` does, which is why `x + 1` at an `Int` is
+`(x + 1) | 0` inside `instance Num Int`'s `add` rather than two nested calls,
+and why `Bitwise.and a b` is `a & b` without the backend holding a table of
+`core`'s names. Two primitives are excluded because they would evaluate an
+argument twice — `f64_isnan` is `a !== a` and `f64_isinf` compares to both
+infinities — and stay ordinary calls.
+
+The rule is the backend's and not Core's: Core says what the binding is and any
+backend may or may not take it. `Core.Low`, the C spike, does not — it emits
+`geng_prim_i32_add(a, b)` and lets C's own inliner decide.
+
 ### The table
 
 Names are `<type>_<op>`. Integer types are `i32`, `i64`, `u32`, `u64`; float

@@ -2496,6 +2496,14 @@ the unifier; a closed class's is enforced by unification and stays.** So verb 7
 has two flag days rather than one, `Class.fromName` loses two clauses now and
 the rest with `Num` and D13, and each half can be measured on its own.
 
+***Amended by D144, 2026-09-10*** (`docs/m1b-int.md` §I11): a closed class's
+constraint is *also* enforced by witness resolution, because `Num` has methods
+now and a method has to come out of an instance. "Enforced by unification and
+stays" is still true and is still what `admitsAtom` does — what is no longer
+true is the corollary this section drew from it, that a closed constraint
+therefore costs nothing at run time. `Can.witnessOrder` is deleted and
+`contextOrder` is the whole list.
+
 ### G29.2 · What `core` says now
 
 | before | after |
@@ -3008,6 +3016,12 @@ Three things follow, and they are the whole change:
    are the same list seen twice. So `Basics.add : Num a => a -> a -> a` compiles
    to a function of two arguments with nothing beside them, which is D132's
    silent-arity-break avoided by construction rather than by care.
+
+   ***Deleted by D144, 2026-09-10.*** `Basics.add` is a class method now, so
+   there is no such binding and nothing left for the filter to exclude:
+   `contextOrder` is the only list. D132 still holds — a binding kernel code
+   calls must be unconstrained — and is now enforced by there being no exception
+   to the rule rather than by one.
 3. **`Type.Type.toAnnotation` publishes what the solver knew.** It returned
    every variable unconstrained until now, because `Class.Class` had no module
    to name; `Class.toDeclared` has one, so an interface carries `Num a =>` and
@@ -3025,6 +3039,15 @@ A consequence worth naming: because a closed class needs no witness, an
 *inferred* one costs a caller nothing, so `toAnnotation` may hand it back and
 `Compile.withContexts` leaves it alone on an unannotated definition. An
 exported `zero = 0` publishes `Num a => a`.
+
+***Spent by D144, 2026-09-10*** (`docs/m1b-int.md` §I11.2). A closed constraint
+costs a witness now, so `zero = 0` is a value that would have to become a
+function — which §G33.2 refuses — and §0 closes its variable to `Int` instead.
+Both halves of §G29.6 now answer the same way at a value, and the REPL prints
+`42 : Int` where it printed `42 : number`. The other half of this section, that
+`Compile.withContexts` and the elaborator can disagree about an unannotated
+definition's context, is the part that broke: see §I11.2, and §G43.3 for the
+same shape.
 
 §G29.6's two shapes divide exactly here. The *closed* half now works — an
 unannotated definition can carry an inferred `Num`. The *open* half does not,

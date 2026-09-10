@@ -179,6 +179,13 @@ way. Still open.
 
 **Wrapping, with no exception, plus a `checked*` family.**
 
+***Built for `+`, `-`, `*` and `negate` on 2026-09-10*** (D144,
+`m1b-int.md` §I11): they are `Num`'s methods, `instance Num Int` binds each to
+an `i32` primitive, and `corpus/accept/int-wrapping` is green on every fork
+target and in the C spike. `Math.abs` needed no edit — it is `-n` at a negative
+`n`, so it wraps because `negate` does, which is what "one rule and no
+carve-out" buys. The `checked*` family and `abs` as a method are step 3's.
+
 | expression | `Int` |
 |---|---|
 | `negate minInt` | `minInt` |

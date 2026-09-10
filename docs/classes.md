@@ -252,13 +252,20 @@ class Bits a         -- Int, Int64, UInt32, UInt64
 
 Membership is fixed by the compiler; users cannot add instances, now or later.
 
-**`Num` and `Appendable` are declared as of §G32** (D135), in `Basics`, with no
-methods and no instances — the declaration exists so that the constraint can be
-*named*, and `Type.Class` is what it means. **`Appendable` __has left__ this group
-with D138** (§G34, §G36) for §1.1's: it was the only one of the five whose
+**`Num` and `Appendable` were declared as of §G32** (D135), in `Basics`, with no
+methods and no instances — the declaration existed so that the constraint could
+be *named*, and `Type.Class` is what it meant. **`Appendable` __has left__ this
+group with D138** (§G34, §G36) for §1.1's: it was the only one of the five whose
 single kernel body had to ask what it was handed, and an open class with two
 instances is what stopped it asking. `Num` is the only closed class in the
 compiler today, and `Type.Class.Class` is one constructor.
+
+**`Num` has methods as of D144** (`m1b-int.md` §I11, 2026-09-10): `add`, `sub`,
+`mul` and `negate`, with `instance Num Int` over the `i32` primitives and
+`instance Num Float` over the `f64` ones. So a closed class is passed a witness
+like an open one — the no-witness property was a fact about having no methods,
+not about being closed, and `Can.witnessOrder` is deleted. `abs`, `^` and the
+`checked*` family are still on the list above and not yet in the class.
 
 An `instance Num Bool` is refused
 with `INSTANCE FOR A CLOSED CLASS`, which is a different refusal from §8.3's
@@ -266,26 +273,37 @@ and not one that lifts when D10 opens. `Integral`, `Fractional` and `Bits`
 arrive with D2.
 
 **A closed class's instances are written by `core`** — decided 2026-09-09
-(`m1b-int.md` §I3). The methods listed above have to reach six different bodies
-— `(a + b) | 0` at `Int`, `a + b` at `Float`, `BigInt.asIntN(64, …)` at
-`Int64` — and today `Num` has none and one kernel function serves both members.
-They become ordinary `class … where` and `instance … where` declarations whose
-bodies are `@prim` calls, so D2 reuses the machinery §G15–§G27 built rather
-than adding any.
+(`m1b-int.md` §I3), built 2026-09-10 (§I11). The methods listed above have to
+reach six different bodies — `(a + b) | 0` at `Int`, `a + b` at `Float`,
+`BigInt.asIntN(64, …)` at `Int64` — where one kernel function used to serve both
+members. They are ordinary `class … where` and `instance … where` declarations
+whose bodies are `@prim` calls, so D2 reused the machinery §G15–§G27 built
+rather than adding any.
 
-"Closed" then means three separate rules, and only the first is new:
+"Closed" then means three separate rules, and all three are in as of D144:
 
 1. **`core` may write one and no one else may.** §8.3 already refuses a
    third-party `instance`; what is new is refusing a *first-party* one outside
    `core`, and exempting `core`.
-2. **Membership stays a table.** `Type.Class.admitsAtom` is what a `Num a =>`
-   constraint is checked against during inference, and §1.2's "closed classes
-   pay no superclass cost" and §0's defaulting rule both depend on it — §0 asks
-   what a variable's classes admit before any instance is in hand.
-3. **The table and the instances must agree, and nothing checks that.** They
-   are two lists of one fact, which is how `Type.Resolve.isStructural` and
-   `Canonicalize.Derive` came apart for a checkpoint (§G43.3). A check at the
-   end of canonicalizing `Basics` is what that lesson cost.
+2. **Membership stays a table.** `Type.Class.members` is that table and
+   `admitsAtom` is a lookup in it; it is what a `Num a =>` constraint is checked
+   against during inference, and §1.2's "closed classes pay no superclass cost"
+   and §0's defaulting rule both depend on it — §0 asks what a variable's
+   classes admit before any instance is in hand.
+3. **The table and the instances must agree.** They are two lists of one fact,
+   which is how `Type.Resolve.isStructural` and `Canonicalize.Derive` came apart
+   for a checkpoint (§G43.3). `Canonicalize.Module` checks every member of a
+   closed class declared in a module against the instances in it, and a gap is
+   `CLOSED CLASS WITHOUT AN INSTANCE`.
+
+**What closedness no longer means: a free constraint.** A `Num a =>` signature
+cost a definition no parameter and a call site no argument until D144, because
+there was no method to project out of a witness. There is now, so it costs both,
+and `Core.Pass.Specialize` takes them back out wherever the type is known — which
+is every monomorphic site, and a numeric literal's type is closed by §0 before it
+reaches Core. One consequence is user-visible: an unannotated **value** carrying
+a numeric constraint takes §0's default rather than generalizing, so `zero = 0`
+is an `Int` and the REPL prints `42 : Int`.
 
 **Amended by M0.** `Bits` was added because D2's four integer types left the
 bitwise operations with no home (`arithmetic.md` A5); `divFloor` was added so
@@ -515,7 +533,7 @@ been a third thing to delete.
 | `(<) (>) (<=) (>=)` on `comparable` | `Ord a => a -> a -> Bool` — **done** |
 | `Dict.get : comparable -> Dict comparable v -> Maybe v` | `Ord k => k -> Dict k v -> Maybe v` — **done** |
 | `Set.member : comparable -> Set comparable -> Bool` | `Ord a => a -> Set a -> Bool` — **done** |
-| `pow : number -> number -> number` | `Num a => a -> a -> a` — **done** (§G32), with `add`, `sub`, `mul` and `negate` |
+| `pow : number -> number -> number` | `Num a => a -> a -> a` — **done** (§G32), with `add`, `sub`, `mul` and `negate`. `add`, `sub`, `mul` and `negate` are `Num`'s **methods** as of D144 (`m1b-int.md` §I11), one instance body per member; `pow` is still one function over `Math.pow` because A7's rule is written code and not a primitive |
 | `fdiv : Float -> Float -> Float` | `Fractional a => a -> a -> a` |
 | `idiv : Int -> Int -> Int` | `Integral a => a -> a -> a` |
 | `isNaN`, `isInfinite : Float -> Bool` | `Fractional a => a -> Bool` |

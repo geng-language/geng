@@ -54,6 +54,15 @@ leaves of every program are JavaScript** — that is D81, working as intended
 ("it removes the question from M1a's critical path"), and it is the single
 biggest thing shaping this spike.
 
+*__No longer true as of 2026-09-10__ (`m1b-int.md` §I11.4). `+`, `-`, `*` and
+`negate` are `Num`'s methods over `@prim` bodies (D144), so `1 + 1` reaches C
+as an `EPrim` and `Core.Low` emits `geng_prim_i32_add`. The spike's programs
+were re-run against it unchanged and `spike/int-arith`'s registered divergence
+from `geng-hs` is deleted: both sides wrap now. What is written above is what
+was true when the spike was built, and X9's findings below are read in that
+light — the "monomorphized by representation" one in particular, which the
+arithmetic no longer holds up.*
+
 **There is no specialization.** R1 monomorphizes and R2 says native has "no
 uniform boxed representation; monomorphization is mandatory" — and the pass is
 M1b's, entangled with the elaborator. `Core.Lower.Expression` emits no `ETyLam`

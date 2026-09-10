@@ -1,6 +1,8 @@
 # `Int` is 32-bit, and three more integer types arrive
 
-Status: **§I8 step 1 is done (§I10, 2026-09-09). Five steps to go.** The brief
+Status: **§I8 steps 1 and 2 are done (§I10, §I11; 2026-09-09 and 2026-09-10).
+Four steps to go, and `Int` wraps** — `corpus/accept/int-wrapping` is green on
+every fork target. The brief
 was written the same day and the questions that blocked it were answered in
 review: `core` writes the instances, the four types get four new modules, and
 the flag day converts every legacy literal with a range check. §I1–§I9 are the
@@ -279,11 +281,14 @@ canonicalization.
 1. **`@prim`** (§I4) — the attribute in both parsers, the type check against
    `Core.Prim`'s table, `EPrim` produced by the lowering and consumed by both
    backends. Closes `m1a-lowering.md` L4. `corpus/reject/prim-outside-core` and
-   the type-mismatch case land with it.
+   the type-mismatch case land with it. **Done 2026-09-09, §I10, D143.**
 2. **`Num` grows methods, and `Int` and `Float` get instances** over `@prim`
    bodies — before any new type exists, so the mechanism is proven on the two
    members that are already there and `int-wrapping` is the only thing that
-   moves.
+   moves. **Done 2026-09-10, §I11, D144** — and `int-wrapping` was not quite
+   the only thing that moved: a closed constraint costs a witness now, so an
+   unannotated *value* carrying one takes §0's default, which is one corpus row
+   and every REPL session.
 3. **`Integral`, `Fractional`, `Bits`**, and A3/A6/A7's answers with them.
    Three of the four corpus cases turn green here.
 4. **The four modules**, their `@prim` declarations, their instances, and A10's
@@ -484,3 +489,225 @@ instances over `@prim` bodies, and the `admitsAtom`-versus-instances check goes
 in while there are two members and it is obviously right. `i32_add`, `i32_sub`,
 `i32_mul`, `f64_add` and the rest of what step 2 needs are already in the table
 and already have JavaScript.
+
+---
+
+## I11 · `Num` grows methods — **DONE, 2026-09-10 (D144)**
+
+§I8's step 2, and the step that makes `Int` wrap. What landed:
+
+| | |
+|---|---|
+| the class | `class Num a where add, sub, mul, negate`, in `Basics` |
+| the instances | `instance Num Int` over the `i32` primitives, `instance Num Float` over the `f64` ones |
+| unary minus | `Can.Negate` resolves at its own node, as an operator does |
+| the closed-class rule | an instance for one is `core`'s alone (§I3's rule 1) |
+| the agreement check | `Type.Class.members` is one list, and `Canonicalize.Module` holds `core` to it (§I3's rule 3) |
+| the kernel deleted | `_Basics_add`, `_Basics_sub`, `_Basics_mul` |
+| the corpus | **`accept/int-wrapping` is green on all four fork targets** |
+
+`accept/int-wrapping` was written to change colour on the day `Int` became
+32-bit, and it has: `2147483647 + 1` is `-2147483648`, `2147483647 * 2` is `-2`,
+`negate minInt` and `Math.abs minInt` are both `minInt`. `Math.abs` needed no
+edit — it is `-n` at a negative `n`, so it wraps because `negate` does, which is
+A6's "one rule and no carve-out" being cheaper than it sounds.
+
+### I11.1 · D144 · A closed class with methods is passed a witness
+
+**D144: a closed class costs a witness exactly like an open one. What "closed"
+means is the membership table in `Type.Class`, and that only `core` may write an
+instance.**
+
+D130 divided classes by *how a constraint is discharged*: an open one by finding
+an instance and handing it over, a closed one by unification. §G32.2 built that
+divide into `Can.witnessOrder` — `contextOrder` minus the closed classes — so a
+`Num a =>` definition bound no witness parameter and a call site passed no
+argument.
+
+That was never a fact about closedness. It was a fact about `Num` having **no
+methods**: with nothing to project out of a witness, there was nothing for one
+to carry. §I3 chose shape 1 — `core` writes the instances — and the moment
+`add` became a method, `double : Num a => a -> a` needed to know *which* `add`,
+at a rigid variable, with no other way to find out. So `witnessOrder` is gone
+and `contextOrder` is the only list; `Type.Resolve` and `Core.Lower.Expression`
+read it, and their answers agree because there is nothing left to disagree with.
+
+The unifier keeps its half. A `Num a` constraint is still checked by
+`admitsAtom` while types are being worked out — which is what refuses
+`accept`-shaped nonsense early, with a good message, and what §0's defaulting
+rule asks — and *then* an instance is found for it. Two mechanisms, one
+membership table, and the second one is what has the methods.
+
+**What it costs, measured.** `x + 1` at an `Int` is
+`$i$Num$Int$add$(x, 1)` — one direct call to
+`function (a, b) { return (a + b) | 0 }`. That is the same shape `a == b` has
+compiled to since D142, so `+` is now exactly as expensive as `==` and no more.
+Getting there took the second half of §I11.3.
+
+### I11.2 · Two things D144 spends, and both were §G32.3's
+
+D130's divide had two consequences that this step ends. Neither is a
+regression to fix; both are the open half's rule reaching the half that was
+exempt.
+
+**An unannotated *value* may no longer publish a numeric constraint.** §G32.3
+recorded that an inferred closed constraint costs a caller nothing, so
+`toAnnotation` could hand it back and `zero = 0` stayed `Num a => a`, usable at
+both members. A witness parameter would make a value a function — computed
+afresh at every use and printed as `<function>` — which §G33.2 refuses, so
+`classes.md` §0 closes the variable instead. `zero` is an `Int`.
+
+That is one line in `accept/inferred-constraint` and one in each of three REPL
+sessions, and it is the same rule in both places. **`harness/repl.py` went from
+4/20 agreeing with stock to 0/20**, because every bare numeric entry now prints
+`42 : Int` where stock prints `42 : number`. A *function* still keeps its
+inferred context and still prints `number -> number`, which is §G33's line and
+is visible three lines apart in `harness/repl/declarations`.
+
+**The elaborator had to be told what the solver knew.** This is the part that
+broke first and is worth writing down. `Type.Resolve` builds its own picture of
+each unannotated definition's context out of the constraints its *body* asks
+for; the solver's closed half went straight onto the published annotation
+through `Compile.withContexts` and never passed through the elaborator at all.
+While that half bound nothing, the two could not disagree. With D144 they did,
+and in the silent direction: `Helper.countDown` published `(Num a, Ord a) =>`
+and bound one witness parameter, so every caller passed two arguments to a
+function of one. It compiled and produced an empty program.
+
+The fix is `Resolve.Env._envSolved` plus `solverConstraint`: the solver's
+context for a top-level definition is attributed to a function or defaults a
+value, using the machinery §G33 already had for the open half. **The lesson is
+§G43.3's again** — two lists of the same fact, in different mechanisms, agreeing
+only because one of them was empty.
+
+### I11.3 · Unary minus is a method use, and the backend had to stop knowing about `+`
+
+Two consequences in the pipeline, both of the same kind: something that named
+`Basics.add` or `Basics.negate` by name.
+
+**`Can.Negate`.** `-x` is syntax, not a name, so nothing about it went through
+the environment; `Core.Lower.Expression` emitted `EGlobal Basics.negate` and
+that was that. `negate` is a method now and a method is not a binding (§G19.2),
+so the node resolves the way `Can.Binop`'s `OpMethod` does: `Type.Resolve` asks
+`methodUse` at the negation's own node id, reading the class declaration out of
+`_envClasses` rather than assuming the parameter is called `a`, and the lowering
+reads the answer back with `useOf`. Unary minus is the only piece of *syntax*
+that names a class method, which is why it needed its own two cases rather than
+falling out of the general one.
+
+**`Generate.CoreJS.Expression.basicsCall`.** `add`, `sub`, `mul` and `negate`
+were entries in the backend's operator table, so `x + 1` was `x + 1` in
+JavaScript. They are `@prim` bodies now, and the table would have been a second
+statement of what the primitive already says — the duplication step 1 left
+behind for `Bitwise`. So the entries are deleted and something general replaced
+them:
+
+> **A saturated call to a binding whose whole body is one primitive applied to
+> its own parameters emits the primitive.**
+
+That is `Generate.CoreJS._prims`, built by recognizing the shape rather than the
+attribute, with `Prim.inlines` refusing the two that would evaluate an argument
+twice (`f64_isnan` is `a !== a`, `f64_isinf` compares `a` to both infinities).
+It pays for itself twice: `bitwiseCall`'s `and`/`or`/`xor`/`complement` entries
+are deleted too, and what is left of that table is the three shifts, which are
+still kernel functions until A4's clamped count is written.
+
+**Without it the arithmetic would have cost two calls.** An instance method is a
+Core binding whose body is `addInt a b`, so `x + 1` was
+`$i$Num$Int$add$(x, 1)` calling `addInt$(a, b)` calling `(a + b) | 0`. With it
+the instance body *is* the operator and the outer call is the only one. This is
+the one place D144 could have quietly made every program slower, and it is the
+reason the instance bodies are written `add a b = addInt a b` rather than
+point-free: a point-free body is not an `ELam`, so it has no arity, and the call
+site goes through `A2` instead of a direct call.
+
+### I11.4 · The C spike gained arithmetic and lost a derivation
+
+`Core.Low` answered `EPrim` with `XCrash "EPrim is not in the spike"`, which was
+true at M1a and stopped being true here: `+` at an `Int` reaches C through
+`Basics.addInt` now. It lowers to `geng_prim_i32_add`, a name in §X5's kernel
+budget, and the spike's `geng_kernel.c` supplies the eight — the same
+`uint32_t` round trip its `Basics_add_i_i` did, moved and renamed.
+
+**The interesting half is the name.** `repTag` exists because `core` declared
+`add : number -> number -> number`, so one Core name meant several C functions
+and `Low` had to work out which from the call site's solved types — a `Derived`
+note, and one of the spike's headline findings (X9). A primitive names its own
+width: `i32_add` and `f64_add` are *different names in Core*. So for these eight
+operations the derivation is gone, and `harness/spike/FINDING.txt` says so —
+the "monomorphized by representation" note is still there, but it is `Utils.le`
+and `Basics.fdiv` holding it up now, not `Basics.add`.
+
+**And `spike/int-arith`'s divergence is deleted.** It answered `-2147483490` in
+C and `2147483806` on `geng-hs`, for the same reason `accept/int-wrapping`
+diverged; both sides wrap now. It is the second registered divergence this step
+resolved and the only one outside the corpus.
+
+### I11.5 · Three rules, and only one of them is new code
+
+§I3 wrote down what "closed" would have to mean once `core` wrote the
+instances. All three are in:
+
+1. **`core` may write an instance for a closed class and no one else may.**
+   `Canonicalize.Instance.checkNotClosed` took a package argument;
+   `INSTANCE FOR A CLOSED CLASS` now says "only `gren/core` may declare an
+   instance of it". **This is the one rule the gates do not check**, and §I10.7
+   is why: a corpus source is third party, so `checkFirstParty` refuses it one
+   line earlier and the closed-class rule is never reached. Refusing a
+   *first-party* package that is not `core` would need a first-party package to
+   write it in, and the only two are `core` and `node`.
+2. **Membership stays a table**, which it does, and `Type.Class.members` is now
+   that table written once — `admitsAtom` is a lookup in it.
+3. **The table and the instances must agree.** `Canonicalize.Module` checks it
+   at the end of canonicalizing any module that declares a closed class: every
+   member needs an instance there, or `CLOSED CLASS WITHOUT AN INSTANCE`.
+   Verified by deleting `instance Num Float` and watching `core` refuse to
+   compile. The direction not checked is a member's absence — an instance
+   whose head is not a member would have to be written in `core`, by someone
+   reading the same list.
+
+### I11.6 · What the gates said
+
+- `run.py` — 275 case-runs, **34 known divergences** (was 38), 211 pass (was
+  207). The four that resolved are `accept/int-wrapping` on the four fork
+  targets; its `divergence.txt` is `stock-gren` alone now.
+  `accept/inferred-constraint` and `accept/closed-class-constraint` were both
+  rewritten — the first loses a row, the second loses a claim about what a
+  closed constraint costs at run time.
+- `core-golden.py` — 41 items, all regenerated. `Basics.add`, `.sub` and `.mul`
+  left the linked programs' `missing` list, which is `ffi.md` F7's `Basics.js`
+  row moving the way F7's `Bitwise.js` row moved at step 1. Binding counts rise
+  by about eight per program: four `@prim` declarations and four instance
+  methods per member.
+- `fmt.py` — 82 sources parse, `--check` agrees, idempotent, and formatting
+  changed no Core.
+- `wire.py` — 98 modules, and `prim` went from **4 to 12** in the coverage
+  report. `Expr.node` stays 16 of 21.
+- `spike.py` — **7 programs, 7 pass**, up from 7 pass with one registered
+  divergence; see §I11.4.
+- `cache.py` 40, unmoved.
+- `repl.py` — **0/20 agree, 20 known divergences** (was 4/20 and 8). Three
+  session divergences were written or rewritten; see §I11.2.
+- The fork's own suite: **330 examples** (was 326), 0 failures.
+  `Type.ClassSpec` gained the membership list, `Core.LowerExpressionSpec`'s
+  negate test now asks what the elaborator resolved.
+
+### I11.7 · Next
+
+§I8's step 3: `Integral`, `Fractional` and `Bits`, with A3's total division,
+A6's `checked*` family and A7's negative exponent. `pow` is the loose end step 2
+left — `classes.md` §1.2 puts `^` on `Num`, and it is the one operation there
+with no primitive behind it, so it is still a top-level `Num a =>` function over
+`Math.pow` and an `Int` result outside the 32-bit range still does not wrap.
+`accept/pow-negative-exponent`, `accept/int-remainder-by-zero` and
+`accept/int-mod-by-zero` are the three cases step 3 turns green.
+
+Two things step 3 should carry from here:
+
+- **`Type.Class.members` is where a new member goes**, and adding one without
+  the instance is now a compile error in `Basics` rather than a puzzle later.
+  Step 4 adds four.
+- **A new class's methods want primitives that already have JavaScript**, and
+  `Integral`'s do (`i32_div`, `i32_rem`) while `Bits`' shifts do not — A4's
+  clamped count is written Geng over `i32_shl`, and `bitwiseCall`'s three
+  remaining entries come out when it is.

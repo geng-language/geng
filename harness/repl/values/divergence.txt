@@ -1,0 +1,37 @@
+# targets: geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# why: a bare numeric entry prints its type as `Int` and not as `number`, and
+# this session did not diverge until D144.
+#
+# Every entry here is a value, so a constraint on one has nowhere to go — a
+# witness parameter would make it a function (`docs/m1b-classes.md` §G33.2) —
+# and `classes.md` §0's rule closes the variable. That rule already covered the
+# open classes; `Num` was exempt while it had no methods, because a closed
+# constraint cost nothing to publish (§G32.3). D144 gave `Num` methods, so the
+# exemption is gone and a numeric value is an `Int` here
+# (`docs/m1b-int.md` §I11).
+#
+# Stock prints `number` because `number` was a type variable there and nothing
+# had to be decided. `Nothing : Maybe a` and `(\x -> x) : a -> a` still
+# generalize on both sides, which is the control: what closes is a *constrained*
+# variable, not every variable.
+# resolved-by: never — this is the fork (`classes.md` §0)
+---- Gren 0.6.6 -----------------------------------------------------------------
+Say :help for help and :exit to exit!
+--------------------------------------------------------------------------------
+> 2 : Int
+> 10 : Float
+> "he said, \"hi\"" : String
+> 'x' : Char
+> [1, 2, 3] : Array Int
+> { a = 1, b = ["x", "y"] } : { a : Int, b : Array String }
+> Just 3 : Maybe Int
+> Ok { n = 1 } : Result error { n : Int }
+> Nothing : Maybe a
+> [] : Array a
+> "cba" : String
+> "😀" : String
+> "ÜBER" : String
+> [2, 4, 6] : Array Int
+> 10 : Int
+> <function> : a -> a
+>

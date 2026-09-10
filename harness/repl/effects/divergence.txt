@@ -1,12 +1,14 @@
 # targets: geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
-# why: `Set.fromArray [3, 1, 2]` is a `Set Int` here and a `Set number` in
-# stock. `Set.fromArray` needs `Ord`, which is an open class in the fork, and
-# this entry is a value — so `classes.md` §0's rule closes the element type
-# instead of handing the value a witness parameter and making it a function
-# (`docs/m1b-classes.md` §G33.2).
-# The `Dict.set` line above is why the rule has to be this precise: its
-# `number` is the *value* type, which nothing constrains, so it generalizes and
-# both agree.
+# why: every `number` in this session is a value entry, and §0's rule closes
+# each one to `Int` — the `Task`'s result, the `Dict`'s value type and the
+# `Set`'s element type alike. Stock prints `number` because its `number` was a
+# type variable nothing had to decide.
+#
+# `Set.fromArray` needs `Ord`, which is an open class here, and `1 + 1` inside
+# the `Task` needs `Num`, which is closed and has costed a witness since D144
+# (`docs/m1b-int.md` §I11) — so both kinds of constraint reach the same rule at
+# a value, which is what §I11 says D144 finished.
+#
 # The last line is the other fork difference and it is deliberate: it used to
 # be `Debug.toString`, which §G45 deleted, and it is `inspect` now. Stock has no
 # `inspect` at all, so on the reference this line is a naming error; on the fork
@@ -20,11 +22,11 @@
 ---- Gren 0.6.6 -----------------------------------------------------------------
 Say :help for help and :exit to exit!
 --------------------------------------------------------------------------------
-> > > > > > <internals> : Task.Task x number
-> <internals> : Task.Task x number
+> > > > > > <internals> : Task.Task x Int
+> <internals> : Task.Task x Int
 > Posix 0 : Time.Posix
 > Seed { increment = 1013904223, state = 1208087437 } : Random.Seed
-> Dict.fromArray [{ key = "a", value = 1 }] : Dict.Dict String number
+> Dict.fromArray [{ key = "a", value = 1 }] : Dict.Dict String Int
 > Set.fromArray [1, 2, 3] : Set.Set Int
 > "Dict { \"a\" = 1 }" : String
 >

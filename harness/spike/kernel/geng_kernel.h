@@ -78,36 +78,50 @@ geng_string *geng_string_literal(const char *bytes);
 /* THE KERNEL FUNCTIONS
  *
  * One per `gren/kernel` name a spike program reaches, at each representation
- * it is reached at. `Core.Low` mangles `gren-lang/kernel:Basics.add` applied to
- * two `Int`s into `geng_kernel_Basics_add_i_i`, so the names here are the
+ * it is reached at. `Core.Low` mangles `gren-lang/kernel:Utils.le` applied to
+ * two `Int`s into `geng_kernel_Utils_le_i_i`, so the names here are the
  * linker's and not this file's.
  *
- * D2 and A6 govern the integer group: `Int` is 32-bit and *every* integer
- * operation wraps, without exception. Signed overflow is undefined behaviour
- * in C, so each of these does its arithmetic in `uint32_t` and converts back,
- * which is well defined and is what the corpus's `accept/int-wrapping` pins.
- */
-/* The `_i_i` and `_d_d` suffixes are `Core.Low`'s, and they are a finding
+ * The `_i_i` and `_d_d` suffixes are `Core.Low`'s, and they are a finding
  * rather than a naming scheme. `core` declares
  *
- *     add : number -> number -> number
- *     le  : comparable -> comparable -> Bool
+ *     le : comparable -> comparable -> Bool
  *
- * so Core names *one* `Basics.add` and *one* `Utils.le` for every numeric and
- * comparable type. C needs one function per representation, because R2 refuses
- * a uniform boxed representation natively. `Low` knows which is which -- the
- * call site's Core types are solved -- so it appends a tag per argument `Rep`:
- * `_i` for `int32_t`, `_d` for `double`, `_s` for a string. The two-name split
- * below is that suffix, not a decision taken here.
+ * so Core names *one* `Utils.le` for every comparable type, and C needs one
+ * function per representation because R2 refuses a uniform boxed one natively.
+ * `Low` knows which is which -- the call site's Core types are solved -- so it
+ * appends a tag per argument `Rep`: `_i` for `int32_t`, `_d` for `double`,
+ * `_s` for a string. The suffix is that finding, not a decision taken here.
+ *
+ * `Basics.add` used to head that paragraph and does not belong to it any more:
+ * it is a primitive since D144 and lives under `geng_prim_` below.
  */
-int32_t geng_kernel_Basics_add_i_i(int32_t a, int32_t b);
-int32_t geng_kernel_Basics_sub_i_i(int32_t a, int32_t b);
-int32_t geng_kernel_Basics_mul_i_i(int32_t a, int32_t b);
-
-double geng_kernel_Basics_add_d_d(double a, double b);
-double geng_kernel_Basics_sub_d_d(double a, double b);
-double geng_kernel_Basics_mul_d_d(double a, double b);
 double geng_kernel_Basics_fdiv_d_d(double a, double b);
+
+/* THE PRIMITIVES (C13)
+ *
+ * These have no representation suffix, and that is the point. `+`, `-`, `*`
+ * and `negate` are `Num`'s methods since D144 and each instance body is one
+ * `@prim` declaration, so Core writes `i32_add` and `f64_add` as *different
+ * names* rather than one `Basics.add` at two representations. `Core.Low` puts
+ * `geng_prim_` in front of the name Core wrote and has nothing to work out --
+ * one of the derivations the paragraph above describes is gone for exactly
+ * these eight operations (`docs/m1b-int.md` §I11).
+ *
+ * D2 and A6 still govern the integer group: `Int` is 32-bit and every integer
+ * operation wraps, without exception. Signed overflow is undefined behaviour
+ * in C, so each of these does its arithmetic in `uint32_t` and converts back,
+ * which is well defined and is what `accept/int-wrapping` pins.
+ */
+int32_t geng_prim_i32_add(int32_t a, int32_t b);
+int32_t geng_prim_i32_sub(int32_t a, int32_t b);
+int32_t geng_prim_i32_mul(int32_t a, int32_t b);
+int32_t geng_prim_i32_neg(int32_t a);
+
+double geng_prim_f64_add(double a, double b);
+double geng_prim_f64_sub(double a, double b);
+double geng_prim_f64_mul(double a, double b);
+double geng_prim_f64_neg(double a);
 
 /* Comparison. `Basics.le` is `Utils.le` in Core -- the alias `Core.Low` looks
  * through -- so these carry `Utils`' name and not `Basics`'. The names are the

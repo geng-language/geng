@@ -65,7 +65,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/int-remainder-by-zero` | A3 | diverges — `NaN` in an `Int` |
 | `accept/int-mod-by-zero` | A3 | diverges — crashes, and exits 0 |
 | `accept/pow-negative-exponent` | A7 | diverges — `0.5` and `Infinity` in an `Int` |
-| `accept/int-wrapping` | D2, A6 | diverges — `Int` is a double |
+| `accept/int-wrapping` | D2, A6 | diverges — `Int` is a double; **closed in the fork** (D144, `m1b-int.md` §I11) |
 | `accept/float-eq-total` | A2 | diverges — `Ord Float` is not antisymmetric; **closed in the fork** (D131, §G29) |
 | `accept/float-nan-dict-key` | A2 | diverges — a NaN key makes `Dict` lose entries it still lists; **closed in the fork** (D131, §G29) |
 | `accept/eq-at-a-primitive` | `classes.md` §2.1, D142 | passes — the five primitive `Eq` instances, `Char`'s dev-mode box included |
@@ -103,12 +103,13 @@ The table is the index; each case's `case.json` says what decision it backs.
 Ten of the thirty-eight accept cases diverge from stock, which is the point:
 they are the M1b work list written as tests that change colour when the work
 lands.
-**Three have changed colour** — `float-eq-total` and `float-nan-dict-key` when
+**Four have changed colour** — `float-eq-total` and `float-nan-dict-key` when
 `core` declared `Ord` (D131, §G29), `string-literal-codepoints` when the fork
-stopped writing a surrogate pair for a `\u{FFFF}` escape — and their
-`divergence.txt` now names `stock-gren` alone. The seven still open on every
-target are `Int` and Unicode work: A3, A6, A7, D2, D8 and D75. Most of the ten
-are not design divergences at all but stock defects, filed in `docs/upstream/`.
+stopped writing a surrogate pair for a `\u{FFFF}` escape, and `int-wrapping`
+when `Num` grew methods and `Int` became 32 bits wide (D144, `m1b-int.md` §I11)
+— and their `divergence.txt` now names `stock-gren` alone. The six still open on
+every target are `Int` and Unicode work: A3, A7, D8 and D75. Most of the ten are
+not design divergences at all but stock defects, filed in `docs/upstream/`.
 
 ### The class cases
 

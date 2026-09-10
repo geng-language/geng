@@ -8,9 +8,9 @@ module Helper
 -- files
   0 Helper
 
-atLeastOne : forall number. (Basics.Ord number) => (Array.Array number -> Array.Array number)
+atLeastOne : forall number. (Basics.Num number, Basics.Ord number) => (Array.Array number -> Array.Array number)
 atLeastOne =
-  \wit $w1 ->
+  \wit $w2, $w3 ->
     \items ->
       let
         keepOver =
@@ -21,7 +21,7 @@ atLeastOne =
                 app
                   witapp
                     Basics.ge
-                    $w1
+                    $w3
                   item
                   limit
               items
@@ -30,15 +30,15 @@ atLeastOne =
           keepOver
           1int
 
-countDown : forall number. (Basics.Ord number) => (number -> Array.Array number)
+countDown : forall number. (Basics.Num number, Basics.Ord number) => (number -> Array.Array number)
 countDown =
-  \wit $w0 ->
+  \wit $w0, $w1 ->
     \n ->
       case
         app
           witapp
             Basics.le
-            $w0
+            $w1
           n
           0int
       of
@@ -52,13 +52,15 @@ countDown =
               witapp
                 Helper.countDown
                 $w0
+                $w1
               app
-                Basics.sub
+                access .sub
+                  $w0
                 n
                 1int
 
 
-zero : number
+zero : Basics.Int
 zero =
   0int
 

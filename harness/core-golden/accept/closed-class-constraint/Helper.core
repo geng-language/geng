@@ -11,46 +11,59 @@ module Helper
 
 double : forall a. (Basics.Num a) => (a -> a)
 double =
-  \n ->
-    app
-      Basics.add
-      n
-      n
+  \wit $w1 ->
+    \n ->
+      app
+        access .add
+          $w1
+        n
+        n
 
 scale : forall a. (Basics.Num a) => (a, a -> a)
 scale =
-  \factor, n ->
-    app
-      Basics.mul
-      factor
-      n
+  \wit $w0 ->
+    \factor, n ->
+      app
+        access .mul
+          $w0
+        factor
+        n
 
 sum : forall a. (Basics.Num a) => (Array.Array a, a -> a)
 sum =
-  \items, start ->
-    app
-      Array.foldl
-      \item, acc ->
-        app
-          Basics.add
-          acc
+  \wit $w2 ->
+    \items, start ->
+      app
+        Array.foldl
+        \item, acc ->
           app
-            Helper.double
-            item
-      start
-      items
+            access .add
+              $w2
+            acc
+            app
+              witapp
+                Helper.double
+                $w2
+              item
+        start
+        items
 
 wrap : forall a b. (Basics.Num a, Basics.Num b) => (a, b -> { scaled : b, total : a })
 wrap =
-  \n, m ->
-    record
-      .scaled =
-        app
-          Helper.scale
-          m
-          m
-      .total =
-        app
-          Helper.double
-          n
+  \wit $w3, $w4 ->
+    \n, m ->
+      record
+        .scaled =
+          app
+            witapp
+              Helper.scale
+              $w4
+            m
+            m
+        .total =
+          app
+            witapp
+              Helper.double
+              $w3
+            n
 

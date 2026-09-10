@@ -4,11 +4,20 @@ module Helper exposing (double, sum, scale, wrap)
 that every call in `Case` crosses a module boundary.
 
 `Num` is declared in `Basics` and its membership is fixed by the compiler
-(`classes.md` §1.2). There is no instance to pass, so unlike
-`accept/constrained-function` nothing is handed across this boundary at run
-time: the constraint is discharged where the types are worked out, and the
-compiled functions take exactly the arguments written here. That is the whole
-difference between the two mechanisms `docs/m1b-classes.md` D130 divides.
+(`classes.md` §1.2): `Int` and `Float` are in it, nothing else can be added, and
+`Type.Class` is where that is written down rather than an instance search.
+
+**What is no longer different is the run-time half.** D130 divided the two kinds
+of class by what a constraint costs, and while `Num` had no methods a `Num a =>`
+signature cost nothing at all — no witness parameter, no argument. `Num` grew
+methods with D144, because a 32-bit `Int` and a `Float` cannot share one `+`
+(`docs/m1b-int.md` §I11), so every definition here is handed an instance exactly
+the way `accept/constrained-function`'s are. `Core.Pass.Specialize` takes them
+back out at each of `Case`'s call sites, which are all monomorphic, and
+`geng-hs-spec` is the target that insists on it.
+
+So what "closed" means here is membership and who may write an instance — not a
+calling convention.
 
 `Num` is the **only** closed class as of D138 (`m1b-classes.md` §G34):
 `Appendable` used to be the second one and this case used to be written at
@@ -25,8 +34,8 @@ double n =
     n + n
 
 
-{-| A constrained function calling a constrained function. There is no witness
-to hand on, so this is an ordinary call.
+{-| A constrained function calling a constrained function: the witness this one
+was handed is the one it hands on, rather than an instance looked up again.
 -}
 sum : Num a => Array a -> a -> a
 sum items start =

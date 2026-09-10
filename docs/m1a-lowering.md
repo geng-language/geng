@@ -107,7 +107,10 @@ to an eta-expanded `EPrim` the way a bare constructor lowers to an
 eta-expanded `ECtor`. `Bitwise.and`, `.or`, `.xor` and `.complement` are the
 first four `core` functions written that way, and one kernel name —
 `gren-lang/kernel:Bitwise.and` — left the linked programs' `missing` list as a
-result.
+result. *`Basics.add`, `.sub` and `.mul` followed on 2026-09-10 with D144
+(§I11), and `Core.Low` gained an `EPrim` case with them, so the C spike's
+arithmetic goes through the primitives rather than through a kernel name
+monomorphized by representation.*
 
 ***`ECrash Todo` is still open***, and the reason above still holds for it: it
 waits on `Debug.todo`, not on `@prim`.
@@ -231,7 +234,10 @@ function.
 - [x] `EPrim`, with `core`'s `@prim` table (L4). *Done, 2026-09-09:
       `docs/m1b-int.md` §I10 (D143). The lowering eta-expands, so `EPrim` is
       saturated wherever it appears; `Generate.CoreJS.Prim` is the JS side and
-      covers the widths whose Gren types exist.*
+      covers the widths whose Gren types exist. Both backends consume one as of
+      2026-09-10 (§I11, D144): `Core.Low` emits `geng_prim_<name>` and
+      `Generate.CoreJS` emits the primitive inline at a saturated call to a
+      binding that is one.*
 - [ ] `ECrash Todo` (L4). Waits on `Debug.todo`, not on `@prim`.
 - [x] Effect managers (L8). *Done, 2026-09-06: `core.md` C17 (D83). A manager
       is a Core declaration and `command`/`subscription` are ordinary bindings,

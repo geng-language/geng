@@ -464,7 +464,7 @@ is **deleted** by decisions already made:
 | `Bytes.js` | 175 | **becomes backend intrinsics** behind the `bytes_*` primitives |
 | `Regex.js` | 88 | leaves `core` for the `geng/regex` package (P1) |
 | `Math.js` | 49 | deleted — becomes the fdlibm port in Geng (A9) |
-| `Basics.js` | 48 | mostly deleted — arithmetic becomes Core primitives |
+| `Basics.js` | 48 | mostly deleted — arithmetic becomes Core primitives. **Partly done, 2026-09-10**: `+`, `-`, `*` and `negate` are `Num`'s methods over `i32`/`f64` primitives (D144, `m1b-int.md` §I11), the three kernel functions are deleted, and `Basics.add`, `.sub` and `.mul` have left the linked programs' `missing` list. `fdiv`, `idiv` and `pow` wait for `Fractional`, `Integral` and A7 |
 | `Time.js` | 44 | **survives as FFI**, small |
 | `Bitwise.js` | 33 | deleted — becomes `Bits` primitives in Core (A5). **Partly done, 2026-09-09**: `and`, `or`, `xor` and `complement` are `@prim` declarations (`m1b-int.md` §I10) and `gren-lang/kernel:Bitwise.and` has left the linked programs' `missing` list. The three shifts and `countLeadingZeros` wait — A4's shift-count clamp and A10's unsigned right shift are decisions D2 has not reached |
 | `Process.js` | 17 | leaves `core` (P1) |
