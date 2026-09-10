@@ -55,6 +55,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/derive-transparent` | `classes.md` §2.5, §8.1 | rejected — likewise, `@derive` not being an attribute there |
 | `reject/eq-without-derive` | `classes.md` §2.5, §8.5 | rejected — but as a naming error, stock having no `eq` |
 | `reject/eq-on-a-function` | `classes.md` §2.3, §8.5; §G39 | skipped on stock — it compiles `f == g` and crashes at run time |
+| `reject/debug-tostring-removed` | `syntax.md` S8; D16, D66; §G45 | skipped on stock — `Debug.toString` is a name it has |
 | `reject/instance-context-not-discharged` | `classes.md` §2.3, §8.5; §G23.6, §G26 | skipped on stock — needs classes |
 | `reject/method-at-unconstrained-variable` | `classes.md` §1.1, §8.2; §G26 | skipped on stock — needs classes |
 | `reject/method-at-a-numeric-variable` | `classes.md` §0; §G28, §G32 | skipped on stock — needs classes |
@@ -107,13 +108,14 @@ are not design divergences at all but stock defects, filed in `docs/upstream/`.
 
 ### The class cases
 
-**Twenty-six of the fifty-one**, fifteen accept and eleven reject, and they are
-`classes.md` §8.5's obligations plus what the build turned up on the way. All
-eleven rejections record their error text for `geng-hs` alone, and nineteen of
-the twenty-six are flagged so that the target with no classes is not asked at
-all — seventeen with `"requires": ["classes"]` and two, `accept/inspect-format`
-and `accept/inspect-core-types`, with `"requires": ["inspect"]`, because a case
-can need classes without needing a class stock has no module for (§G43).
+**Twenty-seven of the fifty-two**, fifteen accept and twelve reject, and they
+are `classes.md` §8.5's obligations plus what the build turned up on the way.
+All twelve rejections record their error text for `geng-hs` alone, and twenty of
+the twenty-seven are flagged so that the target with no classes is not asked at
+all — seventeen with `"requires": ["classes"]` and three, `accept/inspect-format`,
+`accept/inspect-core-types` and `reject/debug-tostring-removed`, with
+`"requires": ["inspect"]`, because a case can need classes without needing a
+class stock has no module for (§G43).
 
 Seven do not, and they split in two. `accept/eq-at-a-primitive` needs no flag
 because `==` is `==` on both compilers: what changed underneath it — D141, the
@@ -125,9 +127,12 @@ makes for a reason that has nothing to do with what they test: `class`,
 asks of every target, so there is no reason to skip them; there is just no stock
 wording worth pinning.
 
-`reject/eq-on-a-function` is the one that had to be flagged rather than left to
-reject accidentally: stock **accepts** `double == triple` and crashes at run
-time, so an unflagged case would fail rather than pass. The line between it and
+`reject/eq-on-a-function` is one of two that had to be flagged rather than left
+to reject accidentally: stock **accepts** `double == triple` and crashes at run
+time, so an unflagged case would fail rather than pass.
+`reject/debug-tostring-removed` is the other and is the plainer version of it —
+stock simply *has* `Debug.toString`, and the case exists because the fork does
+not (§G45). It is the only class-adjacent case whose subject is a deletion. The line between it and
 the six is where stock's accidental answer happens to be the right colour, and
 nothing more principled than that — `reject/derive-transparent` and
 `reject/eq-without-derive` are semantic checks that sit on the unflagged side

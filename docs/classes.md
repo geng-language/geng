@@ -499,7 +499,7 @@ been a third thing to delete.
 | `isNaN`, `isInfinite : Float -> Bool` | `Fractional a => a -> Bool` |
 | `append : appendable -> appendable -> appendable`, `(++)` | **kept, as a class method** — `class Appendable a where append : a -> a -> a`, with instances for `String` and `Array a`, and `++` is the method (**D138** amends D13; `m1b-classes.md` §G34) — **done** (§G35, §G36), `Gren.Kernel.Utils.append` deleted. *This row said "removed — `String.append`, `Array.append`" until D138, and those are the __reversed__ functions: `a ++ b` is `prepend`.* |
 | `toFloat : Int -> Float` | replaced by an explicit conversion family (§4) |
-| `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) — **done** (§G43), in a default-imported `Inspect` module. `Debug.toString` itself is still there and its removal is a flag day of its own |
+| `Debug.toString : a -> String`, dev-only | `inspect : Inspect a => a -> String`, available everywhere (D16) — **done** (§G43), in a default-imported `Inspect` module, and **`Debug.toString` is deleted** (§G45). The kernel walker it called stays, because `Debug.log`, an incomplete `case` and the REPL all print a value of unconstrained type and have no instance to reach |
 
 `Dict` and `Set` were the largest mechanical change — every signature in both
 modules mentioned `comparable` — and it is **done** (§G29): 38 lines of `Dict`

@@ -1,0 +1,36 @@
+module Main exposing (main)
+
+-- `syntax.md` S8: "`Debug` exposes `log` and `todo` only. `Debug.toString` is
+-- gone — D16 replaced it with `inspect`, which is total, available everywhere,
+-- and pure."
+--
+-- The three properties are what the replacement is for, and each of them is a
+-- thing `toString` was not. `inspect` is **total** because a function has no
+-- instance, so `inspect` on one is this same rejection rather than the
+-- `<function>` the kernel walker prints. It is **available everywhere**
+-- because it is ordinary Gren rather than a dev-mode kernel privilege, so a
+-- package may call it and `--optimize` keeps it. And it is **pinned**:
+-- `representation.md` R5 writes the format down so that `DESIGN.md` §8's
+-- differential harness can compare it byte for byte, which a walk over one
+-- runtime's values could never be.
+--
+-- What the compiler says here is an ordinary naming error, because that is
+-- what this is: `Debug` is a module in `core` and `toString` is not one of the
+-- names it exposes. The near-name list is the interesting half, and what it
+-- pins is that the replacement is **not** in it: the list reaches past the
+-- module that was qualified — `Result.onError` and `String.contains` are in it
+-- — so `inspect` is missing on edit distance alone. Someone who reaches for
+-- `Debug.toString` is told it is gone and is not told what to use, which is
+-- what the `Debug` module's own docstring now says instead.
+--
+-- The kernel walker `toString` called did **not** go with it, and
+-- `m1b-classes.md` §G45 says why: `Debug.log` is `String -> a -> a` with no
+-- constraint and has no instance to reach, an incomplete `case` renders the
+-- value it was handed, and the REPL prints an entry of any type. Whether
+-- `Debug.log` should carry `Inspect a =>` and let the walker go is registered,
+-- because it is a decision and not a cleanup.
+
+
+main : String
+main =
+    Debug.toString 42

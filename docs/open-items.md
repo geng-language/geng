@@ -1276,12 +1276,63 @@ from a run.
       `-infinity` to the same category.
       `corpus/accept/inspect-core-types` pins the current answer.
 
-- [ ] **`Debug.toString` is still there** (§G43.6, 2026-09-09).
+- [x] **`Debug.toString` is still there** (§G43.6, 2026-09-09).
       `syntax.md` S8 and D66 say it goes and D16 says `inspect` replaces it.
       `inspect` exists now, so this is a flag day rather than a blocked item:
       delete `toString`, delete `Gren/Kernel/Debug.js`'s tag-matching for
       `Dict` and `Set` — which `Inspect`'s instances have already replaced —
       and find every use.
+
+      *__Done__ (§G45, 2026-09-09), and the middle clause was wrong. The
+      tag-matching is not `Debug.toString`'s: `_Debug_toAnsiString` has three
+      other callers, and `inspect` cannot serve any of them. __`Debug.log`__ is
+      `String -> a -> a` with no constraint, so there is no instance to pick;
+      __`_Debug_crash` case 9__ renders whatever an incomplete `case` was
+      scrutinizing; and __the REPL__ prints an entry of any type. So the walker
+      stays, `Dict` and `Set` special case included, and Geng has two printers.
+      The item below is what would close that.*
+
+      *__Finding every use__ turned up one that was not a use.
+      `Generate.replRoots` rooted `Debug.toString` by name — not because
+      anything called it, but because that binding reached the kernel `Debug`
+      module the REPL's printer enters through. `m1a-js-on-core.md` §J17 had
+      already written down that this should be an __edge__ under §J13's rule
+      and gave one reason for the root: keeping the same root as the old
+      graph-walking REPL. __§J18 deleted that REPL__, so the reason had been
+      false for a milestone and nothing said so. `Generate.replBackend` supplies
+      the edge now. A registered __reason__ is not a registered fact and nothing
+      re-reads it (§G45.3).*
+
+      *__It cost one line__ of `core-golden`'s `deps.sha256` —
+      `gren-lang-core.Debug`, which lost a binding — and no `link/*.txt` at
+      all. `Debug.toString` was already dead in every program the corpus has,
+      since it is dev-only and nothing calls it; the one place it was reachable
+      was the REPL, and only because `replRoots` named it (§G45.5).*
+
+- [ ] **`Debug.log` is unconstrained, so the kernel's untyped printer cannot
+      go** (§G45.5, 2026-09-09). `Debug.log : Inspect a => String -> a -> a`
+      would let `_Debug_toAnsiString` be deleted and would make `core.md` C13's
+      `debug_log` take an already-rendered `String` — which matters beyond
+      tidiness, because `debug_log` is a primitive on **every** backend, so an
+      unrendered value obliges the C and BEAM runtimes each to carry a
+      tag-walking printer that knows a `Dict` is a red-black tree. That is
+      exactly the debt D142 paid off on the equality side (§G40), and
+      `portable-core.md` P1's argument is that a backend should need no walker.
+      **Nothing produces `DebugLog` yet** — `Debug.log` lowers as an ordinary
+      global — so no backend has been asked the question and the cost above is
+      C13's design rather than a measurement. Constraining `log` would keep the
+      primitive at arity 2 and move nothing in C13's table (§G45.2).
+
+      The cost is the property `Debug.log` exists for: it could no longer be
+      sprinkled on a `Task`, a `Json.Encode.Value` or a function. It is the same
+      trade `classes.md` §2.3 makes for `==` and calls the payoff, and it is a
+      different matter in the one tool whose purpose is being put anywhere. A
+      decision, so registered rather than taken inside a flag day.
+
+      Two callers would remain either way and are their own questions:
+      `_Debug_crash` case 9 renders the value an incomplete `case` was handed,
+      and the REPL prints an entry of any type (D69 says there is no REPL,
+      which makes the second an inherited surface rather than a Geng one).
 
 - [ ] **`Ord` for `Dict` and `Set`** (§G42.5, 2026-09-09). §G41 wrote their
       `Eq` and `classes.md` §2.5 names `Eq` and `Ord` together; both are

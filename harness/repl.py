@@ -4,8 +4,10 @@
 `harness/run.py` compares what a *program* prints; this compares what a REPL
 session prints, which is a different code path in the same compiler. The REPL
 generates a script per entry rather than a program per build — no module
-wrapper, no `_Platform_export`, and a value printed by `Debug.toString` instead
-of a runtime handed a `main` — so nothing in the corpus reaches it.
+wrapper, no `_Platform_export`, and a value printed by the kernel's untyped
+walker instead of a runtime handed a `main` — so nothing in the corpus reaches
+it. That walker is the one `inspect` did not replace (`m1b-classes.md` §G45):
+the REPL prints an entry of any type, so there is no instance for it to pick.
 
     ./harness/repl.py                      # every target the machine can run
     ./harness/repl.py -t geng-hs -t geng-hs-passes

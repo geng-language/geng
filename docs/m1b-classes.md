@@ -4925,3 +4925,152 @@ only `link/` file this commit adds is the new case's own.
   orders render alike. §7 now says that rather than the stale reason.
 - **`Debug.toString` is still there**, and it is now the only item between
   `inspect` and S8. Everything §G43.6 said it was waiting for exists.
+
+## G45 · `Debug.toString` is deleted, and the walker it called is not
+
+`syntax.md` S8's last bullet — "`Debug` exposes `log` and `todo` only.
+`Debug.toString` is gone" — is built. `core/src/Debug.gren` exposes two names,
+`corpus/reject/debug-tostring-removed` is the rejection, and D16's replacement
+has existed since §G43.
+
+The registered item said the flag day was three things: delete `toString`,
+delete `Gren/Kernel/Debug.js`'s tag-matching for `Dict` and `Set` "which
+`Inspect`'s instances have already replaced", and find every use. The first and
+third were a morning's work. The second is wrong, and it is wrong in the way
+that is worth writing down: the tag-matching is not `Debug.toString`'s.
+
+### G45.1 · The walker has three callers and none of them is `inspect`'s to take
+
+`_Debug_toAnsiString` is what `Debug.toString` called, and deleting the binding
+leaves it with three callers:
+
+| caller | why `inspect` cannot serve it |
+|---|---|
+| `Debug.log` | its type is `String -> a -> a`. There is no constraint, so there is no instance to pick and nothing to render with |
+| `_Debug_crash` case 9 | `Debug.todoCase` renders the value an incomplete `case` was handed. The compiler generates that call; the type is whatever was scrutinized |
+| `Generate.CoreJS.printForRepl` | a REPL entry has whatever type the entry has, functions included |
+
+So the `Dict` and `Set` tag-matching stays, and stays a **duplicate** of the
+instances §G41 wrote. Geng has two printers now: one pinned by
+`representation.md` R5, written in Gren, typed and total; one untyped,
+per-runtime and unpinned. That is not a tidy end state and §G45.5 registers it —
+but it is a decision about `Debug.log`'s signature, not a deletion, and guessing
+at it inside a flag day would have put an answer in a public type.
+
+The comment at the head of `Gren/Kernel/Debug.js`'s `TO STRING` section now says
+all of this, because the next person to read that file will be looking for the
+reason it survived.
+
+### G45.2 · What `core.md` C13 makes of that
+
+The reason it is more than untidiness is one line of C13's primitive table:
+`debug_log` is a primitive on **every** backend, dev builds only. Handed an
+unrendered value it obliges the C runtime and the BEAM runtime each to carry a
+tag-walking printer that knows a `Dict` is a red-black tree — which is the exact
+debt D142 paid off on the equality side, where §G40 deleted the kernel's
+structural walker and measured `==` 15% faster at a record and 44% faster at a
+custom type for it. `portable-core.md` P1's whole argument is that a backend
+should not need a walker.
+
+**That is a design statement and not yet a measurement**, and it is worth being
+exact about which. `Core.Prim.DebugLog` exists, is named `debug_log`, has wire
+arity 2 and is in `PrimSpec` — and **nothing produces it**. `Debug.log` lowers
+today as an ordinary `EGlobal` to `core`'s binding over the kernel, the way any
+other `Debug` reference does (`Core.Lower.Expression`'s `Can.VarDebug` case). So
+no backend has had to implement it and none has been asked the question yet.
+
+`Debug.log : Inspect a => String -> a -> a` is what would let it be answered
+once: `log tag value` renders in Gren and hands `debug_log` a string to print
+and a value to give back, which is still arity 2 and moves nothing in C13's
+table. The
+cost is the property `Debug.log` exists for: you could no longer sprinkle it on
+a `Task`, a `Json.Encode.Value` or a function. That is the same trade
+`classes.md` §2.3 makes for `==` and calls the payoff, and it is a different
+matter to make it in the one tool whose purpose is being sprinkled anywhere.
+Registered, not guessed.
+
+### G45.3 · The REPL rooted the binding, and §J17's reason had already expired
+
+`Generate.replRoots` named `Core.QualName ModuleName.debug "toString"`. Nothing
+generated called it; the root existed to drag in the kernel `Debug` module that
+`printForRepl` enters through. `m1a-js-on-core.md` §J17 wrote down that this
+should be an **edge** under §J13's rule — a root says a thing is reachable and
+says nothing about *when*, which is what `compiler#387` cost — and gave one
+reason for the root anyway: keeping the same root as the old graph-walking REPL,
+so that comparing the two REPLs' output tested the emitter rather than two
+different programs.
+
+**§J18 deleted the other REPL.** The reason had been false for a milestone and
+nothing said so, because a registered reason is not a registered fact and
+nothing re-reads it. `Generate.replBackend` supplies the edge now — one
+`Map.insertWith` beside the `port` and static-`main` edges `runtimeEdges`
+already builds — and `replRoots` is the printed value alone. This is §G40.2's
+lesson one level along: check what an item still claims before acting on it, and
+check its *reasons* too — §G40.2 found D142's item naming three blockers of
+which D141 had already spent two, and this one found a reason §J18 had spent.
+
+### G45.4 · The corpus, and a session that shows both printers
+
+`corpus/reject/debug-tostring-removed` is an ordinary `NAMING ERROR` — `Debug`
+is a module and `toString` is not a name it exposes — and the near-name list is
+the half worth pinning. It offers `Debug.log`, `Debug.todo`, `Result.onError`
+and `String.contains`, and **not** `inspect`: the list is not confined to the
+module that was qualified, so what keeps the replacement out of it is edit
+distance and nothing more. Someone who reaches for `Debug.toString` is told it
+is gone and is not told what to use, which is what `Debug`'s own module
+docstring now says instead. Stock **accepts** `Debug.toString`, so the case
+carries `"requires": ["inspect"]` rather than being left to reject
+accidentally, which is `reject/eq-on-a-function`'s reason as well.
+
+`harness/repl/effects` is the other half. Its last line was
+`Debug.toString (Dict.set "a" 1 Dict.empty)` and is `inspect (…)` now, so the
+session prints:
+
+```
+> Dict.fromArray [{ key = "a", value = 1 }] : Dict.Dict String number
+> "Dict { \"a\" = 1 }" : String
+```
+
+Three lines apart: the walker on the entry itself, R5 on the entry that asked
+for it. One session showing both formats is the most honest record of §G45.1
+that the harness can hold, and it changes colour the day `Debug.log` is
+constrained.
+
+### G45.5 · What it cost, measured
+
+**One line of `deps.sha256`**: `gren-lang-core.Debug`, which lost a binding.
+Nothing else in the 52 dependency modules moved, every accept case's Core
+golden is byte-identical, and so is every `harness/core-golden/link/*.txt`.
+
+That last one is the finding. `Debug.toString` was **already dead in every
+program the corpus has** — it is dev-only, no case calls it, and the linker had
+been dropping it all along. The only place it was reachable was the REPL, and
+there only because `replRoots` named it in order to reach a kernel module
+(§G45.3). So the deletion cost nothing and the flag day's whole content was the
+two things it was holding up by existing: a name in `Debug`'s interface, and a
+root that was standing in for an edge.
+
+`harness/wire/COVERAGE.txt` puts a number on how small the binding was: the
+corpus's Core holds **one** `global` node fewer than it did, which is
+`toString`'s whole body — `Gren.Kernel.Debug.toString`, a kernel reference and
+nothing around it.
+
+The fork's own suite is 299 examples, unchanged: no Haskell test names
+`replRoots` or `Debug.toString`.
+
+### G45.6 · What is left
+
+- **`Debug.log : Inspect a => String -> a -> a`**, which is what would let the
+  walker go and what C13's `debug_log` wants (§G45.2). The cost is a
+  `Debug.log` you cannot put on a function or an instance-less abstract type.
+- **The REPL prints with the walker**, so R5 is not what a REPL session shows.
+  D69 says there is no REPL, which makes this an inherited surface rather than
+  a Geng one, and `harness/repl.py` gates it either way.
+- **An incomplete `case` renders its value with the walker.** `ffi.md`'s
+  `GENG_CRASH` and `portable-core.md`'s crash path carry a message and not a
+  value, so this is a JS-only behaviour that the other backends will have to
+  either reproduce or drop.
+- S10's `corpus/reject/debug-in-package` and `corpus/accept/debug-log-barrier`
+  are still unwritten. Neither is this flag day's — the first is S8's
+  package-rejection half and the second is the barrier — but `Debug` now has
+  exactly the two names those cases would exercise.

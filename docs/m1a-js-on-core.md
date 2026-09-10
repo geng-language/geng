@@ -1274,6 +1274,15 @@ below: keeping the same root as the old path is what makes the two REPLs reach
 the same set, and so makes comparing their output a test of the emitter rather
 than of two different programs.
 
+**Both halves of that reason are spent, and it is an edge now** (2026-09-09,
+`m1b-classes.md` §G45.3). §J18 deleted the other REPL, so there is no second set
+to reach; §G45 deleted `Debug.toString`, so the root did not merely stop being
+justified, it stopped existing. `Generate.replBackend` adds one edge from the
+printed value to kernel `Debug`, beside the `port` and static-`main` edges
+`runtimeEdges` already supplies, and `replRoots` is the printed value alone.
+An open item that names a *reason* rather than a fact is worth re-reading before
+it is acted on: this one had been false since §J18 and said nothing.
+
 `GENG_JS_FROM_CORE` does not apply to the REPL, and there is nothing to apply.
 That switch rebuilds an `Opt.GlobalGraph` out of Core so the old backend can
 walk it, and `Generate.FromCore` wants a `Build.Artifacts` the REPL does not
@@ -1285,7 +1294,7 @@ the harness reports rather than assumes.
 
 Nothing in the corpus reaches the REPL. A corpus case is a program with a
 `main`, compiled to a file and run; a REPL entry is a script per line, with no
-module wrapper and no export, printed by `Debug.toString`. So the change came
+module wrapper and no export, printed by the kernel's untyped walker. So the change came
 with its own gate, in the shape `DESIGN.md` §8 asks for — one session, every
 target, compare observable output:
 

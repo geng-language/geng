@@ -405,6 +405,23 @@ The resolution keeps it and makes the compiler honour it:
 This is the one sanctioned exception to S2, and it is affordable exactly because
 it cannot appear in a package or a release build.
 
+**The last bullet is built** (2026-09-09, `m1b-classes.md` §G45).
+`core/src/Debug.gren` exposes `log` and `todo`, `corpus/reject/debug-tostring-removed`
+is the rejection, and the REPL — which rooted `Debug.toString` by name in order
+to reach the kernel module its printer calls — reaches that module through an
+edge now, which is what `m1a-js-on-core.md` §J13 always said it should do.
+
+**What did not go with it is the kernel walker.** `Gren/Kernel/Debug.js`'s
+`_Debug_toAnsiString`, `Dict` and `Set` tag-matching included, has three callers
+that `inspect` cannot take: `Debug.log`, whose type is `String -> a -> a` with
+no constraint and therefore no instance to reach; the value an incomplete `case`
+was handed; and the REPL, which prints an entry of any type. So Geng has two
+printers — one pinned by `representation.md` R5 and written in Gren, one
+untyped and per-runtime — and closing that is a decision about `Debug.log`'s
+signature rather than a cleanup. It is registered, with `core.md` C13's
+`debug_log` as the reason it matters beyond tidiness: a primitive handed an
+unrendered value obliges every backend to carry a tag-walking printer.
+
 ## S9 · Still open
 
 Nothing here.
