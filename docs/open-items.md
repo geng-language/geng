@@ -848,11 +848,22 @@ from a run.
       is A10's last shape: `truncate`/`round`/`floor`/`ceiling` at each of the
       four integer widths, saturating, with `NaN -> 0`.
 
+      *__What it measured__: `core` gained fourteen functions and no primitive —
+      90 `@prim` declarations before and 90 after, by a count that recomputes as
+      87 (§I15.2). `Core.Prim`'s table was sized
+      from the six types rather than from what `core` had used, so every
+      crossing existed; three of these pairs had already been written as private
+      helpers of §I13's `Int` conversions, because those conversions at 64 bits
+      __are__ compositions of the sized-to-sized ones. A table of raw machine
+      crossings composes, so a surface that looks combinatorial is mostly
+      naming.*
+
       ***A10's float-to-integer family landed 2026-09-11, and step 4 is
       done*** (§I15, D152). Sixteen functions —
       `truncate`/`round`/`floor`/`ceiling` at each width, from `Float` only —
       nine `@prim` declarations naming five table entries that already existed,
-      no new entry in `Core.Prim` and no compiler change. `accept/float-to-integer` is 59 rows. **D152 says `Int`'s four
+      no new entry in `Core.Prim` and no compiler change.
+      `accept/float-to-integer` is 59 rows. **D152 says `Int`'s four
       stay in `Math`**, where every version of Gren and of Elm has kept them,
       and that is D150's and D151's standing exception rather than a new one:
       `Int` has no module, which is the only reason a `to<Target>` name exists
@@ -885,14 +896,12 @@ from a run.
       `Dict Float v` losing keys — and the rule is that code branching on a
       `Float` says what it does with a `NaN` first.*
 
-      *__What it measured__: `core` gained fourteen functions and no primitive —
-      90 `@prim` declarations before and 90 after. `Core.Prim`'s table was sized
-      from the six types rather than from what `core` had used, so every
-      crossing existed; three of these pairs had already been written as private
-      helpers of §I13's `Int` conversions, because those conversions at 64 bits
-      __are__ compositions of the sized-to-sized ones. A table of raw machine
-      crossings composes, so a surface that looks combinatorial is mostly
-      naming.*
+      ***Step 5 has started*** (§I16, D153, 2026-09-11): both of D86's parsers
+      carry a numeric literal exactly, at every value D2 admits, which is what
+      had to stand in front of `42i64`. What is left of step 5 is the suffix
+      itself — the syntax in both parsers, monomorphic typing that defaulting
+      does not touch, R5's suffixed forms in `Inspect`, and
+      `accept/suffixed-literals`.
 
       *__D148 says where a closed class's instances live__: in the module that
       declares the class, because `Canonicalize.Module` checks coverage there
@@ -1027,29 +1036,53 @@ from a run.
       not touch this: a suffix *pins* a width and this is a literal that has
       none.
 
-- [ ] **`Can.Int` holds a machine `Int`, so two of D2's bounds cannot be
-      written as digits** (`m1b-int.md` §I13.6). `9223372036854775808` — one
-      past `maxBound :: Int` — cannot survive canonicalization even though its
-      negation is a perfectly good `Int64`, and every `UInt64` above `2^63 - 1`
-      is out of reach the same way. `Int64.minValue` and `UInt64.maxValue` are
-      written as `Bitwise.complement` expressions because of it. **D63's range
-      check at §I8 step 6 has to widen that field** — it is already the step
-      that rewrites this code path — or `18446744073709551615u64` cannot be
-      parsed at step 5.
+- [x] ~~**Neither parser can carry a literal D2 admits**~~ — **done
+      2026-09-11** (D153, `m1b-int.md` §I16). Two ceilings, one on each side of
+      D86, and step 5 could not start with either standing.
 
-      ***The second parser's ceiling is lower, and it is silent*** (found
-      2026-09-10 by `fmt.py`; `m1b-int.md` §I14.5 and `m1a-fmt.md` §F12).
-      `Compiler.Parse.Number` reads a decimal literal with `String.toInt`,
-      whose result is the **host** `Int` — a double today and 32 bits after the
-      flag day — so `9223372036854775807` comes back as `9223372036854778000`
-      and `geng fmt` writes that number into the file. The Haskell parser is
-      exact to `maxBound :: Int`, so **D86's two parsers disagree above `2^53`**
-      and the disagreement rewrites source rather than reporting anything.
-      It is the same widening, in the second parser, and step 5 cannot land
-      without it: `9223372036854775807i64` has to mean one number in both.
-      `gren-lang/core#134` is *not* this — that one was the 24 values just
-      below `2^53`, it is fixed, and this range was explicitly out of its
-      scope because no correct `Int` answer exists there at all.
+      `Can.Int` held a machine `Int` (§I13.6), so `9223372036854775808` — one
+      past `maxBound :: Int` — could not survive canonicalization even though
+      its negation is a perfectly good `Int64`, and every `UInt64` above
+      `2^63 - 1` was out of reach the same way. `Compiler.Parse.Number` read a
+      decimal literal with `String.toInt`, whose result is the **host** `Int`, a
+      double — so it was wrong above `2^53` and silent about it, and `geng fmt`
+      wrote the wrong number into the file (§I14.5, `m1a-fmt.md` §F12).
+
+      **D153 is that a parser does not decide what number a literal is**: it
+      carries one at unbounded precision, an `Integer` where the host has one
+      and the source **text** where it does not, and the narrowing happens at
+      the lowering from the solved type. Which is D149 read backwards — if a
+      literal takes its width from its type then nothing before the solver may
+      have picked a width already, and both parsers had.
+
+      *__The second parser cannot hold a value even now__, and that is the part
+      worth keeping: no Gren type spans `Int64.minValue` to `UInt64.maxValue`,
+      so D2's four new types do not help it and text is the only carrier there
+      is. The formatter therefore does no arithmetic on a literal at all — a
+      decimal prints as written and a hex is normalised by upper-casing and
+      unpadding its characters — which is exact at every width and shorter than
+      what it replaced.*
+
+      *__What it did not fix__: `-9223372036854775808` now compiles, but as
+      `negate` of a literal that wrapped to the bottom and wrapped back
+      (§I16.4). `syntax.md` S5 says the range check folds a directly enclosing
+      `Negate` before deciding, and that is D63 at §I8 step 6; `Int64.minValue`
+      keeps its `Bitwise.complement` spelling until then.
+      `gren-lang/core#134` was never this — that was the 24 values just below
+      `2^53`, it is fixed, and this range was explicitly out of its scope.*
+
+- [ ] **`gren-format-lib`'s own test suite cannot build in this checkout**
+      (`m1b-int.md` §I16.3). `tests/run-tests.sh` is that package's main gate —
+      fixtures, AST equivalence, idempotency, the divergence index — and its
+      test application pins published `gren-lang/core` and builds with the
+      stock compiler, which cannot parse the class syntax `compiler-common` has
+      carried on the `geng` branch since §I10. It fails identically with the
+      working tree stashed, so it is not any one change's doing; it has simply
+      been dark for a while and nothing said so. **What it costs**: an edit to
+      the formatter is covered by `harness/fmt.py` over the corpus and by
+      nothing finer. The fix is to point that test application at the fork's
+      `core` and build it with the fork's `app`, the way `build_front_end.sh`
+      does — which is a `gren.json` and a script, not a decision.
 
 - [ ] **`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
       hold `±(2^53 - 1)`** (`m1b-int.md` §I15.4), which no 32-bit integer does.

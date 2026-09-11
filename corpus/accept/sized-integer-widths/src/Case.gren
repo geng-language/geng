@@ -23,7 +23,7 @@ rather than as a hidden one.
 -}
 results : Array { name : String, value : String }
 results =
-    int64Rows ++ uint32Rows ++ uint64Rows
+    int64Rows ++ uint32Rows ++ uint64Rows ++ wideLiteralRows
 
 
 int64Rows : Array { name : String, value : String }
@@ -94,6 +94,34 @@ uint64Rows =
     , { name = "u64 UInt64.toIntWrap maxValue", value = String.fromInt (UInt64.toIntWrap UInt64.maxValue) }
     , { name = "u64 UInt64.toInt maxValue", value = String.fromInt (UInt64.toInt UInt64.maxValue) }
     , { name = "u64 UInt64.toFloat maxValue", value = String.fromFloat (UInt64.toFloat UInt64.maxValue) }
+    ]
+
+
+{-| A literal at a width, written out, at the two magnitudes that could not be
+written at all until `docs/m1b-int.md` §I16.
+
+`18446744073709551615` is one past every machine `Int` there is, and
+`9223372036854775807` is exactly the largest -- read right by one of D86's two
+parsers and silently wrong by the other, which accumulated decimal digits into
+a double (§I14.5). Both carry a literal exactly now.
+
+**The hex rows are here for `fmt.py` rather than for the arithmetic.** A hex
+literal is how a mask gets written, `0xFFFFFFFFFFFFFFFF` is the `UInt64` whose
+every bit is set, and the formatter used to render one by reading its digits
+into a number and printing that number back -- the same mistake §I14.5 found in
+decimal, one base over. It upper-cases and unpads the written digits now,
+with no arithmetic in the path, and these are already in that form: what the
+gate holds is that a 64-bit mask comes back out of `geng fmt` as the mask it
+went in as.
+-}
+wideLiteralRows : Array { name : String, value : String }
+wideLiteralRows =
+    [ { name = "lit u64 18446744073709551615", value = showUInt64 18446744073709551615 }
+    , { name = "lit i64 9223372036854775807", value = showInt64 9223372036854775807 }
+    , { name = "lit u64 0xFFFFFFFFFFFFFFFF", value = showUInt64 0xFFFFFFFFFFFFFFFF }
+    , { name = "lit u64 0x8000000000000000", value = showUInt64 0x8000000000000000 }
+    , { name = "lit u32 0xFFAB", value = showUInt32 0xFFAB }
+    , { name = "lit i64 0xABCDEF", value = showInt64 0xABCDEF }
     ]
 
 

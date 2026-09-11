@@ -529,7 +529,8 @@ is on M1a's path.
 ***They agree on every source the corpus had, and that is a smaller claim than
 the heading makes it*** — **§F12**, 2026-09-10: they mean different numbers by
 a decimal literal above `2^53`, and the corpus had none until D2's conversions
-needed one.
+needed one. ***Fixed 2026-09-11*** (D153, `m1b-int.md` §I16), and the corpus has
+some now.
 
 The last unchecked box in `docs/open-items.md`'s *"Before any fork diverges"*
 section was *"Known `compiler-common` / `core` bugs from `gren-format` fixed with
@@ -710,7 +711,7 @@ build was failing for a reason nobody read.
 
 ---
 
-## F12 · The gate found a third thing: the two parsers disagree above 2^53 — 2026-09-10
+## F12 · The gate found a third thing: the two parsers disagree above 2^53 — 2026-09-10, **FIXED 2026-09-11**
 
 §F10 says the two parsers agree. They agree on every source the corpus had until
 `corpus/accept/sized-to-sized-conversions` was written, and that case's first
@@ -735,6 +736,23 @@ Not `gren-lang/core#134`, which was checked first: that was the 24 values just
 below `2^53`, it was a missing pair of parentheses, it is fixed, and it said
 that above `2^53 - 1` there is no correct `Int` answer at all. Which is the
 point — the fix is not in `String.toInt`. The literal parser has to stop
-carrying a host number, the way `Can.Int` does on the Haskell side, and both
-sides are D63's range check at `m1b-int.md` §I8 step 6. Registered in
-`docs/open-items.md`; `m1b-int.md` §I14.5 is the long version.
+carrying a host number, the way `Can.Int` does on the Haskell side.
+`m1b-int.md` §I14.5 is the long version.
+
+***Fixed 2026-09-11, and not by the range check*** (**D153**, `m1b-int.md`
+§I16). The line above said "both sides are D63's range check at §I8 step 6",
+and that was wrong about which decision this belongs to: a range check decides
+whether a literal *fits*, and what was broken here was what the literal *is*.
+The fix is that neither parser narrows one any more — the Haskell side carries
+an `Integer` and this one carries the **text**, for the reason there is nothing
+else it could carry: no Gren type spans `Int64.minValue` to `UInt64.maxValue`,
+so the second parser has no number to hold even now that D2 has given it four
+new ones. The formatter prints an integer literal as written and normalises a
+hex one by upper-casing and unpadding its digits, so no arithmetic runs between
+reading a literal and writing it back.
+
+`accept/sized-integer-widths` grew six rows to hold it: two decimal literals at
+the magnitudes that were unwritable, and four hex ones, including
+`0xFFFFFFFFFFFFFFFF`. The hex rows are this gate's rather than the corpus's —
+`fmt.py` is the only thing that would notice a 64-bit mask coming back as a
+different mask.

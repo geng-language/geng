@@ -1,11 +1,14 @@
 # `Int` is 32-bit, and three more integer types arrive
 
-Status: **§I8 steps 1 to 4 are done (§I10–§I15; D143–D152).** The four types
-exist, every instance is written, a literal takes its width from its type,
-`Int` wraps — `corpus/accept/int-wrapping` is green on every fork target — and
-every conversion in A10's table is written: to and from `Int` (§I13), between
-two sized widths (§I14), and from a `Float` by each of the four roundings
-(§I15). What is left is step 5, suffixed literals, and step 6, the flag day.
+Status: **§I8 steps 1 to 4 are done (§I10–§I15; D143–D152) and step 5 has
+started (§I16, D153).** The four types exist, every instance is written, a
+literal takes its width from its type, `Int` wraps —
+`corpus/accept/int-wrapping` is green on every fork target — and every
+conversion in A10's table is written: to and from `Int` (§I13), between two
+sized widths (§I14), and from a `Float` by each of the four roundings (§I15).
+**Step 5's first half is done**: both of D86's parsers carry a numeric literal
+exactly, at every value D2 admits, which is what `42i64` needed in front of it
+(§I16). What is left of step 5 is the suffix itself; then step 6, the flag day.
 The brief
 was written the same day and the questions that blocked it were answered in
 review: `core` writes the instances, the four types get four new modules, and
@@ -1800,3 +1803,197 @@ Two things this step leaves behind:
   logarithms, the seven trigonometric functions and the five constants:
   fifteen calls, of which the only two that answer an `Int` are the two
   mistyped ones above.
+
+---
+
+## I16 · Both parsers carry a literal exactly — **DONE, 2026-09-11 (D153)**
+
+Step 5 is suffixed literals and **this is the thing standing in front of it**:
+`9223372036854775807i64` has to mean one number in both of D86's frontends
+before a suffix is worth writing, and until this section neither frontend could
+be trusted with the digits. Two ceilings, one on each side:
+
+- **`Can.Int` held a machine `Int`** (§I13.6), so `9223372036854775808` — one
+  past `maxBound :: Int` — could not survive canonicalization even though its
+  negation is an ordinary `Int64`, and no `UInt64` above `2^63 - 1` could be
+  written at all.
+- **`Compiler.Parse.Number` read a decimal literal with `String.toInt`**
+  (§I14.5, `m1a-fmt.md` §F12), whose result is the host `Int` — a double — so
+  the second parser was wrong above `2^53` and *silent* about it, and the
+  formatter wrote the wrong number back into the file.
+
+Both are gone. `18446744073709551615` is a `UInt64` written as digits,
+`0xFFFFFFFFFFFFFFFF` is the same number written as a mask, and `geng fmt`
+returns either of them unchanged.
+
+### I16.1 · D153 · A parser does not decide what number a literal is
+
+**D153: a numeric literal is carried at unbounded precision — an `Integer`
+where the host has one and the source text where it does not — and the
+narrowing to a width happens at the lowering, from the type.**
+
+It is D149 read backwards. D149 says a literal takes its width from its solved
+type; the corollary nobody had written down is that **nothing before the solver
+may have picked a width already**, and both parsers had. The Haskell one picked
+64 signed bits by accumulating into an `Int`; the Gren one picked 53 by
+accumulating into a double.
+
+The two halves carry different things and the reason is not symmetry for its
+own sake:
+
+- **Haskell has `Integer`**, so "as written" and "as a number" are the same
+  thing there, and `Src.Int`, `Can.Int` and their pattern twins hold one. It is
+  eighteen lines across nine files and fifteen of them are a type: the value was
+  only ever *carried* between the parser and `Core.Lower.Literal`, which already
+  narrowed with `fromIntegral` at the width the type gave, so widening the
+  carrier is the whole change and GHC found every place it reached.
+- **Gren has no bignum, and cannot get one from D2.** This is the part worth
+  keeping: the four types D2 adds do not help, because **no single Gren type
+  spans the literals Gren admits** — `Int64.minValue` is below every `UInt64`
+  and `UInt64.maxValue` is above every `Int64`. There is no value for that
+  parser to carry, so it carries the text, which is what its `FloatingPoint`
+  case has always done and what `Gren.Float` does on the Haskell side.
+
+So the rule reads the same on both sides even though the carriers differ: the
+parser reports what was written, and the frontend that knows the type decides
+what number it is.
+
+### I16.2 · The formatter stopped doing arithmetic, and the comparison had to learn a distinction
+
+`geng fmt` rendered an integer literal with `String.fromInt` and a hex literal
+by reading its digits into a number and printing that number back in hex. Both
+are now string operations:
+
+| literal | was | is |
+|---|---|---|
+| `42` | `String.fromInt` of the parsed value | the text, as written |
+| `0x001f` | `intToHex` of the parsed value | the written digits, upper-cased and unpadded |
+
+**The hex case is the one with something in it.** Upper-casing and unpadding is
+a *normalisation the formatter means to do* — it predates all of this — so
+"print the text" was not available; what replaced the arithmetic is the same
+normalisation done to the characters, which is exact at every width.
+`intToHex`, the digit table it used to go through, is still there and is no
+longer on the path a literal takes.
+
+**And it broke the formatter's own check, which was the useful part.**
+`Compiler.Ast.Compare` reparses the output and compares it to the input, and it
+compared hex literals by their text the moment the text became what was
+carried — so `0x001f` in and `0x1F` out was reported as a bug in the formatter,
+by the formatter, on its own correct output. The fix says the distinction out
+loud: **two literals are the same literal when their normalised forms agree**,
+which for a decimal is the text and for a hex is `hexLiteral` of it. A
+comparison that asks "is this the same number" without arithmetic is exactly
+what was wanted, and the gate would not have found this — a corpus source is
+already formatted, so no corpus source contains a `0x001f` for the formatter to
+change. It was found by running `geng fmt` over a file written to have one.
+
+### I16.3 · What it cost, in five checkouts
+
+The widest change of the milestone so far, and the smallest per checkout:
+
+| checkout | what moved |
+|---|---|
+| `gren-lang/compiler` | `Integer` in `Parse.Number`, `AST.Source`, `AST.Canonical`, `Optimize.DecisionTree`, `Nitpick.PatternMatches`, `Core.Lower.Literal` and two error reports; nine files, eighteen lines |
+| `gren-lang/compiler-common` | `Number.Outcome` carries text; `AST.PInt` carries text; an operator's precedence reads its own back with `String.toInt` |
+| `gilramir/gren-format-lib` | four renderers, `hexLiteral` rewritten over characters, and §I16.2's comparison |
+| `gren-lang/core` | `UInt64.maxValue` is `18446744073709551615` and no longer `Bitwise.complement 0` |
+| `geng-lang` | two corpus cases stop working around the ceilings |
+
+**`gren-format-lib`'s own fixture suite could not check any of this, and that
+is not this step's doing.** `tests/run-tests.sh` builds its test application
+against *published* `gren-lang/core` with the *stock* compiler, and
+`compiler-common` has been on the `geng` branch with class syntax in it since
+§I10 — so the suite has failed to build since well before today, with the same
+"PROBLEM BUILDING DEPENDENCIES" whether this step's changes are applied or
+stashed. It was checked both ways rather than assumed. `harness/fmt.py` is what
+covered the four renderers instead, which is the gate that matters here anyway:
+it formats real corpus sources with the fork's own `app`. Registered in
+`docs/open-items.md`.
+
+**`Parse.String` is the one place the narrowing had to be written by hand.** A
+`\u{...}` escape reads its digits with the same `chompHex` a hex literal does,
+and a code point is an `Int` everywhere downstream — so that call site converts,
+and it is total because the bounds check above it has already rejected anything
+above `0x10FFFF`.
+
+### I16.4 · The negative boundary is still two wraps
+
+`Int64.minValue` stays `Bitwise.complement maxValue` and the reason it stays
+has changed. `9223372036854775808` reaches the lowering now, so
+`-9223372036854775808` compiles — but it compiles to
+`negate(-9223372036854775808n)`: the literal is one past the signed width's
+top, `fromIntegral` wraps it to the bottom, and `negate` wraps it back. The
+answer is right and the route is not, and `syntax.md` S5 already says what the
+route should be — **the range check folds a directly enclosing `Negate` before
+it decides** — which is D63's check at §I8 step 6. Until it is written, the
+complement says what it means and the digits would be right by accident.
+
+### I16.5 · What the gates said
+
+Eight gates, and the one with something to say is `fmt.py`.
+
+| gate | before | after |
+|---|---|---|
+| `run.py` | 305 case-runs, 22 divergences | 305, 22 |
+| `core-golden.py` | 47 items | 47 |
+| `cache.py` | 46 checks | 46 |
+| `fmt.py` | 88 sources, **§F12 open** | 88 sources, **§F12 closed** |
+| `wire.py` | 108 modules | 108 |
+| `spike.py` | 7 of 7 | 7 of 7 |
+| `repl.py` | 0/20 agree, 20 known | unchanged |
+| the fork's suite | 345 examples | **358** |
+
+Nothing observable moved, which is the point: no corpus program computes a
+different answer, and the two corpus cases that were *working around* the
+ceilings stopped working around them. `accept/sized-to-sized-conversions` writes
+`9223372036854775807` and `9223372036854775808` as digits where it built them
+out of `Bitwise` before, and `accept/sized-integer-widths` gained six rows —
+two decimal literals at the magnitudes that were unwritable, and four hex ones
+including `0xFFFFFFFFFFFFFFFF`, which are there for `fmt.py` rather than for
+the arithmetic.
+
+**Thirteen new examples in the fork's suite, in a new `Parse.NumberSpec`.** A
+parser-level fact has nowhere else to live: §8.3 keeps every corpus case
+third-party and a literal's *value* is observable only once it has a type and a
+backend, so `9223372036854775808` being read exactly is tested where it is read.
+The same argument `Parse.InstanceSpec` makes (§G41.2).
+
+**And three link reports shrank, for a reason worth keeping.**
+
+| case | bindings |
+|---|---|
+| `sized-to-sized-conversions` | 192 → **187** |
+| `float-to-integer` | 224 → **222** |
+| `sized-integer-widths` | 254 → **253** |
+
+`UInt64.maxValue` stopped being `Bitwise.complement 0` and became the number,
+so `complement` — and the `Bits` witness reaching it — left three programs that
+were only ever calling it to name a constant. **A constant that has to be
+computed is a dependency**: the workaround for a frontend limit had been
+linking a method into every program that mentioned a `UInt64` bound.
+
+### I16.6 · Next
+
+**The suffix itself, which is the rest of step 5.** `42i64`, `42u32`, `42u64`
+and `1.5f32`, in both parsers, typed monomorphically and exempt from
+`classes.md` §0's defaulting, with R5's suffixed forms in `Inspect` and
+`corpus/accept/suffixed-literals`. Nothing stands in front of it now: a suffix
+is a width written on a literal, and the literal underneath it can hold every
+value the four widths admit.
+
+Two things to carry into it:
+
+- **The suffix has to survive canonicalization**, the way §I5 says: `Src.Int`
+  and `Can.Int` carry a value and a format today, and the width is a third
+  thing they will have to carry, because `Core.Lower.Literal` is where it is
+  spent and the solver is between the two.
+- **Defaulting is the part with a decision in it.** `classes.md` §0 closes an
+  ambiguous numeric variable at `Int`; a suffixed literal is not ambiguous and
+  must not be closed, so the exemption is a property of the literal rather than
+  of the type — which is the same shape as D149's registered hole, seen from
+  the side where the answer is easy.
+
+Then step 6, the flag day, which is where D63's range check lands — and with it
+`syntax.md` S5's rule about a directly enclosing `Negate`, which §I16.4 is
+waiting for.
