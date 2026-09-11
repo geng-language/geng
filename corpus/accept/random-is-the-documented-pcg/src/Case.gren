@@ -7,9 +7,9 @@ D2 hands it a 32-bit *signed* `Int`. This case is the fence around that, and wha
 it caught is bigger than the fence.
 
 **The expected numbers are the PCG `Random` documents.** `peel` is PCG's
-RXS-M-SH, whose middle step multiplies a 32-bit state by `277803737` and keeps
+RXS-M-XS, whose middle step multiplies a 32-bit state by `277803737` and keeps
 the low 32 bits. Stock Gren does that multiply in float64, where the product
-reaches 2^60 and the low bits are gone before `>>> 22` ever looks at them:
+reaches 2^59 and the low bits are gone before `>>> 22` ever looks at them:
 `2000000001 * 277803737` has low 32 bits `3672204992` there and `3672205017` in
 exact arithmetic. So stock's generator is not the algorithm its own comment cites.
 A6's wrapping `*` is `Math.imul`, which keeps exactly those bits, so the fork's

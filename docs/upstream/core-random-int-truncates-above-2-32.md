@@ -128,8 +128,10 @@ three rows above.
 
 ## A sibling report, in the same module and independent of this one
 
-`core-random-multiply-loses-low-bits.md` — `peel`'s multiply by `277803737` is a
-float64 multiply on a 32-bit word, so it loses the low bits PCG's RXS-M-SH
-specifies and `Random`'s stream is not the algorithm its comment cites. This
+`core-random-multiply-loses-low-bits.md`, filed as
+[core#146](https://github.com/gren-lang/core/issues/146) — `peel`'s multiply by
+`277803737` is a float64 multiply on a 32-bit word, so it loses the low bits
+PCG's RXS-M-XS specifies and `Random`'s stream is not the algorithm its comment
+cites. This
 report was found while reading `Random` for that one. They share nothing
 mechanically: fixing either leaves the other standing.

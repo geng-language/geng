@@ -806,12 +806,13 @@ from a run.
 
       *__What step 3 found__ (§I12.5): __stock Gren's `Random` is not the PCG it
       documents.__ `peel`'s multiply by `277803737` is a float64 multiply on a
-      32-bit state, the product reaches 2^60, and the low bits are gone before
+      32-bit state, the product reaches 2^59, and the low bits are gone before
       `>>> 22` reads them. A6's wrapping `*` is `Math.imul` and keeps them, so
       the fork's stream is the algorithm and stock's is an approximation —
       verified against an independent BigInt implementation, not against either
-      compiler. `docs/upstream/core-random-multiply-loses-low-bits.md` is
-      **waiting for review**. It was found by a corpus case written to say
+      compiler. `docs/upstream/core-random-multiply-loses-low-bits.md` was
+      **filed 2026-09-11 as
+      [core#146](https://github.com/gren-lang/core/issues/146)**. It was found by a corpus case written to say
       nothing had changed, which is the lesson: __write that case anyway__, and
       __a divergence is a question about the other side's callers__, not only a
       row. `accept/int-wrapping` had held the same fact since step 2 and nobody

@@ -899,10 +899,10 @@ one**: its subject is a literal Geng refuses.
 The corpus case written to say "D2 did not move `Random`'s stream" **failed**,
 and chasing it found a defect on the other side.
 
-`peel` is PCG's RXS-M-SH and multiplies a 32-bit word by `277803737` modulo 2^32.
-In stock Gren that `*` is a float64 multiply: the product reaches 2^60, the low
-bits are gone before `>>> 22` reads them, and every state above about 2^24 —
-all but one in 256 — comes out wrong. A6's wrapping `*` is `Math.imul`, which
+`peel` is PCG's RXS-M-XS and multiplies a 32-bit word by `277803737` modulo 2^32.
+In stock Gren that `*` is a float64 multiply: the product reaches 2^59, the low
+bits are gone before `>>> 22` reads them, and every product past 2^53 — all but
+about one draw in 66 — comes out wrong. A6's wrapping `*` is `Math.imul`, which
 keeps exactly those bits.
 
 ```
@@ -915,8 +915,8 @@ So the fork's stream is the algorithm and stock's is an approximation of it. The
 expected rows in `accept/random-is-the-documented-pcg` were computed from an
 independent `BigInt` implementation of the same generator rather than from either
 compiler, and three of them agree with the fork digit for digit.
-`docs/upstream/core-random-multiply-loses-low-bits.md` is the report, **not
-filed** — it is waiting for review.
+`docs/upstream/core-random-multiply-loses-low-bits.md` is the report, filed
+2026-09-11 as [core#146](https://github.com/gren-lang/core/issues/146).
 
 Two lessons, and the first is about the corpus:
 

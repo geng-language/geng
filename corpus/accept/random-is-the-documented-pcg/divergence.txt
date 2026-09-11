@@ -1,8 +1,8 @@
 # targets: stock-gren
 # why: stock `Random` is not the PCG it documents. `peel`'s
 # `... * 277803737` is a float64 multiply on a 32-bit state, so the product
-# reaches 2^60 and its low bits are lost before `>>> 22` reads them — every
-# state above about 2^24, which is nearly all of them. A6's wrapping `*` is
+# reaches 2^59 and its low bits are lost before `>>> 22` reads them — every
+# product past 2^53, which is all but about one draw in 66. A6's wrapping `*` is
 # `Math.imul` and keeps exactly those bits, so the fork answers the algorithm
 # and stock answers an approximation of it.
 #
@@ -10,7 +10,7 @@
 # the same generator, so this is not the fork grading its own homework: three of
 # the six rows were checked against it directly and agree digit for digit.
 # Reported upstream: docs/upstream/core-random-multiply-loses-low-bits.md —
-# not filed.
+# filed 2026-09-11 as gren-lang/core#146.
 #
 # Not resolved-by anything on the fork's side: this is stock's defect, and it
 # ends when upstream fixes it or never.

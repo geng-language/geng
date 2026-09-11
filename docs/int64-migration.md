@@ -140,10 +140,12 @@ PCG whose unsigned arithmetic is emulated on float64 by `Bitwise.shiftRightZfBy
 ***That last sentence is the part to read twice, and it is wrong about the other
 multiply*** (measured 2026-09-10, `m1b-int.md` §I12.5). `next`'s
 `state * 1664525` does stay under 2^53 — it reaches 2^52.6. **`peel`'s
-`* 277803737` does not**: it reaches 2^60, so the low bits are gone before
+`* 277803737` does not**: it reaches 2^59, so the low bits are gone before
 `shiftRightZfBy 22` reads them, and stock Gren's generator has never been the
-RXS-M-SH its own comment cites. Filed as a report, not yet posted:
-`docs/upstream/core-random-multiply-loses-low-bits.md`.
+RXS-M-XS its own comment cites — under a name the comment also gets wrong.
+Filed 2026-09-11 as
+[core#146](https://github.com/gren-lang/core/issues/146);
+`docs/upstream/core-random-multiply-loses-low-bits.md` is the report.
 
 | today | under D2 |
 |---|---|
@@ -157,7 +159,8 @@ RXS-M-SH its own comment cites. Filed as a report, not yet posted:
 float64 emulation, so the generator is preserved bit-for-bit and existing seeds
 reproduce existing sequences.~~ **It does not, and that is a feature.** Wrapping
 multiplication gives the low 32 bits the algorithm asks for; float64 gives
-something else for every state above about 2^24. So **D2 changes `Random`'s
+something else whenever the product passes 2^53, which is all but about one
+draw in 66. So **D2 changes `Random`'s
 stream for every seed** — `accept/random-is-the-documented-pcg` is the eight
 draws either way, with the expected rows computed from an independent BigInt
 implementation rather than from either compiler. The sentence above was a
