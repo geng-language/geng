@@ -38,7 +38,7 @@ bottom 32 bits of the answer**. Throwing the top away is the point — that is w
 "modulo 2^32" means, and it is free in C, where a `uint32_t` multiply wraps round
 on its own.
 
-Both references `Random.gren`'s own comment names say so. In the paper, §6.3.4's
+Both of the references cited in `Random.gren`'s own comment say so. In the paper, §6.3.4's
 permutation takes a w-bit word and returns one, so every step inside it, the
 multiply included, is mod 2^w. In the 0.94 `pcg_variants.h` the types carry it:
 the state, the product and the return are all `uint32_t`, and C defines unsigned
