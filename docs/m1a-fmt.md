@@ -773,3 +773,20 @@ sources alone. It closes when the suffix lands, which makes `1.5e10f32` one
 token in both — so the fix is the next piece of D2's step 5 rather than
 anything of this document's, and the corpus case that lands with it is where
 the row goes.
+
+***Closed 2026-09-11*** (**D154**, `m1b-int.md` §I18.6). Every exit from
+`Parse.Number` goes through one `endOfNumber`, which reads an optional suffix
+and then asks `isDirtyEnd` the question the other three exits were already
+asking, so `1.5e10f32` is one token on both sides. `corpus/accept/suffixed-literals`
+carries the row, and this gate runs the whole case through the second parser, so
+the agreement is held by a gate rather than by a paragraph. It cost one spelling:
+`1.5e10x` is a syntax error now where the Haskell parser used to read it as an
+application — which is the two grammars converging, since this parser has
+rejected it all along.
+
+**The formatter prints the suffix and does nothing else to it.** It is kept out
+of a literal's *text* on purpose: a hex literal's digits are upper-cased on the
+way out, and `0xffu32` must not come back as `0xFFU32`. `0xFFf32` comes back as
+`0xFFF32`, because `f`, `3` and `2` are hex digits and it never was a `Float32`
+— which the Haskell parser answers by excluding `f32` from what may follow hex
+digits, and this one answers by having eaten them already.

@@ -48,6 +48,13 @@ closed classes. In full:
 - A variable that is unresolved and *not* defaultable — `inspect []`, or a
   user class alone once D10 opens — is an **ambiguity error** naming the
   variable and the constraint that could not be discharged (D12).
+
+*And `syntax.md` S5's "a suffixed literal is exempt from defaulting" needed no
+code at all* (`m1b-int.md` §I18.3, 2026-09-11). Defaulting acts on a
+**variable** carrying classes; `42i64` constrains against a concrete type and
+makes no variable, so there is nothing for `Type.Solve.defaultAmbiguous` to
+reach. S5's sentence describes what being monomorphic already means rather than
+imposing a second rule.
 - A suffixed literal (`syntax.md` S5) is monomorphic and never defaults.
 
 **Amended: the first draft of this section said "this is rare in practice" and

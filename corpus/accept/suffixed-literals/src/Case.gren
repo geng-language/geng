@@ -1,0 +1,159 @@
+module Case exposing (results)
+
+import Float32
+import Int64
+import UInt32
+import UInt64
+
+
+{-| `syntax.md` S5's suffixed literals, which are D2's step 5.
+
+A suffix is a **type ascription written on the literal** (D154): `42i64` says
+which of D2's types the `42` has, and it is accepted wherever the corresponding
+annotation would be. That is the whole rule, and the rows below are what falls
+out of it.
+
+  - **A suffix and an annotation say the same thing.** `9223372036854775807i64`
+    and a `9223372036854775807` under an `: Int64` are the same literal, so
+    they render the same. What the suffix buys is the positions an annotation
+    cannot reach: an argument, an operand, an array element.
+
+  - **A literal pattern takes its width from the scrutinee** and a suffix pins
+    it. Until D154 `Can.PInt` was constrained to `Int` outright, so
+    `when (n : Int64) is 42 ->` was a TYPE MISMATCH -- `42` meant something
+    different on the two sides of one `when`. Both spellings are here.
+
+  - **`inspect` reads back as a literal.** R5 renders the four non-default
+    widths suffixed, and S5 makes that rendering parseable, so
+    `inspect 42i64 == "42i64"` and the string on the right is a program. That
+    round trip is the reason the two documents agree on the spelling.
+
+  - **A float suffix narrows at compile time.** `0.1f32` is the single-precision
+    value, not the double `0.1` sitting in a `Float32`, which is why its
+    rendering is the long one.
+
+  - **`1.5e10f32` is one token**, and until D154 it was not: `chompExponentHelp`
+    was the one exit in the Haskell parser with no end-of-number check, so that
+    source was read as `1.5e10` applied to a variable named `f32` while the
+    second parser refused the file outright (§I17.1). D86 says both parsers
+    accept every source; this row is where that is now true.
+
+  - **`0xFFf32` is a hex number.** `f`, `3` and `2` are all hex digits, so there
+    is no spelling of a hex literal that could mean a `Float32`, and `0xFFf32`
+    is `0xFFF32` -- the number it has always been. The three integer suffixes
+    do attach to a hex literal, because a hex literal is how a bit pattern is
+    written and these are the types for bit patterns.
+
+`Float32` has no `Inspect` instance yet and the `f32` rows go through
+`Float32.toFloat`: R5's `1.5f32` is the shortest digits that round-trip *as a
+single*, and nothing in `core` produces those until Ryu's single-precision
+variant lands (§I17.4 Q4). Rendering them through the double's digits would
+pin a wrong answer into this file, which is the one thing R5 exists to prevent.
+-}
+results : Array { name : String, value : String }
+results =
+    suffixRows ++ hexRows ++ floatRows ++ patternRows
+
+
+suffixRows : Array { name : String, value : String }
+suffixRows =
+    [ { name = "i64 maxValue, suffixed", value = inspect 9223372036854775807i64 }
+    , { name = "i64 maxValue, annotated", value = inspect maxInt64 }
+    , { name = "i64 negative", value = inspect -42i64 }
+    , { name = "i64 zero", value = inspect 0i64 }
+    , { name = "u32 maxValue, suffixed", value = inspect 4294967295u32 }
+    , { name = "u32 maxValue, annotated", value = inspect maxUInt32 }
+    , { name = "u64 maxValue, suffixed", value = inspect 18446744073709551615u64 }
+    , { name = "u64 zero", value = inspect 0u64 }
+    , { name = "a bare literal still defaults to Int", value = inspect 42 }
+    , { name = "u32 arithmetic with no annotation anywhere", value = inspect (4000000000u32 + 400000000u32) }
+    , { name = "i64 in an argument position", value = inspect (Int64.toInt 42i64) }
+    , { name = "i64 in an array with no annotation", value = inspect [ 1i64, 2i64, 3i64 ] }
+    ]
+
+
+hexRows : Array { name : String, value : String }
+hexRows =
+    [ { name = "hex u32", value = inspect 0xFFu32 }
+    , { name = "hex i64", value = inspect 0xABCDEFi64 }
+    , { name = "hex u64 mask", value = inspect 0xFFFFFFFFFFFFFFFFu64 }
+    -- Written in lower case on purpose: `geng fmt` upper-cases a hex
+    -- literal's digits, so this row comes back as `0xFFF32` -- which is the
+    -- finding, made visible by the formatter rather than argued about.
+    , { name = "0xFFf32 is the hex number 0xFFF32", value = inspect 0xFFf32 }
+    ]
+
+
+floatRows : Array { name : String, value : String }
+floatRows =
+    [ { name = "f32 one and a half", value = showFloat32 1.5f32 }
+    , { name = "f32 from an integer literal", value = showFloat32 42f32 }
+    , { name = "f32 narrows at compile time", value = showFloat32 0.1f32 }
+    , { name = "f32 with an exponent", value = showFloat32 1.5e10f32 }
+    , { name = "f32 negative", value = showFloat32 -2.25f32 }
+    , { name = "a bare float literal still defaults to Float", value = inspect 0.1 }
+    ]
+
+
+{-| The two spellings of a literal pattern, and one value no `Int` can hold.
+-}
+patternRows : Array { name : String, value : String }
+patternRows =
+    [ { name = "pattern, bare literal at Int64", value = classify 42i64 }
+    , { name = "pattern, suffixed literal at Int64", value = classify 7i64 }
+    , { name = "pattern, neither", value = classify 99i64 }
+    , { name = "pattern, a UInt64 no Int can hold", value = mask 18446744073709551615u64 }
+    , { name = "pattern, the same width at zero", value = mask 0u64 }
+    , { name = "pattern, still Int where nothing says otherwise", value = classifyInt 42 }
+    ]
+
+
+maxInt64 : Int64
+maxInt64 =
+    9223372036854775807
+
+
+maxUInt32 : UInt32
+maxUInt32 =
+    4294967295
+
+
+classify : Int64 -> String
+classify n =
+    when n is
+        42 ->
+            "forty-two"
+
+        7i64 ->
+            "seven"
+
+        _ ->
+            "other"
+
+
+mask : UInt64 -> String
+mask n =
+    when n is
+        18446744073709551615 ->
+            "all ones"
+
+        0u64 ->
+            "zero"
+
+        _ ->
+            "something else"
+
+
+classifyInt : Int -> String
+classifyInt n =
+    when n is
+        42 ->
+            "forty-two"
+
+        _ ->
+            "other"
+
+
+showFloat32 : Float32 -> String
+showFloat32 f =
+    String.fromFloat (Float32.toFloat f)

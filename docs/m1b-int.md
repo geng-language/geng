@@ -1,16 +1,17 @@
 # `Int` is 32-bit, and three more integer types arrive
 
-Status: **§I8 steps 1 to 4 are done (§I10–§I15; D143–D152) and step 5 has
-started (§I16, D153).** The four types exist, every instance is written, a
+Status: **§I8 steps 1 to 5 are done (§I10–§I18; D143–D154). Step 6, the flag
+day, is what is left.** The four types exist, every instance is written, a
 literal takes its width from its type, `Int` wraps —
 `corpus/accept/int-wrapping` is green on every fork target — and every
 conversion in A10's table is written: to and from `Int` (§I13), between two
 sized widths (§I14), and from a `Float` by each of the four roundings (§I15).
-**Step 5's first half is done**: both of D86's parsers carry a numeric literal
-exactly, at every value D2 admits, which is what `42i64` needed in front of it
-(§I16). **The suffix itself is surveyed and not written — §I17 is the brief for
-it, and it has five questions, two of which are the user's.** Then step 6, the
-flag day. The brief
+**Step 5 is finished**: both of D86's parsers carry a numeric literal exactly
+(§I16, D153) and both read `42i64`, `42u32`, `42u64` and `1.5f32` (§I18, D154),
+with R5's suffixed rendering at three of the four widths and
+`corpus/accept/suffixed-literals` holding it. §I17 is the survey that was
+written before the code, and §I18 says where it was right and the one place it
+was not. The brief
 was written the same day and the questions that blocked it were answered in
 review: `core` writes the instances, the four types get four new modules, and
 the flag day converts every legacy literal with a range check. §I1–§I9 are the
@@ -2168,3 +2169,286 @@ here only because it is the first question anyone asks.
   three of them, per Q4.
 - **No Core change is expected**, so `wire.py` and `core-golden.py` should move
   only by the corpus case. If Core moves, something has been misunderstood.
+
+---
+
+## I18 · The suffix — **DONE, 2026-09-11 (D154)**
+
+§I8's step 5 is finished. `42i64`, `42u32`, `42u64` and `1.5f32` are literals in
+both of D86's parsers, typed monomorphically, untouched by `classes.md` §0's
+defaulting; a literal **pattern** takes its width from the scrutinee and a
+suffix pins it there too; `inspect` renders R5's suffixed forms at three of the
+four widths; `corpus/accept/suffixed-literals` holds 28 rows of it and
+`geng fmt` returns every one of them unchanged.
+
+§I17 surveyed this before it was written and was right about the shape: the
+suffix reaches the **solver** and never reaches Core, and `classes.md` §0's
+exemption needed no code. It was wrong about one thing, and the thing it was
+wrong about is the section below that cost the most — §I17.5 ended "if Core
+moves, something has been misunderstood", and Core moved in seven recorded
+cases and four `core` modules that have nothing to do with the suffix.
+
+### I18.1 · D154 · A suffix is a type ascription written on the literal
+
+> **A numeric literal's suffix names the type the literal has. It is accepted
+> wherever the corresponding annotation would be, on whatever the literal is
+> written as, and the type checker rather than the grammar decides whether the
+> combination means anything.**
+
+Three things fall out of it, and none of them is a separate rule:
+
+- **`42f32` is a `Float32`**, because `42 : Float` has typed since Gren had
+  floats. A float literal is not required to have a decimal point in it and a
+  suffix does not add that requirement.
+- **`1.5i64` parses**, and is then the ordinary `TYPE MISMATCH` that
+  `1.5 : Int64` is. This is the part that earns the decision: D86 asks that two
+  independently written parsers accept the same set of sources, and the cheapest
+  way to keep that true is to give them a grammar with **no type knowledge in
+  it at all**. A parse-level rejection of `1.5i64` would have been one more
+  place the two could drift, and four such places have been found already.
+- **`0xFFu32` is legal** (§I17.4's Q3) and **`0xFFf32` is not a `Float32`** —
+  it is the hex number `0xFFF32`, because `f`, `3` and `2` are hex digits and
+  the digits are eaten before any suffix could be looked for. Both parsers
+  arrive there independently: the Haskell one because `stepHex` is asked
+  whether a suffix starts here and `f32` is excluded from the answer, the Gren
+  one because `hexDigits` chomps greedily and there is nothing left. A
+  `Float32` from a bit pattern is C13's `f32_from_bits`, which is what it is
+  for.
+
+`i32` and `f64` do not exist, and that is `syntax.md` S5 rather than a decision
+here: "`Int` and `Float` literals stay bare".
+
+### I18.2 · Q1 · A literal pattern takes its width from the scrutinee — and the backend was wrong underneath it
+
+The answer is the recommended one: `42` on the left of a `when` means what `42`
+on the right of it means, and a suffix pins it where a reader wants it said.
+The type-checking half is one `mkFlexNumber`: `Type.Constrain.Pattern`
+constrains a bare literal pattern against a fresh `Num` variable where it used
+to write `T.int` outright, which is exactly what `Type.Constrain.Expression`
+has always done for `Can.Int`.
+
+**Underneath it was a second bug, and the first one had been hiding it.**
+`Generate.CoreJS.Expression.patternLiteral` turned every integer literal into a
+JavaScript number:
+
+```haskell
+Core.LInt64 n -> JS.Int (fromIntegral n)
+Core.LUInt64 n -> JS.Int (fromIntegral n)
+```
+
+D74 makes an `Int64` a `BigInt` at run time and `42n === 42` is `false`, so the
+first version of `corpus/accept/suffixed-literals` compiled cleanly and matched
+nothing: `classify 42i64` answered `"other"`, and so did `classify 7i64`.
+`mask 18446744073709551615u64` compared against `-1`, which is what
+`fromIntegral` at an `Int32` makes of that number.
+
+That is worth keeping as a shape rather than as a fix. **A frontend restriction
+can be load-bearing for a backend defect**: no program could write an `Int64`
+literal pattern, so nothing had ever asked the backend to emit one, so the
+wrong answer sat in a five-line function that reads correctly until you know
+what `LInt64` is. §I17.3 found the restriction and called it "a hole §I13 left
+and nothing registered"; the hole was two deep. When a constraint is lifted,
+the thing to look for is not what the constraint was protecting against — it is
+what the constraint was **preventing anyone from testing**.
+
+The lowering needed nothing: `Core.Lower.Expression` already passes the
+scrutinee's type to `Literal.int`, so a pattern's width has been read from the
+type since §I13. Only the JavaScript at the very end had its own opinion.
+
+### I18.3 · What had to carry a width, measured against §I17.2's table
+
+| stage | what it took |
+|---|---|
+| `Parse.Number` | a `Maybe Gren.Number.Suffix` at every exit, and one `endOfNumber` where four different end-of-literal checks used to be |
+| `AST.Source.Int` / `.PInt` / `.Float` | one more field |
+| `AST.Canonical.Int` / `.PInt` / `.Float` | one more field |
+| `Type.Constrain.Expression` | `CEqual` against the concrete type instead of a `Num` variable |
+| `Type.Constrain.Pattern` | §I18.2 |
+| `Core.Lower.Literal` | **nothing**, as predicted |
+| `Type.Solve.defaultAmbiguous` | **nothing**, as predicted |
+
+The two "nothing"s are the survey's payoff and both held exactly. A suffixed
+literal has no type variable, so there is nothing for defaulting to act on;
+`classes.md` §0's "exempt from defaulting" is a description of monomorphism and
+not a rule anybody has to implement.
+
+`Gren.Number` is a new module beside `Gren.Int` and `Gren.Float` holding the
+four-constructor `Suffix` and the `Basics` name each one denotes. `core` gains
+`String.fromInt64`, `String.fromUInt32` and `String.fromUInt64`, which are the
+decimal digits by repeated division at the width itself — `String.fromInt` is
+JavaScript's `String(x)` and none of the three fits in an `Int`.
+
+### I18.4 · The finding: an integer literal at a float type was a legacy `Int` in the IR
+
+`Core.Lower.Literal.int` switched on the literal's solved type and named three
+of the six numeric types:
+
+```haskell
+Just name
+  | name == Name.int64 -> Core.LInt64 ...
+  | name == Name.uint32 -> Core.LUInt32 ...
+  | name == Name.uint64 -> Core.LUInt64 ...
+_ -> Core.LIntLegacy (toInteger n)
+```
+
+`Float` and `Float32` fell through the bottom. So
+
+```gren
+one : Float32
+one =
+    1
+```
+
+lowered to `1int` — a pre-D2 `Int` sitting in a `Float32`-typed binding — and
+`corpus/accept/float32-single-precision`'s golden had said so since §I13
+without anyone reading it that way. **It is invisible on JavaScript**, where
+both are a double, which is why every observable gate was green over it; C13's
+backend has an `f64` and an `i32` and they are not the same machine value.
+
+Adding the two rows moved **seven recorded cases** and **four `core` module
+hashes** (`inspect-format` and `core`'s `String` and `Inspect` moved too, for
+§I18.5's reason rather than this one):
+
+| what moved | why |
+|---|---|
+| `float32-single-precision`, `float-eq-total`, `float-nan-dict-key`, `float-to-integer` | `0`, `1`, `3`, `10` written at a float type |
+| `concurrent-cancel-waits`, `task-race` | `5000 : Float` — a millisecond delay |
+| `random-is-the-documented-pcg` | `Random.float 0 1` — the two bounds of a range |
+| `inspect-format` | §I18.5's rows, not this |
+| `core`'s `Int64`, `Math`, `Random`, `Time` | `Int64.roundFloat`'s `down + 1`, `Math.degrees`'s `/ 180`, `Random.unsignedToFloat`'s `+ 4294967296`, and every `Time.flooredDiv` call site — `1000`, `60000`, `60 * 24` — whose second argument is a `Float` |
+| `core`'s `String`, `Inspect` | §I18.5's new functions |
+
+This is what §I17.5's last obligation was for, and it is the reason to write
+one. The obligation said Core should not move and that if it did, something had
+been misunderstood; Core moved, and what had been misunderstood was not the
+suffix but a two-row gap in the table beneath it that had been there since step
+4. **A golden is worth most when it moves for a reason the person who wrote the
+prediction did not have.**
+
+`42f32` is what made it visible. There was no reason to lower an integer
+literal at `Float32` correctly until a spelling existed that made the
+combination ordinary rather than accidental.
+
+### I18.5 · Three `Inspect` instances, and the fourth that is not written
+
+Q4's answer is the recommended one: `Inspect Float32` lands with Ryu.
+
+`Inspect Int64`, `Inspect UInt32` and `Inspect UInt64` are three one-liners over
+§I18.3's `String` functions with R5's suffix appended, and
+`corpus/accept/inspect-format` grows the three rows R5's scalar table asks for.
+`inspect 42i64` is `"42i64"` and that string is a program, which is what S5 and
+R5 agreeing buys: `inspect (parse s) == s` now holds for every numeric literal
+and not only for floats.
+
+`Float32` has none, and writing one would have been the mistake. R5's `1.5f32`
+means the shortest digits that round-trip **as a single**, `core` has no
+function that produces them, and `String.fromFloat` produces the double's:
+`0.1 : Float32` would have rendered as `0.10000000149011612f32` and a corpus
+case would have pinned it. The `f32` rows of `accept/suffixed-literals` go
+through `Float32.toFloat` and say so.
+
+**The three instances are not free the way a derived one is.** §G42.2 measured
+that a derived instance costs module Core and not a program, because a dead
+instance is dropped before the backend. These are *called*:
+`link/inspect-format.txt` went from **178 bindings to 226**, 27% more, because
+three `inspect` calls pull in three digit loops, three `toInt` conversions and
+their closure. Every other case's link report is byte-identical. That is §Y10's
+lesson at a different class — `String.fromFloat` grew its callers by a quarter
+the same way — and the rule that covers both is: *a dead instance is free, a
+called one is a dependency.*
+
+### I18.6 · D86's third shape is closed, and one spelling changed meaning
+
+§I17.1 measured a live disagreement: `chompExponentHelp` was the one exit in
+`Parse.Number` with no end-of-number check, so the Haskell parser read
+`1.5e10f32` as `1.5e10` applied to a variable named `f32` while the second
+parser refused the file. Every exit now goes through one `endOfNumber`, which
+reads an optional suffix and then asks `isDirtyEnd` the question the other
+three exits were already asking. `1.5e10f32` is one token in both.
+
+**It also makes `1.5e10x` a syntax error**, where it used to be an application
+of `1.5e10` to `x`. Nothing in `core`, the corpus or the vendored packages
+writes that shape — checked — and the second parser has rejected it all along,
+so this is the two grammars converging rather than one of them narrowing. It is
+recorded because it is the one thing in this step that takes a program away.
+
+`accept/suffixed-literals` carries the `1.5e10f32` row, and `fmt.py` runs the
+whole case through the second parser, so the agreement is now held by a gate
+rather than by a measurement in a document.
+
+### I18.7 · S5's own example of the range rule is inside the range
+
+`syntax.md` S5 says, of suffixed literals: "The suffix does not change the
+range rule: `3000000000u32` is an error."
+
+`3000000000` is less than `4294967295`. It is a perfectly good `UInt32` and
+nothing about it is an error. The rule is right and the example is not; the
+example has been corrected to `5000000000u32` in `syntax.md`, with a note
+saying what happened.
+
+It is worth a subsection because of *when* it was caught: not when S5 was
+written, not when §I17 surveyed the suffix and quoted the sentence, but when
+`corpus/accept/suffixed-literals` needed a row for the value a width cannot
+hold and the obvious candidate turned out to fit. **A specification sentence is
+checked by trying to write the test for it**, and nothing else in this project
+checks one.
+
+The range check itself is Q2's answer and stays whole at step 6: today
+`5000000000u32` wraps to `705032704` rather than failing, exactly as
+`3000000000 : Int` does, and splitting D63 so that the suffixed spelling alone
+were checked would make the suffix look like the thing that causes the check.
+The accept case therefore holds only values its widths admit, and the
+out-of-range spellings are registered for step 6 as a reject case.
+
+### I18.8 · What the gates said
+
+All eight green. Counts recomputed rather than quoted, because they move with
+every corpus case:
+
+| gate | |
+|---|---|
+| `harness/run.py` | **310 case-runs** — 251 pass, 22 known divergences, 37 skips. No new divergence: `accept/suffixed-literals` is a `sized-numeric-types` skip on `stock-gren` and green on all four fork targets |
+| `harness/core-golden.py` | **48 items**, ten of them rewritten — seven for §I18.4, `inspect-format` for §I18.5's rows, `suffixed-literals` as a new item, and `deps.sha256` |
+| `harness/fmt.py` | **89 sources**, "formatting changed no Core". The new case is a corpus source, so the second parser reads every suffix on every gate run |
+| `harness/cache.py` | 47 checks |
+| `harness/wire.py` | **109 distinct modules**, one more than before |
+| `harness/spike.py` | 7 of 7 |
+| `harness/repl.py` | 20 comparisons, all 20 the known `classes.md` §0 divergence — unchanged |
+| the fork's own suite | **370 examples**, 25 of them `Parse.NumberSpec`'s, which was 13 |
+
+Two of the reports moved in a way worth reading rather than accepting:
+
+- **`harness/wire/COVERAGE.txt`'s literal census.** `int_legacy` fell by 39,
+  from 1077 to 1038, and `f64` rose by 39 and `f32` by 10. The three numbers do
+  not decompose cleanly — the new corpus case contributes float literals of its
+  own — but the fall is §I18.4 and nothing else touches `int_legacy`. The exact
+  count of literals that changed kind *in the corpus's own modules* is in the
+  golden diff: **26**. The `?` row is unchanged: `i32` is still 0 and still
+  waits for step 6.
+- **`harness/spike/FINDING.txt` lost a witness.** Its one *absent* entry —
+  "the width of an integer literal", the thing `Core` cannot say and D2's flag
+  day removes — was found by seven spike programs and is now found by six:
+  `float-arith` is gone from the list, because its literals were at a `Float`
+  and are `f64` now, so `Core.Low` no longer has to take a width from the type
+  for them. The finding is the same finding with one fewer witness, which is
+  what a partial fix looks like from a report that counts rather than
+  asserts.
+
+### I18.9 · Next
+
+**Step 6, the flag day**, and D2's last step:
+
+- `Core.AST.LIntLegacy` deleted, with a compiler error at each of its sites —
+  which is what it was made a separate constructor for (§I1);
+- **D63's range check** on, at every width, folding a directly enclosing
+  `Negate` first (`syntax.md` S5), which is what `-9223372036854775808` is
+  waiting for (§I16.4) and what makes `Int64.minValue` stop being spelled with
+  `Bitwise.complement`;
+- `Time.Posix`, `Random.Seed` and `node`'s four signatures migrated to `Int64`.
+
+And two things this step leaves for whoever does it:
+
+- **`corpus/reject/literal-out-of-range` is step 6's**, one row per width, plus
+  the `-9223372036854775808` row that has to *pass*. §I18.7 is why it is not
+  here.
+- **`Inspect Float32` is Ryu's**, registered rather than written (§I18.5).

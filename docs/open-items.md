@@ -896,30 +896,64 @@ from a run.
       `Dict Float v` losing keys — and the rule is that code branching on a
       `Float` says what it does with a `NaN` first.*
 
-      ***Step 5 has started*** (§I16, D153, 2026-09-11): both of D86's parsers
-      carry a numeric literal exactly, at every value D2 admits, which is what
-      had to stand in front of `42i64`. **The suffix itself is surveyed in
-      §I17** and is the next session's; it has five questions and two of them
-      are the user's — whether a suffix belongs in a *pattern* (Q1) and whether
-      `Inspect Float32` waits for Ryu (Q4).
+      ***Step 5 is done*** (§I16 and §I18, D153 and D154, 2026-09-11). Both of
+      D86's parsers carry a numeric literal exactly, at every value D2 admits,
+      which is what had to stand in front of `42i64`; and both read `42i64`,
+      `42u32`, `42u64` and `1.5f32`. **D154 is that a suffix is a type
+      ascription written on the literal** — accepted wherever the annotation
+      would be, on whatever the literal is written as, with the type checker
+      rather than the grammar deciding whether the combination means anything.
+      So `42f32` is a `Float32` for the reason `42 : Float` types, and `1.5i64`
+      parses and is a `TYPE MISMATCH`, which keeps D86's two grammars free of
+      type knowledge and so free of a fifth place to drift.
+      `corpus/accept/suffixed-literals` is 28 rows and `inspect` renders R5's
+      suffixed forms at three of the four widths. **What is left of D2 is step
+      6, the flag day.**
 
-      *__Two things the survey measured that are not the suffix's__ (§I17.3).
-      **No literal pattern matches any of D2's four types**: `Can.PInt` is
-      constrained to `T.int` outright, so `when (n : Int64) is 42 ->` is a
-      `TYPE MISMATCH`. And **`Inspect` has no instance for `Int64`, `UInt32`,
-      `UInt64` or `Float32`** — §G43 and §G44 predate §I13 and nothing went
-      back — so R5's four suffixed rows have nothing to attach to and the
-      rendering half of step 5 is writing four instances rather than adding a
-      suffix to four. The `Float32` one cannot be written correctly at all
-      until a single-precision shortest-digit routine exists, which is Ryu's.*
+      *__Q1's answer — a literal pattern takes its width from the scrutinee__,
+      and a suffix pins it (§I18.2). The type half is four lines. Underneath it
+      was a second defect the first one had been hiding: `Generate.CoreJS`'s
+      `patternLiteral` turned every integer width into a JavaScript number, so
+      `42n === 42` was `false` and an `Int64` literal pattern compiled and
+      matched nothing. Nobody had been able to write one, so nothing had ever
+      asked the backend to emit one. __When a frontend restriction is lifted,
+      look for what it was preventing anyone from testing__, not for what it was
+      protecting against.*
 
-      *__And a live D86 disagreement__ (§I17.1): `chompExponentHelp` is the one
-      exit from `Parse.Number` with no `isDirtyEnd` check, so the Haskell
-      parser reads `1.5e10f32` as an application and the second parser refuses
-      to parse the file at all. One frontend accepts a source the other
-      rejects, which is a third shape after §F10's and §F12's. Latent because
-      nothing writes it — checked across `core`, the corpus and the vendored
-      packages — and the suffix closes it by making it one token in both.*
+      *__And the finding__ (§I18.4): `Core.Lower.Literal.int` named `Int64`,
+      `UInt32` and `UInt64` and let `Float` and `Float32` fall through to
+      `LIntLegacy`, so `one : Float32 = 1` was a pre-D2 `Int` in the IR. It is
+      invisible on JavaScript, where both are a double, so every observable gate
+      was green over it; `core-golden` had been recording `1int` under a
+      `Float32` annotation since §I13. Adding the two rows moved eight recorded
+      cases and six `core` module hashes. __§I17.5 had predicted that Core would
+      not move and said that if it did, something had been misunderstood — and
+      that is the value of writing the prediction down.__*
+
+      *__D86's third shape is closed__ (§I17.1, §I18.6): `chompExponentHelp`
+      was the one exit from `Parse.Number` with no `isDirtyEnd` check, so the
+      Haskell parser read `1.5e10f32` as an application while the second parser
+      refused the file. Every exit goes through one `endOfNumber` now. It also
+      makes `1.5e10x` a syntax error where it used to be an application —
+      nothing writes that shape, checked, and the second parser has always
+      rejected it, so the two grammars converged rather than one narrowing.*
+
+      *__`syntax.md` S5's own example of the range rule was inside the range__
+      (§I18.7): "the suffix does not change the range rule: `3000000000u32` is
+      an error" — and `3000000000` is a perfectly good `UInt32`. Corrected to
+      `5000000000u32`. It was caught not when the sentence was written, nor when
+      §I17 surveyed the suffix and quoted it, but when the corpus case needed a
+      row for the value a width cannot hold. __A specification sentence is
+      checked by trying to write the test for it.__*
+
+      *__`Inspect Float32` is registered rather than written__ (Q4, §I18.5):
+      R5's `1.5f32` is the shortest digits that round-trip as a __single__, and
+      `String.fromFloat` gives the double's — `0.1 : Float32` would have been
+      pinned into a corpus case as `0.10000000149011612f32`. It lands with
+      Ryu's single-precision variant. The three integer instances are not free
+      the way a derived one is: they are __called__, and
+      `link/inspect-format.txt` went from 178 bindings to 226. A dead instance
+      is free (§G42.2); a called one is a dependency (§Y10).*
 
       *__D148 says where a closed class's instances live__: in the module that
       declares the class, because `Canonicalize.Module` checks coverage there

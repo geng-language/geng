@@ -315,6 +315,20 @@ convenient.
    one, the port is wrong — that is what step 2 exists to buy.
 4. `String.fromFloat` stops calling `Number::toString`, and the JS backend has
    no float formatting of its own left.
+5. **`instance Inspect Float32`**, and with it R5's `1.5f32` row — added
+   2026-09-11 by `m1b-int.md` §I18.5 (Q4). It is here rather than with D2's
+   suffixed literals because R5's `1.5f32` means the shortest digits that
+   round-trip **as a single**, which is Ryu's single-precision variant and
+   nothing `core` has: rendered through `String.fromFloat` a `Float32` holding
+   `0.1` comes out as `0.10000000149011612`, and writing that into an instance
+   would have pinned a wrong rendering into a corpus case. `Int64`, `UInt32`
+   and `UInt64` have their instances; this is the fourth, and
+   `accept/inspect-format` has the three and not the four.
+
+*(§Y5's "`Int64`, `UInt32`, `UInt64` and `Float32` do not exist in `core`" is
+stale as of §I13 and should be read as history when this work starts. All four
+exist, with every instance and every conversion, and three of the four are
+suffixed literals a program can write.)*
 
 **One thing still to run rather than decide**: Erlang's
 `float_to_list(F, [short])` against the same vectors, to confirm its digits

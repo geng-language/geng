@@ -202,7 +202,7 @@ and multi-line values are worse in exactly the places `inspect` output lands.
 | `UInt32` | `42u32` | |
 | `UInt64` | `42u64` | |
 | `Float` | `1.5`, `1.0`, `-0.0` | bare; always a decimal point |
-| `Float32` | `1.5f32` | |
+| `Float32` | `1.5f32` | **not built**: the shortest digits that round-trip as a *single* need Ryu's single-precision variant, and rendering through the double's would pin the wrong string (`m1b-int.md` §I18.5) |
 | `Bool` | `True` / `False` | |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` | single quotes, same escapes as `String` |
 | `String` | `"hi\nthere"` | double quotes; escapes `\\`, `\"`, `\n`, `\r`, `\t`, and any other non-printable as `\u{XXXX}` with uppercase hex and no leading zeros |
