@@ -370,11 +370,20 @@ The implementation is an **fdlibm port into Geng**, on top of the IEEE-pinned
 primitives plus a bit-level pair that Core must therefore provide:
 
 ```gren
-Float.toBits   : Float -> Int64
-Float.fromBits : Int64 -> Float
-Float32.toBits   : Float32 -> Int32
-Float32.fromBits : Int32 -> Float32
+Math.toBits   : Float -> UInt64
+Math.fromBits : UInt64 -> Float
+Float32.toBits   : Float32 -> UInt32
+Float32.fromBits : UInt32 -> Float32
 ```
+
+***Built 2026-09-11*** (D155, `m1b-ryu.md` §Y11), and the signatures above are
+the built ones rather than the sketched ones. This row first wrote them at
+`Float.*` and with a signed width; **a `Float` has no module of its own** — D152
+keeps its operations in `Math`, where §I19.5 put `maxSafeInteger` — and a bit
+pattern read through a sign bit is not a bit pattern, so both widths are
+unsigned. D155 is why the two directions live in the module of the *float*
+rather than D151's module-of-the-result: a reinterpretation changes no value, so
+it is one operation and not two conversions.
 
 Precedent: Java's `StrictMath` is exactly this, and has been for thirty years.
 Java shipped it *alongside* a platform-libm `Math`, found the split a persistent

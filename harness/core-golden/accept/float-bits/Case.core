@@ -1,0 +1,382 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+exponentField : (Basics.Float -> Basics.UInt64)
+exponentField =
+  \f ->
+    app
+      Bitwise.$i$Bits$UInt64$and
+      app
+        Bitwise.$i$Bits$UInt64$shiftRightZfBy
+        52i32
+        app
+          Math.toBits
+          f
+      2047u64
+
+inf : Basics.Float
+inf =
+  app
+    Basics.$i$Fractional$Float$fdiv
+    1.0f64
+    0.0f64
+
+mantissaField : (Basics.Float -> Basics.UInt64)
+mantissaField =
+  \f ->
+    app
+      Bitwise.$i$Bits$UInt64$and
+      app
+        Math.toBits
+        f
+      4503599627370495u64
+
+nan : Basics.Float
+nan =
+  app
+    Basics.$i$Fractional$Float$fdiv
+    0.0f64
+    0.0f64
+
+roundTrips : (Basics.Float -> Basics.Bool)
+roundTrips =
+  \f ->
+    app
+      Basics.$i$Eq$Float$eq
+      app
+        Math.fromBits
+        app
+          Math.toBits
+          f
+      f
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "1.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            1.0f64
+    record
+      .name =
+        "2.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            2.0f64
+    record
+      .name =
+        "0.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            0.0f64
+    record
+      .name =
+        "-0.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            app
+              Basics.$i$Num$Float$negate
+              0.0f64
+    record
+      .name =
+        "-1.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            app
+              Basics.$i$Num$Float$negate
+              1.0f64
+    record
+      .name =
+        "exponent of 1.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Case.exponentField
+            1.0f64
+    record
+      .name =
+        "mantissa of 1.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Case.mantissaField
+            1.0f64
+    record
+      .name =
+        "mantissa of 1.5"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Case.mantissaField
+            1.5f64
+    record
+      .name =
+        "infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            Case.inf
+    record
+      .name =
+        "-infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            app
+              Basics.$i$Num$Float$negate
+              Case.inf
+    record
+      .name =
+        "largest finite"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            1.7976931348623157e308f64
+    record
+      .name =
+        "smallest normal"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            2.2250738585072014e-308f64
+    record
+      .name =
+        "smallest subnormal"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            5.0e-324f64
+    record
+      .name =
+        "nan exponent is full"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Basics.$i$Eq$UInt64$eq
+            app
+              Case.exponentField
+              Case.nan
+            2047u64
+    record
+      .name =
+        "nan mantissa is not"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Basics.notEqual
+              Basics.$i$Eq$UInt64
+            app
+              Case.mantissaField
+              Case.nan
+            0u64
+    record
+      .name =
+        "round trip 0.1"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Case.roundTrips
+            0.1f64
+    record
+      .name =
+        "round trip -2.25"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Case.roundTrips
+            app
+              Basics.$i$Num$Float$negate
+              2.25f64
+    record
+      .name =
+        "round trip 1.0e21"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Case.roundTrips
+            1.0e21f64
+    record
+      .name =
+        "round trip subnormal"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Case.roundTrips
+            5.0e-324f64
+    record
+      .name =
+        "round trip infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Case.roundTrips
+            Case.inf
+    record
+      .name =
+        "round trip nan"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Basics.$i$Fractional$Float$isNaN
+            app
+              Math.fromBits
+              app
+                Math.toBits
+                Case.nan
+    record
+      .name =
+        "round trip 0.0"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Math.fromBits
+            app
+              Math.toBits
+              0.0f64
+    record
+      .name =
+        "round trip -0.0 keeps its sign"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Math.toBits
+            app
+              Math.fromBits
+              app
+                Math.toBits
+                app
+                  Basics.$i$Num$Float$negate
+                  0.0f64
+    record
+      .name =
+        "one is what fromBits says"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Math.fromBits
+            4607182418800017408u64
+    record
+      .name =
+        "a tenth is what fromBits says"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Math.fromBits
+            4591870180066957722u64
+    record
+      .name =
+        "f32 1.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            Float32.toBits
+            app
+              Float32.fromFloat
+              1.0f64
+    record
+      .name =
+        "f32 -0.0"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            Float32.toBits
+            app
+              Float32.fromFloat
+              app
+                Basics.$i$Num$Float$negate
+                0.0f64
+    record
+      .name =
+        "f32 smallest subnormal"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            Float32.toBits
+            app
+              Float32.fromFloat
+              1.0e-45f64
+    record
+      .name =
+        "f32 infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            Float32.toBits
+            app
+              Float32.fromFloat
+              Case.inf
+    record
+      .name =
+        "f32 round trip"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Float32.toFloat
+            app
+              Float32.fromBits
+              1065353216u32
+    record
+      .name =
+        "f32 of a tenth"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            Float32.toBits
+            app
+              Float32.fromFloat
+              0.1f64
+

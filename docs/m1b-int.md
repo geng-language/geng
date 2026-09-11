@@ -2765,6 +2765,19 @@ All eight green. Counts recomputed, not quoted:
 | `harness/repl.py` | 20 comparisons, all 20 the known `classes.md` §0 divergence. It was 16 for one build, because the REPL's untyped printer said `Posix <internals>`: the kernel walker had no `bigint` case, so `Debug.log` at any 64-bit value said nothing. It has one now |
 | the fork's own suite | **371 examples**, one more, for the fold |
 
+***The last row was not true when it was written.*** The flag day deleted
+`Core.AST.LIntLegacy` and `tests/Core/PassSpecializeSpec.hs` still built its
+`one` with it, so `cabal test` did not **compile** against the tree that was
+committed; the 371 must have been read off a run from before the constructor
+went. Found 2026-09-11 by running the suite while building `m1b-ryu.md` §Y11,
+and the fix is the one line every other test file already had — `Core.LInt 1`.
+The 371 are real now.
+
+**Nothing runs that suite but a person.** It is the one gate that is not in
+`harness/`, so a change that breaks it is invisible to `./harness/run.py` and to
+everything beside it, and this is the first time that has cost anything.
+`devbox run test` in the fork checkout is the command.
+
 ### I20.7 · What D2 leaves behind
 
 D2 is done. Three things it did not close, each registered rather than

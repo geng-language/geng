@@ -1876,10 +1876,24 @@ from a run.
       and not the positive one, so nothing asked — a case that pins the
       exceptional value and not the ordinary one beside it pins nothing.*
 
-      *__What is left__ is §Y7, the port itself: `f64_bits`, the
-      powers-of-five table, `mulShift` over 24-bit limbs, the shortest-digit
-      loop. No row of `inspect-floats` may move when it lands. And Erlang's
-      `float_to_list(F, [short])` is still unrun.*
+      *__Step 1 is built too__ (§Y11, D155, 2026-09-11), a day after step 2 and
+      in the other order than §Y8 listed them. The four `*_bits` primitives were
+      C13's last unimplemented row: they are two typed arrays over one buffer in
+      the JavaScript backend, and `Math.toBits` / `Math.fromBits` /
+      `Float32.toBits` / `Float32.fromBits` in `core`. __D155 is that a
+      reinterpretation is one operation and not two conversions__, so both
+      directions live in the module of the float rather than D151's
+      module-of-the-result; A9's sketch is amended twice over, because it wrote
+      them at `Float.*` (a `Float` has no module — D152) and at `Int64` (a bit
+      pattern read through a sign bit is not one). `corpus/accept/float-bits`
+      pins 31 rows, every one authored from IEEE 754 and every one passing on
+      the first run, and it pins `NaN` by its __shape__ — full exponent field,
+      non-empty mantissa, survives the round trip — because A1 gives Gren one
+      `NaN` and the payload is the host's business.*
+
+      *__What is left__ is §Y7, the port itself: the powers-of-five table,
+      `mulShift`, the shortest-digit loop. No row of `inspect-floats` may move
+      when it lands. And Erlang's `float_to_list(F, [short])` is still unrun.*
 
 - [x] **`String.fromFloat` and `inspect` disagree on four values, and R5 says
       they share an implementation** (§Y4, 2026-09-09). R5 pins `inspect` at

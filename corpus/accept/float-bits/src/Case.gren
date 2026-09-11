@@ -1,0 +1,109 @@
+module Case exposing (results)
+
+{-| `Math.toBits`, `Math.fromBits` and their single-precision pair.
+
+`docs/arithmetic.md` A9 requires them — the fdlibm port that makes `sin` the
+same on every backend has to take a float apart — and `docs/m1b-ryu.md` §Y7's
+shortest-digit algorithm starts by reading a double's mantissa and exponent out
+of exactly this number. They are `docs/core.md` C13's last unimplemented
+primitives (§Y11).
+
+What a backend has to get right is here in four groups:
+
+  - the **anatomy**: the sign bit at the top, the exponent field below it, the
+    mantissa under that. `1.0` is the exponent's bias and nothing else, and
+    `-0.0` is the sign bit and nothing else — which is the one place a Gren
+    program can see the difference between the two zeros that `==` says are
+    equal (A2);
+  - the **edges of the exponent field**: all ones is an infinity, all ones with
+    a mantissa is a `NaN`, all zeros is a subnormal. The smallest subnormal is
+    the bit pattern `1`, which is the strongest statement this case makes: a
+    backend that stores a double any other way cannot produce it;
+  - the **round trip**, which is what makes the pair a reinterpretation rather
+    than a conversion: every value comes back, including the two zeros as
+    themselves;
+  - **single precision**, where the same three fields are 1, 8 and 23 bits wide.
+
+`NaN` is here as a question about its *shape* rather than its payload. A1 gives
+Gren one `NaN`, so which quiet-`NaN` bit pattern a host hands back is the host's
+business; what every backend must agree on is that the exponent field is full
+and the mantissa is not empty, and that the value survives the round trip as a
+`NaN`.
+
+-}
+
+import Bitwise
+import Float32
+import Math
+
+
+nan : Float
+nan =
+    0.0 / 0.0
+
+
+inf : Float
+inf =
+    1.0 / 0.0
+
+
+{-| The exponent field, as a number: bits 52..62.
+-}
+exponentField : Float -> UInt64
+exponentField f =
+    Bitwise.and (Bitwise.shiftRightZfBy 52 (Math.toBits f)) 2047
+
+
+{-| The mantissa field: bits 0..51.
+-}
+mantissaField : Float -> UInt64
+mantissaField f =
+    Bitwise.and (Math.toBits f) 4503599627370495
+
+
+roundTrips : Float -> Bool
+roundTrips f =
+    Math.fromBits (Math.toBits f) == f
+
+
+results : Array { name : String, value : String }
+results =
+    [ -- THE ANATOMY
+      { name = "1.0", value = inspect (Math.toBits 1.0) }
+    , { name = "2.0", value = inspect (Math.toBits 2.0) }
+    , { name = "0.0", value = inspect (Math.toBits 0.0) }
+    , { name = "-0.0", value = inspect (Math.toBits -0.0) }
+    , { name = "-1.0", value = inspect (Math.toBits -1.0) }
+    , { name = "exponent of 1.0", value = inspect (exponentField 1.0) }
+    , { name = "mantissa of 1.0", value = inspect (mantissaField 1.0) }
+    , { name = "mantissa of 1.5", value = inspect (mantissaField 1.5) }
+
+    -- THE EDGES OF THE EXPONENT FIELD
+    , { name = "infinity", value = inspect (Math.toBits inf) }
+    , { name = "-infinity", value = inspect (Math.toBits (negate inf)) }
+    , { name = "largest finite", value = inspect (Math.toBits 1.7976931348623157e308) }
+    , { name = "smallest normal", value = inspect (Math.toBits 2.2250738585072014e-308) }
+    , { name = "smallest subnormal", value = inspect (Math.toBits 5.0e-324) }
+    , { name = "nan exponent is full", value = inspect (exponentField nan == 2047) }
+    , { name = "nan mantissa is not", value = inspect (mantissaField nan /= 0) }
+
+    -- THE ROUND TRIP
+    , { name = "round trip 0.1", value = inspect (roundTrips 0.1) }
+    , { name = "round trip -2.25", value = inspect (roundTrips -2.25) }
+    , { name = "round trip 1.0e21", value = inspect (roundTrips 1.0e21) }
+    , { name = "round trip subnormal", value = inspect (roundTrips 5.0e-324) }
+    , { name = "round trip infinity", value = inspect (roundTrips inf) }
+    , { name = "round trip nan", value = inspect (isNaN (Math.fromBits (Math.toBits nan))) }
+    , { name = "round trip 0.0", value = inspect (Math.fromBits (Math.toBits 0.0)) }
+    , { name = "round trip -0.0 keeps its sign", value = inspect (Math.toBits (Math.fromBits (Math.toBits -0.0))) }
+    , { name = "one is what fromBits says", value = inspect (Math.fromBits 4607182418800017408) }
+    , { name = "a tenth is what fromBits says", value = inspect (Math.fromBits 4591870180066957722) }
+
+    -- SINGLE PRECISION
+    , { name = "f32 1.0", value = inspect (Float32.toBits (Float32.fromFloat 1.0)) }
+    , { name = "f32 -0.0", value = inspect (Float32.toBits (Float32.fromFloat -0.0)) }
+    , { name = "f32 smallest subnormal", value = inspect (Float32.toBits (Float32.fromFloat 1.0e-45)) }
+    , { name = "f32 infinity", value = inspect (Float32.toBits (Float32.fromFloat inf)) }
+    , { name = "f32 round trip", value = inspect (Float32.toFloat (Float32.fromBits 1065353216)) }
+    , { name = "f32 of a tenth", value = inspect (Float32.toBits (Float32.fromFloat 0.1)) }
+    ]

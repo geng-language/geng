@@ -1,13 +1,17 @@
 # Shortest round-trip floats
 
-Status: **brief, written 2026-09-09. Nothing is built, and the three questions
-that blocked it are answered** (same day, in review): match JavaScript's lower
-exponent threshold at −6, keep `String.fromFloat`'s contract separate from
-`inspect`'s, and write the arithmetic over 32-bit limbs rather than waiting on
-D2. §Y1–§Y9 are the survey as written and are left as written; the answers are
-recorded in §Y3, §Y4 and §Y5 and gathered in §Y8. What happens when the code
-lands goes below them, the way `m1b-classes.md` §G13 and `m1a-wire.md` §B14
-do.
+Status: **survey written 2026-09-09; §Y8's steps 1 and 2 are built.** R5's
+layout is `String.fromFloat`'s (§Y10) and the four `*_bits` primitives exist
+(§Y11, D155). **What is left is step 3, the port itself** — the digits are
+still `Number::toString`'s. The three questions that blocked the work were
+answered the day it was surveyed: match JavaScript's lower exponent threshold
+at −6, keep `String.fromFloat`'s contract separate from `inspect`'s, and write
+the arithmetic over 32-bit limbs rather than waiting on D2 — of which the third
+was spent the same day, because D2 went first and `mulShift` is a native
+`UInt64`. §Y1–§Y9 are the survey as written and are left as written; the
+answers are recorded in §Y3, §Y4 and §Y5 and gathered in §Y8. What happens when
+the code lands goes below them, the way `m1b-classes.md` §G13 and `m1a-wire.md`
+§B14 do.
 
 `representation.md` R5 asks for one portable **Ryu** shared by `inspect` and
 `String.fromFloat`, and registers it as the last unbuilt row of the `inspect`
@@ -462,10 +466,12 @@ pins nothing — the ordinary one is the control.
 
 ### Y10.4 · What is left
 
-- **§Y7, the port.** `f64_bits`, the powers-of-five table, `mulShift` over the
-  24-bit limbs §Y5 measured, the shortest-digit loop. `place` and the wrappers
-  do not move, and **no row of `corpus/accept/inspect-floats` may move** — that
-  is what §Y10.2's third measurement is for.
+- **§Y7, the port.** The powers-of-five table, `mulShift`, the shortest-digit
+  loop. `place` and the wrappers do not move, and **no row of
+  `corpus/accept/inspect-floats` may move** — that is what §Y10.2's third
+  measurement is for. `f64_bits` was the other half of this line and is built
+  (§Y11); the 24-bit limbs §Y5 measured are not needed, because D2 landed first
+  and `mulShift` has a native `UInt64` to multiply in.
 - **The table's link cost** (§Y10.2). Ryu's powers of five are a few hundred
   128-bit entries and every program that prints a float will link them, on top
   of the quarter this step already added. Measure it when the table exists;
@@ -477,3 +483,81 @@ pins nothing — the ordinary one is the control.
   the last branch of `place` — but it is R5's rule and reversing it would mean
   `fromFloat` and `inspect` disagreeing about finite values too, which §Y4
   decided against.
+
+---
+
+## Y11 · The bits: C13's last hole — **DONE, 2026-09-11 (D155)**
+
+§Y8's step 1. `f64_bits`, `f64_from_bits`, `f32_bits` and `f32_from_bits` are
+the four primitives `docs/core.md` C13 named and nothing implemented; they have
+their JavaScript now, and `Math.toBits`, `Math.fromBits`, `Float32.toBits` and
+`Float32.fromBits` are what a Gren program calls them by. `corpus/accept/float-bits`
+is the round trip §Y8 asked for as the first test, and 31 authored rows more.
+
+### Y11.1 · D155 · A reinterpretation is one operation, so both halves live together
+
+D151's rule is that **a conversion lives in the module of the type it
+produces**, which would put `toBits` in `UInt64` and `fromBits` in neither
+module a `Float` has. **D155 is that the rule does not reach these four**: a
+conversion changes a value from one type's idea of it to another's, and a
+reinterpretation changes nothing at all — the bits are the same bits, read
+twice. So the pair is one operation with two directions and stays together, in
+the module of the float, which is where A9 put it when it asked for them.
+
+Where "the module of the float" is has an answer already. `Float` has no module
+of its own, for D152's reason — `Math` is where a `Float`'s operations live, and
+§I19.5 put `maxSafeInteger` there when it stopped being an `Int` — so the
+64-bit pair is `Math.toBits` and `Math.fromBits`, and the 32-bit pair is
+`Float32.toBits` and `Float32.fromBits` beside `Float32.fromFloat`.
+
+**A9's sketch is amended in one more place than the module.** It wrote
+`Float.toBits : Float -> Int64`; the type is `UInt64`, which is what
+`Canonicalize.Prim` had already committed to and which is the width Ryu's
+reference implementation reads a double through. A sign bit read as a sign is
+the one thing a bit pattern is not.
+
+### Y11.2 · Two typed arrays over one buffer
+
+JavaScript has no operator that reads a double's bit pattern, so the generated
+code is the host's own reinterpretation:
+
+```js
+new BigUint64Array(new Float64Array([a]).buffer)[0]
+```
+
+and the same four lines with the pairs reversed and at 32 bits. Both views are
+native-endian, so the pair agrees with itself on a big-endian machine as well:
+the bytes move and the bits do not.
+
+**It allocates, once per call, and that is a choice with a reason.** The
+alternative is a scratch buffer that lives somewhere, and "somewhere" is a
+kernel module — which a primitive cannot make the linker include, because C13's
+primitives are expressions and not dependencies. `Generate.CoreJS.Prim` emits
+one expression per primitive and has no way to say "and also link this file".
+So the allocation stands until a backend measures it as the cost of something,
+and Ryu calls `f64_bits` once per rendered float rather than once per digit.
+
+`Generate.JavaScript.Builder` grew a `New` node for it, which is the first time
+the JavaScript backend has needed `new` for anything but a kernel's own code.
+
+### Y11.3 · What the corpus case pins
+
+`corpus/accept/float-bits`, 31 rows, in four groups. The anatomy — `1.0` is the
+exponent bias and nothing else, `-0.0` is the sign bit and nothing else, which
+is **the one place a Gren program can see the difference between the two zeros
+that `==` calls equal** (A2). The edges of the exponent field: all ones is an
+infinity, all zeros is a subnormal, and the smallest subnormal is the bit
+pattern `1` — the strongest row in the case, because a backend that stores a
+double any other way cannot produce it. The round trip, at both zeros, at a
+subnormal, at an infinity and at a `NaN`. And single precision, where the same
+three fields are 1, 8 and 23 bits wide.
+
+**`NaN` is pinned by its shape and not by its payload.** A1 gives Gren one
+`NaN`, so which quiet-`NaN` bit pattern a host hands back is the host's
+business; what every backend must agree on is that the exponent field is full,
+the mantissa is not empty, and the value survives the round trip as a `NaN`.
+Pinning `9221120237041090560` would have been pinning V8.
+
+**Every row was authored from IEEE 754 and every row passed on the first run**,
+which is the answer D68's rule is for: the case says what a double *is*, so a
+backend agreeing with it is evidence rather than a tautology.
