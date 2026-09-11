@@ -263,8 +263,9 @@ other multiply in the module is safe by luck rather than by design:
 
 ## Suggested fix
 
-`Math.imul` is the 32-bit wrapping multiply and is the operation RXS-M-SH asks
-for. A one-line change to `peel`'s kernel path, or to whatever helper the module
+`Math.imul` is the 32-bit wrapping multiply, which is the multiply RXS-M-SH is
+specified with — §6.3.4's w-bit permutation and `pcg_variants.h`'s `uint32_t`
+product, both cited above. A one-line change to `peel`'s kernel path, or to whatever helper the module
 is given:
 
 ```js
