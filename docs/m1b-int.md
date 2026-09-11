@@ -1909,7 +1909,11 @@ against *published* `gren-lang/core` with the *stock* compiler, and
 stashed. It was checked both ways rather than assumed. `harness/fmt.py` is what
 covered the four renderers instead, which is the gate that matters here anyway:
 it formats real corpus sources with the fork's own `app`. Registered in
-`docs/open-items.md`.
+`docs/open-items.md` — **and the fix is bigger than it first looked**: the test
+application has six published dependencies besides `core`, and D131
+(`m1b-classes.md` §G29.4) says a published package does not compile against the
+rewritten `core`, so pointing it at the fork's is the start of a package-set
+port and not a `gren.json` edit. The register carries the corrected estimate.
 
 **`Parse.String` is the one place the narrowing had to be written by hand.** A
 `\u{...}` escape reads its digits with the same `chompHex` a hex literal does,

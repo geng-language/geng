@@ -1080,9 +1080,33 @@ from a run.
       working tree stashed, so it is not any one change's doing; it has simply
       been dark for a while and nothing said so. **What it costs**: an edit to
       the formatter is covered by `harness/fmt.py` over the corpus and by
-      nothing finer. The fix is to point that test application at the fork's
-      `core` and build it with the fork's `app`, the way `build_front_end.sh`
-      does — which is a `gren.json` and a script, not a decision.
+      nothing finer — which is the right gate for how `geng fmt` is used and
+      says nothing about the divergence catalogue, the idempotency fuzzing or
+      the fixture suites.
+
+      ***The first estimate of the fix was wrong and is corrected here.*** It
+      said "a `gren.json` and a script", on the theory that the test
+      application only had to point at the fork's `core` and build with the
+      fork's `app` the way `build_front_end.sh` does. **It cannot stop there:
+      D131** (`m1b-classes.md` §G29.4) **says a published package does not
+      compile against the rewritten `core`** — "a package written against magic
+      type variables is a package written against a language the fork no longer
+      has, and there is no version of `core` that is both" — and this test
+      application has **six** published dependencies besides `core`:
+      `gilramir/gren-argparse`, `gilramir/gren-diff`,
+      `gilramir/gren-unit-node`, `gren-lang/node`, `gren-lang/parser` and
+      `gren-lang/test`. `node` is already vendored; the other five would each
+      have to be checked and, where D131 bites, vendored and ported the way
+      `node` was. That is the package-set work D131 predicted, one level above
+      where it first landed, and it is not a thing to do in passing.
+
+      **So it is not scheduled against a step**, and the recommendation is to
+      leave it that way until something needs it: the formatter work left in
+      D2's step 5 is a suffix on a literal, which `fmt.py` sees, and the suite's
+      value is in layout — comments, nesting, the divergence catalogue — which
+      nothing is currently changing. It should be done before the next piece of
+      work that changes formatter *layout*, and it is a milestone-sized item of
+      its own when it is.
 
 - [ ] **`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
       hold `±(2^53 - 1)`** (`m1b-int.md` §I15.4), which no 32-bit integer does.
