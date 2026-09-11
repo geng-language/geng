@@ -1,8 +1,11 @@
 # `Int` is 32-bit, and three more integer types arrive
 
-Status: **§I8 steps 1 and 2 are done (§I10, §I11; 2026-09-09 and 2026-09-10).
-Four steps to go, and `Int` wraps** — `corpus/accept/int-wrapping` is green on
-every fork target. The brief
+Status: **§I8 steps 1, 2 and 3 are done (§I10, §I11, §I12; D143–D147) and step
+4 is half done (§I13; D148–D150).** The four types exist, every instance is
+written, a literal takes its width from its type, and `Int` wraps —
+`corpus/accept/int-wrapping` is green on every fork target. What is left of step
+4 is A10's twelve sized-to-sized pairs and its float-to-integer family
+(§I13.8); then step 5, suffixed literals, and step 6, the flag day. The brief
 was written the same day and the questions that blocked it were answered in
 review: `core` writes the instances, the four types get four new modules, and
 the flag day converts every legacy literal with a range check. §I1–§I9 are the
@@ -295,7 +298,8 @@ canonicalization.
    unannotated *value* carrying one takes §0's default, which is one corpus row
    and every REPL session.
 3. **`Integral`, `Fractional`, `Bits`**, and A3/A6/A7's answers with them.
-   Three of the four corpus cases turn green here.
+   Three of the four corpus cases turn green here. **Done 2026-09-10, §I12,
+   D145–D147.**
 4. **The four modules**, their `@prim` declarations, their instances, and A10's
    conversion families. **Half done 2026-09-10, §I13, D148–D150** — the types,
    every instance, and the conversions to and from `Int`; A10's sized-to-sized
