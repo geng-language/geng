@@ -26,15 +26,14 @@ corpus entry changes colour on its own.
 | `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not filing** — reviewed and held back |
 | `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | [core#146](https://github.com/gren-lang/core/issues/146) |
 | `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
-| `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | **not yet filed** — waiting for review |
+| `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63) |
 
 All fifteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Eleven have been filed and four have not, for
-three different reasons — two because the behaviour was already recorded
-upstream, one because it was reviewed and judged not worth filing, and
-`node-writefromoffset-ignores-its-offset.md` because it is **waiting for
-review**. It is the first report against `gren-lang/node` rather than `core` or
-the compiler.
+`gren-lang/node` 6.1.3, node 22. Twelve have been filed and three have not, for
+two different reasons — two because the behaviour was already recorded upstream,
+and one because it was reviewed and judged not worth filing.
+`node-writefromoffset-ignores-its-offset.md` is the first report against
+`gren-lang/node` rather than `core` or the compiler.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a
@@ -93,6 +92,21 @@ wider — and under D2 none of those bounds is an `Int`:
 `m1b-int.md` §I8's step 6. So the defect is real in stock Gren and
 unrepresentable in Geng, which is the first report in this directory with that
 shape: the reproduction in `~/prj/gren-bug-reports` is the only place it runs.
+
+`node-writefromoffset-ignores-its-offset.md` was filed 2026-09-11 as
+[node#63](https://github.com/gren-lang/node/issues/63). The runnable
+reproduction is `~/prj/gren-bug-reports/2026-09-11-writefromoffset`, which names
+nothing of this project: `./run.sh` writes ten `A`s, puts two `Z`s at offset 5,
+and prints the file it reads back beside the file it expected.
+
+It has no corpus entry and cannot have one, for the reason
+`core-stream-write-swallows-exceptions.md` has none: a corpus case is `module
+Case exposing (results)` with no effects in it, and this defect is only visible
+to a program that opens a file. Nothing ran to find it: it came out of *reading*
+`FileSystem` to widen the file-shaped signatures for D2 (`docs/m1b-int.md`
+§I19.4), because `docs/int64-migration.md` M1 makes the offset an `Int64` and
+the kernel's use of it had to be checked before the type could move. The fork's
+copy is fixed in the same commit that widens the signature above it.
 
 `core-random-multiply-loses-low-bits.md` was filed 2026-09-11 as
 [core#146](https://github.com/gren-lang/core/issues/146), under a title that

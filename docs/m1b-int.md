@@ -2577,8 +2577,9 @@ bytes`, so the common path is the one case where the two readings agree — whic
 is why it survived.
 
 The fork's copy is fixed, because the same commit changes the signature above
-it. `docs/upstream/node-writefromoffset-ignores-its-offset.md` is the report and
-it is **waiting for review**; it is the first one against `gren-lang/node`.
+it. `docs/upstream/node-writefromoffset-ignores-its-offset.md` is the report, filed
+2026-09-11 as [node#63](https://github.com/gren-lang/node/issues/63); it is the
+first one against `gren-lang/node`.
 
 ### I19.5 · `Math.maxSafeInteger` was a lie the flag day made loud
 
