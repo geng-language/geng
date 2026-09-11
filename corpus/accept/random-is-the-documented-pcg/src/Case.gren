@@ -24,22 +24,33 @@ way, but `Random.int`'s remainder and `Random.float`'s `n0 > n1` do not, and bot
 are written unsigned in `Random` now (§I12). The float row is what caught the
 comparison: half of all pairs swap `nHi` and `nLo` without it.
 
-`Random.Seed` becomes a `UInt32` at M5, and the day it does, this case is what
-says the stream survived it.
+`Random.Seed` became a `UInt32` at M5 (`m1b-int.md` §I19), and this case is what
+said the stream survived it: not one row moved. The three private functions that
+read a signed 32-bit value as unsigned went with it, because at a `UInt32` the
+ordinary `<`, `remainderBy` and `toFloat` are the unsigned ones.
 -}
 results : Array { name : String, value : String }
 results =
-    [ { name = "d6 from seed 7", value = ints (Random.int 1 6) 7 }
-    , { name = "d6 from seed 0", value = ints (Random.int 1 6) 0 }
-    , { name = "d6 from a big seed", value = ints (Random.int 1 6) 2147483647 }
-    , { name = "power-of-two range", value = ints (Random.int 0 255) 42 }
-    , { name = "wide range", value = ints (Random.int -1000000 1000000) 11 }
-    , { name = "floats", value = floats 3 }
+    [ { name = "d6 from seed 7", value = ints (Random.int 1 6) (Random.initialSeed 7) }
+    , { name = "d6 from seed 0", value = ints (Random.int 1 6) (Random.initialSeed 0) }
+    , { name = "d6 from a big seed", value = ints (Random.int 1 6) (Random.initialSeed 2147483647) }
+    , { name = "power-of-two range", value = ints (Random.int 0 255) (Random.initialSeed 42) }
+    , { name = "wide range", value = ints (Random.int -1000000 1000000) (Random.initialSeed 11) }
+    , { name = "floats", value = floats (Random.initialSeed 3) }
+    , { name = "the whole Int range", value = ints (Random.int Random.minInt Random.maxInt) (Random.initialSeed 5) }
     ]
 
 
-ints : Random.Generator Int -> Int -> String
-ints generator n =
+{-| A seed is taken rather than a number, so that this file never writes the
+word `UInt32`.
+
+`Random.initialSeed` takes one since M5 and the literals at its call sites are
+whatever width it asks for (D149), so the source compiles on `stock-gren` too --
+which is the point, because the whole case is a comparison with `stock-gren`.
+§8.3 keeps a corpus case third-party; this keeps one runtime-agnostic.
+-}
+ints : Random.Generator Int -> Random.Seed -> String
+ints generator seed0 =
     Array.foldl
         (\_ acc ->
             let
@@ -48,14 +59,14 @@ ints generator n =
             in
             { out = acc.out ++ [ String.fromInt drawn.value ], seed = drawn.seed }
         )
-        { out = [], seed = Random.initialSeed n }
+        { out = [], seed = seed0 }
         [ 1, 2, 3, 4, 5, 6, 7, 8 ]
         |> .out
         |> String.join " "
 
 
-floats : Int -> String
-floats n =
+floats : Random.Seed -> String
+floats seed0 =
     Array.foldl
         (\_ acc ->
             let
@@ -64,7 +75,7 @@ floats n =
             in
             { out = acc.out ++ [ String.fromFloat drawn.value ], seed = drawn.seed }
         )
-        { out = [], seed = Random.initialSeed n }
+        { out = [], seed = seed0 }
         [ 1, 2, 3 ]
         |> .out
         |> String.join " "

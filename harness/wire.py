@@ -201,6 +201,13 @@ def parse_schema(path: Path) -> Schema:
             stack.append(("oneof", m.group(1)))
             continue
 
+        # `reserved 9;` / `reserved "int_legacy";` — a tag that used to mean
+        # something and must never mean anything again. It has no field and no
+        # codec; reading it is how this parser knows not to expect one. D2's
+        # flag day retired tag 9 of `Literal.literal` (`docs/m1b-int.md` §I20).
+        if re.match(r"^reserved\s+[^;]+;$", line):
+            continue
+
         if current_enum is not None:
             m = ENUM_VALUE_RE.match(line)
             if not m:
@@ -1097,7 +1104,6 @@ def table(counts: dict[str, int], total: int) -> list[str]:
 NO_PRODUCER = {
     "ty_lam": "specialization is M1b's; the frontend emits no type abstraction",
     "ty_app": "specialization is M1b's",
-    "i32": "an Int literal is still int_legacy; D2's flag day at m1b-int.md \u00a7I8 step 6 is what replaces it",
 }
 
 # Nodes whose producer is a Core->Core pass, which C11 gives M1a none of by
@@ -1114,7 +1120,9 @@ CORE_NODES = [
     "ty_app", "wit_lam", "wit_app", "crash",
 ]
 CORE_PATTERNS = ["var", "wild", "lit", "ctor", "record", "array", "named"]
-CORE_LITERALS = ["i32", "i64", "u32", "u64", "f64", "f32", "char", "str", "int_legacy"]
+# `int_legacy` was tag 9 and is `reserved` since D2's flag day deleted the
+# constructor (`docs/m1b-int.md` §I20). Eight, where there were nine.
+CORE_LITERALS = ["i32", "i64", "u32", "u64", "f64", "f32", "char", "str"]
 
 
 def write_coverage(census: Census, modules: int) -> str:

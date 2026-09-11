@@ -1,17 +1,17 @@
 # `Int` is 32-bit, and three more integer types arrive
 
-Status: **§I8 steps 1 to 5 are done (§I10–§I18; D143–D154). Step 6, the flag
-day, is what is left.** The four types exist, every instance is written, a
-literal takes its width from its type, `Int` wraps —
-`corpus/accept/int-wrapping` is green on every fork target — and every
-conversion in A10's table is written: to and from `Int` (§I13), between two
-sized widths (§I14), and from a `Float` by each of the four roundings (§I15).
-**Step 5 is finished**: both of D86's parsers carry a numeric literal exactly
-(§I16, D153) and both read `42i64`, `42u32`, `42u64` and `1.5f32` (§I18, D154),
-with R5's suffixed rendering at three of the four widths and
-`corpus/accept/suffixed-literals` holding it. §I17 is the survey that was
-written before the code, and §I18 says where it was right and the one place it
-was not. The brief
+Status: **D2 is done. All six of §I8's steps (§I10–§I20; D143–D154, and D63).**
+The four types exist with every instance and every conversion in A10's table; a
+literal takes its width from its type and can say so with a suffix; a literal
+that its type cannot hold is a compile error; `Int` is 32-bit and wrapping on
+every backend, and `Core.AST.LIntLegacy` — the transitional constructor M1a
+carried a pre-D2 `Int` in — is deleted. `Time.Posix` is `Int64` milliseconds,
+`Random.Seed` is a `UInt32`, and a file's size is an `Int64`.
+
+The steps, in the order they landed: `@prim` (§I10), `Num`'s methods (§I11), the
+three other closed classes (§I12), the four types and A10's conversions
+(§I13–§I15), both parsers carrying a literal exactly (§I16), the suffix
+(§I17–§I18), the API migration (§I19), and the flag day (§I20). The brief
 was written the same day and the questions that blocked it were answered in
 review: `core` writes the instances, the four types get four new modules, and
 the flag day converts every legacy literal with a range check. §I1–§I9 are the
@@ -2452,3 +2452,334 @@ And two things this step leaves for whoever does it:
   the `-9223372036854775808` row that has to *pass*. §I18.7 is why it is not
   here.
 - **`Inspect Float32` is Ryu's**, registered rather than written (§I18.5).
+
+---
+
+## I19 · The migration — **DONE, 2026-09-11**
+
+The first half of §I8's step 6: the dozen signatures `int64-migration.md` M5
+moves, done before the range check goes on, because the range check would
+otherwise fail on `core`'s own timestamps.
+
+| what | was | is |
+|---|---|---|
+| `Time.Posix` and its two conversions | `Int` | **`Int64`** milliseconds (M3) |
+| `Time.Duration` and eleven functions | — | **new** (M3) |
+| `Random.Seed`, `peel`, `initialSeed` | `Int` | **`UInt32`** (M4) |
+| `FileSystem.Metadata.byteSize`, `.blocks` | `Int` | **`Int64`** |
+| `FileSystem.truncateFile`, `FileHandle.truncate` | `Int` | **`Int64`** |
+| `FileHandle.readFromOffset`'s offset, `writeFromOffset`'s | `Int` | **`Int64`** |
+| `Sqlite.ExecutionSummary.lastInsertRowid` | `Int` | **`Int64`** |
+| `Math.maxSafeInteger`, `.minSafeInteger` | `Int` | **`Float`** |
+
+Three corpus cases land with it — `accept/time-past-2-to-the-31`,
+`accept/duration-arithmetic` and a seventh row on
+`accept/random-is-the-documented-pcg` — and they are M6's obligations minus
+`accept/file-size-past-2^31`, which wants a file larger than 2 GB and is an
+effectful case the corpus has no shape for.
+
+### I19.1 · `Random` lost three functions and gained nothing
+
+M4 predicted this and the prediction held exactly. The module had
+`unsignedToFloat`, `unsignedGreaterThan` and `unsignedRemainderBy` — three
+private functions whose only job was to read a signed 32-bit `Int` as unsigned,
+because `peel` produces 32 bits and D2 had made `Int` signed (§I12). At a
+`UInt32` the ordinary `<`, `remainderBy` and `UInt32.toFloat` **are** the
+unsigned ones, so all three are deleted and the call sites are the operators.
+`Bitwise.shiftRightZfBy 0` after every step went with them: it existed to bring
+a JavaScript number back into `[0, 2^32)`, and a `UInt32` never leaves it.
+
+**Not one row of `accept/random-is-the-documented-pcg` moved.** That is what
+the case was written for — §I12.5 says so in its own comment — and it is the
+whole argument that the port is the same generator: the expectations were
+computed from an independent BigInt implementation, and the same numbers came
+back out of arithmetic that is now unsigned by type rather than unsigned by
+three helper functions.
+
+**`Random.int`'s range had to become a `UInt32` too**, which M5 names and which
+is not cosmetic: `Random.int minInt maxInt` asks for 2^32 values and `hi - lo +
+1` at `Int` wraps to 0, so the generator would answer `lo` forever. Read as a
+`UInt32` it wraps to 0 as well — and 0 is exactly what the power-of-two test
+wants for that case, because 2^32 *is* a power of two. The seventh row of the
+case is that call, eight draws, checked against the same independent
+implementation.
+
+**`independentSeed` stopped going the long way round.** It drew three whole
+32-bit values as `int 0 0xFFFFFFFF` three times — an `Int` literal one past
+`Int`'s range, which §I12's comment had already flagged as waiting for this day
+— and that generator went round the power-of-two fast path to arrive at `peel`.
+`peel` is what a whole draw *is*, now that the type says so, so it calls `peel`.
+
+### I19.2 · `Time` and the division that had to move
+
+`Posix` holding `Int64` milliseconds is one line; what it costs is the calendar
+arithmetic underneath, and one of the three places is the bug D2 exists to end,
+reintroduced in the module that motivated D2.
+
+```gren
+toSecond _ time =
+  Int64.toInt (modBy 60 (divFloor 1000 (posixToMillis time)))
+```
+
+**The `modBy` happens at `Int64` and the narrowing after it.** Dividing first
+and narrowing the quotient would put *seconds since 1970* through an `Int`,
+which stops working in 2038 — and it would have compiled, and every test before
+2038 would have passed. `toAdjustedMinutes` narrows on purpose and says why:
+minutes since 1970 is the quantity the rest of the module is written in, a
+`Zone`'s eras are minutes too, and 2^31 minutes is 4083 years.
+
+**`Duration` is new and is a type rather than a convention.** M3 added it here
+because D23 already breaks `core`'s signatures, so this is the one free moment;
+the substance is that `Posix` is a point and `Duration` is a distance, which
+bare millisecond arithmetic could not say. Every accessor but `inMilliseconds`
+truncates toward zero, which is `//`'s rule (A11) and which
+`accept/duration-arithmetic` pins at a negative duration.
+
+`Posix` and `Duration` both derive **nothing**, which is not an oversight:
+`classes.md` §2.5 says structure is the meaning only when structure is public,
+and `Time` exposes neither constructor. `inspect` at either is `NO INSTANCE`,
+as it always was for `Posix`.
+
+### I19.3 · The kernel is where a `BigInt` becomes one
+
+D74 makes an `Int64` a `BigInt` on JavaScript, and five kernel sites had to say
+so — `Date.now()`, `stat`'s `size` and `blocks`, its four timestamps, and
+SQLite's `lastInsertRowid` are all JavaScript **Numbers** and had to be wrapped.
+Three more had to go the other way: `fs.truncate`, `fs.utimes` and `fs.write`'s
+position take Numbers, so the `BigInt` is converted at the boundary.
+
+That asymmetry is the shape of every FFI D2 touches, and it is worth stating as
+a rule rather than as six edits: **a width is a property of the Gren type and
+the runtime's own API is where it stops being one.** A conversion at the
+boundary is not a defect; a conversion the boundary forgot is.
+
+### I19.4 · The finding: `writeFromOffset` never used its offset
+
+Reading `FileSystem` to widen the file-shaped signatures turned up a defect in
+`gren-lang/node` that has nothing to do with D2:
+
+```js
+var _FileSystem_writeFromOffset = F3(function (fh, options, bytes) {
+  return __Scheduler_binding(function (callback) {
+    _FileSystem_writeHelper(fh, bytes, 0, bytes.byteLength, options.__$offset, callback);
+```
+
+`writeFromOffset`'s second argument is an `Int`, not a record, so
+`options.__$offset` is `undefined` — which `fs.write` reads as "wherever the
+file currently is". Every `writeFromOffset` writes where `write` would have.
+Confirmed against stock: ten `A`s, two `Z`s at offset 5, and the file comes back
+`ZZAAAAAAAA`.
+
+`readFromOffset` beside it does take a record and is correct; the write's kernel
+function looks like a copy of the read's that kept the record access after the
+signature stopped passing one. `write` is defined as `writeFromOffset fh 0
+bytes`, so the common path is the one case where the two readings agree — which
+is why it survived.
+
+The fork's copy is fixed, because the same commit changes the signature above
+it. `docs/upstream/node-writefromoffset-ignores-its-offset.md` is the report and
+it is **waiting for review**; it is the first one against `gren-lang/node`.
+
+### I19.5 · `Math.maxSafeInteger` was a lie the flag day made loud
+
+It was `maxSafeInteger : Int` returning 9007199254740991 — a value of type `Int`
+that, once an `Int` is 32 bits, is not one. §I15.4 registered it and this is
+where it comes due: the constant describes the largest integer a **`Float`**
+holds exactly, which is `docs/representation.md` R2's territory and not `Int`'s,
+so it is a `Float` now and says so.
+
+**Four call sites had to move with it**, and each of them was using it as
+"`Int`'s maximum" under another name: `String.Regex`'s three unbounded counts,
+`gren-format-lib`'s empty-range sentinel, and `compiler-node`'s
+`maxColumns`. All four are `2147483647` now, each behind a named constant that
+says what it is for.
+
+***And it forced a packaging change.*** `gren-lang/compiler-node` was the one
+vendored tree the fork still took from the published registry, so a change to a
+`core` signature it uses could not be made at all. It is a `local:` path now,
+like `core`, `node`, `compiler-common` and `gren-format-lib` — the same move
+D131 made for `node` and for the same reason. **A vendored checkout that is not
+wired in is not vendored**; it is a copy nobody reads, and the first change that
+needs it is when you find out.
+
+---
+
+## I20 · The flag day — **DONE, 2026-09-11 (D63 lands)**
+
+`Core.AST.LIntLegacy` is deleted, D63's range check is on at every width, and
+**D2 is finished**. `Int` is 32-bit and wrapping on every backend, an
+`Int`-typed expression always holds an `Int`, and a literal that is not one is a
+compile error with a snippet under it.
+
+### I20.1 · Where the range check went, and why not where §I8.3 said
+
+§I8.3 said "`Core.Lower.Literal` stops emitting `LIntLegacy` and emits `LInt`
+with D63's range check". The lowering is the wrong place and the reason is
+structural rather than a matter of taste: **it has no way to report an error**
+— it is a pure function returning a `Core.Module` — and **its result is lazy**,
+because a build that generates no code never forces it. A check there would be
+a `error` call or a check that sometimes did not run.
+
+It went where `nitpick` and `checkMain` are: a phase of `Compile`, after the
+solve and after the elaborator, with `E.BadLiterals` beside `E.BadPatterns`.
+What the *solver* contributes is a new constraint:
+
+```haskell
+  | -- | Record a numeric literal's value and the type it was constrained
+    -- against, for D63's range check.
+    CLiteral A.Region Integer Type
+```
+
+modelled on `CNode` and carrying no obligation for the same reason — the solver
+reads it and unifies nothing, so adding one cannot change what typechecks. It
+exists because the pairing of a literal's **region** with the type the solver
+gave it is the one thing a later phase cannot reconstruct: §N9 says a pattern
+literal has no node id and no recorded type, and a pattern literal is exactly
+half of what D63 has to check.
+
+The check runs **after defaulting**, which is what closes a bare literal's
+variable at `Int`, and a literal whose type is *still* a variable is checked
+against `Int`'s range — not because a variable is an `Int` but because
+`Core.Lower.Literal` gives such a literal the `Int` case (D149's registered
+hole). The check and the lowering answer the same question and must not answer
+it differently.
+
+### I20.2 · S5's parenthesised half is not implementable, and is better gone
+
+`syntax.md` S5 said: "The out-of-range check is applied to a literal **after
+folding a directly enclosing `Negate`**, so `-2147483648 : Int` compiles and
+`-(2147483648)` does not."
+
+The first half is implemented and is one function. The second half **cannot be**
+where the check has to live: `Canonicalize.Expression` discards `Src.Parens`
+(`Can.exprValue <$> canonicalize env expr`), so by the time a type exists — and
+a type is what decides *which* range to check — `-2147483648` and
+`-(2147483648)` are the same tree. Putting the check before canonicalization was
+§I8.3's rejected alternative and is rejected for this reason as well as its own.
+
+So both compile, and S5 is amended. It is the better rule anyway: a parenthesis
+is not a reason for a number to be a different number.
+
+**The fold itself is a negated copy of the node.** `Type.Constrain.Expression`'s
+`Negate` case constrains `foldNegation expr` instead of `expr`, where
+`foldNegation` rewrites `Can.Int n` to `Can.Int (negate n)` and leaves everything
+else alone. That is safe because a `Can.Int`'s value is read by exactly two
+passes and the other one reads the real tree — and because §I20.3 then makes the
+other one fold the same way.
+
+### I20.3 · The negative boundary is one literal now, and nine programs shrank
+
+§I16.4 registered that `-9223372036854775808` compiled and arrived by two
+wraps: the literal is one past the signed width's top, `fromIntegral` wraps it
+to the bottom, and `negate` wraps it back. "The answer is right and the route is
+not."
+
+`Core.Lower.Expression` folds a directly enclosing `Negate` into an integer
+literal now, exactly as the constraint pass does, so a negative literal is one
+`ELit` and no call. `Int64.minValue` is `-9223372036854775808` written out, for
+the first time in two milestones — it was `Bitwise.complement maxValue` first
+because no parser could carry the digits (§I16) and then because the digits were
+right by accident.
+
+**What it measured**: nine of the corpus's link reports lost bindings —
+`bitwise-primitives`, `derive-ord`, `eq-at-a-primitive`, `float-to-integer`,
+`inspect-core-types`, `int-division-by-zero`, `int-mod-by-zero`,
+`int-remainder-by-zero` and `sized-to-sized-conversions`, two bindings each and
+four for `float-to-integer`. The Core diffs say what left:
+`app Basics.$i$Num$Int$negate` and `app Basics.$i$Num$Int64$negate`, replaced
+by the number. **Writing a negative number used to link `negate` into your
+program.**
+
+It also composes with §I18.4: `app Basics.$i$Num$Float$negate 1.0f64` became
+`-1.0f64`, because `-1` at a `Float` is now a float literal *and* a folded one.
+
+### I20.4 · What `LIntLegacy` was holding up, measured
+
+The constructor was made separate rather than a widened `LInt64` so that
+deleting it would be "a visible event with a compiler error at every site"
+(§I1). It was 39 occurrences across 18 files, most of them prose. What the
+deletion actually bought is in three reports:
+
+- **`harness/spike/FINDING.txt` has no `absent` section.** The Core → C spike's
+  one finding — "the width of an integer literal: `LIntLegacy` carries an
+  unbounded Integer, so the literal does not say it is 32 bits" — was found by
+  six of the seven spike programs and is gone. `absent — 0`. That is the
+  measurement D2 was for: **Core can say everything the C backend needs about a
+  literal.**
+- **`harness/wire/COVERAGE.txt` reads `Literal.literal: 8 of 8 encoded, 0 the
+  corpus cannot reach`**, where it read 8 of 9 with `i32` at zero and a note
+  saying an `Int` literal was still `int_legacy`. `i32` is 1006 and
+  `int_legacy` is not a field any more.
+- **`Core.Wire.encode`'s failure list is now only ever an internal invariant.**
+  D91 existed because an unbounded `LIntLegacy` might not fit the wire format's
+  `sint64`; nothing a user writes can fail to encode now, and the two remaining
+  producers are a name or a type missing from its table. The `Either` stays,
+  because those are worth reporting, and so does the cache's policy of writing
+  no `.grenc` rather than failing a build.
+
+Tag 9 of `Literal.literal` is **`reserved`** in `v5.proto` rather than reused —
+§B10's rule, applied to the case §B10 was written for. *And the plan in the
+schema comment was half wrong*: it said D2's `LInt` would take tag 10. It did
+not need to. `i32` was already tag 1 and always had been, so nothing moved and
+nothing was renumbered; the transitional constructor was the only thing that had
+to go. `harness/wire.py` learned to read a `reserved` line, which is the only
+change the second codec needed.
+
+Every recorded Core file moved by one token — `8int` became `8i32` — because
+`Core.Pretty` had been printing `LIntLegacy` as `int` and `LInt` as `i32` since
+C11 and every `Int` literal changed constructor.
+
+### I20.5 · A fifth D86 disagreement, found by survey
+
+`Compiler.Parse.Pattern.topLevelParser` read a pattern's number with
+`Number.parser`, which accepts a leading `-`. The Haskell parser refuses one
+outright, with a message of its own: "It is not possible to pattern match on
+negative numbers at this time." So `geng fmt` said a file containing `-42 ->`
+was already formatted while `geng make` refused it.
+
+Latent, like §I17.1's: nothing writes that spelling, because the compiler
+rejects it. It reads `Number.zeroOrHigher` now, and
+`corpus/reject/negative-literal-pattern` holds both halves —
+`"parses": false` in its `case.json` is an assertion about the *second* parser,
+which is what makes `fmt.py` the gate for this rather than a paragraph.
+
+That is the fourth D86 disagreement found by reading rather than by a gate
+(§F10's two were found by the gate; §F12's, §I17.1's and this one were not), and
+all four have been in the same place: **the number parsers**. Numbers are where
+the two grammars are written most differently, and that is where to look next
+time.
+
+### I20.6 · What the gates said
+
+All eight green. Counts recomputed, not quoted:
+
+| gate | |
+|---|---|
+| `harness/run.py` | **330 case-runs** — 268 pass, the same 22 known divergences, 40 skips. Two new reject cases and three new accept ones |
+| `harness/core-golden.py` | **50 items**, and every recorded Core file moved: `8int` became `8i32` at every `Int` literal, and nine link reports lost bindings (§I20.3) |
+| `harness/fmt.py` | **92 sources**, "formatting changed no Core". Two are *not parsed* on purpose now — `reject/higher-kinded-class` and `reject/negative-literal-pattern` — and the second is §I20.5's assertion about the other parser |
+| `harness/cache.py` | 49 checks |
+| `harness/wire.py` | **111 modules**, and `Literal.literal` is **8 of 8 encoded, 0 the corpus cannot reach** |
+| `harness/spike.py` | 7 of 7, and `FINDING.txt` says `absent — 0` |
+| `harness/repl.py` | 20 comparisons, all 20 the known `classes.md` §0 divergence. It was 16 for one build, because the REPL's untyped printer said `Posix <internals>`: the kernel walker had no `bigint` case, so `Debug.log` at any 64-bit value said nothing. It has one now |
+| the fork's own suite | **371 examples**, one more, for the fold |
+
+### I20.7 · What D2 leaves behind
+
+D2 is done. Three things it did not close, each registered rather than
+forgotten:
+
+- **D149's hole at a rigid variable.** `f : Num a => a -> a` saying `x + 1`
+  gives the literal the `Int` case, because `classes.md` §0 closes an
+  *ambiguous* numeric variable and a rigid one is not ambiguous, and `Num` has
+  no `fromInt` for a witness to carry. The range check makes the same assumption
+  and the two agree; what would fix both is a `fromInt` method or a witness
+  projection, and neither is D2's.
+- **A float literal is not range-checked.** S5's rule is about integers, and
+  "too large for a `Float`" is a rounding to an infinity rather than a value the
+  type cannot hold. `1e400 : Float` is `infinity` and compiles.
+- **`Core.Lower.Expression` folds `Negate` into an integer literal and not into
+  a float one**, because a float carries its digits as text and folding one
+  means negating the `Double` after reading it. `negate` at a float is exact, so
+  this is a size question rather than a correctness one.
+

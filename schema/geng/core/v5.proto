@@ -718,23 +718,22 @@ message Literal {
     sint32 char = 7;  // LChar, a Unicode scalar value (C8)
 
     uint32 str = 8;     // LString
-
-    // LIntLegacy. Transitional; removed at M1b.
-    //
-    // D2 makes `Int` 32-bit, but that lands at M1b and M1a's gate is that the
-    // existing JS test suite passes. Until then `Int` is a JS double, exact to
-    // 2^53, and real programs hold literals past Int32 — every millisecond
-    // timestamp since 1970. `Core.AST` carries an unbounded `Integer`; this is
-    // sint64, and a literal outside it is a hard error naming the literal
-    // (D91), because such a program is already broken under the backend it
-    // compiles to.
-    //
-    // Tag 9 becomes `reserved` at M1b when D2 deletes the constructor. D2's
-    // width-carrying `LInt` takes tag 10 and does not inherit this one:
-    // reusing a tag across a schema version is the one thing protobuf's
-    // evolution story asks you not to do, and this is the case it was written
-    // for. `m1a-c-spike.md` §X13 is why this is the only constructor known to
-    // be moving — the spike found nothing else Core could not say.
-    sint64 int_legacy = 9;
   }
+
+  // Tag 9 was `int_legacy` — `Core.AST.LIntLegacy`, an unbounded `Integer`
+  // holding a pre-D2 `Int`. M1a's gate was that the existing JS suite passed
+  // and a JS `Int` was a double exact to 2^53, so real programs held literals
+  // past Int32 and could not spell them `i32`.
+  //
+  // D2's flag day deleted the constructor (`docs/m1b-int.md` §I20): an `Int` is
+  // 32 bits on every backend now, D63's range check refuses a literal that is
+  // not one, and `i32` at tag 1 is what such a literal has always been called.
+  // The tag is reserved rather than reused — reusing one across a schema
+  // version is the one thing protobuf's evolution story asks you not to do.
+  //
+  // The earlier plan here was that D2's `LInt` would take tag 10. It did not
+  // need to: `i32` was already tag 1 and always had been, so nothing moved and
+  // nothing was renumbered.
+  reserved 9;
+  reserved "int_legacy";
 }

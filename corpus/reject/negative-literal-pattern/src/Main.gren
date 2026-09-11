@@ -1,0 +1,33 @@
+module Main exposing (main)
+
+-- Gren has never allowed a negative number in a pattern, and says so with a
+-- message of its own rather than a generic parse failure.
+--
+-- This case is here for the *other* parser. D86 says both of Geng's frontends
+-- accept every source, and until D2's flag day this one did not hold:
+-- `Compiler.Parse.Pattern.topLevelParser` read a pattern's number with the
+-- sign-accepting parser, so `geng fmt` said this file was already formatted
+-- while `geng make` refused it (`m1b-int.md` §I20). It reads the non-negative
+-- one now, and `fmt.py` holds the agreement because `case.json` says
+-- `"parses": false` -- which is an assertion about the second parser and not a
+-- note about this one.
+--
+-- Nothing here says a negative literal pattern *should* stay refused. That is
+-- the language as it is, and `syntax.md` S5's folding rule is about
+-- expressions; if the rule ever changes, both parsers change together and this
+-- case is what notices.
+
+
+classify : Int -> String
+classify n =
+    when n is
+        -42 ->
+            "minus forty-two"
+
+        _ ->
+            "other"
+
+
+main : String
+main =
+    classify 0

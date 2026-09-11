@@ -26,12 +26,15 @@ corpus entry changes colour on its own.
 | `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not filing** — reviewed and held back |
 | `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | [core#146](https://github.com/gren-lang/core/issues/146) |
 | `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
+| `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | **not yet filed** — waiting for review |
 
-All fourteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Eleven have been filed and three have not, for
+All fifteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Eleven have been filed and four have not, for
 three different reasons — two because the behaviour was already recorded
-upstream, one because it was reviewed and judged not worth filing. Nothing is
-now waiting for review.
+upstream, one because it was reviewed and judged not worth filing, and
+`node-writefromoffset-ignores-its-offset.md` because it is **waiting for
+review**. It is the first report against `gren-lang/node` rather than `core` or
+the compiler.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a

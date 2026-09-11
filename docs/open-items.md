@@ -720,13 +720,23 @@ from a run.
 
 ### M1b — `Int` is 32-bit, and three more integer types
 
-- [ ] **D2, and it is a class change before it is a width change**
-      (`docs/m1b-int.md`, surveyed 2026-09-09). D2 is final (D30), its API
-      table is written (`int64-migration.md` M5), and **§I8's steps 1 to 4 of
-      six are done — `Int` wraps, every arithmetic rule in `arithmetic.md` that
-      has a type to be written at is written, the four types exist, and every
-      conversion in A10's table is written. What is left is step 5's suffixed
-      literals and step 6's flag day.**
+- [x] ~~**D2, and it is a class change before it is a width change**~~ —
+      **done 2026-09-11** (`docs/m1b-int.md` §I10–§I20; D143–D154, and D63).
+      All six of §I8's steps. `Int` is 32-bit and wrapping on every backend,
+      every arithmetic rule in `arithmetic.md` is written at the type it is
+      about, the four types exist with every instance and every A10 conversion,
+      a literal takes its width from its type and can say so with a suffix, a
+      literal the type cannot hold is a compile error, `Core.AST.LIntLegacy` is
+      deleted, and `int64-migration.md` M5's table is in the code.
+
+      *__The measurement that says it is finished__ is not in this repository's
+      corpus: `harness/spike/FINDING.txt`, the Core → C spike's record of
+      everything `Core.Low` had to compute that Core could not say, reads
+      __`absent — 0`__. Its one entry was "the width of an integer literal",
+      found by six of the seven spike programs. `harness/wire/COVERAGE.txt`
+      says the same thing from the other side: `Literal.literal` is __8 of 8
+      encoded, 0 the corpus cannot reach__, where it was 8 of 9 with `i32` at
+      zero.*
 
       ***Step 1, `@prim`, landed 2026-09-09 (§I10, D143)*** and closed
       `m1a-lowering.md` L4's `EPrim` half. The attribute parses in both
@@ -955,6 +965,65 @@ from a run.
       `link/inspect-format.txt` went from 178 bindings to 226. A dead instance
       is free (§G42.2); a called one is a dependency (§Y10).*
 
+      ***Step 6, the flag day, landed the same day*** (§I19 and §I20). The API
+      migration first — `Time.Posix` to `Int64` with a new `Duration`,
+      `Random.Seed` to `UInt32`, and `node`'s file-shaped signatures — because
+      D63's range check would otherwise have failed on `core`'s own timestamps;
+      then the check on at every width, then `LIntLegacy` deleted.
+      `corpus/reject/literal-out-of-range` is one row per width plus a pattern
+      and a suffixed literal; `accept/time-past-2-to-the-31`,
+      `accept/duration-arithmetic` and a seventh row on
+      `accept/random-is-the-documented-pcg` are M6's obligations.
+
+      *__The range check is a phase of `Compile`, not of the lowering__ (§I20.1),
+      which is where §I8.3 put it. The lowering has no way to report an error
+      and its result is lazy, so a check there would be an `error` call or one
+      that sometimes did not run. What the __solver__ contributes is a new
+      `CLiteral` constraint modelled on `CNode`: it carries no obligation and
+      exists only to pair a literal's region with the type the solver gave it,
+      which is the one thing a later phase cannot reconstruct — §N9 says a
+      pattern literal has no node id and no recorded type, and a pattern literal
+      is half of what D63 checks.*
+
+      *__S5's parenthesised half is not implementable and is withdrawn__
+      (§I20.2). It said `-(2147483648)` should still be an error;
+      `Canonicalize.Expression` discards `Src.Parens`, so by the time a type
+      exists — and a type is what decides which range to check — the two
+      spellings are one tree. Both compile. It is the better rule anyway.*
+
+      *__Folding the `Negate` into the literal made nine programs smaller__
+      (§I20.3). §I16.4 registered that `-9223372036854775808` reached the right
+      answer by wrapping twice; the lowering folds now, so a negative literal is
+      one `ELit` and `Int64.minValue` is its digits rather than
+      `Bitwise.complement maxValue`. Nine of the corpus's link reports lost two
+      bindings each: __writing a negative number used to link `negate` into your
+      program.__*
+
+      *__And `Math.maxSafeInteger` was a lie the flag day made loud__ (§I19.5).
+      It was typed `Int` and returned 2^53 − 1, which stopped being an `Int` the
+      moment an `Int` became 32 bits (§I15.4 registered it). It is a `Float` now
+      — it describes what a `Float` holds exactly, which is R2's territory — and
+      its four call sites were all using it as `Int`'s maximum under another
+      name. __It forced a packaging change__: `gren-lang/compiler-node` was the
+      last vendored tree still taken from the registry, so a `core` signature it
+      used could not be changed at all. It is a `local:` path now. __A vendored
+      checkout that is not wired in is not vendored__; it is a copy nobody
+      reads, and the first change that needs it is when you find out.*
+
+      *__A fifth D86 disagreement, found by survey__ (§I20.5):
+      `Compiler.Parse.Pattern.topLevelParser` read a pattern's number with the
+      sign-accepting parser, so `geng fmt` formatted a `-42 ->` that `geng make`
+      refuses with a message of its own. `corpus/reject/negative-literal-pattern`
+      holds both halves. That is the fourth of the five found by reading rather
+      than by a gate, and all of them have been in __the number parsers__.*
+
+      *__What D2 leaves__ (§I20.7): D149's hole at a rigid variable, which the
+      range check shares and which wants a `fromInt` method or a witness
+      projection; a float literal is not range-checked, because S5's rule is
+      about integers and "too large for a `Float`" is an infinity rather than a
+      value the type cannot hold; and the `Negate` fold is integers only,
+      because a float carries its digits as text.*
+
       *__D148 says where a closed class's instances live__: in the module that
       declares the class, because `Canonicalize.Module` checks coverage there
       and `Basics` cannot import a module that imports `Basics`. So the four
@@ -1052,12 +1121,14 @@ from a run.
       lossy pair and that surface needs somewhere to live.*
 
       *__The flag day converts with a range check__ rather than rejecting the
-      source first: `Core.Lower.Literal` emits `LInt` with D63's check, the 36
-      `LIntLegacy` sites become compile errors, and an out-of-range literal is
-      `corpus/reject/literal-out-of-range`. Rejecting in the parser cannot
-      express D63's rule that the check folds a directly enclosing `Negate` —
-      `-2147483648` is two tokens there and one value only after
-      canonicalization.*
+      source first: the `LIntLegacy` sites become compile errors and an
+      out-of-range literal is `corpus/reject/literal-out-of-range`. Rejecting in
+      the parser cannot express D63's rule that the check folds a directly
+      enclosing `Negate` — `-2147483648` is two tokens there and one value only
+      after canonicalization. __The check did not go where this said either__
+      (§I20.1): `Core.Lower.Literal` has no error channel and its result is
+      lazy, so it is a phase of `Compile` reading a new `CLiteral` the solver
+      records.*
 
       *__The order__ is §I8's six steps, and the shape of it is that steps 1–3
       (`@prim`; `Num` with methods and `Int`/`Float` instances; then
@@ -1115,13 +1186,14 @@ from a run.
       unpadding its characters — which is exact at every width and shorter than
       what it replaced.*
 
-      *__What it did not fix__: `-9223372036854775808` now compiles, but as
-      `negate` of a literal that wrapped to the bottom and wrapped back
-      (§I16.4). `syntax.md` S5 says the range check folds a directly enclosing
-      `Negate` before deciding, and that is D63 at §I8 step 6; `Int64.minValue`
-      keeps its `Bitwise.complement` spelling until then.
-      `gren-lang/core#134` was never this — that was the 24 values just below
-      `2^53`, it is fixed, and this range was explicitly out of its scope.*
+      *__What it did not fix, and what did__: `-9223372036854775808` compiled
+      after §I16 but as `negate` of a literal that wrapped to the bottom and
+      wrapped back (§I16.4). D2's flag day folds a directly enclosing `Negate`
+      in both the range check and the lowering (§I20.3), so it is one literal
+      now and `Int64.minValue` is its digits rather than
+      `Bitwise.complement maxValue`. `gren-lang/core#134` was never this — that
+      was the 24 values just below `2^53`, it is fixed, and this range was
+      explicitly out of its scope.*
 
 - [ ] **`gren-format-lib`'s own test suite cannot build in this checkout**
       (`m1b-int.md` §I16.3). `tests/run-tests.sh` is that package's main gate —
@@ -1160,16 +1232,22 @@ from a run.
       work that changes formatter *layout*, and it is a milestone-sized item of
       its own when it is.
 
-- [ ] **`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
-      hold `±(2^53 - 1)`** (`m1b-int.md` §I15.4), which no 32-bit integer does.
-      They have been mistyped since before D2 and nothing caught it, because
-      they are about a `Float`'s exact-integer range and were written when an
-      `Int` was a double. **What they should be is the decision**: a `Float`
-      is the honest type for both, and `m1b-ryu.md` is already where the family
-      of float constants belongs (`Float32` has no `minValue` for the same
-      kind of reason). Found while writing §I15 into the module they live in,
-      and it belongs with step 6's flag day, which is the step that reads every
-      `Int` literal in `core` anyway.
+- [x] ~~**`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
+      hold `±(2^53 - 1)`**~~ — **done 2026-09-11** with D2's flag day
+      (`m1b-int.md` §I19.5), which is where §I15.4 said it belonged. They are
+      `Float` now, which is what they describe: the largest integer a `Float`
+      holds exactly (R2). **All four call sites were using one as `Int`'s
+      maximum under another name** — `String.Regex`'s three unbounded counts,
+      `gren-format-lib`'s empty-range sentinel and `compiler-node`'s
+      `maxColumns` — and each is `2147483647` behind a named constant now.
+
+      *__It forced a packaging change__, and that is the part to carry forward:
+      `gren-lang/compiler-node` was the last vendored tree the fork still took
+      from the registry, so a `core` signature it used could not be changed at
+      all. It is a `local:` path now, like `core`, `node`, `compiler-common` and
+      `gren-format-lib`. __A vendored checkout that is not wired in is not
+      vendored__ — it is a copy nobody reads, and the first change that needs it
+      is when you find out.*
 
 - [ ] **The C kernel has no primitive at the three new widths**, and that is
       correct until a spike program needs one (`m1b-int.md` §I13.7). §X5 makes

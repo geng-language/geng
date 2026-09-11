@@ -1,0 +1,55 @@
+module Case exposing (results)
+
+import Time
+
+{-| `Time.Posix` is `Int64` milliseconds, and this is what that buys.
+
+`core/src/Time.gren` said `type Posix = Posix Int` until D2's flag day, and
+epoch milliseconds passed 2^31 in January 1970 -- 25 days after the epoch. The
+type was wrong from the first month it described and stayed wrong because a
+JavaScript `Int` is a double, exact to 2^53, so nothing on the one backend Gren
+had could notice. D2 makes an `Int` 32 bits on every backend, which turns a
+latent wrongness into a program that does not compile, which is the point.
+
+The rows are the two halves of the claim:
+
+  - **a timestamp round-trips.** `1735689600000` is 2025-01-01T00:00:00Z and is
+    2^40 or so; `2147483648000` is the second at which `Int` seconds would have
+    overflowed, which is where a 32-bit `time_t` ends in 2038; and
+    `-1000000000000` is 1938, because the type is signed and history did not
+    start in 1970.
+
+  - **the calendar still works**, which is the part a widening could quietly
+    break. `toYear` and its neighbours divide milliseconds down to minutes and
+    the division is now an `Int64` one; `toSecond` takes its remainder **before**
+    narrowing, because seconds-since-1970 is exactly the quantity that stops
+    fitting in an `Int` in 2038.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "2025 round-trips", value = inspect (Time.posixToMillis (Time.millisToPosix 1735689600000)) }
+    , { name = "2038 round-trips", value = inspect (Time.posixToMillis (Time.millisToPosix 2147483648000)) }
+    , { name = "1938 round-trips", value = inspect (Time.posixToMillis (Time.millisToPosix -1000000000000)) }
+    , { name = "the epoch round-trips", value = inspect (Time.posixToMillis (Time.millisToPosix 0)) }
+    , { name = "2025 is a year", value = String.fromInt (Time.toYear Time.utc (Time.millisToPosix 1735689600000)) }
+    , { name = "2025 is a day", value = String.fromInt (Time.toDay Time.utc (Time.millisToPosix 1735689600000)) }
+    , { name = "2025 is a weekday", value = weekday (Time.toWeekday Time.utc (Time.millisToPosix 1735689600000)) }
+    , { name = "past 2038 is a year", value = String.fromInt (Time.toYear Time.utc (Time.millisToPosix 2147483648000)) }
+    , { name = "past 2038 has an hour", value = String.fromInt (Time.toHour Time.utc (Time.millisToPosix 2147483648000)) }
+    , { name = "past 2038 has a second", value = String.fromInt (Time.toSecond Time.utc (Time.millisToPosix 2147483648000)) }
+    , { name = "before 1970 is a year", value = String.fromInt (Time.toYear Time.utc (Time.millisToPosix -1000000000000)) }
+    , { name = "before 1970 has a second", value = String.fromInt (Time.toSecond Time.utc (Time.millisToPosix -1000000000000)) }
+    , { name = "millis within the second", value = String.fromInt (Time.toMillis Time.utc (Time.millisToPosix 1735689600123)) }
+    ]
+
+
+weekday : Time.Weekday -> String
+weekday day =
+    when day is
+        Time.Mon -> "Mon"
+        Time.Tue -> "Tue"
+        Time.Wed -> "Wed"
+        Time.Thu -> "Thu"
+        Time.Fri -> "Fri"
+        Time.Sat -> "Sat"
+        Time.Sun -> "Sun"

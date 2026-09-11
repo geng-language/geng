@@ -6,9 +6,9 @@ module Case
 -- files
   0 Case
 
-floats : (Basics.Int -> String.String)
+floats : (Random.Seed -> String.String)
 floats =
-  \n ->
+  \seed0 ->
     app
       Basics.apR
       app
@@ -45,13 +45,11 @@ floats =
             .out =
               array
             .seed =
-              app
-                Random.initialSeed
-                n
+              seed0
           array
-            1int
-            2int
-            3int
+            1i32
+            2i32
+            3i32
         \$r ->
           access .out
             $r
@@ -59,9 +57,9 @@ floats =
         String.join
         " "
 
-ints : (Random.Generator Basics.Int, Basics.Int -> String.String)
+ints : (Random.Generator Basics.Int, Random.Seed -> String.String)
 ints =
-  \generator, n ->
+  \generator, seed0 ->
     app
       Basics.apR
       app
@@ -95,18 +93,16 @@ ints =
             .out =
               array
             .seed =
-              app
-                Random.initialSeed
-                n
+              seed0
           array
-            1int
-            2int
-            3int
-            4int
-            5int
-            6int
-            7int
-            8int
+            1i32
+            2i32
+            3i32
+            4i32
+            5i32
+            6i32
+            7i32
+            8i32
         \$r ->
           access .out
             $r
@@ -125,9 +121,11 @@ results =
           Case.ints
           app
             Random.int
-            1int
-            6int
-          7int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            7u32
     record
       .name =
         "d6 from seed 0"
@@ -136,9 +134,11 @@ results =
           Case.ints
           app
             Random.int
-            1int
-            6int
-          0int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            0u32
     record
       .name =
         "d6 from a big seed"
@@ -147,9 +147,11 @@ results =
           Case.ints
           app
             Random.int
-            1int
-            6int
-          2147483647int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            2147483647u32
     record
       .name =
         "power-of-two range"
@@ -158,9 +160,11 @@ results =
           Case.ints
           app
             Random.int
-            0int
-            255int
-          42int
+            0i32
+            255i32
+          app
+            Random.initialSeed
+            42u32
     record
       .name =
         "wide range"
@@ -169,16 +173,31 @@ results =
           Case.ints
           app
             Random.int
-            app
-              Basics.$i$Num$Int$negate
-              1000000int
-            1000000int
-          11int
+            -1000000i32
+            1000000i32
+          app
+            Random.initialSeed
+            11u32
     record
       .name =
         "floats"
       .value =
         app
           Case.floats
-          3int
+          app
+            Random.initialSeed
+            3u32
+    record
+      .name =
+        "the whole Int range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            Random.minInt
+            Random.maxInt
+          app
+            Random.initialSeed
+            5u32
 

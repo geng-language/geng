@@ -1,8 +1,17 @@
 # D2 migration — which APIs change width
 
-Status: **decided.** This is the O5 deliverable from `docs/open-items.md`.
-With this list written and the two benchmarks run, **D2 is final** and its
-register row loses the "not final" note.
+Status: **decided, and applied 2026-09-11** (`m1b-int.md` §I19). This is the O5
+deliverable from `docs/open-items.md`. With this list written and the two
+benchmarks run, **D2 is final** and its register row loses the "not final" note.
+
+**Every row of M5 is in the code**, except `FileSystem.Metadata`'s
+`deviceID`/`userID`/`groupID`, which the table says stay `Int` and O3 will
+revisit. M5's `node` section turned out to be three rows short: `FileHandle`'s
+`truncate`, `readFromOffset`'s offset and `writeFromOffset`'s offset are file
+positions by M1's own rule and were not listed. They are `Int64` too. And
+`Math.maxSafeInteger`/`minSafeInteger`, which no section named, were typed `Int`
+at 2^53 − 1 — a value that stopped being an `Int` the day `Int` became 32 bits —
+and are `Float` now, which is what they describe.
 
 **This document is the API table and not the plan.** `docs/m1b-int.md` is the
 implementation brief, surveyed 2026-09-09, and its first finding is that the
@@ -201,6 +210,7 @@ D2 still makes this module simpler and faster rather than harder, and it makes i
 | Module | API | Today | Under D2 | Why |
 |---|---|---|---|---|
 | `Time` | `Posix`, `posixToMillis`, `millisToPosix` | `Int` | **`Int64`** | epoch millis, §M3 |
+| `Math` | `maxSafeInteger`, `minSafeInteger` *(added 2026-09-11)* | `Int` | **`Float`** | 2^53 − 1 is not an `Int`; it is the largest integer a `Float` holds exactly (R2) |
 | `Time` | `Duration` and its combinators | — | **new** | §M3 |
 | `Time` | `Zone` offset, `toYear` … `toMillis` | `Int` | `Int` | calendar components |
 | `Random` | `Seed` state/increment, `peel`, `initialSeed` | `Int` | **`UInt32`** | §M4 |
@@ -219,6 +229,8 @@ D2 still makes this module simpler and faster rather than harder, and it makes i
 | `FileSystem` | `truncateFile` length (`:518`) | `Int` | **`Int64`** | file offset |
 | `FileSystem` | `Metadata.blockSize` (`:268`) | `Int` | `Int` | a device constant |
 | `FileSystem` | `deviceID`, `userID`, `groupID` (`:264-266`), `changeOwner` (`:367`) | `Int` | `Int` | **but see O3** — POSIX identifiers in what D24 wants to be a portable `os` API |
+| `FileSystem.FileHandle` | `truncate` *(added 2026-09-11)* | `Int` | **`Int64`** | the same operation as `truncateFile`, through a handle |
+| `FileSystem.FileHandle` | `readFromOffset`'s `offset`, `writeFromOffset`'s *(added 2026-09-11)* | `Int` | **`Int64`** | a file offset, by M1. The `length` beside it stays `Int`: it is a count of bytes about to be in memory |
 | `Sqlite` | `lastInsertRowid` (`:157`) | `Int` | **`Int64`** | SQLite rowids are 64-bit |
 | `Sqlite` | `changes` (`:156`) | `Int` | `Int` | a row count |
 | `HttpClient` | `timeout`, `defaultTimeout` (`:143, 178, 188, 472`) | `Int` | `Int` | milliseconds; 2^31 ms is 24 days |

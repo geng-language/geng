@@ -550,6 +550,21 @@ to read like one. Rejected: two's-complement bytes so the format can carry a
 bignum, which is schema surface built for a constructor M1b deletes and which
 the second frontend would have to implement.
 
+***Spent 2026-09-11*** (`m1b-int.md` §I20). D2's flag day deleted `LIntLegacy`,
+so there is no unbounded literal for `sint64` to be too small for, and D63's
+range check refuses an out-of-range literal in the frontend — with a region and
+a snippet, which is what a user-facing error should have had all along. Tag 9 is
+`reserved` in `v5.proto`; `i32` at tag 1 is what an `Int` literal is now. **The
+encoder's failure list survives and is now only ever an internal invariant** — a
+name or a type missing from its table — so `Core.Wire.encode`'s `Either` is
+still the right shape and nothing a user writes reaches it.
+
+*And the plan in the schema comment was half wrong, which is worth recording:*
+it said "D2's width-carrying `LInt` takes tag 10 and does not inherit this one".
+It did not need to. `i32` was **already** tag 1 and always had been, so nothing
+moved and nothing was renumbered — the transitional constructor was the only
+thing that had to go.
+
 **Taken as rules of this document, without numbers:** the unit is a module and
 the linked program is not serialized (§B5); the byte form joins the text goldens
 as a digest per module rather than replacing them, and `Core.Pretty`'s header is

@@ -10,10 +10,17 @@ here, and a piece of work usually touches both.
 
 `scripts/vendor.sh` sets the checkouts up and `scripts/push.sh` backs them up.
 `devbox run build` inside the fork checkout builds it, which the `geng-*`
-harness targets need — and it reads three vendored working trees, not one: the
-fork's `gren.json` takes `gren-lang/core`, `gren-lang/compiler-common` and
-`gilramir/gren-format-lib` as `local:` paths (`docs/m1a-fmt.md` §F9, §F10), so a
-checkout sitting on `main` silently builds the wrong thing.
+harness targets need — and it reads five vendored working trees, not one: the
+fork's `gren.json` takes `gren-lang/core`, `gren-lang/node`,
+`gren-lang/compiler-common`, `gren-lang/compiler-node` and
+`gilramir/gren-format-lib` as `local:` paths (`docs/m1a-fmt.md` §F9, §F10;
+`m1b-int.md` §I19.5 for the last of them), so a checkout sitting on `main`
+silently builds the wrong thing.
+
+**When a dependency will not build, set `GENG_DEP_ERRORS=1`.** Without it a
+vendored package's compile error is reported as `PROBLEM BUILDING DEPENDENCIES`
+and nothing else — a message whose guess about the cause is wrong every time the
+package is a working tree.
 
 ## Committing
 

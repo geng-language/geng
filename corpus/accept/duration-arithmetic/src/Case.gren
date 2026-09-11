@@ -1,0 +1,51 @@
+module Case exposing (results)
+
+import Time
+
+{-| `Time.Duration`, added with D2's widening because `int64-migration.md` M3
+said that was the one moment it was free.
+
+A `Posix` is a point in time and a `Duration` is a distance between two of them.
+Gren and Elm have never had the second, so adding a timeout to a timestamp was
+bare arithmetic on milliseconds that nothing checked -- and the milliseconds
+were an `Int`, which is the defect D2 is about, arrived at through the API that
+made it least visible.
+
+The two claims:
+
+  - **`add` and `diff` are inverses.** `add (diff a b) a == b` for any two
+    points, which is what makes `Duration` a distance rather than a second kind
+    of timestamp. The rows include a negative difference, because a distance has
+    a sign.
+
+  - **The units are exact going in and truncate coming out.**
+    `inMilliseconds` is what a `Duration` holds; every other accessor divides,
+    and `//` truncates toward zero (A11), so 90 seconds is 1 minute and -90
+    seconds is -1 minute rather than -2.
+
+Every number here is an `Int64` and several are past 2^31, because a duration of
+a few weeks in milliseconds already is.
+
+**Every row goes through an accessor**, because `Duration` is abstract and so
+derives nothing -- `inspect` at one is `NO INSTANCE`, exactly as it is at a
+`Posix`. `classes.md` §2.5 is the rule: structure is the meaning only when
+structure is public, and `Time` exposes neither type's constructor.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "seconds", value = inspect (Time.inMilliseconds (Time.seconds 30)) }
+    , { name = "minutes", value = inspect (Time.inMilliseconds (Time.minutes 5)) }
+    , { name = "hours", value = inspect (Time.inMilliseconds (Time.hours 25)) }
+    , { name = "days", value = inspect (Time.inMilliseconds (Time.days 365)) }
+    , { name = "a year of milliseconds is past 2^31", value = inspect (Time.inMilliseconds (Time.days 365) > 2147483647) }
+    , { name = "add an hour to the epoch", value = inspect (Time.posixToMillis (Time.add (Time.hours 1) (Time.millisToPosix 0))) }
+    , { name = "add a duration past 2^31", value = inspect (Time.posixToMillis (Time.add (Time.days 365) (Time.millisToPosix 1735689600000))) }
+    , { name = "diff forwards", value = inspect (Time.inSeconds (Time.diff (Time.millisToPosix 0) (Time.millisToPosix 90000))) }
+    , { name = "diff backwards", value = inspect (Time.inSeconds (Time.diff (Time.millisToPosix 90000) (Time.millisToPosix 0))) }
+    , { name = "diff in milliseconds", value = inspect (Time.inMilliseconds (Time.diff (Time.millisToPosix 1735689600000) (Time.millisToPosix 2147483648000))) }
+    , { name = "add (diff a b) a == b", value = inspect (Time.posixToMillis (Time.add (Time.diff (Time.millisToPosix 1735689600000) (Time.millisToPosix 2147483648000)) (Time.millisToPosix 1735689600000))) }
+    , { name = "inMinutes truncates toward zero", value = inspect (Time.inMinutes (Time.seconds 90)) }
+    , { name = "and does so from below too", value = inspect (Time.inMinutes (Time.seconds -90)) }
+    , { name = "inHours of a day", value = inspect (Time.inHours (Time.days 1)) }
+    , { name = "inDays of a year", value = inspect (Time.inDays (Time.days 365)) }
+    ]

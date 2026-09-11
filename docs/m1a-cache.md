@@ -222,12 +222,17 @@ rather than a claim it did not finish making good on. The cost of getting that
 wrong is one rebuild.
 
 **A module whose Core will not encode is not cached and does not stop the
-build.** D91's out-of-range `LIntLegacy` is the one thing a user can write that
-`Core.Wire.encode` refuses, and a program containing one still compiles to
+build.** D91's out-of-range `LIntLegacy` was the one thing a user could write
+that `Core.Wire.encode` refuses, and a program containing one still compiled to
 JavaScript. So `.grenc` is simply not written for it, and a dependency whose
 Core will not encode leaves no file in the shared cache at all rather than a
 file with a module missing from it. The cache is allowed to be slower and is
 never allowed to refuse a program that would otherwise have compiled.
+
+*As of D2's flag day nothing a user writes reaches that path* (`m1b-int.md`
+§I20): the constructor is deleted and D63's range check refuses the literal in
+the frontend. What is left in the `Left` branch is an internal invariant, and the
+policy is kept unchanged because it is the right policy for that too.
 
 ## A5 · Two bugs that only a working cache could have
 
