@@ -424,8 +424,12 @@ result is always a finite float — and they are the one lossy-but-total case wi
 no `*Wrap` sibling.
 
 ***Half built 2026-09-10*** (D150, `m1b-int.md` §I13): every conversion between
-`Int` and one of the four sized types, in the sized type's module. The
-sized-to-sized pairs and the float-to-integer family are what is left.
+`Int` and one of the four sized types, in the sized type's module. ***The
+sized-to-sized pairs landed the same day*** (D151, §I14) -- the six ordered
+pairs among `Int64`, `UInt32` and `UInt64`, as fourteen functions, and no new
+primitive: `Core.Prim`'s table was sized from the six types rather than from
+what `core` had used, so every crossing was already there and three of them had
+already been written privately. **The float-to-integer family is what is left.**
 
 **D150 amends the spelling and not the rule.** A conversion is named for the
 direction it goes and lives in the module of the **non-default** type:
@@ -433,6 +437,16 @@ direction it goes and lives in the module of the **non-default** type:
 module — those two types are `Basics`'s, and `Basics` is imported unqualified by
 every program, so a bare `fromInt64` would be in everyone's namespace. Naming
 the direction is also fewer names: the two spellings above are one function.
+
+**D151 finishes the spelling, for the pairs D150 is silent about.** "The module
+of the non-default type" decides nothing when *both* types are non-default,
+which is every pair in this table that has neither `Int` nor `Float` in it. So:
+a conversion lives in the module of the type it **produces** and is named
+`from<Source>`, unless that type is `Int` or `Float` -- which have no module,
+and are therefore the only reason a `to<Target>` name exists at all. The
+deciding argument is that a saturating conversion saturates at its *target's*
+bounds, and those live in the target's module; `m1b-int.md` §I14.1 has the
+other two. The table above already spelled it this way in `UInt64.fromUInt32`.
 
 Rejected: wrapping conversions (silently yields a negative from a large
 positive, exactly the `Time` bug class D2 introduces, and wrapping a float to an

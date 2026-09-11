@@ -526,6 +526,11 @@ is on M1a's path.
 
 ## F10 · The two parsers agree — **DONE, 2026-09-07**
 
+***They agree on every source the corpus had, and that is a smaller claim than
+the heading makes it*** — **§F12**, 2026-09-10: they mean different numbers by
+a decimal literal above `2^53`, and the corpus had none until D2's conversions
+needed one.
+
 The last unchecked box in `docs/open-items.md`'s *"Before any fork diverges"*
 section was *"Known `compiler-common` / `core` bugs from `gren-format` fixed with
 tests"*. It is checked now, and closing it took three things rather than one:
@@ -702,3 +707,34 @@ four checks — it parses the corpus, `--check` agrees with itself, it is
 idempotent, and it changes no Core — because all four are questions about the
 binary, not about the tree. The binary being current is the build's job, and the
 build was failing for a reason nobody read.
+
+---
+
+## F12 · The gate found a third thing: the two parsers disagree above 2^53 — 2026-09-10
+
+§F10 says the two parsers agree. They agree on every source the corpus had until
+`corpus/accept/sized-to-sized-conversions` was written, and that case's first
+run through `fmt.py` failed the Core check: `9223372036854775807` — a decimal
+literal that is exactly `maxBound :: Int`, which the Haskell parser reads
+exactly — came back from `geng fmt` as **`9223372036854778000`**.
+
+`Compiler.Parse.Number.zeroOrHigher` chomps digits and calls **`String.toInt`**,
+which returns the *host* `Int`. On JavaScript that is a double, so the kernel
+accumulates and the low bits are gone once the running total passes `2^53`. The
+formatter then prints the number it was handed, into the user's file, and
+nothing anywhere reports a thing.
+
+**This is the shape of failure §F6 built the gate for**, and it is worth
+separating from the two in §F10. Those were a parser that *could not read*
+something — a loud failure that showed up as a file that did not parse. This one
+reads it, means a different number by it, and writes the different number back.
+The four checks in §F6 catch it only through the fourth: `--check` agreed,
+the format was idempotent, and the Core comparison is the one that noticed.
+
+Not `gren-lang/core#134`, which was checked first: that was the 24 values just
+below `2^53`, it was a missing pair of parentheses, it is fixed, and it said
+that above `2^53 - 1` there is no correct `Int` answer at all. Which is the
+point — the fix is not in `String.toInt`. The literal parser has to stop
+carrying a host number, the way `Can.Int` does on the Haskell side, and both
+sides are D63's range check at `m1b-int.md` §I8 step 6. Registered in
+`docs/open-items.md`; `m1b-int.md` §I14.5 is the long version.

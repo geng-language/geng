@@ -1,0 +1,285 @@
+module Case exposing (results)
+
+import Bitwise
+import Int64
+import UInt32
+import UInt64
+
+{-| A10's table between two *sized* types: the six ordered pairs among `Int64`,
+`UInt32` and `UInt64` that do not go through `Int`.
+
+**Every function here is a `from`, and D151 is why.** A conversion lives in the
+module of the type it produces, so a `UInt32` is made by `UInt32.fromInt64` and
+an `Int64` by `Int64.fromUInt32`. The `to*` names the other case exercises --
+`Int64.toInt`, `UInt32.toFloat` -- exist only because `Int` and `Float` have no
+module for a `from` to live in.
+
+**The three names are the point of the case.** Two of the six pairs widen and
+are exact, so they have one name each. The other four lose something, and each
+of them is written three ways: the plain name **saturates**, `*Wrap` keeps the
+bits, and `*Checked` answers `Maybe`. The rows put all three at the same input
+so that the difference is on the page rather than in the documentation.
+
+**Neither of the two boundary constants is written as digits, and for two
+different reasons.** `9223372036854775808` is not a machine `Int` and so cannot
+be a source literal at all (`docs/m1b-int.md` §I13.6). `9223372036854775807`
+is one, and the Haskell parser reads it exactly -- but the second parser reads
+a decimal literal with `String.toInt`, which accumulates digits in a double and
+is wrong above `2^53`, so writing it here would make `geng fmt` change what
+this program means (§I14.5). Both are built from `Bitwise` instead, at the
+width itself: `2^63 - 1` is `UInt64.maxValue` shifted right once, which
+`accept/sized-integer-widths` already pins, and `2^63` is its complement.
+
+The rendering is the repeated division of `accept/sized-integer-widths`, for
+the reason that case gives: `inspect` does not have R5's suffixed forms yet.
+-}
+results : Array { name : String, value : String }
+results =
+    wideningRows ++ toInt64Rows ++ toUInt32Rows ++ toUInt64Rows
+
+
+{-| The two pairs that lose nothing. Each has one name, the way `Int64.fromInt`
+does, because there is no input for a `*Wrap` or a `*Checked` to disagree about.
+-}
+wideningRows : Array { name : String, value : String }
+wideningRows =
+    [ { name = "u32->i64 Int64.fromUInt32 minValue", value = showInt64 (Int64.fromUInt32 UInt32.minValue) }
+    , { name = "u32->i64 Int64.fromUInt32 maxValue", value = showInt64 (Int64.fromUInt32 UInt32.maxValue) }
+    , { name = "u32->u64 UInt64.fromUInt32 maxValue", value = showUInt64 (UInt64.fromUInt32 UInt32.maxValue) }
+    , { name = "u32->i64->u32 round trip", value = showUInt32 (UInt32.fromInt64 (Int64.fromUInt32 UInt32.maxValue)) }
+    , { name = "u32->u64->u32 round trip", value = showUInt32 (UInt32.fromUInt64 (UInt64.fromUInt32 UInt32.maxValue)) }
+    ]
+
+
+{-| `UInt64 -> Int64`. The two types are the same 64 bits and neither holds the
+other: the top half of a `UInt64` has no signed reading.
+-}
+toInt64Rows : Array { name : String, value : String }
+toInt64Rows =
+    [ { name = "u64->i64 Int64.fromUInt64 42", value = showInt64 (Int64.fromUInt64 (UInt64.fromInt 42)) }
+    , { name = "u64->i64 Int64.fromUInt64 (2^63 - 1)", value = showInt64 (Int64.fromUInt64 maxInt64AsUInt64) }
+    , { name = "u64->i64 Int64.fromUInt64 2^63", value = showInt64 (Int64.fromUInt64 twoToThe63) }
+    , { name = "u64->i64 Int64.fromUInt64 maxValue", value = showInt64 (Int64.fromUInt64 UInt64.maxValue) }
+    , { name = "u64->i64 Int64.fromUInt64Wrap 2^63", value = showInt64 (Int64.fromUInt64Wrap twoToThe63) }
+    , { name = "u64->i64 Int64.fromUInt64Wrap maxValue", value = showInt64 (Int64.fromUInt64Wrap UInt64.maxValue) }
+    , { name = "u64->i64 Int64.fromUInt64Checked 42", value = showMaybeInt64 (Int64.fromUInt64Checked (UInt64.fromInt 42)) }
+    , { name = "u64->i64 Int64.fromUInt64Checked (2^63 - 1)", value = showMaybeInt64 (Int64.fromUInt64Checked maxInt64AsUInt64) }
+    , { name = "u64->i64 Int64.fromUInt64Checked 2^63", value = showMaybeInt64 (Int64.fromUInt64Checked twoToThe63) }
+    ]
+
+
+{-| `Int64 -> UInt32` and `UInt64 -> UInt32`. The first is the only pair with
+something to saturate at on *both* sides.
+-}
+toUInt32Rows : Array { name : String, value : String }
+toUInt32Rows =
+    [ { name = "i64->u32 UInt32.fromInt64 42", value = showUInt32 (UInt32.fromInt64 (Int64.fromInt 42)) }
+    , { name = "i64->u32 UInt32.fromInt64 4294967295", value = showUInt32 (UInt32.fromInt64 maxUInt32AsInt64) }
+    , { name = "i64->u32 UInt32.fromInt64 4294967296", value = showUInt32 (UInt32.fromInt64 twoToThe32AsInt64) }
+    , { name = "i64->u32 UInt32.fromInt64 maxValue", value = showUInt32 (UInt32.fromInt64 Int64.maxValue) }
+    , { name = "i64->u32 UInt32.fromInt64 -1", value = showUInt32 (UInt32.fromInt64 (Int64.fromInt (negate 1))) }
+    , { name = "i64->u32 UInt32.fromInt64 minValue", value = showUInt32 (UInt32.fromInt64 Int64.minValue) }
+    , { name = "i64->u32 UInt32.fromInt64Wrap -1", value = showUInt32 (UInt32.fromInt64Wrap (Int64.fromInt (negate 1))) }
+    , { name = "i64->u32 UInt32.fromInt64Wrap 4294967296", value = showUInt32 (UInt32.fromInt64Wrap twoToThe32AsInt64) }
+    , { name = "i64->u32 UInt32.fromInt64Wrap maxValue", value = showUInt32 (UInt32.fromInt64Wrap Int64.maxValue) }
+    , { name = "i64->u32 UInt32.fromInt64Wrap minValue", value = showUInt32 (UInt32.fromInt64Wrap Int64.minValue) }
+    , { name = "i64->u32 UInt32.fromInt64Checked 4294967295", value = showMaybeUInt32 (UInt32.fromInt64Checked maxUInt32AsInt64) }
+    , { name = "i64->u32 UInt32.fromInt64Checked 4294967296", value = showMaybeUInt32 (UInt32.fromInt64Checked twoToThe32AsInt64) }
+    , { name = "i64->u32 UInt32.fromInt64Checked -1", value = showMaybeUInt32 (UInt32.fromInt64Checked (Int64.fromInt (negate 1))) }
+    , { name = "u64->u32 UInt32.fromUInt64 4294967295", value = showUInt32 (UInt32.fromUInt64 maxUInt32AsUInt64) }
+    , { name = "u64->u32 UInt32.fromUInt64 maxValue", value = showUInt32 (UInt32.fromUInt64 UInt64.maxValue) }
+    , { name = "u64->u32 UInt32.fromUInt64Wrap 4294967296", value = showUInt32 (UInt32.fromUInt64Wrap twoToThe32AsUInt64) }
+    , { name = "u64->u32 UInt32.fromUInt64Wrap maxValue", value = showUInt32 (UInt32.fromUInt64Wrap UInt64.maxValue) }
+    , { name = "u64->u32 UInt32.fromUInt64Checked 4294967295", value = showMaybeUInt32 (UInt32.fromUInt64Checked maxUInt32AsUInt64) }
+    , { name = "u64->u32 UInt32.fromUInt64Checked 4294967296", value = showMaybeUInt32 (UInt32.fromUInt64Checked twoToThe32AsUInt64) }
+    ]
+
+
+{-| `Int64 -> UInt64`. The only `Int64` a `UInt64` cannot hold is a negative
+one, so this pair saturates at `minValue` and at nothing else.
+-}
+toUInt64Rows : Array { name : String, value : String }
+toUInt64Rows =
+    [ { name = "i64->u64 UInt64.fromInt64 42", value = showUInt64 (UInt64.fromInt64 (Int64.fromInt 42)) }
+    , { name = "i64->u64 UInt64.fromInt64 maxValue", value = showUInt64 (UInt64.fromInt64 Int64.maxValue) }
+    , { name = "i64->u64 UInt64.fromInt64 -1", value = showUInt64 (UInt64.fromInt64 (Int64.fromInt (negate 1))) }
+    , { name = "i64->u64 UInt64.fromInt64 minValue", value = showUInt64 (UInt64.fromInt64 Int64.minValue) }
+    , { name = "i64->u64 UInt64.fromInt64Wrap -1", value = showUInt64 (UInt64.fromInt64Wrap (Int64.fromInt (negate 1))) }
+    , { name = "i64->u64 UInt64.fromInt64Wrap minValue", value = showUInt64 (UInt64.fromInt64Wrap Int64.minValue) }
+    , { name = "i64->u64->i64 reinterpret round trip", value = showInt64 (Int64.fromUInt64Wrap (UInt64.fromInt64Wrap Int64.minValue)) }
+    , { name = "i64->u64 UInt64.fromInt64Checked maxValue", value = showMaybeUInt64 (UInt64.fromInt64Checked Int64.maxValue) }
+    , { name = "i64->u64 UInt64.fromInt64Checked minValue", value = showMaybeUInt64 (UInt64.fromInt64Checked Int64.minValue) }
+    ]
+
+
+
+-- THE CONSTANTS
+--
+-- A literal takes its width from its type (D149), so each of these *is* a value
+-- of the width its annotation names. The one that is not a literal is the one
+-- that cannot be.
+
+
+{-| `2^63 - 1`, the largest `UInt64` that is also an `Int64`.
+
+Built rather than written: as digits it is exact to the Haskell parser and
+wrong to the second one, and a constant the two parsers disagree about is not a
+constant to test a conversion with.
+-}
+maxInt64AsUInt64 : UInt64
+maxInt64AsUInt64 =
+    Bitwise.shiftRightZfBy 1 UInt64.maxValue
+
+
+{-| `2^63`, the smallest `UInt64` that is not an `Int64`. One past the one
+above, and no machine `Int` at all.
+-}
+twoToThe63 : UInt64
+twoToThe63 =
+    Bitwise.complement maxInt64AsUInt64
+
+
+maxUInt32AsInt64 : Int64
+maxUInt32AsInt64 =
+    4294967295
+
+
+twoToThe32AsInt64 : Int64
+twoToThe32AsInt64 =
+    4294967296
+
+
+maxUInt32AsUInt64 : UInt64
+maxUInt32AsUInt64 =
+    4294967295
+
+
+twoToThe32AsUInt64 : UInt64
+twoToThe32AsUInt64 =
+    4294967296
+
+
+
+-- RENDERING
+--
+-- `accept/sized-integer-widths`'s, unchanged: the digits of a value at each
+-- width, by repeated division at that width. `showInt64` recurses over
+-- non-positive values so that `minValue` has a home, since `negate
+-- Int64.minValue` is `Int64.minValue` again (A6).
+
+
+showInt64 : Int64 -> String
+showInt64 n =
+    if n < zero64 then
+        "-" ++ digitsInt64 n
+
+    else
+        digitsInt64 (negate n)
+
+
+digitsInt64 : Int64 -> String
+digitsInt64 n =
+    let
+        quotient =
+            n // ten64
+
+        digit =
+            String.fromInt (Int64.toInt (negate (remainderBy ten64 n)))
+    in
+    if quotient == zero64 then
+        digit
+
+    else
+        digitsInt64 quotient ++ digit
+
+
+showUInt32 : UInt32 -> String
+showUInt32 n =
+    let
+        quotient =
+            n // ten32
+
+        digit =
+            String.fromInt (UInt32.toInt (remainderBy ten32 n))
+    in
+    if quotient == zero32 then
+        digit
+
+    else
+        showUInt32 quotient ++ digit
+
+
+showUInt64 : UInt64 -> String
+showUInt64 n =
+    let
+        quotient =
+            n // ten64u
+
+        digit =
+            String.fromInt (UInt64.toInt (remainderBy ten64u n))
+    in
+    if quotient == zero64u then
+        digit
+
+    else
+        showUInt64 quotient ++ digit
+
+
+showMaybeInt64 : Maybe Int64 -> String
+showMaybeInt64 m =
+    when m is
+        Just n ->
+            "Just " ++ showInt64 n
+
+        Nothing ->
+            "Nothing"
+
+
+showMaybeUInt32 : Maybe UInt32 -> String
+showMaybeUInt32 m =
+    when m is
+        Just n ->
+            "Just " ++ showUInt32 n
+
+        Nothing ->
+            "Nothing"
+
+
+showMaybeUInt64 : Maybe UInt64 -> String
+showMaybeUInt64 m =
+    when m is
+        Just n ->
+            "Just " ++ showUInt64 n
+
+        Nothing ->
+            "Nothing"
+
+
+zero64 : Int64
+zero64 =
+    0
+
+
+ten64 : Int64
+ten64 =
+    10
+
+
+zero32 : UInt32
+zero32 =
+    0
+
+
+ten32 : UInt32
+ten32 =
+    10
+
+
+zero64u : UInt64
+zero64u =
+    0
+
+
+ten64u : UInt64
+ten64u =
+    10

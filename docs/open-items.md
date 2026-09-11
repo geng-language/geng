@@ -831,11 +831,29 @@ from a run.
       every instance `classes.md` §1.2 promises is written; and each width has a
       module holding its bounds and its conversions to and from `Int`.
       `accept/sized-integer-widths` is 56 rows and
-      `accept/float32-single-precision` is 19. **What is left of step 4** is
-      A10's other two shapes — the twelve sized-to-sized pairs and
-      `truncate`/`round`/`floor`/`ceiling` at each of the four integer widths —
-      and the line drawn is that a width can be *entered and left from `Int`*,
-      which is what `int64-migration.md` M5's whole table needs.
+      `accept/float32-single-precision` is 19. The line drawn was that a width
+      can be *entered and left from `Int`*, which is what
+      `int64-migration.md` M5's whole table needs.
+
+      ***A10's sized-to-sized pairs landed the same day*** (§I14, D151):
+      the six ordered pairs among `Int64`, `UInt32` and `UInt64`, as fourteen
+      functions, with `accept/sized-to-sized-conversions` at 42 rows. **D151
+      says where a conversion lives when D150 is silent** — D150's "the module
+      of the non-default type" decides nothing when both types are non-default,
+      so a conversion lives in the module of the type it **produces** and is
+      named `from<Source>`, and `to<Target>` exists only because `Int` and
+      `Float` have no module for a `from` to live in. **What is left of step 4**
+      is A10's last shape: `truncate`/`round`/`floor`/`ceiling` at each of the
+      four integer widths, saturating, with `NaN -> 0`.
+
+      *__What it measured__: `core` gained fourteen functions and no primitive —
+      90 `@prim` declarations before and 90 after. `Core.Prim`'s table was sized
+      from the six types rather than from what `core` had used, so every
+      crossing existed; three of these pairs had already been written as private
+      helpers of §I13's `Int` conversions, because those conversions at 64 bits
+      __are__ compositions of the sized-to-sized ones. A table of raw machine
+      crossings composes, so a surface that looks combinatorial is mostly
+      naming.*
 
       *__D148 says where a closed class's instances live__: in the module that
       declares the class, because `Canonicalize.Module` checks coverage there
@@ -979,6 +997,20 @@ from a run.
       check at §I8 step 6 has to widen that field** — it is already the step
       that rewrites this code path — or `18446744073709551615u64` cannot be
       parsed at step 5.
+
+      ***The second parser's ceiling is lower, and it is silent*** (found
+      2026-09-10 by `fmt.py`; `m1b-int.md` §I14.5 and `m1a-fmt.md` §F12).
+      `Compiler.Parse.Number` reads a decimal literal with `String.toInt`,
+      whose result is the **host** `Int` — a double today and 32 bits after the
+      flag day — so `9223372036854775807` comes back as `9223372036854778000`
+      and `geng fmt` writes that number into the file. The Haskell parser is
+      exact to `maxBound :: Int`, so **D86's two parsers disagree above `2^53`**
+      and the disagreement rewrites source rather than reporting anything.
+      It is the same widening, in the second parser, and step 5 cannot land
+      without it: `9223372036854775807i64` has to mean one number in both.
+      `gren-lang/core#134` is *not* this — that one was the 24 values just
+      below `2^53`, it is fixed, and this range was explicitly out of its
+      scope because no correct `Int` answer exists there at all.
 
 - [ ] **The C kernel has no primitive at the three new widths**, and that is
       correct until a spike program needs one (`m1b-int.md` §I13.7). §X5 makes
