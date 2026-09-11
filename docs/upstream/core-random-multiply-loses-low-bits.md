@@ -235,7 +235,8 @@ set bit and `.` for a clear one, bit 31 on the left:
 ```
 
 Left is `Random` today; right is the same seed with the multiply fixed. Every row
-on the left ends in blanks.
+on the left ends in blanks, bar the one that keeps a `#` at bit 2 — a draw whose
+product was small enough to lose fewer bits, the 2.57 percent in the count above.
 
 ### Stated without undoing anything
 
