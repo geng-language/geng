@@ -1,7 +1,9 @@
-# `Random.int` returns its lower bound forever when the range is 2^32 + 1
+# `Random.int` uses its range modulo 2^32: wide ranges silently narrow, and 2^32 + 1 returns `lo` forever
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
+**Reproduction:** `2026-09-10-random-int-wide-range`; `./run.sh` prints every
+figure below.
 
 ## Summary
 
@@ -17,25 +19,62 @@ with `range - 1` when it takes the fast path:
                     { value = (Bitwise.shiftRightZfBy 0 (Bitwise.and (range - 1) (peel seed0))) + lo, seed = next seed0 }
 ```
 
-`Bitwise.and` is JavaScript `&`, which coerces **both** operands to a signed
-32-bit integer before looking at them. An `Int` is a float64 and holds far more
-than that, so once `range` reaches 2^32 the test is answering a question about
-the truncation rather than about `range` — and the mask is then `range - 1`
-truncated the same way.
+`Bitwise.and` is JavaScript `&`, which coerces **each** operand to a signed
+32-bit integer on its own. An `Int` is a float64 and holds far more than that, so
+for a range of 2^32 or wider neither the test nor the mask is about `range` at
+all. Both are about `range` modulo 2^32.
 
-Six draws from `Random.initialSeed 7`:
+Write `m` for `range mod 2^32`. When `range` is at least 2^32 and `m` is not
+zero, `(range - 1) mod 2^32` is `m - 1`, so the test computes `(m - 1) & m == 0`
+— **it asks whether `m` is a power of two, not whether `range` is** — and the
+mask that follows is `m - 1`. One rule covers every case:
 
-| call | `range` | result |
-|---|---|---|
-| `Random.int 0 0xFFFFFFFF` | 2^32 | `2412620543 962486949 4105077394 2526171418 1015690994 2793901850` — correct, full spread |
-| `Random.int 0 0x100000000` | 2^32+1 | `0 0 0 0 0 0` — **always the lower bound** |
-| `Random.int 0 0x17FFFFFFF` | 1.5 × 2^32 | `265136895 962486949 1957593746 378687770 1015690994 646418202` — never exceeds 2^31−1, a third of the interval asked for |
+> The fast path is taken whenever `range mod 2^32` is zero or a power of two, and
+> the mask applied is `(range - 1) mod 2^32`. Everything above bit 31 of `range`
+> is discarded.
 
-The middle row is the sharp one. `range - 1` is 2^32, `2^32 | 0` is `0`, the mask
-is zero, and every draw is `lo` — a generator that has stopped generating, with
-no error and no warning. The third row is the same arithmetic less visibly: the
-mask truncates to `0x7FFFFFFF` and two thirds of the requested interval is
-unreachable.
+So a caller who asks for a range wider than 2^32 does not get an error, a clamp,
+or a biased answer. They get a **different, narrower question answered exactly**,
+with no way to tell from the result that it happened.
+
+## What that produces
+
+`./run.sh`, first what `int` decides:
+
+```
+  call                 range         range mod 2^32   (range-1) & range         mask
+  int 0 0xFFFFFFFF     2^32                       0                   0   4294967295
+  int 0 0x1FFFFFFFF    2^33                       0                   0   4294967295
+  int 0 0x7FFFFFFF     2^31              2147483648                   0   2147483647
+  int 0 0x17FFFFFFF    1.5 * 2^32        2147483648                   0   2147483647
+  int 0 0x100000000    2^32 + 1                   1                   0            0
+  int 0 0x100000001    2^32 + 2                   2                   0            1
+```
+
+and then six draws from `Random.initialSeed 7`, ordered so that the pairs the
+truncation makes indistinguishable sit next to each other:
+
+```
+  int 0 0xFFFFFFFF      2412620543  962486949 4105077394 2526171418 1015690994 2793901850
+  int 0 0x1FFFFFFFF     2412620543  962486949 4105077394 2526171418 1015690994 2793901850
+  int 0 0x7FFFFFFF       265136895  962486949 1957593746  378687770 1015690994  646418202
+  int 0 0x17FFFFFFF      265136895  962486949 1957593746  378687770 1015690994  646418202
+  int 0 0x100000000              0          0          0          0          0          0
+  int 0 0x100000001              1          1          0          0          0          0
+```
+
+Read the rows in pairs. `int 0 0x1FFFFFFFF` asks for 2^33 values and is served
+the stream of `int 0 0xFFFFFFFF`, the low half of what it asked for.
+`int 0 0x17FFFFFFF` asks for 1.5 × 2^32 and is served the stream of
+`int 0 0x7FFFFFFF` — not approximately, but the same six numbers, because `m` is
+2^31 and a mask of `2^31 - 1` is exactly what the narrower call would apply. It
+reaches the low third of its interval and the upper two thirds are unreachable.
+
+`int 0 0x100000000` is the sharp one, and it is the same arithmetic with nothing
+left over: `range` is 2^32 + 1, `m` is 1, the mask is `m - 1` = 0, and every draw
+is `lo`. A generator that has stopped generating, with no error and no warning.
+`int 0 0x100000001` is one step along, `m` = 2, mask 1, and the whole of a
+4-billion-wide interval is `{0, 1}`.
 
 **The first row works only by coincidence**, and it is the row that matters most,
 because it is the call the module itself makes — `Random.int 0 0xFFFFFFFF` in
@@ -45,34 +84,6 @@ reached for the wrong reason, and a mask of `-1` then leaves `peel`'s 32 bits
 alone, which is also right. Two wrongs, one usable result, at exactly the one
 width `core` depends on.
 
-## Reproduction
-
-```gren
-module Main exposing (main)
-
-import Random
-
-
-{-| Six draws from one seed, so the spread is visible rather than one value.
--}
-draws : Int -> Int -> String
-draws lo hi =
-    Array.foldl
-        (\_ acc ->
-            let
-                drawn =
-                    Random.step (Random.int lo hi) acc.seed
-            in
-            { out = acc.out ++ [ String.fromInt drawn.value ], seed = drawn.seed }
-        )
-        { out = [], seed = Random.initialSeed 7 }
-        [ 1, 2, 3, 4, 5, 6 ]
-        |> .out
-        |> String.join " "
-```
-
-`draws 0 0x100000000` is `"0 0 0 0 0 0"`.
-
 ## Cause
 
 `Bitwise.and`, `.or`, `.xor`, `.complement` and the shifts are the JavaScript
@@ -80,6 +91,11 @@ operators, which are defined on int32. `Random.int` is the only place in `core`
 that hands one a value derived from user-supplied bounds rather than from a
 32-bit quantity it produced itself, so it is the only place where the coercion is
 reachable from the outside.
+
+Underneath that is a missing contract. `peel` yields 32 bits, so at most 2^32
+distinct values are reachable however they are post-processed, and no range wider
+than that is satisfiable by this generator at all. `int` never checks; the
+coercion then reinterprets the excess instead of refusing it.
 
 ## Suggested fix — and one that looks right and is worse
 
@@ -104,12 +120,9 @@ produces values in `[0, 2^32)`:
 `accountForBias` recurses, so the first row is a hang or a blown stack rather
 than a wrong number.
 
-**The real constraint is that `peel` yields 32 bits**, so at most 2^32 distinct
-values are reachable however they are post-processed, and no range wider than
-that is satisfiable by this generator at all. The 1.5 × 2^32 range is uniform
-under neither branch — the fast path reaches the low third of the interval, the
-rejection branch would reach the low two thirds. There are not enough bits, and
-no arrangement of masks and remainders makes more.
+The 1.5 × 2^32 range is uniform under neither branch — the fast path reaches the
+low third of the interval, the rejection branch would reach the low two thirds.
+There are not enough bits, and no arrangement of masks and remainders makes more.
 
 So the fix is to make that limit real rather than to reroute around it:
 
@@ -124,7 +137,7 @@ is the failure that gets diagnosed three modules away from its cause.
 ## Reproduction repository
 
 `~/prj/gren-bug-reports/2026-09-10-random-int-wide-range` — `./run.sh` prints the
-three rows above.
+decision table and the draws above.
 
 ## A sibling report, in the same module and independent of this one
 
@@ -132,6 +145,5 @@ three rows above.
 [core#146](https://github.com/gren-lang/core/issues/146) — `peel`'s multiply by
 `277803737` is a float64 multiply on a 32-bit word, so it loses the low bits
 PCG's RXS-M-XS specifies and `Random`'s stream is not the algorithm its comment
-cites. This
-report was found while reading `Random` for that one. They share nothing
-mechanically: fixing either leaves the other standing.
+cites. This report was found while reading `Random` for that one. They share
+nothing mechanically: fixing either leaves the other standing.

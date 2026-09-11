@@ -77,8 +77,9 @@ Either can be fixed without touching the other: the first is one multiply in
 bundles them asks a maintainer to agree to both before either can move.
 
 `core-random-int-truncates-above-2-32.md` **has no corpus entry and cannot have
-one.** Its subject is `Random.int 0 0x100000000`, and under D2 that bound is not
-an `Int` — `corpus/reject/literal-out-of-range` is what the fork says to it at
+one.** Its subject is `Random.int` at bounds above 2^31 — `0x100000000` and
+wider — and under D2 none of those bounds is an `Int`:
+`corpus/reject/literal-out-of-range` is what the fork says to them at
 `m1b-int.md` §I8's step 6. So the defect is real in stock Gren and
 unrepresentable in Geng, which is the first report in this directory with that
 shape: the reproduction in `~/prj/gren-bug-reports` is the only place it runs.
