@@ -154,6 +154,14 @@ correct uniform value over 0 to 2^32-1.
 Bitwise.shiftRightZfBy 0 (Bitwise.xor (Bitwise.shiftRightZfBy 22 word) word)
 ```
 
+It does that because a multiply only stirs upwards. Change one bit of what goes
+in, and the product can change at that place and at every place above it, never
+below — the same way that in long multiplication a digit affects its own column
+and the carries going left. So when the multiply is done the top of `word` is
+well mixed and the bottom barely is. Shifting right by 22 lays the top ten bits
+over the bottom ten, and the xor mixes them in, which spreads the good stirring
+across all 32. The distance, 22, is the one PCG picks for a 32-bit word.
+
 Shifting a 32-bit value right by 22 twice pushes everything off the end, so this
 step is its own inverse: doing it a second time gives `word` back. The number
 `Random` hands out still contains the damaged word, reversibly scrambled, and
