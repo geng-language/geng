@@ -508,7 +508,8 @@ application; `devbox` pins `gren` 0.6.6 and node 22.
 
 ## A sibling report, in the same module and independent of this one
 
-`core-random-int-truncates-above-2-32.md` — `Random.int`'s power-of-two test and
+`core-random-int-truncates-above-2-32.md`, filed as [core#147](https://github.com/gren-lang/core/issues/147) —
+`Random.int`'s power-of-two test and
 the mask it selects are both answers about an int32 truncation, so a range at or
 above 2^32 is mishandled. It was found while reading `Random` for this report and
 shares nothing with it mechanically: fixing either leaves the other standing.

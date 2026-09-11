@@ -189,7 +189,8 @@ D2 still makes this module simpler and faster rather than harder, and it makes i
    upstream defect that this migration deletes rather than fixes —
    `Random.int`'s power-of-two test truncates to int32, so a `range` of 2^32 + 1
    masks to `0` and every draw is the lower bound
-   (`docs/upstream/core-random-int-truncates-above-2-32.md`). A `UInt32` `Seed`
+   (`docs/upstream/core-random-int-truncates-above-2-32.md`, filed as
+   [core#147](https://github.com/gren-lang/core/issues/147)). A `UInt32` `Seed`
    and a range computed at a declared width is the version of `int` that cannot
    have it.
 

@@ -25,13 +25,13 @@ corpus entry changes colour on its own.
 | `core-concurrent-stream-writes-are-lost.md` | `gren-lang/core` | — | already open as [core#114](https://github.com/gren-lang/core/issues/114) |
 | `core-fromfloat-nan-does-not-round-trip.md` | `gren-lang/core` | — | **not filing** — reviewed and held back |
 | `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | [core#146](https://github.com/gren-lang/core/issues/146) |
-| `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | not yet filed — **waiting for review** |
+| `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
 
 All fourteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Ten have been filed; four have not, and the
-four have different reasons — two because the behaviour was already recorded
-upstream, one because it was reviewed and judged not worth filing, and one
-because it has not been reviewed yet.
+`gren-lang/node` 6.1.3, node 22. Eleven have been filed and three have not, for
+three different reasons — two because the behaviour was already recorded
+upstream, one because it was reviewed and judged not worth filing. Nothing is
+now waiting for review.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a
@@ -76,7 +76,14 @@ Either can be fixed without touching the other: the first is one multiply in
 `peel`, the second is a comparison and a mask in `Random.int`. A report that
 bundles them asks a maintainer to agree to both before either can move.
 
-`core-random-int-truncates-above-2-32.md` **has no corpus entry and cannot have
+`core-random-int-truncates-above-2-32.md` was filed 2026-09-11 as [core#147](https://github.com/gren-lang/core/issues/147),
+under a title that spells the failure out rather than naming the bound:
+*"`Random.int` uses its range modulo 2^32: wide ranges silently narrow, and
+2^32 + 1 returns the low end of its range forever"*. The runnable reproduction
+is `~/prj/gren-bug-reports/2026-09-10-random-int-wide-range`, which names
+nothing of this project.
+
+It **has no corpus entry and cannot have
 one.** Its subject is `Random.int` at bounds above 2^31 — `0x100000000` and
 wider — and under D2 none of those bounds is an `Int`:
 `corpus/reject/literal-out-of-range` is what the fork says to them at
