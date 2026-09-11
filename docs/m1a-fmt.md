@@ -756,3 +756,20 @@ the magnitudes that were unwritable, and four hex ones, including
 `0xFFFFFFFFFFFFFFFF`. The hex rows are this gate's rather than the corpus's —
 `fmt.py` is the only thing that would notice a 64-bit mask coming back as a
 different mask.
+
+***And there is a fourth shape, found by survey rather than by the gate***
+(`m1b-int.md` §I17.1, 2026-09-11). §F10 said the two parsers agree; §F12 found
+they could mean different numbers by one source; this one is that they disagree
+about whether a source **is a program**. `Parse.Number.chompExponentHelp` is
+the one exit in the Haskell parser with no `isDirtyEnd` check, so
+`1.5e10f32` is read there as `1.5e10` applied to `f32` — `TOO MANY ARGS` if
+anything — while this parser's uniform "no letter after a number" guard makes
+`geng fmt --check` answer `FAILED TO PARSE — Not a valid number`. D86 says both
+must accept every source and one of them does not.
+
+It is latent, and the gate could not have found it: nothing in `core`, the
+corpus or the vendored packages writes that spelling, and `fmt.py` sees corpus
+sources alone. It closes when the suffix lands, which makes `1.5e10f32` one
+token in both — so the fix is the next piece of D2's step 5 rather than
+anything of this document's, and the corpus case that lands with it is where
+the row goes.

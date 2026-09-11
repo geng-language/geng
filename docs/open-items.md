@@ -898,10 +898,28 @@ from a run.
 
       ***Step 5 has started*** (§I16, D153, 2026-09-11): both of D86's parsers
       carry a numeric literal exactly, at every value D2 admits, which is what
-      had to stand in front of `42i64`. What is left of step 5 is the suffix
-      itself — the syntax in both parsers, monomorphic typing that defaulting
-      does not touch, R5's suffixed forms in `Inspect`, and
-      `accept/suffixed-literals`.
+      had to stand in front of `42i64`. **The suffix itself is surveyed in
+      §I17** and is the next session's; it has five questions and two of them
+      are the user's — whether a suffix belongs in a *pattern* (Q1) and whether
+      `Inspect Float32` waits for Ryu (Q4).
+
+      *__Two things the survey measured that are not the suffix's__ (§I17.3).
+      **No literal pattern matches any of D2's four types**: `Can.PInt` is
+      constrained to `T.int` outright, so `when (n : Int64) is 42 ->` is a
+      `TYPE MISMATCH`. And **`Inspect` has no instance for `Int64`, `UInt32`,
+      `UInt64` or `Float32`** — §G43 and §G44 predate §I13 and nothing went
+      back — so R5's four suffixed rows have nothing to attach to and the
+      rendering half of step 5 is writing four instances rather than adding a
+      suffix to four. The `Float32` one cannot be written correctly at all
+      until a single-precision shortest-digit routine exists, which is Ryu's.*
+
+      *__And a live D86 disagreement__ (§I17.1): `chompExponentHelp` is the one
+      exit from `Parse.Number` with no `isDirtyEnd` check, so the Haskell
+      parser reads `1.5e10f32` as an application and the second parser refuses
+      to parse the file at all. One frontend accepts a source the other
+      rejects, which is a third shape after §F10's and §F12's. Latent because
+      nothing writes it — checked across `core`, the corpus and the vendored
+      packages — and the suffix closes it by making it one token in both.*
 
       *__D148 says where a closed class's instances live__: in the module that
       declares the class, because `Canonicalize.Module` checks coverage there

@@ -8,8 +8,9 @@ conversion in A10's table is written: to and from `Int` (§I13), between two
 sized widths (§I14), and from a `Float` by each of the four roundings (§I15).
 **Step 5's first half is done**: both of D86's parsers carry a numeric literal
 exactly, at every value D2 admits, which is what `42i64` needed in front of it
-(§I16). What is left of step 5 is the suffix itself; then step 6, the flag day.
-The brief
+(§I16). **The suffix itself is surveyed and not written — §I17 is the brief for
+it, and it has five questions, two of which are the user's.** Then step 6, the
+flag day. The brief
 was written the same day and the questions that blocked it were answered in
 review: `core` writes the instances, the four types get four new modules, and
 the flag day converts every legacy literal with a range check. §I1–§I9 are the
@@ -2001,3 +2002,169 @@ Two things to carry into it:
 Then step 6, the flag day, which is where D63's range check lands — and with it
 `syntax.md` S5's rule about a directly enclosing `Negate`, which §I16.4 is
 waiting for.
+
+---
+
+## I17 · The suffix, surveyed — **PREPARATION, 2026-09-11**
+
+The rest of §I8's step 5, written before the code the way `m1b-ryu.md` was, so
+that the session doing it starts on code rather than on decisions. §I5 is the
+one-paragraph version and was written before any of D2 existed; this is the
+same subject measured against the compiler as it now stands.
+
+**What has to exist when this is done**: `42i64`, `42u32`, `42u64` and `1.5f32`
+are literals, in both of D86's parsers, typed monomorphically and untouched by
+`classes.md` §0's defaulting (`syntax.md` S5); `inspect` renders R5's suffixed
+forms; `corpus/accept/suffixed-literals` holds it; and `geng fmt` returns a
+suffixed literal unchanged.
+
+### I17.1 · What the four spellings do today, measured
+
+One missing feature, four different errors, and the fourth is not an error
+about numbers at all:
+
+| source | today |
+|---|---|
+| `42i64` | `WEIRD NUMBER` — `chompInt`'s `isDirtyEnd` |
+| `1.5f32` | `WEIRD NUMBER` — `chompFractionHelp`'s |
+| `0xFFu32` | `WEIRD HEXIDECIMAL` — `stepHex` answering `-2` |
+| `1.5e10f32` | **`NAMING ERROR: I cannot find a f32 variable`** |
+
+**The last row is a live D86 disagreement and is worth the survey on its own.**
+`chompExponentHelp` is the one exit from `Parse.Number` with **no**
+`isDirtyEnd` check — it stops at the first non-digit and hands back what it
+has — so the Haskell parser reads `1.5e10f32` as `1.5e10` applied to `f32` and
+fails, if it fails at all, in the type checker: with an `f32 : Float` in scope
+the error is `TOO MANY ARGS`. The second parser applies its "no letter may
+follow a number" guard to every number uniformly, so it **refuses to parse the
+file**: `geng fmt --check` on the same source says `FAILED TO PARSE — Not a
+valid number`.
+
+So one frontend accepts a source the other rejects. D86 says both must accept
+every source; §F10 said they agree, §F12 found that they could mean different
+numbers by the same one, and this is a third shape — they disagree about
+whether a file *is* a program. It is latent only because nothing writes
+`1.5e10f32`, and `fmt.py` sees corpus sources alone. **The suffix closes it by
+making that source one token in both**, which also means this step changes what
+that spelling means: today it is an application, afterwards it is a `Float32`.
+Nothing in `core`, the corpus or the vendored packages writes it — checked.
+
+### I17.2 · What has to carry a width, and where it is spent
+
+The suffix is parsed at one end and spent at the other, and everything between
+is carriage:
+
+| stage | today | needs |
+|---|---|---|
+| `Parse.Number.Number` | `Int Integer IntFormat` / `Float EF.Float` | a suffix, at the four exits above |
+| `AST.Source.Int` / `.PInt` / `.Float` | value + format | + the suffix |
+| `AST.Canonical.Int` / `.PInt` / `.Float` | value | + the suffix |
+| `Type.Constrain.Expression` | `mkFlexNumber`, a `Num` variable | the **concrete** type when suffixed |
+| `Core.Lower.Literal.int` / `.float` | switches on `numericType tipe` | **nothing** |
+
+**The lowering is already done and that is the shape of the whole change.**
+`Core.Lower.Literal` reads the width from the type the solver gave the node
+(D149, §I13), so a suffix that is spent as a *type constraint* arrives at the
+lowering as an ordinary `Int64`-typed literal and the last stage needs no edit.
+The suffix never has to reach Core; it has to reach the solver.
+
+**`classes.md` §0's exemption is free, for the same reason.** `Type.Solve`'s
+`defaultAmbiguous` acts on a `FlexSuper` variable — one carrying classes — and
+a suffixed literal has no variable at all, only a `CEqual` against a concrete
+type. So "exempt from defaulting" is not a rule to write; it is what being
+monomorphic already means. S5's sentence describes the consequence rather than
+imposing anything.
+
+### I17.3 · Two holes the survey found, and neither is the suffix's
+
+**No literal pattern matches any of D2's four types, measured.**
+`Type.Constrain.Pattern` constrains `Can.PInt` to `T.int` outright, where the
+expression case makes a `Num` variable. So
+
+```gren
+classify : Int64 -> String
+classify n =
+    when n is
+        42 -> "forty-two"
+        _ -> "other"
+```
+
+is `TYPE MISMATCH — The first pattern is trying to match integers: Int. But the
+expression between when and is is: Int64`. That is a hole §I13 left and nothing
+registered; it is not caused by the suffix and it is not fixed by one unless
+the suffix is the *only* way to write such a pattern, which is question **Q1**.
+
+**`Inspect` has no instance for `Int64`, `UInt32`, `UInt64` or `Float32`.**
+§G43 wrote `Inspect` and §G44 gave `core`'s own transparent types instances;
+§I13 added four types after both, and nothing went back. So `inspect` at any of
+D2's four widths is `NO INSTANCE` today, and **R5's four suffixed rows have
+nothing to attach to** — the rendering half of step 5 is *writing the four
+instances*, not adding a suffix to four existing ones.
+
+Three of them want a decimal rendering of a 64-bit value in `core`, which is
+`String.fromInt64`'s job too and which `corpus/accept/sized-integer-widths`
+already has a working copy of to read (§I13.8 said so).
+
+**The fourth cannot be written correctly yet.** `core` has
+`String.fromFloat : Float -> String` and nothing for a `Float32`, and R5's
+`1.5f32` means the shortest digits that round-trip *as a single* — which is
+not what the double's shortest digits give: a `Float32` holding `0.1` renders
+as `0.10000000149011612` through the only function there is. That is Ryu's
+single-precision variant, and `m1b-ryu.md` does not cover it either. Question
+**Q4**.
+
+*(`m1b-ryu.md` §Y5's "`Int64`, `UInt32`, `UInt64` and `Float32` do not exist in
+`core`" is stale as of §I13 and should be read as history when that work
+starts.)*
+
+### I17.4 · The questions to answer before the code
+
+**Q1 — does a suffix belong in a pattern, and what happens to a bare one
+there?** §I17.3's hole has to be answered either way, and the two answers are a
+different language. *Recommendation: a literal pattern takes its width from the
+scrutinee the way a literal expression takes it from its type, and a suffix
+pins it where a reader wants it said.* The argument is consistency — `42` means
+an `Int64` on the right of a `when` and should not mean something else on the
+left — and the cost is small because a `when` has one scrutinee type, so the
+width is known without inference. The alternative, suffix-only patterns, makes
+`42i64 ->` the only spelling and leaves `42 ->` meaning `Int` beside it, which
+is the sort of rule nobody remembers.
+
+**Q2 — does the range check for suffixed literals land now or at step 6?** S5
+says `3000000000u32` is an error and D63's check is step 6's.
+*Recommendation: step 6, whole, and not a suffixed-literal special case now.*
+Splitting it gives a state where `3000000000u32` is an error and
+`3000000000 : UInt32` silently wraps, which is worse than either end: the
+suffix would look like the thing that causes the check rather than a thing the
+check also covers. The lowering already knows the width for both.
+
+**Q3 — is `0xFFu32` legal?** *Recommendation: yes.* A hex literal is how a bit
+pattern is written and the sized types are the types for bit patterns, so the
+combination is the one people actually want; the suffix attaches to the
+literal, not to the base. It costs one more exit in `stepHex`.
+
+**Q4 — does `Inspect Float32` land with step 5 or with Ryu?**
+*Recommendation: with Ryu, registered.* Three integer instances and
+`accept/suffixed-literals` can land now; a `Float32` instance written over
+`String.fromFloat` would pin a **wrong** rendering into a corpus case, and R5's
+whole point is that the format is pinned. Ryu is the next task after D2 and
+its port is where a single-precision shortest-digit routine belongs.
+
+**Q5 — are `i32` and `f64` accepted as redundant suffixes?** *No, and this is
+S5 rather than a decision*: "`Int` and `Float` literals stay bare". Recorded
+here only because it is the first question anyone asks.
+
+### I17.5 · The obligations
+
+- **`corpus/accept/suffixed-literals`** — the four suffixes, at a value each
+  width can hold and at one it cannot once Q2's check exists; a suffixed
+  literal in an annotated and an unannotated position; and the `1.5e10f32` row,
+  which is §I17.1's disagreement written down.
+- **`fmt.py`** is the gate for the second parser, and it needs a corpus source
+  with each suffix in it, already formatted.
+- **The fork's own suite** takes the parser-level half, as `Parse.NumberSpec`
+  now does for §I16: which spellings are one token and which are two.
+- **`accept/inspect-format`** grows R5's four rows when the instances exist —
+  three of them, per Q4.
+- **No Core change is expected**, so `wire.py` and `core-golden.py` should move
+  only by the corpus case. If Core moves, something has been misunderstood.
