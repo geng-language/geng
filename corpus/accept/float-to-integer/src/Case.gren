@@ -1,0 +1,313 @@
+module Case exposing (results)
+
+import Float32
+import Int64
+import Math
+import UInt32
+import UInt64
+
+{-| A10's float-to-integer family: `round`, `floor`, `ceiling` and `truncate`
+at each of the four integer widths.
+
+**Where the names live is D152.** D151 puts a conversion in the module of the
+type it produces, and three of these four widths have one -- so `Int64.round`,
+`UInt32.floor`, `UInt64.truncate`. `Int` does not, for the same reason
+`Int64.toInt` exists rather than `Int.fromInt64`, and its four stayed where
+Gren has always kept them: `Math.round`, `Math.floor`, `Math.ceiling` and
+`Math.truncate`, saturating now where they used to hand back whatever the
+runtime's own rounding returned.
+
+**Each of them saturates** (A10): above the target's maximum it is that
+maximum, below the minimum it is that minimum, and a `NaN` is `0`. Which is why
+most of the rows here are at a boundary -- the arithmetic in the middle is the
+same four roundings every language has, and the ends are where a width means
+something.
+
+The rendering is the repeated division of `accept/sized-integer-widths`, for
+the reason that case gives: `inspect` does not have R5's suffixed forms yet.
+-}
+results : Array { name : String, value : String }
+results =
+    signRows
+        ++ halfwayRows
+        ++ intBoundRows
+        ++ int64Rows
+        ++ uint32Rows
+        ++ uint64Rows
+        ++ nonFiniteRows
+        ++ widenedRows
+
+
+{-| The four names, on both sides of zero. `round` goes to the nearest and a tie
+goes towards positive infinity, which is the one of the four that is a choice
+rather than a definition: `-1.5` rounds to `-1` and not to `-2`, and every
+other language that rounds halves in a direction rather than to even does the
+same.
+-}
+signRows : Array { name : String, value : String }
+signRows =
+    [ { name = "Math.round 1.5", value = showInt (Math.round 1.5) }
+    , { name = "Math.round 2.5", value = showInt (Math.round 2.5) }
+    , { name = "Math.round -1.5", value = showInt (Math.round (-1.5)) }
+    , { name = "Math.round -2.5", value = showInt (Math.round (-2.5)) }
+    , { name = "Math.floor 1.8", value = showInt (Math.floor 1.8) }
+    , { name = "Math.floor -1.2", value = showInt (Math.floor (-1.2)) }
+    , { name = "Math.ceiling 1.2", value = showInt (Math.ceiling 1.2) }
+    , { name = "Math.ceiling -1.2", value = showInt (Math.ceiling (-1.2)) }
+    , { name = "Math.truncate 1.8", value = showInt (Math.truncate 1.8) }
+    , { name = "Math.truncate -1.2", value = showInt (Math.truncate (-1.2)) }
+    ]
+
+
+{-| The input that catches `floor (x + 0.5)`, at all four widths.
+
+`0.49999999999999994` is the largest `Float` below a half, and adding `0.5` to
+it rounds *up* to exactly `1.0`, so a `round` written that way answers `1`
+where the nearest integer is `0`. `core` takes the difference after the floor
+instead, which cannot round: `x - floor x` is exact for every finite `x`.
+-}
+halfwayRows : Array { name : String, value : String }
+halfwayRows =
+    [ { name = "Math.round 0.49999999999999994", value = showInt (Math.round justUnderAHalf) }
+    , { name = "Int64.round 0.49999999999999994", value = showInt64 (Int64.round justUnderAHalf) }
+    , { name = "UInt32.round 0.49999999999999994", value = showUInt32 (UInt32.round justUnderAHalf) }
+    , { name = "UInt64.round 0.49999999999999994", value = showUInt64 (UInt64.round justUnderAHalf) }
+    , { name = "Math.round 0.5", value = showInt (Math.round 0.5) }
+    ]
+
+
+{-| A10's saturation at `Int`, which is the width that has one at both ends and
+whose bounds are both exact `Float`s. `2147483647.5` is the row where `round`
+and `truncate` part company: the rounding pushes the value out of the type and
+the saturation brings it back to the same number the truncation lands on
+directly.
+-}
+intBoundRows : Array { name : String, value : String }
+intBoundRows =
+    [ { name = "Math.truncate 2147483647.0", value = showInt (Math.truncate 2147483647.0) }
+    , { name = "Math.round 2147483647.5", value = showInt (Math.round 2147483647.5) }
+    , { name = "Math.truncate 2147483647.5", value = showInt (Math.truncate 2147483647.5) }
+    , { name = "Math.truncate 2147483648.0", value = showInt (Math.truncate 2147483648.0) }
+    , { name = "Math.truncate -2147483648.0", value = showInt (Math.truncate (-2147483648.0)) }
+    , { name = "Math.truncate -2147483649.0", value = showInt (Math.truncate (-2147483649.0)) }
+    , { name = "Math.ceiling 1.0e30", value = showInt (Math.ceiling 1.0e30) }
+    , { name = "Math.floor -1.0e30", value = showInt (Math.floor (-1.0e30)) }
+    ]
+
+
+{-| `Int64`, where the upper bound is **not** a `Float`: the nearest double to
+`2^63 - 1` is `2^63`, so the last value that fits is `9223372036854774784`,
+which is `2^63 - 1024`, and the next double up saturates. The lower bound is
+`-2^63` exactly and converts rather than saturating -- the two ends of this
+type are not symmetric in the way an `Int`'s are, and these rows are where that
+shows.
+-}
+int64Rows : Array { name : String, value : String }
+int64Rows =
+    [ { name = "Int64.truncate 1.0e18", value = showInt64 (Int64.truncate 1.0e18) }
+    , { name = "Int64.floor -1.5", value = showInt64 (Int64.floor (-1.5)) }
+    , { name = "Int64.round -1.5", value = showInt64 (Int64.round (-1.5)) }
+    , { name = "Int64.truncate 9223372036854774784.0", value = showInt64 (Int64.truncate 9223372036854774784.0) }
+    , { name = "Int64.truncate 9223372036854775808.0", value = showInt64 (Int64.truncate 9223372036854775808.0) }
+    , { name = "Int64.truncate -9223372036854775808.0", value = showInt64 (Int64.truncate (-9223372036854775808.0)) }
+    , { name = "Int64.truncate -9223372036854777856.0", value = showInt64 (Int64.truncate (-9223372036854777856.0)) }
+    , { name = "Int64.ceiling 1.0e30", value = showInt64 (Int64.ceiling 1.0e30) }
+    , { name = "Int64.floor -1.0e30", value = showInt64 (Int64.floor (-1.0e30)) }
+    ]
+
+
+{-| `UInt32`, whose whole range is inside an `Int64`'s -- which is how these four
+are written. `2147483648.5` is the row that says so: it is past `Int`'s ceiling
+and nowhere near this type's.
+-}
+uint32Rows : Array { name : String, value : String }
+uint32Rows =
+    [ { name = "UInt32.truncate 4294967295.0", value = showUInt32 (UInt32.truncate 4294967295.0) }
+    , { name = "UInt32.truncate 4294967296.0", value = showUInt32 (UInt32.truncate 4294967296.0) }
+    , { name = "UInt32.round 2147483648.5", value = showUInt32 (UInt32.round 2147483648.5) }
+    , { name = "UInt32.floor -0.5", value = showUInt32 (UInt32.floor (-0.5)) }
+    , { name = "UInt32.ceiling -0.5", value = showUInt32 (UInt32.ceiling (-0.5)) }
+    , { name = "UInt32.truncate -1.0e30", value = showUInt32 (UInt32.truncate (-1.0e30)) }
+    ]
+
+
+{-| `UInt64`, and the band between `2^63` and `2^64` that no other width covers.
+Every double up there is already an integer -- they are 2048 apart -- so the
+rounding has nothing to do and the conversion is the interesting half.
+`18446744073709549568` is `2^64 - 2048`, the last double below the ceiling, and
+`2^64` itself saturates.
+-}
+uint64Rows : Array { name : String, value : String }
+uint64Rows =
+    [ { name = "UInt64.round 1.5", value = showUInt64 (UInt64.round 1.5) }
+    , { name = "UInt64.floor -1.5", value = showUInt64 (UInt64.floor (-1.5)) }
+    , { name = "UInt64.truncate 1.0e19", value = showUInt64 (UInt64.truncate 1.0e19) }
+    , { name = "UInt64.truncate 9223372036854775808.0", value = showUInt64 (UInt64.truncate 9223372036854775808.0) }
+    , { name = "UInt64.truncate 18446744073709549568.0", value = showUInt64 (UInt64.truncate 18446744073709549568.0) }
+    , { name = "UInt64.truncate 18446744073709551616.0", value = showUInt64 (UInt64.truncate 18446744073709551616.0) }
+    , { name = "UInt64.round 18446744073709549568.0", value = showUInt64 (UInt64.round 18446744073709549568.0) }
+    ]
+
+
+{-| The three `Float`s that are not numbers, at every width. A10 names all three:
+a `NaN` is `0`, `Infinity` is the type's maximum and `-Infinity` is its
+minimum -- which at the two unsigned widths is `0`, so a `NaN` and a
+`-Infinity` agree there for different reasons.
+
+**The `NaN` rows are the ones with something to go wrong.** A2's `Ord Float` is
+a *total* order and it puts a `NaN` above every number, so a bounds test that
+runs before the `NaN` test answers `maxValue` for one.
+-}
+nonFiniteRows : Array { name : String, value : String }
+nonFiniteRows =
+    [ { name = "Math.round NaN", value = showInt (Math.round notANumber) }
+    , { name = "Math.floor Infinity", value = showInt (Math.floor positiveInfinity) }
+    , { name = "Math.ceiling -Infinity", value = showInt (Math.ceiling negativeInfinity) }
+    , { name = "Int64.round NaN", value = showInt64 (Int64.round notANumber) }
+    , { name = "Int64.floor Infinity", value = showInt64 (Int64.floor positiveInfinity) }
+    , { name = "Int64.ceiling -Infinity", value = showInt64 (Int64.ceiling negativeInfinity) }
+    , { name = "UInt32.round NaN", value = showUInt32 (UInt32.round notANumber) }
+    , { name = "UInt32.floor Infinity", value = showUInt32 (UInt32.floor positiveInfinity) }
+    , { name = "UInt32.ceiling -Infinity", value = showUInt32 (UInt32.ceiling negativeInfinity) }
+    , { name = "UInt64.round NaN", value = showUInt64 (UInt64.round notANumber) }
+    , { name = "UInt64.floor Infinity", value = showUInt64 (UInt64.floor positiveInfinity) }
+    , { name = "UInt64.ceiling -Infinity", value = showUInt64 (UInt64.ceiling negativeInfinity) }
+    ]
+
+
+{-| A10 defines this family from `Float` only and makes a `Float32` widen first,
+which keeps the surface at four operations per width instead of eight. The
+second row is why the widening is worth seeing: `16777217` is not a `Float32`,
+so the value has already become `16777216` before any rounding happens.
+-}
+widenedRows : Array { name : String, value : String }
+widenedRows =
+    [ { name = "Math.round (Float32.toFloat (Float32.fromFloat 2.5))", value = showInt (Math.round (Float32.toFloat (Float32.fromFloat 2.5))) }
+    , { name = "Int64.round (Float32.toFloat (Float32.fromFloat 16777217.0))", value = showInt64 (Int64.round (Float32.toFloat (Float32.fromFloat 16777217.0))) }
+    ]
+
+-- THE FOUR ARGUMENTS THAT ARE NOT LITERALS
+--
+-- `0 / 0` and `1 / 0` because a `NaN` and an infinity have no spelling in
+-- source, and `justUnderAHalf` because the row it appears in is about that one
+-- value and a name says so.
+
+
+justUnderAHalf : Float
+justUnderAHalf =
+    0.49999999999999994
+
+
+notANumber : Float
+notANumber =
+    0 / 0
+
+
+positiveInfinity : Float
+positiveInfinity =
+    1 / 0
+
+
+negativeInfinity : Float
+negativeInfinity =
+    -1 / 0
+
+
+
+-- RENDERING
+--
+-- `accept/sized-to-sized-conversions`'s, unchanged. `showInt64` recurses over
+-- non-positive values so that `minValue` has a home, since `negate
+-- Int64.minValue` is `Int64.minValue` again (A6).
+
+
+showInt : Int -> String
+showInt n =
+    String.fromInt n
+
+
+showInt64 : Int64 -> String
+showInt64 n =
+    if n < zero64 then
+        "-" ++ digitsInt64 n
+
+    else
+        digitsInt64 (negate n)
+
+
+digitsInt64 : Int64 -> String
+digitsInt64 n =
+    let
+        quotient =
+            n // ten64
+
+        digit =
+            String.fromInt (Int64.toInt (negate (remainderBy ten64 n)))
+    in
+    if quotient == zero64 then
+        digit
+
+    else
+        digitsInt64 quotient ++ digit
+
+
+showUInt32 : UInt32 -> String
+showUInt32 n =
+    let
+        quotient =
+            n // ten32
+
+        digit =
+            String.fromInt (UInt32.toInt (remainderBy ten32 n))
+    in
+    if quotient == zero32 then
+        digit
+
+    else
+        showUInt32 quotient ++ digit
+
+
+showUInt64 : UInt64 -> String
+showUInt64 n =
+    let
+        quotient =
+            n // ten64u
+
+        digit =
+            String.fromInt (UInt64.toInt (remainderBy ten64u n))
+    in
+    if quotient == zero64u then
+        digit
+
+    else
+        showUInt64 quotient ++ digit
+
+
+zero64 : Int64
+zero64 =
+    0
+
+
+ten64 : Int64
+ten64 =
+    10
+
+
+zero32 : UInt32
+zero32 =
+    0
+
+
+ten32 : UInt32
+ten32 =
+    10
+
+
+zero64u : UInt64
+zero64u =
+    0
+
+
+ten64u : UInt64
+ten64u =
+    10

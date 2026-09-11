@@ -722,9 +722,11 @@ from a run.
 
 - [ ] **D2, and it is a class change before it is a width change**
       (`docs/m1b-int.md`, surveyed 2026-09-09). D2 is final (D30), its API
-      table is written (`int64-migration.md` M5), and **§I8's steps 1, 2 and 3
-      of six are done — `Int` wraps, and every arithmetic rule in
-      `arithmetic.md` that has a type to be written at is written.**
+      table is written (`int64-migration.md` M5), and **§I8's steps 1 to 4 of
+      six are done — `Int` wraps, every arithmetic rule in `arithmetic.md` that
+      has a type to be written at is written, the four types exist, and every
+      conversion in A10's table is written. What is left is step 5's suffixed
+      literals and step 6's flag day.**
 
       ***Step 1, `@prim`, landed 2026-09-09 (§I10, D143)*** and closed
       `m1a-lowering.md` L4's `EPrim` half. The attribute parses in both
@@ -845,6 +847,43 @@ from a run.
       `Float` have no module for a `from` to live in. **What is left of step 4**
       is A10's last shape: `truncate`/`round`/`floor`/`ceiling` at each of the
       four integer widths, saturating, with `NaN -> 0`.
+
+      ***A10's float-to-integer family landed 2026-09-11, and step 4 is
+      done*** (§I15, D152). Sixteen functions —
+      `truncate`/`round`/`floor`/`ceiling` at each width, from `Float` only —
+      nine `@prim` declarations naming five table entries that already existed,
+      no new entry in `Core.Prim` and no compiler change. `accept/float-to-integer` is 59 rows. **D152 says `Int`'s four
+      stay in `Math`**, where every version of Gren and of Elm has kept them,
+      and that is D150's and D151's standing exception rather than a new one:
+      `Int` has no module, which is the only reason a `to<Target>` name exists
+      at all.
+
+      *__What it measured__: the surface that looked combinatorial was mostly
+      naming, for the third time this milestone (§I14.2 twice over). There are
+      three implementations behind sixteen names — `Math` and `Int64` write the
+      rounding and the saturation out, `UInt32` narrows `Int64`'s answer
+      because its whole range is inside one, and `UInt64` borrows `Int64`'s
+      below `2^63` and handles the band above it by subtracting the modulus and
+      reinterpreting. That last one needs no `f64_to_u64_trunc` because
+      __every double at or above `2^63` is already an integer__: the spacing up
+      there is 2048, so all four roundings are the identity and only the
+      conversion is left.*
+
+      *__And it found a hole no gate could__ (§I15.4): `Math.round`,
+      `.floor`, `.ceiling` and `.truncate` were one kernel call each, so after
+      §I13 made `Int` 32-bit, `Math.round 1.0e30` was a value typed `Int`
+      holding `1e30` and `Math.round (0 / 0)` held a `NaN`. `stock-gren` cannot
+      disagree — there an `Int` is a double and the answer is right — so the
+      differential harness is blind to it and D2's own text is what catches it.
+      __A hole the harness cannot see is one a decision has to name.__*
+
+      *__The `NaN` test comes before the bounds tests, and A2 is why__
+      (§I15.3): A2's `Ord Float` is a total order that puts a `NaN` above every
+      number, so `x >= maxValue` is `True` for one and a conversion that checks
+      its bounds first saturates a `NaN` to `maxValue` instead of answering
+      `0`. This is the total order's first bill — §G29.3 wrote it to stop a
+      `Dict Float v` losing keys — and the rule is that code branching on a
+      `Float` says what it does with a `NaN` first.*
 
       *__What it measured__: `core` gained fourteen functions and no primitive —
       90 `@prim` declarations before and 90 after. `Core.Prim`'s table was sized
@@ -1011,6 +1050,17 @@ from a run.
       `gren-lang/core#134` is *not* this — that one was the 24 values just
       below `2^53`, it is fixed, and this range was explicitly out of its
       scope because no correct `Int` answer exists there at all.
+
+- [ ] **`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
+      hold `±(2^53 - 1)`** (`m1b-int.md` §I15.4), which no 32-bit integer does.
+      They have been mistyped since before D2 and nothing caught it, because
+      they are about a `Float`'s exact-integer range and were written when an
+      `Int` was a double. **What they should be is the decision**: a `Float`
+      is the honest type for both, and `m1b-ryu.md` is already where the family
+      of float constants belongs (`Float32` has no `minValue` for the same
+      kind of reason). Found while writing §I15 into the module they live in,
+      and it belongs with step 6's flag day, which is the step that reads every
+      `Int` literal in `core` anyway.
 
 - [ ] **The C kernel has no primitive at the three new widths**, and that is
       correct until a spike program needs one (`m1b-int.md` §I13.7). §X5 makes

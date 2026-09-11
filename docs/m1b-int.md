@@ -1,13 +1,12 @@
 # `Int` is 32-bit, and three more integer types arrive
 
-Status: **§I8 steps 1, 2 and 3 are done (§I10, §I11, §I12; D143–D147) and step
-4 is done but for its last family (§I13, §I14; D148–D151).** The four types
+Status: **§I8 steps 1 to 4 are done (§I10–§I15; D143–D152).** The four types
 exist, every instance is written, a literal takes its width from its type,
 `Int` wraps — `corpus/accept/int-wrapping` is green on every fork target — and
-every conversion between two integer widths is written. What is left of step 4
-is A10's float-to-integer family, `truncate`/`round`/`floor`/`ceiling` at each
-of the four integer widths (§I14.6); then step 5, suffixed literals, and step
-6, the flag day. The brief
+every conversion in A10's table is written: to and from `Int` (§I13), between
+two sized widths (§I14), and from a `Float` by each of the four roundings
+(§I15). What is left is step 5, suffixed literals, and step 6, the flag day.
+The brief
 was written the same day and the questions that blocked it were answered in
 review: `core` writes the instances, the four types get four new modules, and
 the flag day converts every legacy literal with a range check. §I1–§I9 are the
@@ -303,10 +302,10 @@ canonicalization.
    Three of the four corpus cases turn green here. **Done 2026-09-10, §I12,
    D145–D147.**
 4. **The four modules**, their `@prim` declarations, their instances, and A10's
-   conversion families. **Done 2026-09-10 but for one family, §I13 and §I14,
-   D148–D151** — the types, every instance, the conversions to and from `Int`
-   (§I13) and the six sized-to-sized pairs (§I14); A10's float-to-integer
-   family is what is left (§I14.6).
+   conversion families. **Done 2026-09-10 and 2026-09-11, §I13, §I14 and
+   §I15, D148–D152** — the types, every instance, the conversions to and from
+   `Int` (§I13), the six sized-to-sized pairs (§I14) and A10's float-to-integer
+   family at all four widths (§I15).
 5. **Suffixed literals** (§I5), in both parsers, and
    `corpus/accept/suffixed-literals`.
 6. **The flag day**: `LIntLegacy` deleted, the range check on, `Time.Posix` and
@@ -1547,3 +1546,257 @@ writing sixteen functions.
 
 Then step 5 (suffixed literals) and step 6 (the flag day), with §I14.5's
 finding now sitting in front of step 5 rather than behind it.
+
+---
+
+## I15 · The float-to-integer family, and where `Int`'s four live — **DONE, 2026-09-11 (D152)**
+
+The last of A10's table and the last of §I8's step 4: `round`, `floor`,
+`ceiling` and `truncate` at each of the four integer widths, from `Float` only,
+each **saturating** — above the target's maximum it is that maximum, below the
+minimum it is that minimum, and a `NaN` is `0`.
+`corpus/accept/float-to-integer` is 59 rows of it.
+
+**Sixteen functions, one decision, and two things that had to be got right
+before any of them were written.** The decision is where `Int`'s four live,
+which §I14.6 registered and D152 answers. The two are that A2's `Ord Float` is
+a *total* order, which decides what order the guards go in, and that
+`floor (x + 0.5)` is the wrong `round`, which every language that has written
+this function has found out the same way.
+
+### I15.1 · D152 · `Int`'s four stay in `Math`, and the split is D151's exception rather than a new one
+
+**D152: the float-to-integer family lives in the module of the integer type it
+produces — `Int64.round`, `UInt32.floor`, `UInt64.truncate` — and at `Int` it
+stays where Gren has always kept it, as `Math.round`, `Math.floor`,
+`Math.ceiling` and `Math.truncate`.**
+
+§I14.6 put it as a choice between a split with an ugly look and moving `Math`'s
+four somewhere else, and the second option is the one that reads as uniform.
+It is not, and the reason is that **the asymmetry has already been paid for.**
+D150 puts a conversion in the module of the non-default type and D151 puts it
+in the module of the type it produces; the *only* reason a `to<Target>` name
+exists at all — `Int64.toInt`, `UInt32.toFloat` — is that `Int` and `Float`
+have no module for a `from` to live in. `Math` is where the no-module side of
+that rule already keeps things. Nothing about this family is a new exception;
+it is the standing one, seen at a family whose names happen to be older than
+the rule.
+
+What the other option costs is concrete and the uniformity it buys is not.
+`round` is in every program that has ever drawn a pixel or formatted a
+percentage, `Math.round` is where it has been in every version of Gren and of
+Elm before it, and moving it to a module named after a type would be the one
+breaking change in D2's migration that buys a reader nothing —
+`int64-migration.md`'s table is about values that should have been wider, and
+this is not one of them.
+
+**The shape of the answer is worth keeping, because it is the third time this
+milestone has produced it.** A name lives where the type it is about lives;
+`Int` has no module; so `Int`'s copy of anything lands wherever that thing
+already was. §I13.4 got `Int64.toInt` this way and §I14.1 got `UInt32.fromInt64`
+this way, and both times the alternative was a module that does not exist.
+
+### I15.2 · Four functions, three implementations, and the band no signed width covers
+
+Sixteen public functions, and three bodies:
+
+| width | how | why |
+|---|---|---|
+| `Int` (`Math`) | the rounding primitive, then saturate, then `f64_to_i32_trunc` | the common case, and the reason `Core.Prim` carries that entry beside the 64-bit one |
+| `Int64` | the rounding primitive, then saturate, then `f64_to_i64_trunc` | the widest signed type; nothing else to borrow from |
+| `UInt32` | `UInt32.fromInt64` of `Int64`'s answer | every `UInt32` is an `Int64`, so the composition saturates twice and lands right both times |
+| `UInt64` | `Int64`'s answer below `2^63`; above it, subtract `2^64` and reinterpret | the one range no signed width covers |
+
+**`UInt64` is the interesting row and it needed no new primitive.** A10's family
+at an unsigned 64-bit type has to reach values `f64_to_i64_trunc` cannot
+produce, and `Core.Prim` has no `f64_to_u64_trunc` — C13 sized the table from
+the machine crossings, and that is not one of them. It does not need to be:
+**every double at or above `2^63` is already an integer**, because the spacing
+up there is 2048, so all four roundings are the identity in that band and the
+only thing left is the conversion. Subtracting `2^64` is exact for the same
+reason — both are multiples of 2048 and the difference lands in `[-2^63, 0)` —
+and reading those 64 bits back as unsigned is `UInt64.fromInt64Wrap`, which
+§I14 already wrote. That is what wrapping means at this width.
+
+It is §I14.2's lesson a third time. **A surface that looks combinatorial is
+mostly naming, and the thing under it is a small table of machine crossings
+that composes.** Sixteen functions, **nine `@prim` declarations naming five
+table entries that already existed**, no new entry in `Core.Prim` and no
+compiler change. `f64_floor`, `f64_ceil` and `f64_trunc` are declared twice —
+once in `Math` and once in `Int64` — which is the same shape `f64_to_f32`
+already had in `Float32` and `Basics`: a declaration names a table entry, and
+two modules that need one both name it.
+
+*The count itself: `grep -o '@prim(' core/src` gives **87 before this step and
+96 after**. §I14.2 recorded 90 for the same moment and the recount says 87. The
+claim it was making — that the sized-to-sized table added no primitive — does
+not move, but the number is one to recompute rather than to carry, which is the
+register's own rule about a measured list.*
+
+**Where the duplication actually is:** `Math` and `Int64` each write the
+rounding step out, because the step is width-independent and the narrowing
+under it is not, and the only way to share it between two modules would be a
+public `Float -> Float` rounding that A10 does not ask for and Gren has never
+had. Two copies of six lines, each with a comment pointing at the other. The
+other two widths borrow, which is what §I15.3's second half is about.
+
+### I15.3 · The two things that had to be right first
+
+**The `NaN` test has to come before the bounds tests, and A2 is why.**
+`docs/arithmetic.md` A2 makes `Ord Float` a *total* order so that a `Float` can
+be a `Dict` key, and the total order it picks puts a `NaN` **above** every
+number. So `x >= 2147483648.0` is `True` for a `NaN`, and a conversion that
+tests its bounds first answers `maxValue` for one — silently, at every width,
+and on every backend, because the order is Geng source rather than the
+machine's. A10 says a `NaN` is `0`. The guards are written `NaN` first and the
+corpus case has the row at all four widths.
+
+**This is the total order's first bill.** §G29.3 wrote it so that a
+`Dict Float v` could not silently lose a key, and A2 costed it at four lines in
+the kernel's equality. What it also does — and what nothing had had to notice
+until something branched on a `Float`'s magnitude — is make every comparison
+against a `NaN` *answer* rather than be false, which is the opposite of the
+IEEE behaviour anyone writing a bounds check has in mind. The rule: **code that
+branches on a `Float` says what it does with a `NaN` before it says anything
+else.**
+
+**`round` is not `floor (x + 0.5)`.** That spelling is wrong at exactly one
+input, `0.49999999999999994`, the largest `Float` below a half: adding `0.5` to
+it rounds *up* to exactly `1.0` in double precision, so the function answers `1`
+where the nearest integer is `0`. `core` takes the difference *after* the floor
+instead —
+
+```gren
+roundFloat x =
+    let
+        down =
+            floorFloat x
+    in
+    if x - down < 0.5 then
+        down
+
+    else
+        down + 1
+```
+
+— and that subtraction cannot round, because the fraction bits of
+`x - floorFloat x` are a subset of the ones `x` already had. The non-finite
+values fall through it unchanged by both branches: the difference is a `NaN`,
+`NaN < 0.5` is `False` by the total order above, and adding one to a `NaN` or an
+infinity is that value again. The corpus case has the `0.49999999999999994` row
+at all four widths, which is the only way this stays fixed.
+
+### I15.4 · The finding: `Math`'s four were a kernel call, and that was a hole in D2
+
+`Math.round`, `Math.floor`, `Math.ceiling` and `Math.truncate` were one
+`Gren.Kernel.Math` call each — `Math.round`, `Math.floor`, `Math.ceil` and
+`Math.trunc` in JavaScript, unwrapped. **Which means that after §I13 made `Int`
+32-bit, `Math.round 1.0e30` was a value typed `Int` holding `1e30`**, and
+`Math.round (0 / 0)` was a value typed `Int` holding a `NaN`.
+
+That is not a gap in this family's surface. It is a hole in D2's deliverable,
+which §I8 states as *an `Int`-typed expression always holds an integer*, in the
+four functions most likely to produce one from a measurement. No corpus case
+caught it, because `int-wrapping` and the rest test arithmetic and these four
+are conversions, and `stock-gren` cannot catch it either: on stock Gren an `Int`
+is a double and `Math.round 1.0e30` is `1e30` there too, correctly.
+
+**A hole the differential harness cannot see is a hole a decision has to name.**
+D2's own text is what catches this one, not a target disagreeing with another
+target, and it was found by reading the module this family had to be written
+into rather than by any gate. The same reading turned up a second one and it is
+registered rather than fixed: **`Math.maxSafeInteger` and `Math.minSafeInteger`
+are `Int`** and are `±(2^53 - 1)`, which no 32-bit integer holds. They are about
+a `Float`'s exact-integer range and have been mistyped since before D2; what
+they should be is a decision (a `Float`? a `Float64` constants module, with
+`m1b-ryu.md`'s other float constants?) and it belongs with step 6's flag day.
+
+### I15.5 · The corpus case
+
+`corpus/accept/float-to-integer`, 59 rows, in seven groups that are seven
+questions. The sign (`round -1.5` is `-1`, not `-2`); the halfway input at all
+four widths; `Int`'s two exact bounds, where `round 2147483647.5` and
+`truncate 2147483647.5` part company and then meet again at the same number;
+`Int64`, where **the upper bound is not a `Float`** — the nearest double to
+`2^63 - 1` is `2^63`, so the last value that converts is `2^63 - 1024` and the
+guard is `>=` against the power of two rather than `>` against `maxValue`;
+`UInt32`, whose whole range is inside an `Int64`'s; `UInt64`'s band between
+`2^63` and `2^64`; the three non-finite values at every width; and two rows
+where a `Float32` widens first, one of which has already lost the value
+(`16777217` is not a `Float32`) before any rounding happens.
+
+**Every expectation was computed twice.** D68 asks for an authored expectation,
+and the way to author one for a table this size is a second implementation:
+the rows and `expected.txt` were generated from a small Python model of A10 —
+`math.floor`/`ceil`/`trunc`, the tie rule written out, then the saturation —
+and the case passed on its first run against the fork. Two implementations
+written from the same paragraph agreeing on 59 boundary values is a different
+kind of evidence from one implementation printing what it prints.
+
+### I15.6 · What the gates said
+
+Eight gates. **No compiler changed** — this step is `core` source, a corpus
+case and the documents, so the fork's own suite is not in the table.
+
+| gate | before | after |
+|---|---|---|
+| `run.py` | 300 case-runs, 22 divergences | **305**, 22 |
+| `core-golden.py` | 46 items | **47** |
+| `cache.py` | 45 checks | **46** |
+| `fmt.py` | 87 sources | **88** |
+| `wire.py` | 107 modules | **108** |
+| `spike.py` | 7 of 7 | 7 of 7 |
+| `repl.py` | 0/20 agree, 20 known | unchanged |
+
+`deps.sha256` moved for `Math`, `Int64`, `UInt32` and `UInt64` and for nothing
+else.
+
+**And one link report moved, which is the measurement worth keeping.**
+`accept/random-is-the-documented-pcg` is the only program in the corpus that
+calls `Math.floor`, and it lost a kernel:
+
+| | before | after |
+|---|---|---|
+| bindings | 167 | **170** |
+| kernels | 15 | **14** |
+| `missing` | 58 | **57** |
+
+The new case's own report says the same thing from the other side: it calls
+`Math.round`, `Math.floor`, `Math.ceiling` and `Math.truncate` twenty-six times
+between them and links **14 kernels with no `Math` among them**.
+
+`Math` left the PCG program's kernel list altogether and
+`kernel gren-lang/kernel:Math.floor <- gren-lang/core:Math.floor` left its
+`missing` list. **That is `ffi.md` F7's row again** — the same shape §I10
+recorded when `Bitwise.and` became a `@prim` — and the price is three bindings.
+They are exactly what `Math.floor` now reaches: `fromIntegralFloat`, and the
+eta-expansions of `f64_floor` and `f64_to_i32_trunc`. Three bindings for a
+kernel dependency, in the direction `portable-core.md` wants, at the function
+that had been quietly holding a `Float` in an `Int`.
+
+### I15.7 · Next
+
+**Step 4 is done and step 5 is suffixed literals**, with §I14.5's finding still
+in front of it rather than behind it: `Can.Int` holds a machine `Int` and
+`Compiler.Parse.Number` silently stops at `2^53`, and `9223372036854775807i64`
+has to mean one number in both parsers before a suffix is worth having. D63's
+range check at step 6 is the same widening seen from the other end.
+
+This family needed neither ceiling, and that is worth noticing rather than
+being pleased about: **a float literal is carried as its text by both parsers**,
+so `9223372036854775808.0` and `18446744073709551616.0` are written as digits
+here where the integers at those magnitudes cannot be. The limit is in how a
+*digit* literal is accumulated, not in what the frontend can represent.
+
+Two things this step leaves behind:
+
+- **`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int`** and hold
+  `±(2^53 - 1)` (§I15.4). Registered, not fixed: what they should be is a
+  decision, and step 6 reads every `Int` literal in `core` anyway.
+- **`Math.sqrt` and the trigonometry are still kernel calls** while `FSqrt` sits
+  in `Core.Prim` unused. That is A9's fdlibm port and not this step's, but the
+  four functions above it are no longer keeping the `Math` kernel alive on
+  their own — after this, `Gren.Kernel.Math` is loaded for `sqrt`, the two
+  logarithms, the seven trigonometric functions and the five constants:
+  fifteen calls, of which the only two that answer an `Int` are the two
+  mistyped ones above.

@@ -405,7 +405,7 @@ Three shapes:
 |---|---|---|
 | lossless widening | `Int64.fromInt`, `UInt64.fromUInt32`, `Float.fromFloat32` | total and exact; one name, no variants |
 | integer narrowing | `Int.fromInt64`, `UInt32.fromInt` | **saturates** at the target's bounds |
-| float → integer | `Int.truncate`, `Int.round`, `Int.floor`, `Int.ceiling` | **saturates**; `NaN → 0`, `+Infinity → maxT`, `-Infinity → minT` |
+| float → integer | `Math.round`, `Int64.truncate`, `UInt32.floor`, `UInt64.ceiling` | **saturates**; `NaN → 0`, `+Infinity → maxT`, `-Infinity → minT` |
 
 Every lossy pair carries three names:
 
@@ -429,7 +429,11 @@ sized-to-sized pairs landed the same day*** (D151, §I14) -- the six ordered
 pairs among `Int64`, `UInt32` and `UInt64`, as fourteen functions, and no new
 primitive: `Core.Prim`'s table was sized from the six types rather than from
 what `core` had used, so every crossing was already there and three of them had
-already been written privately. **The float-to-integer family is what is left.**
+already been written privately. ***The float-to-integer family landed
+2026-09-11*** (D152, §I15): sixteen functions, five `@prim` declarations, and
+still no new entry in `Core.Prim` -- a `UInt64` reaches the band above `2^63`
+by subtracting the modulus and reinterpreting, because every double up there is
+already an integer.
 
 **D150 amends the spelling and not the rule.** A conversion is named for the
 direction it goes and lives in the module of the **non-default** type:
@@ -437,6 +441,15 @@ direction it goes and lives in the module of the **non-default** type:
 module — those two types are `Basics`'s, and `Basics` is imported unqualified by
 every program, so a bare `fromInt64` would be in everyone's namespace. Naming
 the direction is also fewer names: the two spellings above are one function.
+
+**D152 finishes it for the family that has no `from` name at all.** The four
+roundings live in the module of the integer type they produce -- `Int64.round`,
+`UInt32.floor` -- and at `Int` they stay in `Math`, where every version of Gren
+and of Elm has kept them. That is not a new exception: it is D150's and D151's
+standing one, that `Int` and `Float` have no module, seen at a family whose
+names are older than the rule. `m1b-int.md` §I15.1 has the argument, and the
+cost of the alternative -- moving `Math.round` -- is the reason it was not
+taken.
 
 **D151 finishes the spelling, for the pairs D150 is silent about.** "The module
 of the non-default type" decides nothing when *both* types are non-default,
