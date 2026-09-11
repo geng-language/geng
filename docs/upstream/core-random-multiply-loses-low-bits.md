@@ -22,13 +22,14 @@ word =
 ```
 
 That `*` does not do what the algorithm needs. Up to seven bits at the bottom of
-the value are lost to rounding before the next step goes looking for them, so the
+the value are lost to rounding  so the
 low bits of the numbers `Random` hands out are not the ones RXS-M-SH specifies.
 They are an artefact of float64 rounding, and the measurement below shows how
-completely: bit 0 of the multiply's result survives in 0.74 percent of draws.
+completely: bit 0 of the multiply's result survives in 0.74 percent of draws,
+where RXS-M-SH sets it in half of them. Rounding zeroed it in the other 99.
 
 The numbers are still well spread out — this is **not** a "random numbers come
-out in a pattern" report, and nobody's dice are landing on six. What is broken is
+out in a pattern" report. What is broken is
 that `Random` is not the generator its documentation names, so the cited
 reference cannot be used to predict, test or reproduce the stream.
 
@@ -38,6 +39,12 @@ RXS-M-SH says: multiply the working value by `277803737`, and **keep only the
 bottom 32 bits of the answer**. Throwing the top away is the point — that is what
 "modulo 2^32" means, and it is free in C, where a `uint32_t` multiply wraps round
 on its own.
+
+Both of the references cited in `Random.gren`'s own comment say so. In the paper, §6.3.4's
+permutation takes a w-bit word and returns one, so every step inside it, the
+multiply included, is mod 2^w. In the 0.94 `pcg_variants.h` the types carry it:
+the state, the product and the return are all `uint32_t`, and C defines unsigned
+arithmetic as wrapping modulo 2^32 rather than widening (C11 §6.2.5p9).
 
 Gren's `Int` is a JavaScript number, which is a float64. A float64 holds about 15
 to 16 decimal digits — 53 binary digits — and this product needs up to 60. So the
@@ -149,6 +156,14 @@ correct uniform value over 0 to 2^32-1.
 Bitwise.shiftRightZfBy 0 (Bitwise.xor (Bitwise.shiftRightZfBy 22 word) word)
 ```
 
+It does that because a multiply only stirs upwards. Change one bit of what goes
+in, and the product can change at that place and at every place above it, never
+below — the same way that in long multiplication a digit affects its own column
+and the carries going left. So when the multiply is done the top of `word` is
+well mixed and the bottom barely is. Shifting right by 22 lays the top ten bits
+over the bottom ten, and the xor mixes them in, which spreads the good stirring
+across all 32. The distance, 22, is the one PCG picks for a 32-bit word.
+
 Shifting a 32-bit value right by 22 twice pushes everything off the end, so this
 step is its own inverse: doing it a second time gives `word` back. The number
 `Random` hands out still contains the damaged word, reversibly scrambled, and
@@ -222,7 +237,8 @@ set bit and `.` for a clear one, bit 31 on the left:
 ```
 
 Left is `Random` today; right is the same seed with the multiply fixed. Every row
-on the left ends in blanks.
+on the left ends in blanks, bar the one that keeps a `#` at bit 2 — a draw whose
+product was small enough to lose fewer bits, the 2.57 percent in the count above.
 
 ### Stated without undoing anything
 
@@ -249,8 +265,9 @@ other multiply in the module is safe by luck rather than by design:
 
 ## Suggested fix
 
-`Math.imul` is the 32-bit wrapping multiply and is the operation RXS-M-SH asks
-for. A one-line change to `peel`'s kernel path, or to whatever helper the module
+`Math.imul` is the 32-bit wrapping multiply, which is the multiply RXS-M-SH is
+specified with — §6.3.4's w-bit permutation and `pcg_variants.h`'s `uint32_t`
+product, both cited above. A one-line change to `peel`'s kernel path, or to whatever helper the module
 is given:
 
 ```js
