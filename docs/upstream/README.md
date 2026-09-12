@@ -29,7 +29,7 @@ corpus entry changes colour on its own.
 | `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63) |
 | `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148) |
 | `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149) |
-| `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | **not yet** |
+| `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | [core#150](https://github.com/gren-lang/core/issues/150) |
 
 All seventeen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Fourteen have been filed and three have not,
@@ -150,10 +150,11 @@ reproduction was rewritten before filing so that every row reads as expected
 against actual, because the defect is invisible in the indices alone — a caller
 only sees it when the index is used.
 
-`core-string-matches-half-a-surrogate-pair.md` is **waiting for review**, written
-2026-09-12, with `~/prj/gren-bug-reports/2026-09-12-string-half-surrogate` as its
-runnable reproduction. It is the second half of the one above and it is a
-separate report on purpose: `core#148` says the three index functions answer a
+`core-string-matches-half-a-surrogate-pair.md` was filed 2026-09-12 as
+[core#150](https://github.com/gren-lang/core/issues/150), with
+`~/prj/gren-bug-reports/2026-09-12-string-half-surrogate` as its runnable
+reproduction. It is the second half of the one above and it is a separate report
+on purpose: `core#148` says the three index functions answer a
 real position in the wrong unit, and converting the unit is its whole fix. This
 one says there are matches at *no* position — half of a surrogate pair, found
 inside the character it is half of — so `firstIndexOf` returns an index that
@@ -162,13 +163,19 @@ decide that case whether or not anyone files this, which is the argument the
 report makes for reading them together, and `contains`/`startsWith`/`endsWith`
 are the part `core#148`'s fix would not touch at all.
 
-**It took four rewrites to say that.** The first draft opened with `contains`
-answering `True` for an odd string, which is the weakest claim in it and reads as
-a curiosity; the reader's question — what is the actual problem — was the right
-one and the answer was that the report never led with it. What fixed it was
-putting the composition everyone writes at the top, `firstIndexOf` then `slice`,
-and showing it return the wrong thing. Worth remembering for the next report:
-**lead with the broken composition, not with the surprising value.**
+**It took five rewrites to say that, and none of them were about the facts.**
+The first draft opened with `contains` answering `True` for an odd string, which
+is the weakest claim in it and reads as a curiosity; the reviewer's question —
+what is the actual problem — was the right one, and the answer was that the
+report never led with it. What fixed it was putting the composition everyone
+writes at the top, `firstIndexOf` then `slice`, and showing it return the wrong
+thing. The rest was vocabulary: *needle* and then *match* were each doing
+undefined work in the one sentence that turns on the distinction they blur.
+Three things worth carrying to the next report: **lead with the broken
+composition, not with the surprising value**; **put the values in the comments**,
+since a reader who can see that `secondUnit` is `0xDD1E` can check the argument
+instead of trusting it; and **name the thing you are making a rule about**, which
+here was the occurrence rather than what was searched for.
 
 It came from writing the fork's own fix and not from looking for anything.
 Converting a UTF-16 offset to a codepoint offset has exactly one input with no

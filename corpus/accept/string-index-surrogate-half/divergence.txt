@@ -8,15 +8,16 @@
 # The second is new and is what this case is for. `String.prototype.indexOf`
 # matches on code units, so half of a surrogate pair is found *inside* the
 # character it is half of: `contains`, `startsWith` and `endsWith` all say yes
-# to a needle that is not among the string's characters at all, and
+# to a string that is not among the searched string's characters at all, and
 # `firstIndexOf`, `lastIndexOf` and `indices` hand back an offset that points
 # between the two halves of one codepoint. No composition can use that offset —
 # `slice` counts codepoints, so there is no index it could be. Reported as
-# docs/upstream/core-string-matches-half-a-surrogate-pair.md.
+# docs/upstream/core-string-matches-half-a-surrogate-pair.md, filed 2026-09-12
+# as core#150: https://github.com/gren-lang/core/issues/150
 #
-# The needles here are made with `String.sliceUnits`, not with an escape, so the
-# case needs nothing from the parser: `sliceUnits` is specified in code units
-# (`m1b-str.md` §T4) and cutting a pair with it is what it is for.
+# The two halves here are cut with `String.sliceUnits` rather than written as an
+# escape, so the case needs nothing from the parser: `sliceUnits` is specified
+# in code units (`m1b-str.md` §T4) and cutting a pair with it is what it is for.
 #
 # resolved-by: never for stock unless both are fixed; done in the fork
 # 2026-09-12 (D160, `m1b-str.md` §T15). A match that does not land on codepoint

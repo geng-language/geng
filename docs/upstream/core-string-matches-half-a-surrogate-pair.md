@@ -4,7 +4,8 @@
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** `2026-09-12-string-half-surrogate`; `./run.sh` prints the
 rows below.
-**Filed:** not yet.
+**Filed:** 2026-09-12 as
+[core#150](https://github.com/gren-lang/core/issues/150).
 
 ## Summary
 

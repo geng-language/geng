@@ -1132,7 +1132,7 @@ three index functions hand back an offset pointing between the two halves of a
 codepoint — which is not `core#148`'s "wrong unit", because there is no right
 unit to convert it to. `docs/upstream/core-string-matches-half-a-surrogate-pair.md`
 is the report and `~/prj/gren-bug-reports/2026-09-12-string-half-surrogate` the
-reproduction; **it is waiting for review and is not filed.** The tracker was
+reproduction; **filed 2026-09-12 as core#150** after review. The tracker was
 checked first: `core#148`, `#143`, `#138`, `#130` and `#129` are the neighbouring
 issues and none of them is this.
 

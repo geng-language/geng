@@ -1466,7 +1466,7 @@ from a run.
       `accept/string-index-surrogate-half` uses — and that case caught the fork
       checking only the *start* of a match, which is the natural mistake.
       `docs/upstream/core-string-matches-half-a-surrogate-pair.md` is the report
-      for stock's half of it and __it is waiting for review, not filed__.*
+      for stock's half of it, __filed 2026-09-12 as core#150__.*
 
       *__§T4's table was short by two__ (§T15.5). `String.Parser.Advanced` also
       calls `String.firstIndexOf` and `String.indices` on unit slices and adds
