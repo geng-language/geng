@@ -153,13 +153,22 @@ only sees it when the index is used.
 `core-string-matches-half-a-surrogate-pair.md` is **waiting for review**, written
 2026-09-12, with `~/prj/gren-bug-reports/2026-09-12-string-half-surrogate` as its
 runnable reproduction. It is the second half of the one above and it is a
-separate report on purpose: `core#148` says the three index functions answer in
-the wrong unit, and converting the unit is its whole fix. This one says
-`contains`, `startsWith` and `endsWith` — which answer no index at all — report
-half of a surrogate pair as a substring of the character it is half of, and for
-those matches there is no unit to convert to. A fix for `core#148` runs into it
-whether or not anyone files this, which is the argument the report makes for
-reading them together.
+separate report on purpose: `core#148` says the three index functions answer a
+real position in the wrong unit, and converting the unit is its whole fix. This
+one says there are matches at *no* position — half of a surrogate pair, found
+inside the character it is half of — so `firstIndexOf` returns an index that
+`slice` cannot use and no index would have worked. A fix for `core#148` has to
+decide that case whether or not anyone files this, which is the argument the
+report makes for reading them together, and `contains`/`startsWith`/`endsWith`
+are the part `core#148`'s fix would not touch at all.
+
+**It took four rewrites to say that.** The first draft opened with `contains`
+answering `True` for an odd string, which is the weakest claim in it and reads as
+a curiosity; the reader's question — what is the actual problem — was the right
+one and the answer was that the report never led with it. What fixed it was
+putting the composition everyone writes at the top, `firstIndexOf` then `slice`,
+and showing it return the wrong thing. Worth remembering for the next report:
+**lead with the broken composition, not with the surprising value.**
 
 It came from writing the fork's own fix and not from looking for anything.
 Converting a UTF-16 offset to a codepoint offset has exactly one input with no
