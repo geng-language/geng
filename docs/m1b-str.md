@@ -1103,10 +1103,18 @@ change, and worth writing down before someone measures it again and is surprised
 > for a match inside a character there is no index that keeps that promise, so
 > the honest answer is that there is nothing there.
 
-It is reachable. `String.sliceUnits` is specified in code units (§T4) and cutting
-a surrogate pair with it is what it is for, so a program can hold a `String` of
-one unpaired surrogate without writing an escape for one — and `\u{D800}` is a
-second way in, which is §T12.4's open item.
+It is reachable, by five routes checked against stock 7.4.2: `sliceUnits` cutting
+a pair, `getUnit` handing back half of one as a `Char`, `foldlUnits` doing the
+same, a `\u{DD1E}` escape in a literal, and `Char.fromCode 0xDD1E`. A surrogate
+is a codepoint, so anything that turns a codepoint into a `String` can make one.
+
+**Three of the five are already closed in the fork and the other two are dated.**
+`Char.fromCode` refuses a surrogate as of step 1 — C8's two valid ranges, §T12.3 —
+and the escape is §T12.4's open item, where `compiler-common`'s parser already
+refuses what the Haskell one accepts. What is left is the `*Units` family, which
+leaves `core` at step 6 (§T4). So D160's guard is a rule the fork will soon have
+almost no way to exercise, which is the right shape for it: the corpus case is
+what keeps it honest, and stock has all five routes open.
 
 **The corpus case caught the first implementation checking only the start of the
 match.** `accept/string-index-surrogate-half` was written to pin D160 and its
