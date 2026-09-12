@@ -126,7 +126,11 @@ built it:
 - **The closed half is exempt, and not as a special case.** `zero = 0` keeps
   `Num a => a` because a closed constraint passes no witness, so nothing about
   the value's shape would change. What decides is whether the context costs a
-  parameter, not which class it names.
+  parameter, not which class it names. *Reversed 2026-09-12 — **D157**, §0.3:
+  the closed half is not exempt either. A closed constraint passes no witness
+  and it does pick a **representation**, which D149 reads off the solved type
+  and a generalized variable does not have, so the value's shape changes in the
+  emitted bytes. `zero = 0` is an `Int`.*
 - **A written context is never touched.** `empty : Ord a => Set.Set a` is the
   author asking for the function-of-a-witness this rule declines to invent, and
   it compiles.
@@ -170,6 +174,118 @@ none of Haskell's defaulting **machinery**.
 | a third-party numeric type can be selected | impossible — users cannot add numeric instances |
 
 No configurability, no search, no surprise.
+
+### 0.3 D157 · The closed half stops being exempt
+
+**D157: an unannotated definition that takes no arguments does not generalize a
+type variable that a class constraint qualifies — the closed numeric classes
+included. The use site fixes it, and a variable no use site fixes is the one
+this section already defaults.**
+
+*Decided 2026-09-12. It amends D137's one exemption and nothing else.*
+
+**What it amends.** D137 (`m1b-classes.md` §G33.2) drew its line on what a
+context *costs*: an open constraint costs a witness parameter, which turns a
+value into a function nobody asked for, and a closed one passes no witness
+(§G32.3), so §0's first consequence above says
+
+> `zero = 0` keeps `Num a => a` because a closed constraint passes no witness,
+> so nothing about the value's shape would change.
+
+That sentence was true when it was written, and **D2 spent it.** A closed
+constraint passes no witness and it does decide a **representation**: since D149
+(`m1b-int.md` §I13.2) `Core.Lower.Literal` reads a literal's width off the
+node's solved type, and a generalized variable has no width for it to read, so
+the lowering takes the `Int` case — a JavaScript number — at every member of
+`Num`. The value's shape does change. It changes in the emitted bytes rather
+than in the type, which is why the line D137 drew could not see it.
+
+**What the exemption cost, in the two places it was measured.** `let one = 1` in
+an ordinary monomorphic function, used at a `UInt64`, compiles to `var one = 1`
+and throws `TypeError: Cannot mix BigInt and other types` on the first line that
+runs (`m1b-ryu.md` §Y13). That is the lucky half. The unlucky half is
+`base = { …, lastRemoved = 0, … }` in Ryu's scaling functions, where the field
+reached a `UInt64` and the comparison against it became `0 === 0n` — `False`
+rather than fatal, so a flag that should have stayed set was cleared, the
+round-half-to-even rule in the shortest-round-trip printer became unreachable,
+and 750 of 3,401,741 doubles and 8.4 million of the 2^32 singles rendered with a
+wrong last digit, through two gates that could not see it (§Y15.3, §Y15.5). The
+port carries six annotations whose only job is to stop a binding generalizing.
+
+**The rule, in four clauses.**
+
+- It applies to a definition with **no argument patterns and no annotation**. A
+  function still generalizes and still infers its context (D136), and an
+  annotated value still gets exactly the type it says.
+- It applies to the **variables the constraints qualify**, not to the binding.
+  `holder = { tag = [], size = 0 }` keeps `tag`'s element type polymorphic and
+  makes only `size`'s variable monomorphic: an unconstrained variable has no
+  representation to lose, so refusing to generalize it would be a language loss
+  bought for nothing.
+- **Both halves of the constraint vocabulary are in it**, an open class by D137
+  because a witness costs a parameter and a closed numeric one by D157 because a
+  width is carried by nothing. The rule stops having to ask which kind of class
+  it is looking at, so it is one clause shorter than it was rather than one
+  longer.
+- A variable no use site fixes is then **unresolved rather than generic**, and
+  the rule at the top of this section closes it: `Int`, or `Float` where
+  `Fractional` is among its constraints. That is not a third moment for
+  defaulting — it is `defaultStuck`'s, which D128 already built.
+
+**What it costs.** A binding used at two widths becomes an error, which is
+`corpus/reject/binding-used-at-two-widths`. An unannotated top-level `zero = 0`
+is an `Int`, so a `zero + 1.5` below it stops compiling and a module that
+exported a polymorphic numeric constant by inference now exports an `Int` —
+where §0's own amendment says an exported polymorphic numeric constant is
+legitimate, it is talking about `zero : Num a => a`, written down, which this
+rule does not touch. The trade is Haskell's monomorphism restriction and so is
+the price. What makes it the right one *here* is that `Num` has no `fromInt`
+method: the alternative on offer is not a polymorphic literal, it is a literal
+whose representation is a guess.
+
+**What it does not fix.** The rigid half of D149's hole — the body of an
+`f : Num a => a -> a`, and `core`'s one instance of it, `Math.abs` — is
+untouched, and still wants one of that item's two candidates (`fromInt` as a
+`Num` method, or refusing the literal). What D157 buys there is not the fix but
+the diagnosis: after it, **a widthless literal can only arise under an
+annotation its author wrote.** No line anyone writes without thinking produces
+one, which is the difference between a hole and a trap.
+
+**Where it happens, read in the fork rather than planned for it.**
+
+- **Not in `Type.Resolve`, where D137's half lives.** That half is driven by
+  `E.NotConstrained` — a method use with no witness to pick — and a closed class
+  raises nothing of the kind, because it passes no witness. It could not live
+  there anyway: `Resolve` answers with a substitution, and a substitution can
+  only *default* a variable, where what is wanted is that the use site **pin**
+  it. Only not generalizing allows that.
+- `Type.Constrain.Expression.constrainDef` is where a binding's shape is known.
+  `Can.Def` is the unannotated case and its `args` say whether it takes any;
+  `Can.TypedDef` is the annotated one and wants no change. What the constraint
+  it builds has to carry is that this group is restricted.
+- `Type.Solve.generalize`'s last block is the act itself:
+  `UF.set var $ Descriptor content noRank mark copy`, once per young variable of
+  the pool being popped. A restricted group's constrained variable wants instead
+  what the branch above it does to a variable that was never young: its rank
+  lowered to the enclosing one and itself registered in that pool, which is what
+  monomorphic *is* in this solver's vocabulary — still unifiable, by whatever
+  comes next. The classes are on the descriptor (`FlexSuper`), which is how
+  `defaultAmbiguous`, two functions below, already reads them.
+- `Type.Solve.defaultStuck` closes what no use pins, unchanged: its test is
+  `rank /= noRank`, and its own comment explains why a generalized `let n = 1`
+  is exempt from it — "It was already generalized, so it is somebody's, and it
+  is left alone." That is §Y13's defect stated from the solver's side, in a
+  comment written three days before anyone knew it described one.
+- Nothing in `Core.Lower.Literal` moves. D149 already reads the solved type;
+  D157 is what makes the type it reads a concrete one.
+
+**Status: decided, unbuilt, and it wants a review before it is built**, because
+it changes what typechecks. Its two corpus cases are written and skipped —
+`accept/constrained-binding-monomorphic`, which is the twelve rows a use site
+has to pin, and `reject/binding-used-at-two-widths`, which is the cost. Both
+name the feature `constrained-binding-monomorphic`, which no target declares, so
+both report `skip` everywhere until the fork has it and neither can pass by
+accident (`harness/README.md`).
 
 ---
 

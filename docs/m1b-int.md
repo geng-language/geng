@@ -1157,6 +1157,16 @@ the elaborator has to be taught to insert), or refusing such a literal outright
 Neither is step 4's, and step 5's suffixed literals do not touch it: a suffix
 *pins* a width and this is about a literal that has none.
 
+*The hole turned out to have a second half, and that half is decided:
+**D157**, `classes.md` §0.3, 2026-09-12.* Ryu's port found that this is not only
+the body of a function a user writes on purpose — an unannotated `let one = 1`
+generalizes to `Num a => a` and lands in the same lowering, which is a line a
+user writes without thinking and is a crash at four of the six widths
+(`m1b-ryu.md` §Y13, §Y15.3). D157 stops a value binding generalizing a
+constrained variable, so the use site fixes the width. It leaves the rigid case
+above exactly as it is, and buys one thing for it: after D157 a widthless
+literal can only come from an annotation somebody wrote.
+
 ### I13.4 · D150 · A conversion lives in the sized type's module
 
 **D150: every conversion is named for the direction it goes and lives in the

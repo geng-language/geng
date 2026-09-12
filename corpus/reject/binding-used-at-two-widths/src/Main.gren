@@ -1,0 +1,42 @@
+module Main exposing (main)
+
+{-| What D157 costs, and the whole of what it costs.
+
+`classes.md` §0.3 stops an unannotated value binding generalizing the variables
+a class constraint qualifies, so `one` below is one number and not a family of
+them. The first use fixes its width and the second cannot have a different one.
+
+This is Haskell's monomorphism restriction charging Haskell's price. The honest
+version of the trade is that `Num` has no `fromInt` method: there is no witness
+for a generalized literal to carry, so a binding that serves two widths is a
+binding the compiler would have to lower twice, and D149's hole is what happens
+when it lowers it once and guesses. An annotation is the fix — `one : UInt64`
+beside a second binding for the other width, or `Int64.fromInt` where a
+conversion is what was meant.
+
+It is also why the rule is written about *constrained* variables rather than
+about bindings: nothing here would be helped by refusing to generalize an
+`Array a`.
+
+-}
+
+import UInt64
+
+
+one =
+    1
+
+
+atInt : Int -> Int
+atInt x =
+    x + one
+
+
+atUInt64 : UInt64 -> UInt64
+atUInt64 x =
+    x + one
+
+
+main : String
+main =
+    inspect (atInt 1) ++ inspect (atUInt64 (UInt64.fromInt 1))

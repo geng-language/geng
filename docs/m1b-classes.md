@@ -3271,6 +3271,17 @@ because a closed constraint passes no witness (§G32.3), so nothing about its
 shape would change. The line is drawn on what the context *costs*, not on what
 kind of class it names.
 
+*The closed half's exemption is reversed, 2026-09-12 — **D157**, `classes.md`
+§0.3.* The line this section drew is the right line and it was drawn on the
+wrong cost. A closed constraint passes no witness and it picks a
+**representation**: D149 reads a literal's width off its solved type, a
+generalized variable has none, and `Core.Lower.Literal` takes the `Int` case at
+every member of `Num` — so `let one = 1` used at a `UInt64` crashes and a bare
+`0` in an unannotated record answers a comparison wrong (`m1b-ryu.md` §Y13,
+§Y15.3). The rule is now the same on both halves of the vocabulary, which makes
+it shorter than it is here: an unannotated definition that takes no arguments
+generalizes no constrained variable at all.
+
 It is Haskell's monomorphism restriction, arrived at from the other end and
 milder for it — there is no need to say "a simple pattern binding", because the
 thing being avoided is nameable directly.

@@ -1,0 +1,156 @@
+module Case exposing (results)
+
+{-| D157: a value binding does not generalize a constrained variable.
+
+`classes.md` §0.3. Every binding here is one a user writes without thinking —
+`let one = 1`, a top-level `shared = 1`, a record with a bare `0` in a field —
+and what each row asserts is that the literal in it has the width its **use
+site** gives it. Generalized, it has no width at all: the binding's type is
+`Num a => a`, `Core.Lower.Literal` is handed a variable and takes the `Int`
+case, and the value meets a `BigInt` at the first arithmetic. That is D149's
+registered hole seen from the inferred side (`m1b-int.md` §I13.3).
+
+The two shapes that cost the most are here on purpose.
+
+  - `one` at a `UInt64`, which **crashes**: `TypeError: Cannot mix BigInt and
+    other types`, on the first line that runs (`m1b-ryu.md` §Y13).
+  - A field built as a bare `0` in an unannotated record, which does **not**
+    crash. `0 === 0n` is `False`, so a comparison answers wrong and nothing
+    says so. That shape made Ryu's round-half-to-even rule unreachable and
+    rendered 750 of 3,401,741 doubles with a wrong last digit (§Y15.3).
+
+And the two boundaries the rule must not cross.
+
+  - A binding **nothing** pins is still §0's business and still defaults: `Int`,
+    or `Float` where the constraint is `Fractional`.
+  - Only a **constrained** variable stays monomorphic. An unconstrained one in
+    the same binding generalizes as it always did, which is what the two `tag`
+    rows are for: one binding, used at an `Array Bool` and at an `Array String`.
+
+An annotated definition is untouched, so the rigid half of D149's hole — the
+body of an `f : Num a => a -> a` — is not this case's subject and is still open.
+
+-}
+
+import Float32
+import Int64
+import UInt64
+
+
+{-| `let one = 1`, and the subtraction is a `UInt64`'s.
+-}
+lessOne : UInt64 -> UInt64
+lessOne x =
+    let
+        one =
+            1
+    in
+    x - one
+
+
+{-| The same binding at the type that always worked, as the control.
+-}
+plusOne : Int -> Int
+plusOne x =
+    let
+        one =
+            1
+    in
+    x + one
+
+
+{-| A top-level binding with no annotation, used once, at `Int64`.
+-}
+shared =
+    1
+
+
+atInt64 : Int64
+atInt64 =
+    Int64.fromInt 41 + shared
+
+
+{-| §Y15.3's shape: a record built with a bare literal in one field, whose
+width comes from a use somewhere else entirely.
+-}
+base =
+    { seen = True
+    , count = 0
+    }
+
+
+{-| The use that gives `base.count` its width.
+-}
+counted : UInt64
+counted =
+    UInt64.fromInt 3 + base.count
+
+
+{-| And the comparison that reads it back. `x` is a `UInt64`, so this is
+`0n === 0n` — or, generalized, `0n === 0`, which is `False` and says nothing.
+-}
+isZero : UInt64 -> Bool
+isZero x =
+    x == base.count
+
+
+{-| A float literal in a let, at `Float32`. Nothing crashes here either: both
+values are JavaScript numbers. The one on the left is the binary32 nearest a
+tenth, and a generalized literal is the *double* nearest a tenth, which is a
+different number (`m1b-int.md` §I13.2).
+-}
+tenthIsTheSingle : Bool
+tenthIsTheSingle =
+    let
+        tenth =
+            0.1
+    in
+    Float32.fromFloat 0.1 == tenth
+
+
+{-| Nothing pins either of these, so §0 closes them where it always did.
+-}
+loose =
+    1
+
+
+looseFraction =
+    0.5
+
+
+{-| One binding, two variables: `size` is constrained and monomorphic, `tag`'s
+element type is neither and generalizes.
+-}
+holder =
+    { tag = []
+    , size = 0
+    }
+
+
+sized : Int
+sized =
+    holder.size + 1
+
+
+results : Array { name : String, value : String }
+results =
+    [ -- THE WIDTH COMES FROM THE USE SITE
+      { name = "let one = 1, at UInt64", value = inspect (lessOne (UInt64.fromInt 7)) }
+    , { name = "let one = 1, at Int", value = inspect (plusOne 41) }
+    , { name = "an unannotated top-level literal, at Int64", value = inspect atInt64 }
+
+    -- THE SILENT ONE
+    , { name = "a bare field, at UInt64", value = inspect base.count }
+    , { name = "the field plus three", value = inspect counted }
+    , { name = "the field, compared with a UInt64", value = inspect (isZero (UInt64.fromInt 0)) }
+    , { name = "a tenth in a let, at Float32", value = inspect tenthIsTheSingle }
+
+    -- WHAT NOTHING PINS STILL DEFAULTS
+    , { name = "nothing pins it", value = inspect loose }
+    , { name = "nothing pins it, and it is Fractional", value = inspect looseFraction }
+
+    -- ONLY A CONSTRAINED VARIABLE IS MONOMORPHIC
+    , { name = "an unconstrained field, at Array Bool", value = inspect (Array.length (Array.pushLast True holder.tag)) }
+    , { name = "the same field, at Array String", value = inspect (Array.length (Array.pushLast "x" holder.tag)) }
+    , { name = "the constrained field beside it", value = inspect sized }
+    ]

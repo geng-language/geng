@@ -360,6 +360,9 @@ compiler in the table.
 Each target declares the features it implements (`Target.features` in
 `run.py`). Feature names are introduced as the cases that need them are
 written, so that the vocabulary stays a record of real work rather than a plan.
+*Three rows were missing from the table below until 2026-09-12 — `classes`,
+`inspect` and `sized-numeric-types`, declared in `run.py` and described only
+there. They are in it now; the drift is what the table exists to prevent.*
 Since D104 the fork's `core` is the `geng-*` targets' `core`, so what that
 `core` has is a feature of those targets — which is why `task-bracket` is
 declared and `stock-gren` skips the two cases naming it.
@@ -371,6 +374,10 @@ The vocabulary so far:
 | `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` | none yet |
 | `task-bracket` | `Task.bracket` and `Task.finally` in `core`, releasing on success, failure and cancellation (D57), and a `Task.concurrent` that waits for what it cancelled (D107) | `accept/bracket-release-on-failure`, `accept/bracket-nested`, `accept/concurrent-cancel-waits` | `geng-*` |
 | `task-race` | `Task.race` in `core` — the first task to settle, and a signature that has no empty case (D109, D110) | `accept/task-race` | `geng-*` |
+| `classes` | D124's `class Eq` and the `@derive` that fills it in — stock has neither the class nor a parser for the attribute | thirty, the class suite and everything built on it | `geng-*` |
+| `inspect` | the `Inspect` module and its default import (§G43), which is a second thing again: a case may need classes without needing a class stock has no module for | eight: `accept/inspect-*` and `reject/debug-tostring-removed` | `geng-*` |
+| `sized-numeric-types` | D2's `Int64`, `UInt32`, `UInt64` and `Float32` and the four modules beside them (`m1b-int.md` §I13) — stock has no such types, so a case naming one does not compile there at all and a divergence record would have nothing to record | thirteen: `accept/sized-integer-widths`, `accept/float-bits` and the rest of D2's and Ryu's | `geng-*` |
+| `constrained-binding-monomorphic` | D157 (`classes.md` §0.3) — an unannotated value binding does not generalize a constrained variable, so a bare literal takes the width of its use site rather than being lowered as an `Int` | `accept/constrained-binding-monomorphic`, `reject/binding-used-at-two-widths` | none yet |
 
 `harness/core-golden.py` skips a case naming a feature **the fork** does not
 have, for the same reason the run reports it as a skip: the case does not

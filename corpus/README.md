@@ -101,10 +101,33 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/concurrent-cancel-waits` | D107 | skipped on stock — `Task.bracket` is the fork's `core` |
 | `accept/task-race` | D109, D110 | skipped on stock — `Task.race` does not exist there |
 | `accept/bitwise-primitives` | C13; `m1b-int.md` §I10 | passes — the same answers through stock's kernel |
+| `accept/sized-integer-widths` | D2, A3–A6, A10, A11; `m1b-int.md` §I13 | skipped on stock — needs D2's types |
+| `accept/sized-to-sized-conversions` | D2, A10, D150, D151; `m1b-int.md` §I14 | skipped on stock — needs D2's types |
+| `accept/float-to-integer` | D2, A10, D152; `m1b-int.md` §I15 | skipped on stock — needs D2's types |
+| `accept/float32-single-precision` | D2, A2, A8, A9, D149; `m1b-int.md` §I13 | skipped on stock — needs D2's types |
+| `accept/suffixed-literals` | D63, D154, D86; `syntax.md` S5; `representation.md` R5; `m1b-int.md` §I18 | skipped on stock — needs D2's types, and the suffix is not its syntax |
+| `accept/time-past-2-to-the-31` | D2; `int64-migration.md` M3, M5; `DESIGN.md` §8 item 8; `m1b-int.md` §I19 | skipped on stock — needs D2's types |
+| `accept/duration-arithmetic` | `int64-migration.md` M3, M6; D23; `m1b-int.md` §I19 | skipped on stock — needs D2's types |
+| `accept/float-bits` | A9, D155, C13; `m1b-ryu.md` §Y11 | skipped on stock — needs D2's types |
+| `accept/inspect-float32` | `representation.md` R5, R6; A1, A8; D156; `m1b-ryu.md` §Y14 | skipped on stock — needs the `Inspect` module and D2's types |
+| `accept/constrained-binding-monomorphic` | D157; `classes.md` §0.3; D149 | skipped everywhere — `constrained-binding-monomorphic` is nobody's feature yet |
+| `reject/literal-out-of-range` | D63, D2; `syntax.md` S5; `m1b-int.md` §I20 | skipped on stock — needs D2's types |
+| `reject/negative-literal-pattern` | D86; `syntax.md` S5; `m1b-int.md` §I20 | rejected by both parsers, error text recorded |
+| `reject/binding-used-at-two-widths` | D157; `classes.md` §0.3 | skipped everywhere — the rule it tests is decided and unbuilt |
 
 Ten of the thirty-eight accept cases diverge from stock, which is the point:
 they are the M1b work list written as tests that change colour when the work
 lands.
+
+*Recounted 2026-09-12, when the thirteen rows above were added — D2's, Ryu's and
+D157's cases had been written without being indexed here, which is the one thing
+this table is for. There are **fifty** accept cases and **twenty** rejections
+now, and still exactly ten divergence records. **Seven of the ten name
+`stock-gren` alone**, so the fork answers them the specified way; the three that
+name every target are `string-compare-codepoint-order`,
+`string-case-mapping` and `string-trim-whitespace` — D8's and U2's work, which is
+what is left of the "six still open" below.*
+
 **Four have changed colour** — `float-eq-total` and `float-nan-dict-key` when
 `core` declared `Ord` (D131, §G29), `string-literal-codepoints` when the fork
 stopped writing a surrogate pair for a `\u{FFFF}` escape, and `int-wrapping`
@@ -117,6 +140,11 @@ not design divergences at all but stock defects, filed in `docs/upstream/`.
 
 **Twenty-eight of the fifty-five**, sixteen accept and twelve reject, and they
 are `classes.md` §8.5's obligations plus what the build turned up on the way.
+*The twenty-eight are the count of this section's own set and are left as
+written: `"requires": ["classes"]` is on thirty cases as of 2026-09-12, because
+D2's arithmetic needs `Num`'s methods and D157's needs the rule that generalizes
+them. A case carrying the flag is not a class case; it is a case stock cannot
+compile.*
 All twelve rejections record their error text for `geng-hs` alone, and twenty-one
 of the twenty-eight are flagged so that the target with no classes is not asked
 at all — seventeen with `"requires": ["classes"]` and four,

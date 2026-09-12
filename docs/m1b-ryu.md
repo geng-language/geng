@@ -767,6 +767,10 @@ decision with its own number, its own corpus case and its own review. What the
 port did instead is annotate the one binding that tripped it, with a comment
 saying the annotation is load-bearing.
 
+*It has the number now: **D157**, `classes.md` §0.3, written 2026-09-12 with
+`accept/constrained-binding-monomorphic` and `reject/binding-used-at-two-widths`
+beside it. Still unbuilt, and the review is what it is waiting on.*
+
 ---
 
 ## Y14 · Single precision: §Y8's step 5 — **DONE, 2026-09-11 (D156)**
@@ -1151,7 +1155,9 @@ same comment saying the annotation is load-bearing. The defect is still
 registered and still unfixed, and its item in `open-items.md` now says what it
 costs rather than only that it crashes. **The recommended answer has not
 changed and this is the second argument for it**: do not generalize a value
-binding whose type carries a class constraint.
+binding whose type carries a class constraint. *That is **D157** as of
+2026-09-12 (`classes.md` §0.3), and this section is the argument its write-up
+leads with — a crash is a bug report and a wrong digit is a silent one.*
 
 ### Y15.4 · Erlang cannot answer R5's `Float32` row at all
 

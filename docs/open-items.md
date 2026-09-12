@@ -1183,14 +1183,30 @@ from a run.
       thinking, at four of the six numeric types, and the failure is a runtime
       crash.
 
-      ***A third candidate, which the inferred case answers on its own***:
-      **do not generalize a value binding whose type carries a class
-      constraint** — the monomorphism restriction, which Haskell has for this
-      exact reason. Then the use site fixes the width, a binding nothing fixes
-      is genuinely ambiguous and `classes.md` §0's defaulting already closes it
-      at `Int`, and what it costs is that a binding used at two widths becomes
-      an error — the honest answer while `Num` has no `fromInt`. It does not
-      touch the rigid case, which still wants one of the two candidates above.
+      ***A third candidate, which the inferred case answers on its own, and it
+      is D157 as of 2026-09-12*** (`classes.md` §0.3): **do not generalize a
+      value binding whose type carries a class constraint** — the monomorphism
+      restriction, which Haskell has for this exact reason. Then the use site
+      fixes the width, a binding nothing fixes is genuinely ambiguous and
+      `classes.md` §0's defaulting already closes it at `Int`, and what it costs
+      is that a binding used at two widths becomes an error — the honest answer
+      while `Num` has no `fromInt`. It does not touch the rigid case, which
+      still wants one of the two candidates above.
+
+      *__What D157 turned out to be__ is not a new rule but the reversal of one
+      exemption. D137 already refuses to generalize an argument-less unannotated
+      definition's constrained variable when the class is __open__, because a
+      witness costs a parameter and a value would become a function; it exempted
+      the closed numeric half on the grounds that a closed constraint passes no
+      witness, "so nothing about the value's shape would change". D2 spent that
+      sentence: a closed constraint picks a __representation__, D149 reads it off
+      the solved type, and a generalized variable has none. So the rule gets
+      shorter rather than longer — an argument-less unannotated definition
+      generalizes no constrained variable at all — and the fork's own comments
+      say where it lands: `Type.Solve.generalize`'s last block does the
+      generalizing, `Type.Solve.defaultStuck` already closes what no use pins
+      (its `rank /= noRank` test is exactly what protects a generalized
+      `let n = 1` today), and `Core.Lower.Literal` does not move.*
 
       ***The failure is not always a crash, and that is worse*** (`m1b-ryu.md`
       §Y15.3, 2026-09-12). The paragraph above says "the failure is a runtime
@@ -1210,10 +1226,17 @@ from a run.
       thinking. It is a silently wrong answer in a function whose entire
       purpose is to be identical on every backend.
 
-      Unfixed: it changes what typechecks, so it wants a decision number, a
-      corpus case and a review. Ryu's port works around it with six
-      annotations now — `mmShift` at both widths and `base` in all four scaling
-      functions — each with a comment saying the annotation is load-bearing.
+      ***What is left of this item***, after D157 was written up: the **rigid**
+      half, which is what its title says and what the two candidates above are
+      for, and **D157's implementation**, which is decided and unbuilt and wants
+      a review first because it changes what typechecks. Its cases are written
+      and skipped — `accept/constrained-binding-monomorphic` is the twelve rows
+      a use site has to pin and `reject/binding-used-at-two-widths` is the cost —
+      both naming the feature `constrained-binding-monomorphic`, which no target
+      declares. Ryu's port still works around the defect with six annotations —
+      `mmShift` at both widths and `base` in all four scaling functions — each
+      with a comment saying the annotation is load-bearing, and they are what
+      should come out the day the fork has the feature.
 
 - [x] ~~**Neither parser can carry a literal D2 admits**~~ — **done
       2026-09-11** (D153, `m1b-int.md` §I16). Two ceilings, one on each side of
