@@ -581,7 +581,8 @@ print, stderr is empty and the process exits `0` — which is `core#142` and
 the `fromCode` defect itself.
 `docs/upstream/core-char-fromcode-throws-out-of-range.md` is the report, with
 `~/prj/gren-bug-reports/2026-09-12-char-fromcode-range` as its reproduction,
-**waiting for review**. C8 is Geng's answer to it and was decided long before
+**filed 2026-09-12 as
+[core#149](https://github.com/gren-lang/core/issues/149)**. C8 is Geng's answer to it and was decided long before
 anyone knew there was a crash to answer.
 
 With the `Maybe` it is the question the escape is actually asking:

@@ -156,9 +156,9 @@ all but stock defects, filed in `docs/upstream/`.
 **Twenty-eight of the fifty-five**, sixteen accept and twelve reject, and they
 are `classes.md` §8.5's obligations plus what the build turned up on the way.
 *The twenty-eight are the count of this section's own set and are left as
-written: `"requires": ["classes"]` is on thirty cases as of 2026-09-12, because
-D2's arithmetic needs `Num`'s methods and D157's needs the rule that generalizes
-them. A case carrying the flag is not a class case; it is a case stock cannot
+written: `"requires": ["classes"]` is on thirty-one of the seventy-three cases
+as of 2026-09-12, because D2's arithmetic needs `Num`'s methods and D157's needs
+the rule that generalizes them. A case carrying the flag is not a class case; it is a case stock cannot
 compile.*
 All twelve rejections record their error text for `geng-hs` alone, and twenty-one
 of the twenty-eight are flagged so that the target with no classes is not asked

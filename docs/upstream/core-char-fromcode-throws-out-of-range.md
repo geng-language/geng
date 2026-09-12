@@ -4,7 +4,8 @@
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** `2026-09-12-char-fromcode-range`; `./run.sh` prints both halves
 of the figure below.
-**Status: not filed.** Waiting for review.
+**Filed:** 2026-09-12 as
+[core#149](https://github.com/gren-lang/core/issues/149).
 
 ## Summary
 

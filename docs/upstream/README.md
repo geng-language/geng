@@ -28,16 +28,13 @@ corpus entry changes colour on its own.
 | `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
 | `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63) |
 | `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148) |
-| `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | **not yet filed** — waiting for review |
+| `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149) |
 
 All seventeen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Thirteen have been filed and four have not, for
-three reasons — two because the behaviour was already recorded upstream, one
-because it was reviewed and judged not worth filing, and the newest because it is
-**waiting for review**: `Char.fromCode` throws where its documentation returns
-the replacement character, which `docs/m1b-str.md` §T12.4 found while making
-C8's `Maybe` signature real.
-`node-writefromoffset-ignores-its-offset.md` is the first report against
+`gren-lang/node` 6.1.3, node 22. Fourteen have been filed and three have not,
+for two reasons — two because the behaviour was already recorded upstream, and
+one because it was reviewed and judged not worth filing. Nothing is waiting for
+review. `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
@@ -113,7 +110,8 @@ to a program that opens a file. Nothing ran to find it: it came out of *reading*
 the kernel's use of it had to be checked before the type could move. The fork's
 copy is fixed in the same commit that widens the signature above it.
 
-`core-char-fromcode-throws-out-of-range.md` is **waiting for review** and is the
+`core-char-fromcode-throws-out-of-range.md` was filed 2026-09-12 as
+[core#149](https://github.com/gren-lang/core/issues/149), and is the
 second report with no corpus entry that could exist: what it reports is an
 uncaught `RangeError`, and a corpus case compares what a program *computes*.
 `corpus/accept/char-fromcode-invalid` is next to it and is not it — that case is

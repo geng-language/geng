@@ -150,11 +150,12 @@ Each document ends with its own obligations. Collected:
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
-The corpus today holds **38 accept cases and 17 reject cases**, run against five
-targets — 275 case-runs — by `harness/run.py`. It started as one
-entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; twenty-five of
-the fifty-five are the class cases D111–D142 brought in, and
-`corpus/README.md`'s table is the index.
+The corpus today holds **52 accept cases and 21 reject cases**, run against five
+targets — 365 case-runs — by `harness/run.py`. It started as one
+entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; thirty-one of the
+seventy-three carry `"requires": ["classes"]`, and `corpus/README.md`'s table is
+the index. *Recounted 2026-09-12; it said 38 and 17 and 275, which was true
+before D2's, Ryu's, D157's and §T12's cases.*
 
 **Expected outputs are authored, never captured** (D68). Stock Gren is a valid
 oracle only until M1b, where D2, D8 and the class signatures deliberately
@@ -162,6 +163,49 @@ diverge. After that, cross-backend agreement is all the harness proves, and four
 backends agreeing on a wrong answer is a passing test — so every expected output
 is written from `docs/arithmetic.md` and the other specifications, not recorded
 from a run.
+
+- [ ] **The `bench/` projects cannot be built by both compilers any more, and
+      five of them are pinned to the one that cannot build them** (2026-09-12).
+      The paragraph above says stock stops being an oracle at M1b; this is the
+      same fact outside the corpus, and it has been true for longer than anyone
+      noticed.
+
+      A `bench/` project is an ordinary Gren application with a `gren.json`, and
+      five of them — `dependency-gap`, `deep-tail-recursion`,
+      `effect-managers`, `flags`, `ports` — name the **published**
+      `gren-lang/core` 7.4.2, while two — `append`, `equality` — name the
+      vendored one as a `local:` path. Each of those five has a README recipe
+      that builds the program twice, once with stock and once with the fork,
+      because comparing the two emitters was the point at M1a. **That recipe
+      can no longer run**: the fork's frontend rejects stock's `core` (measured
+      2026-09-12 on `bench/flags` and `bench/dependency-gap` — `Basics` there
+      declares `number`, which D144's `Num` class replaced), and stock's
+      frontend rejects the fork's `core` (classes, `@prim`, D2's types). One
+      `gren.json` cannot serve both, so every one of these projects has to pick
+      a compiler.
+
+      Nothing depends on them running, which is why this is registered rather
+      than fixed: the corpus and the six other harnesses are the gate, and
+      `bench/` is where a measurement was taken once and written into a
+      document. What to decide is per project — whether the number it took is
+      worth being able to take again. `append` and `equality` already answered
+      yes and point at the fork.
+
+      **`bench/dependency-gap` is the one where the answer looks like "no", and
+      it is a separate question**: both of its programs were written to expose
+      a dependency the emitter needs and the linker does not record, and as of
+      2026-09-12 neither one does. `Chars.gren` reached the kernel `Utils`
+      module through `_Utils_chr`, and a character literal is a number now
+      (§T12). `Unboxed.gren` reached `Basics.identity` through `Opt.Box` under
+      `--optimize`, and the fork does not: `Core.Lower.Expression` eta-expands
+      a constructor used as a value, and `Generate.CoreJS.Expression.ctorDefinition`
+      writes the identity function out inline rather than referring to
+      `Basics.identity` — a documented choice, taken so that a constructor
+      definition refers to nothing. `harness/deps-gap.py`, which was the check,
+      went with `Generate.FromCore` at §J18. So the directory is a record whose
+      question has no sides, whose check is deleted, and whose two examples are
+      both spent, for two unrelated reasons. Deleting it and keeping the
+      reasoning in `m1a-js-on-core.md` §J10 is the proposal.
 
 ### M1a — before the lowering
 
@@ -1409,7 +1453,7 @@ from a run.
       — invisibly, because a crashing program exits zero (`compiler#385`).
       `docs/upstream/core-char-fromcode-throws-out-of-range.md` is the report,
       reproduction `~/prj/gren-bug-reports/2026-09-12-char-fromcode-range`,
-      **waiting for review**. C8's `Maybe` is Geng's answer and predates the
+      **filed 2026-09-12 as core#149**. C8's `Maybe` is Geng's answer and predates the
       discovery by a milestone.
 
 - [ ] **The REPL and an incomplete `case` print a `Char` as a number**
