@@ -202,7 +202,7 @@ and multi-line values are worse in exactly the places `inspect` output lands.
 | `UInt32` | `42u32` | |
 | `UInt64` | `42u64` | |
 | `Float` | `1.5`, `1.0`, `-0.0` | bare; always a decimal point |
-| `Float32` | `1.5f32` | **not built**: the shortest digits that round-trip as a *single* need Ryu's single-precision variant, and rendering through the double's would pin the wrong string (`m1b-int.md` §I18.5) |
+| `Float32` | `1.5f32` | the shortest digits that round-trip as a *single*, which are not the double's: `inspect 0.1f32` is `0.1f32`, where the same value widened and printed as a `Float` is `0.10000000149011612`. Built 2026-09-11 (`m1b-ryu.md` §Y14) |
 | `Bool` | `True` / `False` | |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` | single quotes, same escapes as `String` |
 | `String` | `"hi\nthere"` | double quotes; escapes `\\`, `\"`, `\n`, `\r`, `\t`, and any other non-printable as `\u{XXXX}` with uppercase hex and no leading zeros |
@@ -223,6 +223,14 @@ doubt).
 Per A1 these exist on every backend, so they must render identically:
 `nan`, `infinity`, `-infinity`. `-0.0` renders as `-0.0`, distinct from `0.0`,
 even though A2 makes them compare equal.
+
+**At `Float32` the three take no suffix** — `nan`, not `nanf32` — while
+`-0.0f32` takes one. **D156**, 2026-09-11: the suffix rule above is this
+section's rendering read back as a literal, and there is no literal for a
+non-finite value at any width, so a suffix on one would be three characters
+that no parser accepts and that name a width A1 gives the same value at
+anyway. A zero is the opposite case — it *is* a literal, and telling a narrow
+zero from a wide one is the whole of what the suffix is for.
 
 ### Float formatting — **shortest round-trip, implemented in Geng**
 
@@ -333,8 +341,9 @@ is 48 rows of the two tables above. Four corrections the building made:
 - **Float was R5's unfinished row and is finished** (`m1b-ryu.md` §Y10, §Y12).
   `nan`, `infinity`, `-infinity`, the sign of `-0.0` and a decimal point where
   JavaScript omits one are `inspect`'s, on top of a `String.fromFloat` that is
-  Geng's own shortest-round-trip digits laid out by this section's rules. What
-  is left of the row is `Float32`, which needs Ryu's single-precision variant.
+  Geng's own shortest-round-trip digits laid out by this section's rules.
+  `Float32` finished the row the day after and has a case of its own
+  (`m1b-ryu.md` §Y14, `corpus/accept/inspect-float32`).
   `corpus/accept/inspect-format` kept to values where JavaScript and this
   section agreed; `corpus/accept/inspect-floats` is the case that does not have
   to.

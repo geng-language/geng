@@ -350,6 +350,12 @@ tenth and not the double sitting in a `Float32` — D149, and the one width bug 
 this family that would have been silent. `accept/float32-single-precision` is
 the same arithmetic at both widths, side by side.
 
+**A `Float32` prints its own digits as of 2026-09-11** (`m1b-ryu.md` §Y14):
+`String.fromFloat32` is Ryu at 24 bits of mantissa, so `inspect 0.1f32` is
+`0.1f32` rather than the `0.10000000149011612` that widening gives. The case
+above deliberately keeps to the widening, because the widening is its evidence
+that a rounding happened; `accept/inspect-float32` is the other half.
+
 That guarantee covers exactly the operations IEEE 754 requires to be correctly
 rounded. It does **not** cover the transcendentals — see A9.
 

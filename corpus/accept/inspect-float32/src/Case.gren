@@ -1,0 +1,85 @@
+module Case exposing (results)
+
+import Float32
+
+
+{-| R5's last scalar row, and the reason it is a row of its own: the digits a
+`Float32` prints are the shortest that read back **as a single**, and they are
+not the double's.
+
+`corpus/accept/inspect-floats` is this case at the other width and says what
+the layout is; nothing about the layout changes here — the thresholds are the
+same −6 and 20, a value still gets a digit either side of the point, and the
+exponent form is still written `1.0e21`. What changes is the digit generator,
+which is Ryu at 24 bits of mantissa (`docs/m1b-ryu.md` §Y14).
+
+**The row that says why this exists** is "a tenth" against "a tenth, widened".
+`0.1f32` is the binary32 nearest a tenth; widening it is exact, so it is also
+the `Float` `0.10000000149011612`, and printing it through `String.fromFloat`
+says so. Both strings name the same `Float32`. Only one of them is the shortest
+that does, and R5 pins that one — an instance written over the double's digits
+would have pinned the other, which is `m1b-int.md` §I17.4 Q4's reason for
+making this wait.
+
+**A single is not a double, and the rows are chosen where that shows.**
+`0.1f32 + 0.2f32` **is** `0.3f32` — the same single, not one that merely prints
+the same — where at `Float` the same sum is `0.30000000000000004`: 24 bits is
+few enough that the two roundings meet. A third is eight significant digits
+rather than sixteen. `16777217` is the first integer a
+`Float32` cannot hold, and the smallest subnormal is `1.0e-45` where the double
+that equals it needs `1.401298464324817e-45`.
+
+**The non-finite three carry no suffix** (D156). A suffix is R5's literal read
+back and `nan` is not a literal at any width; A1 gives every backend the same
+three values and no way to write one down. `-0.0f32` does carry it, because it
+is a literal and because telling a narrow zero from a wide one is what the
+suffix was invented for.
+
+`String.fromFloat32` answers the same four values differently, for §Y4's
+reason: it writes what a parser reads and `inspect` writes what R5 pins.
+
+-}
+nan : Float32
+nan =
+    0.0f32 / 0.0f32
+
+
+inf : Float32
+inf =
+    1.0f32 / 0.0f32
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "1.0e-6", value = inspect 1.0e-6f32 }
+    , { name = "1.0e-7", value = inspect 1.0e-7f32 }
+    , { name = "1.0e20", value = inspect 1.0e20f32 }
+    , { name = "1.0e21", value = inspect 1.0e21f32 }
+    , { name = "whole", value = inspect 1.0f32 }
+    , { name = "negative whole", value = inspect -42f32 }
+    , { name = "fraction", value = inspect 1.5f32 }
+    , { name = "negative fraction", value = inspect -2.25f32 }
+    , { name = "zero", value = inspect 0.0f32 }
+    , { name = "negative zero", value = inspect -0.0f32 }
+    , { name = "a tenth", value = inspect 0.1f32 }
+    , { name = "a tenth, widened", value = String.fromFloat (Float32.toFloat 0.1f32) }
+    , { name = "two tenths", value = inspect 0.2f32 }
+    , { name = "a tenth plus two", value = inspect (0.1f32 + 0.2f32) }
+    , { name = "three tenths", value = inspect 0.3f32 }
+    , { name = "a third", value = inspect (1.0f32 / 3.0f32) }
+    , { name = "two thirds", value = inspect (2.0f32 / 3.0f32) }
+    , { name = "24 bits of mantissa", value = inspect (Float32.fromFloat 16777217) }
+    , { name = "largest", value = inspect 3.4028235e38f32 }
+    , { name = "smallest normal", value = inspect 1.1754944e-38f32 }
+    , { name = "smallest subnormal", value = inspect (Float32.fromBits 1u32) }
+    , { name = "smallest subnormal, widened", value = String.fromFloat (Float32.toFloat (Float32.fromBits 1u32)) }
+    , { name = "nan", value = inspect nan }
+    , { name = "infinity", value = inspect inf }
+    , { name = "-infinity", value = inspect (negate inf) }
+    , { name = "fromFloat32 a tenth", value = String.fromFloat32 0.1f32 }
+    , { name = "fromFloat32 1.0e21", value = String.fromFloat32 1.0e21f32 }
+    , { name = "fromFloat32 nan", value = String.fromFloat32 nan }
+    , { name = "fromFloat32 infinity", value = String.fromFloat32 inf }
+    , { name = "fromFloat32 -infinity", value = String.fromFloat32 (negate inf) }
+    , { name = "fromFloat32 negative zero", value = String.fromFloat32 -0.0f32 }
+    ]

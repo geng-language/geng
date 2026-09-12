@@ -960,7 +960,8 @@ from a run.
       R5's `1.5f32` is the shortest digits that round-trip as a __single__, and
       `String.fromFloat` gives the double's — `0.1 : Float32` would have been
       pinned into a corpus case as `0.10000000149011612f32`. It lands with
-      Ryu's single-precision variant. The three integer instances are not free
+      Ryu's single-precision variant — which it did, a day later
+      (`m1b-ryu.md` §Y14, D156). The three integer instances are not free
       the way a derived one is: they are __called__, and
       `link/inspect-format.txt` went from 178 bindings to 226. A dead instance
       is free (§G42.2); a called one is a dependency (§Y10).*
@@ -1848,7 +1849,7 @@ from a run.
       nobody has decided and `String.fromFloat` makes it visible. One corpus row
       either way, and A6's `absChecked` will want to live wherever this lands.
 
-- [ ] **Ryu, which is R5's `Float` row and `String.fromFloat`'s at once**
+- [x] **Ryu, which is R5's `Float` row and `String.fromFloat`'s at once**
       (§G43.4, 2026-09-09). `inspect` at a `Float` renders `nan`, `infinity`,
       `-infinity`, the sign of `-0.0` and a decimal point where JavaScript
       omits one — all on top of `String.fromFloat`, which is
@@ -1952,9 +1953,76 @@ from a run.
       things that could be done, and neither is worth doing before a backend
       exists that cares.*
 
-      *__What is left__ is §Y8's step 5 — `instance Inspect Float32` and R5's
-      `1.5f32` row, which needs Ryu's single-precision variant — and Erlang's
-      `float_to_list(F, [short])`, still unrun.*
+      ***Step 5 landed the same day*** (§Y14, D156, 2026-09-11), which finishes
+      §Y8 and R5's scalar table with it. `String.Ryu.decimal32` is `f2d` at 24
+      bits of mantissa, `String.fromFloat32` lays it out with the same `place`,
+      and `instance Inspect Float32` renders `0.1f32` as `0.1f32` where a
+      widening would have said `0.10000000149011612f32`. __D156 is that the
+      suffix stops where the literals stop__: `nan`, `infinity` and `-infinity`
+      are unsuffixed at both widths because there is no literal for them at
+      either, and `-0.0f32` keeps its suffix because there is.*
+
+      *__The tables are the double's__, which the survey had guessed wrong:
+      §Y12.5 said "a different pair and smaller", and they are the __top halves
+      of the same two__, read at bitcount 61 instead of 125 — the reference
+      implementation's own default build, whose `f2s_full_table.h` is an option
+      nobody ships. So the second width adds no table bytes, and a program that
+      prints a `Float32` and no `Float` links __half__ the powers of five
+      (13,600 bytes of 26,965) because the low halves are reachable from
+      nothing it calls: 158,488 bytes against the double's 171,171. Adding the
+      width to a program that already prints a double is 13,235 bytes of code
+      and no table; the double-only program grew by __124 bytes__, which is the
+      one field `Scaled` gained so that step 4's removal loops could be shared
+      rather than written twice.*
+
+      *__And it is checked over every `Float32` there is__:
+      `scripts/ryu-f32-sweep.py`, sixteen shards, the compiled Gren called the
+      way §Y12.4 called it, over all __4,278,190,080__ finite bit patterns —
+      __zero__ failures of four properties: the rendering reads back, it matches
+      R5's grammar and form, nothing shorter reads back, and the digits are the
+      nearest of that length that does.*
+
+      ***The first run of it found a bug the corpus could not*** (§Y14.5). The
+      reciprocal table's high half needs a `+ 1` — §Y12.3's roundings go
+      opposite ways, and dropping the low half of an entry that was rounded up
+      truncates it a second time — and without it __1,375,209 renderings of the
+      2^32 have a wrong last digit__, 600,742 of them unreadable. Every row of
+      `accept/inspect-float32` passes either way. A sample would have found it
+      too; what exhaustiveness buys is the line above being about every value.
+
+      *__And one thing that is not a bug__ (§Y14.6, and a new item below):
+      "reads back" means one correct rounding, which is what `strtof` does and
+      what Ryu is written against. JavaScript cannot do it — `Number` rounds to
+      a double and `Math.fround` rounds again — and at one `Float32` of the 2^32
+      the two roundings disagree. The digits are right; the __parse__ is what
+      `core` is missing.*
+
+- [ ] **`String.toFloat32`, a decimal parse that rounds once** (§Y14.6,
+      2026-09-11). `String.fromFloat32` writes the shortest decimal that rounds
+      onto a `Float32` under **one** correct rounding, which is what R5 means by
+      "reads back" and what `strtof` does. `core` has no function that reads one:
+      the pair that looks like the inverse — `String.toFloat` and then
+      `Float32.fromFloat` — rounds twice, and at one value of the 2^32
+      (`7.038531e-26`, either sign) the two roundings disagree and the value
+      comes back as its neighbour. Nothing
+      about the digits changes (a rendering picked to survive JavaScript's double
+      rounding would differ from every other backend's, which is what R5 exists
+      to prevent); what is missing is the parse. It is a kernel function per
+      backend — C has `strtof`, the BEAM has a 32-bit `binary_to_float`, and
+      JavaScript needs the correction step `Number` does not do — and it is what
+      `inspect (parse s) == s` needs to hold at `Float32`, which is the property
+      S5 gives the suffix for.
+
+- [ ] **Erlang's `float_to_list(F, [short])` has never been run** (§Y2, §Y8,
+      2026-09-11). R5 asserts that JavaScript and Erlang produce the same
+      *digits* and differ only in how they lay them out, and §Y2 measured the
+      JavaScript half over 299,876 doubles. The Erlang half is an assertion in
+      a document: there is no `erl` in this checkout, so nothing has compared
+      `float_to_list(F, [short])` against the same vectors. It decides how much
+      of §Y2's argument survives — not whether Ryu was worth porting, which
+      C settles on its own, but whether "the runtimes agree on digits" is a
+      sentence anyone may repeat. `corpus/accept/inspect-floats` and
+      `corpus/accept/inspect-float32` are the vectors to run it against.
 
 - [x] **`String.fromFloat` and `inspect` disagree on four values, and R5 says
       they share an implementation** (§Y4, 2026-09-09). R5 pins `inspect` at

@@ -1,11 +1,13 @@
 # Shortest round-trip floats
 
-Status: **survey written 2026-09-09; §Y8's steps 1 to 4 are built and the port
-is done** (§Y10, §Y11, §Y12). `String.fromFloat` is Geng's own shortest
-round-trip digits laid out by R5, `Number::toString` is not called for a float
-anywhere in `core`, and **no row of `corpus/accept/inspect-floats` moved when
-the digits changed hands** — which is what the ordering was for. What is left is
-step 5, `Float32`'s variant, and Erlang's half of §Y2. The three questions that blocked the work were
+Status: **survey written 2026-09-09; all five of §Y8's steps are built**
+(§Y10, §Y11, §Y12, §Y14). `String.fromFloat` is Geng's own shortest round-trip
+digits laid out by R5, `Number::toString` is not called for a float anywhere in
+`core`, and **no row of `corpus/accept/inspect-floats` moved when the digits
+changed hands** — which is what the ordering was for. `Float32` has the same
+digits at 24 bits of mantissa and R5's scalar table is complete (D156), checked
+over **every one of the 2^32 bit patterns**. What is left is Erlang's half of
+§Y2, which wants an `erl`. The three questions that blocked the work were
 answered the day it was surveyed: match JavaScript's lower exponent threshold
 at −6, keep `String.fromFloat`'s contract separate from `inspect`'s, and write
 the arithmetic over 32-bit limbs rather than waiting on D2 — of which the third
@@ -678,6 +680,9 @@ constant, so it does not grow with anything.
 
 ### Y12.5 · What is left of §Y8
 
+*(Step 5 was done the same day, in §Y14, and the first bullet's guess about the
+tables was wrong: they are not a different pair.)*
+
 - **Step 5, `instance Inspect Float32`** and R5's `1.5f32` row, which needs
   Ryu's single-precision variant. The tables for it are a different pair and
   smaller; the algorithm is the same one at 24 bits of mantissa.
@@ -738,3 +743,238 @@ It is **not fixed**, because it is a change to what typechecks and that is a
 decision with its own number, its own corpus case and its own review. What the
 port did instead is annotate the one binding that tripped it, with a comment
 saying the annotation is load-bearing.
+
+---
+
+## Y14 · Single precision: §Y8's step 5 — **DONE, 2026-09-11 (D156)**
+
+The last of §Y8's five steps. `instance Inspect Float32` exists, R5's `1.5f32`
+row is built, and what makes it R5's row rather than a widening is
+`String.Ryu.decimal32`: Ryu at 24 bits of mantissa, whose digits are the
+shortest that read back **as a single**.
+
+Two rows of `corpus/accept/inspect-float32` are the whole of why this waited:
+
+```
+a tenth            0.1f32
+a tenth, widened   0.10000000149011612
+```
+
+Both name the same `Float32`; widening is exact, so the second is a true
+statement about the value. It is also the string an instance written over
+`String.fromFloat` would have pinned into a corpus case, which is what
+`m1b-int.md` §I17.4 Q4 refused to do a day before this existed.
+
+### Y14.1 · What it is, and the three places it is not the double
+
+`String.Ryu.decimal32` answers the record `decimal` answers, and
+`String.fromFloat32` lays it out with `place` — the same `place`, so R5's
+thresholds and R5's "a digit either side of the point" are one implementation
+and not two. 247 lines with their comments, transcribed from `f2d` in
+`ryu/f2s.c` the way §Y12.1's was from `d2d`, and **step 4 is not transcribed at
+all**: the removal loops are the double's, called with a narrower interval.
+
+Three things differ.
+
+- ***The tables are the double's***, which is §Y14.2 and the finding of this
+  step.
+- ***`q` is not backed off by one.*** `scaleUp` and `scaleDown` take one
+  decimal digit fewer than the exponent allows, so that the removal loop always
+  runs and the digit it rounds on is always a digit it removed. `f2d` does not,
+  and its reason is arithmetic this port does not have: one more digit would
+  need 33 bits, where the reference deliberately keeps to 32 because 32-bit
+  arithmetic is faster even on a 64-bit machine. The transcription follows it
+  regardless — a port that departs from the original is a port that has to be
+  argued about rather than read beside it — and what that costs is the third
+  difference.
+- ***So the digit to round on can be missing***, and when the loop will not run
+  — which `(vp - 1) / 10 <= vm / 10` is the test for — step 3 computes it: one
+  more `mulShift32`, one power of five lower, whose last digit is the one about
+  to be dropped. `Scaled` gained a `lastRemoved` field to carry it into step 4,
+  where it is always zero at double precision. That field is the only edit the
+  double's path took, and it is what makes step 4 shareable rather than a
+  fourth loop.
+
+`mulShift32` is the other thing that is genuinely smaller rather than merely
+narrower: a 26-bit mantissa times a 64-bit factor is two products that each fit
+in a `UInt64`, so there is no `umul128` and no carry to chase, and the low 32
+bits of the lower product are dropped without being computed.
+
+### Y14.2 · The tables cost nothing, because they are the double's
+
+§Y12.5 said "the tables for it are a different pair and smaller". They are not a
+different pair: they are **the top halves of the same two**. A 64-bit factor is
+a 128-bit one with its low half dropped, so both of Ryu's bitcounts come down by
+64 — 125 becomes 61 — and `pow5Hi` and `pow5InvHi` are read as they stand, at
+indices no larger than 47 and 30 where the double reaches 325 and 291.
+
+This is the reference implementation's own default build. `f2s_full_table.h`,
+the 78 dedicated 64-bit entries, is a compile-time option (`RYU_FLOAT_FULL_TABLE`)
+and not what ships; the shipped path indexes `DOUBLE_POW5_SPLIT[i][1]`. The
+survey's guess was the option, not the default.
+
+**One of the two takes a `+ 1`** — `DOUBLE_POW5_INV_SPLIT[q][1] + 1` — and
+leaving it out is a bug that costs 1,375,209 renderings their last digit. §Y14.5
+is how it was found and §Y12.3's opposite roundings are why it is there.
+
+What it means here is that **the single-precision half of R5 adds no table
+bytes at all**, and one better thing besides: a program that prints a `Float32`
+and never a `Float` links *half* the powers of five, because the low halves are
+reachable from nothing it calls. §Y14.4 is that measured.
+
+### Y14.3 · D156 · a non-finite `Float32` carries no suffix
+
+R5's suffix rule is that `inspect` at a sized numeric type produces a string the
+parser reads back as a literal of that width — `inspect 42i64` is `"42i64"` and
+that is a program. **D156 is that the rule stops where the literals stop.**
+`nan`, `infinity` and `-infinity` are what `inspect` writes at `Float32` as
+well as at `Float`, with no `f32` on them, because there is no literal for a
+non-finite value at any width: `nanf32` is not a spelling of anything, and A1
+gives every backend the same three values, at both widths, with no way to write
+one down.
+
+`-0.0f32` does carry the suffix. It is a literal, and a narrow zero against a
+wide one is the case the suffix was invented for — the rendering is the only
+place the width shows.
+
+The alternative was to suffix all four for consistency of the *type*, and what
+that buys is the one thing a suffix is for — telling a `Float32` from a `Float`
+in debug output — at the price of writing three strings no parser accepts. The
+rule that survives is R5's own: the suffix is the literal read back, so where
+there is no literal there is no suffix.
+
+### Y14.4 · What it cost, measured
+
+The same shape of measurement §Y12.4 made: one do-nothing program, printing one
+number, compiled by the fork.
+
+| the program prints | bytes | |
+|---|---|---|
+| an `Int` | 111,046 | no float formatting at all |
+| a `Float` | 171,171 | of which 26,965 is the four tables |
+| a `Float32` | **158,488** | of which **13,600** is *two* of them |
+| both | 184,406 | |
+
+The table bytes are the four array literals in the emitted JavaScript, which is
+26,965; with the `var` and the name around each, 27,163. §Y12.4's 27,147 is
+these same four tables counted a third way, and nothing below turns on which.
+
+Three things in that table.
+
+**A program that prints only a single is 12,683 bytes smaller than one that
+prints only a double**, which is §Y14.2 made visible: `pow5Lo` and `pow5InvLo`
+are reachable from `decimal` and from nothing `decimal32` calls, and the linker
+drops them.
+
+**Adding the second width to a program that already prints a double costs
+13,235 bytes**, and none of it is tables — it is the code, which is the only
+thing there was left to pay for.
+
+**And a program that prints a double and no single grew by 124 bytes**:
+171,047 before this step and 171,171 after. That is `Scaled`'s extra field and
+the seeded rounding digit threaded through step 4, which is the price of
+sharing the removal loops rather than writing them twice.
+
+### Y14.5 · Every `Float32` there is, and the two things that found
+
+§Y12.4 measured the double's digits over 3,401,688 values because there is no
+measuring all of them. At this width there is. `scripts/ryu-f32-sweep.py` runs
+the **compiled Gren** — the emitted module's export line replaced by an
+assignment, as §Y12.4 did, so what is called is `core` and not a transcription
+— over every one of the 2^32 bit patterns, sixteen shards wide, in about an
+hour:
+
+| property | failures |
+|---|---|
+| the rendering reads back as the same single | **0** |
+| it matches R5's grammar, and its form matches its own exponent | **0** |
+| nothing shorter reads back | **0** |
+| the digits are the nearest decimal of that length that reads back | **0** |
+
+over **4,278,190,080** values, which is 2^32 less the 2^24 patterns that are a
+`NaN` or an infinity and never reach Ryu.
+
+Two counts beside the zeroes, neither of them a failure and both explained in
+`scripts/ryu-f32-sweep.js`'s header. **66,052 exact ties**, where two decimals
+of the same length are equally near and Ryu takes the even one while
+`toPrecision` takes the larger — the same rule `Number::toString` follows. And
+**6 boundary cases**, where the nearest decimal of the answer's own length is
+outside the interval altogether and the answer is its neighbour: the three
+magnitudes `1.2621775e-29`, `1.5474251e26` and `1.2379401e27`, at both signs.
+Asking the same question of the 508 power-of-two patterns alone finds the same
+six, which is what says a power of two is the whole of that class — the interval
+below one is half as wide, which is what `mmShift` is.
+
+That is the second run. **The first found a bug in the port, and it is one the
+corpus could not have found.**
+
+***The reciprocal table needed a `+ 1` and did not have one.*** §Y14.2's finding
+is that the single-precision tables are the double's top halves, and that is
+true — but not *quite* as they stand. The reference's default build reads
+`DOUBLE_POW5_INV_SPLIT[q][1] + 1`, and the `+ 1` is not a fudge: §Y12.3's two
+formulas round opposite ways, the reciprocal **up**, because `mulShift` uses it
+to bound the interval from outside. Dropping the low half of an entry that was
+rounded up truncates it again and throws that rounding away, so the one has to
+be put back. The power table is truncated by design and wants nothing.
+
+Without it, **1,375,209 renderings of the 2^32 have a wrong last digit**, and
+600,742 of those do not read back at all. With it, none do. It is 0.03% of the
+range, on the `e2 >= 0` branch, at the values where the truncated product lands
+on a boundary — and every row of `corpus/accept/inspect-float32` passes either
+way, including the four that take that branch. A case cannot be written for
+this. A sample could have found it: three million random patterns would have
+turned up a thousand. What exhaustiveness buys is not the finding but what
+comes after it: the table above is a statement about every value, where §Y12.4's
+is a statement about 0.08% of them.
+
+***And the run found something that is not a bug at all***, which is §Y14.6.
+
+### Y14.6 · "Reads back" depends on what is reading, and JavaScript rounds twice
+
+R5 says the shortest decimal that **reads back as the same value**. Reads back
+through *what* turns out to be a question with two answers at this width, and
+the sweep asked it the wrong way first.
+
+At `0x15AE43FD` Geng renders `7.038531e-26`. The reference implementation
+renders the same digits, and they are right: the exact decimal lies strictly
+inside the interval of reals that round to that single, so a decimal → binary32
+conversion that rounds **once** — C's `strtof`, and what Ryu is written against
+— gives the value back. JavaScript cannot do that conversion. `Number(s)` rounds
+the decimal to a double and `Math.fround` rounds the double to a single, and
+twice is not once: the first rounding moves the value across the midpoint that
+the second one then rounds away from. `Math.fround(Number("7.038531e-26"))` is
+the *next* single up.
+
+So there are **two** bit patterns in the whole 2^32 — one magnitude,
+`0x15AE43FD`, at either sign — whose correct rendering this runtime cannot read
+back through the two functions it has. The sweep counts them rather than failing
+them, and decides "reads back" itself, by comparing the decimal with the
+interval's two midpoints as integers.
+
+**Nothing here changes the digits.** R5's contract is about decimal and binary,
+not about a particular parser, and a rendering chosen to survive JavaScript's
+double rounding would be a different string from every other backend's — which
+is the one thing R5 exists to prevent. What it changes is a sentence that was
+about to be written down: `String.fromFloat32`'s docstring says the round trip
+is `String.toFloat` and then `Float32.fromFloat`, and that pair is exactly the
+double rounding. It is wrong at those two and the docstring now says so.
+
+What it wants is `String.toFloat32`, a primitive that rounds once, and that is
+registered in `docs/open-items.md` rather than built here: it is a kernel
+function on every backend, C and the BEAM have one already (`strtof`,
+`binary_to_float/1` at 32 bits), and JavaScript needs the correction step that
+`Number` does not do. It is also the only way `inspect (parse s) == s` — S5's
+property, which R5's suffix exists for — can hold at `Float32` on this backend.
+
+### Y14.7 · What is left of §Y8
+
+§Y8 is done. What the survey left open and this did not close:
+
+- **Erlang's `float_to_list(F, [short])`**, unrun since §Y2 and still the thing
+  that decides how much of §Y2's argument survives. There is no `erl` in this
+  checkout.
+- The C spike still prints `%.17g` with R5's layout patched on (§Y10.2), for
+  §Y12.5's reason: `Generate.LowC` has no conversion primitives yet.
+- **D149's hole**, which §Y13 found and which this step did not touch. It cost
+  `decimal32` the same one annotation it cost `decimal` — `mmShift : UInt64`,
+  written out at both widths with the same comment.

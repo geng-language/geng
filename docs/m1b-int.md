@@ -2178,7 +2178,8 @@ here only because it is the first question anyone asks.
 both of D86's parsers, typed monomorphically, untouched by `classes.md` §0's
 defaulting; a literal **pattern** takes its width from the scrutinee and a
 suffix pins it there too; `inspect` renders R5's suffixed forms at three of the
-four widths; `corpus/accept/suffixed-literals` holds 28 rows of it and
+four widths (the fourth a day later, `m1b-ryu.md` §Y14);
+`corpus/accept/suffixed-literals` holds 28 rows of it and
 `geng fmt` returns every one of them unchanged.
 
 §I17 surveyed this before it was written and was right about the shape: the
@@ -2346,6 +2347,11 @@ function that produces them, and `String.fromFloat` produces the double's:
 `0.1 : Float32` would have rendered as `0.10000000149011612f32` and a corpus
 case would have pinned it. The `f32` rows of `accept/suffixed-literals` go
 through `Float32.toFloat` and say so.
+
+*(Written the next day, in `m1b-ryu.md` §Y14: `String.fromFloat32` is Ryu at 24
+bits of mantissa, the instance is over it, and those `f32` rows read back
+through `inspect` now. One of them still goes through `Float32.toFloat`, because
+the narrowing is what that row is for and `inspect 0.1f32` is `0.1f32`.)*
 
 **The three instances are not free the way a derived one is.** §G42.2 measured
 that a derived instance costs module Core and not a program, because a dead

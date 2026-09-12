@@ -44,11 +44,16 @@ out of it.
     do attach to a hex literal, because a hex literal is how a bit pattern is
     written and these are the types for bit patterns.
 
-`Float32` has no `Inspect` instance yet and the `f32` rows go through
-`Float32.toFloat`: R5's `1.5f32` is the shortest digits that round-trip *as a
-single*, and nothing in `core` produces those until Ryu's single-precision
-variant lands (§I17.4 Q4). Rendering them through the double's digits would
-pin a wrong answer into this file, which is the one thing R5 exists to prevent.
+The `f32` rows read back through `inspect` as of `m1b-ryu.md` §Y14, which is
+what §I17.4 Q4 said they would do once Ryu had a single-precision variant: a
+suffixed literal renders as a literal of the same width and the same value.
+The same value, not the same spelling -- `1.5e10f32` comes back as
+`15000000000.0f32`, which is R5's layout and the shortest decimal that reads
+back as that single, where the exact value it holds is `15000000512`.
+
+One row keeps the old route on purpose: "narrows at compile time" goes through
+`Float32.toFloat` and prints `0.10000000149011612`, because the narrowing is
+what that row is there to show and `inspect` now renders it as `0.1f32`.
 -}
 results : Array { name : String, value : String }
 results =
@@ -86,11 +91,11 @@ hexRows =
 
 floatRows : Array { name : String, value : String }
 floatRows =
-    [ { name = "f32 one and a half", value = showFloat32 1.5f32 }
-    , { name = "f32 from an integer literal", value = showFloat32 42f32 }
+    [ { name = "f32 one and a half", value = inspect 1.5f32 }
+    , { name = "f32 from an integer literal", value = inspect 42f32 }
     , { name = "f32 narrows at compile time", value = showFloat32 0.1f32 }
-    , { name = "f32 with an exponent", value = showFloat32 1.5e10f32 }
-    , { name = "f32 negative", value = showFloat32 -2.25f32 }
+    , { name = "f32 with an exponent", value = inspect 1.5e10f32 }
+    , { name = "f32 negative", value = inspect -2.25f32 }
     , { name = "a bare float literal still defaults to Float", value = inspect 0.1 }
     ]
 
@@ -154,6 +159,9 @@ classifyInt n =
             "other"
 
 
+{-| A `Float32` through the widening, which is exact, so what it prints is the
+single written out in full as the double it also is.
+-}
 showFloat32 : Float32 -> String
 showFloat32 f =
     String.fromFloat (Float32.toFloat f)
