@@ -90,6 +90,17 @@ function dyadic(x) {
   return { m: m | (1n << 52n), e: exp - 1075 };
 }
 
+// Whether `v` is exactly halfway between `ourD * 10^p` and `theirD * 10^p`,
+// which is the case the tie-break rule decides. It reduces to
+// `ourD + theirD == 2v / 10^p`, and it is done exactly for the reason §Y15.5
+// records: in doubles the two distances come out unequal in the last ulp at
+// values where they are exactly equal -- `0x39800000`, which is 2^-12 -- because
+// each decimal's own parse is rounded before the subtraction.
+function isTie(ourD, theirD, p, v) {
+  const d = dyadic(Math.abs(v));
+  return cmpDecDyadic(ourD + theirD, p, d.m, d.e + 1) === 0;
+}
+
 // `d * 10^p` against `m * 2^e`, exactly.
 function cmpDecDyadic(d, p, m, e) {
   let a = d;
@@ -204,7 +215,7 @@ for (let bits = start; bits < end; bits++) {
       }
     } else if (
       ourP === ref.p &&
-      Math.abs(ourX - Math.abs(v)) === Math.abs(theirX - Math.abs(v)) &&
+      isTie(ourD, ref.d, ourP, v) &&
       Number(p.digits[k - 1]) % 2 === 0
     ) {
       ties++;

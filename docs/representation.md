@@ -241,9 +241,11 @@ the same reason A9 ports fdlibm. This is required, not preferred:
   `0.10000000000000001`.
 - C has no shortest-round-trip formatter in its standard library.
 - JS (`Number.prototype.toString`) and Erlang (`float_to_list/2` with `short`,
-  OTP 24+) both have one, but they disagree on exponent rendering (`1e+21`
-  versus `1.0e21`), so delegating guarantees divergence in exactly the edge
-  cases the differential harness exists to catch.
+  OTP 24+) both have one, but they disagree on **when to write an exponent at
+  all**, so delegating guarantees divergence in exactly the edge cases the
+  differential harness exists to catch. Measured, 2026-09-12: the two choose
+  different forms for **1.2% of doubles**, because JavaScript switches on a
+  threshold and Erlang writes whichever form is shorter (`m1b-ryu.md` §Y15.2).
 
 Pinned form: shortest decimal that round-trips; always at least one digit each
 side of the point; scientific notation as `1.0e21` / `1.0e-7`, chosen when the
@@ -282,9 +284,17 @@ algorithm existed and the port would have something to be wrong against. **The
 port landed 2026-09-11 and not one of those 33 rows moved.** `String.Ryu` is the
 digits, `String.Ryu.Tables` is the 618 powers of five it multiplies by, and
 `String.fromFloat` does not call `Number::toString` at all any more. Validated
-over 3,401,688 doubles, against the compiled Gren itself: no rendering fails to
+over 3,401,741 doubles, against the compiled Gren itself: no rendering fails to
 read back, none violates the grammar above, and **none gains or loses a
 digit**.
+
+*That last clause was true as written and hid a fourth question it did not ask:
+a digit can be neither gained nor lost and still be the wrong one. At an exact
+tie two decimals of the same length both read back, and until 2026-09-12 the
+port took the larger where every other implementation takes the even one —
+750 of those doubles, and 0.19% of all `Float32`s. `m1b-ryu.md` §Y15.3 is the
+cause, which is §Y13's defect, and §Y15.5 is why two exhaustive sweeps had not
+seen it.*
 
 What a user notices is that **`String.fromFloat 123` is `"123.0"`**. A `Float`
 never looks like an `Int` any more, which is what "always at least one digit
@@ -294,11 +304,22 @@ debug rendering.
 **"Delegating cannot work" is true of the rendering and not of the digits.**
 `Number::toString` is shortest-round-trip by specification, and measured over
 299,876 random finite doubles not one rendering could lose a digit and still
-round-trip (§Y2). What JavaScript and Erlang disagree about is layout, which is
-this subsection's own example. The argument that survives unchanged is C: it has
-no shortest-round-trip formatter at all, so one has to be written whatever the
-other two do. Erlang's half is **unverified** — no `erl` in the checkout — and
-§Y8 says to run it before relying on the distinction.
+round-trip (§Y2). What JavaScript and Erlang disagree about is layout. The
+argument that survives unchanged is C: it has no shortest-round-trip formatter
+at all, so one has to be written whatever the other two do.
+
+**Erlang's half is measured as of 2026-09-12** (`m1b-ryu.md` §Y15), and it holds:
+over the 23 rows of `corpus/accept/inspect-floats` that a BEAM float can hold —
+the other three are `nan` and the infinities, which it cannot — and over the
+same 3,401,741 doubles §Y12.4 used, **Geng, JavaScript and Erlang produce the
+same digits every time**, and the layouts differ as above. The run also found
+that Geng did not: §Y13's defect had made Ryu's round-half-to-even rule
+unreachable, and 750 of those doubles rendered a last digit one too high until
+it was fixed. `scripts/ryu-erl-sweep.py` is the measurement.
+
+At `Float32` there is nothing to delegate to on the BEAM: it has no
+single-precision float, so `float_to_list` of a widened single is the double's
+digits and not the single's. That row's oracle is exhaustiveness (§Y14.5).
 
 ### Composites
 

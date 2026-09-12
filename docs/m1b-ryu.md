@@ -6,8 +6,13 @@ digits laid out by R5, `Number::toString` is not called for a float anywhere in
 `core`, and **no row of `corpus/accept/inspect-floats` moved when the digits
 changed hands** — which is what the ordering was for. `Float32` has the same
 digits at 24 bits of mantissa and R5's scalar table is complete (D156), checked
-over **every one of the 2^32 bit patterns**. What is left is Erlang's half of
-§Y2, which wants an `erl`. The three questions that blocked the work were
+over **every one of the 2^32 bit patterns**. **Erlang's half of §Y2 is measured
+as of 2026-09-12** (§Y15) — there was an `erl` in the checkout the whole time —
+and it found a wrong digit in the port: §Y13's defect had made Ryu's
+tie-to-even rule unreachable, so every exact tie rounded up. 750 of 3,401,741
+doubles and 0.19% of all singles. Fixed, and the digits now agree with both
+runtimes over every value either of them has been asked. The three questions
+that blocked the work were
 answered the day it was surveyed: match JavaScript's lower exponent threshold
 at −6, keep `String.fromFloat`'s contract separate from `inspect`'s, and write
 the arithmetic over 32-bit limbs rather than waiting on D2 — of which the third
@@ -89,6 +94,9 @@ versus `1.0e21`)" — and it is worth making the distinction load-bearing,
 because it changes what is urgent. **Erlang's half of that claim is unverified
 here**: there is no `erl` in this checkout, so `float_to_list/2` with `short`
 has not been run. It should be before §Y6's decision is taken.
+
+*(It was, on 2026-09-12, and the premise was false: there is an `erl`. The claim
+holds and the layout half is larger than this section guesses — §Y15.)*
 
 The claim that survives regardless is the third one: **C has no
 shortest-round-trip formatter in its standard library**, so the native backend
@@ -344,6 +352,11 @@ agree with JavaScript's and only its rendering differs. R5 asserts it and
 nothing here has checked it — there is no `erl` in this checkout. It does not
 block steps 1–3; it decides how much step 3 is worth, and it wants doing before
 anyone concludes from §Y2 that the runtimes agree on digits in general.
+
+*(Run on 2026-09-12 — §Y15. There was an `erl` in the checkout when this was
+written. It confirmed what this paragraph expected of the runtimes and found
+that Geng itself was the one disagreeing, which is not an outcome the survey
+allowed for.)*
 
 ## Y9 · Corpus obligations
 
@@ -650,6 +663,16 @@ of the range, which is where the subnormals and the shortening loop live:
 | the rendering matches R5's grammar | **0** |
 | **the digits are `Number::toString`'s digits** | **0** |
 
+***The third row was wrong, and §Y15 is where that is worked out.*** Run again
+over the same families against `Number::toString` itself, 750 of 3,401,741
+renderings differ — every one an exact tie, where §Y13's defect had made Ryu's
+round-half-to-even unreachable and the port rounded half up instead. What that
+row measured cannot be recovered, because the script was not kept; what
+replaces it is `scripts/ryu-erl-sweep.py`, which is in the repository and which
+compares three renderers rather than two. The two rows above stand: neither a
+round trip nor the grammar can see a last digit that is one out and still
+reads back.
+
 The third is the one the port exists to be held to, and it is the same
 measurement §Y10.2 made of the layout, now made of the whole thing. It is a
 stronger measurement than §Y10.2's in one way that matters: §Y10.2 measured a
@@ -688,7 +711,7 @@ tables was wrong: they are not a different pair.)*
   smaller; the algorithm is the same one at 24 bits of mantissa.
 - **Erlang's `float_to_list(F, [short])`**, still unrun and still the thing that
   decides how much of §Y2's argument survives. There is no `erl` in this
-  checkout.
+  checkout. *(There was. §Y15.)*
 - The C spike still prints `%.17g` with R5's layout patched on (§Y10.2). It
   could call this now, in the sense that the algorithm is portable Gren with no
   kernel under it but `f64_bits` — which is the point of having written it —
@@ -894,11 +917,20 @@ hour:
 over **4,278,190,080** values, which is 2^32 less the 2^24 patterns that are a
 `NaN` or an infinity and never reach Ryu.
 
+***Those four zeroes were true and one number beside them was not.*** This
+section first printed **66,052** ties, and that count — not the table — was the
+visible symptom of §Y15.3's defect: the port was rounding a tie up, which is
+`toPrecision`'s answer, so the sweep's fourth property never reached the branch
+that checks the tie-break and 8.3 million ties were silently counted as
+agreement. The count above is the rerun, on the fixed `core` and with an exact
+equidistance test. §Y15.5 is the whole of it, and the reason a gate over every
+value in the type still could not see the thing it was guarding.
+
 Two counts beside the zeroes, neither of them a failure and both explained in
-`scripts/ryu-f32-sweep.js`'s header. **66,052 exact ties**, where two decimals
-of the same length are equally near and Ryu takes the even one while
-`toPrecision` takes the larger — the same rule `Number::toString` follows. And
-**6 boundary cases**, where the nearest decimal of the answer's own length is
+`scripts/ryu-f32-sweep.js`'s header. **8,388,608 exact ties** — 2^23 — where two
+decimals of the same length are equally near and Ryu takes the even one while
+`toPrecision` takes the larger, which is the same rule `Number::toString`
+follows. And **6 boundary cases**, where the nearest decimal of the answer's own length is
 outside the interval altogether and the answer is its neighbour: the three
 magnitudes `1.2621775e-29`, `1.5474251e26` and `1.2379401e27`, at both signs.
 Asking the same question of the 508 power-of-two patterns alone finds the same
@@ -972,9 +1004,234 @@ property, which R5's suffix exists for — can hold at `Float32` on this backend
 
 - **Erlang's `float_to_list(F, [short])`**, unrun since §Y2 and still the thing
   that decides how much of §Y2's argument survives. There is no `erl` in this
-  checkout.
+  checkout. *(There was, and running it found the defect the next bullet says
+  this step did not touch. §Y15.)*
 - The C spike still prints `%.17g` with R5's layout patched on (§Y10.2), for
   §Y12.5's reason: `Generate.LowC` has no conversion primitives yet.
 - **D149's hole**, which §Y13 found and which this step did not touch. It cost
   `decimal32` the same one annotation it cost `decimal` — `mmShift : UInt64`,
   written out at both widths with the same comment.
+
+## Y15 · Erlang's half of §Y2 — **DONE, 2026-09-12**, and it found a wrong digit
+
+§Y2 split R5's first argument in two — digit generation and rendering — and
+measured the JavaScript half over 299,876 doubles. The Erlang half was left as
+an assertion in a document, here and in `representation.md` and twice in
+`open-items.md`, on the grounds that there was no `erl` in this checkout.
+
+**There was.** `devbox.json` has pinned `erlang 27` since `int64-migration.md`
+needed a BEAM to run `bench:beam` against, so `escript` sits in
+`.devbox/nix/profile/default/bin` beside `node` and `gren`, and the whole of
+what blocked this for three days was a sentence nobody checked. Nothing was
+installed to run what follows.
+
+`scripts/ryu-erl-sweep.py` is the measurement. Three renderers over one set of
+values — Geng's `String.fromFloat`, called out of the compiled `core` the way
+§Y12.4 and §Y14.5 call it, JavaScript's `Number.prototype.toString`, and
+Erlang's `float_to_binary(F, [short])` — with **every rendering reduced to
+`(sign, significant digits, exponent of the first digit)` by one function**, so
+that digits and layout are counted apart and a disagreement cannot be an
+artefact of three parsers. The values are the rows of the two `inspect` cases,
+which is what `open-items.md` asked for, and then §Y12.4's families again.
+
+### Y15.1 · R5's claim about digits holds
+
+`corpus/accept/inspect-floats` has 26 `inspect` rows. **Three of them have no
+BEAM float at all** — `nan`, `infinity` and `-infinity`, which is A1's whole
+subject and `arithmetic.md`'s: an Erlang float is finite or it is an exception.
+Of the 23 that remain, **23 agree on digits** and 20 on layout.
+
+Then §Y12.4's families, which is what "the same vectors" has to mean once the
+corpus is exhausted — three million from a 64-bit xorshift, every decade from
+10^-330 to 10^310 at five mantissas, and 200,000 bit patterns at each end of the
+range, less the patterns that are not finite non-zero doubles:
+
+| over 3,401,741 doubles | differ |
+|---|---|
+| Geng's digits vs Erlang's | **0** |
+| JavaScript's digits vs Erlang's | **0** |
+| Geng's digits vs JavaScript's | **0** |
+
+So R5's sentence survives, and §Y2's distinction with it: the runtimes agree on
+digits and disagree on layout, and it is now a measurement rather than a claim.
+
+**The table above is what the run says today, and not what it said first.** The
+three zeroes are the *fixed* port. The first pass had Geng disagreeing with both
+of the others — §Y15.3 — and the three-way shape is what made that finding cheap
+to read: two independent implementations agreeing with each other and not with
+us is a much narrower accusation than one oracle disagreeing.
+
+### Y15.2 · The layout disagreement is bigger than R5's example, and a different shape
+
+R5 says the two "disagree on exponent rendering (`1e+21` versus `1.0e21`)",
+which reads as a disagreement about how to spell an exponent. It is not. **The
+two runtimes disagree about when to write one at all, and by different kinds of
+rule.**
+
+JavaScript's rule is a threshold on the decimal exponent: scientific at ≥ 21 or
+≤ −7, which is §Y3's measurement and which R5 now matches exactly. Erlang has no
+threshold. `float_to_binary(F, [short])` writes **whichever of the two forms is
+shorter**, and a tie goes to the fixed one:
+
+| value | Geng / JavaScript | Erlang | why |
+|---|---|---|---|
+| `1.0e-4` | `0.0001` | `0.0001` | six characters each; the tie goes to fixed |
+| `1.5e-4` | `0.00015` | `1.5e-4` | seven against six |
+| `1.0e-6` | `0.000001` | `1.0e-6` | eight against six |
+| `1.0e14` | `100000000000000.0` | `1.0e14` | seventeen against six |
+| `1.2345678901234567e14` | `123456789012345.67` | `123456789012345.67` | eighteen against twenty-one |
+| `1.0e20` | `100000000000000000000.0` | `1.0e20` | R5's threshold has not fired yet |
+
+Over the same 3,401,741 doubles the two forms differ **39,361 times, 1.2%**, and
+the census says where: at first-digit exponents −6 to −4 and 15 to 20, four to
+five thousand in each decade, with a scattering of one or two per decade in
+between where a value with very few digits sits in the middle of the fixed
+range. The boundaries are not R5's, because Erlang is not answering R5's
+question.
+
+None of this changes a decision. It sharpens the argument: **delegating the
+*layout* to a runtime would diverge on more than one double in a hundred**,
+which is a stronger sentence than R5's example carries, and it is exactly the
+kind of divergence the differential harness exists to catch. The digits could
+have been delegated on the two backends that have them, and C is why they are
+not.
+
+### Y15.3 · The same run found a wrong digit in Geng, and §Y13's defect is the cause
+
+The first 20,000 values of the sweep turned up six where **Geng disagreed with
+both** JavaScript and Erlang, which are the two that agreed with each other.
+Over the whole set it is **750 of 3,401,741**, and every one of them is an exact
+tie:
+
+| the double, exactly | JavaScript and Erlang | Geng |
+|---|---|---|
+| `1394865425023536.25` | `1394865425023536.2` | `1394865425023536.3` |
+| `-167581363823776.125` | `-167581363823776.12` | `-167581363823776.13` |
+| `1712200237658961.25` | `1712200237658961.2` | `1712200237658961.3` |
+
+Two decimals of seventeen digits are equally near, both read back, and which one
+is *the* answer is a convention — **round half to even**, which is what
+ECMAScript specifies, what Erlang does, and what Ryu's reference implementation
+does. Geng was rounding half up.
+
+`removeExactly` has the rule, transcribed correctly from `d2s.c`:
+
+```gren
+lastRemoved =
+    if
+        afterZeros.vrIsTrailingZeros
+            && afterZeros.lastRemoved == 5
+            && remainderBy 2 afterZeros.vr == 0
+    then
+        4
+```
+
+**It was dead code.** The chain:
+
+1. `scaleUp` and `scaleDown` build their result as an unannotated `let` binding,
+   `base = { …, lastRemoved = 0, … }`. `lastRemoved` is the only field a bare
+   literal reaches, so `base`'s inferred type generalizes over it, and §Y13's
+   defect lowers a generalized numeric literal at `Int`. The emitted JavaScript
+   is `lastRemoved: 0` where every other `UInt64` in the record is `0n`.
+2. `exactLoop`'s first iteration asks `state.lastRemoved == 0`, which is
+   `Eq UInt64`'s method, which is `===`. **`0 === 0n` is `false`.**
+3. So `vrIsTrailingZeros` is cleared on the first iteration of the loop,
+   whatever it was, and the tie rule above can never fire.
+4. Every exact tie rounded up instead of to even.
+
+Nothing crashed. `open-items.md` says of this defect that "the failure is a
+runtime crash", and that is the *lucky* case: here the same `1n === 1` is
+`False` produced a wrong answer silently, in the one function the whole port
+exists to make identical across backends.
+
+**The fix here is an annotation** — `base : Scaled` in all four scaling
+functions, which stops the binding generalizing and pins the literal at
+`UInt64` — and it is the same workaround §Y13 applied to `mmShift`, with the
+same comment saying the annotation is load-bearing. The defect is still
+registered and still unfixed, and its item in `open-items.md` now says what it
+costs rather than only that it crashes. **The recommended answer has not
+changed and this is the second argument for it**: do not generalize a value
+binding whose type carries a class constraint.
+
+### Y15.4 · Erlang cannot answer R5's `Float32` row at all
+
+`open-items.md` named `corpus/accept/inspect-float32` as one of the two vector
+sets to run this against. It cannot be run: **the BEAM has no single-precision
+float.** `<<F:32/float>>` is a storage format, not a type — what comes back out
+of one is an ordinary double that happens to be a single's value — and
+`float_to_binary(F, [short])` of that double is the *double's* shortest digits.
+Those are not the single's, and that is the whole point of `decimal32` existing
+(§Y14):
+
+| row | Geng / R5 | Erlang, of the widened double |
+|---|---|---|
+| a tenth | `0.1f32` | `0.10000000149011612` |
+| a third | `0.33333334f32` | `0.3333333432674408` |
+| largest | `3.4028235e38f32` | `3.4028234663852886e38` |
+| 24 bits of mantissa | `16777216.0f32` | `16777216.0` |
+
+**7 of the 20 finite rows agree**, and they are the seven the two widths spell
+the same because the value is a small dyadic — `1.0`, `-42.0`, `1.5`, `-2.25`,
+both zeros and `16777216.0`. The other thirteen are the digits of a *different*
+number.
+
+So Erlang is an oracle for the double and not for the single, and R5's
+`Float32` row keeps the oracle §Y14.5 gave it: every one of the 2^32 patterns,
+checked against the interval arithmetic rather than against a runtime. The
+BEAM's own 32-bit facility is a parse (`binary_to_float/1` at 32 bits, which
+`open-items.md` already names as a candidate kernel for `String.toFloat32`) and
+not a render.
+
+### Y15.5 · The single-precision gate could not see the rule it was guarding
+
+`decimal32` shares `removeExactly` with `decimal`, so §Y15.3's defect was in
+the single-precision path too — and §Y14.5 ran **every one of the 2^32 bit
+patterns** through it and reported no digit failure at all. That is worth
+understanding, because that sweep is the strongest gate in this document.
+
+Its fourth property asks whether the digits are "the nearest decimal of that
+length that reads back", with `toPrecision` as the reference, **and it is only
+asked when the two disagree**. `toPrecision` is correctly rounded and rounds a
+half **away from zero**; Ryu rounds a half **to even**; so on a tie the two are
+meant to differ, and the sweep has a branch that accepts our answer when it is
+the even one. Under the defect Geng rounded half up — which is `toPrecision`'s
+answer — so the two agreed, the branch was never reached, and the case the
+branch exists to check never arose. **A property that only fires on
+disagreement cannot see a rule whose breakage causes agreement.**
+
+Measured, by rendering every 997th pattern through the compiled `core` before
+and after the fix: **8,347 of 4,291,064 sampled renderings move, 0.19%**, every
+one of them a last digit going from odd to even. Over the whole range that is
+the tie count the sweep now reports — **8,388,608, which is 2^23 exactly** —
+and the two arrive at the same number by different routes, because under the
+defect every tie matched `toPrecision` and so every tie is a rendering that
+moved.
+
+***And the rerun found two failures that were the gate's own.*** At
+`0x39800000` and its negation — the single `2^-12`, which is exactly
+`0.000244140625` — `0.00024414062` and `0.00024414063` are equidistant, so it is
+a tie and the even answer is right. The sweep decided equidistance by
+subtracting in **doubles**, where each decimal's own parse has already been
+rounded, and the two distances come out unequal in the last ulp. It is exact
+now — `ourD + theirD == 2v / 10^p`, compared as integers — which is the
+exactness the rest of that file already had for the interval, and it is the
+third thing in this document that a double could not be trusted to decide.
+
+Rerun whole, on the fixed `core` and with the exact test, all four properties
+are zero again over all 4,278,190,080 values, and the counts beside them are
+2^23 ties, the same 6 boundary cases and the same 2 that JavaScript's double
+rounding cannot read back. **The table in §Y14.5 stands as printed; the number
+under it did not.**
+
+### Y15.6 · What it leaves
+
+- **R5's sentence is a measurement now** at `Float`, in both halves: the digits
+  agree over 3,401,741 doubles and the layouts differ on 1.2% of them. The
+  `Float32` row keeps the oracle §Y14.5 gave it, because the BEAM has no single.
+- **§Y13's defect is twice as expensive as its item said** and still unfixed.
+  The port now carries six load-bearing annotations rather than two.
+- The C spike still prints `%.17g` with R5's layout patched on (§Y10.2), for
+  §Y12.5's reason: `Generate.LowC` has no conversion primitives yet.
+- Nothing here needed a decision number. The tie-break was never a choice —
+  `d2s.c` has it, ECMAScript specifies it and Erlang does it — it was a
+  transcription that a defect made unreachable.

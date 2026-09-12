@@ -1192,9 +1192,28 @@ from a run.
       an error — the honest answer while `Num` has no `fromInt`. It does not
       touch the rigid case, which still wants one of the two candidates above.
 
+      ***The failure is not always a crash, and that is worse*** (`m1b-ryu.md`
+      §Y15.3, 2026-09-12). The paragraph above says "the failure is a runtime
+      crash", which is the lucky half of `1n === 1` being `False`. The unlucky
+      half is a comparison that merely answers wrong. Ryu's `scaleUp` and
+      `scaleDown` build their result as an unannotated `base = { …,
+      lastRemoved = 0, … }`; the record generalizes over the one field a bare
+      literal reaches, the literal is lowered at `Int`, and the emitted
+      JavaScript holds `0` where every neighbouring `UInt64` holds `0n`. Then
+      `lastRemoved == 0` is `0 === 0n`, which is *false* rather than fatal, a
+      flag that should have stayed set is cleared, and **the round-half-to-even
+      rule in the shortest-round-trip printer became unreachable**. 750 of
+      3,401,741 doubles and 8.4 million of the 2^32 singles rendered with a
+      wrong last digit, through two gates that could not see it (§Y15.5).
+
+      So the blast radius is not only a crash on a line a user writes without
+      thinking. It is a silently wrong answer in a function whose entire
+      purpose is to be identical on every backend.
+
       Unfixed: it changes what typechecks, so it wants a decision number, a
-      corpus case and a review. Ryu's port works around it with one annotation
-      and a comment saying the annotation is load-bearing.
+      corpus case and a review. Ryu's port works around it with six
+      annotations now — `mmShift` at both widths and `base` in all four scaling
+      functions — each with a comment saying the annotation is load-bearing.
 
 - [x] ~~**Neither parser can carry a literal D2 admits**~~ — **done
       2026-09-11** (D153, `m1b-int.md` §I16). Two ceilings, one on each side of
@@ -1869,8 +1888,8 @@ from a run.
       round-trip. So "digit generation" and "rendering" are separate questions
       and the runtimes disagree on only the second — which R5's own wording
       says, and which means the format can be closed before the algorithm is
-      written (§Y6). Erlang's half of R5's claim is __unverified__: there is no
-      `erl` in this checkout.*
+      written (§Y6). Erlang's half of R5's claim was __unverified__ until
+      2026-09-12 and holds: §Y15.*
 
       *__R5's exponent threshold did not match itself__ (§Y3). It said
       scientific "below −5 or above 20"; JavaScript switches at ≥ 21 and ≤ −7.
@@ -2013,16 +2032,35 @@ from a run.
       `inspect (parse s) == s` needs to hold at `Float32`, which is the property
       S5 gives the suffix for.
 
-- [ ] **Erlang's `float_to_list(F, [short])` has never been run** (§Y2, §Y8,
-      2026-09-11). R5 asserts that JavaScript and Erlang produce the same
-      *digits* and differ only in how they lay them out, and §Y2 measured the
-      JavaScript half over 299,876 doubles. The Erlang half is an assertion in
-      a document: there is no `erl` in this checkout, so nothing has compared
-      `float_to_list(F, [short])` against the same vectors. It decides how much
-      of §Y2's argument survives — not whether Ryu was worth porting, which
-      C settles on its own, but whether "the runtimes agree on digits" is a
-      sentence anyone may repeat. `corpus/accept/inspect-floats` and
-      `corpus/accept/inspect-float32` are the vectors to run it against.
+- [x] ~~**Erlang's `float_to_list(F, [short])` has never been run**~~ — **done
+      2026-09-12** (`m1b-ryu.md` §Y15). "The runtimes agree on digits" is a
+      sentence anyone may repeat: over the 23 rows of
+      `corpus/accept/inspect-floats` a BEAM float can hold, and over the same
+      3,401,741 doubles §Y12.4 used, Geng, JavaScript and Erlang give the same
+      digits every time. `scripts/ryu-erl-sweep.py` is the measurement and it
+      keeps all three renderers, so the claim is re-checkable rather than
+      recorded.
+
+      ***There was an `erl` the whole time.*** `devbox.json` has pinned
+      `erlang 27` since `int64-migration.md` needed a BEAM for `bench:beam`, so
+      `escript` sits in the devbox profile beside `node` and `gren`. What
+      blocked this item for three days was a premise in a document that nobody
+      checked, and it was repeated here twice and in `representation.md` once.
+
+      *__What it found__ (§Y15.3): Geng's own digits were wrong at every exact
+      tie — 750 of the 3,401,741, and 0.19% of every `Float32` — because
+      D149's hole below had made Ryu's round-half-to-even rule unreachable.
+      Fixed in the port by annotation; the compiler defect is still open.*
+
+      *__The layout half is sharper than R5's example__ (§Y15.2): the two
+      runtimes do not merely spell an exponent differently, they choose the
+      form by different kinds of rule — JavaScript on a threshold, Erlang by
+      which string is shorter — and disagree on __1.2% of doubles__.*
+
+      *__`corpus/accept/inspect-float32` cannot be run against it at all__
+      (§Y15.4): the BEAM has no single-precision float, so what
+      `float_to_list` renders is the widened double's digits. 7 of its 20
+      finite rows agree, and those seven are the small dyadics.*
 
 - [x] **`String.fromFloat` and `inspect` disagree on four values, and R5 says
       they share an implementation** (§Y4, 2026-09-09). R5 pins `inspect` at
