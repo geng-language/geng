@@ -648,11 +648,14 @@ codepoint.
   missing one.
 
   *One thing did not survive a check: `bench/dependency-gap`'s `Chars.gren`
-  exists to show that a character literal drags in the kernel `Utils` chunk, and
-  it does not any more — a literal is a number. Trying to run it found something
-  else, which is that the bench project pins the published `core` 7.4.2 and the
-  fork cannot compile that at all, because stock's `Basics` declares `number` as
-  a type variable. Recorded in that directory's README and not fixed.*
+  existed to show that a character literal drags in the kernel `Utils` chunk,
+  and it does not any more — a literal is a number. Trying to run it found
+  something else, which is that the bench project pinned the published `core`
+  7.4.2 and the fork cannot compile that at all, because stock's `Basics`
+  declares `number` as a type variable. **That directory is deleted**: its other
+  program was spent too, for an unrelated reason, and its write-up is now
+  `m1a-js-on-core.md` §J10's last subsection. Four `bench/` projects are still
+  pinned to a `core` the fork rejects, which `open-items.md` registers.*
 - **`repl.py`: the `values` session's divergence record grew** the two rows
   §T12.2 measured.
 

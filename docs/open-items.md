@@ -171,18 +171,18 @@ from a run.
       noticed.
 
       A `bench/` project is an ordinary Gren application with a `gren.json`, and
-      five of them — `dependency-gap`, `deep-tail-recursion`,
-      `effect-managers`, `flags`, `ports` — name the **published**
-      `gren-lang/core` 7.4.2, while two — `append`, `equality` — name the
-      vendored one as a `local:` path. Each of those five has a README recipe
-      that builds the program twice, once with stock and once with the fork,
-      because comparing the two emitters was the point at M1a. **That recipe
-      can no longer run**: the fork's frontend rejects stock's `core` (measured
-      2026-09-12 on `bench/flags` and `bench/dependency-gap` — `Basics` there
-      declares `number`, which D144's `Num` class replaced), and stock's
-      frontend rejects the fork's `core` (classes, `@prim`, D2's types). One
-      `gren.json` cannot serve both, so every one of these projects has to pick
-      a compiler.
+      four of them — `deep-tail-recursion`, `effect-managers`, `flags`,
+      `ports` — name the **published** `gren-lang/core` 7.4.2, while two —
+      `append`, `equality` — name the vendored one as a `local:` path. Each of
+      those four has a README recipe that builds the program twice, once with
+      stock and once with the fork, because comparing the two emitters was the
+      point at M1a. **That recipe can no longer run**: the fork's frontend
+      rejects stock's `core` (measured 2026-09-12 on `bench/flags` and on
+      `bench/dependency-gap` before it was deleted — `Basics` there declares
+      `number`, which D144's `Num` class replaced), and stock's frontend
+      rejects the fork's `core` (classes, `@prim`, D2's types). One `gren.json`
+      cannot serve both, so every one of these projects has to pick a
+      compiler.
 
       Nothing depends on them running, which is why this is registered rather
       than fixed: the corpus and the six other harnesses are the gate, and
@@ -191,21 +191,23 @@ from a run.
       worth being able to take again. `append` and `equality` already answered
       yes and point at the fork.
 
-      **`bench/dependency-gap` is the one where the answer looks like "no", and
-      it is a separate question**: both of its programs were written to expose
-      a dependency the emitter needs and the linker does not record, and as of
-      2026-09-12 neither one does. `Chars.gren` reached the kernel `Utils`
-      module through `_Utils_chr`, and a character literal is a number now
-      (§T12). `Unboxed.gren` reached `Basics.identity` through `Opt.Box` under
+      **`bench/dependency-gap` was the one where the answer was "no", and it is
+      deleted** (2026-09-12): both of its programs were written to expose a
+      dependency the emitter needs and the linker does not record, and neither
+      one did any more. `Chars.gren` reached the kernel `Utils` module through
+      `_Utils_chr`, and a character literal is a number now (§T12).
+      `Unboxed.gren` reached `Basics.identity` through `Opt.Box` under
       `--optimize`, and the fork does not: `Core.Lower.Expression` eta-expands
-      a constructor used as a value, and `Generate.CoreJS.Expression.ctorDefinition`
-      writes the identity function out inline rather than referring to
-      `Basics.identity` — a documented choice, taken so that a constructor
-      definition refers to nothing. `harness/deps-gap.py`, which was the check,
-      went with `Generate.FromCore` at §J18. So the directory is a record whose
-      question has no sides, whose check is deleted, and whose two examples are
-      both spent, for two unrelated reasons. Deleting it and keeping the
-      reasoning in `m1a-js-on-core.md` §J10 is the proposal.
+      a constructor used as a value, and
+      `Generate.CoreJS.Expression.ctorDefinition` writes the identity function
+      out inline rather than referring to `Basics.identity` — a documented
+      choice, taken so that a constructor definition refers to nothing.
+      `harness/deps-gap.py`, which was the check, went with `Generate.FromCore`
+      at §J18. A record whose question has one side, whose check is deleted and
+      whose two examples are both spent is worse than the sentence it was
+      evidence for, so the write-up moved into `m1a-js-on-core.md` §J10 — its
+      last subsection, which carries what the README said, what the probes
+      actually showed, and the three reasons the directory went.
 
 ### M1a — before the lowering
 

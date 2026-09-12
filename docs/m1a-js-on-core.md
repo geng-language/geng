@@ -540,7 +540,8 @@ name `_Utils_chr`.
 (C8, `m1b-str.md` §T12), so a character literal is a number and names nothing.
 The hole is not — what it was about is a backend reaching for a kernel module
 that no Core node mentions, and the answer stays whatever this section decided.
-`_Utils_chr` is simply no longer an example of it.*
+`_Utils_chr` is simply no longer an example of it, and the subsection at the end
+of this one is where its probe went.*
 
 **2. `Basics.identity`, behind an unboxed constructor.** One constructor with one
 field is `Can.Unbox`, and under `--optimize` an unapplied constructor *is* the
@@ -550,6 +551,14 @@ in `registerCtor`; Core did not. **Not a hole**, and the reason is structural: a
 definition that names the constructor depends on the constructor, whose node is
 an `Opt.Box`, and `Generate.JavaScript` pulls `Basics.identity` in when it emits
 one. No program can lose it.
+
+*And the fork does not make the reference at all, which is a stronger statement
+than "not a hole" and was decided on other grounds:
+`Core.Lower.Expression` eta-expands a constructor used as a value, so every
+`ECtor` is saturated, and `Generate.CoreJS.Expression.ctorDefinition` writes the
+identity function out inline rather than naming `Basics.identity` — so that a
+constructor definition refers to nothing and needs no place in the link order.
+The dependency this item is about cannot arise here.*
 
 Both are now recorded, by `Generate.FromCore.need`, and both unconditionally —
 the graph is built once and the mode is chosen after it, which is exactly what
@@ -606,9 +615,10 @@ The measurement runs both ways, and this direction is larger: 225 definitions,
   (One case needed a second recorded line: `Mode.Prod` throws a link to a hints
   page where dev mode throws a sentence, on every target, so
   `accept/int-mod-by-zero` records both.)
-- **Two probes that failed to break** — `bench/dependency-gap`. Its README is
-  the write-up: neither name can be lost by any program those probes could be
-  made into, which is how the second item above stopped being a hole.
+- **Two probes that failed to break**, and the subsection at the end of this
+  one is their write-up: neither name can be lost by any program those probes
+  could be made into, which is how the second item above stopped being a hole.
+  They lived in `bench/dependency-gap`, which was deleted 2026-09-12.
 - **The Core goldens do not move**, since none of this touches the Core.
 
 ### What it leaves
@@ -616,6 +626,54 @@ The measurement runs both ways, and this direction is larger: 225 definitions,
 `keepDeps` is now four lines that apply to `main`. It goes away entirely when
 ports and effect managers are lowered (§J3 item 5) — the flags decoder is
 `Optimize.Port`'s work, and that is the same body of work.
+
+### The two probes, and what became of them
+
+`bench/dependency-gap` held two programs written to make a missing dependency
+*visible* — `Unboxed.gren`, an unboxed constructor used as a value under
+`--optimize`, and `Chars.gren`, a character literal in a program that reached
+the kernel `Utils` module no other way. Each was the smallest program that names
+the thing and, as far as a `main : String` on the node platform allows, nothing
+else that would reach it. **The directory was deleted 2026-09-12**; this is its
+write-up, and the answer it gave is the reason both items above say what they
+say.
+
+Both programs ran, and both ran before `Generate.FromCore` recorded either
+dependency — which is the result and not a disappointment:
+
+- **`Basics.identity` was never missing**, for the structural reason item 2
+  gives: the route from a definition to the identity function goes through the
+  constructor's own node.
+- **The kernel `Utils` module was never missing *here*, and the probe could not
+  make it be.** Replacing `'x'` with `"x"` left the emitted JavaScript defining
+  `_Utils_chr` anyway, because every program that links `core` reached that
+  chunk through equality, comparison or append. That was a fact about the
+  programs rather than about the compiler, so the dependency was recorded
+  regardless: the emitter named `_Utils_chr` and something had to say so.
+
+What carries the two names now is `Core.Program.link` — `Basics.identity`
+through `ctorDefinition`, and a kernel chunk through the edges C16 puts in the
+linker's input — and what *checked* the two dependency sets against each other
+was `harness/deps-gap.py`, which went with `Generate.FromCore` at §J18.
+
+So the directory was deleted rather than repaired, and three things had to be
+true at once for that to be the right answer:
+
+1. **The comparison it served has one side.** §J18 retired the pipeline that
+   disagreed, and the check went with it.
+2. **Both examples are spent, for unrelated reasons.** A character literal is a
+   number (§T12) and names no kernel module; the fork's `ctorDefinition` never
+   refers to `Basics.identity`.
+3. **It could not be built.** Its `gren.json` named the published
+   `gren-lang/core` 7.4.2, which the fork's frontend rejects — `Basics` there
+   declares `number`, which D144's `Num` class replaced. Measured 2026-09-12,
+   and it is not the only `bench/` project in that position; `open-items.md`
+   registers the rest.
+
+A record that cannot run and no longer illustrates its point is worse than the
+sentence it was evidence for. The sentence is this section: a dependency the
+emitter needs and the linker does not record is a way for a program to break,
+and the way to find one is to compare two sets rather than to reason about one.
 
 ## J11 · Step 5, done: effect managers are Core — **DECIDED (D83)**
 
