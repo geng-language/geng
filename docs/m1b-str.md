@@ -280,6 +280,14 @@ Producing them would make `String` the first non-arithmetic primitive to exist i
 Core — ahead of `debug_log`, whose own §G46.5 argument for waiting is that
 `Generate.CoreJS.Prim` has no case for any of them.
 
+*Half of that is spent. Step 1 made `char_to_i32` and `i32_to_char` live
+(§T12.1), so the first non-arithmetic primitive already exists and `String`
+would not be it. What survives is the narrower half — `Generate.CoreJS.Prim`
+still has no case for any of the 14 and `Canonicalize.Prim` no type for them —
+and a second reason §T13.4 adds: C13's table says what `str_cmp` does and not
+what it returns, so producing it means inventing a signature. The
+recommendation stands, and step 2 shipped a kernel function instead (§T14).*
+
 What D8 *does* owe C13 is that the API it settles on is expressible in those 14
 operations. §T4's question is exactly that test: an offset model that needs
 `getUnit` needs a primitive C13 does not have, and one built on `SFoldl`/`SFoldr`
@@ -344,9 +352,9 @@ this document.
 1. **`Char` is a codepoint on JS** (C8, §T3). The flag day, alone. Turns
    `accept/char-fromcode-invalid` green and gives `char-fromcode-maybe` its first
    target.
-2. **`compare` is codepoint order** (D8). `Ord String` stops calling
-   `_Utils_cmp`. Independent of every table and of step 1, and it turns the
-   oldest of the three red cases green.
+2. **`compare` is codepoint order** (D8) — **done** (§T14). `Ord String` stops
+   calling `_Utils_cmp`. Independent of every table and of step 1, and it turns
+   the oldest of the three red cases green.
 3. **An index is a codepoint index** (§T2). `firstIndexOf`, `lastIndexOf` and
    `indices`, against `accept/string-index-units`, which this survey wrote and
    which is a recorded divergence on all five targets until this step lands.
@@ -372,7 +380,7 @@ U6's list, with what is done and what this survey adds:
 |---|---|
 | `accept/string-case-mapping` | written, red on every target; green at step 4. Its last row still needs the pinned version to exist |
 | `accept/string-trim-whitespace` | written, red on every target; green at step 4 |
-| `accept/string-compare-codepoint-order` | written, red on every target; green at step 2 |
+| `accept/string-compare-codepoint-order` | **green on the four geng targets 2026-09-12** (§T14); `stock-gren` alone in its `divergence.txt` |
 | `accept/char-predicates-ascii` | written and green; protects an answer already right |
 | `accept/char-astral` | written and green |
 | `accept/char-fromcode-invalid` | written, skipped everywhere; green at step 1 |
@@ -696,7 +704,7 @@ next.
 
 ---
 
-## T13 · Step 2 · `compare` at a `String`, prepared — **measured, not built**
+## T13 · Step 2 · `compare` at a `String`, prepared — **measured; built at §T14**
 
 Step 2 of §T10 is one instance body. This section is what was measured before
 writing it: where the comparison actually happens, what four implementations of
@@ -838,3 +846,131 @@ Stated as expectations, to be checked against what happens:
   equal-length BMP case, which it will not.
 - Nothing else. `compare` is not in the Core the frontend emits for a case, and
   no other harness reads a string's order.
+
+---
+
+## T14 · Step 2 · `compare` at a `String` is codepoint order — **DONE, 2026-09-12**
+
+One instance body and one kernel function, which is what §T13 said it would be.
+`Ord String`'s method was `Gren.Kernel.Utils.compare`; it is
+`Gren.Kernel.String.compare` now, and that one is §T13.3's `guarded` — a
+surrogate test on both strings, native `<` when neither has one, a code-unit
+scan and `codePointAt` at the first difference when either does.
+
+Nothing else moved. Everything that orders a `String` routes through the class
+method (§T13.1), so `<`, `min`, `Array.sort`, `Dict` and `Set` are right
+because the instance is, and none of them was edited.
+
+### T14.1 · It returns an `Order`, and it is called `compare`
+
+§T13.3 left this open: the kernel function returns `-1`/`0`/`1` and the instance
+does a `when`, or it returns `Basics.LT`/`EQ`/`GT` and the instance is one call.
+The second, for the reason `Utils.js` already demonstrates — that file has both,
+and the convention there is the one to copy: `_Utils_cmp` is the `Int` and
+`_Utils_compare` is the `Order` the instances name. So this is
+`_String_compare`, not `_String_cmp`, and `Gren/Kernel/String.js` gains
+`import Basics exposing (LT, EQ, GT)`, which is the one kernel import §T13.3
+priced.
+
+That is why the link summaries say `String.compare` where §T13.5 predicted
+`String.cmp`. The second prediction in that sentence was wrong in a more
+interesting way, and §T14.3 has it.
+
+### T14.2 · The guard is exact, and now there is evidence as well as an argument
+
+§T13.3's argument is still the reason to believe it: UTF-16 code unit order and
+codepoint order can disagree only when a surrogate is involved, because a
+surrogate pair's lead unit is in 0xD800–0xDBFF, below 0xE000–0xFFFF. A string
+with no code unit in the surrogate range sorts identically either way.
+
+An argument is not a check, though, and the benchmark's fifteen stated pairs
+only say a candidate handles the cases the file's author thought of. So
+`bench/js_string_cmp.js` gained a fuzz: random strings over an alphabet that
+straddles every boundary that matters — U+D7FF and U+E000 either side of the
+surrogate block, the non-characters, the first and last astral codepoints —
+checked against `Array.from`, which is codepoint order by construction, with
+three pairs in ten built so that one string extends the other, because a shared
+prefix running out is the branch the stated rows reach exactly once. Every
+ordered pair of the alphabet and of two-character strings over it is exhaustive
+on top of that.
+
+**457,600 pairs each, and `scan`, `guarded` and `codepoints` agree with the
+reference on all of them and are antisymmetric on all of them.** `native` is
+wrong on 43,951 — which is the one number in this section worth keeping, because
+it is what "invisible in ordinary use" costs once a program holds text that is
+not Latin: 9.6% of the pairs, over an alphabet four of whose fifteen characters
+are astral.
+
+Re-running the timings on the harness's node (22.22.3, under devbox, which is
+the node the fork runs) reproduces §T13.2 closely: 24.6 ns/cmp for `guarded` on
+short ASCII, 30.0 on the long-shared-prefix shape where `scan` is 108.8, and
+7.2 ms for the 100 sorts against `scan`'s 23.0 — 2.5× native against 9.2×.
+
+The decision does not depend on that runtime, but the margin does, and it is
+worth writing down which number is which. On node 18.19.1 the same file gives
+`guarded` 39.4 ns and `scan` 99.2 on that shape — 1.8× native against 4.4×. So
+`guarded` is 3.6× faster than `scan` on node 22 and 2.5× faster on node 18, and
+in the sort 3.2× and 2.4×. It wins on both; the eight-fold-against-native figure
+§T13.2 quoted for `scan` is a node 22 number and node 18 shows half of it. What
+is stable across the two is the ordering and the reason for it: `scan` pays an
+interpreted loop per unit of the shared prefix and `guarded` pays two native
+regex scans instead.
+
+### T14.3 · What the gates say
+
+- **`run.py`: 365 case-runs, 292 pass, 24 known divergences, 49 skips, no
+  failures.** It was 288 and 28. The four are one case on four targets:
+  `accept/string-compare-codepoint-order` named all five and names `stock-gren`
+  alone now, which is the shape `accept/char-compare-codepoint-order` has had
+  since §T12.7 and for the same upstream defect, `core#143`. No other case moved
+  in either direction.
+- **`core-golden.py`: 55 items updated.** `deps.sha256` moves for
+  `gren-lang-core.String`, as predicted. The `link/*.txt` prediction was wrong:
+  51 of them **gain** a line rather than swapping one — each one's `missing N`
+  becomes `N + 1`, with `String.compare <- String.$i$Ord$String$compare` added
+  and `Utils.compare` still sitting there. Of course it is: `Utils.compare` is `Ord Int`'s
+  method too, and `Ord Int` is reached by every program that has a number in it.
+  `bindings` is unchanged in all 51, and no case's Core changed — `compare` at a
+  `String` is a call to a class method in the IR either way, and which kernel
+  name the instance body reaches is a `core` question, not a Core one.
+- **`wire.py`: 118 modules, clean, and its `SIZES.txt` moves by one byte** —
+  the *text* line, not the encoded one. That is the interning working: the wire
+  writes a kernel reference as a module index and a name, `Gren.Kernel.String`
+  was already in `String`'s Core (`append`, `join`, `popFirst` and a dozen
+  more), and the name is `compare` either way, so the encoding is unchanged; the
+  `Core.Pretty` text spells the module out and `String` is one character longer
+  than `Utils`.
+- **`fmt.py` (55 items, no Core moved), `cache.py` (54 cases built twice,
+  byte-identical), `spike.py` (7 programs) and `repl.py` (20 comparisons, the
+  same 20 known divergences): all unchanged.** The spike is
+  untouched for the reason §T13.4 gives: this is a kernel function and not a
+  primitive, so there is no new `geng_prim_*` for its `absent` list to be empty
+  of.
+
+### T14.4 · `_Utils_cmp`'s array walk is now unreachable from Gren
+
+§T13.1 predicted it and it holds. Four instance bodies still name
+`Gren.Kernel.Utils.compare`, checked across the five vendored trees: `Ord Int`,
+`Ord Bool`, `Ord Char` and `Ord Float`'s non-NaN branch. Every one of them hands
+it a JavaScript number or boolean, so every one takes the `typeof x !== "object"`
+line, and the `for` loop underneath — the array walk, plus the `x.length -
+y.length` at the end — has no caller: `Ord (Array a)` is written in Gren over
+the element's witness, and the six kernel functions that could still reach it
+(`_Utils_lt`/`le`/`gt`/`ge`, `_Array_sort`, `_Array_sortBy`) are the ones §T13.1
+found unreferenced.
+
+So `_Utils_cmp` is a three-line numeric comparison wearing a walker's shape.
+Saying so is this step's contribution; deleting it belongs with the six, and
+neither is step 2's work.
+
+### T14.5 · What step 2 does not touch
+
+The three tables still do not exist, so `toUpper`, `trim` and `Inspect`'s
+printable test are still JavaScript's answers rather than Unicode's.
+`firstIndexOf`, `lastIndexOf` and `indices` still answer in code units (§T2,
+`core#148`) — that is step 3 and it is independent of this one. Graphemes still
+do not exist. The `*Units` family is still in `core` and still hands out a number
+that is not a `Char` (§T12.5). And D8 still does not produce the `str_*`
+primitives (§T6, §T13.4): when a backend that is not JavaScript needs this
+comparison, `str_cmp` is where it goes and this kernel function is what it
+replaces.

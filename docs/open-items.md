@@ -1385,7 +1385,7 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **step 1 of six is done**). The survey measures what is true
+      2026-09-12; **steps 1 and 2 of six are done**). The survey measures what is true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
       `compare` becomes codepoint order; an index becomes a codepoint index; the
@@ -1429,18 +1429,33 @@ from a run.
       other three are untouched: the parser's offset model, which Unicode
       version to pin, and what `Cli/Report.gren` should call.*
 
-      *__Step 2 is measured and not written__ (§T13, 2026-09-12). It is one
-      instance body — `Ord String`, which everything else routes through — and
-      the question was what it should call. `bench/js_string_cmp.js` answers it:
-      a surrogate prescan with a native `<` fast path is 2.0–2.4× the wrong
-      answer's cost and flat across shapes, where the obvious unit scan is 8.7×
-      on keys with a long shared prefix, which is the shape a compiler's
-      `Dict String v` holds. Not `str_cmp`: §T6 still says D8 does not produce
-      the `str_*` primitives, and this one would force a decision about its
-      return type that step 2 does not need. The section also found six kernel
-      functions no `.gren` file names — `_Utils_lt`/`le`/`gt`/`ge`,
+      *__Step 2 is done__ (§T13 measured it, §T14 built it, 2026-09-12). One
+      instance body and one kernel function: `Ord String` names
+      `Gren.Kernel.String.compare` instead of `Gren.Kernel.Utils.compare`, and
+      that one is a surrogate test on both strings, native `<` when neither has
+      one, a unit scan and `codePointAt` when either does — 2.5× the wrong
+      answer's cost against the obvious unit scan's 9.2× on keys with a long
+      shared prefix, which is the shape a compiler's `Dict String v` holds.
+      `accept/string-compare-codepoint-order` named all five targets and names
+      `stock-gren` alone now, the same shape and the same upstream defect
+      (`core#143`) as the `Char` half. Everything that orders a `String` routes
+      through the class method, so `<`, `Array.sort`, `Dict` and `Set` came with
+      it and nothing else was edited. Not `str_cmp`: §T6 still says D8 does not
+      produce the `str_*` primitives, and this one would force a decision about
+      its return type that step 2 did not need. `bench/js_string_cmp.js` gained
+      a fuzz against `Array.from` — 457,600 pairs, which is what makes the
+      transcription into the kernel trustworthy rather than merely argued.
+      __Steps 3 and up remain__, and step 3 is independent of everything done so
+      far.*
+
+      *__And two things registered on the way, neither of them step 2's work__:
+      six kernel functions no `.gren` file names — `_Utils_lt`/`le`/`gt`/`ge`,
       `_Array_sort`, `_Array_sortBy` — dead since D131 made `Ord` a class and
-      `sort` became `sortWith compare`.*
+      `sort` became `sortWith compare` (§T13.1); and `_Utils_cmp`'s array walk,
+      which is now unreachable from Gren, because the four instances that still
+      name `Utils.compare` (`Ord Int`, `Ord Bool`, `Ord Char`, `Ord Float`'s
+      non-NaN branch) all hand it a number or a boolean and take its first line
+      (§T14.4).*
 
 - [ ] **A `\u{...}` escape may name a surrogate, and the two frontends now
       disagree about it** (§T12.4, 2026-09-12). The Haskell parser accepts
@@ -1976,6 +1991,17 @@ from a run.
       when it lands. What it needs first is a number: the item below says what
       `Ord` costs has never been measured, and a three-way branch is a smaller
       prize than a stack machine was.
+
+      *__Two of the four are gone and the `__DEBUG` arm with them__, for reasons
+      that were not this item's. `Ord Char` still calls `Utils.compare` but a
+      `Char` is a number now, so the boxed-`Char` arm is deleted and there is no
+      mode-aware primitive left to write (§T12). `Ord String` calls
+      `Gren.Kernel.String.compare` as of 2026-09-12, because `<` was the wrong
+      order and not merely a dispatch away (`m1b-str.md` §T14). What is left is
+      `Ord Int`, `Ord Bool`, `Ord Char` and `Ord Float`'s non-NaN branch —
+      every one of them handing `_Utils_cmp` a number or a boolean, so the array
+      walk underneath is now unreachable in fact and not only in argument
+      (§T14.4).*
 
 - [ ] **A built record witness is rebuilt at every use** (§G38.4, 2026-09-09).
       `Type.Resolve` builds one witness expression per site that needs one, so

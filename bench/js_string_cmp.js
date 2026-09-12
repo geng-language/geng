@@ -25,6 +25,10 @@
 // they are also what a `Dict String v` in this compiler holds.
 //
 // Run: node bench/js_string_cmp.js
+//
+// `guarded` is what shipped, 2026-09-12: `_String_compare` in
+// `Gren/Kernel/String.js` is this body with `Basics.LT`/`EQ`/`GT` in place of
+// -1/0/1 (§T14). The fuzz below is why the transcription is trusted.
 
 const REPS = 5;
 
@@ -107,6 +111,98 @@ function check() {
   return bad;
 }
 
+// ---------- correctness, past the rows a human thought of ----------
+//
+// Fifteen stated pairs say a candidate handles the cases this file had in mind.
+// They cannot say it handles the ones it did not. So: random strings over an
+// alphabet that straddles every boundary that matters — the last BMP unit before
+// the surrogate block, the first after it, the non-characters, the ends of the
+// astral range — checked against `Array.from`, which is codepoint order by
+// construction. Three in ten pairs are built so that one string extends the
+// other, because a shared prefix running out is the branch the stated rows reach
+// exactly once.
+
+const ALPHABET = [
+  "",
+  "a",
+  "b",
+  "A",
+  "\u{D7FF}", // last unit below the surrogate block
+  "\u{E000}", // first above it
+  "\u{FFFD}",
+  "\u{FFFE}",
+  "\u{FFFF}",
+  "\u{10000}", // first astral
+  "\u{10001}",
+  "\u{1F600}",
+  "\u{10FFFF}", // last
+  "\u{E9}",
+  "\u{4E2D}",
+];
+
+function reference(a, b) {
+  const xs = Array.from(a);
+  const ys = Array.from(b);
+  const n = xs.length < ys.length ? xs.length : ys.length;
+  for (let i = 0; i < n; i++) {
+    const p = xs[i].codePointAt(0);
+    const q = ys[i].codePointAt(0);
+    if (p !== q) return p < q ? -1 : 1;
+  }
+  return xs.length === ys.length ? 0 : xs.length < ys.length ? -1 : 1;
+}
+
+function randomString(maxChars) {
+  let s = "";
+  const k = Math.floor(Math.random() * (maxChars + 1));
+  for (let i = 0; i < k; i++) {
+    s += ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+  }
+  return s;
+}
+
+const FUZZ_ROUNDS = 400000;
+
+function fuzz() {
+  // Every ordered pair of the alphabet and of two-character strings over it,
+  // which is exhaustive at the sizes where exhaustive is possible.
+  const small = ALPHABET.slice();
+  for (const x of ALPHABET) {
+    for (const y of ALPHABET) small.push(x + y);
+  }
+
+  let bad = 0;
+  let pairs = 0;
+  for (const [name, f] of CANDIDATES) {
+    let wrong = 0;
+    let asym = 0;
+    let n = 0;
+    for (const a of small) {
+      for (const b of small) {
+        n++;
+        if (f(a, b) !== reference(a, b)) wrong++;
+        if (f(a, b) !== -f(b, a)) asym++;
+      }
+    }
+    for (let t = 0; t < FUZZ_ROUNDS; t++) {
+      const a = randomString(6);
+      const b = Math.random() < 0.3 ? a + randomString(2) : randomString(6);
+      n++;
+      if (f(a, b) !== reference(a, b)) wrong++;
+      if (f(a, b) !== -f(b, a)) asym++;
+    }
+    pairs = n;
+    const label =
+      wrong === 0 && asym === 0
+        ? "agrees"
+        : `${wrong} WRONG, ${asym} not antisymmetric`;
+    console.log(`${name.padEnd(16)} ${label}`);
+    if (name !== "native (wrong)") bad += wrong + asym;
+  }
+  console.log(`(${pairs.toLocaleString()} pairs each)`);
+  return bad;
+}
+
 // ---------- workloads ----------
 
 function ascii(n, prefix) {
@@ -169,7 +265,13 @@ function sorting(strings, cmp) {
 console.log(`node ${process.version}, best of ${REPS}\n`);
 console.log("-- correctness: 15 pairs whose codepoint order is stated --");
 const bad = check();
-if (bad > 0) {
+
+console.log(
+  "\n-- correctness: random pairs against `Array.from`, and antisymmetry --",
+);
+const badFuzz = fuzz();
+
+if (bad + badFuzz > 0) {
   console.log("\na candidate is wrong; the timings below are meaningless");
   process.exit(1);
 }

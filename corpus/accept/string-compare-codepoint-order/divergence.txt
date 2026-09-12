@@ -1,15 +1,20 @@
-# targets: stock-gren, geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# targets: stock-gren
 # why: `_Utils_cmp` compares strings with JavaScript `<`, which orders UTF-16
 # code units. A lead surrogate is 0xD800-0xDBFF, so every astral codepoint sorts
-# *below* every codepoint in 0xE000-0xFFFF: U+10000 comes out less than U+FFFE.
+# *below* every codepoint in 0xE000-0xFFFE: U+10000 comes out less than U+FFFE.
 # The order is a consistent total order — `compare` answers LT and GT the two
 # ways round — so nothing detects it; it is simply not the order D8 specifies,
 # and `Array.sort`, `Dict` and `Set` all inherit it. Every string of ASCII,
 # Latin-1 or ordinary BMP text is unaffected, which is why it is invisible.
-# Reported upstream: docs/upstream/core-string-compare-is-utf16-order.md
-# resolved-by: M1b (D8) — the `str_ cmp` primitive is codepoint order on every
-# backend, which is free on the UTF-8 backends and needs a codepoint-aware
-# comparison on JS (DESIGN.md §3.2)
+# Reported upstream as `core#143`
+# (docs/upstream/core-string-compare-is-utf16-order.md), the same report that
+# covers the `Char` half in `accept/char-compare-codepoint-order`.
+# resolved-by: never for stock unless core#143 is fixed; done in the fork
+# 2026-09-12 (`m1b-str.md` §T14). `Ord String` names `Gren.Kernel.String.compare`
+# instead of `Gren.Kernel.Utils.compare`, and that one is codepoint order: a
+# surrogate test on both strings, native `<` when neither has one, a unit scan
+# and `codePointAt` when either does. Not the `str_ cmp` primitive of C13 — D8
+# still does not produce the `str_ *` primitives (§T6, §T13.4).
 compare U+FFFE U+10000 = GT
 compare U+10000 U+FFFE = LT
 compare U+0041 U+FFFE = LT

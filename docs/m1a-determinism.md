@@ -153,10 +153,10 @@ design property of the encoding — so the Haskell frontend gives codepoint orde
 for free, which is also what D8 specifies for `String` and what `core.md` C13's
 `str_ cmp` specifies for the primitive.
 
-Gren does not. `_Utils_cmp` compares strings with JavaScript `<`, which orders
-UTF-16 code units, and a lead surrogate (0xD800–0xDBFF) sorts below everything
-in U+E000–U+FFFF. So a frontend written in Gren that reached for the obvious
-`Dict String` would emit those fields in a different order — not for exotic
+Stock Gren does not. `_Utils_cmp` compares strings with JavaScript `<`, which
+orders UTF-16 code units, and a lead surrogate (0xD800–0xDBFF) sorts below
+everything in U+E000–U+FFFF. So a frontend written in Gren that reached for the
+obvious `Dict String` would emit those fields in a different order — not for exotic
 input, but for any field name containing an astral letter, which
 `Parse/Variable.hs` accepts: it admits any multi-byte UTF-8 sequence whose
 codepoint is a letter, four-byte sequences included.
@@ -164,9 +164,9 @@ codepoint is a letter, four-byte sequences included.
 Demonstrated both ways. `harness/core-golden/probe/record-field-order` has a
 record whose fields are U+FF41 FULLWIDTH LATIN SMALL LETTER A and U+1D41A
 MATHEMATICAL BOLD SMALL A; the golden shows U+FF41 first, which is codepoint
-order. And in Gren, `compare "\u{FF41}" "\u{1D41A}"` answers `GT`, and a `Dict`
-with both keys iterates U+1D41A first — the opposite order, from the same two
-names.
+order. And in stock Gren, `compare "\u{FF41}" "\u{1D41A}"` answers `GT`, and a
+`Dict` with both keys iterates U+1D41A first — the opposite order, from the same
+two names.
 
 That second half is a `core` bug rather than a frontend one, so it left the
 audit and became `corpus/accept/string-compare-codepoint-order` and
@@ -176,6 +176,16 @@ obligation it leaves behind: **the Gren frontend may not use `Dict String` or
 `Array.sort` for anything whose order reaches Core** until `compare` is
 codepoint-ordered, and after that it may, which is one more reason M1b's D8 work
 is upstream of the self-hosted frontend rather than beside it.
+
+**That obligation is discharged, 2026-09-12** (D8 step 2, `m1b-str.md` §T14).
+`Ord String` in the fork's `core` is `Gren.Kernel.String.compare` and that is
+codepoint order, so a frontend written in Gren may use `Dict String` and
+`Array.sort` for field names and will agree with the Haskell one. It is
+discharged for the fork alone — `compare` at a `String` under stock is still
+`<`, which is why `core#143` stays open and why
+`corpus/accept/string-compare-codepoint-order` still names `stock-gren` — and
+that is the right shape, because a Gren frontend is built by the fork in any
+case.
 
 ## T5 · What the earlier evidence was worth, and what replaced it
 
