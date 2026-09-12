@@ -686,7 +686,7 @@ types are `f64` and `f32`. About 150 primitives in total.
 | **`tr_`** | `new from_array push set get length to_array` | C7's transient, with the copy-on-non-linear-use rule and N7.1's owning-thread check |
 | **`task_`** | `succeed fail and_then on_error concurrent race bracket finally` | the reified `Task` tree the runtime steps; `map`, `sequence` and friends are Geng |
 | | `source_new source_next source_close` | D71's mailbox (`ffi.md` F4) |
-| **`debug_log`** | | the barrier; dev builds only (S8) |
+| **`debug_log`** | | the barrier; dev builds only (S8). **Its first argument is the finished line** — `Debug.log` carries `Inspect a =>` and renders with `inspect` in Gren (D158, `m1b-classes.md` §G46), so implementing this is a write and never a walk. Nothing produces it yet: `Debug.log` still reaches `core`'s kernel binding, as every non-arithmetic primitive here does |
 
 Not primitives, and worth saying so:
 

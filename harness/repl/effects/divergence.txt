@@ -9,15 +9,22 @@
 # (`docs/m1b-int.md` §I11) — so both kinds of constraint reach the same rule at
 # a value, which is what §I11 says D144 finished.
 #
-# The last line is the other fork difference and it is deliberate: it used to
-# be `Debug.toString`, which §G45 deleted, and it is `inspect` now. Stock has no
-# `inspect` at all, so on the reference this line is a naming error; on the fork
+# The last two lines are the other fork difference and both are deliberate.
+# `inspect` used to be `Debug.toString`, which §G45 deleted. Stock has no
+# `inspect` at all, so on the reference that line is a naming error; on the fork
 # it is `representation.md` R5's rendering of a `Dict`.
 # That makes this session the one place both printers are visible at once. The
-# bare `Dict.set` entry three lines up still says `Dict.fromArray [...]`,
+# bare `Dict.set` entry four lines up still says `Dict.fromArray [...]`,
 # because the REPL prints an entry of any type and reaches for the kernel's
-# untyped walker to do it — the walker §G45 could not delete. The two formats
-# disagreeing is the registered item, not a defect in either.
+# untyped walker to do it — the walker §G45 could not delete.
+#
+# And the `Debug.log` entry puts both of them on one value, which is why it is
+# here (D158, §G46). The logged line is `inspect`'s, because `Debug.log` carries
+# `Inspect a =>` and renders in Gren now; the entry's own echo below it is the
+# walker's, because that is the REPL printing a value of any type. Two formats
+# for one `Dict`, one pinned and one not. Stock prints its walker's format for
+# both. What is left of the walker is this line and an incomplete `case`, and
+# neither is `Debug.log`'s any more.
 # resolved-by: never — this is the fork (`docs/m1b-classes.md` §G33)
 ---- Gren 0.6.6 -----------------------------------------------------------------
 Say :help for help and :exit to exit!
@@ -29,4 +36,6 @@ Say :help for help and :exit to exit!
 > Dict.fromArray [{ key = "a", value = 1 }] : Dict.Dict String Int
 > Set.fromArray [1, 2, 3] : Set.Set Int
 > "Dict { \"a\" = 1 }" : String
+> logged: Dict { "a" = 1 }
+Dict.fromArray [{ key = "a", value = 1 }] : Dict.Dict String Int
 >

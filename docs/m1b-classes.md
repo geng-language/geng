@@ -1,9 +1,18 @@
 # Classes in the Haskell frontend
 
-Status: **brief, written 2026-09-07. Nothing is built.** §G1–§G12 are what is
-proposed and are meant to be left as written once the proposals in §G12 are
-taken; what happens then goes below them, the way `m1a-wire.md` §B14 and
-`m1a-c-spike.md` §X12 do.
+Status: **the class work is built.** The brief is §G1–§G12, written 2026-09-07
+and left as written; the work is §G13–§G46, D111–D142 and D158. Constraints
+parse, witnesses elaborate, `Eq`, `Ord` and `Inspect` derive, the `SuperType`
+enum is four closed classes, §0's defaulting rule fires in three places, and the
+specializer erases witnesses — verbs 1 through 6. **Verb 7 is half done**: `core`
+is rewritten against the new signatures and against `Int` (D2, `m1b-int.md`),
+`Debug.toString` is deleted (§G45) and `Debug.log` carries `Inspect a =>` (§G46),
+and the **`String` half is D8 and is not written** — the three corpus cases that
+still diverge on every target are its. The rest of what is left is in
+`docs/open-items.md` rather than here, including the two the review added,
+`Source` (D71) and `geng protobuf` (K5), neither of which is a class.
+*(This line said "Nothing is built" until 2026-09-12, which had been false since
+§G19. `m1b-int.md`'s status had the same drift and 7a1cf9b fixed it there.)*
 
 This is M1b's spine. `DESIGN.md` §9 names the milestone **"Classes in the
 Haskell fork"** and gives it seven verbs — parse `Eq a =>` constraints,
@@ -5116,3 +5125,170 @@ The fork's own suite is 299 examples, unchanged: no Haskell test names
   are still unwritten. Neither is this flag day's — the first is S8's
   package-rejection half and the second is the barrier — but `Debug` now has
   exactly the two names those cases would exercise.
+
+---
+
+## G46 · D158 · `Debug.log` renders in Gren — **DONE, 2026-09-12**
+
+**D158: `Debug.log : Inspect a => String -> a -> a`.** The kernel is handed the
+finished line rather than the value:
+
+```gren
+log : Inspect a => String -> a -> a
+log tag value =
+    Gren.Kernel.Debug.log (tag ++ ": " ++ inspect value) value
+```
+
+and `_Debug_log__DEBUG` is `console.log(line); return value`, with no call to
+anything that walks a value.
+
+§G45.5 registered this as a decision about a signature rather than a cleanup, and
+§G45.2 is why it is more than tidiness: `core.md` C13's `debug_log` is a
+primitive on **every** backend, and one handed an unrendered value obliges the C
+runtime and the BEAM runtime each to carry a tag-walking printer that knows a
+`Dict` is a red-black tree. That is the debt D142 paid off on the equality side.
+What the logged line says is now `representation.md` R5's, which is the second
+half of the same point: the same Gren code produces it everywhere, so it is
+pinned rather than per-runtime.
+
+### G46.1 · The constraint compiled, and then misapplied — `Debug` is its own variable form
+
+`core` was the easy half. What the change actually needed was two lines in the
+fork, and the way it announced that they were missing is worth recording,
+because nothing failed where the mistake was.
+
+With `core` alone changed, a program compiled. It emitted
+
+```js
+var d = A2($gren_lang$core$Debug$log, 'a dict', …);
+```
+
+against a `Debug$log` that had grown a witness parameter — so the witness slot
+took the tag and what came back was a partial application where the `Dict` should
+have been. The crash was `TypeError: Cannot read properties of undefined (reading
+'left')`, inside `Dict.count`, in the expression that used the logged value
+rather than at the log.
+
+**`Can.VarDebug` was the one variable form the elaborator skipped.**
+`Type.Resolve.expr` sends `VarLocal`, `VarTopLevel`, `VarForeign` and
+`VarOperator` to `constrainedUse`, and its `VarDebug` case was `return ()` —
+correct for as long as `Debug` exposed nothing with a context, which was until
+this section. `Core.Lower.Expression`'s case was the matching half: a bare
+`EGlobal` where `VarForeign` wraps one in `applied`, which is what puts the
+witnesses on. Both are now the `VarForeign` shape, one line each.
+`Debug.todo : String -> a` reaches the same path and finds no context, which is
+the right answer for it and needed no case of its own.
+
+The lesson is the one §G45.3 and D142's item keep teaching from the other
+direction: a form that is skipped because it *cannot* be constrained records an
+assumption, and nothing re-reads it the day the assumption changes. The
+elaborator's other special forms — `VarCtor`, `VarKernel`, `VarPrim` — still skip,
+and each for a reason that is true today.
+
+### G46.2 · What it does not delete, and the register said it would
+
+The registered item said constraining `log` "would let `_Debug_toAnsiString` be
+deleted". It does not. It removes **one of that function's three callers**; the
+other two are `_Debug_crash` case 9, which renders whatever an incomplete `case`
+was handed, and the REPL, which prints an entry of any type. Neither has a type
+a class could be dispatched on at the point it prints, so both still want the
+untyped walker and Geng still has two printers.
+
+What changes is which of them is *specified*. `Debug.log` was the one caller
+reachable from ordinary user code in a build that is meant to work; the two left
+are a crash path and a development shell. `portable-core.md` P1's "a backend
+should need no walker" is now true of everything a backend has to implement:
+`debug_log` takes a `String`.
+
+### G46.3 · The evidence is one value printed twice, by both printers
+
+`harness/repl/effects` gained a line, and it is the whole of this section in two
+lines of output:
+
+```
+> logged: Dict { "a" = 1 }
+Dict.fromArray [{ key = "a", value = 1 }] : Dict.Dict String Int
+```
+
+The logged half is `inspect`'s, because `Debug.log` renders in Gren now. The echo
+below it is the walker's, because that is the REPL printing a value of any type.
+One `Dict`, two formats, one of them pinned — and the session's `divergence.txt`
+says so, since stock prints its walker's format for both.
+
+### G46.4 · What it costs
+
+`corpus/reject/debug-log-at-a-function`: a function has no `Inspect` instance and
+can have none, so the one tool whose purpose is being sprinkled anywhere can no
+longer be sprinkled on a function. The other three shapes of the same rejection
+are a `Task`, a `Json.Encode.Value` (§G44.2's registered gap) and an abstract
+type whose author wrote no instance. Stock accepts all four, which is why the
+case is flagged `"requires": ["classes"]` rather than left to reject there.
+
+The message is `NO INSTANCE` and it is the one §G39 wrote for `Eq` at a function,
+down to "A function has no structure to compare" — which is true of `Eq` and is
+the wrong verb for `inspect`. It is recorded as it is; a class-specific sentence
+there is `Reporting/` work and is registered, not smuggled in here.
+
+### G46.5 · `debug_log` the primitive is still unproduced, and that is C13's order
+
+§G45.2 said "nothing produces `DebugLog`", and nothing does. `Debug.log` still
+lowers as an `EGlobal` to `core`'s binding over the kernel, and the reason to
+leave it there is not this section's convenience:
+`Generate.CoreJS.Prim.prim` has cases for the integer, float and conversion
+primitives and an `error` for everything else — "no JavaScript for … yet
+(docs/m1b-int.md §I8)" — so `str_*`, `arr_*`, `task_*` and `debug_log` are all
+still reached through the kernel splicer. Producing `DebugLog` alone would make
+`Debug.log` the first non-arithmetic primitive to exist in Core, ahead of the
+strings and tasks that outrank it.
+
+So what D158 does for C13 is make the primitive **answerable**: whenever a
+backend produces it, its first argument is a `String` and printing it is a
+`console.log`. It does not answer it.
+
+### G46.6 · What it cost, what it measured, and one thing the corpus cannot hold
+
+**What it cost is one line of `deps.sha256`** — `gren-lang-core.Debug`, which
+grew an import, a constraint and a rendering — and **every `link/*.txt` stayed
+byte-identical**. That is the same shape §G45.5 measured when `Debug.toString`
+was deleted, and it says the same thing from the other side: `Debug` is dev-only,
+so nothing the corpus links reaches it and no program the corpus runs pays for
+this. The fork's own suite is 371 examples and none of them moved; `run.py` is
+355 case-runs with the new rejection in it; `fmt.py` still changes no Core; and
+`repl.py`'s twenty comparisons are twenty known divergences, one of which now has
+the log line in it.
+
+`wire.py`'s census is where the change is visible as a number, and it is the
+smallest possible one: **one more `wit_lam`** — 161 to 162 — because `core`'s
+`Debug` module now has a witness parameter, with the four `var`s, two `global`s,
+one `lit`, one `access`, one `lam` and four `app`s that
+`(tag ++ ": " ++ inspect value)` compiles to. A constraint on a `core` function
+costs one witness lambda in the module that declares it and nothing anywhere the
+function is not used.
+
+**The log order in a `let` is C6's, not S8's, and stock differs on purpose.**
+Two logs in one `let`:
+
+```gren
+zebra = Debug.log "first in source" 1
+apple = Debug.log "second in source" 2
+```
+
+print in source order on stock and in the order `apple`, `zebra` on the fork.
+That is not the missing barrier: `core.md` C6 sorts a binding group by name and
+its own paragraph on `Debug.log` says this in advance — "reordering bindings
+reorders the logs in them … it forbids a *pass* from moving a `debug_log`, and
+the lowering is not a pass". Measured here because it is the first time anyone
+ran it, and recorded because the next person to read S8 will wonder.
+
+It does mean S10's `accept/debug-log-barrier` has to be written about a **loop**,
+which is what S10 says, and not about two sibling bindings, which would be
+testing C6 and failing.
+
+**And that case cannot live in the accept corpus at all.** `run.py --optimize`
+compiles every accept case with `--optimize`, and `--optimize` refuses a `Debug`
+reference outright — `DEBUG REMNANTS`, before any code is emitted. So an accept
+case containing `Debug.log` turns the `--optimize` run red however green the
+ordinary one is. The obligation needs either a `case.json` key for a dev-only
+case or a gate of its own; registered, because inventing the key inside this
+section would be the same mistake as guessing at the signature inside §G45's
+flag day.

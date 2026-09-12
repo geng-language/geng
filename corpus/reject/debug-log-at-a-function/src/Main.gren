@@ -1,0 +1,28 @@
+module Main exposing (main)
+
+-- What D158 costs, and where it will be felt.
+--
+-- `Debug.log` carries `Inspect a =>` now (`m1b-classes.md` §G46), so what it
+-- prints is `inspect`'s rendering — the one `representation.md` R5 pins, and the
+-- one every backend produces from the same Gren code rather than from a printer
+-- of its own. `core.md` C13's `debug_log` is handed a finished string.
+--
+-- The price is here. A function has no `Inspect` instance and can have none
+-- (`classes.md` §2.3 makes the same trade for `==`, and `reject/eq-on-a-function`
+-- is that half), so the one tool whose whole purpose is being sprinkled
+-- anywhere can no longer be sprinkled on a function. A `Task`, a
+-- `Json.Encode.Value` and an abstract type whose author wrote no instance are
+-- the other three shapes of the same rejection.
+--
+-- Stock Gren accepts this — its `Debug.log` is `String -> a -> a` — which is
+-- why the case is flagged as needing classes rather than left to reject there.
+
+
+twice : Int -> Int
+twice n =
+    n + n
+
+
+main : Int
+main =
+    (Debug.log "twice" twice) 21

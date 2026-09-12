@@ -423,6 +423,26 @@ signature rather than a cleanup. It is registered, with `core.md` C13's
 `debug_log` as the reason it matters beyond tidiness: a primitive handed an
 unrendered value obliges every backend to carry a tag-walking printer.
 
+**The signature is decided and built: `Debug.log : Inspect a => String -> a -> a`**
+(**D158**, 2026-09-12, `m1b-classes.md` §G46). `log` renders with `inspect` in
+Gren and hands the kernel the finished line, so what this section's first bullet
+calls the dev-only exception no longer drags a printer into every backend:
+C13's `debug_log` takes a `String`. One of the walker's three callers goes; the
+crash path and the REPL keep it, and Geng still has two printers, which is now a
+statement about a crash message and a development shell rather than about
+ordinary code. The cost is that `Debug.log` cannot be put on a function, a
+`Task`, or an abstract type whose author wrote no instance —
+`corpus/reject/debug-log-at-a-function` is that half.
+
+*And a measurement S10's barrier case needs before it is written* (§G46.6): two
+`Debug.log`s in one `let` print in **name order** on the fork and in source order
+on stock. That is `core.md` C6's binding order, which C6's own paragraph on
+`Debug.log` predicted, and not this section's barrier — a pass may not move a
+`debug_log`, and the lowering is not a pass. So `accept/debug-log-barrier` must
+be about a loop, and it cannot live in the accept corpus at all while
+`run.py --optimize` compiles every accept case with `--optimize`: `--optimize`
+refuses a `Debug` reference before it emits anything.
+
 ## S9 · Still open
 
 Nothing here.

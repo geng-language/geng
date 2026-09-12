@@ -56,6 +56,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/eq-without-derive` | `classes.md` §2.5, §8.5 | rejected — but as a naming error, stock having no `eq` |
 | `reject/eq-on-a-function` | `classes.md` §2.3, §8.5; §G39 | skipped on stock — it compiles `f == g` and crashes at run time |
 | `reject/debug-tostring-removed` | `syntax.md` S8; D16, D66; §G45 | skipped on stock — `Debug.toString` is a name it has |
+| `reject/debug-log-at-a-function` | D158; `syntax.md` S8; `classes.md` §2.3; C13; §G46 | skipped on stock — its `Debug.log` has no constraint, so it compiles there |
 | `reject/instance-context-not-discharged` | `classes.md` §2.3, §8.5; §G23.6, §G26 | skipped on stock — needs classes |
 | `reject/method-at-unconstrained-variable` | `classes.md` §1.1, §8.2; §G26 | skipped on stock — needs classes |
 | `reject/method-at-a-numeric-variable` | `classes.md` §0; §G28, §G32 | skipped on stock — needs classes |
@@ -121,7 +122,7 @@ lands.
 
 *Recounted 2026-09-12, when the thirteen rows above were added — D2's, Ryu's and
 D157's cases had been written without being indexed here, which is the one thing
-this table is for. There are **fifty** accept cases and **twenty** rejections
+this table is for. There are **fifty** accept cases and **twenty-one** rejections
 now, and still exactly ten divergence records. **Seven of the ten name
 `stock-gren` alone**, so the fork answers them the specified way; the three that
 name every target are `string-compare-codepoint-order`,

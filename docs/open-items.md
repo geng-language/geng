@@ -2214,8 +2214,34 @@ from a run.
       since it is dev-only and nothing calls it; the one place it was reachable
       was the REPL, and only because `replRoots` named it (§G45.5).*
 
-- [ ] **`Debug.log` is unconstrained, so the kernel's untyped printer cannot
-      go** (§G45.5, 2026-09-09). `Debug.log : Inspect a => String -> a -> a`
+- [x] **`Debug.log` is unconstrained, so the kernel's untyped printer cannot
+      go** — **done 2026-09-12** (D158, §G46). `Debug.log` carries
+      `Inspect a =>`, renders with `inspect` in Gren, and hands the kernel the
+      finished line; `corpus/reject/debug-log-at-a-function` is the cost and
+      `harness/repl/effects` is the evidence — one `Dict`, printed by both
+      printers on adjacent lines.
+
+      *__Two of the item's claims did not survive it.__ It said the constraint
+      "would let `_Debug_toAnsiString` be deleted": it removes __one of that
+      function's three callers__, and the incomplete-`case` crash message and the
+      REPL still want the other two, so Geng still has two printers — now a
+      statement about a crash path and a development shell rather than about
+      ordinary code. And it said "constraining `log` would keep the primitive at
+      arity 2 and move nothing in C13's table", which is true of the arity and
+      wrong about the table: the row now says the first argument is the finished
+      line, which is the whole of what a backend gains.*
+
+      *__What it cost in the fork was two lines, and neither was in `core`.__
+      `Type.Resolve.expr`'s `Can.VarDebug` case was `return ()` and
+      `Core.Lower.Expression`'s emitted a bare `EGlobal`, both correct while
+      `Debug` exposed nothing with a context. With `core` alone changed the
+      program compiled and __misapplied__: `A2(Debug$log, tag, value)` against a
+      function that had grown a witness parameter, so the witness slot took the
+      tag and the crash landed inside `Dict.count`, in the expression that used
+      the logged value. A form skipped because it cannot be constrained
+      records an assumption, and nothing re-reads it (§G46.1).*
+
+      ***The original entry, for the record***: `Debug.log : Inspect a => String -> a -> a`
       would let `_Debug_toAnsiString` be deleted and would make `core.md` C13's
       `debug_log` take an already-rendered `String` — which matters beyond
       tidiness, because `debug_log` is a primitive on **every** backend, so an
@@ -2238,6 +2264,32 @@ from a run.
       `_Debug_crash` case 9 renders the value an incomplete `case` was handed,
       and the REPL prints an entry of any type (D69 says there is no REPL,
       which makes the second an inherited surface rather than a Geng one).
+
+- [ ] **S10's `accept/debug-log-barrier` has nowhere to live** (§G46.6,
+      2026-09-12). `run.py --optimize` compiles every accept case with
+      `--optimize`, and `--optimize` refuses a `Debug` reference before it emits
+      anything — `DEBUG REMNANTS`. So an accept case containing `Debug.log`
+      turns the `--optimize` run red however green the ordinary one is, and
+      S10's obligation — "`Debug.log` inside a loop runs once per iteration in a
+      dev build, and is not hoisted or deduplicated" — cannot be written as an
+      ordinary case. It wants either a `case.json` key for a dev-only case, which
+      `run.py --optimize` and `cache.py` would both have to honour, or a gate of
+      its own like `spike.py`. Not guessed at inside §G46, for §G45's reason.
+
+      *And a measurement whoever writes it needs first: two `Debug.log`s in one
+      `let` print in __name order__ on the fork and in source order on stock.
+      That is `core.md` C6's binding order, which C6's own paragraph on
+      `Debug.log` predicted in advance, and not S8's barrier — a __pass__ may not
+      move a `debug_log`, and the lowering is not a pass. The case has to be
+      about a loop, as S10 says, or it tests C6 and fails.*
+
+- [ ] **`NO INSTANCE` at a function says "compare" whatever the class is**
+      (§G46.4, 2026-09-12). `corpus/reject/debug-log-at-a-function` records the
+      message `Reporting/` gives for `Inspect (Int -> Int)`: "A function has no
+      structure to compare, and no `instance Inspect` can give it one." The
+      sentence was written for `Eq` (§G39), where it is exact, and `inspect`
+      compares nothing. The fix is a class-specific clause rather than a shared
+      one, and it moves a recorded expectation, so it is its own change.
 
 - [ ] **`Ord` for `Dict` and `Set`** (§G42.5, 2026-09-09). §G41 wrote their
       `Eq` and `classes.md` §2.5 names `Eq` and `Ord` together; both are
