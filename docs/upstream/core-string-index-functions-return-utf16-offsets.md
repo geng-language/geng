@@ -45,6 +45,12 @@ the number of astral characters before it.
 
 ## Reproduction
 
+`𝄞` is U+1D11E: one codepoint, two UTF-16 units. So in `"𝄞ab"` the character
+`"a"` is at codepoint index 1 and code-unit index 2, and that one-unit
+difference is the whole of the bug. `needleAt` below is the natural
+composition — find a needle, slice at what was found — and it is the row to
+read first.
+
 ```gren
 module Main exposing (probe)
 
@@ -54,38 +60,59 @@ clef =
     "𝄞ab"
 
 
+needleAt : String -> String
+needleAt needle =
+    when String.firstIndexOf needle clef is
+        Just i ->
+            String.slice i (i + String.count needle) clef
+
+        Nothing ->
+            "not found"
+
+
+showIndex : Maybe Int -> String
+showIndex m =
+    when m is
+        Just n ->
+            String.fromInt n
+
+        Nothing ->
+            "-"
+
+
 probe : Array String
 probe =
-    let
-        showIndex m =
-            when m is
-                Just n ->
-                    String.fromInt n
-
-                Nothing ->
-                    "-"
-    in
-    [ "count = " ++ String.fromInt (String.count clef)
-    , "unitLength = " ++ String.fromInt (String.unitLength clef)
-    , "firstIndexOf a = " ++ showIndex (String.firstIndexOf "a" clef)
-    , "lastIndexOf b = " ++ showIndex (String.lastIndexOf "b" clef)
-    , "indices b = " ++ String.join "," (Array.map String.fromInt (String.indices "b" clef))
-    , "slice 1 2 = " ++ String.slice 1 2 clef
+    [ needleAt "a"
+    , needleAt "b"
+    , needleAt "𝄞"
+    , showIndex (String.firstIndexOf "a" clef)
+    , showIndex (String.lastIndexOf "b" clef)
+    , String.join "," (Array.map String.fromInt (String.indices "b" clef))
+    , String.join "," (Array.map String.fromInt (String.indices "𝄞" "𝄞a𝄞"))
+    , String.slice 1 2 clef
+    , String.fromInt (String.count clef)
+    , String.fromInt (String.unitLength clef)
     ]
 ```
 
-Observed:
+| expression | expected, in codepoints | actual |
+|---|---|---|
+| `needleAt "a"` | `"a"` | **`"b"`** |
+| `needleAt "b"` | `"b"` | **`""`** (index 3 is past the end) |
+| `needleAt "𝄞"` | `"𝄞"` | `"𝄞"` (index 0, so nothing to shift) |
+| `String.firstIndexOf "a" clef` | `Just 1` | **`Just 2`** |
+| `String.lastIndexOf "b" clef` | `Just 2` | **`Just 3`** |
+| `String.indices "b" clef` | `[2]` | **`[3]`** |
+| `String.indices "𝄞" "𝄞a𝄞"` | `[0,2]` | **`[0,3]`** |
+| `String.slice 1 2 clef` | `"a"` | `"a"` (consumers are already codepoints) |
+| `String.count clef` | `3` | `3` |
+| `String.unitLength clef` | `4` | `4` (the one function specified in units) |
 
-```
-count = 3
-unitLength = 4
-firstIndexOf a = 2
-lastIndexOf b = 3
-indices b = 3
-slice 1 2 = a
-```
-
-Expected, if an index is a codepoint index as `slice` reads it: `1`, `2`, `2`.
+The first two rows are the failure a caller sees: `needleAt "a"` returns the
+character *after* the one it found, and `needleAt "b"` returns the empty string
+because the index it was handed is past the end of a three-codepoint string.
+Neither reports an error. A string of BMP-only text produces the expected
+column throughout, which is why this has gone unnoticed.
 
 ## The fix
 
