@@ -8,10 +8,13 @@ is the claim most likely to leak — an astral character is two code units there
 so a `Char` that were a code unit would make `count` say 2, `toArray` yield two
 elements, and a round trip through `Char.fromCode` lose half the character.
 
-`Char.fromCode` on a surrogate or an out-of-range number is the other half of C8
-and is not here: it needs the `Maybe` return C8 specifies, which is an M1b
-signature change, so it has a case of its own that every compiler skips
-(`corpus/accept/char-fromcode-invalid`).
+`Char.fromCode` is not here at all, and it used to be one of the rows: the round
+trip through it is a `Maybe` now that C8's signature has landed
+(`m1b-str.md` §T12), and a case that writes `when Char.fromCode 128512 is` does
+not compile against a `core` whose `fromCode` cannot fail. So every row here is
+one both compilers can answer, and the round trip is a row of
+`corpus/accept/char-fromcode-invalid`, which names `char-fromcode-maybe` in its
+`requires`.
 -}
 results : Array { name : String, value : String }
 results =
@@ -19,7 +22,6 @@ results =
     , { name = "toCode of the last scalar", value = String.fromInt (Char.toCode last) }
     , { name = "count of one astral char", value = String.fromInt (String.count (String.fromChar grin)) }
     , { name = "toArray of one astral char", value = codes (String.fromChar grin) }
-    , { name = "fromCode round trip", value = codes (String.fromChar (Char.fromCode 128512)) }
     , { name = "count of an astral pair", value = String.fromInt (String.count (String.fromChar grin ++ String.fromChar last)) }
     ]
 

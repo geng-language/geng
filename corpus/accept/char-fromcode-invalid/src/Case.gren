@@ -10,10 +10,15 @@ return is the signature change C8 asks for, so this case names
 `char-fromcode-maybe` in its `requires` and every compiler in the table skips it
 until one of them has it.
 
-It is written now rather than with the change, because the corpus is written from
-the specification and a case that only appears once it passes is a case that
-never had a chance to fail. The rows are the whole boundary: the two ends of the
-surrogate block, the two ends of the valid range, and the first number past it.
+It was written before the change rather than with it, because the corpus is
+written from the specification and a case that only appears once it passes is a
+case that never had a chance to fail. It had its chance: it was skipped
+everywhere from the day the corpus was seeded until `m1b-str.md` §T12 made a
+`Char` a codepoint, which is what gave `fromCode` something to refuse.
+
+The rows are the whole boundary: the two ends of the surrogate block, the two
+ends of the valid range, and the first number past it. The last is the round
+trip, which `accept/char-astral` carried while `fromCode` was total.
 -}
 results : Array { name : String, value : String }
 results =
@@ -28,7 +33,26 @@ results =
     , row "fromCode 0x10FFFF" (Char.fromCode 0x10FFFF)
     , row "fromCode 0x110000 (past the end)" (Char.fromCode 0x110000)
     , row "fromCode -1" (Char.fromCode -1)
+
+    -- The round trip, which `accept/char-astral` held until `fromCode` could
+    -- refuse: one astral character out and one back, as one `Char`.
+    , { name = "fromCode 0x1F600, back through a String"
+      , value =
+            when Char.fromCode 0x1F600 is
+                Just c ->
+                    codes (String.fromChar c)
+
+                Nothing ->
+                    "Nothing"
+      }
     ]
+
+
+codes : String -> String
+codes s =
+    String.toArray s
+        |> Array.map (\c -> String.fromInt (Char.toCode c))
+        |> String.join "+"
 
 
 row : String -> Maybe Char -> { name : String, value : String }

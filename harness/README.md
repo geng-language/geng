@@ -371,7 +371,7 @@ The vocabulary so far:
 
 | feature | what it means | cases | targets |
 |---|---|---|---|
-| `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` | none yet |
+| `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` | `geng-*` since 2026-09-12 (`m1b-str.md` §T12); the first feature here to go from "none yet" to a target |
 | `task-bracket` | `Task.bracket` and `Task.finally` in `core`, releasing on success, failure and cancellation (D57), and a `Task.concurrent` that waits for what it cancelled (D107) | `accept/bracket-release-on-failure`, `accept/bracket-nested`, `accept/concurrent-cancel-waits` | `geng-*` |
 | `task-race` | `Task.race` in `core` — the first task to settle, and a signature that has no empty case (D109, D110) | `accept/task-race` | `geng-*` |
 | `classes` | D124's `class Eq` and the `@derive` that fills it in — stock has neither the class nor a parser for the attribute | thirty, the class suite and everything built on it | `geng-*` |

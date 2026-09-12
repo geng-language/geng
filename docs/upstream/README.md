@@ -28,12 +28,16 @@ corpus entry changes colour on its own.
 | `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
 | `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63) |
 | `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148) |
+| `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | **not yet filed** — waiting for review |
 
-All sixteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Thirteen have been filed and three have not,
-for two reasons — two because the behaviour was already recorded upstream, and
-one because it was reviewed and judged not worth filing. Nothing is waiting for
-review. `node-writefromoffset-ignores-its-offset.md` is the first report against
+All seventeen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Thirteen have been filed and four have not, for
+three reasons — two because the behaviour was already recorded upstream, one
+because it was reviewed and judged not worth filing, and the newest because it is
+**waiting for review**: `Char.fromCode` throws where its documentation returns
+the replacement character, which `docs/m1b-str.md` §T12.4 found while making
+C8's `Maybe` signature real.
+`node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
@@ -108,6 +112,28 @@ to a program that opens a file. Nothing ran to find it: it came out of *reading*
 §I19.4), because `docs/int64-migration.md` M1 makes the offset an `Int64` and
 the kernel's use of it had to be checked before the type could move. The fork's
 copy is fixed in the same commit that widens the signature above it.
+
+`core-char-fromcode-throws-out-of-range.md` is **waiting for review** and is the
+second report with no corpus entry that could exist: what it reports is an
+uncaught `RangeError`, and a corpus case compares what a program *computes*.
+`corpus/accept/char-fromcode-invalid` is next to it and is not it — that case is
+what the fork answers, skipped on stock because C8's signature is a feature stock
+does not have. The runnable reproduction is
+`~/prj/gren-bug-reports/2026-09-12-char-fromcode-range`, which names nothing of
+this project: `./run.sh` shows the exception in the REPL and then shows a
+compiled program not showing it at all — which is `core#142` and `compiler#385`,
+two of this directory's own reports, and is why the defect has been easy to have
+and not notice.
+
+**It was found by reading, and the thing that made anyone read was a fix.** The
+fork's §T12 gave `Char.fromCode` its `Maybe`, which meant editing
+`compiler-common`'s `\u{...}` escape parser, whose old code tested for U+FFFD
+coming back from `Char.fromCode` — Elm's contract, which Gren's kernel dropped
+when it moved to `String.fromCodePoint`. Asking why that test never fired is the
+whole of the discovery, and it is the third report here that came from a *second*
+implementation disagreeing with the first rather than from running anything
+(`core-keyword-treats-non-ascii-as-a-word-boundary.md` and
+`node-writefromoffset-ignores-its-offset.md` are the other two).
 
 `core-string-index-functions-return-utf16-offsets.md` was filed 2026-09-12 as
 [core#148](https://github.com/gren-lang/core/issues/148). The runnable

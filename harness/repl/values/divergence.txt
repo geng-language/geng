@@ -1,5 +1,7 @@
 # targets: geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
-# why: a bare numeric entry prints its type as `Int` and not as `number`, and
+# why: two reasons, and the second one arrived later than the first.
+#
+# ONE: a bare numeric entry prints its type as `Int` and not as `number`, and
 # this session did not diverge until D144.
 #
 # Every entry here is a value, so a constraint on one has nowhere to go — a
@@ -14,14 +16,30 @@
 # had to be decided. `Nothing : Maybe a` and `(\x -> x) : a -> a` still
 # generalize on both sides, which is the control: what closes is a *constrained*
 # variable, not every variable.
-# resolved-by: never — this is the fork (`classes.md` §0)
+#
+# TWO: `'x'` prints as `120` and `String.toArray "hi"` as `[104, 105]`, because
+# a `Char` is a codepoint (C8, `docs/m1b-str.md` §T12) and the REPL prints with
+# the kernel's **untyped** walker. A `Char` was a one-character string that a
+# dev build boxed in a `String` object, and telling a `Char` from a `String` is
+# the only thing that box was for; a number is indistinguishable from an `Int`
+# and nothing in the value says which it is. The type is right there on the
+# line — the walker is simply not given it.
+#
+# The two rows are here on purpose rather than the one: a special case for a
+# top-level `Char` would fix `'x'` and would still print `[104, 105]` for an
+# array of them, which is why the fix is the typed printer `m1b-classes.md` §G45
+# registers and not a patch to `printForRepl`. Nothing else in this session
+# moved, so nothing else in the representation change is visible from here.
+# resolved-by: never — this is the fork (`classes.md` §0), except the `Char`
+# rows, which resolve when the REPL prints with `inspect` (§G45)
 ---- Gren 0.6.6 -----------------------------------------------------------------
 Say :help for help and :exit to exit!
 --------------------------------------------------------------------------------
 > 2 : Int
 > 10 : Float
 > "he said, \"hi\"" : String
-> 'x' : Char
+> 120 : Char
+> [104, 105] : Array Char
 > [1, 2, 3] : Array Int
 > { a = 1, b = ["x", "y"] } : { a : Int, b : Array String }
 > Just 3 : Maybe Int

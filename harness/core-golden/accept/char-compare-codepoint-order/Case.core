@@ -1,0 +1,145 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+ascii : Char.Char
+ascii =
+  char#65
+
+astral : Char.Char
+astral =
+  char#65536
+
+bmp : Char.Char
+bmp =
+  char#65534
+
+codes : (Array.Array Char.Char -> String.String)
+codes =
+  \chars ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        chars
+        app
+          Array.map
+          \c ->
+            app
+              String.fromInt
+              app
+                Char.toCode
+                c
+      app
+        String.join
+        ","
+
+order : (Basics.Order -> String.String)
+order =
+  \o ->
+    case
+      o
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+topmost : Char.Char
+topmost =
+  char#1114111
+
+unsorted : Array.Array Char.Char
+unsorted =
+  array
+    Case.astral
+    Case.bmp
+    Case.topmost
+    Case.ascii
+
+asKeys : Dict.Dict Char.Char Basics.Int
+asKeys =
+  app
+    Array.foldl
+    \key, dict ->
+      app
+        witapp
+          Dict.set
+          Char.$i$Ord$Char
+        key
+        0i32
+        dict
+    Dict.empty
+    Case.unsorted
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "compare U+FFFE U+10000"
+      .value =
+        app
+          Case.order
+          app
+            Char.$i$Ord$Char$compare
+            Case.bmp
+            Case.astral
+    record
+      .name =
+        "compare U+10000 U+FFFE"
+      .value =
+        app
+          Case.order
+          app
+            Char.$i$Ord$Char$compare
+            Case.astral
+            Case.bmp
+    record
+      .name =
+        "compare U+0041 U+FFFE"
+      .value =
+        app
+          Case.order
+          app
+            Char.$i$Ord$Char$compare
+            Case.ascii
+            Case.bmp
+    record
+      .name =
+        "compare 'a' 'b'"
+      .value =
+        app
+          Case.order
+          app
+            Char.$i$Ord$Char$compare
+            char#97
+            char#98
+    record
+      .name =
+        "sorted"
+      .value =
+        app
+          Case.codes
+          app
+            witapp
+              Array.sort
+              Char.$i$Ord$Char
+            Case.unsorted
+    record
+      .name =
+        "Dict.keys"
+      .value =
+        app
+          Case.codes
+          app
+            Dict.keys
+            Case.asKeys
+

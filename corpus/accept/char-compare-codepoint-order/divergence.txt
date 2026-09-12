@@ -1,0 +1,26 @@
+# targets: stock-gren
+# why: a `Char` in stock Gren is a one-character string, and `_Utils_cmp`
+# compares strings with JavaScript `<`, which orders UTF-16 code units. A lead
+# surrogate is 0xD800-0xDBFF, so every astral character sorts *below* every
+# character in U+E000-U+FFFF: U+10000 comes out less than U+FFFE. `Array.sort`,
+# `Dict` and `Set` consult `compare` and nothing else, so they inherit it.
+#
+# This is the same defect as `accept/string-compare-codepoint-order`'s and the
+# same one line of kernel: `compare` at a `String` and at a `Char` are both
+# `_Utils_cmp`'s string branch there. It is recorded upstream as
+# `core#143` (docs/upstream/core-string-compare-is-utf16-order.md), whose fix
+# closes both, so there is no second report for the `Char` half.
+#
+# The fork answers codepoint order on every target, and not because anything
+# compares characters more carefully: a `Char` is a codepoint (C8,
+# `m1b-str.md` §T12), so `_Utils_cmp` takes its numeric branch. That is why this
+# case names `stock-gren` alone on the day it was written, where the `String`
+# one still names all five.
+# resolved-by: never for stock unless core#143 is fixed; done in the fork
+# 2026-09-12 (`m1b-str.md` §T12)
+compare U+FFFE U+10000 = GT
+compare U+10000 U+FFFE = LT
+compare U+0041 U+FFFE = LT
+compare 'a' 'b' = LT
+sorted = 65,65536,1114111,65534
+Dict.keys = 65,65536,1114111,65534

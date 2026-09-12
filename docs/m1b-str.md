@@ -1,9 +1,10 @@
 # `String` is opaque, and `Char` is a codepoint
 
-Status: **survey, written 2026-09-12. Nothing is built.** §T1–§T11 are what is
-measured and what is proposed; the four questions that block the work are in §T9
-and the steps are §T10. What happens when the code lands goes below them, the way
-`m1b-int.md` §I10 and `m1b-ryu.md` §Y10 do.
+Status: **survey §T1–§T11, written 2026-09-12; step 1 of §T10 is built** —
+§T12, D159, a `Char` is a codepoint on every backend. §T1–§T11 are what was
+measured and what is proposed, and they are left as written; the four questions
+that block the work are in §T9, of which the third is answered. Steps 2 to 6 have
+no code.
 
 This is **verb 7's second half.** `DESIGN.md` §9's seventh verb is "rewrite
 `core` against the new signatures, `Int` and `String`". The `Int` half is D2 and
@@ -379,3 +380,311 @@ U6's list, with what is done and what this survey adds:
 | `accept/inspect-nonprintable` | unwritten; one character from each U2 class, step 4 |
 | `accept/float-parse` | unwritten; U5's, and not this work (§T8) |
 | bundle-size measurement of the three tables under R1 | unwritten; an R1 obligation, after step 4 |
+
+---
+
+## T12 · Step 1 · A `Char` is a codepoint on JavaScript — **DONE, 2026-09-12**
+
+C8's representation, on the one backend that did not have it. §T9's third
+question was whether this goes first and alone; it does, and this section is
+what that bought and what it cost.
+
+**What a `Char` is now.** The number. `Generate.CoreJS.Expression` writes a
+`Core.LChar` as `JS.TrackedInt` — in both modes, where before it wrote a
+one-character string and, in `Mode.Dev`, that string boxed in a `String` object
+by the kernel's `_Utils_chr`. §T3 counted four places in that module which knew
+about the box; two of them are now one line each and **two are deleted**:
+
+| site | before | now |
+|---|---|---|
+| the literal | `_Utils_chr("a")` in dev, `"a"` in prod | `97` |
+| `scrutinised` | `value.valueOf()` for a `Char` in dev | gone; the matcher tests the value |
+| `patternLiteral` | the bare string `"a"` | `97` |
+| `kernelCall` | `Char.identical`, unwrapping in dev | gone; `Eq Char` is `Utils.identical` |
+
+`Generate.CoreJS.Prim` is the fifth place and is where the representation is
+actually stated: `char_to_i32` and `i32_to_char` were `codePointAt(0)` and
+`String.fromCodePoint` through the box, and are now `a` and `a`. In `core`,
+`Gren/Kernel/Char.js` is **deleted** — all 27 lines of it, `_Char_toCode`,
+`_Char_fromCode` and the two `_Char_identical` modes — eleven functions in
+`Gren/Kernel/String.js` take or yield a number where they took or yielded a
+string, `_Utils_chr` and the `__DEBUG`-only `instanceof String` branch of
+`_Utils_cmp` are gone from `Gren/Kernel/Utils.js`, and `Gren/Kernel/Bytes.js`
+loses an `exposing (chr)` it had never used.
+
+**So dev and release agree about a `Char`**, which is the part of this worth
+more than the deletions. `Char` was the last value in `core` whose `Eq` instance
+compiled to different JavaScript in the two modes (§G40.3), and
+`accept/eq-at-a-primitive` — written to catch the box — now holds its absence.
+Two build modes that disagree about a representation is a thing every later
+reader has to hold in mind, and there is one fewer of them.
+
+### T12.1 · Two declared-and-unreachable primitives are live
+
+§T1's finding was that `core` declares exactly 100 `@prim`s and every one of them
+is arithmetic, bitwise or a numeric conversion. `char_to_i32` and `i32_to_char`
+were in `Core.Prim`'s table and in nobody's source: a `PrimSpec`, a wire code, a
+type in `Canonicalize.Prim`, JavaScript in `Generate.CoreJS.Prim` — and no
+producer. `core` declares **102** now, and two of them are not arithmetic.
+`Char.toCode` **is** `char_to_i32` now, the exposed declaration rather than a
+wrapper around one, because a wrapper would have nothing to add:
+
+```gren
+@prim("char_to_i32")
+toCode : Char -> Int
+```
+
+`i32_to_char` stays private, because it is the unchecked half, and `fromCode`
+is C8 read literally over it:
+
+```gren
+fromCode : Int -> Maybe Char
+fromCode code =
+    if 0 <= code && code <= 0xD7FF then
+        Just (codeToCharPrim code)
+
+    else if 0xE000 <= code && code <= 0x10FFFF then
+        Just (codeToCharPrim code)
+
+    else
+        Nothing
+```
+
+Two ranges, not a range and a hole: a scalar value is a codepoint below the
+surrogate block or one above it, and writing it that way means the surrogates
+are excluded by construction rather than by a third comparison that could be
+wrong.
+
+The link summary the goldens pin says the same thing from the other side.
+Every case now reports **13 kernel modules where it reported 14**, and one fewer
+`missing` line:
+
+```
+-  kernel gren-lang/kernel:Char.toCode <- gren-lang/core:Char.toCode
+```
+
+`missing` is what Core reaches that Core cannot supply — the list a C or BEAM
+backend has to answer — and this is one entry off it that nothing had to
+implement, because the operation was never a call in the first place.
+`bindings` is unchanged, which is the reason `toCode` is the primitive and not a
+wrapper: a wrapper would have added one.
+
+### T12.2 · D159 · The box does not come back, and the untyped printer loses `Char`
+
+**§T3 was wrong about why the box could go**, and the mistake is worth writing
+down because it is the shape of mistake a survey makes. It said: "what the box
+exists for is the kernel's untyped printer telling a `Char` from a `String` —
+and a number is not a string, so the box has nothing left to do." The box's job
+is telling a `Char` from **the primitive it shares a representation with**. That
+was `String`. It is now `Int`. So the box had something left to do, and the
+decision is not to do it:
+
+> **D159: a `Char` has one representation in every build mode, and the untyped
+> printer does not get to tell one from an `Int`.** `_Debug_toAnsiString` prints
+> a `Char` as its codepoint. The fix is the typed printer `m1b-classes.md` §G45
+> registers, not a box.
+
+Measured, in `harness/repl/values`:
+
+```
+> 'x'
+120 : Char
+> String.toArray "hi"
+[104, 105] : Array Char
+```
+
+The second line is why D159 goes the way it does. A special case in
+`printForRepl` — which has the entry's type sitting right there in a
+`Can.Annotation` — would fix `'x'` and would still print `[104, 105]` for an
+array of them, because the walker is called on the whole value and the type is
+not threaded into it. So a patch there buys the common shape and leaves the
+inconsistency, and the thing that actually fixes it is the REPL printing with
+`inspect` — §G45.6's second bullet, which has been registered since the walker
+survived D158 and is now the fix for a wrong answer rather than for an unpinned
+format. The session's `divergence.txt` carries both rows and says so, and
+`String.toArray "hi"` is a line this work added to the session for exactly that
+purpose.
+
+The other two callers of the walker: an incomplete `case` renders the value it
+was handed, so a `Char` there is a number too, and `Debug.log` does not reach it
+at all since D158. Nothing in R5's format moved — `inspect` is typed, so
+`inspect 'a'` is `'a'` as it always was, and `accept/inspect-format` pins it.
+
+### T12.3 · `Char.fromCode : Int -> Maybe Char` and its three callers
+
+The signature change C8 asked for, and the case that had been skipped since it
+was written is green: `accept/char-fromcode-invalid` gives the feature
+`char-fromcode-maybe` its first target. Both were written on 2026-09-05, and
+`harness/README.md`'s table has said "none yet" in that row for the week since —
+it is the first feature there to acquire a target rather than be introduced with
+one. That case is the boundary — both ends of
+the surrogate block, both ends of the valid range, the first number past it, and
+now the round trip that `accept/char-astral` carried while `fromCode` was total.
+
+Three callers in the five vendored trees, and each one says something:
+
+- **`Inspect.hexDigit`** built a digit with `Char.fromCode (Char.toCode '0' + n)`.
+  It is `String.slice n (n + 1) "0123456789ABCDEF"` now. The arithmetic cannot
+  fail, so the `Maybe` would be discarded with a default character standing in
+  for a digit — and an index into the sixteen digits is a better thing to write
+  down than a `withDefault` that says a hex digit might be `'?'`.
+- **`corpus/accept/eq-at-a-primitive`** compared a *computed* `Char` against a
+  literal one, which was the row the box would fail. It cannot use `fromCode`
+  any more: the case runs on stock too, where the signature is the old one. It
+  builds its computed `Char` with `String.foldl (\c _ -> c) '?'` over a
+  one-character string, which both compilers answer the same way. A case that
+  runs on both is worth a helper.
+- **`compiler-common`'s `\u{...}` escape**, which is §T12.4.
+
+`accept/inspect-format`'s three `Char.fromCode` rows went the other way: they
+became escape literals — `inspect '\u{0001}'` — which is what the literal syntax
+is for. Worth noticing *how* they failed. One of them stopped compiling, because
+`String.fromChar` wants a `Char`; the other three **kept compiling** and would
+have printed `Just '\u{1}'`, because `inspect` is happy to render a
+`Maybe Char`. The compiler catches a signature change wherever the type is
+pinned by something and not where the value flows into a polymorphic function,
+which is the argument for the corpus rather than for the type checker.
+
+### T12.4 · What it found in the second frontend
+
+`compiler-common`'s parser is the fork's second frontend (D86), and its
+`\u{...}` escape had a hack in it:
+
+```gren
+character =
+    Char.fromCode num
+
+replacementCode =
+    Char.toCode '\u{FFFD}'
+in
+-- When converting from char code, we will get the replacement character
+-- if the conversion fails. The replacement character itself is valid unicode
+if Char.toCode character == replacementCode && num /= replacementCode then
+```
+
+It looked for U+FFFD coming back and treated that as the failure. **No failure
+produces it**, measured in stock 0.6.6: `String.fromCodePoint(0xD800)` returns a
+lone surrogate, so a surrogate escape was accepted, and
+`String.fromCodePoint(0x110000)` *throws a `RangeError`*, so an out-of-range
+escape crashed rather than reporting a problem.
+
+**Asking where U+FFFD came from found an upstream defect.** It is Elm's: that
+kernel's `_Char_fromCode` guards the range and returns the replacement
+character, and Gren's rewrite to `String.fromCodePoint` — which builds the
+surrogate pair itself, and is the better primitive — dropped the guard and kept
+the doc comment, which still says "with numbers outside that range, you get the
+replacement character" and gives `fromCode -1 == '�'` as its example. So stock
+`Char.fromCode -1` throws a `RangeError` from a function that is total in its
+type, and in a compiled program the exception is invisible: the lines before it
+print, stderr is empty and the process exits `0` — which is `core#142` and
+`compiler#385`, both open and both this project's. The tracker has nothing for
+the `fromCode` defect itself.
+`docs/upstream/core-char-fromcode-throws-out-of-range.md` is the report, with
+`~/prj/gren-bug-reports/2026-09-12-char-fromcode-range` as its reproduction,
+**waiting for review**. C8 is Geng's answer to it and was decided long before
+anyone knew there was a crash to answer.
+
+With the `Maybe` it is the question the escape is actually asking:
+
+```gren
+when Char.fromCode num is
+    Nothing ->
+        Parser.problem ExpectedValidUnicode
+
+    Just character ->
+        Parser.succeed character
+```
+
+**And that opens a disagreement between the fork's two frontends**, which is a
+finding rather than a fix. The Haskell parser accepts `"\u{D800}"` and emits a
+lone surrogate — the "related question" at the end of
+`docs/upstream/compiler-u-ffff-becomes-a-surrogate-pair.md` — and
+`compiler-common` now refuses it. So `geng fmt` rejects a source `geng` compiles.
+Nothing in the corpus or the vendored trees contains such an escape, so nothing
+fails today, and D8 says where it has to end up: an opaque `String` with a
+codepoint API cannot hold half a surrogate pair, so the escape has to go from
+the language and not only from one parser. `open-items.md` registers it as a
+syntax decision, next to the two `String`-level ones it belongs with.
+
+### T12.5 · The units family now hands out a number that is not a `Char`
+
+`getUnit`, `foldlUnits` and `foldrUnits` answer with a UTF-16 code unit, and
+half a surrogate pair is not a scalar value, so what they hand a caller is
+typed `Char` and is not one. That was already true — `String.gren`'s own
+docstring says the value "could possibly represent one half of a full code
+point" — and the representation change makes it *smaller* rather than new: the
+number is the code unit, where before it was a string holding an unpaired
+surrogate. `core#138`, the fork's own report, is the same leak reaching
+`String.Parser`.
+
+D8 is what closes it, at step 6, by moving the family out of `core`; until then
+the kernel says so in a comment above the three functions. Nothing else in
+`core` is in that position: every other function that yields a `Char` yields a
+codepoint.
+
+### T12.6 · What the gates say
+
+- **`run.py`: 365 case-runs, 288 pass, 28 known divergences, 49 skips, no
+  failures.** It was 360 runs and 27 divergences before. Four cases moved and
+  one is new: `accept/char-fromcode-invalid` stops being skipped on the geng
+  targets and passes; `accept/char-astral` loses its `fromCode` row to it;
+  `accept/eq-at-a-primitive` and `accept/inspect-format` say the same thing
+  without `Char.fromCode`; and **`accept/char-compare-codepoint-order`** is
+  §T12.7's.
+- **`core-golden.py`: 55 items updated** (54 plus the new case), and the diff is
+  one sentence: the `Char` kernel module is not reached any more. Every
+  `link/*.txt` says `kernels 13` where it said 14 and drops the `Char.toCode`
+  line from `missing`; `bindings` is unchanged in every one of them. Three
+  cases' Core changed because the cases changed, and `deps.sha256` moved for
+  `Char` and `Inspect`, the two `core` modules edited. **No case's Core changed
+  because of the representation**, which is the point — a `Core.LChar` was
+  already a codepoint (§T1), and this step is the JS backend catching up with
+  the IR.
+- **`fmt.py` (54 items, no Core moved), `wire.py` (118 modules, up one with the
+  new case), `cache.py` (54 cases built twice, byte-identical) and `spike.py`
+  (7 programs): all clean.** The spike needed nothing: its seven programs reach
+  no `Char`, so `geng_prim_char_to_i32` has no C implementation and is not yet
+  missing one.
+
+  *One thing did not survive a check: `bench/dependency-gap`'s `Chars.gren`
+  exists to show that a character literal drags in the kernel `Utils` chunk, and
+  it does not any more — a literal is a number. Trying to run it found something
+  else, which is that the bench project pins the published `core` 7.4.2 and the
+  fork cannot compile that at all, because stock's `Basics` declares `number` as
+  a type variable. Recorded in that directory's README and not fixed.*
+- **`repl.py`: the `values` session's divergence record grew** the two rows
+  §T12.2 measured.
+
+### T12.7 · What came green for free: `Ord Char`
+
+Not in §T10's list, not in §T11's table, and it is the only behaviour this step
+*fixed* rather than moved: `compare` at a `Char` is codepoint order now.
+
+A `Char` was a one-character string, so `_Utils_cmp` compared it with
+JavaScript `<` — UTF-16 code units. A lead surrogate is 0xD800–0xDBFF, so every
+astral character sorted **below** every character in U+E000–U+FFFF, and
+`Array.sort`, `Dict` and `Set` inherited it. A codepoint is a number, so the
+same `_Utils_cmp` takes its first branch and the answer is the order C8 asks for.
+
+`accept/char-compare-codepoint-order` is the case, written here and passing on
+every geng target the day it was written, with `stock-gren` alone in its
+`divergence.txt` — which is the opposite of how the three `String` cases stand.
+It is `accept/string-compare-codepoint-order` one character wide, and the two
+are separate cases because the two are fixed by different work: that one waits
+for `str_cmp` at step 3, and this one came with the representation. Upstream it
+is one defect and one report — `compare` at a `String` and at a `Char` are both
+`_Utils_cmp`'s string branch in stock, so `core#143`'s fix closes both and there
+is no second report.
+
+That is the second time the survey's own list was short. §T2 found the index
+functions by asking which unit every function answers in; this found `Ord Char`
+by changing the representation and looking at what moved, which is the kind of
+thing only the work finds.
+
+### T12.8 · What step 1 does not touch
+
+`String` is still UTF-16 and still `_Utils_cmp` at `Ord String`; the three
+tables still do not exist; `firstIndexOf` still answers in code units (§T2,
+`core#148`); graphemes still do not exist; the `*Units` family is still in
+`core`. Steps 2 and 3 are independent of each other and of this one, and are
+next.

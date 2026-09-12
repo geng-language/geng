@@ -1339,8 +1339,8 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12). The last of M1b's spine with no code. The survey measures what
-      is true today, names the four questions that block it (§T9) and proposes six
+      2026-09-12; **step 1 of six is done**). The survey measures what is true
+      today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
       `compare` becomes codepoint order; an index becomes a codepoint index; the
       three Unicode tables and their generator arrive cheapest-first; graphemes
@@ -1365,6 +1365,67 @@ from a run.
       primitives are declared with wire codes and produced by nothing: `core`
       declares 100 `@prim`s and every one is arithmetic, which is the same
       position `debug_log` is in (§G46.5).*
+
+      *__Step 1 is done__ (§T12, D159, 2026-09-12), which closes the second
+      half of that paragraph: a `Char` is a codepoint on JS, the dev-mode box is
+      deleted along with `Gren/Kernel/Char.js`, and `Char.toCode` __is__ the
+      `char_to_i32` primitive — so two of the declared-and-unreachable
+      conversions are live and one `missing` line is off every link summary.
+      `Char.fromCode : Int -> Maybe Char` is C8's signature, which turns
+      `accept/char-fromcode-invalid` green after it had been skipped by every
+      target since the corpus was seeded. It also came with an answer the survey
+      had not listed: __`Ord Char` is codepoint order now__, for free, because a
+      codepoint is a number — `accept/char-compare-codepoint-order` is the new
+      case and `stock-gren` is alone in its `divergence.txt`. Steps 2 and 3 are
+      next and are independent of each other.*
+
+      *__§T9's third question is answered__ — yes, first and alone — and its
+      other three are untouched: the parser's offset model, which Unicode
+      version to pin, and what `Cli/Report.gren` should call.*
+
+- [ ] **A `\u{...}` escape may name a surrogate, and the two frontends now
+      disagree about it** (§T12.4, 2026-09-12). The Haskell parser accepts
+      `"\u{D800}"` and emits a lone surrogate — the "related question" at the end
+      of `docs/upstream/compiler-u-ffff-becomes-a-surrogate-pair.md` — and
+      `compiler-common`'s parser refuses it as of step 1, because it asks
+      `Char.fromCode`, which is C8's `Maybe` now. So `geng fmt` rejects a source
+      `geng` compiles.
+
+      Nothing fails today: no source in the corpus or in the five vendored trees
+      contains such an escape, which is also why the disagreement is registered
+      rather than urgent. D8 says where it ends up — an opaque `String` with a
+      codepoint API cannot hold half a surrogate pair, so the escape leaves the
+      language rather than one parser — and that makes it a **syntax decision**
+      (`syntax.md`) and not a parser bug. What the old `compiler-common` code
+      did is worth keeping in view when it is decided: it looked for U+FFFD
+      coming back from `Char.fromCode` and called that the failure, which
+      accepted every surrogate and crashed with a `RangeError` on anything past
+      `0x10FFFF`.
+
+      *That question had an answer in it.* U+FFFD is what **Elm**'s
+      `_Char_fromCode` returns out of range; Gren's rewrite to
+      `String.fromCodePoint` dropped the guard and kept the doc comment, so
+      stock `Char.fromCode -1` throws from a function that is total in its type
+      — invisibly, because a crashing program exits zero (`compiler#385`).
+      `docs/upstream/core-char-fromcode-throws-out-of-range.md` is the report,
+      reproduction `~/prj/gren-bug-reports/2026-09-12-char-fromcode-range`,
+      **waiting for review**. C8's `Maybe` is Geng's answer and predates the
+      discovery by a milestone.
+
+- [ ] **The REPL and an incomplete `case` print a `Char` as a number**
+      (D159, §T12.2, 2026-09-12). `'x'` prints `120 : Char` and
+      `String.toArray "hi"` prints `[104, 105] : Array Char`. The kernel's
+      untyped walker cannot tell a `Char` from an `Int`, and a `Char` is a
+      codepoint now; the dev-mode `String` box that used to make the difference
+      visible was there for exactly this and is not coming back in a `Number`
+      form.
+
+      This is the same hole §G45.6's second bullet registers and the sharpest
+      form of it, so it closes the same way: the REPL printing with `inspect`.
+      A special case for a top-level `Char` in `Generate.CoreJS.printForRepl` —
+      which does have the entry's type — would fix `'x'` and leave
+      `[104, 105]`, so it is not the fix. `harness/repl/values/divergence.txt`
+      carries both rows.
 
 ### M1b — classes, the milestone's spine
 
@@ -2136,8 +2197,9 @@ from a run.
       Underneath it is an upstream bug found while surveying:
       `String.fromFloat` renders a NaN as `"NaN"` and `String.toFloat "NaN"` is
       `Nothing`, so the pair does not compose on the one value nothing rules
-      out. `docs/upstream/core-fromfloat-nan-does-not-round-trip.md`, **waiting
-      for review, not filed.**
+      out. `docs/upstream/core-fromfloat-nan-does-not-round-trip.md` —
+      **reviewed 2026-09-09 and not being filed**, so the round trip is Geng's
+      own question. This line said "waiting for review" until 2026-09-12.
 
 - [x] **`core`'s own transparent types above `String` derive no `Inspect`**
       (§G43.6, 2026-09-09). Implicit derivation fires only where the module can

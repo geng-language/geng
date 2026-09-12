@@ -325,12 +325,17 @@ class GengHaskell(GrenJsTarget):
             # `Float32` and the four modules beside them (§I13): stock has no
             # such types, so a case naming one does not compile there at all
             # and a divergence record would have nothing to record.
+            # `char-fromcode-maybe` is C8's signature, which the fork has since
+            # a `Char` became a codepoint (`m1b-str.md` §T12): stock's
+            # `Char.fromCode : Int -> Char` cannot refuse a surrogate, so a case
+            # asking it to does not compile there.
             features={
                 "task-bracket",
                 "task-race",
                 "classes",
                 "inspect",
                 "sized-numeric-types",
+                "char-fromcode-maybe",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

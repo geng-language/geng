@@ -536,6 +536,12 @@ Core has a character literal and no idea it costs a kernel module. **A genuine
 hole**, and the only one: nothing in the Core said the emitted JavaScript would
 name `_Utils_chr`.
 
+*This particular instance is gone as of 2026-09-12: a `Char` is a codepoint
+(C8, `m1b-str.md` §T12), so a character literal is a number and names nothing.
+The hole is not — what it was about is a backend reaching for a kernel module
+that no Core node mentions, and the answer stays whatever this section decided.
+`_Utils_chr` is simply no longer an example of it.*
+
 **2. `Basics.identity`, behind an unboxed constructor.** One constructor with one
 field is `Can.Unbox`, and under `--optimize` an unapplied constructor *is* the
 identity function — `Generate.JavaScript.Expression` emits a reference to

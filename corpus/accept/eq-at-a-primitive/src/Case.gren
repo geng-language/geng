@@ -4,18 +4,24 @@ module Case exposing (results)
 `Eq` instance is written rather than derived.
 
 D142 (`m1b-classes.md` §G40) made all five **reference equality**, deleting the
-kernel's structural walker. Four of them are a JavaScript primitive and `===`
-is simply what "the same" means at one. `Char` is the fifth and is the reason
-this case exists: a `Char` is a one-character string in a release build and a
-**boxed `String` object** in a dev build, so that `Debug.toString` can tell one
-from a `String`, and `===` on two boxes is reference equality — `'a' == 'a'`
-would be `False`. So `Eq Char` is the one instance that compiles to different
-JavaScript in the two modes, and the rows below are the ones that would notice.
+kernel's structural walker. Each of them is a JavaScript primitive and `===` is
+simply what "the same" means at one.
 
-`Char.fromCode` is what makes them notice: it builds a fresh value, so a row
-comparing a computed `Char` with a literal one is comparing two distinct boxes
-in a dev build. A row comparing two literals is too — each literal is its own
-`_Utils_chr` call.
+`Char` is the fifth and is the reason this case exists, because it was the
+exception. A `Char` used to be a one-character string, and in a dev build a
+**boxed `String` object** so that the untyped printer could tell one from a
+`String` — and `===` on two boxes is reference equality, so `'a' == 'a'` would
+have been `False` had `Eq Char` been `===` like the other four. It was not: it
+was a `Char.identical` that unwrapped both sides in the mode that wrapped, which
+made it the one instance compiling to different JavaScript in the two modes. A
+`Char` is a codepoint now (C8, `m1b-str.md` §T12), the box is gone, and
+`Eq Char` is the same `Utils.identical` as the rest.
+
+So these rows have gone from catching a wrapper to holding the absence of one,
+which is worth more than it sounds: they are what says the dev build and the
+release build answer alike, and that stock and the fork answer alike. `computed`
+below is why any of them can tell — it builds a `Char` rather than writing one,
+so nothing here is comparing a literal against itself.
 
 The last group is the same five reached **through a witness**: an element of an
 `Array` is compared by `Eq (Array a)`'s instance, which is handed the element's
@@ -45,19 +51,19 @@ results =
     , { name = "String, empty", value = yes ("" == "") }
     , { name = "Char, two literals", value = yes ('a' == 'a') }
     , { name = "Char, different", value = yes ('a' == 'b') }
-    , { name = "Char, computed and literal", value = yes (Char.fromCode 97 == 'a') }
-    , { name = "Char, two computed", value = yes (Char.fromCode 97 == Char.fromCode 97) }
-    , { name = "Char, computed, different", value = yes (Char.fromCode 97 == Char.fromCode 98) }
-    , { name = "Char, astral", value = yes (Char.fromCode 0x0001F600 == Char.fromCode 0x0001F600) }
+    , { name = "Char, computed and literal", value = yes (computed "a" == 'a') }
+    , { name = "Char, two computed", value = yes (computed "a" == computed "a") }
+    , { name = "Char, computed, different", value = yes (computed "a" == computed "b") }
+    , { name = "Char, astral", value = yes (computed "\u{1F600}" == computed "\u{1F600}") }
     , { name = "Int through a witness", value = yes ([ 1, 2 ] == [ 1, 2 ]) }
     , { name = "Float through a witness", value = yes ([ 1.5 ] == [ 1.5 ]) }
     , { name = "Bool through a witness", value = yes ([ True, False ] == [ True, False ]) }
     , { name = "String through a witness", value = yes ([ "ab" ] == [ "ab" ]) }
-    , { name = "Char through a witness", value = yes ([ 'a', 'b' ] == [ 'a', Char.fromCode 98 ]) }
+    , { name = "Char through a witness", value = yes ([ 'a', 'b' ] == [ 'a', computed "b" ]) }
     , { name = "Char through a witness, different", value = yes ([ 'a' ] == [ 'b' ]) }
-    , { name = "Char in a Maybe", value = yes (Just 'a' == Just (Char.fromCode 97)) }
-    , { name = "Char in a record", value = yes ({ c = 'a' } == { c = Char.fromCode 97 }) }
-    , { name = "/= at a Char", value = yes ('a' /= Char.fromCode 97) }
+    , { name = "Char in a Maybe", value = yes (Just 'a' == Just (computed "a")) }
+    , { name = "Char in a record", value = yes ({ c = 'a' } == { c = computed "a" }) }
+    , { name = "/= at a Char", value = yes ('a' /= computed "a") }
     ]
 
 
@@ -68,3 +74,16 @@ yes answer =
 
     else
         "False"
+
+
+{-| The one character of a one-character string, which is a `Char` built at run
+time rather than written as a literal.
+
+Not `Char.fromCode`, which is what this was: its signature is C8's
+`Int -> Maybe Char` in the fork and `Int -> Char` in stock, so a case using it
+runs on one compiler and not the other, and every row here is one both can
+answer.
+-}
+computed : String -> Char
+computed s =
+    String.foldl (\c _ -> c) '?' s

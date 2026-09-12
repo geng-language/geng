@@ -376,11 +376,22 @@ fold accumulator, a local rebound in a loop. Free where it fires, no API and no
 GC change, helps JS and native. It cannot be *relied* on, so it does not
 substitute for the transient.
 
-## C8 · `Char` is a codepoint — **DECIDED**
+## C8 · `Char` is a codepoint — **DECIDED, and built on every backend**
 
 `Char` is a Unicode scalar value, `Int32`-sized, in Core and on every backend.
-Gren never specified it; JS represents it as a one- or two-unit string
+Gren never specified it; JS represented it as a one- or two-unit string
 (`gren-beam/docs/openQuestions.md` §1.1 asks the question and leaves it open).
+
+*__Done on JS 2026-09-12__ (`m1b-str.md` §T12, D159), which was the last backend
+without it: `Core.AST`'s `LChar` and `Generate.LowC`'s `INT32_C` had said this
+since M1a. A `Char` is a number in both build modes, `Gren/Kernel/Char.js` is
+deleted, `Char.toCode` is the `char_to_i32` primitive of C13's table and
+`Char.fromCode : Int -> Maybe Char` is the `Maybe` the second consequence below
+asks for. Two things came with it that this section does not claim: `Ord Char`
+became codepoint order, because a codepoint is a number
+(`accept/char-compare-codepoint-order`), and the kernel's untyped printer can no
+longer tell a `Char` from an `Int`, so the REPL prints `120 : Char` until it
+prints with `inspect` (§G45.6).*
 
 Consequences:
 
@@ -674,7 +685,7 @@ types are `f64` and `f32`. About 150 primitives in total.
 | | `f64_to_i32_trunc f64_to_i64_trunc` | precondition: finite and in range; A10's saturation and `NaN → 0` are Geng. Both exist so the common `Int` case on JS is `\|0`, not a `BigInt` round trip |
 | | `f32_to_f64 f64_to_f32` | exact; `fround` |
 | | `f64_bits f64_from_bits f32_bits f32_from_bits` | A9's requirement |
-| | `char_to_i32 i32_to_char` | identity; precondition: a scalar value, guarded by `Char.fromCode` |
+| | `char_to_i32 i32_to_char` | identity; precondition: a scalar value, guarded by `Char.fromCode`. **Live since `m1b-str.md` §T12** (2026-09-12): `Char.toCode` *is* `char_to_i32` — the exposed declaration, not a wrapper around it — and `Char.fromCode` is the `Maybe` guard over `i32_to_char`. The first two primitives `core` produces that are not arithmetic or bitwise |
 | **`str_`** | `length append slice eq cmp` | codepoint length and indices (D8); `cmp` is codepoint order. Precondition on `slice`: `0 ≤ i ≤ j ≤ length` |
 | | `foldl foldr` | codepoint iteration; the only higher-order primitives, and what keeps every traversal O(n) on UTF-8 |
 | | `to_codepoints from_codepoints` | `String ↔ Array Char` |
@@ -686,7 +697,7 @@ types are `f64` and `f32`. About 150 primitives in total.
 | **`tr_`** | `new from_array push set get length to_array` | C7's transient, with the copy-on-non-linear-use rule and N7.1's owning-thread check |
 | **`task_`** | `succeed fail and_then on_error concurrent race bracket finally` | the reified `Task` tree the runtime steps; `map`, `sequence` and friends are Geng |
 | | `source_new source_next source_close` | D71's mailbox (`ffi.md` F4) |
-| **`debug_log`** | | the barrier; dev builds only (S8). **Its first argument is the finished line** — `Debug.log` carries `Inspect a =>` and renders with `inspect` in Gren (D158, `m1b-classes.md` §G46), so implementing this is a write and never a walk. Nothing produces it yet: `Debug.log` still reaches `core`'s kernel binding, as every non-arithmetic primitive here does |
+| **`debug_log`** | | the barrier; dev builds only (S8). **Its first argument is the finished line** — `Debug.log` carries `Inspect a =>` and renders with `inspect` in Gren (D158, `m1b-classes.md` §G46), so implementing this is a write and never a walk. Nothing produces it yet: `Debug.log` still reaches `core`'s kernel binding, as every primitive here outside the numeric and `char_` groups does |
 
 Not primitives, and worth saying so:
 
@@ -1123,10 +1134,15 @@ has to be told which kind it is.
   than mutating, and both resulting arrays are correct.
 - `corpus/accept/char-astral` — a `Char` above the BMP round-trips through
   `String`, and `Char.fromCode` on a surrogate is `Nothing`. *Done, as two
-  cases: `char-astral` passes today, and the `fromCode` half is
+  cases: `char-astral` passes everywhere, and the `fromCode` half is
   `char-fromcode-invalid`, which needs C8's `Maybe` return and so names
-  `char-fromcode-maybe` in its `requires` and is skipped by every compiler until
-  one has it.*
+  `char-fromcode-maybe` in its `requires`. It was skipped by every compiler from
+  the day the corpus was seeded until `m1b-str.md` §T12 (2026-09-12), and the
+  geng targets pass it now; `stock-gren` still skips it and always will. The
+  round trip moved into it at the same time, because writing one needs the
+  `Maybe`. A third case joined them — `char-compare-codepoint-order`, §T12.7 —
+  which C12 did not ask for because nobody had noticed that `Ord Char` was
+  UTF-16 order.*
 - `corpus/accept/pattern-shapes` — every `Pattern` form, on all four backends,
   with and without the decision-tree pass. *Done: 29 rows, one per surface
   pattern form in a position where it matches and one where it does not, each

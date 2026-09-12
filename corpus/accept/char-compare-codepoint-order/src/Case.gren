@@ -1,0 +1,87 @@
+module Case exposing (results)
+
+import Dict
+
+{-| C8: a `Char` is a codepoint, and its ordering is the order of the numbers.
+
+This is `accept/string-compare-codepoint-order` one character wide, and it is a
+separate case because the two are fixed by different work. That one is `str_cmp`
+over a whole string and is D8's step 3; this one is decided by what a `Char`
+*is*, so it came green with the representation (`m1b-str.md` §T12): a codepoint
+is a number, numbers compare numerically, and there is no walk to get wrong.
+
+The rows straddle U+FFFF, where a UTF-16 representation stops storing a
+character in one code unit. Compare two of those as *strings* and JavaScript
+`<` reads the units, so a lead surrogate — 0xD800–0xDBFF — puts every astral
+character below every character in U+E000–U+FFFF. A `Char` was a one-character
+string, so `Ord Char` inherited exactly that, and `Array.sort`, `Dict` and `Set`
+inherited it in turn.
+
+`compare 'a' 'b'` is the control: ASCII, where both orders agree, which is why
+nothing noticed. U+FFFF itself is deliberately not used — stock Gren
+miscompiles that one literal (`accept/string-literal-codepoints`), and one bug
+per case.
+-}
+results : Array { name : String, value : String }
+results =
+    [ { name = "compare U+FFFE U+10000", value = order (compare bmp astral) }
+    , { name = "compare U+10000 U+FFFE", value = order (compare astral bmp) }
+    , { name = "compare U+0041 U+FFFE", value = order (compare ascii bmp) }
+    , { name = "compare 'a' 'b'", value = order (compare 'a' 'b') }
+    , { name = "sorted", value = codes (Array.sort unsorted) }
+    , { name = "Dict.keys", value = codes (Dict.keys asKeys) }
+    ]
+
+
+{-| One codepoint each, written as escapes so that the case says which
+codepoint it means rather than relying on a reader's font. -}
+ascii : Char
+ascii =
+    '\u{0041}'
+
+
+bmp : Char
+bmp =
+    '\u{FFFE}'
+
+
+astral : Char
+astral =
+    '\u{10000}'
+
+
+topmost : Char
+topmost =
+    '\u{10FFFF}'
+
+
+unsorted : Array Char
+unsorted =
+    [ astral, bmp, topmost, ascii ]
+
+
+asKeys : Dict.Dict Char Int
+asKeys =
+    Array.foldl (\key dict -> Dict.set key 0 dict) Dict.empty unsorted
+
+
+{-| The codepoint of each character, so that a diff points at a number rather
+than at an invisible character. -}
+codes : Array Char -> String
+codes chars =
+    chars
+        |> Array.map (\c -> String.fromInt (Char.toCode c))
+        |> String.join ","
+
+
+order : Order -> String
+order o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"

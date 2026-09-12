@@ -4316,6 +4316,15 @@ would notice actually run: two `Char` literals are two separate `_Utils_chr`
 calls, and `Char.fromCode` builds a third box. It passes on `stock-gren` too,
 so it pins the behaviour on both sides of the change rather than only after it.
 
+*__Superseded 2026-09-12__ (`m1b-str.md` §T12): a `Char` is a codepoint (C8),
+the box is deleted with the rest of `Gren/Kernel/Char.js`, and `Eq Char` is the
+same `Gren.Kernel.Utils.identical` as the other four — so there is no instance
+here that is not `===`, and `scrutinised` is gone from the backend. The case
+still runs on both compilers and still builds a computed `Char` rather than
+comparing a literal with itself; it holds the absence of the box now, which is
+what says dev and release answer alike. What is above is what the box cost while
+it existed.*
+
 ### G40.4 · A saturated call to a primitive is an operator, not a call
 
 `Eq Int`'s method used to compile to `_Utils_eq(a, b)`; if
@@ -5117,7 +5126,12 @@ The fork's own suite is 299 examples, unchanged: no Haskell test names
   `Debug.log` you cannot put on a function or an instance-less abstract type.
 - **The REPL prints with the walker**, so R5 is not what a REPL session shows.
   D69 says there is no REPL, which makes this an inherited surface rather than
-  a Geng one, and `harness/repl.py` gates it either way.
+  a Geng one, and `harness/repl.py` gates it either way. *Sharper since
+  2026-09-12: a `Char` is a codepoint, so the walker cannot tell one from an
+  `Int` and `'x'` prints as `120 : Char` (D159, `m1b-str.md` §T12.2). The
+  dev-mode `String` box was what made that difference visible and it is not
+  coming back, so this bullet is now the fix for a wrong answer and not only for
+  an unpinned format.*
 - **An incomplete `case` renders its value with the walker.** `ffi.md`'s
   `GENG_CRASH` and `portable-core.md`'s crash path carry a message and not a
   value, so this is a JS-only behaviour that the other backends will have to

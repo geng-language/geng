@@ -88,7 +88,8 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/defaulting` | `classes.md` §0, §0.2; §G28 | skipped on stock — needs classes |
 | `accept/append-class` | `classes.md` §4; §G34, §G35 | skipped on stock — needs classes |
 | `accept/char-astral` | C8 | passes |
-| `accept/char-fromcode-invalid` | C8 | skipped — needs `char-fromcode-maybe`, an M1b signature change |
+| `accept/char-fromcode-invalid` | C8; `m1b-str.md` §T12 | passes on the fork; skipped on stock, whose `Char.fromCode` cannot fail (`char-fromcode-maybe`) |
+| `accept/char-compare-codepoint-order` | C8; D8; `m1b-str.md` §T12.7 | diverges on stock alone — a `Char` there is a one-character string, so `compare` orders UTF-16 code units and every astral character sorts below U+E000–U+FFFF. `core#143`'s defect, one character wide |
 | `accept/char-predicates-ascii` | U2 | passes |
 | `accept/string-literal-codepoints` | C8 | diverges — a `\u{FFFF}` literal comes out as a surrogate pair; **closed in the fork**, stock waits on `compiler#384` |
 | `accept/string-compare-codepoint-order` | D8 | diverges — `compare` orders UTF-16 code units |
@@ -117,28 +118,38 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/negative-literal-pattern` | D86; `syntax.md` S5; `m1b-int.md` §I20 | rejected by both parsers, error text recorded |
 | `reject/binding-used-at-two-widths` | D157; `classes.md` §0.3 | skipped everywhere — the rule it tests is decided and unbuilt |
 
-Ten of the thirty-eight accept cases diverge from stock, which is the point:
+Twelve of the fifty-two accept cases diverge from stock, which is the point:
 they are the M1b work list written as tests that change colour when the work
-lands.
+lands. *The sentence said ten of thirty-eight and was recounted 2026-09-12 with
+the paragraph below.*
 
 *Recounted 2026-09-12, when the thirteen rows above were added — D2's, Ryu's and
 D157's cases had been written without being indexed here, which is the one thing
-this table is for. There are **fifty-one** accept cases and **twenty-one** rejections
-now, and **eleven** divergence records — the eleventh is
+this table is for. There are **fifty-two** accept cases and **twenty-one**
+rejections now, and **twelve** divergence records. The eleventh is
 `accept/string-index-units`, written 2026-09-12 by D8's survey
-(`docs/m1b-str.md` §T2). **Seven of the eleven name
-`stock-gren` alone**, so the fork answers them the specified way; the four that
-name every target are `string-compare-codepoint-order`, `string-case-mapping`,
-`string-trim-whitespace` and `string-index-units` — D8's and U2's work, which is
-what is left of the "six still open" below and what `docs/m1b-str.md` surveys.*
+(`docs/m1b-str.md` §T2); the twelfth is
+`accept/char-compare-codepoint-order`, written the same day by the first step
+of the work that survey proposed (§T12.7) — and it is the first case here
+written __after__ the fork already answered it, because making a `Char` a
+codepoint made `compare` codepoint order without anything asking. **Eight of the
+twelve name `stock-gren` alone**, so the fork answers them the specified way;
+the four that name every target are `string-compare-codepoint-order`,
+`string-case-mapping`, `string-trim-whitespace` and `string-index-units` — D8's
+and U2's work, which is what is left of the "six still open" below and what
+`docs/m1b-str.md` surveys.*
 
 **Four have changed colour** — `float-eq-total` and `float-nan-dict-key` when
 `core` declared `Ord` (D131, §G29), `string-literal-codepoints` when the fork
 stopped writing a surrogate pair for a `\u{FFFF}` escape, and `int-wrapping`
 when `Num` grew methods and `Int` became 32 bits wide (D144, `m1b-int.md` §I11)
-— and their `divergence.txt` now names `stock-gren` alone. The six still open on
-every target are `Int` and Unicode work: A3, A7, D8 and D75. Most of the ten are
-not design divergences at all but stock defects, filed in `docs/upstream/`.
+— and their `divergence.txt` now names `stock-gren` alone. **The four still open
+on every target** are D8's and D75's Unicode work: `string-compare-codepoint-order`,
+`string-index-units`, `string-case-mapping` and `string-trim-whitespace`.
+*`accept/char-compare-codepoint-order` is not a fifth colour change: it was
+written 2026-09-12 already naming `stock-gren` alone, because the step that
+fixed it landed first (§T12.7).* Most of the twelve are not design divergences at
+all but stock defects, filed in `docs/upstream/`.
 
 ### The class cases
 

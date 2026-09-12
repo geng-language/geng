@@ -6,6 +6,16 @@ module Case
 -- files
   0 Case
 
+computed : (String.String -> Char.Char)
+computed =
+  \s ->
+    app
+      String.foldl
+      \c, $1 ->
+        c
+      char#63
+      s
+
 yes : (Basics.Bool -> String.String)
 yes =
   \answer ->
@@ -201,8 +211,8 @@ results =
           app
             Char.$i$Eq$Char$eq
             app
-              Char.fromCode
-              97i32
+              Case.computed
+              "a"
             char#97
     record
       .name =
@@ -213,11 +223,11 @@ results =
           app
             Char.$i$Eq$Char$eq
             app
-              Char.fromCode
-              97i32
+              Case.computed
+              "a"
             app
-              Char.fromCode
-              97i32
+              Case.computed
+              "a"
     record
       .name =
         "Char, computed, different"
@@ -227,11 +237,11 @@ results =
           app
             Char.$i$Eq$Char$eq
             app
-              Char.fromCode
-              97i32
+              Case.computed
+              "a"
             app
-              Char.fromCode
-              98i32
+              Case.computed
+              "b"
     record
       .name =
         "Char, astral"
@@ -241,11 +251,11 @@ results =
           app
             Char.$i$Eq$Char$eq
             app
-              Char.fromCode
-              128512i32
+              Case.computed
+              "😀"
             app
-              Char.fromCode
-              128512i32
+              Case.computed
+              "😀"
     record
       .name =
         "Int through a witness"
@@ -322,8 +332,8 @@ results =
             array
               char#97
               app
-                Char.fromCode
-                98i32
+                Case.computed
+                "b"
     record
       .name =
         "Char through a witness, different"
@@ -352,8 +362,8 @@ results =
               char#97
             Maybe.Just#0
               app
-                Char.fromCode
-                97i32
+                Case.computed
+                "a"
     record
       .name =
         "Char in a record"
@@ -378,8 +388,8 @@ results =
             record
               .c =
                 app
-                  Char.fromCode
-                  97i32
+                  Case.computed
+                  "a"
     record
       .name =
         "/= at a Char"
@@ -392,6 +402,6 @@ results =
               Char.$i$Eq$Char
             char#97
             app
-              Char.fromCode
-              97i32
+              Case.computed
+              "a"
 

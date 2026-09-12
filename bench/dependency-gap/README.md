@@ -21,7 +21,21 @@ names the emitted JavaScript uses are not in the Core:
   `Wrapper 1` is compiled to `1`.
 - `src/Chars.gren` — a character is a one-character string wrapped by
   `_Utils_chr` in dev mode, so a literal one costs the whole
-  `gren-lang/kernel:Utils` chunk.
+  `gren-lang/kernel:Utils` chunk. *Not since 2026-09-12: a `Char` is a
+  codepoint (C8, `m1b-str.md` §T12), a character literal is a number, and it
+  reaches no kernel module at all. The program is kept as written, because what
+  it was evidence about is a dependency the emitter needs and the linker does
+  not record, and the way to stop being an example of that is exactly what
+  happened to it.*
+
+*And the recipe below no longer runs, for a reason that has nothing to do with
+either program: this project's `gren.json` names the **published**
+`gren-lang/core` 7.4.2, and the fork cannot compile it — `Basics` there declares
+`number` as a type variable, which D144's `Num` class replaced. Building these
+two against the fork needs the five `local:` paths the fork's own `gren.json`
+uses. Tried 2026-09-12 and not fixed: a bench project pinned to a `core` the
+fork rejects is a thing to decide about rather than to patch in passing, and
+nothing depends on these two programs running.*
 
 Each program is the smallest one that names the thing and, as far as a
 `main : String` on the node platform allows, nothing else that would reach it.
