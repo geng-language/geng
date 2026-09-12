@@ -92,6 +92,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/char-predicates-ascii` | U2 | passes |
 | `accept/string-literal-codepoints` | C8 | diverges — a `\u{FFFF}` literal comes out as a surrogate pair; **closed in the fork**, stock waits on `compiler#384` |
 | `accept/string-compare-codepoint-order` | D8 | diverges — `compare` orders UTF-16 code units |
+| `accept/string-index-units` | D8; C13; `m1b-str.md` §T2 | diverges — `firstIndexOf`, `lastIndexOf` and `indices` answer in UTF-16 code units while every consumer of an index takes codepoints. Report waiting for review |
 | `accept/string-case-mapping` | U2 | diverges — JS case mapping, not `unicode.md`'s |
 | `accept/string-trim-whitespace` | U2 | diverges — JS `WhiteSpace`, not `White_Space` |
 | `accept/identifier-keyword-prefix` | D86 | passes |
@@ -122,12 +123,14 @@ lands.
 
 *Recounted 2026-09-12, when the thirteen rows above were added — D2's, Ryu's and
 D157's cases had been written without being indexed here, which is the one thing
-this table is for. There are **fifty** accept cases and **twenty-one** rejections
-now, and still exactly ten divergence records. **Seven of the ten name
-`stock-gren` alone**, so the fork answers them the specified way; the three that
-name every target are `string-compare-codepoint-order`,
-`string-case-mapping` and `string-trim-whitespace` — D8's and U2's work, which is
-what is left of the "six still open" below.*
+this table is for. There are **fifty-one** accept cases and **twenty-one** rejections
+now, and **eleven** divergence records — the eleventh is
+`accept/string-index-units`, written 2026-09-12 by D8's survey
+(`docs/m1b-str.md` §T2). **Seven of the eleven name
+`stock-gren` alone**, so the fork answers them the specified way; the four that
+name every target are `string-compare-codepoint-order`, `string-case-mapping`,
+`string-trim-whitespace` and `string-index-units` — D8's and U2's work, which is
+what is left of the "six still open" below and what `docs/m1b-str.md` surveys.*
 
 **Four have changed colour** — `float-eq-total` and `float-nan-dict-key` when
 `core` declared `Ord` (D131, §G29), `string-literal-codepoints` when the fork

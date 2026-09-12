@@ -1,8 +1,16 @@
 # Unicode — what `core` knows, and from which version
 
-Status: **decided.** This is the O10 deliverable from `docs/open-items.md`,
-reopened by the 2026-09-05 review. It is `arithmetic.md` A9's problem in
-another guise: hosts disagree, so anything host-supplied holes the harness.
+Status: **decided, and nothing is built.** This is the O10 deliverable from
+`docs/open-items.md`, reopened by the 2026-09-05 review. It is `arithmetic.md`
+A9's problem in another guise: hosts disagree, so anything host-supplied holes
+the harness.
+
+*`docs/m1b-str.md` is the survey that executes U2, written 2026-09-12 with D8 and
+C8 beside it — the three tables are its step 4 and the graphemes its step 5. It
+reopens nothing here; what it adds is the measurement U6's two "done" cases had
+already half made, that the host is right about everything the two definitions
+share and the tables are bought for agreement across backends rather than to fix
+a wrong answer on JavaScript.*
 
 Governing decisions: **D8** (`String` is opaque, codepoint- and
 grapheme-oriented), **D29** (transcendentals and float formatting are

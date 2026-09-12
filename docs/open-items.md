@@ -1336,6 +1336,36 @@ from a run.
       work is the spike program, which is one module under `harness/spike/` and
       an authored `expected`.
 
+### M1b — `String` is opaque, and `Char` is a codepoint
+
+- [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
+      2026-09-12). The last of M1b's spine with no code. The survey measures what
+      is true today, names the four questions that block it (§T9) and proposes six
+      steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
+      `compare` becomes codepoint order; an index becomes a codepoint index; the
+      three Unicode tables and their generator arrive cheapest-first; graphemes
+      with `GraphemeBreakTest.txt`; and the `*Units` family leaves, which is a
+      rewrite of `String.Parser.Advanced`'s offset model.
+
+      *__What the survey found__ (§T2): `firstIndexOf`, `lastIndexOf` and
+      `indices` answer in UTF-16 code units while every function that takes an
+      index takes a codepoint index, so the obvious composition is silently wrong
+      for any string with an astral character before the match. Inherited from
+      stock, the same mistake as `core#130` — which upstream fixed on the
+      consuming side only — and not in the tracker.
+      `corpus/accept/string-index-units` records it on all five targets and
+      `docs/upstream/core-string-index-functions-return-utf16-offsets.md` is the
+      report, __waiting for review__.*
+
+      *__And what it found that is not a defect__: `Core.AST` already carries
+      `LChar !Int32` and `Generate.LowC` already emits `INT32_C`, so the IR and
+      the C spike agree with C8 and the JS backend does not — a `Char` there is a
+      one-character string with a dev-mode `String` box. Nothing compares them,
+      because no spike program has a `Char` in its output. And the 14 `str_*`
+      primitives are declared with wire codes and produced by nothing: `core`
+      declares 100 `@prim`s and every one is arithmetic, which is the same
+      position `debug_log` is in (§G46.5).*
+
 ### M1b — classes, the milestone's spine
 
 - [ ] **Classes in the Haskell frontend** — `DESIGN.md` §9's seven verbs, and

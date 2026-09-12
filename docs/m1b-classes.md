@@ -7,8 +7,9 @@ enum is four closed classes, §0's defaulting rule fires in three places, and th
 specializer erases witnesses — verbs 1 through 6. **Verb 7 is half done**: `core`
 is rewritten against the new signatures and against `Int` (D2, `m1b-int.md`),
 `Debug.toString` is deleted (§G45) and `Debug.log` carries `Inspect a =>` (§G46),
-and the **`String` half is D8 and is not written** — the three corpus cases that
-still diverge on every target are its. The rest of what is left is in
+and the **`String` half is D8 and is not written** — the four corpus cases that
+still diverge on every target are its, and `docs/m1b-str.md` is the survey that
+measures what it costs (2026-09-12). The rest of what is left is in
 `docs/open-items.md` rather than here, including the two the review added,
 `Source` (D71) and `geng protobuf` (K5), neither of which is a class.
 *(This line said "Nothing is built" until 2026-09-12, which had been false since

@@ -1,0 +1,72 @@
+module Case exposing (results)
+
+{-| An index into a `String` is a codepoint index (D8).
+
+`docs/m1b-str.md` §T2. Every `String` function that *takes* an index takes a
+codepoint index — `slice`, `takeFirst`, `dropFirst` — and the three that
+*produce* one answer in UTF-16 code units, so handing one straight to the other
+is wrong for any string with an astral character before the match. This case is
+the composition, spelled out: find a needle, slice at what was found, and check
+that what comes back is the needle.
+
+`𝄞` is U+1D11E — one codepoint, two UTF-16 units — so every index after it
+differs by one between the two units, and that is the whole of the divergence.
+A string of BMP text cannot see it, which is why nothing has.
+
+The last two rows are the pair that makes the units visible without composing
+anything: `count` and `unitLength` on the same string. `unitLength` is the one
+function here that is *specified* in code units, and D8 deletes it from `core`
+(`m1b-str.md` §T4) — it is in this case because the difference it measures is
+what the rows above are about.
+
+-}
+
+
+clef : String
+clef =
+    "𝄞ab"
+
+
+needleAt : String -> String
+needleAt needle =
+    when String.firstIndexOf needle clef is
+        Just i ->
+            String.slice i (i + String.count needle) clef
+
+        Nothing ->
+            "not found"
+
+
+showIndex : Maybe Int -> String
+showIndex m =
+    when m is
+        Just n ->
+            String.fromInt n
+
+        Nothing ->
+            "-"
+
+
+results : Array { name : String, value : String }
+results =
+    [ -- AN INDEX FOUND IS AN INDEX THAT CAN BE USED
+      { name = "slice at firstIndexOf a", value = needleAt "a" }
+    , { name = "slice at firstIndexOf b", value = needleAt "b" }
+    , { name = "slice at firstIndexOf the clef", value = needleAt "𝄞" }
+
+    -- THE INDICES THEMSELVES
+    , { name = "firstIndexOf a", value = showIndex (String.firstIndexOf "a" clef) }
+    , { name = "firstIndexOf b", value = showIndex (String.firstIndexOf "b" clef) }
+    , { name = "lastIndexOf b", value = showIndex (String.lastIndexOf "b" clef) }
+    , { name = "indices b", value = String.join "," (Array.map String.fromInt (String.indices "b" clef)) }
+    , { name = "indices of a repeated needle", value = String.join "," (Array.map String.fromInt (String.indices "𝄞" "𝄞a𝄞")) }
+
+    -- WHAT THE CONSUMERS DO WITH AN INDEX, WHICH IS ALREADY RIGHT
+    , { name = "slice 1 2", value = String.slice 1 2 clef }
+    , { name = "takeFirst 1", value = String.takeFirst 1 clef }
+    , { name = "dropFirst 1", value = String.dropFirst 1 clef }
+
+    -- THE TWO UNITS, SIDE BY SIDE
+    , { name = "count", value = String.fromInt (String.count clef) }
+    , { name = "unitLength", value = String.fromInt (String.unitLength clef) }
+    ]

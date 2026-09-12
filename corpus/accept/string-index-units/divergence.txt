@@ -1,0 +1,33 @@
+# targets: stock-gren, geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# why: `String.firstIndexOf`, `lastIndexOf` and `indices` are JavaScript
+# `indexOf` and `lastIndexOf`, so they answer in UTF-16 code units, while every
+# function that takes an index — `slice`, `takeFirst`, `dropFirst` — takes a
+# codepoint index. `𝄞` is two code units and one codepoint, so every index after
+# it is one too large, and the composition in the first two rows does not return
+# what was found: `slice 2 3` of "𝄞ab" is "b", and `slice 3 4` is past the end
+# and is "".
+#
+# The rest of the module is already codepoint-oriented — `count`, `slice`,
+# `takeFirst`, `dropFirst` and `reverse` all agree with the specification here —
+# which is what makes this an inconsistency rather than a choice of unit. It is
+# also the same mistake as `core#130`, which upstream fixed on the *consuming*
+# side by making `_String_slice` count codepoints; the producing side was not
+# touched.
+#
+# Reported upstream: docs/upstream/core-string-index-functions-return-utf16-offsets.md
+# (not filed yet — waiting for review)
+# resolved-by: M1b (D8) — `m1b-str.md` §T10's step 3, where `index_of` becomes
+# C13's codepoint index on every backend
+slice at firstIndexOf a = b
+slice at firstIndexOf b =
+slice at firstIndexOf the clef = 𝄞
+firstIndexOf a = 2
+firstIndexOf b = 3
+lastIndexOf b = 3
+indices b = 3
+indices of a repeated needle = 0,3
+slice 1 2 = a
+takeFirst 1 = 𝄞
+dropFirst 1 = ab
+count = 3
+unitLength = 4

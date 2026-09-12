@@ -27,11 +27,14 @@ corpus entry changes colour on its own.
 | `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | [core#146](https://github.com/gren-lang/core/issues/146) |
 | `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
 | `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63) |
+| `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | **not yet filed** — waiting for review |
 
-All fifteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Twelve have been filed and three have not, for
-two different reasons — two because the behaviour was already recorded upstream,
-and one because it was reviewed and judged not worth filing.
+All sixteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Twelve have been filed and four have not, for
+three different reasons — two because the behaviour was already recorded
+upstream, one because it was reviewed and judged not worth filing, and the newest
+because it is **waiting for review**: the `String` index functions answer in
+UTF-16 code units, which `docs/m1b-str.md` §T2 found while surveying D8.
 `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
 
