@@ -1,0 +1,118 @@
+module Shapes exposing (run, trimRounds, trims, wordRounds, words)
+
+{-| What the Unicode tables cost (`docs/m1b-str.md` §T16).
+
+U2 takes four `String` functions off the host and puts them on a table
+generated from a pinned Unicode version. The answers change for two codepoints
+out of the 25 the table holds; what changes for **every** codepoint is how the
+answer is reached. `str.trim()` is one call into a C++ scanner. `String.trim` is
+now a Geng loop that asks `Unicode.Lookup.isWhitespace` once per character it
+strips, and each of those is a binary search over eleven ranges in a C7 `Array`,
+which is ten `Array.get`s and therefore ten `Maybe`s.
+
+So this is not a comparison of two algorithms. It is the price of the rule, and
+the thing to know about it is the shape of the input that pays: `trim` pays per
+*whitespace character it removes* and `words` pays per character of the whole
+string.
+
+Two shapes:
+
+  - `trims` is `String.trim` over short strings with a few spaces on each end,
+    which is what trimming is usually for — a line read from a file, a field out
+    of a form.
+  - `words` is `String.words` over a paragraph, which is the one function of the
+    four that has to look at every character rather than at the ends.
+
+`bench/js_unicode.js` is the same two loops in plain JavaScript over
+`str.trim()` and `str.trim().split(/\s+/g)`, which is what `Gren/Kernel/String.js`
+held until §T16 — so the ratio between the two files is the price.
+
+-}
+
+import Init
+import Node
+import Stream
+import Task exposing (Task)
+
+
+trimRounds : Int
+trimRounds =
+    200000
+
+
+wordRounds : Int
+wordRounds =
+    2000
+
+
+{-| Short strings with whitespace on both ends, a few of them with none, which
+is the mix a line-oriented program actually trims.
+-}
+padded : Array String
+padded =
+    Array.initialize 256 0
+        (\i ->
+            when modBy 4 i is
+                0 ->
+                    "  value" ++ String.fromInt i ++ " "
+
+                1 ->
+                    "\t" ++ String.fromInt i ++ "\n"
+
+                2 ->
+                    "already" ++ String.fromInt i
+
+                _ ->
+                    "   spaced out " ++ String.fromInt i ++ "   "
+        )
+
+
+{-| One paragraph, about 1 KB, all ASCII: the shape a `words` call is given.
+-}
+paragraph : String
+paragraph =
+    String.join " "
+        (Array.initialize 160 0
+            (\i -> "word" ++ String.fromInt (modBy 97 i))
+        )
+
+
+at : Int -> Array a -> a -> a
+at i array fallback =
+    when Array.get (modBy 256 i) array is
+        Just found ->
+            found
+
+        Nothing ->
+            fallback
+
+
+trims : Int -> Int -> Int
+trims i acc =
+    if i == 0 then
+        acc
+
+    else
+        trims (i - 1) (acc + String.count (String.trim (at i padded "")))
+
+
+words : Int -> Int -> Int
+words i acc =
+    if i == 0 then
+        acc
+
+    else
+        words (i - 1) (acc + Array.length (String.words paragraph))
+
+
+run : String -> Int -> (Int -> Int -> Int) -> Node.SimpleProgram a
+run label rounds shape =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (label ++ " = " ++ String.fromInt (shape rounds 0)
+                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )

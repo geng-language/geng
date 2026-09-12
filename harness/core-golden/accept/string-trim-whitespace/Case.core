@@ -59,6 +59,23 @@ notWs =
                 "x"
                 c
 
+wordsOf : (String.String -> String.String)
+wordsOf =
+  \s ->
+    case
+      app
+        String.words
+        s
+    of
+      [] ->
+        "(none)"
+      found ->
+        app
+          String.join
+          "|"
+          found
+
+
 ws : (String.String, String.String -> { name : String.String, value : String.String })
 ws =
   \name, c ->
@@ -246,4 +263,41 @@ results =
           app
             String.trim
             "    "
+    record
+      .name =
+        "words"
+      .value =
+        app
+          Case.wordsOf
+          "How are 	 you? 
+ Good?"
+    record
+      .name =
+        "words of nothing"
+      .value =
+        app
+          Case.wordsOf
+          ""
+    record
+      .name =
+        "words of only whitespace"
+      .value =
+        app
+          Case.wordsOf
+          " 　
+ "
+    record
+      .name =
+        "words split at U+0085 NEL"
+      .value =
+        app
+          Case.wordsOf
+          "ab"
+    record
+      .name =
+        "words do not split at U+FEFF"
+      .value =
+        app
+          Case.wordsOf
+          "a﻿b"
 

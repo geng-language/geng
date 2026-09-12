@@ -1,11 +1,12 @@
 # `String` is opaque, and `Char` is a codepoint
 
-Status: **survey §T1–§T11, written 2026-09-12; step 1 of §T10 is built** —
-§T12, D159, a `Char` is a codepoint on every backend. §T1–§T11 are what was
-measured and what is proposed, and they are left as written; the four questions
-that block the work are in §T9, of which the third is answered. Steps 2 to 6
-have no code, and **§T13 is step 2 measured before it is written**: one instance
-body, four candidate implementations with numbers, and the recommendation.
+Status: **survey §T1–§T11, written 2026-09-12; steps 1, 2 and 3 of §T10 are
+built, and step 4 has its pin and its first table** — §T12 (D159, a `Char` is a
+codepoint), §T14 (`Ord String` is codepoint order), §T15 (D160, an index is a
+codepoint index) and §T16 (D161, Unicode 17.0.0 pinned, and `trim`/`words` over
+the `White_Space` table). §T1–§T11 are what was measured and what is proposed,
+and they are left as written; the four questions that block the work are in §T9,
+of which the second and the third are answered.
 
 This is **verb 7's second half.** `DESIGN.md` §9's seventh verb is "rewrite
 `core` against the new signatures, `Int` and `String`". The `Int` half is D2 and
@@ -13,7 +14,8 @@ is finished (`m1b-int.md` §I10–§I20); this is the `String` half, and it is t
 last of M1b's spine that has no code. The corpus cases that still diverge on
 **every** target are its: `string-compare-codepoint-order`,
 `string-case-mapping`, `string-trim-whitespace`, and `string-index-units`, which
-this survey wrote (§T2).
+this survey wrote (§T2). *Three of those four are green on the fork now; only
+`string-case-mapping` is left, and it is §T17's.*
 
 Governing decisions: **D8** (`String` is opaque, the portable API is codepoint-
 and grapheme-oriented, the encoding is per backend, and the `*Units` family
@@ -344,7 +346,9 @@ work where such a thing exists.
    under `vendor/unicode/<version>/` and read by a checked-in generator, or
    fetched by the generator at table-build time. *Leaning: vendored, because
    `scripts/vendor.sh` is already the mechanism and because a table generator
-   that needs the network is a gate that cannot run.*
+   that needs the network is a gate that cannot run.* **Answered 2026-09-12 as
+   D161** (§T16.1): Unicode 17.0.0, vendored, and the checksum rather than the
+   URL is the pin.
 3. **Does `Char` go first and alone** (§T3)? *Leaning: yes, on D2's precedent.*
 4. **What `Cli/Report.gren` should call** (§T4). A display-width table is a
    fourth table nobody has costed; `String.count` is the honest placeholder.
@@ -368,7 +372,9 @@ this document.
 4. **The tables and the generator** (§T5), cheapest first: `White_Space` →
    `string-trim-whitespace` green; case mapping → `string-case-mapping` green;
    the `C*`/`Z*` category slice → `inspect-nonprintable`, and R5's rule becomes
-   true rather than approximately true.
+   true rather than approximately true. — **the pin, the generator and the first
+   table are done** (§T16, D161); all three tables are generated and two have no
+   reader yet.
 5. **Graphemes** (§T7), with `GraphemeBreakTest.txt` in full.
 6. **The `*Units` family leaves**, which is the parser rewrite §T9's first
    question has to answer first, and **`String.Regex` leaves `core`**.
@@ -385,8 +391,8 @@ U6's list, with what is done and what this survey adds:
 
 | case | state |
 |---|---|
-| `accept/string-case-mapping` | written, red on every target; green at step 4. Its last row still needs the pinned version to exist |
-| `accept/string-trim-whitespace` | written, red on every target; green at step 4 |
+| `accept/string-case-mapping` | written, red on every target; green at §T17. Its last row now *can* be written — the pinned version exists (D161) |
+| `accept/string-trim-whitespace` | **green on the four geng targets 2026-09-12** (§T16); `stock-gren` alone in its `divergence.txt`. Five `words` rows were added to it, and they carry a second upstream report |
 | `accept/string-compare-codepoint-order` | **green on the four geng targets 2026-09-12** (§T14); `stock-gren` alone in its `divergence.txt` |
 | `accept/char-predicates-ascii` | written and green; protects an answer already right |
 | `accept/char-astral` | written and green |
@@ -394,9 +400,9 @@ U6's list, with what is done and what this survey adds:
 | `accept/string-index-units` | **new, this survey's** (§T2), written 2026-09-12: an index out of `firstIndexOf` indexes `slice`, over a string with an astral character before the match. **Green on the four geng targets 2026-09-12** (§T15); `stock-gren` alone in its `divergence.txt` |
 | `accept/string-index-surrogate-half` | **new, step 3's** (§T15.4), written 2026-09-12: D160, a match that does not land on codepoint boundaries. Green on the four geng targets the day it was written; `stock-gren` alone, and a second upstream report |
 | `accept/graphemes` | unwritten; `GraphemeBreakTest.txt` in full, step 5 |
-| `accept/inspect-nonprintable` | unwritten; one character from each U2 class, step 4 |
+| `accept/inspect-nonprintable` | unwritten; one character from each U2 class, §T18 |
 | `accept/float-parse` | unwritten; U5's, and not this work (§T8) |
-| bundle-size measurement of the three tables under R1 | unwritten; an R1 obligation, after step 4 |
+| bundle-size measurement of the three tables under R1 | unwritten; an R1 obligation, after §T18, because only one of the three has a reader today |
 
 ---
 
@@ -1196,3 +1202,165 @@ function like `cmp` before it.
 Steps 1, 2 and 3 were the three independent ones and they are done. Step 4 is
 next and is not independent of anything: it is the tables, and every one of them
 needs §T9's second question answered — which Unicode version to pin.
+
+## T16 · Step 4 · The pin, the generator, and the first table — **`White_Space` DONE, 2026-09-12**
+
+Step 4 is the three tables, and it is the step where the bulk of D8's work is.
+This section is its first third: **§T9's second question is answered** (D161),
+`scripts/ucd.sh` and `scripts/unicode-tables.py` exist, and the `White_Space`
+table is wired up — `trim`, `trimLeft`, `trimRight` and `words` are Geng now,
+and `accept/string-trim-whitespace` is green on the four fork targets after
+being red on all five since the corpus was seeded.
+
+The generator writes all three tables, because there is one generator and one
+pin and splitting them across three commits would mean three versions of the
+same file. What the other two tables do not have yet is a consumer: §T17 is
+`toUpper`/`toLower` and §T18 is `Inspect`'s printable test. Under R1 that costs
+a program nothing — the link summary for `string-trim-whitespace` gained
+twenty-six bindings and none of them is a case table.
+
+### T16.1 · D161 · The pin is 17.0.0, and the UCD is vendored
+
+> **D161: `core` pins Unicode 17.0.0. The UCD files the generator reads are
+> vendored under `vendor/unicode/<version>/`, fetched and checksummed by
+> `scripts/ucd.sh` from `scripts/ucd-pins.tsv`, and the tables generated from
+> them are checked in.**
+
+This is §T9's second question, and both halves of it had a leaning that the
+facts confirmed.
+
+**Which version.** 17.0.0 is what `Public/UCD/latest` resolved to on 2026-09-12;
+18.0.0 exists as a directory on unicode.org and redirects to `Public/draft/`,
+which is the answer to whether to pin it. Nothing else was in the running: U3
+makes the version part of the language version and bumps it at a minor, so
+pinning a draft would mean the first bump is a correction rather than a Unicode
+release.
+
+**Two nodes on this machine carry two Unicode versions**, which is U2's
+argument without needing a second backend at all. The devbox node is 22, ICU
+78.3, Unicode 17.0 — the pinned version exactly. The system node is 18.19.1, ICU
+74.2, Unicode 15.1. Same machine, same language, same program, and a `toUpper`
+of a character assigned in 16.0 answers differently depending on which one runs
+it. The table is not bought to fix a wrong answer on JavaScript; it is bought so
+that the answer stops depending on which ICU happens to be underneath.
+
+**Where the files live.** Vendored, for the reason the leaning gave — a
+generator that needs the network is a gate that cannot run — and with one
+addition the leaning did not have. **The checksum is the pin and the URL is
+not.** `Public/<version>/` is immutable once a version is final, but a fetch
+that quietly returned something else would put a wrong table in `core` with
+nothing to say so, and `scripts/ucd.sh --verify` is a check that needs no
+network at all.
+
+Only the three files the generator reads are pinned: `UnicodeData.txt`,
+`PropList.txt` and `SpecialCasing.txt`. Step 5's four — `GraphemeBreakProperty.txt`,
+`DerivedCoreProperties.txt`, `emoji-data.txt` and `GraphemeBreakTest.txt` — get
+rows when something reads them, because a checksum nothing verifies is not a pin.
+
+`Unicode.version : String` is U3's constant and is generated with the tables, so
+the pin cannot drift from what the tables were built from.
+
+### T16.2 · What the table costs, measured
+
+`str.trim()` is one call into a C++ scanner. `String.trim` is now a Geng loop
+that asks `Unicode.Lookup.isWhitespace` once per character it strips. The
+difference is the price of U2, and `bench/unicode-tables` and
+`bench/js_unicode.js` are the two halves of the measurement: the same two loops,
+one in Geng against the table and one in JavaScript against the host.
+
+Node 22, this machine, node's own startup (0.02 s) subtracted:
+
+| shape | per call, no passes | per call, specialized | node's own |
+|---|---|---|---|
+| `trim` of a short padded line | 0.90 µs | **0.35 µs** | 0.034 µs |
+| `words` of a 1 KB ASCII paragraph | 195 µs | **85 µs** | 4.3 µs |
+
+Two things in that table are worth more than the ratios.
+
+**The ASCII fast path halves it, and it is generated rather than written.** The
+first version searched the ranges for every character: eleven ranges, four or
+five `Array.get`s, and therefore four or five `Maybe`s allocated *per character*
+— because `Array.get` has no other shape. Codepoints 0 to 127 are now four
+32-bit words in a record, so ASCII is a field read and two integer operations
+and no allocation. `trim` went from 1.7 µs to 0.90 and `words` from 355 to 195 at
+the no-passes setting where both were measured. The words come out of
+`scripts/unicode-tables.py`, from the same ranges the search reads, which is
+what makes this an optimization rather than a second copy of the property that
+can drift: a hand-written `code == 0x20 || (code >= 0x09 && code <= 0x0D)` is
+correct today and is exactly the thing U2 exists to stop anyone writing.
+
+**The rest is not the table.** A CPU profile of the `words` loop puts 39% in
+anonymous functions, 24% in `A2`, 15% in the garbage collector, 8% in
+`_Utils_update` — and 6% in `Basics.lt` and `Ord Int`'s `compare`, which is the
+interesting one. `a < b` at `Int` emits `A2(Basics$lt($i$Ord$Int), a, b)`: the
+dictionary application builds a **fresh `F2` closure on every comparison**, and
+the comparison itself is a kernel call that returns an `Order` value which is
+then tested. `asciiBit` makes three such comparisons and `isWhitespace` a
+fourth. That is not this work's cost and not this work's to fix — it is what the
+specializer is for, and the specialized column above is 2.3 to 2.6× the
+un-specialized one almost entirely because of it. It is registered in `open-items.md`, because
+what it says is that **`geng-hs`, the target with no passes, is not a pipeline
+anyone should ship**, and nothing had put a number on that before.
+
+`Unicode.Lookup.asciiBit` is 1.1% of the profile. The table is not the expensive
+part of the table.
+
+### T16.3 · `words` had a defect in it, and it is upstream's
+
+`words` is the fourth function on the `White_Space` table, and writing it in
+Geng meant deciding what it answers for a string that has no words in it.
+Stock's answer is `[ "" ]` — one word, and that word is empty. So is
+`words "   "`, because `str.trim().split(/\s+/g)` turns every whitespace-only
+input into the empty-string case and `"".split` is `[ "" ]` for every separator.
+
+It is a defect rather than a choice because `words` drops empty pieces
+everywhere else: `words " a "` is `[ "a" ]` and a run of whitespace between two
+words does not produce an empty word between them, so every caller may assume a
+word is non-empty, and exactly one input breaks that assumption.
+`docs/upstream/core-words-of-nothing-is-one-empty-word.md` is the report and it
+is **waiting for review**; the runnable reproduction is
+`~/prj/gren-bug-reports/2026-09-12-words-of-nothing`. The fork answers `[]`.
+
+Nothing in the tracker covers it — `gh issue list` over `gren-lang/core` has
+`core#144` on `String.Parser.keyword` and `core#55` on `split`'s capture groups,
+and neither is this.
+
+Five rows went into `accept/string-trim-whitespace` for it rather than into a
+case of its own, because `trim` and `words` read the same table and the rows
+that catch the defect sit next to the rows that catch the whitespace divergence:
+`words` does not split `a<NEL>b` and does split `a<ZWNBSP>b`, which is the trim
+rows' pair of codepoints asked of the function that splits.
+
+### T16.4 · What the gates say
+
+- `accept/string-trim-whitespace` is **green on the four fork targets** and
+  `stock-gren` is alone in its `divergence.txt`, which is the shape steps 2 and
+  3 left behind them. **Three of the four cases this survey opened with as red
+  on every target are now green**; `string-case-mapping` is the fourth and is
+  §T17's.
+- `harness/run.py`: 370 case-runs, 17 known divergences, no failures.
+- `harness/core-golden.py`: `Case.core` and the link summary for
+  `string-trim-whitespace` moved, and `deps.sha256` moved for `String` and the
+  three new `Unicode*` modules. The link summary is the readable half — three
+  `missing` lines for the kernel's `trim`, `trimLeft` and `trimRight` are gone,
+  `Array.get`, `String.popLast` and `String.pushLast` have arrived, and the
+  binding count went from 99 to 125.
+- `harness/fmt.py`, `harness/cache.py`, `harness/repl.py`: unmoved.
+- `scripts/unicode-tables.py --check` is the generator's own gate, in
+  `scripts/ryu-tables.py`'s shape and for its reason.
+
+`Gren/Kernel/String.js` lost four functions and gained a comment saying where
+they went. Nothing in `core` calls `str.trim()` any more.
+
+### T16.5 · What step 4 has left
+
+The case-mapping table and the category table are generated and have no reader.
+§T17 is `toUpper` and `toLower` over the first, which turns
+`accept/string-case-mapping` green except for `Final_Sigma`, which U2 gives up
+on purpose. §T18 is `Inspect.escape` over the second, which needs
+`accept/inspect-nonprintable` written — U6 asks for one character from each of
+U2's classes — and which is where R5's rule stops being approximately true.
+
+The bundle-size measurement U2 owes R1 comes after both, because it is a
+measurement of three tables and only one of them is reachable from a program
+today.

@@ -52,6 +52,11 @@ results =
     , { name = "trimRight keeps the left", value = codes (String.trimRight " x ") }
     , { name = "inner whitespace survives", value = codes (String.trim " a b ") }
     , { name = "all whitespace trims to nothing", value = codes (String.trim " \u{00A0}\u{2003} ") }
+    , { name = "words", value = wordsOf "How are \t you? \n Good?" }
+    , { name = "words of nothing", value = wordsOf "" }
+    , { name = "words of only whitespace", value = wordsOf " \u{3000}\u{000A} " }
+    , { name = "words split at U+0085 NEL", value = wordsOf "a\u{0085}b" }
+    , { name = "words do not split at U+FEFF", value = wordsOf "a\u{FEFF}b" }
     ]
 
 
@@ -65,6 +70,22 @@ ws name c =
 notWs : String -> String -> { name : String, value : String }
 notWs name c =
     { name = "keep " ++ name, value = codes (String.trim (c ++ "x" ++ c)) }
+
+
+{-| The words, `|`-separated, so that a row says how many there are as well as
+what they are. `words` is the fourth function U2 puts on the `White_Space`
+table, and the last two rows are the two codepoints where that table and
+ECMAScript's whitespace disagree — the same pair the `trim` rows above test,
+asked of the function that splits rather than the one that strips.
+-}
+wordsOf : String -> String
+wordsOf s =
+    when String.words s is
+        [] ->
+            "(none)"
+
+        found ->
+            String.join "|" found
 
 
 codes : String -> String

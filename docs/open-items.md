@@ -1385,8 +1385,8 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **steps 1, 2 and 3 of six are done** — the three independent
-      ones). The survey measures what is true
+      2026-09-12; **steps 1, 2 and 3 of six are done, and step 4 has its pin and
+      its first table**). The survey measures what is true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
       `compare` becomes codepoint order; an index becomes a codepoint index; the
@@ -1468,7 +1468,35 @@ from a run.
       `docs/upstream/core-string-matches-half-a-surrogate-pair.md` is the report
       for stock's half of it, __filed 2026-09-12 as core#150__.*
 
-      *__§T4's table was short by two__ (§T15.5). `String.Parser.Advanced` also
+      *__Step 4 has its pin and its first table__ (§T16, D161, 2026-09-12).
+      §T9's second question is answered: __Unicode 17.0.0__, vendored under
+      `vendor/unicode/17.0.0/` by `scripts/ucd.sh` against checksums in
+      `scripts/ucd-pins.tsv`, with `scripts/unicode-tables.py` generating
+      `Unicode` and `Unicode.Tables` into the `core` fork in
+      `scripts/ryu-tables.py`'s shape, `--check` and all. The checksum is the
+      pin and the URL is not. All three tables are generated; the `White_Space`
+      one has a reader, so `trim`, `trimLeft`, `trimRight` and `words` are Geng
+      now and `str.trim()` and the `/\s+/` split are out of
+      `Gren/Kernel/String.js`. `accept/string-trim-whitespace` names `stock-gren`
+      alone, which makes it __three of the four cases that were red on every
+      target__ when the survey was written; `string-case-mapping` is the fourth.*
+
+      *__And the pin disagrees with a host on the machine that made it__: the
+      devbox node 22 carries ICU 78.3 and Unicode 17.0, the system node 18
+      carries ICU 74.2 and Unicode 15.1. Two runtimes, one machine, two answers.
+      That is U2's argument as a fact rather than a prediction.*
+
+      *__A second upstream report came out of it__, and it is __waiting for
+      review__: `words ""` is `[ "" ]` on stock — one word, and that word is
+      empty — because `str.trim().split(/\s+/g)` funnels every whitespace-only
+      input into `"".split`. It is a defect rather than a choice because `words`
+      drops empty pieces everywhere else, so every caller may assume a word is
+      non-empty. `docs/upstream/core-words-of-nothing-is-one-empty-word.md`, with
+      `~/prj/gren-bug-reports/2026-09-12-words-of-nothing` as the reproduction.
+      Five rows in `accept/string-trim-whitespace` hold it, beside the rows that
+      hold the whitespace divergence, because `trim` and `words` read one table.*
+
+            *__§T4's table was short by two__ (§T15.5). `String.Parser.Advanced` also
       calls `String.firstIndexOf` and `String.indices` on unit slices and adds
       the result to a unit offset, which step 3 would have broken silently in
       `geng fmt`. They moved to `Gren.Kernel.String.indexOfUnits` and
@@ -1513,6 +1541,39 @@ from a run.
       reproduction `~/prj/gren-bug-reports/2026-09-12-char-fromcode-range`,
       **filed 2026-09-12 as core#149**. C8's `Maybe` is Geng's answer and predates the
       discovery by a milestone.
+
+- [ ] **`a < b` at `Int` allocates a closure per comparison when the specializer
+      is off** (§T16.2, 2026-09-12). `a < b` emits
+      `A2(Basics$lt($i$Ord$Int), a, b)`: the dictionary application builds a
+      fresh `F2` on every comparison, and the comparison itself is a kernel call
+      answering an `Order` value that is then tested. A CPU profile of
+      `String.words` over a 1 KB paragraph puts 6% in `Basics.lt` and
+      `Ord Int`'s `compare`, 24% in `A2` and 15% in the collector, and the same
+      program built with the specializer is **2.3 to 2.6× faster**.
+
+      Nothing is wrong: §G27's specializer is exactly what erases this, and
+      `geng-hs-passes` runs it. What the measurement adds is a number where
+      there was none, and the sentence it supports — **`geng-hs`, the target
+      with no passes, is a differential-testing pipeline and not one to ship
+      anything from.** It is registered here rather than fixed because the fix
+      already exists; what is missing is a decision about whether specialization
+      is a default rather than a pass, which is a `core.md` question and not
+      `m1b-str.md`'s.
+
+- [ ] **`String.toArray` and `Array.pushLast` are O(n) per element** (§T16.2's
+      neighbourhood, 2026-09-12, and stock's as much as the fork's).
+      `Array.pushLast` is `splice1`, which is `toSpliced`, which copies; and
+      `String.toArray` is `foldl Array.pushLast []`, so turning a 1 KB string
+      into its characters copies half a million array slots. `Array.Builder`
+      exists for exactly this and `toArray` does not use it — and cannot be made
+      to from `String`, because `Array.Builder` imports `Random` which reaches
+      `Task` and `Platform`, and `String` is underneath all of them.
+
+      Found while choosing how `words` should walk a string (§T16.2), and not
+      acted on: it is upstream's shape as much as the fork's, it is a
+      performance defect rather than a wrong answer, and the import cycle means
+      the fix is a `core` restructuring rather than an edit. Registered so the
+      next person who reaches for `String.toArray` in a loop knows.
 
 - [ ] **The REPL and an incomplete `case` print a `Char` as a number**
       (D159, §T12.2, 2026-09-12). `'x'` prints `120 : Char` and

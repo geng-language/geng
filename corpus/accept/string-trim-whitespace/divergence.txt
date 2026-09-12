@@ -1,4 +1,4 @@
-# targets: stock-gren, geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# targets: stock-gren
 # why: `String.trim` is JavaScript `trim()`, which trims ECMAScript's `WhiteSpace`
 # plus `LineTerminator` — a set that is close to Unicode's `White_Space` property
 # and not equal to it. Two codepoints out of the 29 tested disagree, in opposite
@@ -12,14 +12,26 @@
 # lookalikes — U+200B, U+180E, U+2060 — are left alone, so the host is right
 # about everything the two definitions share.
 #
-# Like `string-case-mapping`, this is a divergence rather than a defect: Gren
-# documents `trim` as "get rid of whitespace" and never says whose whitespace,
-# and ECMAScript's answer is a reasonable one. U2 pins the Unicode property
-# instead, because a `core` that inherits the host's set has a different answer
-# per backend and 25 codepoints is not a table worth inheriting. Nothing goes
-# upstream.
-# resolved-by: M1b (D75) — `trim` over the `White_Space` array, which U2 calls
-# "none worth the name" as tables go
+# `words` splits on the same set and diverges the same way, in both directions:
+# it does not break "a<NEL>b" and it does break "a<ZWNBSP>b".
+#
+# It also has a defect of its own, and it is not the whitespace set. `words` is
+# `str.trim().split(/\s+/g)`, and splitting the empty string yields an array of
+# one empty string rather than an empty array — so a string with no words in it
+# has one word in it, named "". The report is
+# `docs/upstream/core-words-of-nothing-is-one-empty-word.md`. The fork answers `[]`.
+#
+# The whitespace half is a divergence rather than a defect: Gren documents `trim` as "get rid of
+# whitespace" and never says whose whitespace, and ECMAScript's answer is a
+# reasonable one. U2 pins the Unicode property instead, because a `core` that
+# inherits the host's set has a different answer per backend and 25 codepoints is
+# not a table worth inheriting. Nothing goes upstream.
+#
+# resolved-by: done in the fork 2026-09-12 (`m1b-str.md` §T16). `trim`,
+# `trimLeft`, `trimRight` and `words` are Geng now, over the `White_Space` ranges
+# `scripts/unicode-tables.py` generates from the pinned Unicode 17.0.0 —
+# `str.trim()` and the `/\s+/` split are out of `Gren/Kernel/String.js`. The
+# first table of U2's three, and the one it calls "none worth the name".
 no whitespace = 120
 trim U+0009 TAB = 120
 trim U+000A LF = 120
@@ -54,3 +66,8 @@ trimLeft keeps the right = 120+32
 trimRight keeps the left = 32+120
 inner whitespace survives = 97+32+98
 all whitespace trims to nothing = (empty)
+words = How|are|you?|Good?
+words of nothing = 
+words of only whitespace = 
+words split at U+0085 NEL = ab
+words do not split at U+FEFF = a|b

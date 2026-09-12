@@ -1,6 +1,6 @@
 # Unicode — what `core` knows, and from which version
 
-Status: **decided, and nothing is built.** This is the O10 deliverable from
+Status: **decided, and the pin and the first table are built.** This is the O10 deliverable from
 `docs/open-items.md`, reopened by the 2026-09-05 review. It is `arithmetic.md`
 A9's problem in another guise: hosts disagree, so anything host-supplied holes
 the harness.
@@ -11,6 +11,14 @@ reopens nothing here; what it adds is the measurement U6's two "done" cases had
 already half made, that the host is right about everything the two definitions
 share and the tables are bought for agreement across backends rather than to fix
 a wrong answer on JavaScript.*
+
+***The version is pinned: Unicode 17.0.0, D161, 2026-09-12*** *(`m1b-str.md`
+§T16.1). `scripts/ucd.sh` vendors the UCD under `vendor/unicode/17.0.0/` against
+checksums in `scripts/ucd-pins.tsv`, `scripts/unicode-tables.py` generates
+`Unicode` and `Unicode.Tables` into the `core` fork, and `Unicode.Lookup` reads
+them.* **All three tables exist.** *The `White_Space` one has a reader —
+`String.trim`, `trimLeft`, `trimRight` and `words` are Geng now — and the other
+two are waiting for `toUpper`/`toLower` and for `Inspect`.*
 
 Governing decisions: **D8** (`String` is opaque, codepoint- and
 grapheme-oriented), **D29** (transcendentals and float formatting are
@@ -29,7 +37,7 @@ everything below. Checked against `vendor/gren-lang/core/src`:
 | `Char.isUpper`, `isLower`, `isAlpha`, `isAlphaNum`, `isDigit`, `isOctDigit`, `isHexDigit` | **ASCII ranges**, in Geng (`Char.gren:101-235`); Elm's definition | nothing |
 | `Char.toUpper`, `toLower` | **do not exist** in Gren | — |
 | `String.toUpper`, `toLower` | JS `toUpperCase()` / `toLowerCase()` (`Kernel/String.js:130-134`) | **full case mapping**, engine's Unicode version |
-| `String.trim`, `trimLeft`, `trimRight`, `words` | JS `trim()` and `/\s+/` (`Kernel/String.js:109-122`) | the **`White_Space`** property |
+| `String.trim`, `trimLeft`, `trimRight`, `words` | ~~JS `trim()` and `/\s+/`~~ **Geng, over the table** since D161 (`m1b-str.md` §T16) | the **`White_Space`** property |
 | `String.lines` | `\r\n` / `\n` split | nothing |
 | grapheme API (D8) | does not exist yet | **UAX #29** extended grapheme cluster boundaries |
 | `inspect` on `String` (R5) | — | R5 says "any other non-printable" escapes as `\u{…}` |
@@ -68,6 +76,16 @@ C7 `Array` (O(log n) `get` is O(1) here). No compression scheme beyond ranges;
 the tables are small enough that a two-stage trie would be an optimization
 without a measurement behind it.
 
+*Built 2026-09-12 with one addition the estimate above did not have, and it is
+not a compression scheme (§T16.2). The two* predicate *tables also carry their
+first 128 codepoints as four 32-bit words in a record, because `Array.get`
+answers with a `Maybe` and a search is four or five of them allocated per
+character. The words are generated from the same ranges the search reads, so the
+fast path cannot drift from the slow one — which is the whole reason it is
+generated rather than written by hand, since a hand-written*
+`code == 0x20 || (code >= 0x09 && code <= 0x0D)` *is a second copy of the
+property and U2 exists to have one.*
+
 **Size.** Estimated, not measured — an R1 obligation, like the bundle size
 itself:
 
@@ -85,6 +103,18 @@ cost lands only where the function is used.
 > **`core` pins one Unicode version. It is bumped at a minor version of the
 > language, never at a patch version, and every corpus entry whose expected
 > output changes is listed in the release notes.**
+
+**The version is 17.0.0** (D161, 2026-09-12). It was the current final version
+the day it was chosen — `Public/UCD/latest` resolved to it, and the `18.0.0`
+directory on unicode.org redirects to `Public/draft/`. The UCD files are
+vendored rather than fetched at table-build time, and the pin that is checked is
+each file's SHA-256 rather than its URL; `m1b-str.md` §T16.1 is the decision and
+`scripts/ucd-pins.tsv` is where it is written down.
+
+That pin already disagrees with a host on the machine it was made on, which is
+the argument for U2 stated as a fact: the devbox node 22 carries ICU 78.3 and
+Unicode 17.0, and the system node 18 carries ICU 74.2 and Unicode 15.1. Two
+runtimes, one machine, two answers for `toUpper` of anything assigned since.
 
 A Unicode bump changes program behaviour — a new script gains case mappings,
 a new emoji sequence becomes one grapheme — so it cannot be a patch. It is
@@ -148,12 +178,16 @@ subnormals, and `inspect (parse s) == s` over R5's vector set.
   Everything else — `ß` → `SS`, the ǅ digraph, the ﬁ ligature — the host already
   gets right.*
 - `corpus/accept/string-trim-whitespace` — every `White_Space` codepoint is
-  trimmed; U+200B (zero-width space, *not* `White_Space`) is not. *Done, and it
+  trimmed; U+200B (zero-width space, *not* `White_Space`) is not. ***Green on
+  the four fork targets 2026-09-12*** *(`m1b-str.md` §T16); `stock-gren` is
+  alone in its `divergence.txt`. It grew five `words` rows when `words` moved
+  onto the same table, and those rows carry an upstream report of their own:
+  `words ""` is `[ "" ]` on stock, one word and that word empty.* It
   measures the gap: 23 of the 25 `White_Space` codepoints and three of the four
   lookalikes are already right on JavaScript. The two that are not are U+0085
   NEL, which is `White_Space` and ECMAScript does not trim, and U+FEFF, which is
   not and ECMAScript does. So "three tables" is right and this one is two
-  codepoints wide.*
+  codepoints wide.
 - `corpus/accept/graphemes` — the UAX #29 test file for the pinned version,
   `GraphemeBreakTest.txt`, run in full. This is the one place a published
   conformance suite exists, and it is used verbatim.

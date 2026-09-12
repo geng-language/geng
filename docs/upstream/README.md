@@ -30,12 +30,14 @@ corpus entry changes colour on its own.
 | `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148) |
 | `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149) |
 | `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | [core#150](https://github.com/gren-lang/core/issues/150) |
+| `core-words-of-nothing-is-one-empty-word.md` | `gren-lang/core` | `accept/string-trim-whitespace` | **not yet — waiting for review** |
 
-All seventeen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Fourteen have been filed and three have not,
-for two reasons — two because the behaviour was already recorded upstream, and
-one because it was reviewed and judged not worth filing. Nothing is waiting for
-review. `node-writefromoffset-ignores-its-offset.md` is the first report against
+All nineteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Fifteen have been filed and four have not, for
+three reasons — two because the behaviour was already recorded upstream, one
+because it was reviewed and judged not worth filing, and one because it is
+**waiting for review**: `core-words-of-nothing-is-one-empty-word.md`.
+`node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
@@ -270,3 +272,19 @@ upstream for, and `docs/open-items.md` registers it as such. There is no corpus
 entry: `corpus/accept/inspect-floats` pins what `String.fromFloat` *writes* for
 a NaN and nothing pins what `String.toFloat` reads back, which is what a case
 for this would have to do.
+
+`core-words-of-nothing-is-one-empty-word.md` is a one-line defect and is here
+because of where it was found rather than because it was looked for. U2 moves
+`String.words` off ECMAScript's whitespace and onto the `White_Space` table
+(`docs/m1b-str.md` §T16), which means writing the function in Geng, which means
+deciding what it answers for a string with no words in it — and the answer stock
+gives is `[ "" ]`, one word, empty. Every other input `words` has ever been
+given drops its empty pieces, so a caller may assume a word is non-empty, and
+that is the assumption the empty string breaks.
+
+The corpus entry is `accept/string-trim-whitespace`, which is the
+`White_Space` case rather than a case of its own: `trim` and `words` read the
+same table, and the two rows that catch this sit beside the two rows that catch
+the whitespace divergence. The runnable reproduction is
+`~/prj/gren-bug-reports/2026-09-12-words-of-nothing`, which names nothing of
+this project.
