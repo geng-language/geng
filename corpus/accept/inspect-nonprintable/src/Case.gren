@@ -1,0 +1,51 @@
+module Case exposing (results)
+
+import Inspect
+
+
+{-| R5 says `inspect` escapes "any other non-printable as `\u{XXXX}`" and never
+said what non-printable meant; U2 is what defines it, as the general categories
+`Cc`, `Cf`, `Cs`, `Co`, `Cn`, `Zl`, `Zp`, and `Zs` other than U+0020 itself.
+U6 asks for one character from each class, and for two that must *not* escape.
+
+Until the category table existed (`m1b-str.md` §T18) `Inspect.escape` tested
+`code < 0x20 || code == 0x7F`, so five of the eight classes below printed as
+themselves — U+00A0 and U+2028 among them, which is how an invisible character
+gets into a log line and stays invisible.
+
+Two rows are worth reading twice.
+
+**U+0378 is unassigned** — category `Cn` — and that is the point of it: U2 puts
+the unassigned codepoints in the non-printable set, so a character nobody has
+defined yet prints as its number rather than as whatever a font guesses. It also
+means this row **is expected to change**: if a future Unicode assigns U+0378 to
+a printable character, the answer becomes `\u{378}` no longer, and U3 makes that
+a minor version of the language rather than a patch.
+
+**`Cs` is not here.** A surrogate is a `Cs` and the table has them, but there is
+no way to write one in a corpus source: a `\u{D800}` escape is exactly what the
+two frontends disagree about (§T12.4) and `Char.fromCode` refuses it under C8.
+The class is in the table and is unreachable from this case, which is the
+honest thing for the case to say rather than to pretend otherwise.
+-}
+results : Array { name : String, value : String }
+results =
+    [ row "Cc U+0007 BEL" "\u{0007}"
+    , row "Cf U+00AD SOFT HYPHEN" "\u{00AD}"
+    , row "Co U+E000 PRIVATE USE" "\u{E000}"
+    , row "Cn U+0378 unassigned" "\u{0378}"
+    , row "Zl U+2028 LINE SEPARATOR" "\u{2028}"
+    , row "Zp U+2029 PARAGRAPH SEPARATOR" "\u{2029}"
+    , row "Zs U+00A0 NO-BREAK SPACE" "\u{00A0}"
+    , row "Zs U+0020 SPACE is printable" "\u{0020}"
+    , row "So U+1D11E is printable and astral" "\u{1D11E}"
+    , row "Cc U+007F DELETE" "\u{007F}"
+    , row "Ll U+00E9 is printable" "\u{00E9}"
+    , row "the named escapes still win" "\t\n\r"
+    , { name = "a Char, not a String", value = Inspect.inspect '\u{00A0}' }
+    ]
+
+
+row : String -> String -> { name : String, value : String }
+row name text =
+    { name = name, value = Inspect.inspect text }

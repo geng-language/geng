@@ -1,6 +1,6 @@
 # Unicode — what `core` knows, and from which version
 
-Status: **decided, and the pin and the first table are built.** This is the O10 deliverable from
+Status: **decided, and all three tables are built.** This is the O10 deliverable from
 `docs/open-items.md`, reopened by the 2026-09-05 review. It is `arithmetic.md`
 A9's problem in another guise: hosts disagree, so anything host-supplied holes
 the harness.
@@ -16,9 +16,11 @@ a wrong answer on JavaScript.*
 §T16.1). `scripts/ucd.sh` vendors the UCD under `vendor/unicode/17.0.0/` against
 checksums in `scripts/ucd-pins.tsv`, `scripts/unicode-tables.py` generates
 `Unicode` and `Unicode.Tables` into the `core` fork, and `Unicode.Lookup` reads
-them.* **All three tables exist and two of them have readers** *(§T16, §T17):
-`String.trim`, `trimLeft`, `trimRight`, `words`, `toUpper` and `toLower` are all
-Geng. The category slice is waiting for `Inspect`.*
+them.* **All three tables exist and all three are read** *(§T16, §T17, §T18):
+`String.trim`, `trimLeft`, `trimRight`, `words`, `toUpper`, `toLower` and
+`Inspect`'s printable test are all Geng, and `Gren/Kernel/String.js` has none of
+them left. What is not built is U4's package and the grapheme tables, which are
+`m1b-str.md`'s step 5.*
 
 Governing decisions: **D8** (`String` is opaque, codepoint- and
 grapheme-oriented), **D29** (transcendentals and float formatting are
@@ -40,7 +42,7 @@ everything below. Checked against `vendor/gren-lang/core/src`:
 | `String.trim`, `trimLeft`, `trimRight`, `words` | ~~JS `trim()` and `/\s+/`~~ **Geng, over the table** since D161 (`m1b-str.md` §T16) | the **`White_Space`** property |
 | `String.lines` | `\r\n` / `\n` split | nothing |
 | grapheme API (D8) | does not exist yet | **UAX #29** extended grapheme cluster boundaries |
-| `inspect` on `String` (R5) | — | R5 says "any other non-printable" escapes as `\u{…}` |
+| `inspect` on `String` (R5) | ~~`code < 0x20 \|\| code == 0x7F`~~ **Geng, over the table** since D161 (`m1b-str.md` §T18) | R5 says "any other non-printable" escapes as `\u{…}`, and this section is what defines it |
 
 So there is no `Char` table problem at all, and the `String` problem is three
 tables.
@@ -92,12 +94,14 @@ property and U2 exists to have one.*
 | table | entries | estimate | measured |
 |---|---|---|---|
 | case mapping, both directions | 688 + 677 delta runs, 103 multi | ~10 KB minified | **23,845 B** |
+| general category, `C*`/`Z*` classes only | 742 ranges | ~4 KB | **10,198 B** |
 | `White_Space` | 11 ranges | "none worth the name" | **123 B** |
-| grapheme break properties | ~1,400 ranges | ~10 KB | not built |
-| general category, `C*`/`Z*` classes only | 742 ranges | ~4 KB | no reader yet |
+| grapheme break properties | ~1,400 ranges | ~10 KB | not built; about 20 KB at the measured 14 B an entry |
+| **all three that exist** | | ~14 KB | **34,166 B, 20.1% of a 169,828 B program** |
 
-The estimate for case mapping was optimistic by about 2.4×, and minification
-does not help: a list of integers is already its own shortest spelling.
+The estimates were low by about 2.4×, consistently enough that the cause is one
+thing: they counted entries and not digits. A range is two numbers of up to six
+digits plus two commas, and minification does not shorten a number.
 
 Under R1 a program that never calls `toUpper` ships no case table, so the
 cost lands only where the function is used. *That is true and it is measured —
@@ -203,7 +207,12 @@ subnormals, and `inspect (parse s) == s` over R5's vector set.
   `GraphemeBreakTest.txt`, run in full. This is the one place a published
   conformance suite exists, and it is used verbatim.
 - `corpus/accept/inspect-nonprintable` — one character from each U2 class
-  escapes; U+0020 and a printable astral character do not.
+  escapes; U+0020 and a printable astral character do not. ***Written and green
+  on the four fork targets 2026-09-12*** *(`m1b-str.md` §T18), with one class
+  short of the list: `Cs` is a surrogate and no corpus source can hold one,
+  which the case says rather than works around. The `Cn` row is the one to
+  watch — an unassigned codepoint escapes, so that row changes when the pin
+  moves, which is what U3 makes a minor version.*
 - `corpus/accept/char-predicates-ascii` — `Char.isAlpha 'é'` is `False`, on
   every backend, and the documentation is what says so. *Done, and it passes
   today: what it protects is the answer already given, against a backend that

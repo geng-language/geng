@@ -1,12 +1,14 @@
 # `String` is opaque, and `Char` is a codepoint
 
 Status: **survey §T1–§T11, written 2026-09-12; steps 1, 2 and 3 of §T10 are
-built, and step 4 is two tables of three** — §T12 (D159, a `Char` is a
-codepoint), §T14 (`Ord String` is codepoint order), §T15 (D160, an index is a
-codepoint index), §T16 (D161, Unicode 17.0.0 pinned, and `trim`/`words` over the
-`White_Space` table) and §T17 (`toUpper`/`toLower` over the case tables).
-**Every case this survey opened with as red on all five targets is now green on
-the fork.** §T1–§T11 are what was measured and what is proposed,
+built** — §T12 (D159, a `Char` is a codepoint), §T14 (`Ord String` is codepoint
+order), §T15 (D160, an index is a codepoint index), §T16 (D161, Unicode 17.0.0
+pinned, and `trim`/`words` over the `White_Space` table), §T17
+(`toUpper`/`toLower` over the case tables) and §T18 (R5's "non-printable" is
+U2's definition, and R1's bundle number is measured). **Every case this survey
+opened with as red on all five targets is now green on the fork**, and steps 5
+and 6 — graphemes, and the `*Units` family leaving — are what is left.
+§T1–§T11 are what was measured and what is proposed,
 and they are left as written; the four questions that block the work are in §T9,
 of which the second and the third are answered.
 
@@ -374,9 +376,9 @@ this document.
 4. **The tables and the generator** (§T5), cheapest first: `White_Space` →
    `string-trim-whitespace` green; case mapping → `string-case-mapping` green;
    the `C*`/`Z*` category slice → `inspect-nonprintable`, and R5's rule becomes
-   true rather than approximately true. — **the pin, the generator and two of
-   the three tables are done** (§T16, D161; §T17). The category slice is the
-   one left, and it is §T18.
+   true rather than approximately true. — **done** (§T16, D161; §T17; §T18).
+   Three tables, three readers, one generator, one pin, and R5's rule is a
+   definition rather than an approximation.
 5. **Graphemes** (§T7), with `GraphemeBreakTest.txt` in full.
 6. **The `*Units` family leaves**, which is the parser rewrite §T9's first
    question has to answer first, and **`String.Regex` leaves `core`**.
@@ -402,9 +404,9 @@ U6's list, with what is done and what this survey adds:
 | `accept/string-index-units` | **new, this survey's** (§T2), written 2026-09-12: an index out of `firstIndexOf` indexes `slice`, over a string with an astral character before the match. **Green on the four geng targets 2026-09-12** (§T15); `stock-gren` alone in its `divergence.txt` |
 | `accept/string-index-surrogate-half` | **new, step 3's** (§T15.4), written 2026-09-12: D160, a match that does not land on codepoint boundaries. Green on the four geng targets the day it was written; `stock-gren` alone, and a second upstream report |
 | `accept/graphemes` | unwritten; `GraphemeBreakTest.txt` in full, step 5 |
-| `accept/inspect-nonprintable` | unwritten; one character from each U2 class, §T18 |
+| `accept/inspect-nonprintable` | **new, §T18's**, written 2026-09-12: one character from each U2 class it is possible to write — `Cs` is a surrogate and no corpus source can hold one — plus the two that must not escape. Green on the four geng targets the day it was written |
 | `accept/float-parse` | unwritten; U5's, and not this work (§T8) |
-| bundle-size measurement of the three tables under R1 | **two thirds measured** (§T17.3): 10,632 B of table in a program that only trims — 7.3% of it — and 23,845 B in one that uppercases. The third follows §T18 |
+| bundle-size measurement of the three tables under R1 | **done** (§T18.2): all three reachable is 34,166 B, 20.1% of a 169,828 B program; U2's estimates were low by about 2.4×. A table with no reader is genuinely absent, which is R1's claim and had never been checked |
 | `accept/unicode-version` | **new, §T17.4's**, written 2026-09-12: U3's constant, and the first corpus entry that is *expected* to change when the pin moves |
 
 ---
@@ -1531,3 +1533,110 @@ stops being approximately true, since what `Inspect` escapes today is
 `< 0x20` and `0x7F` and nothing else.
 
 The third of the R1 measurement follows it, and then step 4 is done.
+
+## T18 · Step 4 · R5's "non-printable" is a definition now — **STEP 4 DONE, 2026-09-12**
+
+`Inspect.escape` asks `Unicode.Lookup.isNonPrintable` instead of testing
+`code < 0x20 || code == 0x7F`, `accept/inspect-nonprintable` is written and
+green, and **step 4 is finished**: three tables, three readers, one generator,
+one pin.
+
+### T18.1 · One line of code and a rule that changed meaning
+
+The edit is one condition. What it changes is what R5 *means*.
+
+R5 has said since it was written that `inspect` escapes "any other
+non-printable as `\u{XXXX}` with uppercase hex and no leading zeros", and until
+today nothing said what non-printable was — so `Inspect` tested the C0 controls
+and DELETE, which is the set every C programmer means by the word and is not a
+Unicode category at all. U2 is what defines it: `Cc`, `Cf`, `Cs`, `Co`, `Cn`,
+`Zl`, `Zp`, and `Zs` other than U+0020 itself.
+
+Five of those eight classes used to print as themselves. The one worth naming
+is `Zs`: U+00A0 is a no-break space, it looks exactly like a space, and
+`inspect "a\u{00A0}b"` used to render it as a space — which is how an invisible
+character gets into a log line, survives the one tool whose job is to make
+values visible, and is still there an hour later. It is `"a\u{A0}b"` now.
+
+**`Cn` is the class with consequences.** An unassigned codepoint is
+non-printable, so `inspect` of a character nobody has defined prints its number.
+That is right — there is nothing to print — and it means a program's output
+moves when the pin moves, which is exactly what U3 makes a minor version of the
+language. `accept/inspect-nonprintable`'s U+0378 row is the entry that says so.
+
+**`Cs` is in the table and unreachable from the corpus.** A surrogate is a `Cs`
+and the ranges have them, but there is no way to write one in a corpus source:
+`\u{D800}` is what the two frontends disagree about (§T12.4) and `Char.fromCode`
+refuses it under C8. The case says that rather than pretending otherwise, and it
+is the open item in `open-items.md` about the escape, not a hole in the table.
+
+### T18.2 · The R1 measurement, finished
+
+U2 owed R1 a bundle-size number for the three tables and §T17.3 paid two thirds
+of it early. Here is the whole of it, from one program that trims, uppercases
+and inspects, emitted with `--optimize`:
+
+| table | U2's estimate | measured |
+|---|---|---|
+| case mapping, both directions | ~10 KB minified | 23,845 B |
+| general category, `C*`/`Z*` only | ~4 KB | 10,198 B |
+| `White_Space` | "none worth the name" | 123 B |
+| **all three** | ~14 KB | **34,166 B, 20.1% of a 169,828 B program** |
+
+The estimates were low by about 2.4× and 2.5×, consistently enough that the
+cause is one thing: they counted entries and not digits. A range is two numbers
+of up to six digits plus two commas, and minification does not shorten a number.
+
+**What is not wrong is R1.** Dead-code elimination is doing precisely what U2
+assumed, at the granularity U2 assumed: in the program that only inspects,
+`upperRuns` and `whitespaceRanges` are *absent*; in the one that only trims,
+`upperRuns` and `nonPrintableRanges` are absent. A table with no reader costs
+nothing, and that had never been checked.
+
+The uncomfortable number is §T17.3's and it is unchanged: `gren-lang/node` calls
+`String.toLower` on `process.platform`, so `lowerRuns` — 10,486 B of the 34,166
+— is in every node program whether or not it ever asked for a case mapping. It
+is registered rather than fixed, with three ways out and no decision.
+
+### T18.3 · What the gates say
+
+- `accept/inspect-nonprintable` is **new and green** on the four fork targets
+  and skipped on `stock-gren`, which has neither `Inspect` nor the tables. It
+  was green the first time it ran, which is worth saying because it was written
+  against U2's list of classes rather than against the implementation.
+- `harness/run.py`: 380 case-runs, 13 known divergences, no failures.
+- `harness/core-golden.py`: only `inspect-core-types` and `inspect-format` moved
+  — five bindings and four fields each — because `Inspect` is the only module
+  that changed and nothing else reaches it. A much smaller blast radius than
+  §T17's, and for the same reason that one was large: what a link summary
+  records is reachability.
+- `harness/fmt.py`, `harness/cache.py`, `harness/repl.py`: unmoved.
+
+### T18.4 · Step 4 is done, and what step 5 inherits
+
+All of §T5's first four rows exist and are read. What the table below still owes
+is step 5's, and step 5 now starts from a much shorter list than it would have:
+
+| piece | state |
+|---|---|
+| `White_Space` | done, §T16 |
+| simple case mapping | done, §T17 |
+| unconditional special casing | done, §T17 |
+| general category, `C*`/`Z*` | done, §T18 |
+| `Grapheme_Cluster_Break` | step 5 |
+| `Extended_Pictographic` | step 5 |
+| `Indic_Conjunct_Break` | step 5 |
+| `GraphemeBreakTest.txt` | step 5 |
+| `Unicode.version` | done, §T16 |
+
+Step 5 needs four more UCD files, and `scripts/ucd-pins.tsv` gets four rows when
+something reads them — the generator, `scripts/unicode-tables.py`, is already
+the shape that wants them, and `harness/`'s next gate is a conformance file
+rather than an authored table (§T7 says why that is not a D68 violation).
+
+Three things step 5 inherits that step 4 did not have: a pinned version to
+generate against, a `--check` that fails when the checked-in tables are not what
+the generator produces, and the measured knowledge that a range table costs
+about 14 bytes an entry — so the ~1,400 grapheme-break ranges are about 20 KB
+and that is worth knowing *before* choosing a representation, which is the one
+thing §T5's estimates could not tell anybody.

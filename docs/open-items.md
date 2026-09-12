@@ -1385,8 +1385,8 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **steps 1, 2 and 3 of six are done, and step 4 is two tables
-      of three**). The survey measures what is true
+      2026-09-12; **steps 1 to 4 of six are done**). The survey measures what is
+      true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
       `compare` becomes codepoint order; an index becomes a codepoint index; the
@@ -1516,6 +1516,28 @@ from a run.
       pin moves. ASCII is one case-mapping run in each direction and the
       generator __checks__ that rather than assuming it, which is what makes the
       3× fast path an optimization rather than a second copy of the property.*
+
+            *__Step 4 is finished__ (§T18, 2026-09-12): three tables, three readers,
+      one generator, one pin. `Inspect.escape` asks the category table instead
+      of testing `code < 0x20 || code == 0x7F`, so __R5's "non-printable" is a
+      definition rather than an approximation__ — U2's eight general-category
+      classes — and five of those eight used to print as themselves. U+00A0 is
+      the one worth naming: a no-break space looked exactly like a space in the
+      output of the one tool whose job is to make values visible.
+      `accept/inspect-nonprintable` is new and was green the first time it ran,
+      which is worth something because it was written against U2's list of
+      classes and not against the implementation. One class is in the table and
+      unreachable from any corpus source: `Cs`, because a `\u{D800}` escape is
+      what the two frontends disagree about.*
+
+      *__And R1's bundle number is measured__ (§T18.2), which U2 had owed since
+      it was written. All three tables reachable is __34,166 B, 20.1% of a
+      169,828 B program__; U2's estimates were low by about 2.4× because they
+      counted entries rather than digits. What is __not__ wrong is R1 itself: a
+      table with no reader is genuinely absent from the output, at the value
+      granularity U2 assumed and nobody had checked. The measured 14 bytes an
+      entry is a number step 5 gets to choose a representation with, which is
+      the one thing §T5's estimates could not give it.*
 
             *__And two things registered on the way, neither of them step 2's work__:
       six kernel functions no `.gren` file names — `_Utils_lt`/`le`/`gt`/`ge`,
