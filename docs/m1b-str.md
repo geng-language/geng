@@ -1,10 +1,12 @@
 # `String` is opaque, and `Char` is a codepoint
 
 Status: **survey §T1–§T11, written 2026-09-12; steps 1, 2 and 3 of §T10 are
-built, and step 4 has its pin and its first table** — §T12 (D159, a `Char` is a
+built, and step 4 is two tables of three** — §T12 (D159, a `Char` is a
 codepoint), §T14 (`Ord String` is codepoint order), §T15 (D160, an index is a
-codepoint index) and §T16 (D161, Unicode 17.0.0 pinned, and `trim`/`words` over
-the `White_Space` table). §T1–§T11 are what was measured and what is proposed,
+codepoint index), §T16 (D161, Unicode 17.0.0 pinned, and `trim`/`words` over the
+`White_Space` table) and §T17 (`toUpper`/`toLower` over the case tables).
+**Every case this survey opened with as red on all five targets is now green on
+the fork.** §T1–§T11 are what was measured and what is proposed,
 and they are left as written; the four questions that block the work are in §T9,
 of which the second and the third are answered.
 
@@ -14,8 +16,8 @@ is finished (`m1b-int.md` §I10–§I20); this is the `String` half, and it is t
 last of M1b's spine that has no code. The corpus cases that still diverge on
 **every** target are its: `string-compare-codepoint-order`,
 `string-case-mapping`, `string-trim-whitespace`, and `string-index-units`, which
-this survey wrote (§T2). *Three of those four are green on the fork now; only
-`string-case-mapping` is left, and it is §T17's.*
+this survey wrote (§T2). *All four are green on the fork as of 2026-09-12, and
+`stock-gren` is alone in each of their `divergence.txt` files.*
 
 Governing decisions: **D8** (`String` is opaque, the portable API is codepoint-
 and grapheme-oriented, the encoding is per backend, and the `*Units` family
@@ -372,9 +374,9 @@ this document.
 4. **The tables and the generator** (§T5), cheapest first: `White_Space` →
    `string-trim-whitespace` green; case mapping → `string-case-mapping` green;
    the `C*`/`Z*` category slice → `inspect-nonprintable`, and R5's rule becomes
-   true rather than approximately true. — **the pin, the generator and the first
-   table are done** (§T16, D161); all three tables are generated and two have no
-   reader yet.
+   true rather than approximately true. — **the pin, the generator and two of
+   the three tables are done** (§T16, D161; §T17). The category slice is the
+   one left, and it is §T18.
 5. **Graphemes** (§T7), with `GraphemeBreakTest.txt` in full.
 6. **The `*Units` family leaves**, which is the parser rewrite §T9's first
    question has to answer first, and **`String.Regex` leaves `core`**.
@@ -391,7 +393,7 @@ U6's list, with what is done and what this survey adds:
 
 | case | state |
 |---|---|
-| `accept/string-case-mapping` | written, red on every target; green at §T17. Its last row now *can* be written — the pinned version exists (D161) |
+| `accept/string-case-mapping` | **green on the four geng targets 2026-09-12** (§T17); `stock-gren` alone, and `Final_Sigma` is the one row it differs on. U6's "assigned in the most recent release" row is written, twice — U+A7CE and the astral U+16EA0 (§T17.4) |
 | `accept/string-trim-whitespace` | **green on the four geng targets 2026-09-12** (§T16); `stock-gren` alone in its `divergence.txt`. Five `words` rows were added to it, and they carry a second upstream report |
 | `accept/string-compare-codepoint-order` | **green on the four geng targets 2026-09-12** (§T14); `stock-gren` alone in its `divergence.txt` |
 | `accept/char-predicates-ascii` | written and green; protects an answer already right |
@@ -402,7 +404,8 @@ U6's list, with what is done and what this survey adds:
 | `accept/graphemes` | unwritten; `GraphemeBreakTest.txt` in full, step 5 |
 | `accept/inspect-nonprintable` | unwritten; one character from each U2 class, §T18 |
 | `accept/float-parse` | unwritten; U5's, and not this work (§T8) |
-| bundle-size measurement of the three tables under R1 | unwritten; an R1 obligation, after §T18, because only one of the three has a reader today |
+| bundle-size measurement of the three tables under R1 | **two thirds measured** (§T17.3): 10,632 B of table in a program that only trims — 7.3% of it — and 23,845 B in one that uppercases. The third follows §T18 |
+| `accept/unicode-version` | **new, §T17.4's**, written 2026-09-12: U3's constant, and the first corpus entry that is *expected* to change when the pin moves |
 
 ---
 
@@ -1364,3 +1367,167 @@ U2's classes — and which is where R5's rule stops being approximately true.
 The bundle-size measurement U2 owes R1 comes after both, because it is a
 measurement of three tables and only one of them is reachable from a program
 today.
+
+## T17 · Step 4 · Case mapping is the fork's, at a pinned version — **DONE, 2026-09-12**
+
+`toUpper` and `toLower` are Geng now, over the table `scripts/unicode-tables.py`
+generates. `accept/string-case-mapping` is green on the four fork targets and
+`stock-gren` is alone in its `divergence.txt` — which closes the last of the
+four cases this survey opened with as red on **every** target.
+
+`toUpperCase()` and `toLowerCase()` are out of `Gren/Kernel/String.js`. Here the
+host was not wrong so much as dated, which is a distinction the two new corpus
+rows make concrete rather than argue.
+
+### T17.1 · Two tables, three cases, and one of them is nearly every character
+
+`UnicodeData.txt`'s fields 12 and 13 give 1,505 uppercase and 1,488 lowercase
+simple mappings; the unconditional entries of `SpecialCasing.txt` override 103
+of them and add the multi-codepoint ones. U2 takes the conditional entries not
+at all, which costs `Final_Sigma` and nothing else that a program will notice.
+
+What makes the table small is that case mappings come in alphabets. Sorted and
+run-length encoded by *distance* — `[lo, hi, delta]`, every codepoint from `lo`
+to `hi` mapping to itself plus `delta` — 1,580 uppercase pairs become **688
+runs** and 1,488 lowercase pairs become **677**. The mappings that produce more
+than one codepoint cannot be a delta and are a second, tiny table: 102 entries
+for the uppercase (`ß` → `SS` and its kind) and **one** for the lowercase,
+U+0130, the dotted capital I.
+
+The two tables cannot both hold a codepoint, and that is a property of the
+generator rather than a coincidence: a multi-codepoint mapping is exactly what
+breaks a run. So `String.mapCase` asks them in the order they are cheap and the
+order does not affect the answer — a delta, then an expansion, then the
+character itself, which is what nearly every character of nearly every string
+gets.
+
+**`Unicode.Lookup` still does not mention `String`**, which is why a case
+mapping comes back as an `Int` distance and an `Array Char` rather than as text:
+`String` imports `Unicode.Lookup`, so a `String` in a signature there would be
+an import cycle. `String.mapCase` is the only place that knows how to turn
+either into a string.
+
+### T17.2 · What it costs, and the ASCII run that is checked rather than assumed
+
+Same benchmark as §T16.2, a third shape added: `String.toUpper` over short
+mixed-case words, mostly ASCII with an accented and a Greek one so that the run
+table is reached and not only its ASCII end.
+
+| shape | per call, no passes | per call, specialized | node's own |
+|---|---|---|---|
+| `trim` of a short padded line | 0.85 µs | **0.33 µs** | 0.034 µs |
+| `words` of a 1 KB ASCII paragraph | 190 µs | **85 µs** | 4.2 µs |
+| `toUpper` of a short word | 1.75 µs | **0.55 µs** | 0.044 µs |
+
+The `toUpper` row is 3× better than the first version measured, and for §T16.2's
+reason in a second shape. **ASCII is one run in each direction and nothing else
+below 128 maps at all** — `a`-`z` at −32 and `A`-`Z` at +32 — so a letter does
+not have to binary-search 688 entries and then miss in the expansion table. The
+first version did: 5.15 µs and 1.45 µs, against 1.75 and 0.55 now.
+
+What makes that safe is that it is **checked and not assumed**. The generator
+pulls the ASCII run out of the table it is already building, and raises if a
+future Unicode gives some other codepoint below 128 a mapping or makes an ASCII
+mapping longer than one codepoint:
+
+    if len(below) != 1 or below[0][1] >= 128:
+        raise SystemExit(f"{what}: ASCII is no longer one run: {below}")
+
+That check is the difference between an optimization and a second copy of the
+property. A hand-written `if code >= 0x61 && code <= 0x7A then code - 32` is
+correct today and is precisely the thing U2 exists to stop anyone writing.
+
+### T17.3 · The R1 number, early, because a neighbour package forced it
+
+U2 owes R1 a bundle-size measurement and §T11 puts it after all three tables.
+Two of the three have readers now and the third has none, so here is two thirds
+of it — and the reason not to wait is that the link summaries said something
+nobody had predicted.
+
+**Every corpus program's link summary moved**, not just the case-mapping one.
+`gren-lang/node`'s `Node.platformFromString` and `archFromString` call
+`String.toLower` on `process.platform` and `process.arch`, so every node program
+in the corpus now reaches the lowercase table. Emitted with `--optimize`:
+
+| program | total | tables in it |
+|---|---|---|
+| `bench/unicode-tables` `Trims` | 144,931 B | `lowerRuns` 10,486 + `lowerMulti*` 23 + `whitespaceRanges` 123 = **10,632 B, 7.3%** |
+| `bench/unicode-tables` `Uppers` | 155,467 B | both directions, 23,845 B, **15.3%** |
+
+Three things are in that table.
+
+**R1's dead-code elimination works at the granularity U2 assumed.** `upperRuns`
+is *absent* from the first program and `nonPrintableRanges` from both: a table
+with no reader costs nothing, which is the claim U2 made and nobody had
+checked.
+
+**U2's size estimate was optimistic by about 2.4×.** It guessed ~10 KB minified
+for case mapping in *both* directions; one direction alone is 10.5 KB as
+emitted, and minification does not compress a list of integers. `unicode.md`'s
+estimate table now carries the measured numbers beside the guesses.
+
+**And 10 KB is in every node program for a five-letter ASCII string.** U2 wrote
+that "a program that never calls `toUpper` ships no case table, so the cost
+lands only where the function is used", which is true and turns out not to be
+the reassurance it reads as: the function is used, one package over, on
+`"linux"`. That is registered in `open-items.md` rather than fixed here —
+`process.platform` is documented lowercase so the call could simply go, but
+deleting a defensive `toLower` from a second vendored package is a decision of
+its own and not this section's.
+
+### T17.4 · The two new corpus rows, and what they caught
+
+U6 asked for "a character assigned in the pinned version's most recent release"
+and §T11 recorded that it could not be written because there was no pinned
+version. There is now, so it is written — twice, because there are two questions
+in it:
+
+| row | why |
+|---|---|
+| `toLower U+A7CE` | LATIN CAPITAL LETTER PHARYNGEAL VOICED FRICATIVE, assigned in 17.0, inside the BMP |
+| `toLower U+16EA0` | BERIA ERFE CAPITAL LETTER ARKAB — a bicameral *script* added in 17.0, and **astral**, so the row also asks whether a mapping survives a character stored as two code units |
+
+**The interesting part is what the harness's own node does with them**: it
+agrees. The devbox node is 22, ICU 78.3, Unicode 17.0 — the same version D161
+pins — so `stock-gren` answers 93883 for the second row exactly as the fork
+does. The system node on the same machine is 18.19.1, ICU 74.2, Unicode 15.1,
+and it answers **93856**: U+16EA0 is unassigned there and an unassigned
+character lowercases to itself.
+
+Same call, same machine, two answers, and nothing in the program says which one
+it gets. U2's argument had been made from two *backends* until now; this is it
+made from two runtimes of one backend, and it is the sharpest form of it. The
+`divergence.txt` records it, because that agreement is an accident of which node
+is on the PATH and the corpus should not be able to be read as saying otherwise.
+
+`accept/unicode-version` is new and small: `Unicode.version` is `"17.0.0"`, and
+one `trim` row beside it so the case says the constant and the tables come from
+the same place. It is the first case that is **expected to change** — U3 says a
+Unicode bump is a minor version of the language and that every corpus entry
+whose output moves is listed in the release notes, and this is the entry that
+says a bump happened at all. It needs a feature, `unicode-version`, because
+stock has no `Unicode` module to import.
+
+### T17.5 · What the gates say
+
+- `accept/string-case-mapping` names `stock-gren` alone, and `Final_Sigma` is
+  the only row it disagrees about — which U2 gives up on purpose and which is
+  still the corpus's only divergence that is not a defect in stock Gren.
+- `accept/unicode-version` is new: green on the four fork targets, skipped on
+  `stock-gren`.
+- `harness/run.py`: 375 case-runs, 13 known divergences, no failures. Four fewer
+  divergences than before §T16, and all four are `string-case-mapping`'s.
+- `harness/core-golden.py`: 54 files moved, which is §T17.3's finding in the
+  form it was found — every program that reaches `gren-lang/node` reaches the
+  lowercase table.
+- `harness/fmt.py`, `harness/cache.py`, `harness/repl.py`: unmoved.
+
+### T17.6 · What step 4 has left
+
+One table and one reader: the `C*`/`Z*` category slice and `Inspect.escape`
+(§T18). `accept/inspect-nonprintable` has to be written — U6 wants one character
+from each of U2's classes — and it is where R5's "any other non-printable"
+stops being approximately true, since what `Inspect` escapes today is
+`< 0x20` and `0x7F` and nothing else.
+
+The third of the R1 measurement follows it, and then step 4 is done.

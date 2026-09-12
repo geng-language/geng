@@ -16,6 +16,7 @@
 
 const TRIM_ROUNDS = 200000;
 const WORD_ROUNDS = 2000;
+const CASE_ROUNDS = 200000;
 
 function padded() {
   const out = [];
@@ -51,8 +52,31 @@ function count(s) {
   return n;
 }
 
+// Short mixed-case words, mostly ASCII, with one accented and one Greek so that
+// the run table is reached and not only its ASCII end.
+function mixed() {
+  const out = [];
+  for (let i = 0; i < 256; i++) {
+    switch (i % 4) {
+      case 0:
+        out.push("Hello" + i);
+        break;
+      case 1:
+        out.push("world" + i);
+        break;
+      case 2:
+        out.push("caf\u00E9" + i);
+        break;
+      default:
+        out.push("\u03C3\u03BF\u03C2" + i);
+    }
+  }
+  return out;
+}
+
 const lines = padded();
 const text = paragraph();
+const cased = mixed();
 
 function trims() {
   let acc = 0;
@@ -70,6 +94,14 @@ function words() {
   return acc;
 }
 
+function uppers() {
+  let acc = 0;
+  for (let i = CASE_ROUNDS; i > 0; i--) {
+    acc += count(cased[i % 256].toUpperCase());
+  }
+  return acc;
+}
+
 function bench(name, f) {
   f(); // warm
   const t0 = process.hrtime.bigint();
@@ -81,3 +113,4 @@ function bench(name, f) {
 
 bench("trims", trims);
 bench("words", words);
+bench("uppers", uppers);

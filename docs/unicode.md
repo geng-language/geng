@@ -16,9 +16,9 @@ a wrong answer on JavaScript.*
 §T16.1). `scripts/ucd.sh` vendors the UCD under `vendor/unicode/17.0.0/` against
 checksums in `scripts/ucd-pins.tsv`, `scripts/unicode-tables.py` generates
 `Unicode` and `Unicode.Tables` into the `core` fork, and `Unicode.Lookup` reads
-them.* **All three tables exist.** *The `White_Space` one has a reader —
-`String.trim`, `trimLeft`, `trimRight` and `words` are Geng now — and the other
-two are waiting for `toUpper`/`toLower` and for `Inspect`.*
+them.* **All three tables exist and two of them have readers** *(§T16, §T17):
+`String.trim`, `trimLeft`, `trimRight`, `words`, `toUpper` and `toLower` are all
+Geng. The category slice is waiting for `Inspect`.*
 
 Governing decisions: **D8** (`String` is opaque, codepoint- and
 grapheme-oriented), **D29** (transcendentals and float formatting are
@@ -36,7 +36,7 @@ everything below. Checked against `vendor/gren-lang/core/src`:
 |---|---|---|
 | `Char.isUpper`, `isLower`, `isAlpha`, `isAlphaNum`, `isDigit`, `isOctDigit`, `isHexDigit` | **ASCII ranges**, in Geng (`Char.gren:101-235`); Elm's definition | nothing |
 | `Char.toUpper`, `toLower` | **do not exist** in Gren | — |
-| `String.toUpper`, `toLower` | JS `toUpperCase()` / `toLowerCase()` (`Kernel/String.js:130-134`) | **full case mapping**, engine's Unicode version |
+| `String.toUpper`, `toLower` | ~~JS `toUpperCase()` / `toLowerCase()`~~ **Geng, over the table** since D161 (`m1b-str.md` §T17) | **full case mapping**, engine's Unicode version |
 | `String.trim`, `trimLeft`, `trimRight`, `words` | ~~JS `trim()` and `/\s+/`~~ **Geng, over the table** since D161 (`m1b-str.md` §T16) | the **`White_Space`** property |
 | `String.lines` | `\r\n` / `\n` split | nothing |
 | grapheme API (D8) | does not exist yet | **UAX #29** extended grapheme cluster boundaries |
@@ -86,17 +86,25 @@ generated rather than written by hand, since a hand-written*
 `code == 0x20 || (code >= 0x09 && code <= 0x0D)` *is a second copy of the
 property and U2 exists to have one.*
 
-**Size.** Estimated, not measured — an R1 obligation, like the bundle size
-itself:
+**Size.** Estimated when this was written; **two of the three are measured now**
+(`m1b-str.md` §T17.3), as emitted by `--optimize`:
 
-| table | entries | estimate |
-|---|---|---|
-| case mapping, both directions | ~1,450 simple pairs + ~100 special | ~10 KB minified |
-| grapheme break properties | ~1,400 ranges | ~10 KB |
-| general category, `C*`/`Z*` classes only | ~700 ranges | ~4 KB |
+| table | entries | estimate | measured |
+|---|---|---|---|
+| case mapping, both directions | 688 + 677 delta runs, 103 multi | ~10 KB minified | **23,845 B** |
+| `White_Space` | 11 ranges | "none worth the name" | **123 B** |
+| grapheme break properties | ~1,400 ranges | ~10 KB | not built |
+| general category, `C*`/`Z*` classes only | 742 ranges | ~4 KB | no reader yet |
+
+The estimate for case mapping was optimistic by about 2.4×, and minification
+does not help: a list of integers is already its own shortest spelling.
 
 Under R1 a program that never calls `toUpper` ships no case table, so the
-cost lands only where the function is used.
+cost lands only where the function is used. *That is true and it is measured —
+`upperRuns` is absent from a program that only trims — and it is less
+reassuring than it reads. `gren-lang/node` calls `String.toLower` on
+`process.platform`, so every node program ships the 10 KB lowercase table for a
+five-letter ASCII string (§T17.3, registered in `open-items.md`).*
 
 ## U3 · The Unicode version
 
@@ -170,8 +178,11 @@ subnormals, and `inspect (parse s) == s` over R5's vector set.
 - `corpus/accept/string-case-mapping` — `toUpper`/`toLower` over ASCII, Latin
   Extended, Greek (including that `Σ` uppercases and `σ` is *not* given final-
   sigma treatment), Cyrillic, `ß` → `SS`, `ǅ` titlecase digraphs, and a
-  character assigned in the pinned version's most recent release. *Done except
-  the last row, which needs the pinned version to exist. Final sigma is the one
+  character assigned in the pinned version's most recent release. ***Done in
+  full, and green on the four fork targets 2026-09-12*** *(`m1b-str.md` §T17).
+  The last row is two rows — U+A7CE and the astral U+16EA0, both new in 17.0 —
+  and what they caught is that this machine's two nodes disagree about the
+  second one: node 22 carries Unicode 17.0 and node 18 carries 15.1. Final sigma is the one
   divergence and it is the corpus's first that is not a defect in stock Gren:
   JavaScript's `toLowerCase` applies `SpecialCasing.txt`'s `Final_Sigma`
   condition, correctly, and U2 gives up the conditional mappings on purpose.

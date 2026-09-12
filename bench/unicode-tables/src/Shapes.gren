@@ -1,4 +1,4 @@
-module Shapes exposing (run, trimRounds, trims, wordRounds, words)
+module Shapes exposing (caseRounds, run, trimRounds, trims, uppers, wordRounds, words)
 
 {-| What the Unicode tables cost (`docs/m1b-str.md` §T16).
 
@@ -15,13 +15,17 @@ the thing to know about it is the shape of the input that pays: `trim` pays per
 *whitespace character it removes* and `words` pays per character of the whole
 string.
 
-Two shapes:
+Three shapes:
 
   - `trims` is `String.trim` over short strings with a few spaces on each end,
     which is what trimming is usually for — a line read from a file, a field out
     of a form.
   - `words` is `String.words` over a paragraph, which is the one function of the
     four that has to look at every character rather than at the ends.
+  - `uppers` is `String.toUpper` over short words. It reads a different table
+    from the other two — 688 delta runs rather than eleven ranges — so the
+    search is deeper, and it is the one where the answer is a *string* per
+    character rather than a yes or no.
 
 `bench/js_unicode.js` is the same two loops in plain JavaScript over
 `str.trim()` and `str.trim().split(/\s+/g)`, which is what `Gren/Kernel/String.js`
@@ -43,6 +47,11 @@ trimRounds =
 wordRounds : Int
 wordRounds =
     2000
+
+
+caseRounds : Int
+caseRounds =
+    200000
 
 
 {-| Short strings with whitespace on both ends, a few of them with none, which
@@ -77,6 +86,28 @@ paragraph =
         )
 
 
+{-| Short mixed-case words, mostly ASCII, with one accented and one Greek so
+that the run table is reached and not only its ASCII end.
+-}
+mixed : Array String
+mixed =
+    Array.initialize 256 0
+        (\i ->
+            when modBy 4 i is
+                0 ->
+                    "Hello" ++ String.fromInt i
+
+                1 ->
+                    "world" ++ String.fromInt i
+
+                2 ->
+                    "caf\u{00E9}" ++ String.fromInt i
+
+                _ ->
+                    "\u{03C3}\u{03BF}\u{03C2}" ++ String.fromInt i
+        )
+
+
 at : Int -> Array a -> a -> a
 at i array fallback =
     when Array.get (modBy 256 i) array is
@@ -103,6 +134,15 @@ words i acc =
 
     else
         words (i - 1) (acc + Array.length (String.words paragraph))
+
+
+uppers : Int -> Int -> Int
+uppers i acc =
+    if i == 0 then
+        acc
+
+    else
+        uppers (i - 1) (acc + String.count (String.toUpper (at i mixed "")))
 
 
 run : String -> Int -> (Int -> Int -> Int) -> Node.SimpleProgram a

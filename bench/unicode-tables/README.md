@@ -7,20 +7,25 @@ correctness decision — `str.trim()` and Unicode's `White_Space` disagree about
 two codepoints, and each host disagrees differently — and it has a price, which
 is that a C++ scanner becomes a Geng loop with a table lookup in it.
 
-This measures the price. `docs/m1b-str.md` §T16.2 is where the numbers are
-written down and argued about.
+This measures the price. `docs/m1b-str.md` §T16.2 and §T17.2 are where the
+numbers are written down and argued about.
 
-Two shapes, because the four functions U2 moves fall into two:
+Three shapes:
 
 - **`Trims`** is `String.trim` over short strings with a few spaces on each
   end — a line read from a file, a field out of a form. `trim` pays per
   whitespace character it *removes*, so this is the cost of the ends.
 - **`Words`** is `String.words` over a 1 KB paragraph. It is the one of the four
-  that has to look at every character, so this is the cost of the middle.
+  whitespace functions that has to look at every character, so this is the cost
+  of the middle.
+- **`Uppers`** is `String.toUpper` over short mixed-case words. It reads the
+  *other* table — 688 delta runs rather than eleven ranges — so the search is
+  deeper, and the answer is a string per character rather than a yes or no.
 
-`../js_unicode.js` is the same two loops in plain JavaScript over `str.trim()`
-and `str.trim().split(/\s+/g)`, which is what `Gren/Kernel/String.js` held until
-§T16. It is the floor, not a target: it is node with no Gren between.
+`../js_unicode.js` is the same three loops in plain JavaScript over `str.trim()`,
+`str.trim().split(/\s+/g)` and `str.toUpperCase()`, which is what
+`Gren/Kernel/String.js` held until §T16 and §T17. It is the floor, not a target:
+it is node with no Gren between.
 
 ## Running it
 
@@ -32,12 +37,12 @@ export PATH=../../.devbox/nix/profile/default/bin:$PATH
 export GREN_BIN=../../vendor/gren-lang/compiler/gren
 APP=../../vendor/gren-lang/compiler/app
 
-for m in Trims Words; do
+for m in Trims Words Uppers; do
     GENG_CORE_PASSES=case,tailcall node $APP make $m --output=app-$m
     GENG_CORE_PASSES=specialize,case,tailcall node $APP make $m --output=spec-$m
 done
 
-for m in Trims Words; do time node app-$m; time node spec-$m; done
+for m in Trims Words Uppers; do time node app-$m; time node spec-$m; done
 node ../js_unicode.js
 ```
 

@@ -377,6 +377,7 @@ The vocabulary so far:
 | `classes` | D124's `class Eq` and the `@derive` that fills it in — stock has neither the class nor a parser for the attribute | thirty, the class suite and everything built on it | `geng-*` |
 | `inspect` | the `Inspect` module and its default import (§G43), which is a second thing again: a case may need classes without needing a class stock has no module for | eight: `accept/inspect-*` and `reject/debug-tostring-removed` | `geng-*` |
 | `sized-numeric-types` | D2's `Int64`, `UInt32`, `UInt64` and `Float32` and the four modules beside them (`m1b-int.md` §I13) — stock has no such types, so a case naming one does not compile there at all and a divergence record would have nothing to record | thirteen: `accept/sized-integer-widths`, `accept/float-bits` and the rest of D2's and Ryu's | `geng-*` |
+| `unicode-version` | the `Unicode` module and the version D161 pins, so a program can say which Unicode its `toUpper` and `trim` answer from (U3) | `accept/unicode-version` | `geng-*` since 2026-09-12 (`m1b-str.md` §T17.4) |
 | `constrained-binding-monomorphic` | D157 (`classes.md` §0.3) — an unannotated value binding does not generalize a constrained variable, so a bare literal takes the width of its use site rather than being lowered as an `Int` | `accept/constrained-binding-monomorphic`, `reject/binding-used-at-two-widths` | none yet |
 
 `harness/core-golden.py` skips a case naming a feature **the fork** does not

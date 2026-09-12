@@ -336,6 +336,7 @@ class GengHaskell(GrenJsTarget):
                 "inspect",
                 "sized-numeric-types",
                 "char-fromcode-maybe",
+                "unicode-version",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

@@ -1,4 +1,4 @@
-# targets: stock-gren, geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# targets: stock-gren
 # why: `String.toLower` is JavaScript `toLowerCase()`, which applies the
 # `Final_Sigma` conditional mapping from `SpecialCasing.txt`: a Σ at the end of a
 # word lowercases to ς (U+03C2) rather than σ (U+03C3). That is correct
@@ -12,8 +12,22 @@
 # Gren. Nothing is reported upstream: Gren never specified case mapping, and
 # every other row here — `ß` to `SS`, the ǅ digraph, the ﬁ ligature — shows that
 # the host does full mapping correctly. The one Geng gives up is the conditional.
-# resolved-by: M1b (D75) — case mapping over the pinned Unicode tables, where the
-# unconditional entries are implemented and the conditional ones are not
+#
+# The last two rows are the version-dependent ones, and stock agrees with them
+# here — the devbox node is 22, whose ICU is 78.3 and whose Unicode is 17.0, the
+# same version D161 pins. That agreement is the accident U2 exists to remove:
+# the system node on the same machine is 18, ICU 74.2, Unicode 15.1, and it
+# answers 93856 for the last row rather than 93883, because U+16EA0 is not
+# assigned in 15.1 and an unassigned character lowercases to itself. Same call,
+# same machine, two answers, and nothing in the program says which it gets.
+#
+# resolved-by: done in the fork 2026-09-12 (`m1b-str.md` §T17). `toUpper` and
+# `toLower` are Geng now, over the case-mapping table
+# `scripts/unicode-tables.py` generates from Unicode 17.0.0 — 688 delta runs and
+# 102 multi-codepoint entries for the uppercase, 677 and 1 for the lowercase.
+# The unconditional entries of `SpecialCasing.txt` are in; the conditional ones
+# are not, which is the `Final_Sigma` row and is U2's decision rather than an
+# omission.
 toUpper "abc" = 65+66+67
 toLower "ABC" = 97+98+99
 toUpper "ß" = 83+83
@@ -27,3 +41,5 @@ toUpper "привет" = 1055+1056+1048+1042+1045+1058
 toUpper "ǅ" (titlecase digraph) = 452
 toLower "ǅ" (titlecase digraph) = 454
 toUpper "ﬁ" (ligature) = 70+73
+toLower U+A7CE (new in 17.0) = 42959
+toLower U+16EA0 (new in 17.0, astral) = 93883

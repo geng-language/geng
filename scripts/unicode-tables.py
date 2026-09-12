@@ -204,6 +204,25 @@ def ascii_words(ranges: list[tuple[int, int]]) -> list[int]:
     return [w - (1 << 32) if w >> 31 else w for w in words]
 
 
+def ascii_run(runs, multi, what: str) -> tuple[int, int, int]:
+    """The one case-mapping run that covers ASCII, as `(lo, hi, delta)`.
+
+    ASCII's mappings are `a`-`z` one way and `A`-`Z` the other, which is a single
+    run at each of the two directions and nothing else below 128 — so the lookups
+    can answer ASCII without touching the 688-entry search
+    (`docs/m1b-str.md` §T17.2). That is a fact about the database rather than
+    about this code, so it is checked here instead of assumed: if a future
+    version gives some other ASCII codepoint a mapping, this raises rather than
+    generating a table that quietly answers the old thing.
+    """
+    below = [r for r in runs if r[0] < 128]
+    if len(below) != 1 or below[0][1] >= 128:
+        raise SystemExit(f"{what}: ASCII is no longer one run: {below}")
+    if any(cp < 128 for cp, _ in multi):
+        raise SystemExit(f"{what}: an ASCII codepoint now maps to more than one")
+    return below[0]
+
+
 def prop_list_ranges(path: Path, prop: str) -> list[tuple[int, int]]:
     """One property out of `PropList.txt`, as the ranges the file already has."""
     out: list[tuple[int, int]] = []
@@ -254,6 +273,23 @@ on.
 """
 
 
+def run_literal(name: str, run: tuple[int, int, int], what: str) -> str:
+    """The ASCII case-mapping run as a record, for the same reason the bitmaps
+    are one: a field is a property read and `Array.get` is a `Maybe`."""
+    lo, hi, delta = run
+    return f"""{{-| The one run of the {what} mapping that covers ASCII: `lo` to `hi`
+inclusive, each mapping to itself plus `delta`. Nothing else below 128 maps at
+all, which `scripts/unicode-tables.py` checks rather than assumes.
+-}}
+{name} : {{ lo : Int, hi : Int, delta : Int }}
+{name} =
+    {{ lo = {lo}
+    , hi = {hi}
+    , delta = {delta}
+    }}
+"""
+
+
 def gren_chars(s: str) -> str:
     """An `Array Char` literal, escaped to ASCII so the generated source is
     readable in a terminal that is not sure what encoding it has.
@@ -273,11 +309,13 @@ def tables_module(version: str, ws, upper_runs, upper_multi, lower_runs, lower_m
         return [str(x) for r in rs for x in r]
 
     return f"""module Unicode.Tables exposing
-    ( lowerMultiFrom
+    ( lowerAscii
+    , lowerMultiFrom
     , lowerMultiTo
     , lowerRuns
     , nonPrintableAscii
     , nonPrintableRanges
+    , upperAscii
     , upperMultiFrom
     , upperMultiTo
     , upperRuns
@@ -300,15 +338,17 @@ Every table is a sorted array of ranges, stored flat, and every lookup in
     those two, as a record of four 32-bit words — the same answer, reachable
     without a search and without allocating (§T16.2).
   - `upperRuns` and `lowerRuns` are `[lo, hi, delta, ...]`: every codepoint
-    from `lo` to `hi` maps to itself plus `delta`.
+    from `lo` to `hi` maps to itself plus `delta`. `upperAscii` and `lowerAscii`
+    are the single run of each that covers ASCII, lifted out so that a letter
+    does not pay for a search of the other 687 (§T17.2).
   - `upperMultiFrom` and `upperMultiTo` are the mappings that produce more than
     one codepoint, which no delta can express — `ß` to `SS` and its kind. They
     are `Array Char` and not `String` because `String` imports the lookups that
     read these tables, and a `String` here would close that circle.
 
 @docs whitespaceRanges, whitespaceAscii
-@docs upperRuns, upperMultiFrom, upperMultiTo
-@docs lowerRuns, lowerMultiFrom, lowerMultiTo
+@docs upperRuns, upperAscii, upperMultiFrom, upperMultiTo
+@docs lowerRuns, lowerAscii, lowerMultiFrom, lowerMultiTo
 @docs nonPrintableRanges, nonPrintableAscii
 
 -}}
@@ -324,11 +364,15 @@ import Char exposing (Char)
 
 {literal("upperRuns", "Int", flat3(upper_runs), f"Uppercase mapping, {len(upper_runs)} runs of one codepoint to one.")}
 
+{run_literal("upperAscii", ascii_run(upper_runs, upper_multi, "upper"), "uppercase")}
+
 {literal("upperMultiFrom", "Int", [str(c) for c, _ in upper_multi], f"The {len(upper_multi)} codepoints whose uppercase is more than one codepoint.")}
 
 {literal("upperMultiTo", "(Array Char)", [gren_chars(s) for _, s in upper_multi], "What each of them uppercases to, in the same order.")}
 
 {literal("lowerRuns", "Int", flat3(lower_runs), f"Lowercase mapping, {len(lower_runs)} runs of one codepoint to one.")}
+
+{run_literal("lowerAscii", ascii_run(lower_runs, lower_multi, "lower"), "lowercase")}
 
 {literal("lowerMultiFrom", "Int", [str(c) for c, _ in lower_multi], f"The {len(lower_multi)} codepoints whose lowercase is more than one codepoint.")}
 

@@ -1385,8 +1385,8 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **steps 1, 2 and 3 of six are done, and step 4 has its pin and
-      its first table**). The survey measures what is true
+      2026-09-12; **steps 1, 2 and 3 of six are done, and step 4 is two tables
+      of three**). The survey measures what is true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
       `compare` becomes codepoint order; an index becomes a codepoint index; the
@@ -1504,7 +1504,20 @@ from a run.
       five and §T9's first question — the offset model — is still open and still
       step 6's.*
 
-      *__And two things registered on the way, neither of them step 2's work__:
+      *__Step 4's second table is done__ (§T17, 2026-09-12). `toUpper` and
+      `toLower` are Geng, over 688 uppercase delta runs and 677 lowercase ones
+      plus 103 multi-codepoint entries, and `toUpperCase()`/`toLowerCase()` are
+      out of the kernel. `accept/string-case-mapping` names `stock-gren` alone,
+      which makes it __all four of the cases the survey opened with as red on
+      every target__. U6's "a character assigned in the pinned version's most
+      recent release" row could finally be written and is two rows — U+A7CE and
+      the astral U+16EA0, both new in 17.0 — and `accept/unicode-version` is new
+      beside them, the first corpus entry that is __expected__ to change when the
+      pin moves. ASCII is one case-mapping run in each direction and the
+      generator __checks__ that rather than assuming it, which is what makes the
+      3× fast path an optimization rather than a second copy of the property.*
+
+            *__And two things registered on the way, neither of them step 2's work__:
       six kernel functions no `.gren` file names — `_Utils_lt`/`le`/`gt`/`ge`,
       `_Array_sort`, `_Array_sortBy` — dead since D131 made `Ord` a class and
       `sort` became `sortWith compare` (§T13.1); and `_Utils_cmp`'s array walk,
@@ -1541,6 +1554,29 @@ from a run.
       reproduction `~/prj/gren-bug-reports/2026-09-12-char-fromcode-range`,
       **filed 2026-09-12 as core#149**. C8's `Maybe` is Geng's answer and predates the
       discovery by a milestone.
+
+- [ ] **Every node program ships the 10 KB lowercase table for a five-letter
+      ASCII string** (§T17.3, 2026-09-12). `gren-lang/node`'s
+      `Node.platformFromString` and `archFromString` call `String.toLower` on
+      `process.platform` and `process.arch`, which since §T17 reaches the
+      Unicode case-mapping table. Measured with `--optimize`: 10,632 bytes of
+      table in a program whose own subject is `String.trim`, which is **7.3%**
+      of it, and 23,845 bytes — 15.3% — in one that uppercases.
+
+      R1's dead-code elimination is not the problem and is doing exactly what
+      U2 assumed: `upperRuns` is *absent* from the first program and
+      `nonPrintableRanges` from both. The problem is the sentence U2 wrote —
+      "the cost lands only where the function is used" — being read as a
+      reassurance when the function is used one package over, on `"linux"`.
+
+      Three ways out, none taken yet because each is a decision rather than an
+      edit. **Delete the calls**: `process.platform` and `process.arch` are
+      documented lowercase, so the `toLower` is defensive and buys nothing —
+      but it is a second vendored package's semantics and it is only these two
+      call sites, not a rule. **An ASCII-only entry point**, which is a `core`
+      API question and starts the "two spellings of `toLower`" argument U2
+      exists to end. **Or nothing**, and R1's number is what it is. The
+      measurement is here so the choice is made against a number.
 
 - [ ] **`a < b` at `Int` allocates a closure per comparison when the specializer
       is off** (§T16.2, 2026-09-12). `a < b` emits

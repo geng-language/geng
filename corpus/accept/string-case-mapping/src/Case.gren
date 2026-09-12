@@ -10,10 +10,17 @@ Every row is written as codepoints, both because the answers include characters
 no font shows the same way twice and because "did the length change" is half of
 what full case mapping means: `ß` is one character that uppercases to two.
 
-Not here: "a character assigned in the pinned version's most recent release",
-which U6 also asks for. There is no pinned Unicode version yet — that is the
-table work at M1b — and a row whose answer depends on the host's Unicode version
-is the opposite of what U2 decided.
+The last two rows are U6's "a character assigned in the pinned version's most
+recent release", and they could not be written until there was a pinned version
+(D161, Unicode 17.0.0). **Beria Erfe** is a bicameral script added in 17.0 and
+it is *astral*, so those rows ask two things at once: whether the table has the
+version's newest mappings in it, and whether a mapping works on a character
+stored as two code units. `\u{A7CE}` is the same question inside the BMP.
+
+A host built against an older Unicode gets these two rows wrong and every other
+row right, which is U2's argument in two rows. It is not hypothetical: on the
+machine this was written on, node 22 lowercases `\u{16EA0}` to `\u{16EBB}` and
+node 18 leaves it alone, because ICU 74 has never heard of it.
 -}
 results : Array { name : String, value : String }
 results =
@@ -30,6 +37,8 @@ results =
     , row "toUpper \"ǅ\" (titlecase digraph)" (String.toUpper "\u{01C5}")
     , row "toLower \"ǅ\" (titlecase digraph)" (String.toLower "\u{01C5}")
     , row "toUpper \"ﬁ\" (ligature)" (String.toUpper "\u{FB01}")
+    , row "toLower U+A7CE (new in 17.0)" (String.toLower "\u{A7CE}")
+    , row "toLower U+16EA0 (new in 17.0, astral)" (String.toLower "\u{16EA0}")
     ]
 
 

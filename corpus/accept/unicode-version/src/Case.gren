@@ -1,0 +1,38 @@
+module Case exposing (results)
+
+{-| U3: `core` pins one Unicode version, it is bumped at a minor version of the
+language and never at a patch, and **the pinned version is a constant so that a
+program can say what it was built against**. That last clause is what this case
+holds, and it is the only place in the corpus where the pin itself is visible.
+
+The point of pinning it is not that 17.0.0 is better than 16.0.0; it is that
+`toUpper`, `trim` and `inspect` answer from one version rather than from
+whichever one the host was built with, so this case and
+`accept/string-case-mapping` are two halves of the same claim.
+
+**This case is expected to change**, which is unusual and is the point: U3 says
+a Unicode bump is a minor version of the language and that every corpus entry
+whose expected output changes is listed in the release notes. This is the first
+entry on that list, and the one that says a bump happened at all.
+
+`Unicode.version` is a `String` and not three numbers because nothing in `core`
+compares two Unicode versions; what a program does with it is print it.
+-}
+
+import Unicode
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Unicode.version", value = Unicode.version }
+    , { name = "the tables agree that U+0085 is whitespace"
+      , value = codes (String.trim "\u{0085}x\u{0085}")
+      }
+    ]
+
+
+codes : String -> String
+codes s =
+    String.toArray s
+        |> Array.map (\c -> String.fromInt (Char.toCode c))
+        |> String.join "+"
