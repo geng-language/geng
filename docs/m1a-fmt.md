@@ -186,6 +186,17 @@ lib — which Geng's syntax changes will require — has to reach the build as a
 `local:` dependency or through a forked registry entry, and the vendored copy is
 inert until it does.
 
+***It was decided by `geng fmt` being built and it is worth spelling out, because
+it is now a trap rather than a question*** (2026-09-11, found while formatting
+`m1b-ryu.md` §Y12's generated table). The fork's front end takes the lib as a
+`local:` path and is the formatter `harness/fmt.py` runs; the **standalone
+`gren-format` binary in `vendor/gilramir/gren-format` is still built against the
+registry's 1.1.1**, so it has none of the `geng` branch's fixes. Reaching for it
+out of habit means reaching for a formatter that is missing, among other things,
+D153: `gren-format` turns `7598665485932034000` into `7598665485932033000` and
+the fork's `gren fmt` does not. **`node vendor/gren-lang/compiler/app fmt` is
+the one to run.**
+
 ---
 
 ## F5 · Two parsers is a second accepted duplication — **DECIDED (D86)**

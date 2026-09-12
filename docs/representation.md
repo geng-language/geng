@@ -266,13 +266,17 @@ what that reads. What the two share is the shortest-round-trip digits and the
 layout of a finite value. Decided 2026-09-09; `m1b-ryu.md` §Y4 has the
 alternatives.
 
-**The layout is built and the digits are not** (2026-09-09, `m1b-ryu.md` §Y10).
-`String.fromFloat` lays out everything this subsection pins — the point, the
-thresholds, the `1.0e21` form — over digits that are still
-`Number::toString`'s, which is deliberate: §Y2 measured those to be the digits
-Ryu will produce, so `corpus/accept/inspect-floats` is written now and the port
-must move none of it. Validated over 3,001,680 doubles: no rendering fails to
-read back, none violates the grammar above, and none gains or loses a digit.
+**Built in two steps, and the second moved nothing** (`m1b-ryu.md` §Y10 and
+§Y12). The layout landed first, on 2026-09-09, over digits that were still
+`Number::toString`'s — deliberately, because §Y2 measured those to be the digits
+Ryu would produce, so `corpus/accept/inspect-floats` could be written before the
+algorithm existed and the port would have something to be wrong against. **The
+port landed 2026-09-11 and not one of those 33 rows moved.** `String.Ryu` is the
+digits, `String.Ryu.Tables` is the 618 powers of five it multiplies by, and
+`String.fromFloat` does not call `Number::toString` at all any more. Validated
+over 3,401,688 doubles, against the compiled Gren itself: no rendering fails to
+read back, none violates the grammar above, and **none gains or loses a
+digit**.
 
 What a user notices is that **`String.fromFloat 123` is `"123.0"`**. A `Float`
 never looks like an `Int` any more, which is what "always at least one digit
@@ -326,13 +330,14 @@ is 48 rows of the two tables above. Four corrections the building made:
 - **"Non-printable" is the rule and the `'\u{1F600}'` above is an example of the
   escape syntax, not of an emoji being escaped.** U+1F600 is printable, so
   `inspect '😀'` is `'😀'`; what is escaped is C0, DEL, and the five named ones.
-- **Float is R5's unfinished row.** `nan`, `infinity`, `-infinity`, the sign of
-  `-0.0` and a decimal point where JavaScript omits one are all built on top of
-  `String.fromFloat`, which is `Number.prototype.toString`. The shortest
-  round-trip and the `1.0e21` exponent form below are **not**: they are the Ryu
-  this section asks for, shared with `String.fromFloat`, and it is registered
-  rather than written. `corpus/accept/inspect-format` keeps to values where the
-  two agree.
+- **Float was R5's unfinished row and is finished** (`m1b-ryu.md` §Y10, §Y12).
+  `nan`, `infinity`, `-infinity`, the sign of `-0.0` and a decimal point where
+  JavaScript omits one are `inspect`'s, on top of a `String.fromFloat` that is
+  Geng's own shortest-round-trip digits laid out by this section's rules. What
+  is left of the row is `Float32`, which needs Ryu's single-precision variant.
+  `corpus/accept/inspect-format` kept to values where JavaScript and this
+  section agreed; `corpus/accept/inspect-floats` is the case that does not have
+  to.
 
 ## R6 · Corpus obligations
 

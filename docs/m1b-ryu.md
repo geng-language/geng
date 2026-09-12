@@ -1,9 +1,11 @@
 # Shortest round-trip floats
 
-Status: **survey written 2026-09-09; §Y8's steps 1 and 2 are built.** R5's
-layout is `String.fromFloat`'s (§Y10) and the four `*_bits` primitives exist
-(§Y11, D155). **What is left is step 3, the port itself** — the digits are
-still `Number::toString`'s. The three questions that blocked the work were
+Status: **survey written 2026-09-09; §Y8's steps 1 to 4 are built and the port
+is done** (§Y10, §Y11, §Y12). `String.fromFloat` is Geng's own shortest
+round-trip digits laid out by R5, `Number::toString` is not called for a float
+anywhere in `core`, and **no row of `corpus/accept/inspect-floats` moved when
+the digits changed hands** — which is what the ordering was for. What is left is
+step 5, `Float32`'s variant, and Erlang's half of §Y2. The three questions that blocked the work were
 answered the day it was surveyed: match JavaScript's lower exponent threshold
 at −6, keep `String.fromFloat`'s contract separate from `inspect`'s, and write
 the arithmetic over 32-bit limbs rather than waiting on D2 — of which the third
@@ -466,16 +468,16 @@ pins nothing — the ordinary one is the control.
 
 ### Y10.4 · What is left
 
-- **§Y7, the port.** The powers-of-five table, `mulShift`, the shortest-digit
-  loop. `place` and the wrappers do not move, and **no row of
-  `corpus/accept/inspect-floats` may move** — that is what §Y10.2's third
-  measurement is for. `f64_bits` was the other half of this line and is built
-  (§Y11); the 24-bit limbs §Y5 measured are not needed, because D2 landed first
-  and `mulShift` has a native `UInt64` to multiply in.
-- **The table's link cost** (§Y10.2). Ryu's powers of five are a few hundred
-  128-bit entries and every program that prints a float will link them, on top
-  of the quarter this step already added. Measure it when the table exists;
-  do not design around it before then.
+- **§Y7, the port.** ***Done 2026-09-11, §Y12***: the powers-of-five table,
+  `mulShift`, the shortest-digit loop, and not one row of
+  `corpus/accept/inspect-floats` moved — which is what §Y10.2's third
+  measurement was for. `f64_bits` was the other half of this line and is
+  §Y11's; the 24-bit limbs §Y5 measured were never written, because D2 landed
+  first and `mulShift` had a native `UInt64` to multiply in.
+- **The table's link cost** (§Y10.2). ***Measured, §Y12.4***: 27,147 bytes of
+  powers of five in a 170,291-byte program that prints one float, which is 16%
+  of it and a little over half of what the port cost. Per program and constant,
+  not per call.
 - **Erlang's `float_to_list(F, [short])`** against the same vectors, still
   unrun and still the thing that decides how much §Y7 is worth (§Y8).
 - **`String.fromFloat`'s docstring said `String.fromFloat 123 == "123"`** and
@@ -561,3 +563,178 @@ Pinning `9221120237041090560` would have been pinning V8.
 **Every row was authored from IEEE 754 and every row passed on the first run**,
 which is the answer D68's rule is for: the case says what a double *is*, so a
 backend agreeing with it is evidence rather than a tautology.
+
+---
+
+## Y12 · The port — **DONE, 2026-09-11**
+
+§Y8's step 3, and step 4 with it. `String.fromFloat`'s digits are Geng's now:
+`String.Ryu` is the shortest-digit algorithm, `String.Ryu.Tables` is the two
+tables of powers of five it multiplies by, and **`String.fromFloat` no longer
+calls `Number::toString` at all** — the three non-finite spellings §Y4 kept are
+written out as the strings they are, so the JavaScript backend has no float
+formatting of its own left in `core`.
+
+**No row of `corpus/accept/inspect-floats` moved.** That is the whole of what
+the ordering was for: the case was written in §Y10 against digits that were
+JavaScript's, §Y2 had measured those to be the digits Ryu produces, and the
+port had to arrive at the same 33 lines by a different route. It did.
+
+### Y12.1 · What it is
+
+`String.Ryu.decimal` takes a finite non-zero `Float` and answers
+`{ mantissa : UInt64, exponent : Int }` — the shortest digits as a number, and
+the power of ten the last of them stands for. `String.fromFloat` turns that into
+the exponent `place` wants (the one the *first* digit stands for) by adding the
+digit count less one, and `place` is untouched. So the split R5 asked for is
+real in the code: **the digits are one module and the layout is another**, and
+§Y10's layout was written first precisely so that this step could not quietly
+change it.
+
+About 420 lines of Gren, transcribed from `d2s.c` in Ulf Adams's reference
+implementation with its names kept — `m2`, `e2`, `mv`, `vr`, `vp`, `vm` — so
+that the two can be read side by side. The transcription is mechanical except
+in one place, and it is not the place §Y5 predicted.
+
+### Y12.2 · §Y5's decision was spent, and the cheap path was never needed
+
+§Y5 decided 32-bit limbs and measured them at 24 bits wide, because
+`Bitwise` has no `imul` and `Int` is a double. **None of that is in the code.**
+D2 landed first, so `UInt64` is a type the language has, and `mulShift` is the
+reference's own 64-bit path: `umul128` over four 32-bit partial products, each
+exact because each is under 2^64, and `shiftRight128` as two shifts and an
+`or`. The 24-bit limbs stay in §Y5 as the answer to a question nobody has to
+ask now.
+
+What is not mechanical is the **table**, and that is §Y12.3.
+
+### Y12.3 · The tables are generated, from two formulas
+
+`scripts/ryu-tables.py` writes `String.Ryu.Tables`, 618 entries of 128 bits
+each as four `Array UInt64`:
+
+```
+POW5_SPLIT[i]      = floor(5^i * 2^(125 - pow5bits(i)))         i in 0..325
+POW5_INV_SPLIT[q]  = floor(2^(pow5bits(q) - 1 + 125) / 5^q) + 1  q in 0..291
+```
+
+The roundings go opposite ways because `mulShift` uses the first to bound an
+interval from inside and the second from outside. `pow5bits(e)` is the number of
+bits in `5^e`, which the script computes exactly and the Gren approximates as
+`(e * 1217359) >> 19 + 1` — **checked over the whole range the tables cover,
+0 to 3528, with zero disagreements**, and the same for `log10Pow2` and
+`log10Pow5`, which are exact to 1650 and 2620 respectively.
+
+§Y7 said to generate the table rather than transcribe it and to check the
+script's output against the reference implementation's own tables. The first
+half is done and the second is replaced by something stronger, because there is
+no copy of the reference here to check against: **the tables are checked by the
+algorithm running over three million doubles**, where an entry wrong in its last
+bit is a digit that disagrees with `Number::toString`.
+
+### Y12.4 · What it cost, measured
+
+**Validated against the compiled Gren itself, not a transcription of it.** The
+generated JavaScript is a module wrapped in one function, so replacing its
+`_Platform_export` line with an assignment of `String.fromFloat` onto the
+wrapper's own parameter makes the real compiled function callable from node.
+Over **3,401,688 doubles** — three million from a 64-bit xorshift, every decade
+from 10^-330 to 10^310 at five mantissas, and 200,000 bit patterns at each end
+of the range, which is where the subnormals and the shortening loop live:
+
+| property | failures |
+|---|---|
+| the rendering reads back as the same double | **0** |
+| the rendering matches R5's grammar | **0** |
+| **the digits are `Number::toString`'s digits** | **0** |
+
+The third is the one the port exists to be held to, and it is the same
+measurement §Y10.2 made of the layout, now made of the whole thing. It is a
+stronger measurement than §Y10.2's in one way that matters: §Y10.2 measured a
+JavaScript transcription of the Gren and argued from 205 boundary vectors that
+the two agreed. This measures the Gren.
+
+***The link cost, which §Y10.4 registered and said to measure when the table
+existed.*** The same do-nothing program that prints one float:
+
+| | bytes | |
+|---|---|---|
+| before the port | 120,484 | digits from `Number::toString` |
+| after | 170,490 | **+42%** |
+| of which the four tables | 27,147 | 16% of the program |
+
+And in bindings, which is what the link reports count: a corpus case that prints
+a float went from 139 to 192, **+53 bindings**, on top of the +34 §Y10.2's
+layout had already added. So a program that prints one float carries 27KB of
+powers of five, and the tables are a little over half of what the port costs.
+
+**No decision is taken about that here.** The two things that could be done —
+Ryu's own `RYU_OPTIMIZE_SIZE` variant, which computes most entries from a
+13-entry table at run time, and the dead-code question of whether a table that
+is indexed can be pruned at all — are registered in `docs/open-items.md` and
+neither is worth doing before a backend exists that cares. What is worth saying
+is the shape of the cost: it is **per program, not per call**, and it is a
+constant, so it does not grow with anything.
+
+### Y12.5 · What is left of §Y8
+
+- **Step 5, `instance Inspect Float32`** and R5's `1.5f32` row, which needs
+  Ryu's single-precision variant. The tables for it are a different pair and
+  smaller; the algorithm is the same one at 24 bits of mantissa.
+- **Erlang's `float_to_list(F, [short])`**, still unrun and still the thing that
+  decides how much of §Y2's argument survives. There is no `erl` in this
+  checkout.
+- The C spike still prints `%.17g` with R5's layout patched on (§Y10.2). It
+  could call this now, in the sense that the algorithm is portable Gren with no
+  kernel under it but `f64_bits` — which is the point of having written it —
+  but `Generate.LowC` has no conversion primitives at all yet.
+
+## Y13 · What the port found: a literal with no annotation is an `Int`
+
+Writing §Y12 turned up a defect in the fork that has nothing to do with floats,
+and it is registered rather than fixed here (`docs/open-items.md`, under D149's
+hole). It cost the port one type annotation and it could have cost a user a day.
+
+```gren
+plain : UInt64 -> UInt64
+plain x =
+    let
+        one =
+            1
+    in
+    x - one
+```
+
+This **compiles**, and the JavaScript it compiles to is `var one = 1;` followed
+by a `UInt64` subtraction, which throws `TypeError: Cannot mix BigInt and other
+types` the first time it runs. A top-level `shared = 1` used the same way does
+the same thing. The version with `one : UInt64` written above it is correct.
+
+**The mechanism is generalization, not the rigid variable D149 registered.**
+`one` has no annotation, so it is generalized to `Num a => a`; `Core.Lower.Literal`
+sees a type variable and takes the `Int` case, which is the hole D149 left; and
+the use site then instantiates `a` at `UInt64` without anything going back to
+fix the literal. Nothing defaults it, because defaulting closes an *ambiguous*
+variable and this one is not ambiguous — it is used, at `UInt64`.
+
+So the registered hole is **larger than it was written**. D149's item describes
+the body of an `f : Num a => a -> a`, which is a function a user writes on
+purpose; this is `let n = 1`, which is a line a user writes without thinking,
+and at four of the six numeric types it is a runtime crash rather than a wrong
+answer.
+
+**And it suggests a third candidate the item does not list.** D149's two are
+`fromInt` as a `Num` method, and refusing the literal. Neither is needed for the
+inferred case: **do not generalize a value binding whose type carries a class
+constraint** — Haskell's monomorphism restriction, learned there for this exact
+reason. Then `one` stays monomorphic, the use site fixes it at `UInt64`, and a
+binding nothing fixes is *ambiguous*, which §0's defaulting already closes at
+`Int`. What it costs is that a binding used at two widths becomes an error, which
+is the honest answer while `Num` has no `fromInt`. The rigid case — `Math.abs`,
+and D149's own example — is untouched by it and still wants one of the two
+candidates already written down.
+
+It is **not fixed**, because it is a change to what typechecks and that is a
+decision with its own number, its own corpus case and its own review. What the
+port did instead is annotate the one binding that tripped it, with a comment
+saying the annotation is load-bearing.
