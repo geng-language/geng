@@ -1,4 +1,4 @@
-# targets: stock-gren, geng-hs, geng-hs-passes, geng-hs-spec, geng-hs-wire
+# targets: stock-gren
 # why: `String.firstIndexOf`, `lastIndexOf` and `indices` are JavaScript
 # `indexOf` and `lastIndexOf`, so they answer in UTF-16 code units, while every
 # function that takes an index — `slice`, `takeFirst`, `dropFirst` — takes a
@@ -16,8 +16,13 @@
 #
 # Reported upstream: docs/upstream/core-string-index-functions-return-utf16-offsets.md
 # Filed 2026-09-12 as core#148: https://github.com/gren-lang/core/issues/148
-# resolved-by: M1b (D8) — `m1b-str.md` §T10's step 3, where `index_of` becomes
-# C13's codepoint index on every backend
+# resolved-by: never for stock unless core#148 is fixed; done in the fork
+# 2026-09-12 (`m1b-str.md` §T15). The three functions convert the unit offset
+# `indexOf` hands back into a codepoint offset, which is the number of surrogate
+# *pairs* that start before it subtracted — counted by a regex rather than an
+# interpreted loop, because the loop is 180 us on a 30 KB source where the regex
+# is 20 (§T15.2). Not the `index_of` primitive of C13: D8 still does not produce
+# the `str_ *` primitives (§T6).
 slice at firstIndexOf a = b
 slice at firstIndexOf b =
 slice at firstIndexOf the clef = 𝄞

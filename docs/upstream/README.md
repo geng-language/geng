@@ -29,6 +29,7 @@ corpus entry changes colour on its own.
 | `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63) |
 | `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148) |
 | `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149) |
+| `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | **not yet** |
 
 All seventeen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Fourteen have been filed and three have not,
@@ -148,6 +149,25 @@ green when `index_of` becomes C13's codepoint index. The report's own
 reproduction was rewritten before filing so that every row reads as expected
 against actual, because the defect is invisible in the indices alone — a caller
 only sees it when the index is used.
+
+`core-string-matches-half-a-surrogate-pair.md` is **waiting for review**, written
+2026-09-12, with `~/prj/gren-bug-reports/2026-09-12-string-half-surrogate` as its
+runnable reproduction. It is the second half of the one above and it is a
+separate report on purpose: `core#148` says the three index functions answer in
+the wrong unit, and converting the unit is its whole fix. This one says
+`contains`, `startsWith` and `endsWith` — which answer no index at all — report
+half of a surrogate pair as a substring of the character it is half of, and for
+those matches there is no unit to convert to. A fix for `core#148` runs into it
+whether or not anyone files this, which is the argument the report makes for
+reading them together.
+
+It came from writing the fork's own fix and not from looking for anything.
+Converting a UTF-16 offset to a codepoint offset has exactly one input with no
+output — the offset between the two halves of a pair — and asking what to answer
+there is what turned up a needle that `String.prototype.indexOf` finds inside a
+character. The corpus case written to pin the fork's answer (D160) then caught
+the fork checking only the *start* of a match, which is the natural mistake and
+the one the report warns about.
 
 `core-random-multiply-loses-low-bits.md` was filed 2026-09-11 as
 [core#146](https://github.com/gren-lang/core/issues/146), under a title that

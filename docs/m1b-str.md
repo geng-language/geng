@@ -205,9 +205,15 @@ three kinds of caller, and one of them is a rewrite:
 
 | caller | uses | what it wants |
 |---|---|---|
-| `core/src/String/Parser/Advanced.gren` | ten call sites, `unitLength`, `getUnit`, `sliceUnits` | an **offset** into the source, arithmetic on it, and O(1) slicing between two of them |
+| `core/src/String/Parser/Advanced.gren` | ten call sites, `unitLength`, `getUnit`, `sliceUnits` — **and two more this table missed**, see below | an **offset** into the source, arithmetic on it, and O(1) slicing between two of them |
 | `compiler-node/src/Cli/Report.gren` | two call sites | the **display width** of a title, to draw that many dashes |
 | `core/tests/src/Test/String.gren` | twelve tests | the family's own behaviour |
+
+*This table was short by two, found at step 3 (§T15.5): `findSubString` and
+`isSubString` also call `String.firstIndexOf` and `String.indices` on slices they
+took in units, and add what comes back to a unit offset. Those two moved to
+`Gren.Kernel.String.indexOfUnits` and `indexesUnits` — kernel-private, so the
+exposed family stays at five and nothing below changes.*
 
 The parser is the real one. `State` is
 `{ src : String, offset : Int, row : Int, col : Int, payload : payload }`, the
@@ -355,9 +361,10 @@ this document.
 2. **`compare` is codepoint order** (D8) — **done** (§T14). `Ord String` stops
    calling `_Utils_cmp`. Independent of every table and of step 1, and it turns
    the oldest of the three red cases green.
-3. **An index is a codepoint index** (§T2). `firstIndexOf`, `lastIndexOf` and
-   `indices`, against `accept/string-index-units`, which this survey wrote and
-   which is a recorded divergence on all five targets until this step lands.
+3. **An index is a codepoint index** (§T2) — **done** (§T15, D160).
+   `firstIndexOf`, `lastIndexOf` and `indices`, against
+   `accept/string-index-units`, which this survey wrote and which is a recorded
+   divergence on all five targets until this step lands.
 4. **The tables and the generator** (§T5), cheapest first: `White_Space` →
    `string-trim-whitespace` green; case mapping → `string-case-mapping` green;
    the `C*`/`Z*` category slice → `inspect-nonprintable`, and R5's rule becomes
@@ -384,7 +391,8 @@ U6's list, with what is done and what this survey adds:
 | `accept/char-predicates-ascii` | written and green; protects an answer already right |
 | `accept/char-astral` | written and green |
 | `accept/char-fromcode-invalid` | written, skipped everywhere; green at step 1 |
-| `accept/string-index-units` | **new, this survey's** (§T2), written 2026-09-12: an index out of `firstIndexOf` indexes `slice`, over a string with an astral character before the match. Red on every target, recorded as a divergence; green at step 3 |
+| `accept/string-index-units` | **new, this survey's** (§T2), written 2026-09-12: an index out of `firstIndexOf` indexes `slice`, over a string with an astral character before the match. **Green on the four geng targets 2026-09-12** (§T15); `stock-gren` alone in its `divergence.txt` |
+| `accept/string-index-surrogate-half` | **new, step 3's** (§T15.4), written 2026-09-12: D160, a match that does not land on codepoint boundaries. Green on the four geng targets the day it was written; `stock-gren` alone, and a second upstream report |
 | `accept/graphemes` | unwritten; `GraphemeBreakTest.txt` in full, step 5 |
 | `accept/inspect-nonprintable` | unwritten; one character from each U2 class, step 4 |
 | `accept/float-parse` | unwritten; U5's, and not this work (§T8) |
@@ -974,3 +982,209 @@ that is not a `Char` (§T12.5). And D8 still does not produce the `str_*`
 primitives (§T6, §T13.4): when a backend that is not JavaScript needs this
 comparison, `str_cmp` is where it goes and this kernel function is what it
 replaces.
+
+---
+
+## T15 · Step 3 · An index is a codepoint index — **DONE, 2026-09-12**
+
+§T2 measured this one and called it cheap. It was not expensive, but it was not
+one edit either: the three functions convert, two more had to agree with them
+about what a match is, one caller in `core` is in the other unit model and had to
+keep it, and a question §T2 did not ask — what a match that lands inside a
+character means — turned into D160 and an upstream report.
+
+**What changed.** `firstIndexOf`, `lastIndexOf` and `indices` answer codepoint
+indices. Their signatures are unchanged and so is the Core: `String.gren` names
+the same three kernel functions and the bodies moved underneath.
+
+### T15.1 · Two questions, kept apart, and that is what makes it cheap
+
+A unit offset raises two questions and they have very different costs.
+
+**Does the match land on codepoint boundaries?** Two `charCodeAt`s at each end,
+no scan. A UTF-16 offset is inside a surrogate pair exactly when the unit before
+it is a lead and the unit at it is a trail, and that is `_String_splitsPair`.
+
+**What codepoint offset does a unit offset correspond to?** The unit offset minus
+the number of surrogate *pairs* that start before it — a pair is the only thing
+that spends two units on one codepoint, and a lone surrogate is one codepoint of
+one unit and must not be counted. That one needs a walk, and §T15.2 is about
+making the walk native.
+
+Keeping them apart is the whole design. The alignment test is the one that runs
+on every match, and it is free; the conversion is the one that costs, and it runs
+once per answer.
+
+### T15.2 · What a codepoint index costs, measured
+
+`bench/js_string_index.js`, node 22.22.3 under devbox, best of five. Five ways
+to convert a unit offset, checked against `Array.from(str.slice(0, i)).length`
+on fourteen stated rows and then on 200,000 random strings and offsets:
+
+| candidate | what it does |
+|---|---|
+| `units` | no conversion. The answer we had, and the ceiling |
+| `scan` | `charCodeAt` over the prefix, counting pairs |
+| `guarded` | a regex test for any surrogate in the whole string, then `scan`. §T13.3's shape, which is what step 2 shipped |
+| `pairScan` | a `/[\uD800-\uDBFF][\uDC00-\uDFFF]/g` exec loop, counting matches that start before the offset, stopping at the first that does not |
+| `arrayFrom` | `Array.from(str.slice(0, i)).length` |
+
+2000 conversions over 64 distinct 30 KB strings, in microseconds per conversion:
+
+| shape | `units` | `scan` | `guarded` | `pairScan` | `arrayFrom` |
+|---|---|---|---|---|---|
+| ascii, offset near the start | 0.03 | 0.25 | 0.014 | 0.016 | 0.15 |
+| ascii, offset near the end | 0.005 | **179** | 0.014 | **0.016** | 207 |
+| two-byte, no surrogates, near the end | 0.005 | 175 | 18.6 | 18.9 | 221 |
+| astral every 500, near the end | 0.005 | 180 | **174** | **20.3** | 215 |
+
+**`pairScan` is the answer** and the last row is why: `guarded`'s regex says
+"there is a surrogate somewhere" and then hands the work to the same interpreted
+loop, so it is 174 µs where `pairScan` is 20. Step 2's shape does not transfer,
+because step 2's guard answered the whole question and this one only answers half
+of it.
+
+`indices` is a second choice on top, because it answers every match:
+
+| way | ascii | two-byte, no surrogates | astral every 500 |
+|---|---|---|---|
+| `units` (wrong) | 0.2 ms | 0.2 | 0.2 |
+| per match, `scan` | 1042 | 1042 | 1085 |
+| per match, `guarded` | 0.3 | 222 | 1048 |
+| per match, `pairScan` | 0.3 | 222 | 125 |
+| **one pass of the pair regex** | **0.2** | **0.3** | **0.4** |
+
+Eight calls over 30 KB sources with 1500 matches each. Converting per match is
+quadratic in the string; the unit offsets come out increasing, so one pass of the
+regex converts all of them, and that is what shipped.
+
+### T15.3 · The number that is not about this code at all
+
+The first run of the benchmark said a whole-string regex scan of 30 KB took
+12 nanoseconds, which is faster than reading the string. The benchmark was wrong
+in the obvious way as well — one `(string, offset)` pair timed repeatedly, which
+lets a cache answer — and fixing that to 64 distinct strings changed nothing.
+The number is real:
+
+| 1000 distinct 30 KB strings | `/[\uD800-\uDFFF]/.test` | `PAIR.exec` |
+|---|---|---|
+| one byte per character (Latin-1) | 0.049 µs | 0.061 µs |
+| two bytes per character, no surrogates | 19.5 µs | 19.6 µs |
+
+**V8 stores a string whose every character is at or below U+00FF in one byte per
+character, and no such string can contain a surrogate**, so the search is decided
+from the string's kind and never reads it. Four hundred times, and the line it
+falls on is "does this string hold a character above U+00FF", not "does it hold a
+surrogate".
+
+What was measured is the timing; the one-byte representation is the explanation
+that fits it, and it is V8's documented one. Measured on node 22.22.3 only —
+nothing here depends on other engines doing the same, because the fork runs on
+node, and a runtime without the short circuit pays one native scan, which is the
+two-byte row and not a different design.
+
+That is why the conversion is free on source code, which is the input this
+compiler actually has, and it is why the table in §T15.2 needs the two-byte row:
+without it every candidate looks free and the one that is 174 µs on real input
+looks like the one that is 0.014.
+
+It also says something about step 2. `_String_compare`'s guard (§T13.3) has the
+same property — free on Latin-1, a real scan on a two-byte string — which §T13.2
+measured without knowing it: its "short ASCII keys" and "identifier keys" shapes
+are both one-byte, so the 2.5× it reported is the one-byte number. Nothing to
+change, and worth writing down before someone measures it again and is surprised.
+
+### T15.4 · D160, and the case that caught the fork checking one end
+
+> **D160: a match that does not land on codepoint boundaries at both ends is not
+> a match.** `firstIndexOf`, `lastIndexOf`, `indices`, `contains`, `startsWith`
+> and `endsWith` all skip it. An index into a `String` is a codepoint index, and
+> the promise that makes one useful is that slicing at it returns the needle;
+> for a match inside a character there is no index that keeps that promise, so
+> the honest answer is that there is nothing there.
+
+It is reachable. `String.sliceUnits` is specified in code units (§T4) and cutting
+a surrogate pair with it is what it is for, so a program can hold a `String` of
+one unpaired surrogate without writing an escape for one — and `\u{D800}` is a
+second way in, which is §T12.4's open item.
+
+**The corpus case caught the first implementation checking only the start of the
+match.** `accept/string-index-surrogate-half` was written to pin D160 and its
+`startsWith the lead half` row failed: the *lead* half of `𝄞` matches at offset
+0, which is aligned at the start and runs out in the middle. Both ends, and the
+fix was one function.
+
+The needles in that case are made with `sliceUnits` rather than escapes, so it
+depends on nothing the two frontends disagree about (§T12.4) and it runs under
+`fmt.py` like any other case.
+
+**Stock has this too, and it is a second report.** `contains`, `startsWith` and
+`endsWith` there say a string contains half of one of its characters, and the
+three index functions hand back an offset pointing between the two halves of a
+codepoint — which is not `core#148`'s "wrong unit", because there is no right
+unit to convert it to. `docs/upstream/core-string-matches-half-a-surrogate-pair.md`
+is the report and `~/prj/gren-bug-reports/2026-09-12-string-half-surrogate` the
+reproduction; **it is waiting for review and is not filed.** The tracker was
+checked first: `core#148`, `#143`, `#138`, `#130` and `#129` are the neighbouring
+issues and none of them is this.
+
+### T15.5 · §T4's table was short by two, and the parser keeps its units
+
+§T4 counted `String.Parser.Advanced`'s uses of the units family as `unitLength`,
+`getUnit` and `sliceUnits`, ten call sites. It missed two more, and step 3 is
+what found them: `findSubString` and `isSubString` call `String.firstIndexOf` and
+`String.indices` on slices they took in units, and they add what comes back to a
+unit offset. `findSubString`'s `newOffset = offset + idx` is the arithmetic that
+would have broken silently — `newRow` is a count and survives either unit, and
+`newCol` would have quietly become a *better* answer, a codepoint column where
+today it is a unit column.
+
+That module is `compiler-common`'s parser, so `geng fmt` is what would have felt
+it, and `fmt.py` is the gate that would have caught it. It did not have to,
+because the two call sites moved to `Gren.Kernel.String.indexOfUnits` and
+`indexesUnits` — the old bodies, kept for the one caller that is explicitly in
+the unit model.
+
+**They are not exposed from `String`.** The `*Units` family stays at five
+functions and D8's plan for it (§T4, step 6) is unchanged: adding two more to a
+family that is leaving would be paying twice. A kernel call from inside `core`
+costs no public API and dies with the offset model it serves.
+
+The choice not made here is the one §T9's first question is about. Rewriting the
+offset model to codepoints is step 6 and it needs an answer about `String.Parser`'s
+performance first; step 3 does not need it and does not force it.
+
+### T15.6 · What the gates say
+
+- **`run.py`: 370 case-runs, 300 pass, 21 known divergences, 49 skips, no
+  failures.** It was 365, 292 and 24. `accept/string-index-units` goes from all
+  five targets to `stock-gren` alone, and `accept/string-index-surrogate-half` is
+  new — five runs, four green, `stock-gren` in its `divergence.txt`. Both `core`
+  cases in §T11's table that were red for a reason other than the tables are now
+  green.
+- **`core-golden.py`: 56 items, and only the new case and `deps.sha256` moved.**
+  No `link/*.txt` changed at all, which is the interesting half: `String.gren`
+  names the same three kernel functions it always did, so the Core is identical
+  and only the JavaScript underneath is different. `deps.sha256` moved for
+  `gren-lang-core.String.Parser.Advanced` — the two call sites — and **not** for
+  `gren-lang-core.String`, whose only change this step is documentation.
+- **`fmt.py`: 56 items, no Core moved.** That is the check that §T15.5 worked:
+  `compiler-common`'s parser runs on every corpus source through this gate, and
+  it formats every one of them to the same Core as before.
+- **`wire.py` (119 modules, up one with the new case), `cache.py` (55 cases built
+  twice, byte-identical), `spike.py` (7 programs) and `repl.py` (20 comparisons,
+  the same 20 known divergences): all clean.**
+
+### T15.7 · What step 3 does not touch
+
+The three Unicode tables still do not exist, so `toUpper`, `trim` and `Inspect`'s
+printable test are still JavaScript's answers (step 4, and it is where the bulk
+of the work is). Graphemes still do not exist. The `*Units` family is still in
+`core`, still five functions, and still hands out a number that is not a `Char`
+(§T12.5) — and it now has two kernel-private companions that leave with it. D8
+still does not produce the `str_*` primitives (§T6), so `index_of` is a kernel
+function like `cmp` before it.
+
+Steps 1, 2 and 3 were the three independent ones and they are done. Step 4 is
+next and is not independent of anything: it is the tables, and every one of them
+needs §T9's second question answered — which Unicode version to pin.

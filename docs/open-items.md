@@ -1385,7 +1385,8 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **steps 1 and 2 of six are done**). The survey measures what is true
+      2026-09-12; **steps 1, 2 and 3 of six are done** — the three independent
+      ones). The survey measures what is true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
       `compare` becomes codepoint order; an index becomes a codepoint index; the
@@ -1447,6 +1448,33 @@ from a run.
       transcription into the kernel trustworthy rather than merely argued.
       __Steps 3 and up remain__, and step 3 is independent of everything done so
       far.*
+
+      *__Step 3 is done__ (§T15, D160, 2026-09-12), which closes `core#148` in
+      the fork: `firstIndexOf`, `lastIndexOf` and `indices` answer codepoint
+      indices, so an index that comes out of one can be handed to `slice`.
+      Signatures and Core are unchanged — the same three kernel names, different
+      bodies — and no `link/*.txt` moved. The conversion is a pair-counting regex
+      rather than an interpreted loop (20 µs against 180 on a 30 KB source with
+      astral characters in it), and `indices` converts every match in one pass
+      rather than one pass each. `accept/string-index-units` names `stock-gren`
+      alone now.*
+
+      *__D160 came out of it, and a second upstream report__: a match that does
+      not land on codepoint boundaries at both ends is not a match, so
+      `firstIndexOf`, `contains`, `startsWith` and the rest all refuse half of a
+      surrogate pair (§T15.4). Reachable through `sliceUnits`, which is what
+      `accept/string-index-surrogate-half` uses — and that case caught the fork
+      checking only the *start* of a match, which is the natural mistake.
+      `docs/upstream/core-string-matches-half-a-surrogate-pair.md` is the report
+      for stock's half of it and __it is waiting for review, not filed__.*
+
+      *__§T4's table was short by two__ (§T15.5). `String.Parser.Advanced` also
+      calls `String.firstIndexOf` and `String.indices` on unit slices and adds
+      the result to a unit offset, which step 3 would have broken silently in
+      `geng fmt`. They moved to `Gren.Kernel.String.indexOfUnits` and
+      `indexesUnits`, kernel-private, so the exposed `*Units` family stays at
+      five and §T9's first question — the offset model — is still open and still
+      step 6's.*
 
       *__And two things registered on the way, neither of them step 2's work__:
       six kernel functions no `.gren` file names — `_Utils_lt`/`le`/`gt`/`ge`,

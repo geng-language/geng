@@ -1,0 +1,92 @@
+module Case exposing (results)
+
+{-| D160: a match that does not land on codepoint boundaries is not a match.
+
+`docs/m1b-str.md` §T15. An index into a `String` is a codepoint index, and the
+promise that makes it useful is that slicing at what `firstIndexOf` answers
+gives back the needle. One needle can break that promise without anything being
+malformed: half of a surrogate pair.
+
+`𝄞` is U+1D11E, stored on JavaScript as the two code units 0xD834 and 0xDD1E.
+`String.sliceUnits` can cut between them — it is the one function in `core` that
+is specified in code units (`m1b-str.md` §T4) — so a program can hold a `String`
+of one unpaired surrogate without writing an escape for one, which is what this
+case does. JavaScript's `indexOf` then finds that needle *inside* the astral
+character: the trail half matches at unit 1, and the lead half matches at unit 0
+but runs out in the middle.
+
+Neither is a substring of `"𝄞ab"` by any reading of its characters, which are
+U+1D11E, `a`, `b`. So all five of the searching functions answer as if it were
+not there, and the last two rows are the control: the whole character, and an
+ordinary ASCII needle, are found where they are.
+
+The two halves are also each a codepoint — an unpaired surrogate is a codepoint,
+just not a scalar value — so a `String` holding one on its own is a `String` of
+length 1, and `firstIndexOf` finds it in *that*. That is the last row, and it is
+the reason the rule is about the match's alignment and not about the needle.
+
+-}
+
+
+clef : String
+clef =
+    "\u{1D11E}ab"
+
+
+{-| The first code unit of `𝄞`, alone: an unpaired lead surrogate.
+-}
+leadHalf : String
+leadHalf =
+    String.sliceUnits 0 1 clef
+
+
+{-| The second: an unpaired trail surrogate.
+-}
+trailHalf : String
+trailHalf =
+    String.sliceUnits 1 2 clef
+
+
+showIndex : Maybe Int -> String
+showIndex m =
+    when m is
+        Just n ->
+            "Just " ++ String.fromInt n
+
+        Nothing ->
+            "Nothing"
+
+
+showBool : Bool -> String
+showBool b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+results : Array { name : String, value : String }
+results =
+    [ -- THE TWO HALVES ARE EACH ONE UNIT OF SOMETHING LARGER
+      { name = "unitLength of the lead half", value = String.fromInt (String.unitLength leadHalf) }
+    , { name = "unitLength of the trail half", value = String.fromInt (String.unitLength trailHalf) }
+
+    -- AND NEITHER IS A SUBSTRING OF THE CHARACTER IT IS HALF OF
+    , { name = "firstIndexOf the trail half", value = showIndex (String.firstIndexOf trailHalf clef) }
+    , { name = "firstIndexOf the lead half", value = showIndex (String.firstIndexOf leadHalf clef) }
+    , { name = "lastIndexOf the trail half", value = showIndex (String.lastIndexOf trailHalf clef) }
+    , { name = "indices of the trail half", value = String.join "," (Array.map String.fromInt (String.indices trailHalf clef)) }
+    , { name = "contains the trail half", value = showBool (String.contains trailHalf clef) }
+    , { name = "startsWith the lead half", value = showBool (String.startsWith leadHalf clef) }
+    , { name = "endsWith the trail half", value = showBool (String.endsWith trailHalf (String.sliceUnits 0 2 clef)) }
+
+    -- THE CONTROLS: A WHOLE CHARACTER, AND ASCII
+    , { name = "firstIndexOf the whole character", value = showIndex (String.firstIndexOf "\u{1D11E}" clef) }
+    , { name = "firstIndexOf b", value = showIndex (String.firstIndexOf "b" clef) }
+    , { name = "contains the whole character", value = showBool (String.contains "\u{1D11E}" clef) }
+
+    -- A HALF ON ITS OWN IS A CODEPOINT, AND IS FOUND IN A STRING OF ITSELF
+    , { name = "count of the trail half alone", value = String.fromInt (String.count trailHalf) }
+    , { name = "firstIndexOf the trail half in itself", value = showIndex (String.firstIndexOf trailHalf trailHalf) }
+    ]

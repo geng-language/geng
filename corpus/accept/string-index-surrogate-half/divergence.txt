@@ -1,0 +1,38 @@
+# targets: stock-gren
+# why: two defects in stock, and this case separates them from each other.
+#
+# The first is `core#148`, which `accept/string-index-units` is about: the index
+# functions answer in UTF-16 code units, so `firstIndexOf "b"` says 3 where the
+# `b` is the third codepoint.
+#
+# The second is new and is what this case is for. `String.prototype.indexOf`
+# matches on code units, so half of a surrogate pair is found *inside* the
+# character it is half of: `contains`, `startsWith` and `endsWith` all say yes
+# to a needle that is not among the string's characters at all, and
+# `firstIndexOf`, `lastIndexOf` and `indices` hand back an offset that points
+# between the two halves of one codepoint. No composition can use that offset —
+# `slice` counts codepoints, so there is no index it could be. Reported as
+# docs/upstream/core-string-matches-half-a-surrogate-pair.md.
+#
+# The needles here are made with `String.sliceUnits`, not with an escape, so the
+# case needs nothing from the parser: `sliceUnits` is specified in code units
+# (`m1b-str.md` §T4) and cutting a pair with it is what it is for.
+#
+# resolved-by: never for stock unless both are fixed; done in the fork
+# 2026-09-12 (D160, `m1b-str.md` §T15). A match that does not land on codepoint
+# boundaries at both ends is not a match, which is two `charCodeAt`s per
+# candidate match and no scan.
+unitLength of the lead half = 1
+unitLength of the trail half = 1
+firstIndexOf the trail half = Just 1
+firstIndexOf the lead half = Just 0
+lastIndexOf the trail half = Just 1
+indices of the trail half = 1
+contains the trail half = True
+startsWith the lead half = True
+endsWith the trail half = True
+firstIndexOf the whole character = Just 0
+firstIndexOf b = Just 3
+contains the whole character = True
+count of the trail half alone = 1
+firstIndexOf the trail half in itself = Just 0
