@@ -3,8 +3,9 @@
 Status: **survey §T1–§T11, written 2026-09-12; step 1 of §T10 is built** —
 §T12, D159, a `Char` is a codepoint on every backend. §T1–§T11 are what was
 measured and what is proposed, and they are left as written; the four questions
-that block the work are in §T9, of which the third is answered. Steps 2 to 6 have
-no code.
+that block the work are in §T9, of which the third is answered. Steps 2 to 6
+have no code, and **§T13 is step 2 measured before it is written**: one instance
+body, four candidate implementations with numbers, and the recommendation.
 
 This is **verb 7's second half.** `DESIGN.md` §9's seventh verb is "rewrite
 `core` against the new signatures, `Int` and `String`". The `Int` half is D2 and
@@ -692,3 +693,148 @@ tables still do not exist; `firstIndexOf` still answers in code units (§T2,
 `core#148`); graphemes still do not exist; the `*Units` family is still in
 `core`. Steps 2 and 3 are independent of each other and of this one, and are
 next.
+
+---
+
+## T13 · Step 2 · `compare` at a `String`, prepared — **measured, not built**
+
+Step 2 of §T10 is one instance body. This section is what was measured before
+writing it: where the comparison actually happens, what four implementations of
+codepoint order cost on JavaScript, and the one sentence of §T6 that step 1 spent.
+
+### T13.1 · One instance body, and why that is the whole of it
+
+`Ord String`'s method is `Gren.Kernel.Utils.compare`, which is `_Utils_cmp`,
+which is JavaScript `<` on UTF-16 code units. Everything that orders a `String`
+goes through that method and nothing bypasses it:
+
+| caller | how it gets there |
+|---|---|
+| `<`, `<=`, `>`, `>=`, `min`, `max` | `Basics.lt`/`le`/`gt`/`ge` are `when compare a b is`, on the class method |
+| `Array.sort`, `Array.sortBy` | `sortWith compare` and `sortWith (\x y -> compare (toKey x) (toKey y))`, in `Array.gren` |
+| `Dict`, `Set` | `when compare targetKey key is`, at every search and insert |
+| `Ord (Array a)`, and every derived instance | the element's instance, handed to it as a witness |
+
+So `accept/string-compare-codepoint-order` — which exercises `compare`,
+`Array.sort` and `Dict.keys` — turns green on one edit, and `Ord Char` is
+already right for a different reason (§T12.7).
+
+**Six kernel functions are unreferenced from Gren, and asking this question is
+what found them.** `_Utils_lt`, `_Utils_le`, `_Utils_gt` and `_Utils_ge` lost
+their callers when D131 made `Ord` a class whose only method is `compare`
+(§G29), and `_Array_sort` and `_Array_sortBy` lost theirs when `sort` became
+`sortWith compare` — `Array.gren` reaches the kernel for `sortWith` alone, and
+that one takes its comparison from Gren. No `.gren` file in the five vendored
+trees names any of the six, checked 2026-09-12. Deleting the two in `Array.js`
+also takes `import Gren.Kernel.Utils exposing (cmp)` off the top of that file,
+which is the last thing outside `Utils.js` that reaches `_Utils_cmp` at all.
+
+That matters for step 2 beyond tidiness. Once those two are gone `_Utils_cmp`
+has one live caller, `_Utils_compare`, which is what the `Ord` instances name;
+and once `Ord String` stops naming it, **every remaining caller is comparing a
+number** — `Int`, `Float`, `Bool`, `Char` and D2's four widths. Its array walk
+is already dead code by another route: `Ord (Array a)` is written in Gren over
+the element's witness (`compareFrom`), not by handing the kernel two arrays. So
+step 2 leaves `_Utils_cmp` a three-line numeric comparison wearing a walker's
+shape, which is a thing to notice and not this step's to change.
+
+### T13.2 · What codepoint order costs, measured
+
+`bench/js_string_cmp.js`, node 22, best of five. Four candidates, each answering
+`-1`/`0`/`1`, checked against fifteen pairs whose codepoint order is stated
+before anything is timed — `native` fails five of them, which is the bug:
+
+| candidate | what it does |
+|---|---|
+| `native` | `a < b`. The answer today, wrong across the astral boundary, and the speed ceiling |
+| `scan` | walk code units to the first difference, then compare `codePointAt(i)` on both sides |
+| `guarded` | a regex test for any surrogate in either string; `<` when there is none, `scan` when there is |
+| `codepoints` | `Array.from` both, compare pairwise |
+
+800,000 comparisons per shape, in nanoseconds per comparison:
+
+| shape | `native` | `scan` | `guarded` | `codepoints` |
+|---|---|---|---|---|
+| short ASCII keys | 6.9 | 24.4 | 25.7 | 67.6 |
+| identifier keys, long shared prefix | 12.6 | **110.2** | **30.2** | 255.8 |
+| one key in eight ending in an astral character | 13.0 | 24.4 | 29.0 | 69.1 |
+
+`Array.sort` over 2000 identifier-shaped keys, 100 sorts: 3.6 ms native,
+7.2 ms `guarded`, 23.1 ms `scan`, 49.1 ms `codepoints`.
+
+**The shape that separates them is the shared prefix**, and it is the shape this
+compiler holds: `scan` pays an interpreted loop for every unit of the prefix and
+goes to 8.7× native, while `guarded` pays two native regex scans and stays at
+2.4×. Keys like `gren_lang_core_Basics_…` are what a `Dict String v` in a
+compiler is full of.
+
+### T13.3 · `guarded` is the recommendation
+
+```js
+var _String_surrogate = /[\uD800-\uDFFF]/;
+
+var _String_cmp = F2(function (a, b) {
+  if (a === b) return 0;
+
+  if (!_String_surrogate.test(a) && !_String_surrogate.test(b)) {
+    return a < b ? -1 : 1;
+  }
+
+  var n = a.length < b.length ? a.length : b.length;
+  var i = 0;
+  while (i < n && a.charCodeAt(i) === b.charCodeAt(i)) i++;
+  if (i === n) return a.length < b.length ? -1 : 1;
+
+  return a.codePointAt(i) < b.codePointAt(i) ? -1 : 1;
+});
+```
+
+Two things about it are worth stating rather than leaving to be rediscovered.
+**The guard is exact, not an approximation**: UTF-16 code unit order and
+codepoint order can only disagree when a surrogate is involved, because a
+surrogate pair encodes a codepoint above `0xFFFF` with a lead unit in
+`0xD800..0xDBFF` — below `0xE000..0xFFFF`. A string with no code unit in the
+surrogate range therefore sorts identically either way, and `<` is the right
+answer for it. **And `codePointAt` is what makes the slow path a one-liner**: at
+the first differing unit, a lead surrogate reads as the whole astral codepoint
+and a BMP unit reads as itself, so the fixup nobody wants to write by hand is
+the primitive.
+
+It returns an `Int`, so `Ord String`'s body is a `when` over `-1`/`0`/`1` the
+way `Ord Float32`'s already is — or `_String_cmp` returns `Basics.LT`/`EQ`/`GT`
+directly, as `_Utils_compare` does. That is a style question inside one module,
+and the second costs one kernel import.
+
+### T13.4 · Not `str_cmp`, and §T6 needs one sentence back
+
+C13's `str_cmp` is where this operation lives when a backend that is not
+JavaScript exists. §T6 recommended that D8 not produce the `str_*` primitives
+yet and that recommendation stands, so step 2 is a kernel function.
+
+Two of §T6's reasons have to be read again, though. It said producing them
+"would make `String` the first non-arithmetic primitive to exist in Core" —
+**step 1 spent that**: `char_to_i32` and `i32_to_char` are live, so the first
+non-arithmetic primitive already exists (§T12.1), and what is left of the
+argument is the narrower and still true half, that `Generate.CoreJS.Prim` has no
+case for any of the 14 `str_*` operations and `Canonicalize.Prim` has no type
+for them. The second is not a hole to fill in passing: C13's table says what
+`str_cmp` *does* and not what it returns, so producing it means deciding between
+`String -> String -> Int` and an `Order` that Core does not have — which is
+exactly the kind of entry `Canonicalize.Prim`'s comment refuses to invent.
+
+Step 2 does not need that decision and should not force it.
+
+### T13.5 · What to expect from the gates
+
+Stated as expectations, to be checked against what happens:
+
+- `accept/string-compare-codepoint-order` goes from naming all five targets in
+  its `divergence.txt` to naming `stock-gren` alone — the shape
+  `char-compare-codepoint-order` already has, and for the same underlying defect
+  (`core#143`).
+- `core-golden.py`: `deps.sha256` moves for `gren-lang-core.String`, and every
+  `link/*.txt` swaps one `missing` line — `Utils.compare` for a new
+  `String.cmp` — unless `Ord String` keeps calling `Utils.compare` for the
+  equal-length BMP case, which it will not.
+- Nothing else. `compare` is not in the Core the frontend emits for a case, and
+  no other harness reads a string's order.

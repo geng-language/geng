@@ -1429,6 +1429,19 @@ from a run.
       other three are untouched: the parser's offset model, which Unicode
       version to pin, and what `Cli/Report.gren` should call.*
 
+      *__Step 2 is measured and not written__ (§T13, 2026-09-12). It is one
+      instance body — `Ord String`, which everything else routes through — and
+      the question was what it should call. `bench/js_string_cmp.js` answers it:
+      a surrogate prescan with a native `<` fast path is 2.0–2.4× the wrong
+      answer's cost and flat across shapes, where the obvious unit scan is 8.7×
+      on keys with a long shared prefix, which is the shape a compiler's
+      `Dict String v` holds. Not `str_cmp`: §T6 still says D8 does not produce
+      the `str_*` primitives, and this one would force a decision about its
+      return type that step 2 does not need. The section also found six kernel
+      functions no `.gren` file names — `_Utils_lt`/`le`/`gt`/`ge`,
+      `_Array_sort`, `_Array_sortBy` — dead since D131 made `Ord` a class and
+      `sort` became `sortWith compare`.*
+
 - [ ] **A `\u{...}` escape may name a surrogate, and the two frontends now
       disagree about it** (§T12.4, 2026-09-12). The Haskell parser accepts
       `"\u{D800}"` and emits a lone surrogate — the "related question" at the end
