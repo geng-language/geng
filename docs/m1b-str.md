@@ -156,8 +156,9 @@ was about the *documentation* and was closed in 2024 by pointing at
 `elm/core#1061`; `core#130` and `core#129` are the slice and `popLast` bugs, both
 closed; `core#143` and `core#138` are the compare order and the parser's
 surrogate halves, both open and both ours. So this is new, and
-`docs/upstream/core-string-index-functions-return-utf16-offsets.md` is the report,
-**waiting for review** — the user files it, per this repository's rule.
+`docs/upstream/core-string-index-functions-return-utf16-offsets.md` is the
+report, **filed 2026-09-12 as
+[core#148](https://github.com/gren-lang/core/issues/148)**.
 
 For Geng it is step 3 of §T10 and it is cheap: an index into an opaque `String`
 is a codepoint index, full stop, and `index_of` (C13) says "wrapped to `Maybe` in

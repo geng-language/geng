@@ -92,7 +92,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/char-predicates-ascii` | U2 | passes |
 | `accept/string-literal-codepoints` | C8 | diverges — a `\u{FFFF}` literal comes out as a surrogate pair; **closed in the fork**, stock waits on `compiler#384` |
 | `accept/string-compare-codepoint-order` | D8 | diverges — `compare` orders UTF-16 code units |
-| `accept/string-index-units` | D8; C13; `m1b-str.md` §T2 | diverges — `firstIndexOf`, `lastIndexOf` and `indices` answer in UTF-16 code units while every consumer of an index takes codepoints. Report waiting for review |
+| `accept/string-index-units` | D8; C13; `m1b-str.md` §T2 | diverges — `firstIndexOf`, `lastIndexOf` and `indices` answer in UTF-16 code units while every consumer of an index takes codepoints. Reported as [core#148](https://github.com/gren-lang/core/issues/148) |
 | `accept/string-case-mapping` | U2 | diverges — JS case mapping, not `unicode.md`'s |
 | `accept/string-trim-whitespace` | U2 | diverges — JS `WhiteSpace`, not `White_Space` |
 | `accept/identifier-keyword-prefix` | D86 | passes |

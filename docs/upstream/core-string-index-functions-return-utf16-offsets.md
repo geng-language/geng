@@ -2,6 +2,10 @@
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
+**Reproduction:** `2026-09-12-string-index-units`; `./run.sh` prints the figure
+below.
+**Filed:** 2026-09-12 as
+[core#148](https://github.com/gren-lang/core/issues/148).
 
 ## Summary
 

@@ -1355,7 +1355,7 @@ from a run.
       consuming side only — and not in the tracker.
       `corpus/accept/string-index-units` records it on all five targets and
       `docs/upstream/core-string-index-functions-return-utf16-offsets.md` is the
-      report, __waiting for review__.*
+      report, __filed 2026-09-12 as core#148__.*
 
       *__And what it found that is not a defect__: `Core.AST` already carries
       `LChar !Int32` and `Generate.LowC` already emits `INT32_C`, so the IR and

@@ -27,15 +27,13 @@ corpus entry changes colour on its own.
 | `core-random-multiply-loses-low-bits.md` | `gren-lang/core` | `accept/random-is-the-documented-pcg` | [core#146](https://github.com/gren-lang/core/issues/146) |
 | `core-random-int-truncates-above-2-32.md` | `gren-lang/core` | — | [core#147](https://github.com/gren-lang/core/issues/147) |
 | `node-writefromoffset-ignores-its-offset.md` | `gren-lang/node` | — | [node#63](https://github.com/gren-lang/node/issues/63) |
-| `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | **not yet filed** — waiting for review |
+| `core-string-index-functions-return-utf16-offsets.md` | `gren-lang/core` | `accept/string-index-units` | [core#148](https://github.com/gren-lang/core/issues/148) |
 
 All sixteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Twelve have been filed and four have not, for
-three different reasons — two because the behaviour was already recorded
-upstream, one because it was reviewed and judged not worth filing, and the newest
-because it is **waiting for review**: the `String` index functions answer in
-UTF-16 code units, which `docs/m1b-str.md` §T2 found while surveying D8.
-`node-writefromoffset-ignores-its-offset.md` is the first report against
+`gren-lang/node` 6.1.3, node 22. Thirteen have been filed and three have not,
+for two reasons — two because the behaviour was already recorded upstream, and
+one because it was reviewed and judged not worth filing. Nothing is waiting for
+review. `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
@@ -110,6 +108,22 @@ to a program that opens a file. Nothing ran to find it: it came out of *reading*
 §I19.4), because `docs/int64-migration.md` M1 makes the offset an `Int64` and
 the kernel's use of it had to be checked before the type could move. The fork's
 copy is fixed in the same commit that widens the signature above it.
+
+`core-string-index-functions-return-utf16-offsets.md` was filed 2026-09-12 as
+[core#148](https://github.com/gren-lang/core/issues/148). The runnable
+reproduction is `~/prj/gren-bug-reports/2026-09-12-string-index-units`, which
+names nothing of this project: `./run.sh` prints the three indices beside the
+codepoint indices they should be, and then the composition — `firstIndexOf` a
+needle, `slice` at the index it gave — returning the character after the match
+for one needle and the empty string for the other.
+
+It is the first report of the three that D8's survey (`docs/m1b-str.md` §T2)
+will *close in the fork* rather than only record: `core#143`'s compare order and
+this one are both step-3 work in §T10, and `accept/string-index-units` turns
+green when `index_of` becomes C13's codepoint index. The report's own
+reproduction was rewritten before filing so that every row reads as expected
+against actual, because the defect is invisible in the indices alone — a caller
+only sees it when the index is used.
 
 `core-random-multiply-loses-low-bits.md` was filed 2026-09-11 as
 [core#146](https://github.com/gren-lang/core/issues/146), under a title that
