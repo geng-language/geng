@@ -3538,6 +3538,46 @@ from a run.
       costs an ordering rather than a release. Closing it wants a scheduler
       that can join a process, which is M3's shape anyway (§N7.2).
 
+### M1b close-out — before M2
+
+The order the pre-M2 review agreed on 2026-09-13 (`state-of-geng.md` §6 item 1).
+The M1b *language* work is done; this is the rest of the charter that M2 cannot
+start without, in dependency order. Items already registered elsewhere are
+referenced rather than repeated.
+
+- [ ] **Rename the command from `gren` to `geng`** (D174 step 1,
+      `packaging.md` K10). The binary, `GENG_HOME` and the cache directory, the
+      help and report text, `GREN_BIN` in `build_front_end.sh` and the front
+      end's `Main.gren`, and the harness's names for the fork. Stock Gren and
+      the `stock-gren` target keep theirs. First, because `geng protobuf` is
+      the next subcommand and should not be added under the old name.
+- [ ] **`geng protobuf` and a Geng protobuf runtime** — registered under
+      "Named risks". Starts as a brief (survey before code) and has to settle
+      `state-of-geng.md` §2.10's open question: `m1a-wire.md` §B4 holds
+      generated code to C10's unknown-field hard error, which is right for Core
+      and wrong for ordinary proto3.
+- [ ] **`@extern`, and the kernel splicer's deletion** (D45, `ffi.md` F7, D60).
+      15 kernel `.js` files remain on 2026-09-13. The `@prim` groups still
+      without table entries (`str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_`,
+      `source_`; registered under "Named risks") are the same work from the
+      other side.
+- [ ] **`Source`, `main : Task Never {}`, and `core`'s shrink** (D71, D72,
+      D35, D34). `Cmd`, `Sub`, `Platform.worker` and the three `effect module`s
+      leave; `Console` arrives; `Crypto`, `Stream` and `Process` leave `core`.
+      `Source` is registered under "Named risks". `@extern` comes first, because
+      a subscription is an extern emitting into a `Source`.
+- [ ] **The manifest and package identity** (D174 step 2, with step 3's
+      file-extension decision). After `@extern`, because D50 derives `target`
+      from it; before the package ports, so they are not ported twice. Two
+      outline readers need TOML: `builder/src/Gren/Outline.hs` and
+      `compiler-node`'s `Compiler/Outline.gren`.
+- [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
+      builds again — registered above as the item "`core`'s own test suite
+      cannot build in this checkout either".
+
+Allowed to run beside M2 rather than before it: the three package ports (D23),
+fdlibm (A9), and `geng/regex`'s survey.
+
 ### M2 — the BEAM survey
 
 M2 starts the way M1b's pieces did: a survey document that measures before the

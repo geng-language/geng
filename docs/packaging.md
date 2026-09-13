@@ -358,6 +358,76 @@ added later as one more `[sources]` shape, additively); Go's HTTPS
 path, which a plain git server does not; the `.git` marker and probing cover
 the same ground without it).
 
+## K10 · Renaming the toolchain from `gren` to `geng` — **DECIDED (D174)**
+
+Nothing had said when the fork stops calling itself Gren. On 2026-09-13 the
+binary is `gren`, the manifest is `gren.json`, `core` is `gren-lang/core`, the
+cache is `~/.cache/gren` under `GREN_HOME`, and source files end in `.gren`.
+These are three changes with different costs and different prerequisites, so
+they happen at three moments rather than as one flag day.
+
+### Step 1 · The command — **first, as the M1b close-out begins**
+
+The binary becomes `geng`. `GREN_HOME` becomes `GENG_HOME`, the cache directory
+becomes `geng`, and the help text and the name in report headers follow.
+
+- **`geng protobuf` is already specified by that name** (K5). It is the next
+  subcommand to be added, and adding it to a binary named `gren` would build the
+  mismatch into every script that calls it.
+- **Two `gren` binaries currently sit side by side.** devbox supplies stock
+  `gren` 0.6.6 as `harness/run.py`'s `stock-gren` oracle, and the fork's binary
+  has the same name. The harness avoids confusing them with explicit paths; a
+  shell, a script or a new session does not. The confusion gets worse at M2,
+  when a Geng program — the BEAM backend — invokes the compiler.
+- **Everything written after this point would otherwise say `gren make`**: the
+  M2 survey, the backend's invocation, CI, examples.
+
+The known touch points, found 2026-09-13: the `bin` entry in the compiler's
+`package.json`; `builder/src/Directories.hs` (`GREN_HOME`, the XDG `gren`
+directory); the terminal's help and report text; `build_front_end.sh` and the
+front end's `Main.gren`, which pass the backend path as `GREN_BIN`; and the
+harness, which names both. Stock Gren keeps its name, since it is the oracle.
+Estimated at about a day, with every gate run after it.
+
+### Step 2 · The manifest and package identity — **after `@extern`, before the package ports**
+
+`gren.json` becomes `geng.toml` (K3, D50), `gren-lang/core` becomes the
+toolchain-distributed `core` (K7, D76), package identifiers become URL paths,
+and `geng.lock` arrives (K8, K9, D78).
+
+- **It cannot come first.** D50 derives a package's `target` from its `@extern`
+  languages. A `geng.toml` written before `@extern` exists would be half its
+  design, or would need a stopgap `target` field of exactly the kind D50 exists
+  to prevent.
+- **It must come before the package ports** (gren-argparse, gren-unit-node,
+  gren-toml; D23) and before anything is published, or those packages are ported
+  twice, and K8 already puts the lock file before the first publish.
+- **The cost to scope when it is planned: two outline readers.** The Haskell
+  builder reads the manifest in `Gren/Outline.hs`, and the Gren front end reads
+  it in `compiler-node`'s `Compiler/Outline.gren`, along with every `package`
+  subcommand in `src/Terminal/`. Each needs a TOML reader, which is D86's
+  two-implementations shape for a second format; the brief counts them before
+  promising the change is cheap.
+
+### Step 3 · The file extension — **decided together with step 2**
+
+`.gren` against `.geng` is undecided; SEED.md lists it as a "maybe". It is the
+same kind of flag day as step 2 — every file of every package — so it is decided
+with it rather than separately. The leaning is to rename: Geng source carries
+`class`, `@derive` and constraint arrows, which Gren tools and editor modes that
+recognize `.gren` would misparse. The cost is losing free Gren highlighting in
+editors.
+
+### Not renamed
+
+- **The Haskell compiler's internals** — `Gren.ModuleName` and its siblings,
+  `gren.cabal`, the `vendor/gren-lang/*` checkouts. M4's self-hosting retires
+  the Haskell compiler; renaming its insides churns every file for nothing a user
+  sees, and makes diffs against upstream and standalone upstream reproductions
+  harder to read.
+- **`Gren.Kernel.*`**, which D45 deletes.
+- **The `stock-gren` harness target**, which is Gren and stays named for it.
+
 ## K6 · Corpus and follow-on obligations
 
 - `corpus/accept/reexport` — a re-exported custom type is usable with its
