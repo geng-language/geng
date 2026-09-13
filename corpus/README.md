@@ -125,6 +125,9 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/inspect-float32` | `representation.md` R5, R6; A1, A8; D156; `m1b-ryu.md` §Y14 | skipped on stock — needs the `Inspect` module and D2's types |
 | `accept/constrained-binding-monomorphic` | D157; `classes.md` §0.3; D149 | skipped everywhere — `constrained-binding-monomorphic` is nobody's feature yet |
 | `reject/literal-out-of-range` | D63, D2; `syntax.md` S5; `m1b-int.md` §I20 | skipped on stock — needs D2's types |
+| `accept/literal-at-a-type-variable` | D170, D149; `m1b-classes.md` §G49; `arithmetic.md` A6 | skipped on stock — needs classes and D2's types |
+| `reject/literal-pattern-at-a-type-variable` | D172, D170, D154; `m1b-classes.md` §G49.7 | skipped on stock — needs classes |
+| `reject/literal-pattern-at-a-float` | D172, D154; `m1b-classes.md` §G49.7 | skipped on stock — needs classes; stock refuses it too, as a type mismatch |
 | `reject/negative-literal-pattern` | D86; `syntax.md` S5; `m1b-int.md` §I20 | rejected by both parsers, error text recorded |
 | `reject/binding-used-at-two-widths` | D157; `classes.md` §0.3 | skipped everywhere — the rule it tests is decided and unbuilt |
 

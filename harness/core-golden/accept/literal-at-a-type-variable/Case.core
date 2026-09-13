@@ -1,0 +1,485 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+bumpAll : forall a. (Basics.Num a) => (Array.Array a -> Array.Array a)
+bumpAll =
+  \wit $w9 ->
+    \values ->
+      app
+        Array.map
+        \v ->
+          app
+            access .add
+              $w9
+            v
+            app
+              access .fromInt
+                $w9
+              10i32
+        values
+
+double : forall a. (Basics.Num a) => (a -> a)
+double =
+  \wit $w8 ->
+    \x ->
+      app
+        access .add
+          $w8
+        x
+        app
+          access .fromInt
+            $w8
+          1i32
+
+inc : forall number. (Basics.Num number) => (number -> number)
+inc =
+  \wit $w7 ->
+    \x ->
+      app
+        access .add
+          $w7
+        x
+        app
+          access .fromInt
+            $w7
+          1i32
+
+isOne : forall a. (Basics.Eq a, Basics.Num a) => (a -> Basics.Bool)
+isOne =
+  \wit $w5, $w6 ->
+    \x ->
+      app
+        access .eq
+          $w5
+        x
+        app
+          access .fromInt
+            $w6
+          1i32
+
+isTenth : forall a. (Basics.Eq a, Basics.Fractional a) => (a -> Basics.Bool)
+isTenth =
+  \wit $w3, $w4 ->
+    \x ->
+      app
+        access .eq
+          $w3
+        x
+        app
+          access .fromFloat
+            $w4
+          0.1f64
+
+minusOne : forall a. (Basics.Num a) => (a -> a)
+minusOne =
+  \wit $w2 ->
+    \x ->
+      app
+        access .add
+          $w2
+        x
+        app
+          access .fromInt
+            $w2
+          -1i32
+
+nan : Basics.Float
+nan =
+  app
+    Basics.$i$Fractional$Float$fdiv
+    0.0f64
+    0.0f64
+
+plusBig : forall a. (Basics.Num a) => (a -> a)
+plusBig =
+  \wit $w1 ->
+    \x ->
+      app
+        access .add
+          $w1
+        x
+        app
+          access .fromInt
+            $w1
+          16777217i32
+
+plusMinInt : forall a. (Basics.Num a) => (a -> a)
+plusMinInt =
+  \wit $w0 ->
+    \x ->
+      app
+        access .add
+          $w0
+        x
+        app
+          access .fromInt
+            $w0
+          -2147483648i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "double at Int"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$Int
+            41i32
+    record
+      .name =
+        "double at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$Int64
+            41i64
+    record
+      .name =
+        "double at UInt32"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$UInt32
+            41u32
+    record
+      .name =
+        "double at UInt64"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$UInt64
+            41u64
+    record
+      .name =
+        "double at Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$Float
+            1.5f64
+    record
+      .name =
+        "double at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$Float32
+            1.5f32
+    record
+      .name =
+        "isOne at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.isOne
+              Basics.$i$Eq$Int64
+              Basics.$i$Num$Int64
+            1i64
+    record
+      .name =
+        "isOne at UInt64"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.isOne
+              Basics.$i$Eq$UInt64
+              Basics.$i$Num$UInt64
+            1u64
+    record
+      .name =
+        "isOne at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.isOne
+              Basics.$i$Eq$Float32
+              Basics.$i$Num$Float32
+            1.0f32
+    record
+      .name =
+        "an inferred context, at UInt64"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            witapp
+              Case.inc
+              Basics.$i$Num$UInt64
+            41u64
+    record
+      .name =
+        "a lambda, at UInt64"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$UInt64
+          app
+            witapp
+              Case.bumpAll
+              Basics.$i$Num$UInt64
+            array
+              1u64
+              2u64
+    record
+      .name =
+        "-1 at UInt32"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            witapp
+              Case.minusOne
+              Basics.$i$Num$UInt32
+            0u32
+    record
+      .name =
+        "-1 at UInt64"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            witapp
+              Case.minusOne
+              Basics.$i$Num$UInt64
+            0u64
+    record
+      .name =
+        "-1 at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            witapp
+              Case.minusOne
+              Basics.$i$Num$Int64
+            0i64
+    record
+      .name =
+        "minInt at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            witapp
+              Case.plusMinInt
+              Basics.$i$Num$Int64
+            0i64
+    record
+      .name =
+        "minInt at Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            witapp
+              Case.plusMinInt
+              Basics.$i$Num$Float
+            0.0f64
+    record
+      .name =
+        "16777217 at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          app
+            witapp
+              Case.plusBig
+              Basics.$i$Num$Float32
+            0.0f32
+    record
+      .name =
+        "the same, written at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          1.6777216e7f32
+    record
+      .name =
+        "0.1 at Float32 is the single"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.isTenth
+              Basics.$i$Eq$Float32
+              Basics.$i$Fractional$Float32
+            app
+              Float32.fromFloat
+              0.1f64
+    record
+      .name =
+        "0.1 at Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            witapp
+              Case.isTenth
+              Basics.$i$Eq$Float
+              Basics.$i$Fractional$Float
+            0.1f64
+    record
+      .name =
+        "abs -0.0"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$Float
+              Basics.$i$Ord$Float
+            app
+              Basics.$i$Num$Float$negate
+              0.0f64
+    record
+      .name =
+        "abs 0.0"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$Float
+              Basics.$i$Ord$Float
+            0.0f64
+    record
+      .name =
+        "abs -0.0 at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$Float32
+              Basics.$i$Ord$Float32
+            app
+              Float32.fromFloat
+              app
+                Basics.$i$Num$Float$negate
+                0.0f64
+    record
+      .name =
+        "abs -infinity"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$Float
+              Basics.$i$Ord$Float
+            app
+              Basics.$i$Fractional$Float$fdiv
+              -1.0f64
+              0.0f64
+    record
+      .name =
+        "abs nan is nan"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Basics.$i$Fractional$Float$isNaN
+            app
+              witapp
+                Math.abs
+                Basics.$i$Num$Float
+                Basics.$i$Ord$Float
+              Case.nan
+    record
+      .name =
+        "abs -5"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$Int
+              Basics.$i$Ord$Int
+            -5i32
+    record
+      .name =
+        "abs minInt"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$Int
+              Basics.$i$Ord$Int
+            -2147483648i32
+    record
+      .name =
+        "abs at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$Int64
+              Basics.$i$Ord$Int64
+            -5i64
+    record
+      .name =
+        "abs UInt64 max"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$UInt64
+              Basics.$i$Ord$UInt64
+            18446744073709551615u64
+    record
+      .name =
+        "abs 0u32"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            witapp
+              Math.abs
+              Basics.$i$Num$UInt32
+              Basics.$i$Ord$UInt32
+            0u32
+

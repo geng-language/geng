@@ -1,0 +1,141 @@
+module Case exposing (results)
+
+{-| D170: a numeric literal whose type is a variable is `fromInt` through the
+witness.
+
+`m1b-classes.md` §G49. A literal takes its width from its type (D149), and the
+`1` in `double : Num a => a -> a` has none: it is every width at once. Before
+D170 it was lowered at `Int`, which is the JavaScript number `1` at all six
+members. That is right at `Int` and `UInt32`, a `TypeError` at `Int64` and
+`UInt64`, and at `Float32` a double where a single belongs. The quiet half is
+`==`: `1n === 1` is `False`, so `isOne` below answered `False` at an `Int64`
+and nothing said so.
+
+Now the literal is `fromInt 1` taken out of the instance the caller passed, and
+specialization folds it back into the literal wherever it knows which instance
+that is. So every row here runs twice on the harness's targets, once through a
+witness (`geng-hs-nopasses`) and once folded (`geng-hs`), and has to answer the
+same both ways.
+
+The rows go in the order `m1b-classes.md` §G48.2 listed what the build had to
+cover: the six widths, then a negative literal at an unsigned type, then
+`fromFloat`, then `Math.abs`, which is `core`'s one function of this shape and
+now gives IEEE's `abs -0.0`.
+
+-}
+
+import Float32
+import Int64
+import Math
+import UInt32
+import UInt64
+
+
+double : Num a => a -> a
+double x =
+    x + 1
+
+
+isOne : (Eq a, Num a) => a -> Bool
+isOne x =
+    x == 1
+
+
+{-| An unannotated function: its context is inferred, and the literal goes
+through the witness the inference gave it.
+-}
+inc x =
+    x + 1
+
+
+{-| And one inside a lambda, where the witness is the enclosing definition's.
+-}
+bumpAll : Num a => Array a -> Array a
+bumpAll values =
+    Array.map (\v -> v + 10) values
+
+
+{-| A negative literal is one literal, so this is `fromInt -1` and not
+`negate (fromInt 1)`. At an unsigned type it wraps, which is A6's rule and what
+`UInt32.fromIntWrap` does. At a known unsigned type D63 refuses `-1` at compile
+time; under a variable nothing can.
+-}
+minusOne : Num a => a -> a
+minusOne x =
+    x + -1
+
+
+{-| The bottom of `Int`'s range, which is the widest literal a variable admits:
+`fromInt` takes an `Int`.
+-}
+plusMinInt : Num a => a -> a
+plusMinInt x =
+    x + -2147483648
+
+
+{-| An integer that `Float32` cannot hold exactly. `fromInt` rounds it to
+nearest, and the literal written at a known `Float32` rounds the same way.
+-}
+plusBig : Num a => a -> a
+plusBig x =
+    x + 16777217
+
+
+{-| `fromFloat`. Compared directly, with no arithmetic after it: `Float32`'s
+`*` rounds its result, so a row that multiplied would pass with the double
+still in it.
+-}
+isTenth : (Eq a, Fractional a) => a -> Bool
+isTenth x =
+    x == 0.1
+
+
+nan : Float
+nan =
+    0 / 0
+
+
+results : Array { name : String, value : String }
+results =
+    [ -- ONE BODY, SIX WIDTHS
+      { name = "double at Int", value = inspect (double 41) }
+    , { name = "double at Int64", value = inspect (double 41i64) }
+    , { name = "double at UInt32", value = inspect (double 41u32) }
+    , { name = "double at UInt64", value = inspect (double 41u64) }
+    , { name = "double at Float", value = inspect (double 1.5) }
+    , { name = "double at Float32", value = inspect (double 1.5f32) }
+
+    -- THE QUIET ONE
+    , { name = "isOne at Int64", value = inspect (isOne 1i64) }
+    , { name = "isOne at UInt64", value = inspect (isOne 1u64) }
+    , { name = "isOne at Float32", value = inspect (isOne 1f32) }
+
+    -- WHERE THE WITNESS COMES FROM
+    , { name = "an inferred context, at UInt64", value = inspect (inc 41u64) }
+    , { name = "a lambda, at UInt64", value = inspect (bumpAll [ 1u64, 2u64 ]) }
+
+    -- WHAT fromInt DOES WITH ITS ARGUMENT
+    , { name = "-1 at UInt32", value = inspect (minusOne 0u32) }
+    , { name = "-1 at UInt64", value = inspect (minusOne 0u64) }
+    , { name = "-1 at Int64", value = inspect (minusOne 0i64) }
+    , { name = "minInt at Int64", value = inspect (plusMinInt 0i64) }
+    , { name = "minInt at Float", value = inspect (plusMinInt 0.0) }
+    , { name = "16777217 at Float32", value = inspect (plusBig 0f32) }
+    , { name = "the same, written at Float32", value = inspect 16777217f32 }
+
+    -- fromFloat
+    , { name = "0.1 at Float32 is the single", value = inspect (isTenth (Float32.fromFloat 0.1)) }
+    , { name = "0.1 at Float", value = inspect (isTenth 0.1) }
+
+    -- Math.abs, WRITTEN ONCE
+    , { name = "abs -0.0", value = inspect (Math.abs -0.0) }
+    , { name = "abs 0.0", value = inspect (Math.abs 0.0) }
+    , { name = "abs -0.0 at Float32", value = inspect (Math.abs (Float32.fromFloat -0.0)) }
+    , { name = "abs -infinity", value = inspect (Math.abs (-1 / 0)) }
+    , { name = "abs nan is nan", value = inspect (isNaN (Math.abs nan)) }
+    , { name = "abs -5", value = inspect (Math.abs -5) }
+    , { name = "abs minInt", value = inspect (Math.abs -2147483648) }
+    , { name = "abs at Int64", value = inspect (Math.abs -5i64) }
+    , { name = "abs UInt64 max", value = inspect (Math.abs 18446744073709551615u64) }
+    , { name = "abs 0u32", value = inspect (Math.abs 0u32) }
+    ]

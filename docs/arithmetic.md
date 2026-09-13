@@ -259,9 +259,16 @@ function and gives the IEEE `abs -0.0 == 0.0`, written as
 `if n <= fromInt 0 then fromInt 0 - n else n` once `Num` has `fromInt`, which is
 how D149 is being closed. It is not bit-for-bit IEEE `fabs` in one place: **a
 negative NaN keeps its sign bit.** `abs` of a NaN is a NaN, and every comparison
-and `isNaN` agree, but `Float.toBits (abs nan)` can differ from what C's
+and `isNaN` agree, but `Math.toBits (abs nan)` can differ from what C's
 `fabs` would give. Accepted, since only `toBits` can observe it. Making `abs` a
 method over `f64_abs` is the change that would remove it.
+
+***Built 2026-09-13*** (`m1b-classes.md` §G49.6), as `if n <= 0 then 0 - n else
+n`: `<=` so that `-0.0` takes the first branch, and `0 - n` because `negate -0.0`
+is `-0.0` again. `accept/literal-at-a-type-variable` has the rows — `abs -0.0`
+at both float widths, `minInt`, `-infinity`, `isNaN (abs nan)` and the unsigned
+maximum. It has no row for the sign bit, because A1 leaves a NaN's bit pattern
+to the host.
 
 | expression | `Int` |
 |---|---|

@@ -1,0 +1,42 @@
+module Main exposing (main)
+
+-- D172's other half: a number in a pattern at `Float` or `Float32`.
+--
+-- Stock Gren refuses this as a type mismatch, because its literal pattern is
+-- an `Int`. D154 let a literal pattern take its width from the scrutinee, which
+-- is right for `Int64` and let a float through as well: the lowering made it an
+-- `LFloat` pattern, and the backend has none, so `geng make` stopped with
+-- `Generate.CoreJS: a float pattern -- the frontend rejects one`. The comment
+-- was true when it was written (`m1b-classes.md` §G49.1).
+--
+-- Refused rather than supported. `when x is 0 ->` at a float would have to say
+-- what `-0.0` and `NaN` do, and `==` already says it.
+
+
+isZero : Float -> Bool
+isZero x =
+    when x is
+        0 ->
+            True
+
+        _ ->
+            False
+
+
+isOne32 : Float32 -> Bool
+isOne32 x =
+    when x is
+        1 ->
+            True
+
+        _ ->
+            False
+
+
+main : String
+main =
+    if isZero 0 && isOne32 1f32 then
+        "yes"
+
+    else
+        "no"

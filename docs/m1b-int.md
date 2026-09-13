@@ -1167,6 +1167,15 @@ constrained variable, so the use site fixes the width. It leaves the rigid case
 above exactly as it is, and buys one thing for it: after D157 a widthless
 literal can only come from an annotation somebody wrote.
 
+*The rigid half is closed, 2026-09-13 — **D170**, built in `m1b-classes.md`
+§G49.* The first candidate won: `Num` has `fromInt`, `Fractional` has
+`fromFloat`, a literal at a variable is a method use `Type.Resolve` inserts, and
+specialization folds it back into the literal. `Math.abs` stopped working by
+accident and now gives IEEE's `abs -0.0`. The survey found that the rule above,
+"a polymorphic literal is numerically right and representationally wrong", was
+also true of a literal **pattern**, which `fromInt` cannot reach; that is D172,
+a compile error. D157 is still unbuilt, and is what remains.
+
 ### I13.4 · D150 · A conversion lives in the sized type's module
 
 **D150: every conversion is named for the direction it goes and lives in the

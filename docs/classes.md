@@ -251,6 +251,16 @@ the diagnosis: after it, **a widthless literal can only arise under an
 annotation its author wrote.** No line anyone writes without thinking produces
 one, which is the difference between a hole and a trap.
 
+*The argument two paragraphs up has expired, and the rule has not — 2026-09-13,
+`m1b-classes.md` §G49.8.* D170 gave `Num` its `fromInt`, so "the alternative on
+offer is a literal whose representation is a guess" is no longer true: a
+generalized `let one = 1` could be `\$w -> $w.fromInt 1`. D157 stays for the
+reason D137 already gave the open half, which is that a value that takes a
+witness is a function — recomputed at every use and shown as `<function>`. And
+it is still needed: D170 closes the rigid half above, and on the compiler that
+has D170 this section's own case still throws `Cannot mix BigInt and other
+types`.
+
 **Where it happens, read in the fork rather than planned for it.**
 
 - **Not in `Type.Resolve`, where D137's half lives.** That half is driven by

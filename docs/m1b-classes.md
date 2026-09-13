@@ -8,7 +8,10 @@ specializer erases witnesses — verbs 1 through 6. **Verb 7 is done**: `core`
 is rewritten against the new signatures, against `Int` (D2, `m1b-int.md`) and
 against `String` (D8, `m1b-str.md`, finished 2026-09-13 at §T23);
 `Debug.toString` is deleted (§G45) and `Debug.log` carries `Inspect a =>`
-(§G46). The rest of what is left is in
+(§G46). §G47–§G49 are the pre-M2 review's: the register closed out, D169 and
+D170 decided, and **D170 built** — a literal at a type variable is `fromInt`
+through the witness, a literal pattern at one is refused (D172), and D157 is
+what is left of the M1b blocker (§G49.8). The rest of what is left is in
 `docs/open-items.md` rather than here, including the two the review added,
 `Source` (D71) and `geng protobuf` (K5), neither of which is a class.
 *(This line said "Nothing is built" until 2026-09-12, which had been false since
@@ -5555,3 +5558,328 @@ This decides the design, not the implementation. What `fromInt` needs, from
 
 `open-items.md`'s D149 entry is where this lands, and it remains the M1b
 blocker until built.
+
+## G49 · D170 is built: a literal at a type variable is `fromInt`, and a literal pattern at one is refused — **DONE, 2026-09-13**
+
+§G48.2 decided the design and listed five things the build had to answer. This
+section is the build, in that order, plus what the survey found that the list
+did not contain: a literal *pattern* has the same hole, and nothing like
+`fromInt` can close it. That is D172, below. Question 5 is answered at the end:
+D157 stays, and D157 is now what is left of the M1b blocker.
+
+### G49.1 · What the survey measured before any code
+
+A scratch program against the fork at `f56167bc`, built both ways (passes on,
+and `GENG_CORE_PASSES=none`). The two answered identically on every row:
+
+| program | answer before D170 | right answer |
+|---|---|---|
+| `double : Num a => a -> a`, `x + 1`, at `Int64` | `TypeError: Cannot mix BigInt and other types` | `42i64` |
+| `isOne : (Eq a, Num a) => a -> Bool`, `x == 1`, at `Int64` | `False` | `True` |
+| `half`, `x * 0.1`, at `Float32`, compared with the single `0.1` | `True`, by accident | `True` |
+| `Math.abs -0.0` | `-0.0` | `0.0` (D170) |
+| `when x is 1 ->` in `Num a => a -> Bool`, at `Int64` | `False` | — |
+| `when x is 0 ->` in the same, at `0 / 0` | `True` | — |
+| `when x is 0 ->` in `Float -> Bool` | compiler stops: `Generate.CoreJS: a float pattern — the frontend rejects one` | — |
+| `x + -1` in `Num a => a -> a`, at `0u32` | `4294967295u32` | the same |
+
+Three readings:
+
+- **The `Float32` row is right for a reason that has nothing to do with the
+  literal.** `Float32`'s `*` is `Math.fround` of the product, so the double
+  `0.1` gets rounded one step later. The corpus row for `fromFloat` compares
+  with `==` directly for that reason.
+- **The pattern rows are the finding.** `when x is 0` lowers to `!x` on
+  JavaScript, which is true of `0n` and of `NaN` alike, and `when x is 1` to
+  `x === 1`, which is false of `1n`. No literal *expression* is involved, so
+  `fromInt` does not reach either. §G49.7 is what does.
+- **The float-pattern crash is D154's**, not D149's. §I18.2 let a literal
+  pattern take its type from the scrutinee so that `42` at an `Int64` would
+  work, and `Float` came through the same door into a backend with no float
+  pattern. Nothing had written one.
+
+All of these are the fork's. Stock Gren has no sized types to be wrong at, and
+its literal pattern is an `Int`, so `when x is 0` at a `Float` is a type error
+there.
+
+### G49.2 · Elaboration: the literal is a method use, like `-x`
+
+> **D170, item 1: `Num` has `fromInt : Int -> a` and `Fractional` has
+> `fromFloat : Float -> a`. An unsuffixed literal whose solved type is a
+> variable is a use of that method at `Int -> a` (or `Float -> a`), resolved
+> by `Type.Resolve` like any method use and lowered as the method applied to
+> the literal.**
+
+`Type.Resolve.negation` already did this for a piece of syntax with no name:
+`-x` is `Basics.negate` at the operand's type. `Type.Resolve.literal` is the
+same function for `Can.Int` and `Can.Float`. It does nothing unless the node's
+type is a variable once aliases are gone. When it is one, it looks the method up
+in `Basics.Num` (or `Basics.Fractional`) and hands it to `methodUse`, so a
+rigid variable finds the witness its signature bound, and an unannotated
+function has the class attributed to its inferred context exactly as the `+`
+beside the literal would. Nothing new can be refused: the literal already put
+the class on the variable, so a rigid one without it failed to unify.
+
+`Core.Lower.Expression.literal` reads the answer. A `Projected` use of `fromInt`
+or `fromFloat` becomes `app (access .fromInt $w) 1i32`, with the literal at
+`Int`. That is what `Core.Lower.Literal.int` gives a variable anyway, and it is
+now the argument's type, not a guess. Anything else is the literal as
+before.
+
+**A negative literal is one literal** (§I20), so `x + -1` is `fromInt -1` and
+not `negate (fromInt 1)`. `Resolve` records the conversion against the
+`Negate` node, which is the node the lowering folds.
+
+**The first build turned every `-1` at `Int` into `negate -1`**, and the front
+end found it before any test did. At a *known* type, `Resolve.negation` has
+always recorded `negate`'s instance against a `Negate` node, and the lowering
+ignored it because it folds `-1` into a literal. The first version of
+`literal` took whatever use it found on the node as the conversion, so it
+applied `negate` to the folded value. The self-hosted front end then looked
+for `gren.json` in `scratchpad/claude-1000`, a path built with an index off by
+the sign. `literal` now accepts only a projection of `fromInt` or `fromFloat`,
+and the comment says why.
+
+That mistake nearly cost more than a rebuild. `build_front_end.sh` compiles
+the next `app` with the current one and replaces it. A miscompiled `app` could
+not find a project, so it could not build its own fix. It was recovered by
+editing the broken bundle: 756 `$i$Num$Int$negate(-N)` calls replaced with
+`-N` by one regex. That was enough to drive the fixed backend to a correct
+`app`. §G49.10 is what now stops a bad bundle from replacing a good one.
+
+### G49.3 · The fold: specialization turns `fromInt 1` back into `1`
+
+Without passes, every literal under a variable is a call through the witness
+at run time, and that is `geng-hs-nopasses`'s half of C12. With them, the
+call has to disappear, or specialization would copy `double` per instance and
+keep a function call per literal in every copy.
+
+`Core.Pass.Specialize.project` already rewrites `table.method` to `method` once
+a witness is a known instance. It now also folds `EApp` of that result to a
+single literal argument when the global is a `Basics` instance's `fromInt` or
+`fromFloat`. The instance is read off the binding's name,
+`$i$Num$Int64$fromInt`. `Canonicalize.Instance.witnessNameOf` makes that name,
+nothing written can contain a `$`, and only `core` may declare an instance of a
+closed class. `Core.Lower.Literal.converted` gives the literal at that width: a
+negative `Int` at an unsigned type wraps through `fromIntegral`, and a
+`Float32` rounds through `realToFrac`, matching the instance bodies in
+`Basics`.
+
+What `double` compiles to, measured:
+
+```js
+var $author$project$Case$double$s3 = function(x) {
+	return $gren_lang$core$Basics$$i$Num$Int64$add$(x, 1n);
+};
+```
+
+and `half` at `Float32` holds `0.10000000149011612`, which is the single. In
+`core` the Int64 copy of `powIntegral` below holds `-1n`, where the version
+before §G49.6 computed `negate one` with a call.
+
+### G49.4 · Range and a negative literal at an unsigned type (items 2 and 3)
+
+**Item 2 needed no code.** D63's check in `Compile` already read a literal at
+a variable against `Int`'s range, because D149's lowering took the `Int` case.
+The reason is different now, and `outOfRange`'s comment says the new one:
+`fromInt` takes an `Int`. `3000000000` in a `Num a =>` body is refused, and so
+it should be at `Int` too.
+
+**Item 3 is the instance bodies.** `fromInt` at `UInt32` is `i32_as_u32` and at
+`UInt64` is `i64_as_u64 (i32_to_i64 n)`. Both wrap, which is A6's rule and
+what `UInt32.fromIntWrap` does, rather than saturating as `UInt32.fromInt`
+does. At a known unsigned type `-1` is still a compile error. Under a variable
+it is `4294967295u32` and `18446744073709551615u64`, and those are corpus rows.
+`Float` is `i32_to_f64`, `Float32` is `f64_to_f32` of that, and `Int64` is
+`i32_to_i64`. Every primitive already existed, and each is declared again in
+`Basics` under a private name, as `f64_to_f32` already was, because `Basics`
+cannot import the modules named after the types.
+
+`16777217` is the row that holds the rounding to its word: `fromInt` at
+`Float32` rounds it to `16777216.0f32`, and so does the literal `16777217f32`,
+which the lowering narrows at compile time.
+
+### G49.5 · `fromFloat` (item 4)
+
+`Fractional` gains `fromFloat : Float -> a`: identity at `Float`, `f64_to_f32`
+at `Float32`. A float literal was already typed `Fractional a` (D149), so the
+elaboration is the same function asked about the other class. `isTenth :
+(Eq a, Fractional a) => a -> Bool` with `x == 0.1` answers `True` at the
+single-precision `0.1`. Before D170 it compared a single with a double.
+
+### G49.6 · `Math.abs`, and `powIntegral`'s three arguments
+
+`Math.abs` is now
+
+```gren
+abs n =
+    if n <= 0 then
+        0 - n
+
+    else
+        n
+```
+
+`<=` catches `-0.0`, and `0 - -0.0` is `0.0` where `negate -0.0` is `-0.0`
+again. At every other input the two spellings agree: `abs minInt` is still
+`minInt` (A6), `abs -infinity` is `infinity`, and at an unsigned type only `0`
+is `<= 0`. A `NaN` fails the comparison and comes back as it went in, sign bit
+and all, which is what D170 accepted. The corpus has `isNaN (abs nan)` and not
+the sign bit, because A1 leaves a `NaN`'s bit pattern to the host
+(`accept/float-bits` says so).
+
+**`powIntegral` took `0`, `1` and `2` as arguments**, and its doc comment said
+that was "D149 showing through": a `1` in a body over `a` was the JavaScript
+`1` at every member. Each of the four instances passed its own constants. They
+are literals in the body now, and the comment says they are `fromInt`. The
+specialized copies hold the same constants the instances used to pass. This is
+the only D149 workaround in `core`: the other five places that cite D149
+(`Int64`'s and `UInt32`'s bounds, `Inspect.isNegativeZero32`) are literals at
+a known type, which is D149 working as designed.
+
+### G49.7 · D172 · A number in a pattern needs an integer type
+
+> **D172: a literal pattern whose type is a variable, or `Float` or `Float32`,
+> is a compile error. Its type has to be `Int`, `Int64`, `UInt32` or `UInt64`
+> once the solve is finished.**
+
+`fromInt` cannot reach a pattern. A pattern is matched by the backend's own
+comparison against a constant, and the constant's width was picked when it was
+lowered. Matching through the witness would need `Eq a` (`Num` does not entail
+it, D146) and a `when` that becomes a chain of `==` at a variable type. Core
+has no guard to express that, and neither does Gren.
+
+So there were two choices for an unannotated function whose pattern is
+generic, like `gren-format-lib`'s
+
+```gren
+hexDigit d =
+    when d is
+        0 ->
+            "0"
+```
+
+- **Refuse it**, and ask for the annotation. This is what was built.
+- **Pin it**: do not generalize a variable a literal pattern constrains, so
+  the use site fixes it and §0 defaults what nothing fixes. That is D157's
+  rule applied to functions as well as values, and it would compile
+  `hexDigit` unchanged.
+
+Refusing was chosen because it can be undone and pinning cannot. A program
+the refusal rejects compiles unchanged if pinning is added later. A program
+that pinning accepts would break if the rule were later reversed. And
+pinning would use `Type.Solve.generalize`'s hook, which D157 still has to
+build.
+
+**What it costs, measured.** Everything the fork builds (`core`, `node`, the
+front end, `compiler-common`, `compiler-node` and `gren-format-lib`) plus the
+corpus has **one** such pattern, `hexDigit` above. It is inside
+`LiteralFormat.intToHex`, and it now carries `hexDigit : Int -> String` and a
+comment. A rigid variable is refused with the same message. At a float type
+the message says `==`, `round` or `truncate`. That replaces a crash, and it is
+what stock does with a type error.
+
+**Where it is checked.** `Type.CLiteral` gained a `LiteralSite`, `InPattern`
+or `InExpression`, and `Compile.checkLiteral` reads it beside D63's range
+check. That is the only place a pattern literal's resolved type exists, since
+a pattern has no node id (§N9). One case the check can misjudge: a
+value binding whose pattern variable `Type.Resolve` closes later under D137
+(`f = \x -> when x is 0 -> …`, unannotated). The solver still reports a
+variable there, and the check refuses it. D157 makes the solver close that
+variable itself, so the case goes away with it.
+
+`corpus/reject/literal-pattern-at-a-type-variable` has both shapes, annotated
+and inferred. `corpus/reject/literal-pattern-at-a-float` has `Float` and
+`Float32`.
+
+### G49.8 · Question 5: D157 stays
+
+§G48.2 asked whether D157 is still wanted once `Num` has `fromInt`. Its reason
+had been "`Num` has no `fromInt` method: the alternative on offer is not a
+polymorphic literal, it is a literal whose representation is a guess"
+(`classes.md` §0.3). That sentence has expired, and the rule stays for the
+reason D137 gave the open half: **a value that takes a witness is a
+function.** `let one = 1` generalized to `Num a => a` would have to become `\$w
+-> $w.fromInt 1`, recomputed at every use and shown as `<function>`. That is the
+recipe-instead-of-a-set that §0 refuses for `Set.fromArray [3, 1, 2]`.
+
+And D170 does not make D157 unnecessary. Measured on the new compiler:
+
+- `accept/constrained-binding-monomorphic` still throws `TypeError: Cannot
+  mix BigInt and other types` on both pipelines. `let one = 1` generalizes,
+  the literal's variable belongs to a value, `Resolve.refuse` closes it at
+  `Int` under D137, and the use at `UInt64` gets the JavaScript `1`.
+- `plusOne : Num a => a -> a` written as `let one = 1 in x + one` throws the
+  same error at `Int64`. The rigid variable is fine, but `one` generalizes
+  over a variable of its own, so it never uses the witness.
+
+So **the M1b blocker is D157 now**. The literal written directly under a
+signature is closed, and the literal that reaches a use through an
+unannotated value is not. D157's two cases are written and skipped, and
+`classes.md` §0.3 says where it goes in the solver.
+
+### G49.9 · A local constrained definition is reachable now
+
+`open-items.md` registered in §G27.6 that `Specialize` indexes only top-level
+bindings, so a `let`-bound constrained function keeps its witness lambda, and
+added "nothing in the corpus or in `core` writes one". D170 makes one easier to
+write without meaning to. A local helper that says `0` in an otherwise
+unconstrained body used to be lowered at `Int` and take no witness. Now its
+context is inferred and it takes one. In the front end, `node`'s
+`FileSystem.accessPermissionsToInt` has
+`numberFor num a = if … then num else 0`, which now takes `$w2` and calls
+`$w2.fromInt(0)` at run time. That is the one new witness lambda in a 1.67 MB
+bundle. The only other unfolded `fromInt` calls, six of them, are in
+`gren-format-lib`'s `anyLaterSiblingStartsAtOrBefore`, a local function that
+already took a witness for its `+` and `>=`. Every one is correct.
+
+This is also why `accept/literal-at-a-type-variable` has no row for a local
+function. `geng-hs-spec` runs with `GENG_SPECIALIZE_STRICT=1`, and a local
+witness lambda fails it: the same program with the literal replaced by `y + y`
+and an annotation fails in the same way, so the failure is §G27.6's and not
+D170's. The register entry now carries the measurement.
+
+### G49.10 · The front end refuses to replace itself with a bundle that cannot build it
+
+§G49.2's lesson, made mechanical: `build_front_end.sh` now builds the new `app`,
+has **the new one** build `Main` again from the same cache, and replaces the
+old bundle only if the two outputs are byte-identical. The rebuild is a
+driver running over cached artifacts, so it is fast, and it is the check that
+would have failed: the broken bundle could not find `gren.json`. The replaced
+bundle is kept as `app.prev`. Measured: the whole script, with the check, takes
+6.3 s when the backend has not changed. Handed the broken bundle from §G49.2,
+the check's build exits 1 and `app` is left alone.
+
+### G49.11 · What it cost and what the gates say
+
+- **Size.** The front-end bundle is 1,672,526 B, against §G48.1's 1,671,579 B
+  (+947 B, +0.06%). That covers `fromInt` and `fromFloat` in every `Num` and
+  `Fractional` table, the conversion primitives, the one new witness lambda,
+  and `hexDigit`'s annotation. A program's linked set grows by one to three
+  bindings and one table field: `closed-class-constraint` went from 206
+  bindings to 209.
+- `harness/run.py`: **445 case-runs, 15 known divergences, no failures, 61
+  skips**. That is §T25.1's 430 plus the three new cases on five targets, all
+  skipped on stock. Every accept case answers the same with and without the
+  passes.
+- `harness/core-golden.py`: 65 items after `--update`. Eight moved and one is
+  new. `inferred-constraint`'s own Core now has `app (access .fromInt $w)
+  1i32`, because its helper is unannotated and generic. Six others moved only
+  in the linked set's counts, and `deps.sha256` moved for `Basics`, `Math`,
+  `Crypto` and `node`'s `FileSystem`, the four modules whose Core D170 changes.
+  `accept/literal-at-a-type-variable` is new.
+- `harness/fmt.py`: 174 sources, and formatting changed no Core.
+- `harness/repl.py`: twenty known divergences, unmoved.
+- `harness/wire.py`: nothing refused, 131 distinct modules. `COVERAGE.txt`
+  and `SIZES.txt` move by the new case's module and by the `app`, `access` and
+  `lit` nodes that a `fromInt` is.
+- `harness/cache.py`: 64 checked, 0 failed. `harness/spike.py`: 7 of 7.
+- `devbox run test` in the fork: 371 examples, 0 failures.
+
+**The expected output was checked, not just copied.** Each of
+`accept/literal-at-a-type-variable`'s thirty rows is what A6, A10 and IEEE say.
+The file was written from the run only after every row matched that: the
+wraps at `UInt32` and `UInt64`, `16777217` rounding to the even `16777216` at
+`Float32`, and `abs -0.0` at both widths. The same shapes on the compiler before
+D170 are §G49.1's table: a `TypeError` at the first `Int64` row, and `False`
+where this file says `True`.

@@ -1,0 +1,43 @@
+module Main exposing (main)
+
+-- D172: a number in a pattern needs a type that says which number it is.
+--
+-- D170 made a numeric *expression* at a type variable `fromInt` through the
+-- witness, so `x == 1` in a `Num a =>` body is right at every width. A pattern
+-- has nothing to go through: it is matched by the backend's own comparison
+-- against a constant whose width the lowering picked, and at a variable it
+-- picked `Int`. So `isOne` below compiled, and at an `Int64` it compared `1n`
+-- with `1` and answered `False` (`m1b-classes.md` §G49.1).
+--
+-- Both definitions are refused, and the second is the one that costs something.
+-- An unannotated function generalizes too, so `hexDigit` is every numeric type
+-- as far as its pattern knows. `gren-format-lib` had one exactly like it, and it
+-- needed the annotation the message suggests.
+
+
+isOne : Num a => a -> Bool
+isOne x =
+    when x is
+        1 ->
+            True
+
+        _ ->
+            False
+
+
+hexDigit d =
+    when d is
+        0 ->
+            "0"
+
+        _ ->
+            "?"
+
+
+main : String
+main =
+    if isOne 1 then
+        hexDigit 0
+
+    else
+        ""

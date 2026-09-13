@@ -150,12 +150,12 @@ Each document ends with its own obligations. Collected:
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
 
-The corpus today holds **52 accept cases and 21 reject cases**, run against five
-targets — 365 case-runs — by `harness/run.py`. It started as one
-entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; thirty-one of the
-seventy-three carry `"requires": ["classes"]`, and `corpus/README.md`'s table is
-the index. *Recounted 2026-09-12; it said 38 and 17 and 275, which was true
-before D2's, Ryu's, D157's and §T12's cases.*
+The corpus today holds **62 accept cases and 27 reject cases**, run against five
+targets — 445 case-runs — by `harness/run.py`. It started as one
+entry, `corpus/reject/polymorphic-recursion`, the D9 evidence; thirty-six of the
+eighty-nine carry `"requires": ["classes"]`, and `corpus/README.md`'s table is
+the index. *Recounted 2026-09-13 with D170's and D172's three cases; it said 52
+and 21 and 365 on 2026-09-12, and 38 and 17 and 275 before that.*
 
 **Expected outputs are authored, never captured** (D68). Stock Gren is a valid
 oracle only until M1b, where D2, D8 and the class signatures deliberately
@@ -1201,10 +1201,11 @@ from a run.
       __before any new type exists__ — the hard part and the broad part kept
       apart.*
 
-- [ ] **A numeric literal at a rigid type variable has no width** (D149;
+- [x] **A numeric literal at a rigid type variable has no width** (D149;
       *decided 2026-09-13 as D170: `Num` gains `fromInt` and the literal is
       elaborated through the witness, `m1b-classes.md` §G48.2 listing what the
-      build needs; the M1b blocker until built*;
+      build needs; __built 2026-09-13, §G49__, with D172 for the pattern half
+      and D157 split out below as what is left of the blocker*;
       `m1b-int.md` §I13.3, 2026-09-10). The body of `f : Num a => a -> a` that
       says `x + 1` compiles the `1` as a JavaScript number at every member,
       which is right at `Int`, `UInt32` and `Float32` and is a `BigInt` type
@@ -1304,6 +1305,33 @@ from a run.
       `mmShift` at both widths and `base` in all four scaling functions — each
       with a comment saying the annotation is load-bearing, and they are what
       should come out the day the fork has the feature.
+
+      ***Built as D170*** (`m1b-classes.md` §G49, 2026-09-13). The rigid half
+      is closed: `Num` has `fromInt`, `Fractional` has `fromFloat`, a literal
+      at a type variable is `Type.Resolve.literal`'s method use, and
+      `Specialize` folds it back into the literal once it knows the instance.
+      `accept/literal-at-a-type-variable` holds it at all six widths on every
+      fork target, with and without the passes. The survey found the same hole
+      in __patterns__, which `fromInt` cannot reach: `when x is 1` at an `Int64`
+      under `Num a` answered `False`, and a literal pattern at a `Float` stopped
+      the compiler. Both are refused as __D172__ (§G49.7). §G48.2's fifth
+      question, whether D157 stays, is answered yes (§G49.8): a value that takes
+      a witness is a function, and D157's own case still throws on the new
+      compiler. So the inferred half is its own entry now, directly below.
+
+- [ ] **D157 is decided and unbuilt, and it is the M1b blocker** (`classes.md`
+      §0.3, `m1b-classes.md` §G49.8, 2026-09-13). What D170 leaves of D149's
+      hole is every literal that reaches its use through an __unannotated value
+      binding__: `let one = 1` used at a `UInt64`, `base = { …, lastRemoved =
+      0 }` in Ryu, and `let one = 1` inside an annotated `Num a =>` body, where
+      `one` generalizes over a variable of its own and never sees the witness.
+      Measured after D170: `accept/constrained-binding-monomorphic` throws
+      `Cannot mix BigInt and other types` on both pipelines, and so does
+      `plusOne : Num a => a -> a` written with a `let`. The rule, and where it
+      goes in `Type.Solve.generalize`, are in §0.3; its two cases are written and
+      skipped under `constrained-binding-monomorphic`. With it built, D172's one
+      misjudged shape goes too (§G49.7), and Ryu's six load-bearing annotations
+      can come out.
 
 - [x] ~~**Neither parser can carry a literal D2 admits**~~ — **done
       2026-09-11** (D153, `m1b-int.md` §I16). Two ceilings, one on each side of
@@ -2477,7 +2505,7 @@ from a run.
       checked: `idiv r a /= b` alone answers `Just` for `minInt * -1`, where
       `idiv r b /= a` catches it.*
 
-- [ ] **`abs` at a `Float`, and whether it is a method** (D145,
+- [x] **`abs` at a `Float`, and whether it is a method** (D145,
       `m1b-int.md` §I12.1, 2026-09-10). `Math.abs` is
       `(Num a, Ord a) => a -> a` written once and correct at every member,
       `abs minInt == minInt` included, which is why D145 left it alone rather
@@ -2499,6 +2527,11 @@ from a run.
       negative NaN's sign bit is not cleared, which only `toBits` can see; that
       is documented in `arithmetic.md` A6 and accepted. Built with D149, so
       this box closes when that one does.*
+
+      *__Built__ (`m1b-classes.md` §G49.6, 2026-09-13): `abs n = if n <= 0 then 0
+      - n else n`, and `accept/literal-at-a-type-variable` has `abs -0.0 = 0.0`
+      at both float widths beside `minInt`, `-infinity`, `NaN` and the unsigned
+      rows.*
 
 - [x] **Ryu, which is R5's `Float` row and `String.fromFloat`'s at once**
       (§G43.4, 2026-09-09). `inspect` at a `Float` renders `nan`, `infinity`,
@@ -3011,6 +3044,16 @@ from a run.
       §G27.3. Nothing in the corpus or in `core` writes one; what will say so
       when something does is `GENG_SPECIALIZE_STRICT`, which is on for
       `geng-hs-spec`.
+
+      *__D170 makes one easier to write without meaning to__ (`m1b-classes.md`
+      §G49.9, 2026-09-13). A local helper whose only numeric content is a
+      literal used to take no witness, because the literal raised nothing. It
+      is a `fromInt` now, so its context is inferred. In the front end that is
+      `node`'s `FileSystem.accessPermissionsToInt` and its `numberFor`, which
+      calls `$w2.fromInt(0)` at run time. `accept/literal-at-a-type-variable`
+      leaves out a local-function row for this reason: `GENG_SPECIALIZE_STRICT`
+      refuses one, and it refuses the same program with `y + y` in place of the
+      literal.*
 
 - [ ] **Type-level monomorphization has no producer to erase** (D126, §G27.1,
       2026-09-08). `ETyLam` and `ETyApp` are in C2, in the wire format and in
