@@ -4,18 +4,17 @@ Status: **the class work is built.** The brief is §G1–§G12, written 2026-09-
 and left as written; the work is §G13–§G46, D111–D142 and D158. Constraints
 parse, witnesses elaborate, `Eq`, `Ord` and `Inspect` derive, the `SuperType`
 enum is four closed classes, §0's defaulting rule fires in three places, and the
-specializer erases witnesses — verbs 1 through 6. **Verb 7 is half done**: `core`
-is rewritten against the new signatures and against `Int` (D2, `m1b-int.md`),
-`Debug.toString` is deleted (§G45) and `Debug.log` carries `Inspect a =>` (§G46),
-and the **`String` half is D8 and is not written** — the four corpus cases that
-still diverge on every target are its, and `docs/m1b-str.md` is the survey that
-measures what it costs (2026-09-12). The rest of what is left is in
+specializer erases witnesses — verbs 1 through 6. **Verb 7 is done**: `core`
+is rewritten against the new signatures, against `Int` (D2, `m1b-int.md`) and
+against `String` (D8, `m1b-str.md`, finished 2026-09-13 at §T23);
+`Debug.toString` is deleted (§G45) and `Debug.log` carries `Inspect a =>`
+(§G46). The rest of what is left is in
 `docs/open-items.md` rather than here, including the two the review added,
 `Source` (D71) and `geng protobuf` (K5), neither of which is a class.
 *(This line said "Nothing is built" until 2026-09-12, which had been false since
 §G19. `m1b-int.md`'s status had the same drift and 7a1cf9b fixed it there.)*
 
-This is M1b's spine. `DESIGN.md` §9 names the milestone **"Classes in the
+This is M1b's spine. `DESIGN.md` §5 names the milestone **"Classes in the
 Haskell fork"** and gives it seven verbs — parse `Eq a =>` constraints,
 elaborate witnesses, derive instances structurally, replace the `SuperType`
 enum with closed `Num`/`Integral`/`Fractional`, implement the defaulting rule,
@@ -5307,3 +5306,163 @@ ordinary one is. The obligation needs either a `case.json` key for a dev-only
 case or a gate of its own; registered, because inventing the key inside this
 section would be the same mistake as guessing at the signature inside §G45's
 flag day.
+
+## G47 · The class register, closed out before the M2 review — **2026-09-13**
+
+An audit of `open-items.md` ahead of the pre-M2 review listed the class-work
+items that were small enough to finish rather than carry into the review.
+This section is those items. Each one gets a result or a recorded
+recommendation; none is left as an open question. The audit also found
+entries that were done but never ticked, and those are ticked in the register
+with a note, not written up here.
+
+### G47.1 · D166 · §0's ambiguity error exists
+
+> **D166: a constraint at a type variable that no signature names, and that
+> §0's rule cannot default, is reported as `AMBIGUOUS TYPE`. The report names the
+> variable and the class. A constraint at a rigid variable, which is one an
+> annotation wrote, keeps `UNCONSTRAINED TYPE VARIABLE` and its advice to write
+> the context.**
+
+Both errors used to be `UNCONSTRAINED TYPE VARIABLE` (§G28.5, §G33.2), whose fix
+is "write `Inspect b =>` in the signature of the definition this is in". That
+fix works for `rigid : a -> String` and makes no sense for `inspect []`: the
+array's element type appears in no signature, so there is nowhere to write it.
+`Type.Resolve.refuse` already separated the two cases, rigid and not. The
+change is to report the non-rigid one as §0 says:
+
+- **A value with a quantifier and no default** — `empty = Set.fromArray []`.
+  D137 says a value's context is not inferred, so the `Ord` it needs belongs to
+  nobody.
+- **A variable no definition's type mentions**, which is not rigid and has no
+  default — `inspect []`, §0's own example.
+
+The message says nothing decides the type, that an instance is picked by type,
+that only a numeric variable takes a default and nothing here makes this one
+numeric, and that giving the value a type (a signature on the definition or on
+a `let`) settles it. `corpus/reject/ambiguous-type` holds both programs, plus
+a rigid one that keeps the old error, so the case covers the line between them.
+
+### G47.2 · `NO INSTANCE` at a function says what the class does
+
+§G46.4 registered that the sentence for a function type, "a function has no
+structure to compare", was written for `Eq` and was being printed for
+`Inspect`. The clause now depends on the class: `Eq` and `Ord` *compare*,
+`Inspect` *shows*, and any other class gets "there is no `instance C` for a
+function, and there cannot be one", with no verb it doesn't have.
+`reject/debug-log-at-a-function`'s recording moves by those words and nothing
+else.
+
+### G47.3 · A function inside a record field is named by its field
+
+`classes.md` §7: "A record with a function field derives none of the three
+classes, and the error names the field." The error named the constructor
+argument (`argument 1`) and stopped there. `Canonicalize.Derive.field` and
+`inspectField` now carry the path of record fields they walked, so the report
+reads "holds a function in the field `run` of argument 1". A nested record
+gives a dotted path. `corpus/reject/derive-function-field` is the §7 case, and
+§7's bullet is now written in the corpus.
+
+The other half §G42.5 mentioned stays as §G37 left it. A transparent type with
+a function field derives nothing and has nobody to report that to, so what
+says so is a missing instance at the point someone uses one. `eq-on-a-function`
+already is that case.
+
+### G47.4 · `core`'s instance heads are formatted by a gate
+
+§G41.5: the only `instance (Eq k, Eq v) => …` in the tree is in `core`, and
+`harness/fmt.py` did not read `core`. It reads `core/src` now as a fourth tree,
+and runs the three source-level checks on it: it parses, `--check` agrees with
+formatting, and a second format changes nothing. It has no golden to compare
+Core against. All 40 modules pass, most of them change under formatting, and the
+multi-constraint head is formatted, idempotently.
+
+### G47.5 · What `Ord` costs at runtime, measured
+
+`bench/ord-cost`, five programs over 20,000 values. The same sources are built
+three ways:
+- **stock**: against published `core` 7.4.2.
+- **plain**: the fork with no passes.
+- **spec**: the fork with `specialize,case,tailcall`.
+
+Each row is the cost of one round, read as the difference between a run of 1
+round and a run of 1,001 (§T20.2's method). Every checksum is identical across
+the three builds.
+
+| per round, 20,000 values | stock | fork, plain | fork, spec |
+|---|---|---|---|
+| `Array.sort` of `Int`s | 2.40 ms | 3.39 ms (1.41×) | 3.34 ms (1.39×) |
+| `Array.sortBy .key` | 2.88 ms | 5.43 ms (1.89×) | 4.11 ms (1.43×) |
+| the same, decorated by hand | 5.66 ms | 4.21 ms (0.74×) | 4.25 ms (0.75×) |
+| a loop of `<` at `Int` | 0.10 ms | 0.58 ms (5.54×) | 0.13 ms (1.26×) |
+| `Dict.set` then `Dict.get`, `Int` keys | 11.8 ms | 28.2 ms (2.39×) | 12.5 ms (1.06×) |
+
+Three readings:
+
+1. **The specializer is most of the answer.** With witnesses erased, `<` costs
+   1.26× stock and a `Dict` 1.06×. Without it, 5.5× and 2.4×.
+2. **Sorting is the constant that stays.** `sortWith compare` in Gren is 1.4×
+   the kernel's structural sort whether or not the witness is gone, because
+   the cost is the merge loop, not the dispatch.
+3. **`sortBy`'s two keys per comparison cost nothing measurable once
+   specialized.** Decorating by hand, one key per element, is 4.25 ms against
+   4.11 ms: the allocation per element costs as much as the second key saves
+   when the key is a field access. So `Array.sortBy` stays as it is. The
+   asymptotic difference §G29.8 named is real and, at this key, too small to
+   see. A key function that does real work would change that, and this bench
+   can be edited to ask.
+
+### G47.6 · R1's bundle size, measured again with `core` rewritten
+
+§G27.5 measured five cases before `core` had constrained signatures. This is
+every accept case the fork runs (60), with each pipeline, in dev and
+`--optimize`:
+
+| over 60 programs | no passes | `specialize` | all three passes |
+|---|---|---|---|
+| bytes, dev | 8,573,553 | 8,554,103 (−0.23%) | 8,644,194 (+0.82%) |
+| gzip, dev | 2,030,261 | 2,032,267 (+0.10%) | 2,065,597 (+1.74%) |
+| bytes, `--optimize` | 8,429,422 | 8,411,427 (−0.21%) | 8,498,191 (+0.82%) |
+
+- **Specialization:** 49 of the 60 programs got smaller and 11 bigger. The
+  range is −2.9% (`append-class`) to +2.3% (`eq-at-a-primitive`).
+- **All three passes:** the median program grows 0.9% and the largest growth
+  is 4.9%. That growth is decision trees and join points, not copies.
+
+R1's risk, "monomorphizing everywhere is unmeasured until M1b ships", is
+measured, and it is small. `open-items.md` ticks it.
+
+### G47.7 · Which pipeline ships: a recommendation, not a decision
+
+The passes are off unless `GENG_CORE_PASSES` asks for them (`Core/Pass.hs`),
+so a default `geng make` passes witnesses at runtime. §G47.5 says what that
+costs: up to 5.5× on the shapes that dominate real programs. §G47.6 says what
+turning specialization on costs in bundle size: nothing measurable. **The
+recommendation is that `specialize` is on by default, and `case` and `tailcall`
+with it**, since all five `geng-*` targets are green with them on.
+
+It is written down rather than done for two reasons:
+- **It changes what the gates test.** `geng-hs` is currently the no-pass
+  pipeline, and `core-golden` pins pre-pass Core (D41). If the default flips,
+  what `geng-hs` means has to be redefined, and so does which target is the
+  "without" half of C12's with-and-without obligation.
+- **D41 says the passes become a separate Geng program at M2.** Deciding the
+  Haskell pipeline's default is a decision about the thing M2 replaces, and M2
+  is the next milestone.
+
+Both belong in the review.
+
+### G47.8 · Two items that are decisions for the review, and one that was already decided
+
+- **`Inspect.arg` and a leading `-`** turned out to be decided already.
+  `representation.md` R5's bullet "A negative number as a constructor argument
+  is not parenthesized" says it is deliberate and says why. Ryu's `-infinity`
+  falls under the same rule: `inspect (Just (-1 / 0))` is `Just -infinity`.
+  The register entry is closed against R5.
+- **`abs -0.0`** is not a small change. The IEEE answer is `0.0`, but
+  `Math.abs` is one generic function over `(Num a, Ord a)`, and without a
+  literal zero at `Num a` (the D149 hole) no formula gets `-0.0` right without
+  breaking something else: `minInt`, the unsigned types, or `-infinity`. Each
+  formula was worked through by hand here; none was built. Answering it means `abs` becomes a method with `f64_abs` at
+  `Float` (D145's option), or `Num` gains `fromInt` (D149's). It stays
+  registered, with that finding attached.

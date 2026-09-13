@@ -333,6 +333,9 @@ class GengHaskell(GrenJsTarget):
             # `graphemeLength` and `foldlGraphemes` (`m1b-str.md` §T19). Stock's
             # `String` has no such function, so `accept/graphemes` does not
             # compile there and there is no answer of stock's to record.
+            # `scalar-value-escapes` is a `\u{...}` escape refusing a surrogate
+            # (`m1b-str.md` §T24): stock accepts one, so a reject case naming
+            # one compiles there and there is no rejection to check.
             features={
                 "task-bracket",
                 "task-race",
@@ -342,6 +345,7 @@ class GengHaskell(GrenJsTarget):
                 "char-fromcode-maybe",
                 "unicode-version",
                 "graphemes",
+                "scalar-value-escapes",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

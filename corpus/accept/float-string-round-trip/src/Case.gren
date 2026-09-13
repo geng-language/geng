@@ -1,0 +1,66 @@
+module Case exposing (results)
+
+{-| `String.fromFloat` and `String.toFloat` compose.
+
+`docs/m1b-ryu.md` §Y4 gave `inspect` and `String.fromFloat` different contracts
+on the grounds that **what `fromFloat` writes, `toFloat` reads**. `nan` is the
+value that premise failed on: `fromFloat` wrote `"NaN"` and `toFloat` refused
+it, because the guard that turns `"cats"` into `Nothing` tests for NaN. A NaN is
+not a value the language rules out — `0 / 0`, `sqrt -1` and any JSON or FFI
+boundary produce one — so the round trip has to hold there too.
+
+The sign of `-0.0` is the one thing it deliberately does not carry (§Y4), and
+the last row says so. A NaN is printed by what `isNaN` says rather than by `==`,
+which a NaN is never.
+
+-}
+
+
+nan : Float
+nan =
+    0 / 0
+
+
+infinity : Float
+infinity =
+    1 / 0
+
+
+roundTrip : Float -> String
+roundTrip x =
+    when String.toFloat (String.fromFloat x) is
+        Just y ->
+            if isNaN x then
+                if isNaN y then
+                    "NaN back"
+
+                else
+                    "not NaN: " ++ String.fromFloat y
+
+            else if y == x then
+                "same"
+
+            else
+                "different: " ++ String.fromFloat y
+
+        Nothing ->
+            "Nothing"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "toFloat \"NaN\"", value = Maybe.withDefault "Nothing" (Maybe.map (\f -> if isNaN f then "Just NaN" else "Just a number") (String.toFloat "NaN")) }
+    , { name = "round trip nan", value = roundTrip nan }
+    , { name = "round trip infinity", value = roundTrip infinity }
+    , { name = "round trip -infinity", value = roundTrip -infinity }
+    , { name = "round trip 1.5", value = roundTrip 1.5 }
+    , { name = "round trip 1.0e21", value = roundTrip 1.0e21 }
+    , { name = "round trip 5.0e-324", value = roundTrip 5.0e-324 }
+
+    -- STILL REFUSED
+    , { name = "toFloat \"nan\"", value = Maybe.withDefault "Nothing" (Maybe.map String.fromFloat (String.toFloat "nan")) }
+    , { name = "toFloat \"cats\"", value = Maybe.withDefault "Nothing" (Maybe.map String.fromFloat (String.toFloat "cats")) }
+
+    -- THE ONE THING IT DOES NOT CARRY
+    , { name = "fromFloat -0.0", value = String.fromFloat -0.0 }
+    ]

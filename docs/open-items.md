@@ -165,7 +165,8 @@ is written from `docs/arithmetic.md` and the other specifications, not recorded
 from a run.
 
 - [ ] **The `bench/` projects cannot be built by both compilers any more, and
-      five of them are pinned to the one that cannot build them** (2026-09-12).
+      four of them are pinned to the one that cannot build them** (2026-09-12;
+      the count was five until `dependency-gap` was deleted).
       The paragraph above says stock stops being an oracle at M1b; this is the
       same fact outside the corpus, and it has been true for longer than anyone
       noticed.
@@ -208,6 +209,10 @@ from a run.
       evidence for, so the write-up moved into `m1a-js-on-core.md` §J10 — its
       last subsection, which carries what the README said, what the probes
       actually showed, and the three reasons the directory went.
+
+      *`ord-cost`, added 2026-09-13, points at the fork, and builds a second
+      copy of its sources against stock in a scratch directory for its
+      before-and-after (`bench/ord-cost/README.md`).*
 
 ### M1a — before the lowering
 
@@ -368,12 +373,15 @@ from a run.
       `str_*` and `arr_*` groups are first exercised. It was not:
       `m1a-c-spike.md` §X5 kept `@prim` out on purpose, per D81, and hand-wrote
       the C kernel instead — a spike that first rewrites `core` is not a week.*
-- [ ] **The Unicode table generator** (`unicode.md` U2) and the bundle-size
+- [x] **The Unicode table generator** (`unicode.md` U2) and the bundle-size
       measurement of its three tables under R1, at M1b with the `core`
       rewrite. `GraphemeBreakTest.txt` for the pinned version runs in full.
+      *Done: the generator and pin are §T16 (D161), the bundle measurement is
+      §T18.2 and §T19.2, and `corpus/accept/graphemes` is the test file in full
+      (§T19). Ticked 2026-09-13.*
 - [ ] **`geng.lock` and the `name`-against-directory check** (D76) land with
       the package manager, before the first package is published.
-- [ ] **JS bundle size under R1.** Monomorphizing everywhere is unmeasured until
+- [x] **JS bundle size under R1.** Monomorphizing everywhere is unmeasured until
       M1b ships and may need a fast follow. Accepted knowingly rather than
       mitigated in advance.
       *__First numbers__ (§G27.5, 2026-09-08). On every corpus case where the
@@ -386,6 +394,14 @@ from a run.
       where the question is actually asked and where the table has to be
       produced again. It also does not measure R1's other position, which
       (D126) has no producer to erase.*
+
+      *__Measured again with `core` rewritten, and closed__ (`m1b-classes.md`
+      §G47.6, 2026-09-13). Over all 60 accept cases the fork runs, specialization
+      changes total bytes by −0.23% (gzip +0.10%), and 49 programs shrink while 11
+      grow, by at most 2.3%. With all three passes the median program grows 0.9%
+      and the largest 4.9%. The risk this entry accepted is measured, and it is
+      small.*
+
 - [x] **Frontend determinism audit.** Every `Map`/`Set` traversal in
       `compiler/src/` that can affect Core output becomes an ordered traversal
       (`core.md` C6). Part of M1a — the golden test is noise without it. *Done
@@ -411,7 +427,9 @@ from a run.
 - [ ] **Specialization is written twice**, once in Haskell at M1b and once in
       Geng at M2 (`core.md` C11). The one accepted duplication in the plan.
       *The Haskell half landed 2026-09-08 — `Core/Pass/Specialize.hs`, §G27. It
-      is 480 lines, which is the size the M2 port has to be budgeted at.*
+      is 480 lines, which is the size the M2 port has to be budgeted at.* *It is
+      637 lines as of 2026-09-13, after D140's built witnesses and the rest of
+      the class work; that is the budget now.*
 
 ### M1a — the formatter
 
@@ -1626,7 +1644,7 @@ from a run.
       `accept/identifier-letters` is green on all five targets, and
       `accept/identifier-letters-unicode-17` on the four that have the pin.*
 
-- [ ] **A `\u{...}` escape may name a surrogate, and the two frontends now
+- [x] **A `\u{...}` escape may name a surrogate, and the two frontends now
       disagree about it** (§T12.4, 2026-09-12). The Haskell parser accepts
       `"\u{D800}"` and emits a lone surrogate — the "related question" at the end
       of `docs/upstream/compiler-u-ffff-becomes-a-surrogate-pair.md` — and
@@ -1658,6 +1676,12 @@ from a run.
       **filed 2026-09-12 as core#149**. C8's `Maybe` is Geng's answer and predates the
       discovery by a milestone.
 
+      *__Decided and built as D167__ (`m1b-str.md` §T24.1, 2026-09-13). The
+      Haskell parser refuses a surrogate escape with the same `BAD UNICODE ESCAPE`
+      as one past `10FFFF`, so the two frontends agree. `reject/escape-surrogate`
+      is the case, under a new feature `scalar-value-escapes`. `Json.Decode` still
+      produces lone surrogates, so D160 stays.*
+
 - [ ] **`geng/regex` does not exist** (`portable-core.md` P2, P9;
       `m1b-str.md` §T23.4, 2026-09-13). `String.Regex` left `core` with no
       caller left in the tree, so nothing is broken. But a Geng program has no
@@ -1682,6 +1706,16 @@ from a run.
 
       None of them decides what a program means. The first is the one to
       probe.
+
+      *__Probed__ (`m1b-str.md` §T24.5, 2026-09-13), and it found a different
+      problem. `Build.hs`'s check is unreachable from `geng make`. The rule that
+      matters is `compiler-node`'s `Compiler.Outline`: source file names must be
+      ASCII letters and digits with no `_`, so `module A_b`, `module A中` and
+      `module Ǆa` parse but no project can contain them. Stock 0.6.6 is the same.
+      Which rule module names should follow is __a language decision for the
+      review__. The leaning is ASCII module names, refused by the parser with a
+      reason, because a module name is a file name and file systems disagree about
+      Unicode normalization.*
 
 - [ ] **The formatter carries a second, hand-written definition of
       "printable"** (§T19.5, 2026-09-12). `gren-format-lib`'s
@@ -1708,7 +1742,7 @@ from a run.
       a shared definition, and whether a formatter is allowed to depend on the
       Unicode version at all, since a pin bump would then reformat sources.
 
-- [ ] **Every node program ships the 10 KB lowercase table for a five-letter
+- [x] **Every node program ships the 10 KB lowercase table for a five-letter
       ASCII string** (§T17.3, 2026-09-12). `gren-lang/node`'s
       `Node.platformFromString` and `archFromString` call `String.toLower` on
       `process.platform` and `process.arch`, which since §T17 reaches the
@@ -1731,6 +1765,12 @@ from a run.
       exists to end. **Or nothing**, and R1's number is what it is. The
       measurement is here so the choice is made against a number.
 
+      *__Done__ (`m1b-str.md` §T24.3, 2026-09-13): the first of the three ways out.
+      Both `toLower` calls are deleted from vendored `node`, since `process.platform`
+      and `process.arch` are documented lowercase. A node program that trims a string
+      went from 139,079 B to 123,593 B with `--optimize`, and `lowerRuns` is no
+      longer in it.*
+
 - [ ] **`a < b` at `Int` allocates a closure per comparison when the specializer
       is off** (§T16.2, 2026-09-12). `a < b` emits
       `A2(Basics$lt($i$Ord$Int), a, b)`: the dictionary application builds a
@@ -1749,7 +1789,14 @@ from a run.
       is a default rather than a pass, which is a `core.md` question and not
       `m1b-str.md`'s.
 
-- [ ] **`String.toArray` and `Array.pushLast` are O(n) per element** (§T16.2's
+      *__The runtime cost is measured__ (`m1b-classes.md` §G47.5, 2026-09-13). With
+      no passes, a loop of `<` is 5.5× stock and a `Dict` 2.4×. With `specialize`,
+      1.26× and 1.06×. §G47.7 recommends that `specialize` is on by default, since
+      §G47.6 finds it costs no bundle size. It is not flipped, because that
+      redefines what `geng-hs` tests and D41 moves the passes to a Geng program at
+      M2. __For the review.__*
+
+- [x] **`String.toArray` and `Array.pushLast` are O(n) per element** (§T16.2's
       neighbourhood, 2026-09-12, and stock's as much as the fork's).
       `Array.pushLast` is `splice1`, which is `toSpliced`, which copies; and
       `String.toArray` is `foldl Array.pushLast []`, so turning a 1 KB string
@@ -1783,6 +1830,17 @@ from a run.
       `Dict.keys`, `Dict.values` and two more folds in `Dict.gren` are the same
       `foldl Array.pushLast []`, and nothing prevents the same conversion now.*
 
+      *__`Dict`'s four folds are converted too__ (`m1b-str.md` §T24.4, 2026-09-13).
+      What is left is `Array.partition`, which cannot use `Array.Builder` from inside
+      `Array`, and it has its own entry below.*
+
+- [ ] **`Array.partition` copies per element** (`m1b-str.md` §T24.4,
+      2026-09-13). It folds with `pushLast` into two arrays, which D163's
+      reasoning says is quadratic. `Array.Builder` imports `Array`, so `Array`
+      cannot build through it. The fix is a kernel `partition` (C13 has the
+      `tr_` row for it) or moving the transient's three functions below `Array`.
+      Not measured, and nothing in the corpus partitions a large array.
+
 - [ ] **The REPL and an incomplete `case` print a `Char` as a number**
       (D159, §T12.2, 2026-09-12). `'x'` prints `120 : Char` and
       `String.toArray "hi"` prints `[104, 105] : Array Char`. The kernel's
@@ -1800,10 +1858,59 @@ from a run.
 
 ### M1b — classes, the milestone's spine
 
-- [ ] **Classes in the Haskell frontend** — `DESIGN.md` §9's seven verbs, and
+- [x] **Classes in the Haskell frontend** — `DESIGN.md` §5's seven verbs, and
       `docs/m1b-classes.md` is the brief (2026-09-07). §G12's six proposals
       were taken the same day as **D111–D116** (§G13); verbs 1 and 2 are what
       is being built.
+
+      *__All seven verbs are done__ (ticked 2026-09-13, found by the pre-M2
+      audit of this register). Parse (§G17), `SuperType` replaced (§G18,
+      D120), witnesses (§G23), `Eq`/`Ord`/`Inspect` derive (§G25, §G37, §G42,
+      §G43), defaulting (§G28), specialization (§G27), and `core` rewritten
+      against the classes (§G29–§G39), `Int` (`m1b-int.md` §I20) and `String`
+      (`m1b-str.md` §T23). What the class work still owes is in its own
+      entries below — §0's ambiguity error first. The paragraphs from the brief
+      that follow were filed under the `push.sh` entry until the same day.*
+
+      *__The two ends are in opposite states__ (§G1). Core is finished:
+      `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
+      and `TForall ![Name] ![Constraint] !Type` all exist, are pretty-printed,
+      are in `v5.proto` and round-trip through the wire codec — and
+      `Core/Lower/Module.hs:76` fills `_moduleClasses` and `_moduleInstances`
+      with `[]` while `Core/Lower/Type.hs:70` emits `TForall vars [] …` under a
+      comment saying M1b is when that changes. The milestone fills three empty
+      lists. The frontend, meanwhile, does not parse `=>` at all: the probe
+      fails in the __parser__ with `EXPECTING DEFINITION`, one layer earlier
+      than "typechecker surgery" suggests.*
+
+      *__Measured__ (§G2): `SuperType` is __106 references across seven files__,
+      one of them the fork's own `Core/Lower/Type.hs` — "replace the enum" is
+      106 sites, not a data-type swap. `core` is 30 modules and 15,421 lines,
+      and the three magic type variables appear __246 times across 20 of
+      them__. There is __no defaulting anywhere__ in `Type/`, so `classes.md`
+      §0's rule is new machinery rather than an extension. *(Built 2026-09-08,
+      §G28: about sixty lines in `Type/Solve.hs` and one function in
+      `Type/Class.hs`, which is the size §G4 predicted — the cost was the
+      placement, not the code.)* And every syntax
+      addition lands __twice__, because `compiler-common` is a second frontend
+      of 4,950 lines that `harness/fmt.py` holds to agreement (D86).*
+
+      *__The one forced ordering__ (§G5): verb 7 cannot be split from verb 2.
+      The moment `SuperType` stops meaning `number`, all 246 sites in `core`
+      are compile errors, and `core` is what the compiler is built against —
+      so there is a window in which nothing builds, and the plan is to make it
+      short rather than to pretend it is avoidable.*
+
+      *__Two things the brief found that were not written down__: instances are
+      __global, not exported__, so `Gren.Interface`'s four restricted maps have
+      no shape for them and the instance environment is the transitive closure
+      of dependencies — which is sound at M1b only because §8.3 rejects
+      third-party instances, making that restriction load-bearing rather than
+      conservative (§G6). And two of the corpus's nine divergences —
+      `float-eq-total`, `float-nan-dict-key` — are __`Ord` questions, not D2
+      ones__, and will otherwise look like they are waiting on the integer
+      rewrite (§G8).*
+
 
       *__The six__ (§G13). A constraint is a qualified annotation, not a type
       (D111) — `Can.Annotation`'s `FreeVars = Map Name ()` becomes
@@ -2099,7 +2206,7 @@ from a run.
       than picked, which is verb 6's. A single message would tell someone to
       change a program that is correct.*
 
-- [ ] **A resolved constraint is not enforced** (§G21.3, 2026-09-07), and what
+- [x] **A resolved constraint is not enforced** (§G21.3, 2026-09-07), and what
       it waits on is __verb 7__, more specifically than D113 made it sound.
       `Solve.srcTypeToVariable` still reads the variable's name rather than its
       constraint list, not because the list is empty — it no longer is — but
@@ -2260,7 +2367,7 @@ from a run.
       (§G41.3). `Bytes` and `Array.Builder` are left with none deliberately;
       the item below is what `Ord` for all of them waits on.
 
-- [ ] **No gate formats a multi-constraint instance head** (§G41.5,
+- [x] **No gate formats a multi-constraint instance head** (§G41.5,
       2026-09-09). `harness/fmt.py` formats the corpus, the `core-golden`
       probes and the benches, and §8.3's gate makes every corpus case
       third-party, so no corpus source may contain an `instance` at all. The
@@ -2271,6 +2378,10 @@ from a run.
       `core`'s sources, and the second is the stronger check — formatting is
       already allowed to change a file, so the 30-odd unformatted modules in
       `core` are not an obstacle.
+
+      *__Done__ (`m1b-classes.md` §G47.4, 2026-09-13). The stronger of the two fixes:
+      `harness/fmt.py` reads `core/src` as a fourth tree and runs the three
+      source-level checks on all 40 modules.*
 
 - [ ] **`compare` at a primitive still runs a type dispatch** (§G40.7,
       2026-09-09). The `Eq` half of `Gren/Kernel/Utils.js` is deleted; the `Ord`
@@ -2363,6 +2474,12 @@ from a run.
       `-0.0 == 0.0`, so it is probably right — but it is a semantic change
       nobody has decided and `String.fromFloat` makes it visible. One corpus row
       either way, and A6's `absChecked` will want to live wherever this lands.
+
+      *__Not small, it turns out__ (`m1b-classes.md` §G47.8, 2026-09-13). The generic
+      `Math.abs` cannot produce IEEE's `abs -0.0 == 0.0`: without a literal zero at
+      `Num a` (D149), every formula without one breaks `minInt`, an unsigned type
+      or `-infinity`. It needs either `abs` as a method with `f64_abs`, or `Num`
+      gaining `fromInt`. __For the review__, beside D149.*
 
 - [x] **Ryu, which is R5's `Float` row and `String.fromFloat`'s at once**
       (§G43.4, 2026-09-09). `inspect` at a `Float` renders `nan`, `infinity`,
@@ -2604,7 +2721,7 @@ from a run.
       below. `corpus/accept/inspect-core-types` is fifteen rows over the seven
       that did.*
 
-- [ ] **`String.fromFloat` writes a NaN that `String.toFloat` cannot read**
+- [x] **`String.fromFloat` writes a NaN that `String.toFloat` cannot read**
       (§Y4, 2026-09-09, and Geng's own question as of the same day).
       `String.fromFloat (0.0 / 0.0)` is `"NaN"` and `String.toFloat "NaN"` is
       `Nothing`, so the pair does not compose on the one `Float` value nothing
@@ -2632,6 +2749,11 @@ from a run.
       `fromFloat` does not — so it is not a defect unless the round trip is
       taken as the stronger contract, which is the same question.
 
+      *__Fixed as D168__ (`m1b-str.md` §T24.2, 2026-09-13). `toFloat "NaN"` is `Just`
+      a NaN, and every other NaN-making string is still refused.
+      `accept/float-string-round-trip` checks it, with stock's refusal recorded as a
+      divergence. The `-0.0` half stays as §Y4 decided and the case pins it.*
+
 - [ ] **`Json.Encode.Value` has no `Inspect` instance, so
       `Json.Decode.Error` does not derive** (§G44.2, 2026-09-09). The obvious
       rendering is `Json.Encode.encode 0 value` — the compact JSON text, which
@@ -2644,7 +2766,7 @@ from a run.
       `Json.Decode.errorToString` is the tool for this today, so nothing
       regresses by waiting.
 
-- [ ] **Whether `Inspect.arg` parenthesizes a leading `-`** (§G44.3,
+- [x] **Whether `Inspect.arg` parenthesizes a leading `-`** (§G44.3,
       2026-09-09). `arg` parenthesizes on a top-level space, and `-300` has
       none, so `inspect (Time.Offset -300)` is `Offset -300` — which parses as
       subtraction. R5 promises a pinned, byte-identical, readable line and not
@@ -2654,6 +2776,11 @@ from a run.
       one place the rule was decided by implication, and because Ryu adds
       `-infinity` to the same category.
       `corpus/accept/inspect-core-types` pins the current answer.
+
+      *__It was already decided__ (`m1b-classes.md` §G47.8, 2026-09-13):
+      `representation.md` R5's bullet "A negative number as a constructor argument is
+      not parenthesized" says so and gives the reason. `-infinity` falls under the
+      same rule, measured: `inspect (Just (-1 / 0))` is `Just -infinity`.*
 
 - [x] **`Debug.toString` is still there** (§G43.6, 2026-09-09).
       `syntax.md` S8 and D66 say it goes and D16 says `inspect` replaces it.
@@ -2757,13 +2884,17 @@ from a run.
       move a `debug_log`, and the lowering is not a pass. The case has to be
       about a loop, as S10 says, or it tests C6 and fails.*
 
-- [ ] **`NO INSTANCE` at a function says "compare" whatever the class is**
+- [x] **`NO INSTANCE` at a function says "compare" whatever the class is**
       (§G46.4, 2026-09-12). `corpus/reject/debug-log-at-a-function` records the
       message `Reporting/` gives for `Inspect (Int -> Int)`: "A function has no
       structure to compare, and no `instance Inspect` can give it one." The
       sentence was written for `Eq` (§G39), where it is exact, and `inspect`
       compares nothing. The fix is a class-specific clause rather than a shared
       one, and it moves a recorded expectation, so it is its own change.
+
+      *__Done__ (`m1b-classes.md` §G47.2, 2026-09-13). `Eq` and `Ord` compare,
+      `Inspect` shows, and another class is told there cannot be an instance.
+      `reject/debug-log-at-a-function` moves by those words.*
 
 - [ ] **`Ord` for `Dict` and `Set`** (§G42.5, 2026-09-09). §G41 wrote their
       `Eq` and `classes.md` §2.5 names `Eq` and `Ord` together; both are
@@ -2774,7 +2905,7 @@ from a run.
       §2.2, which is why this is registered rather than guessed. `Bytes` and
       `Array.Builder` are the same question with a likelier answer of "none".
 
-- [ ] **§7's function-component bullet has no corpus case** (§G42.5,
+- [x] **§7's function-component bullet has no corpus case** (§G42.5,
       2026-09-09). "A record with a function field derives none of the three
       classes, and the error names the field."
       `Error.DeriveComponentIsFunction` does name it, for `@derive(Eq)` and now
@@ -2783,6 +2914,10 @@ from a run.
       different case again: a transparent type with a function field derives
       *nothing* and there is nobody to report to, so what says so is a missing
       instance where someone used one (§G37's split).
+
+      *__Written__ (`m1b-classes.md` §G47.3, 2026-09-13), as
+      `reject/derive-function-field`. The error names the field now (the field `run`
+      of argument 1) rather than only the argument, which is what §7 asked for.*
 
 - [x] **`Inspect` has no module to declare it in** (§G24.3, 2026-09-08).
       `inspect : a -> String` and `Basics` cannot name `String`, because
@@ -3005,7 +3140,7 @@ from a run.
       deliberately; do it if `++` shows up in a profile, and do it for
       `Array a`'s `.concat` at the same time.
 
-- [ ] **What `Ord` costs at runtime is not measured** (§G29.8, 2026-09-08).
+- [x] **What `Ord` costs at runtime is not measured** (§G29.8, 2026-09-08).
       Every `<` is a `compare` and an `Order` now, `Array.sort` is
       `sortWith compare` rather than the kernel's structural sort, and comparing
       two arrays is a Gren loop rather than `_Utils_cmp`. The specializer removes
@@ -3020,6 +3155,13 @@ from a run.
       count at the price of an allocation per element, and which is better is a
       measurement rather than a preference.*
 
+      *__Measured__ (`m1b-classes.md` §G47.5, 2026-09-13; `bench/ord-cost`). Against
+      stock, specialized: `Array.sort` 1.39×, `sortBy` 1.43×, a `<` loop 1.26×, a
+      `Dict` 1.06×. The sort constant is the Gren merge loop, not the dispatch.
+      Decorating `sortBy` by hand is no faster (4.25 ms against 4.11 ms), so
+      `sortBy` stays as it is. The unspecialized numbers are what §G47.7's
+      recommendation rests on.*
+
 - [x] **`Array` has no `Eq` instance** (§G29.9, 2026-09-08). `Ord (Array a)`
       exists because `comparable` admitted an array of comparables; its `Eq`
       twin was not written because nothing needs it yet. `@derive(Eq)` on a type
@@ -3031,7 +3173,7 @@ from a run.
       element walk that stops at the first difference — which `Ord`'s cannot do,
       because it has to say which way round the difference goes.*
 
-- [ ] **§0's ambiguity error is not built** (§G28.5, 2026-09-08). A variable
+- [x] **§0's ambiguity error is not built** (§G28.5, 2026-09-08). A variable
       that is unresolved and __not__ defaultable — an ambiguous `appendable`, or
       a user class alone — is left as it is rather than reported. Nothing
       produces one today: a declared class's constraint never reaches the
@@ -3046,7 +3188,12 @@ from a run.
       suggested fix — write the context down — works. The message §0 asks for
       is still owed.*
 
-- [ ] **An inferred closed constraint does not reach Core** (§G33.5,
+      *__Built as D166__ (`m1b-classes.md` §G47.1, 2026-09-13). `AMBIGUOUS TYPE`
+      names the variable and the class for a variable no signature names, which is
+      `inspect []` and `empty = Set.fromArray []`. A rigid variable keeps
+      `UNCONSTRAINED TYPE VARIABLE`. `reject/ambiguous-type` holds all three.*
+
+- [x] **An inferred closed constraint does not reach Core** (§G33.5,
       2026-09-08). `countDown`'s published annotation says `(Num a, Ord a) =>`
       and its `Core.TForall` names only `Ord`, because `Core.Lower` reads the
       elaborator's answer and the elaborator only ever sees open classes. Not a
@@ -3055,6 +3202,12 @@ from a run.
       quantifier at all — but half a context reaching Core is worse to explain
       than none of it. The closed half is on the solved annotation, so what is
       missing is a merge, at the one place that has both.
+
+      *__Closed by D144__ (`m1b-int.md` §I11.2), which merged the solved
+      closed constraints into what `Core.Lower` reads.
+      `harness/core-golden/accept/inferred-constraint/Helper.core` says
+      `forall number. (Basics.Num number, Basics.Ord number) => …` now. The
+      box was left open by oversight and ticked 2026-09-13.*
 
 - [ ] **A signature may promise more than it delivers, in dead code** (§G33.1,
       2026-09-08). `f : a -> Bool` with an unused `let g y = x <= y` in its body
@@ -3131,6 +3284,12 @@ from a run.
       pairing — 3.0.0 no longer has the types the formatter needs — and against
       the real parser **4 of 419** fixtures fail.
 
+      *__Folded into the `Int` section's "`gren-format-lib`'s own test suite
+      cannot build in this checkout"__ (2026-09-13). The suite has not built
+      since D131, so these four cannot be seen until that entry closes; this
+      one records what the suite will say when it runs again, and is not
+      separate work.*
+
       *__They are not the class work's.__ The experiment is running the
       unmodified formatter against each parser in turn: 415/415 against
       registry 3.0.0, 411/415 against the `geng` branch. The four are
@@ -3170,45 +3329,6 @@ from a run.
       checkouts are now cloned from `git@github.com:` and an existing https
       origin is corrected in place, since these two predate the rule. A fork's
       origin is left exactly as found.*
-
-      *__The two ends are in opposite states__ (§G1). Core is finished:
-      `ClassDecl`, `InstanceDecl`, `Constraint = CClass`, `Openness`, `Origin`
-      and `TForall ![Name] ![Constraint] !Type` all exist, are pretty-printed,
-      are in `v5.proto` and round-trip through the wire codec — and
-      `Core/Lower/Module.hs:76` fills `_moduleClasses` and `_moduleInstances`
-      with `[]` while `Core/Lower/Type.hs:70` emits `TForall vars [] …` under a
-      comment saying M1b is when that changes. The milestone fills three empty
-      lists. The frontend, meanwhile, does not parse `=>` at all: the probe
-      fails in the __parser__ with `EXPECTING DEFINITION`, one layer earlier
-      than "typechecker surgery" suggests.*
-
-      *__Measured__ (§G2): `SuperType` is __106 references across seven files__,
-      one of them the fork's own `Core/Lower/Type.hs` — "replace the enum" is
-      106 sites, not a data-type swap. `core` is 30 modules and 15,421 lines,
-      and the three magic type variables appear __246 times across 20 of
-      them__. There is __no defaulting anywhere__ in `Type/`, so `classes.md`
-      §0's rule is new machinery rather than an extension. *(Built 2026-09-08,
-      §G28: about sixty lines in `Type/Solve.hs` and one function in
-      `Type/Class.hs`, which is the size §G4 predicted — the cost was the
-      placement, not the code.)* And every syntax
-      addition lands __twice__, because `compiler-common` is a second frontend
-      of 4,950 lines that `harness/fmt.py` holds to agreement (D86).*
-
-      *__The one forced ordering__ (§G5): verb 7 cannot be split from verb 2.
-      The moment `SuperType` stops meaning `number`, all 246 sites in `core`
-      are compile errors, and `core` is what the compiler is built against —
-      so there is a window in which nothing builds, and the plan is to make it
-      short rather than to pretend it is avoidable.*
-
-      *__Two things the brief found that were not written down__: instances are
-      __global, not exported__, so `Gren.Interface`'s four restricted maps have
-      no shape for them and the instance environment is the transitive closure
-      of dependencies — which is sound at M1b only because §8.3 rejects
-      third-party instances, making that restriction load-bearing rather than
-      conservative (§G6). And two of the corpus's nine divergences —
-      `float-eq-total`, `float-nan-dict-key` — are __`Ord` questions, not D2
-      ones__, and will otherwise look like they are waiting on the integer
-      rewrite (§G8).*
 
 ### M1b — resource safety in `Task`
 

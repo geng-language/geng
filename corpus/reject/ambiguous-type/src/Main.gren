@@ -1,0 +1,36 @@
+module Main exposing (main)
+
+-- `classes.md` §0: a variable that is unresolved and not defaultable is an
+-- ambiguity error naming the variable and the constraint that could not be
+-- discharged. Two ways to write one:
+--
+-- - `inspect []`, §0's own example: the element type of the empty array is
+--   decided by nothing, and `Inspect` alone gives §0's rule no numeric class to
+--   default.
+-- - `Set.fromArray []` as an unannotated value: a value's context is not
+--   inferred (D137), so the `Ord` it needs is nobody's to supply.
+--
+-- Until 2026-09-13 both reported `UNCONSTRAINED TYPE VARIABLE`, whose advice —
+-- write the context in the enclosing signature — does not fit a variable that no
+-- signature names. `rigid` below is that error's case and keeps it.
+
+import Set
+
+
+shown : String
+shown =
+    inspect []
+
+
+empty =
+    Set.fromArray []
+
+
+rigid : a -> String
+rigid x =
+    inspect x
+
+
+main : String
+main =
+    shown

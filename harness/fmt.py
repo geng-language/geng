@@ -10,7 +10,7 @@ bundle, not the standalone `gren-format` the formatting library also backs. The
 gate predates the subcommand by one commit and ran against the standalone until
 it existed; testing the tool that ships is the point of the gate.
 
-    ./harness/fmt.py                  # every corpus case, probe and bench
+    ./harness/fmt.py                  # every corpus case, probe, bench and core module
     ./harness/fmt.py -f string        # only sources whose path contains this
     ./harness/fmt.py -v               # show the diffs
     ./harness/fmt.py --fmt-bin PATH   # a different front-end build
@@ -51,6 +51,14 @@ report back would be testing the recording, not the formatter.
 
 Benches get 1 to 3 as well: they have no goldens, but they are the only
 programs here with ports, effect managers and a real flags decoder in them.
+
+So does `core`'s own source (`m1b-str.md` §T24). §8.3's gate makes every
+corpus case third-party, so no corpus source may declare a class or an
+instance, and `core` is the only place the syntax of either is written:
+`instance (Eq k, Eq v) => Eq (Dict k v)` was checked by hand once and nothing
+said so again. Formatting is allowed to change a file, so the modules in `core`
+that are not already formatted are not an obstacle; that it parses, that
+`--check` agrees, and that a second pass changes nothing are what is asked.
 """
 
 from __future__ import annotations
@@ -72,9 +80,13 @@ WORK = REPO / ".harness-work" / "fmt"
 # build` in that checkout produces it.
 DEFAULT_FMT = REPO / "vendor" / "gren-lang" / "compiler" / "app"
 
-# What gets mirrored and formatted. The first two carry goldens; the third does
-# not and is here for its syntax.
-TREES = ("corpus", "probe", "bench")
+# What gets mirrored and formatted. The first two carry goldens; the other two do
+# not and are here for their syntax.
+TREES = ("corpus", "probe", "bench", "core")
+
+# `core`'s sources: the one tree that may declare a class or an instance, since
+# §8.3's gate makes every corpus case third-party.
+CORE_SRC = REPO / "vendor" / "gren-lang" / "core" / "src"
 
 # Sources the formatter cannot parse yet, with the issue that says why.
 KNOWN = HERE / "fmt-known.txt"
@@ -149,6 +161,8 @@ def mirror(dest: Path) -> dict[str, Path]:
         ignore=shutil.ignore_patterns("gren_packages", ".gren", "app", "out*"),
     )
     roots["bench"] = dest / "bench"
+    shutil.copytree(CORE_SRC, dest / "core", ignore=shutil.ignore_patterns("*.js"))
+    roots["core"] = dest / "core"
     return roots
 
 

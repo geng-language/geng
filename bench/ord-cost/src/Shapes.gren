@@ -1,0 +1,134 @@
+module Shapes exposing (Model(..), run, work, ints, records)
+
+{-| What `Ord` costs at runtime (`docs/open-items.md`, "What `Ord` costs at
+runtime is not measured"; `docs/m1b-str.md` §T24 is where the numbers are
+read).
+
+Since D131 every `<` is a call to `compare` that answers an `Order`, `Array.sort`
+is `sortWith compare` rather than the kernel's structural sort, and
+`Array.sortBy` computes **two** keys per comparison where the kernel's computed
+one per element. These are the shapes that separate those costs:
+
+  - `SortInts` — `Array.sort` over `Int`s.
+  - `SortBy` — `Array.sortBy .key` over records: the two-keys-per-comparison
+    shape.
+  - `Decorated` — the same sort, written as decorate, `sortWith` on the pair,
+    undecorate: one key per element, at the price of an allocation per element.
+  - `LessThan` — a loop that does nothing but `<` at `Int`.
+  - `DictInts` — `Dict.set` of every value, then `Dict.get` of every value.
+
+The sources compile against stock Gren's `core` as well as the fork's, which is
+what makes a before-and-after possible: `README.md` builds the same files in a
+second directory against published `gren-lang/core`.
+
+-}
+
+import Array
+import Bitwise
+import Dict
+import Node
+import Stream
+import Task
+
+
+type Model
+    = SortInts
+    | SortBy
+    | Decorated
+    | LessThan
+    | DictInts
+
+
+{-| `n` scattered `Int`s below 65,536, the same on every run and every
+compiler. A multiplicative hash of the index rather than a generator, so that
+building the input is one `Array.initialize` and not a fold. `Bitwise.and`
+and not `modBy`, which is in `Math` on stock and `Basics` in the fork; `i * 40503`
+stays inside 32 bits for every `size` this bench uses.
+-}
+ints : Int -> Array Int
+ints n =
+    Array.initialize n 0 (\i -> Bitwise.and 0xFFFF (i * 40503 + 12345))
+
+
+records : Array Int -> Array { key : Int, name : String }
+records xs =
+    Array.map (\x -> { key = x, name = "r" }) xs
+
+
+work : Model -> Array Int -> Array { key : Int, name : String } -> Int
+work model xs rs =
+    when model is
+        SortInts ->
+            Array.sort xs
+                |> middle
+
+        SortBy ->
+            Array.sortBy .key rs
+                |> Array.map .key
+                |> middle
+
+        Decorated ->
+            rs
+                |> Array.map (\r -> { k = r.key, r = r })
+                |> Array.sortWith (\a b -> compare a.k b.k)
+                |> Array.map (\d -> d.r.key)
+                |> middle
+
+        LessThan ->
+            Array.foldl
+                (\x count ->
+                    if x < 32768 then
+                        count + 1
+
+                    else
+                        count
+                )
+                0
+                xs
+
+        DictInts ->
+            let
+                dict =
+                    Array.foldl (\x d -> Dict.set x x d) Dict.empty xs
+            in
+            Array.foldl (\x total -> total + Maybe.withDefault 0 (Dict.get x dict)) 0 xs
+                |> Bitwise.and 0xFFFF
+
+
+{-| The element halfway along, as the checksum: sorting wrong moves it. -}
+middle : Array Int -> Int
+middle sorted =
+    Array.get (Array.length sorted // 2) sorted
+        |> Maybe.withDefault -1
+
+
+run : String -> Int -> Int -> Model -> Node.SimpleProgram a
+run label size rounds model =
+    Node.defineSimpleProgram
+        (\env ->
+            let
+                xs =
+                    ints size
+
+                rs =
+                    records xs
+
+                total =
+                    loop model xs rs rounds 0
+            in
+            Node.endSimpleProgram
+                (label ++ " = " ++ String.fromInt total
+                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )
+
+
+loop : Model -> Array Int -> Array { key : Int, name : String } -> Int -> Int -> Int
+loop model xs rs n acc =
+    if n == 0 then
+        acc
+
+    else
+        loop model xs rs (n - 1) (Bitwise.and 0xFFFF (acc + work model xs rs))

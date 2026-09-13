@@ -1,0 +1,19 @@
+# targets: stock-gren
+# why: stock's `_String_toFloat` refuses "NaN", because the guard that turns
+# "cats" into `Nothing` is a NaN test, so the string `String.fromFloat` writes
+# for a NaN does not read back. Written up as
+# docs/upstream/core-fromfloat-nan-does-not-round-trip.md and reviewed
+# 2026-09-09 as not worth filing. Stock also writes `-0.0` as "0" rather than
+# "0.0" — its `fromFloat` is `Number.prototype.toString`, which R5's layout
+# replaced in the fork (`m1b-ryu.md` §Y10).
+# resolved-by: never for stock; done in the fork 2026-09-13 (D168, `m1b-str.md` §T24).
+toFloat "NaN" = Nothing
+round trip nan = Nothing
+round trip infinity = same
+round trip -infinity = same
+round trip 1.5 = same
+round trip 1.0e21 = same
+round trip 5.0e-324 = same
+toFloat "nan" = Nothing
+toFloat "cats" = Nothing
+fromFloat -0.0 = 0

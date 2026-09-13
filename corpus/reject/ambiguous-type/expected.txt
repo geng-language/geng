@@ -1,0 +1,46 @@
+-- AMBIGUOUS TYPE ------------------------------------------------ src/Main.gren
+
+`inspect` is a method of the `Inspect` class, and here it is used at this type:
+
+22|     inspect []
+        ^^^^^^^
+    Array b
+
+There is an `instance Inspect` for that, and using it means also having:
+
+    Inspect b
+
+Nothing in the program says what type `b` is, and an `instance Inspect` is
+picked by its type, so there is no way to choose one. Only a numeric variable
+takes a default type, and nothing makes `b` numeric.
+
+Giving the value a type says which: a signature on the definition, or on a `let`
+that holds the value.
+
+-- UNCONSTRAINED TYPE VARIABLE ----------------------------------- src/Main.gren
+
+`inspect` is a method of the `Inspect` class, and here it is used at the type
+variable `a`:
+
+31|     inspect x
+        ^^^^^^^
+I pick an instance from the type, and `a` does not say which one. Writing
+`Inspect a =>` in the signature of the definition this is in says that the
+caller supplies it.
+
+-- AMBIGUOUS TYPE ------------------------------------------------ src/Main.gren
+
+`fromArray` needs an `instance Ord`, and here it is used at the type variable
+`a`:
+
+26|     Set.fromArray []
+        ^^^^^^^^^^^^^
+Nothing in the program says what type `a` is, and an `instance Ord` is picked by
+its type, so there is no way to choose one. Only a numeric variable takes a
+default type, and nothing makes `a` numeric.
+
+Giving the value a type says which: a signature on the definition, or on a `let`
+that holds the value.
+
+
+Detected problems in 1 module.

@@ -18,7 +18,7 @@ frontends. **All six steps are done.**
 and they are left as written; the four questions that block the work are in §T9,
 of which the second and the third are answered.
 
-This is **verb 7's second half.** `DESIGN.md` §9's seventh verb is "rewrite
+This is **verb 7's second half.** `DESIGN.md` §5's seventh verb is "rewrite
 `core` against the new signatures, `Int` and `String`". The `Int` half is D2 and
 is finished (`m1b-int.md` §I10–§I20); this is the `String` half, and it is the
 last of M1b's spine that has no code. The corpus cases that still diverge on
@@ -2406,3 +2406,141 @@ fork has.** The encoding is still JavaScript's, which D8 always said it would
 be on JS. What a backend that is not JavaScript owes is §T6's: an API
 expressible in C13's fourteen `str_*` primitives. The parser rewrite was the
 last piece of `core` that needed a fifteenth.
+
+## T24 · The string register, closed out before the M2 review — **2026-09-13**
+
+These are the `String`-adjacent items from the same pre-M2 audit as
+`m1b-classes.md` §G47, small enough to finish rather than carry into the review.
+
+### T24.1 · D167 · A `\u{...}` escape names a scalar value, in both frontends
+
+> **D167: a source escape naming a surrogate, `\u{D800}` to `\u{DFFF}`, is a
+> compile error, the same `BAD UNICODE ESCAPE` as `\u{110000}`. The Haskell
+> parser now refuses what `compiler-common`'s already refused (§T12.4).**
+
+This was registered as a syntax decision, and D8 and C8 had already made it: a
+surrogate is half of a UTF-16 pair and not a character, and a `String` with a
+codepoint API has no use for half of one. The frontends disagreed only because
+`compiler-common`'s parser started asking `Char.fromCode` at step 1, and the
+Haskell parser's range check predates C8. The message now says why the range
+has a hole: "except D800 to DFFF: those are the halves of a UTF-16 surrogate
+pair, and half of one is not a character".
+
+§T22.3's finding still stands. `Json.Decode.string` of a `\uD834` escape
+still produces a lone surrogate, so D160 is still needed. What D167 removes is
+source code as a way to make one. `corpus/reject/escape-surrogate` is the case.
+It `requires` a new feature, `scalar-value-escapes`, because stock compiles
+the escape and a reject case there would have nothing to reject. It says
+`"parses": false`, because `compiler-common` refuses it at parse time and
+`fmt.py` has to know that.
+
+### T24.2 · D168 · `String.toFloat` reads what `String.fromFloat` writes
+
+> **D168: `String.toFloat "NaN"` is `Just` a NaN. Every other string the
+> kernel's `+` turns into NaN (`"nan"`, `"cats"`) is still `Nothing`.**
+
+`m1b-ryu.md` §Y4 gave `inspect` and `String.fromFloat` different contracts on
+the grounds that `fromFloat` writes what `toFloat` reads, and NaN broke that:
+`fromFloat` wrote `"NaN"` and `toFloat` refused it. The report of this was held
+back from upstream in review (`docs/upstream/core-fromfloat-nan-does-not-round-trip.md`),
+which left it as Geng's call. The fix is the three lines that report named: the
+exact string, accepted by name, ahead of the guard that correctly refuses
+everything else. The infinities already round-tripped, because `+"Infinity"`
+is not NaN.
+
+`corpus/accept/float-string-round-trip` checks the round trip for NaN, both
+infinities, `1.5`, `1.0e21` and the smallest subnormal. It also checks that
+`"nan"` and `"cats"` are still refused, and it pins the one thing the round
+trip deliberately does not carry: `fromFloat -0.0` is `"0.0"`. `toFloat`'s
+docstring says so. Stock refuses `"NaN"`, so the case records a divergence
+there.
+
+### T24.3 · Every node program no longer ships the case table
+
+§T17.3 measured `gren-lang/node`'s `platformFromString` and `archFromString`
+pulling the Unicode case-mapping tables into every node program, because each
+called `String.toLower` on `process.platform` or `process.arch`. Node documents
+both as fixed lowercase strings, so the call guarded against nothing. It is
+deleted from both functions, with a comment saying why.
+
+Measured on a node program whose only other string operation is `String.trim`,
+with `--optimize`:
+
+| | before | after |
+|---|---|---|
+| emitted bytes | 139,079 | **123,593** (−15,486, −11.1%) |
+| `lowerRuns` in the output | present | absent |
+
+The register listed two other ways out: an ASCII-only `toLower` in `core`, or
+leaving it alone. The first would start the two-spellings argument U2 exists to
+end. This fix touches neither `core` nor U2, and leaves only the two call sites
+changed.
+
+### T24.4 · `Dict`'s folds build through the transient
+
+`Dict.keys`, `Dict.values`, `merge`'s left-hand array and `Inspect (Dict k v)`
+were `foldl Array.pushLast []`, which D163's reasoning says is quadratic. They
+build through `Array.Builder` now, the same conversion as `String.toArray`.
+The builder starts empty rather than at `count dict`, because `count` walks the
+tree and a capacity hint is not worth a second walk. Not re-measured: §T21.2
+measured the same conversion. Behaviour is unchanged, and `accept/eq-at-a-dict`
+and `accept/inspect-core-types` are the cases that would say otherwise.
+
+`Array.partition` has the same shape, and `Array` cannot import `Array.Builder`,
+because `Array.Builder` imports `Array`. It is registered in `open-items.md`
+beside the `pushLast` entry.
+
+### T24.5 · Module names follow three rules, and that is a decision for the review
+
+`open-items.md`'s "three places in the Haskell tree still ask `Data.Char`"
+named `Build.hs`'s module-name check as the one to probe. The probe found
+something different from what the entry predicted. The Haskell check is
+unreachable from `geng make`: the front end in `compiler-node` names the files
+itself. And a module name answers to **three** rules, not two:
+
+| rule | where | `A_b` | `A中` | `Ǆa` |
+|---|---|---|---|---|
+| the parser's `module` declaration | `Compiler.Parse.Variable.upperCase`, `Parse/Variable.hs` (D165) | accepts | accepts | accepts |
+| a source file's name | `compiler-node`'s `Compiler.Outline`, via `Compiler.ModuleName.fromString` | **refuses** | **refuses** | **refuses** |
+| a path on the command line | `builder/src/Build.hs`'s `isGoodName` — read, not probed, since `geng make` never reaches it | accepts | GHC's `isAlphaNum` | GHC's `isUpper` |
+
+The second rule is ASCII letters and digits with no `_`, and it refuses every
+file in the project when one file breaks it ("would suggest a module name like
+`A_b`, but this is not a valid module name"). So a module the parser accepts
+cannot exist in a project. **Stock `gren` 0.6.6 behaves identically**, measured
+on `A_b`, `Aé` and `Ǆa`.
+
+This is not fixed here because the fix is a language decision: which rule
+module names follow. A module name is a file name, and file systems disagree
+about case and about Unicode normalization (macOS's NFD against everyone
+else's NFC). That is an argument for **ASCII module names**, enforced by the
+parser with a message that says why, and not for widening `Compiler.Outline`
+to match the parser. That is the leaning. It is registered for the review,
+with the probe and not an upstream report, since the report depends on the
+decision.
+
+### T24.6 · What the gates say, for this section and `m1b-classes.md` §G47
+
+- `harness/run.py`: **425 case-runs, 15 known divergences, no failures, 57
+  skips**. That is §T23.5's 405 plus four new cases on five targets:
+  - `accept/float-string-round-trip` diverges on `stock-gren`, recorded.
+  - `reject/ambiguous-type` and `reject/derive-function-field` are skipped on
+    stock (`classes`).
+  - `reject/escape-surrogate` is skipped on stock (`scalar-value-escapes`).
+- `harness/core-golden.py`: 64 items after `--update`. No existing case's
+  `Case.core` moved.
+  - `deps.sha256` moved for `Dict` and `node`'s `Node`.
+  - Link summaries moved for two reasons, and only those. Every node program
+    lost `String.toLower`'s bindings (`String.fromArray` and `String.pushLast`
+    are off `missing` in 57 and 55 of them).
+  - The programs that reach `Dict.keys`, `values`, `merge` or `inspect` gained
+    §T21.1's three `Array.Builder` kernel names.
+- `harness/fmt.py`: 167 sources, which is the corpus, the probes, the benches
+  and now `core`'s 40 modules. All parse, `--check` agreed on all 167, all 167
+  are idempotent, and formatting changed no Core.
+- `harness/wire.py`: 130 modules, and the encoding grows by 3,104 B.
+  `harness/cache.py`: 63 checked, 0 failed. `harness/repl.py`: twenty known
+  divergences, unmoved. `harness/spike.py`: 7 of 7.
+- `devbox run test` in the fork: 371 examples, 0 failures. `ResolveSpec`
+  matches the new `Ambiguous` constructor, which `witnessFor` never returns.
+  Ormolu passes on every changed Haskell file.
