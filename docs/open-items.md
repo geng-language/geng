@@ -1486,8 +1486,8 @@ from a run.
       carries ICU 74.2 and Unicode 15.1. Two runtimes, one machine, two answers.
       That is U2's argument as a fact rather than a prediction.*
 
-      *__A second upstream report came out of it__, and it is __waiting for
-      review__: `words ""` is `[ "" ]` on stock — one word, and that word is
+      *__A second upstream report came out of it__, __filed 2026-09-12 as
+      core#151__: `words ""` is `[ "" ]` on stock — one word, and that word is
       empty — because `str.trim().split(/\s+/g)` funnels every whitespace-only
       input into `"".split`. It is a defect rather than a choice because `words`
       drops empty pieces everywhere else, so every caller may assume a word is

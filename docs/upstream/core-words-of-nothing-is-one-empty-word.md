@@ -4,7 +4,8 @@
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** `2026-09-12-words-of-nothing`; `./run.sh` prints the rows
 below.
-**Filed:** not yet.
+**Filed:** 2026-09-12 as
+[core#151](https://github.com/gren-lang/core/issues/151).
 
 ## Summary
 

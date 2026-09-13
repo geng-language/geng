@@ -1322,13 +1322,13 @@ It is a defect rather than a choice because `words` drops empty pieces
 everywhere else: `words " a "` is `[ "a" ]` and a run of whitespace between two
 words does not produce an empty word between them, so every caller may assume a
 word is non-empty, and exactly one input breaks that assumption.
-`docs/upstream/core-words-of-nothing-is-one-empty-word.md` is the report and it
-is **waiting for review**; the runnable reproduction is
+`docs/upstream/core-words-of-nothing-is-one-empty-word.md` is the report,
+**filed 2026-09-12 as core#151** after review; the runnable reproduction is
 `~/prj/gren-bug-reports/2026-09-12-words-of-nothing`. The fork answers `[]`.
 
-Nothing in the tracker covers it — `gh issue list` over `gren-lang/core` has
-`core#144` on `String.Parser.keyword` and `core#55` on `split`'s capture groups,
-and neither is this.
+The tracker was checked first and nothing in it covered this — `gh issue list`
+over `gren-lang/core` has `core#144` on `String.Parser.keyword` and `core#55` on
+`split`'s capture groups, and neither is it.
 
 Five rows went into `accept/string-trim-whitespace` for it rather than into a
 case of its own, because `trim` and `words` read the same table and the rows
