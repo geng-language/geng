@@ -1,0 +1,95 @@
+module Case exposing (results)
+
+{-| The three functions D8 puts on grapheme clusters, at the inputs
+`GraphemeBreakTest.txt` does not have.
+
+`accept/graphemes` is that file in full and it is the whole of the boundary
+specification — but it is a file of boundaries, so every line in it has at least
+one character, and it asks nothing of `graphemeLength` or `foldlGraphemes` at
+all. This case is the rest of the API's claims, and there are four:
+
+  - **The empty string has no graphemes.** `String.words` answered `[ "" ]` here
+    until §T16 and that is an upstream defect
+    (`docs/upstream/core-words-of-nothing-is-one-empty-word.md`, `core#151`);
+    the same mistake is available to anything that closes a half-built piece at
+    the end of a walk, which is exactly what `foldlGraphemes` does.
+  - **The three functions are one walk.** `graphemeLength` is how many
+    `graphemes` finds and `foldlGraphemes` visits them in order, so a row that
+    disagreed would mean two of them had been written twice.
+  - **Nothing is lost.** Joining the clusters back together is the string that
+    went in, which is the property a segmentation has and a filter does not.
+  - **A cluster is not a code point**, and `count` is what says so: the rows
+    where the two numbers differ are the ones this API exists for.
+
+-}
+results : Array { name : String, value : String }
+results =
+    [ row "nothing" ""
+    , row "one ascii character" "a"
+    , row "ascii word" "note"
+    , row "combining acute" "cafe\u{0301}"
+    , row "two combining marks on one letter" "e\u{0301}\u{0308}"
+    , row "a flag is two codepoints" "\u{1F1F3}\u{1F1F4}"
+    , row "two flags" "\u{1F1F3}\u{1F1F4}\u{1F1E6}\u{1F1F9}"
+    , row "family, joined by ZWJ" "\u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+    , row "hangul syllable as three jamo" "\u{1100}\u{1161}\u{11A8}"
+    , row "devanagari conjunct" "\u{0915}\u{094D}\u{0924}"
+    , row "CR LF is one" "\u{000D}\u{000A}"
+    , row "CR alone then LF alone" "\u{000D}a\u{000A}"
+    ]
+
+
+{-| One input, and everything the three functions say about it: how many code
+points, how many graphemes, the graphemes in order as `foldlGraphemes` visits
+them, and whether joining them back gives the input.
+-}
+row : String -> String -> { name : String, value : String }
+row name input =
+    let
+        clusters =
+            String.graphemes input
+
+        visited =
+            String.foldlGraphemes (\g acc -> Array.pushLast g acc) [] input
+    in
+    { name = name
+    , value =
+        String.join " "
+            [ String.fromInt (String.count input) ++ " codepoints"
+            , String.fromInt (String.graphemeLength input) ++ " graphemes"
+            , "[" ++ String.join "|" (Array.map hex clusters) ++ "]"
+            , if visited == clusters then
+                "fold agrees"
+
+              else
+                "fold disagrees"
+            , if String.join "" clusters == input then
+                "joins back"
+
+              else
+                "loses something"
+            ]
+    }
+
+
+{-| A cluster as its codepoints, so that a row can be read without rendering it.
+-}
+hex : String -> String
+hex string =
+    String.toArray string
+        |> Array.map (\c -> String.padLeft 4 '0' (base16 (Char.toCode c)))
+        |> String.join "+"
+
+
+base16 : Int -> String
+base16 n =
+    if n < 16 then
+        digit n
+
+    else
+        base16 (n // 16) ++ digit (Basics.modBy 16 n)
+
+
+digit : Int -> String
+digit n =
+    String.slice n (n + 1) "0123456789ABCDEF"

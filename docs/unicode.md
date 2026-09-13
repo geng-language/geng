@@ -1,12 +1,13 @@
 # Unicode — what `core` knows, and from which version
 
-Status: **decided, and all three tables are built.** This is the O10 deliverable from
+Status: **decided, and every table is built.** This is the O10 deliverable from
 `docs/open-items.md`, reopened by the 2026-09-05 review. It is `arithmetic.md`
 A9's problem in another guise: hosts disagree, so anything host-supplied holes
 the harness.
 
 *`docs/m1b-str.md` is the survey that executes U2, written 2026-09-12 with D8 and
-C8 beside it — the three tables are its step 4 and the graphemes its step 5. It
+C8 beside it — the three tables are its step 4 and the graphemes its step 5,
+and both are done. It
 reopens nothing here; what it adds is the measurement U6's two "done" cases had
 already half made, that the host is right about everything the two definitions
 share and the tables are bought for agreement across backends rather than to fix
@@ -16,11 +17,12 @@ a wrong answer on JavaScript.*
 §T16.1). `scripts/ucd.sh` vendors the UCD under `vendor/unicode/17.0.0/` against
 checksums in `scripts/ucd-pins.tsv`, `scripts/unicode-tables.py` generates
 `Unicode` and `Unicode.Tables` into the `core` fork, and `Unicode.Lookup` reads
-them.* **All three tables exist and all three are read** *(§T16, §T17, §T18):
-`String.trim`, `trimLeft`, `trimRight`, `words`, `toUpper`, `toLower` and
-`Inspect`'s printable test are all Geng, and `Gren/Kernel/String.js` has none of
-them left. What is not built is U4's package and the grapheme tables, which are
-`m1b-str.md`'s step 5.*
+them.* **Every table exists and every one is read** *(§T16, §T17, §T18, §T19):
+`String.trim`, `trimLeft`, `trimRight`, `words`, `toUpper`, `toLower`,
+`Inspect`'s printable test and now `String.graphemes`, `graphemeLength` and
+`foldlGraphemes` are all Geng, and `Gren/Kernel/String.js` has none of them
+left. `GraphemeBreakTest.txt` runs in full as `corpus/accept/graphemes`. What is
+not built is U4's package, which is not `core`'s.*
 
 Governing decisions: **D8** (`String` is opaque, codepoint- and
 grapheme-oriented), **D29** (transcendentals and float formatting are
@@ -41,7 +43,7 @@ everything below. Checked against `vendor/gren-lang/core/src`:
 | `String.toUpper`, `toLower` | ~~JS `toUpperCase()` / `toLowerCase()`~~ **Geng, over the table** since D161 (`m1b-str.md` §T17) | **full case mapping**, engine's Unicode version |
 | `String.trim`, `trimLeft`, `trimRight`, `words` | ~~JS `trim()` and `/\s+/`~~ **Geng, over the table** since D161 (`m1b-str.md` §T16) | the **`White_Space`** property |
 | `String.lines` | `\r\n` / `\n` split | nothing |
-| grapheme API (D8) | does not exist yet | **UAX #29** extended grapheme cluster boundaries |
+| grapheme API (D8) | ~~does not exist yet~~ **Geng, over the table** since D161 (`m1b-str.md` §T19) | **UAX #29** extended grapheme cluster boundaries |
 | `inspect` on `String` (R5) | ~~`code < 0x20 \|\| code == 0x7F`~~ **Geng, over the table** since D161 (`m1b-str.md` §T18) | R5 says "any other non-printable" escapes as `\u{…}`, and this section is what defines it |
 
 So there is no `Char` table problem at all, and the `String` problem is three
@@ -60,7 +62,7 @@ Concretely:
 |---|---|---|
 | `String.toUpper`, `toLower` | full, **non-locale** case mapping: `UnicodeData.txt` simple mappings plus the unconditional entries of `SpecialCasing.txt` (`ß` → `SS`, final sigma **not** applied — that is a locale/context rule) | case mapping |
 | `String.trim*`, `words` | `White_Space` — 25 codepoints, a literal array | none worth the name |
-| `String.graphemes : String -> Array String`, `String.graphemeLength`, and a fold | UAX #29 extended grapheme clusters, including the emoji and Indic conjunct rules of the pinned version | `Grapheme_Cluster_Break`, `Extended_Pictographic`, `Indic_Conjunct_Break` |
+| `String.graphemes : String -> Array String`, `String.graphemeLength`, `String.foldlGraphemes` | UAX #29 extended grapheme clusters, including the emoji and Indic conjunct rules of the pinned version | `Grapheme_Cluster_Break`, `Extended_Pictographic`, `Indic_Conjunct_Break` — **one** table, the three values packed per range, because a segmenter asks all three of every character (§T19.1) |
 | R5's "non-printable" | **defined as**: `Cc`, `Cf`, `Cs`, `Co`, `Cn`, `Zl`, `Zp`, and `Zs` other than U+0020 | general category, restricted to those classes |
 | `Char` predicates | **stay ASCII**, as Gren and Elm define them, and the documentation says so. A `Char.isUnicodeLetter`-style family belongs to the package below | none |
 
@@ -96,12 +98,16 @@ property and U2 exists to have one.*
 | case mapping, both directions | 688 + 677 delta runs, 103 multi | ~10 KB minified | **23,845 B** |
 | general category, `C*`/`Z*` classes only | 742 ranges | ~4 KB | **10,198 B** |
 | `White_Space` | 11 ranges | "none worth the name" | **123 B** |
-| grapheme break properties | ~1,400 ranges | ~10 KB | not built; about 20 KB at the measured 14 B an entry |
-| **all three that exist** | | ~14 KB | **34,166 B, 20.1% of a 169,828 B program** |
+| grapheme break properties | ~~~1,400 ranges~~ 833 ranges after D162, 1,631 before | ~10 KB | **14,682 B** computed, 28,963 B tabulated (§T19.4) |
+| **all three that existed at §T18** | | ~14 KB | **34,166 B, 20.1% of a 169,828 B program** |
+| **the grapheme tables** | | ~10 KB | **14,682 B, 8.9% of a 165,518 B program** |
 
 The estimates were low by about 2.4×, consistently enough that the cause is one
 thing: they counted entries and not digits. A range is two numbers of up to six
-digits plus two commas, and minification does not shorten a number.
+digits plus two commas, and minification does not shorten a number. *The
+grapheme row is the one that came in under its estimate, and only because half
+of it turned out to be arithmetic: 11,172 Hangul syllables that the UCD writes
+out one at a time and Unicode §3.12 defines as a rule (**D162**, §T19.4).*
 
 Under R1 a program that never calls `toUpper` ships no case table, so the
 cost lands only where the function is used. *That is true and it is measured —
@@ -205,7 +211,14 @@ subnormals, and `inspect (parse s) == s` over R5's vector set.
   codepoints wide.
 - `corpus/accept/graphemes` — the UAX #29 test file for the pinned version,
   `GraphemeBreakTest.txt`, run in full. This is the one place a published
-  conformance suite exists, and it is used verbatim.
+  conformance suite exists, and it is used verbatim. ***Done, and green on the
+  four fork targets the first time it ran, 2026-09-12*** *(`m1b-str.md` §T19):
+  766 lines, and both halves of the case are generated from the file by
+  `scripts/unicode-tables.py` — the source from its codepoints and
+  `expected.txt` from where it puts its `÷`. A second case beside it,
+  `accept/grapheme-api`, holds the twelve rows a file of boundaries cannot: the
+  empty string, `graphemeLength`, `foldlGraphemes`, and that the clusters join
+  back to the input.*
 - `corpus/accept/inspect-nonprintable` — one character from each U2 class
   escapes; U+0020 and a printable astral character do not. ***Written and green
   on the four fork targets 2026-09-12*** *(`m1b-str.md` §T18), with one class

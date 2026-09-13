@@ -1,6 +1,6 @@
-// What the Unicode tables cost, the other half — `docs/m1b-str.md` §T16.
+// What the Unicode tables cost, the other half — `docs/m1b-str.md` §T16, §T19.
 //
-// The same two loops as `bench/unicode-tables`, over the implementations that
+// The same loops as `bench/unicode-tables`, over the implementations that
 // were in `Gren/Kernel/String.js` until U2 took them out: `str.trim()` and
 // `str.trim().split(/\s+/g)`. Neither is Unicode's `White_Space`, which is the
 // whole reason they left — ECMAScript trims U+FEFF and does not trim U+0085 —
@@ -17,6 +17,8 @@
 const TRIM_ROUNDS = 200000;
 const WORD_ROUNDS = 2000;
 const CASE_ROUNDS = 200000;
+const GRAPHEME_ROUNDS = 2000;
+const CLUSTER_ROUNDS = 200000;
 
 function padded() {
   const out = [];
@@ -74,9 +76,38 @@ function mixed() {
   return out;
 }
 
+// Short strings with grapheme clusters in them, the same four shapes
+// `Shapes.clustered` builds.
+function clustered() {
+  const out = [];
+  for (let i = 0; i < 256; i++) {
+    switch (i % 4) {
+      case 0:
+        out.push("caf\u0065\u0301 " + i);
+        break;
+      case 1:
+        out.push("\u{1F1F3}\u{1F1F4} flag " + i);
+        break;
+      case 2:
+        out.push("\u{1F469}\u200D\u{1F469}\u200D\u{1F467} " + i);
+        break;
+      default:
+        out.push("\u1100\u1161\u11A8 plain " + i);
+    }
+  }
+  return out;
+}
+
 const lines = padded();
 const text = paragraph();
 const cased = mixed();
+const shaped = clustered();
+
+// `Intl.Segmenter` is the host's grapheme segmentation, and it is the floor for
+// the same reason `str.trim()` is: it is ICU's UAX #29 at whatever Unicode
+// version this node carries, which is the thing U2 refuses rather than the
+// thing it is slower than.
+const segmenter = new Intl.Segmenter("en", { granularity: "grapheme" });
 
 function trims() {
   let acc = 0;
@@ -102,6 +133,24 @@ function uppers() {
   return acc;
 }
 
+function lengths() {
+  let acc = 0;
+  for (let i = GRAPHEME_ROUNDS; i > 0; i--) {
+    let n = 0;
+    for (const _ of segmenter.segment(text)) n++;
+    acc += n;
+  }
+  return acc;
+}
+
+function clusters() {
+  let acc = 0;
+  for (let i = CLUSTER_ROUNDS; i > 0; i--) {
+    acc += [...segmenter.segment(shaped[i % 256])].length;
+  }
+  return acc;
+}
+
 function bench(name, f) {
   f(); // warm
   const t0 = process.hrtime.bigint();
@@ -114,3 +163,5 @@ function bench(name, f) {
 bench("trims", trims);
 bench("words", words);
 bench("uppers", uppers);
+bench("lengths", lengths);
+bench("clusters", clusters);

@@ -7,10 +7,10 @@ correctness decision — `str.trim()` and Unicode's `White_Space` disagree about
 two codepoints, and each host disagrees differently — and it has a price, which
 is that a C++ scanner becomes a Geng loop with a table lookup in it.
 
-This measures the price. `docs/m1b-str.md` §T16.2 and §T17.2 are where the
-numbers are written down and argued about.
+This measures the price. `docs/m1b-str.md` §T16.2, §T17.2 and §T19.3 are where
+the numbers are written down and argued about.
 
-Three shapes:
+Six shapes:
 
 - **`Trims`** is `String.trim` over short strings with a few spaces on each
   end — a line read from a file, a field out of a form. `trim` pays per
@@ -21,6 +21,17 @@ Three shapes:
 - **`Uppers`** is `String.toUpper` over short mixed-case words. It reads the
   *other* table — 688 delta runs rather than eleven ranges — so the search is
   deeper, and the answer is a string per character rather than a yes or no.
+- **`Lengths`** is `String.graphemeLength` over the same 1 KB paragraph
+  `Words` walks: one table lookup and one UAX #29 state machine step per
+  character, and no `String` built at all. This is the segmentation and nothing
+  else.
+- **`Paragraphs`** is `String.graphemes` over that paragraph — the same walk,
+  plus the 1,099 substrings it hands back. The gap between the two is
+  `Array.pushLast` copying the answer once per cluster, which is registered in
+  `open-items.md` and is most of this shape.
+- **`Clusters`** is `String.graphemes` over short strings that have clusters in
+  them: a combining mark, a flag, a ZWJ sequence, a Hangul syllable in jamo.
+  This is the shape a program actually segments.
 
 `../js_unicode.js` is the same three loops in plain JavaScript over `str.trim()`,
 `str.trim().split(/\s+/g)` and `str.toUpperCase()`, which is what
@@ -37,14 +48,22 @@ export PATH=../../.devbox/nix/profile/default/bin:$PATH
 export GREN_BIN=../../vendor/gren-lang/compiler/gren
 APP=../../vendor/gren-lang/compiler/app
 
-for m in Trims Words Uppers; do
+for m in Trims Words Uppers Lengths Paragraphs Clusters; do
     GENG_CORE_PASSES=case,tailcall node $APP make $m --output=app-$m
     GENG_CORE_PASSES=specialize,case,tailcall node $APP make $m --output=spec-$m
 done
 
-for m in Trims Words Uppers; do time node app-$m; time node spec-$m; done
+for m in Trims Words Uppers Lengths Paragraphs Clusters; do
+    time node app-$m
+    time node spec-$m
+done
 node ../js_unicode.js
 ```
+
+`--optimize` instead of the `GENG_CORE_PASSES` line is what the bundle-size
+numbers are measured from: the tables are emitted as array literals, so the
+bytes one costs a program are the bytes of its `var` line in the output
+(§T17.3, §T18.2, §T19.4).
 
 Node has to be the devbox one: `Array.pushLast` is `toSpliced`, which needs
 node 20 or later, and a system node older than that fails inside `core` rather

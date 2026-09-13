@@ -1,13 +1,14 @@
 # `String` is opaque, and `Char` is a codepoint
 
-Status: **survey §T1–§T11, written 2026-09-12; steps 1, 2 and 3 of §T10 are
+Status: **survey §T1–§T11, written 2026-09-12; steps 1 to 5 of §T10 are
 built** — §T12 (D159, a `Char` is a codepoint), §T14 (`Ord String` is codepoint
 order), §T15 (D160, an index is a codepoint index), §T16 (D161, Unicode 17.0.0
 pinned, and `trim`/`words` over the `White_Space` table), §T17
-(`toUpper`/`toLower` over the case tables) and §T18 (R5's "non-printable" is
-U2's definition, and R1's bundle number is measured). **Every case this survey
-opened with as red on all five targets is now green on the fork**, and steps 5
-and 6 — graphemes, and the `*Units` family leaving — are what is left.
+(`toUpper`/`toLower` over the case tables), §T18 (R5's "non-printable" is
+U2's definition, and R1's bundle number is measured) and §T19 (D162, graphemes,
+and `GraphemeBreakTest.txt` in full). **Every case this survey
+opened with as red on all five targets is now green on the fork**, and **step 6
+— the `*Units` family leaving — is what is left.**
 §T1–§T11 are what was measured and what is proposed,
 and they are left as written; the four questions that block the work are in §T9,
 of which the second and the third are answered.
@@ -379,7 +380,9 @@ this document.
    true rather than approximately true. — **done** (§T16, D161; §T17; §T18).
    Three tables, three readers, one generator, one pin, and R5's rule is a
    definition rather than an approximation.
-5. **Graphemes** (§T7), with `GraphemeBreakTest.txt` in full.
+5. **Graphemes** (§T7), with `GraphemeBreakTest.txt` in full. — **done**
+   (§T19, D162). Three properties in one table, the file as a generated corpus
+   case, and the Hangul half of the table computed rather than stored.
 6. **The `*Units` family leaves**, which is the parser rewrite §T9's first
    question has to answer first, and **`String.Regex` leaves `core`**.
 
@@ -388,6 +391,9 @@ bulk of the work is; step 6 is the only one that cannot start until a question i
 answered. That ordering is deliberate in the same way §I8's was: the three cases
 the corpus has been failing since it was written go green in steps 2 and 4, and
 the two steps with the most unknowns come last.
+
+*Five of the six are done. **Step 6 is what is left of D8**, and §T9's first
+question is still the thing it waits on.*
 
 ## T11 · Corpus obligations
 
@@ -403,7 +409,8 @@ U6's list, with what is done and what this survey adds:
 | `accept/char-fromcode-invalid` | written, skipped everywhere; green at step 1 |
 | `accept/string-index-units` | **new, this survey's** (§T2), written 2026-09-12: an index out of `firstIndexOf` indexes `slice`, over a string with an astral character before the match. **Green on the four geng targets 2026-09-12** (§T15); `stock-gren` alone in its `divergence.txt` |
 | `accept/string-index-surrogate-half` | **new, step 3's** (§T15.4), written 2026-09-12: D160, a match that does not land on codepoint boundaries. Green on the four geng targets the day it was written; `stock-gren` alone, and a second upstream report |
-| `accept/graphemes` | unwritten; `GraphemeBreakTest.txt` in full, step 5 |
+| `accept/graphemes` | **generated and green on the four geng targets 2026-09-12** (§T19): `GraphemeBreakTest.txt` for the pinned version, 766 lines, written by `scripts/unicode-tables.py` from the file rather than by hand |
+| `accept/grapheme-api` | **new, step 5's** (§T19.2), written 2026-09-12: the twelve rows the conformance file cannot hold — the empty string, `graphemeLength`, `foldlGraphemes`, and that the clusters join back to the input |
 | `accept/inspect-nonprintable` | **new, §T18's**, written 2026-09-12: one character from each U2 class it is possible to write — `Cs` is a surrogate and no corpus source can hold one — plus the two that must not escape. Green on the four geng targets the day it was written |
 | `accept/float-parse` | unwritten; U5's, and not this work (§T8) |
 | bundle-size measurement of the three tables under R1 | **done** (§T18.2): all three reachable is 34,166 B, 20.1% of a 169,828 B program; U2's estimates were low by about 2.4×. A table with no reader is genuinely absent, which is R1's claim and had never been checked |
@@ -1623,10 +1630,10 @@ is step 5's, and step 5 now starts from a much shorter list than it would have:
 | simple case mapping | done, §T17 |
 | unconditional special casing | done, §T17 |
 | general category, `C*`/`Z*` | done, §T18 |
-| `Grapheme_Cluster_Break` | step 5 |
-| `Extended_Pictographic` | step 5 |
-| `Indic_Conjunct_Break` | step 5 |
-| `GraphemeBreakTest.txt` | step 5 |
+| `Grapheme_Cluster_Break` | done, §T19 |
+| `Extended_Pictographic` | done, §T19 |
+| `Indic_Conjunct_Break` | done, §T19 |
+| `GraphemeBreakTest.txt` | done, §T19 — the corpus case, generated from it |
 | `Unicode.version` | done, §T16 |
 
 Step 5 needs four more UCD files, and `scripts/ucd-pins.tsv` gets four rows when
@@ -1640,3 +1647,207 @@ the generator produces, and the measured knowledge that a range table costs
 about 14 bytes an entry — so the ~1,400 grapheme-break ranges are about 20 KB
 and that is worth knowing *before* choosing a representation, which is the one
 thing §T5's estimates could not tell anybody.
+
+*All five rows are done (§T19). The three properties went in as **one** table
+rather than three, because one search answers all three questions; the four
+files are pinned; and the 20 KB estimate landed at 28.7 KB tabulated and
+14.3 KB once D162 computed the Hangul half of it. The per-entry number was right
+and the entry count was not: a grapheme range carries three numbers.*
+
+## T19 · Step 5 · Graphemes, and the one file that is a specification — **DONE, 2026-09-12**
+
+`String.graphemes`, `String.graphemeLength` and `String.foldlGraphemes` exist,
+`Unicode.Grapheme` is UAX #29's sixteen rules in Geng, and
+`corpus/accept/graphemes` is `GraphemeBreakTest.txt` for the pinned version —
+**766 lines, in full, and green on the four fork targets the first time it ran.**
+
+Step 5 was the step §T5 had the least of: four UCD files nobody had read, a
+table nobody had sized, and an algorithm with more context in it than the other
+three put together. What it cost was one module of 250 lines, four rows in
+`scripts/ucd-pins.tsv`, and a generator that grew a second job.
+
+### T19.1 · Three properties, one table, one search
+
+UAX #29 asks three questions of a character: its `Grapheme_Cluster_Break` class,
+whether it is `Extended_Pictographic` (GB11's emoji rule), and its
+`Indic_Conjunct_Break` value (GB9c's conjunct rule). §T5's table lists them as
+three tables because the UCD publishes them as three files.
+
+They are one table here, with the three answers **packed into one value** — the
+class in the low four bits, the pictographic flag in the fifth, the `InCB` value
+above it — because a segmenter asks all three of nearly every character it walks
+and three tables would be three binary searches. `Unicode.Tables.graphemeClasses`
+is what the packing means, generated beside the table so that the only place the
+layout is written down is `scripts/unicode-tables.py`.
+
+**`InCB=Extend` is not `GCB=Extend`, and at 17.0.0 the difference is one
+codepoint.** GB9c joins two consonants across a linker and any number of
+`InCB=Extend` marks, and a mark that is `GCB=Extend` without an `InCB` value
+ends the sequence instead. Counted against the pinned database, the two sets
+are the same 2,237 codepoints except for **U+200C ZERO WIDTH NON-JOINER**, which
+is `GCB=Extend` and has no `InCB` value — and a ZWNJ is exactly what an author
+writes to stop a conjunct from forming. So a segmenter that saved a table by
+reusing the break class here would be right about every character but the one
+whose job is to separate, in a script its author probably does not read. The
+file's Devanagari rows are what catch it, which is the argument for running the
+file rather than a sample of it.
+
+### T19.2 · The case is generated from the file, and that is not D68's exception
+
+`corpus/accept/graphemes` is written by `scripts/unicode-tables.py`, both
+halves: the source holds each of the file's 766 lines as a string literal, and
+`expected.txt` holds the clusters that line's `÷` marks say it makes. A
+`case.json` key says so — `"generated-by"` — and `--check` on the generator is
+what says the case still matches the file.
+
+§T7 argued in advance that this does not violate D68 and the argument survives
+contact: D68 forbids *capturing* an expectation from a run, because a capture
+pins what the code does rather than what it should do. Nothing here ran. The ÷
+positions are the specification, published by the body that defines the
+algorithm, and deriving the expectation from them is authoring it from the
+specification in the most literal sense available anywhere in this corpus.
+
+What the file does not have is any line with no characters in it, and it asks
+nothing of `graphemeLength` or `foldlGraphemes` at all — it is a file of
+boundaries. So there is a second, hand-written case beside it:
+**`accept/grapheme-api`**, twelve rows, which says that the empty string has no
+graphemes, that the three functions are one walk, and that joining the clusters
+back gives the string that went in. The first of those rows exists because
+`words ""` was `[ "" ]` until §T16 and is an upstream report now (`core#151`):
+closing a half-built piece at the end of a walk is exactly what
+`foldlGraphemes` does, and it is exactly where that defect lives.
+
+### T19.3 · What it costs, and the one measurement in this work that came out the other way
+
+Two shapes, node 22 on this machine, node's own startup (0.02 s) subtracted:
+
+| shape, per call | no passes | specialized | node's own |
+|---|---|---|---|
+| `graphemeLength` of a 1 KB ASCII paragraph (1,099 clusters) | 240 µs | **60 µs** | 280 µs |
+| `graphemes` of the same paragraph | 465 µs | **255 µs** | 300 µs |
+| `graphemes` of a short clustered string | 4.1 µs | **1.3 µs** | 3.7 µs |
+
+**The fork is faster than the host, and that has not happened before in this
+work.** §T16.2 measured `trim` at 10× node's own and `words` at 20×; here the
+specialized walk is 4.7× *faster* than `Intl.Segmenter` over the same paragraph
+and 2.8× faster on short strings. The honest reading is not that the Geng loop
+beats ICU's algorithm — it is that the comparison is against an *API*:
+`Intl.Segmenter` hands back an object per segment with its string, its index and
+its input in it, and a program that only wants the count pays for all of it.
+Which is worth knowing for a different reason than speed: the host's grapheme
+API is the one place where U2's rule costs a program nothing at all to obey.
+
+**Three quarters of `graphemes` is not segmentation.** The gap between rows one
+and two — 60 µs against 255 µs for the same walk over the same paragraph — is
+`Array.pushLast` copying a growing array once per cluster, 1,099 times. That is
+`open-items.md`'s registered `pushLast` defect showing up at four times the cost
+of the work it surrounds, and it is why the bench keeps both shapes: a reader
+who measures only `graphemes` would conclude the tables are expensive.
+
+### T19.4 · D162 · Half the table was arithmetic
+
+> **D162: the Hangul syllable block is computed rather than tabulated.
+> `Unicode.Lookup` answers `LV` and `LVT` from the block's base and step, and
+> `scripts/unicode-tables.py` checks every codepoint of the block against
+> `GraphemeBreakProperty.txt` before it drops those ranges from the table.**
+
+The first version of the table had **1,631 ranges, 28,669 B emitted**. Half of
+it — 798 ranges, 50.2% of the characters — was the Hangul syllables: 11,172
+codepoints that the UCD writes out one syllable at a time because a
+`codes ; value` file has no way to say a rule, and that Unicode §3.12 defines as
+one. `LV` is every 28th codepoint from U+AC00 and `LVT` is the other 27.
+
+U2 says no compression beyond ranges, and this is not a compression scheme: it
+is the property's own definition, and the reason to trust it is not that it
+looks right. The generator *derives* the block from the table — its bounds and
+its step are read off the data, not written down — then checks all 11,172
+codepoints against the file and refuses to generate anything if one disagrees,
+which is the same shape as §T17.2's ASCII run check and §T19's ASCII class
+check. A Unicode version that reshaped the block raises rather than quietly
+answering the old thing.
+
+| | ranges | emitted |
+|---|---|---|
+| tabulated | 1,631 | 28,669 B |
+| computed (D162) | **833** | **14,305 B** |
+
+With the three small bindings beside it — the class record, the ASCII control
+bitmap, the block — the grapheme tables are **14,682 B, 8.9% of a 165,518 B
+program**. U2 estimated ~10 KB and §T18.4 predicted ~20 KB from the measured
+14 B an entry; the prediction was right about the shape and low by about a
+quarter, because a grapheme range carries three numbers where a whitespace range
+carries two. What D162 changes is which estimate the measurement embarrasses:
+tabulated, this table is 2.9× U2's guess, and computed it is 1.5× — the closest
+any of the four has come, where the other three were low by about 2.4×.
+
+**R1 still does what U2 assumed.** `graphemeRanges` is absent from a program
+that only trims, and `whitespaceRanges` from one that only segments. The
+uncomfortable number is unchanged and is not this section's: `lowerRuns` is
+10,534 B in both, because `gren-lang/node` calls `String.toLower` on
+`process.platform`.
+
+### T19.5 · What the gates say
+
+- `accept/graphemes` is **new and green on the four fork targets the first time
+  it ran**, and skipped on `stock-gren`, which has no grapheme API to ask.
+  766 rows, every data line of `GraphemeBreakTest.txt`. `accept/grapheme-api`
+  is new beside it and was green the first time too, against an `expected.txt`
+  written by hand before anything ran.
+- `harness/run.py`: 390 case-runs, 13 known divergences, no failures.
+- `harness/core-golden.py`: two new goldens — `graphemes`'s `Case.core` is
+  29,517 B, which is 766 string literals and the smallest surprise of the day —
+  and `deps.sha256` moved for four modules: `String`, `Unicode.Lookup`,
+  `Unicode.Tables` and the new `Unicode.Grapheme`. **No other case's Core
+  moved**, which is R1 again: a module nothing reaches costs nothing, including
+  in the pinned bytes.
+- `harness/fmt.py`: 60 items, and formatting changed no Core. Both new sources
+  parse, `--check` agrees with a real run, and the formatting is idempotent.
+- `harness/wire.py`: 127 modules where there were 119, and the census is
+  rewritten rather than unmoved — `lit` goes from 4,979 to 14,381, which is
+  `graphemeRanges` and 766 string literals and nothing else. It moves D89's open
+  number with it: what is **under a `Type`** was 9.3% of the encoding and is
+  7.6%, because a table is a great many literals and no types at all. That is
+  worth knowing about the number rather than about the table — it is a corpus
+  average, and it moves when the corpus does.
+- `harness/cache.py`: 59 checked, 0 failed. `harness/repl.py`: twenty comparisons, twenty known divergences, unmoved.
+- `scripts/unicode-tables.py --check` now holds four files rather than two: the
+  two `core` modules and the two halves of `accept/graphemes`.
+
+**`geng fmt` would spell this case differently, and that is not a disagreement
+about the program.** The formatter unescapes a `\u{...}` wherever the character
+is printable — `"\u{1F1F3}"` becomes the flag itself and `"\u{0308}"` becomes a
+bare combining diaeresis — while keeping the escape for `Cc`, `Cf`, `Zs`, `Zl`,
+`Zp`, `Cs` and `Co`, so the ZWJ of an emoji sequence stays spelled out. The
+generated case keeps every escape, because a conformance case for an algorithm
+over codepoints should say codepoints; `fmt.py` formats a mirror rather than the
+tree, so nothing is red, and the gate's own answer is the one that matters —
+**the formatted spelling compiles to byte-identical Core.** It is also not a new
+situation: 60 of the corpus's 109 parseable sources are not what `geng fmt`
+would write.
+
+*That comparison turned up something that outlives this section, and it is
+registered rather than fixed:* **the formatter carries a second, hand-written
+definition of "printable"** *(`gren-format-lib`'s `LiteralFormat.isPrintable`,
+checked against Unicode 15.0 by its own comment) while `Inspect` now reads U2's
+table at 17.0.0. Two copies of one property, which is the thing U2 exists to
+prevent — and the formatter cannot read the table today, because
+`Unicode.Lookup` is not exposed from `core`.*
+
+### T19.6 · What step 5 does not touch, and what is left of D8
+
+`String.Regex`, the `*Units` family and §T9's first question are all where §T15
+left them. Step 5 added a fourth consumer of the tables and no new API shape:
+`graphemes` takes a `String` and answers `Array String`, which is `words`'
+signature, and nothing about it depends on how an offset is spelled.
+
+Three things U2 puts outside `core` stayed outside it: normalization, locale,
+and UAX #29's *word* boundaries — `String.words` is still `White_Space` and
+still deliberately not a segmentation (U4).
+
+**What is left of D8 is step 6**, and it is the one step that cannot start until
+§T9's first question is answered: the `*Units` family cannot leave until
+`String.Parser.Advanced` has an offset model that is not code units, and that
+wants a measurement of `geng fmt`'s parse of the corpus before it is chosen. The
+leaning is unchanged and is §T9's: an `Array Char`, because it is the only
+candidate that is both O(1) per index and expressible in the primitives C13
+already has.

@@ -1,4 +1,4 @@
-module Shapes exposing (caseRounds, run, trimRounds, trims, uppers, wordRounds, words)
+module Shapes exposing (caseRounds, clusterRounds, clusters, graphemeRounds, lengths, paragraphs, run, trimRounds, trims, uppers, wordRounds, words)
 
 {-| What the Unicode tables cost (`docs/m1b-str.md` §T16).
 
@@ -26,6 +26,16 @@ Three shapes:
     from the other two — 688 delta runs rather than eleven ranges — so the
     search is deeper, and it is the one where the answer is a *string* per
     character rather than a yes or no.
+  - `lengths` is `String.graphemeLength` over the same paragraph `words` walks:
+    one table lookup and one state machine step per character, and no `String`
+    built at all.
+  - `clusters` is `String.graphemes` over short strings that actually have
+    clusters in them. It is `lengths` plus the `Array` of substrings, which is
+    the pair that says how much of segmenting a string is segmenting it
+    (§T19.3).
+  - `paragraphs` is `String.graphemes` over the paragraph `lengths` walks, and
+    it is here because the difference between the two is not the segmentation:
+    it is `Array.pushLast` copying a 1,099-element array once per cluster.
 
 `bench/js_unicode.js` is the same two loops in plain JavaScript over
 `str.trim()` and `str.trim().split(/\s+/g)`, which is what `Gren/Kernel/String.js`
@@ -51,6 +61,16 @@ wordRounds =
 
 caseRounds : Int
 caseRounds =
+    200000
+
+
+graphemeRounds : Int
+graphemeRounds =
+    2000
+
+
+clusterRounds : Int
+clusterRounds =
     200000
 
 
@@ -108,6 +128,30 @@ mixed =
         )
 
 
+{-| Short strings with grapheme clusters in them — a combining mark, a flag,
+a skin-toned emoji, a ZWJ sequence, a Hangul syllable in jamo — beside plain
+ASCII, because a segmenter's input is mostly plain and the rules are for the
+rest.
+-}
+clustered : Array String
+clustered =
+    Array.initialize 256 0
+        (\i ->
+            when modBy 4 i is
+                0 ->
+                    "caf\u{0065}\u{0301} " ++ String.fromInt i
+
+                1 ->
+                    "\u{1F1F3}\u{1F1F4} flag " ++ String.fromInt i
+
+                2 ->
+                    "\u{1F469}\u{200D}\u{1F469}\u{200D}\u{1F467} " ++ String.fromInt i
+
+                _ ->
+                    "\u{1100}\u{1161}\u{11A8} plain " ++ String.fromInt i
+        )
+
+
 at : Int -> Array a -> a -> a
 at i array fallback =
     when Array.get (modBy 256 i) array is
@@ -143,6 +187,33 @@ uppers i acc =
 
     else
         uppers (i - 1) (acc + String.count (String.toUpper (at i mixed "")))
+
+
+lengths : Int -> Int -> Int
+lengths i acc =
+    if i == 0 then
+        acc
+
+    else
+        lengths (i - 1) (acc + String.graphemeLength paragraph)
+
+
+paragraphs : Int -> Int -> Int
+paragraphs i acc =
+    if i == 0 then
+        acc
+
+    else
+        paragraphs (i - 1) (acc + Array.length (String.graphemes paragraph))
+
+
+clusters : Int -> Int -> Int
+clusters i acc =
+    if i == 0 then
+        acc
+
+    else
+        clusters (i - 1) (acc + Array.length (String.graphemes (at i clustered "")))
 
 
 run : String -> Int -> (Int -> Int -> Int) -> Node.SimpleProgram a

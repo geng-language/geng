@@ -349,6 +349,7 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `root-module` | Default `Case` for accept, `Main` for reject. |
 | `error-recorded-for` | reject only: targets whose error text `expected.txt` records. |
 | `parses` | reject only: `false` when the case is refused by the **parser**, so `fmt.py` expects its source not to parse. |
+| `generated-by` | the script that writes this case's `src/` and `expected.txt`, for a case generated from a specification file rather than written. `accept/graphemes` is the only one: `scripts/unicode-tables.py` reads the pinned `GraphemeBreakTest.txt` and writes both halves, so the case is the conformance suite rather than a reading of it (`docs/m1b-str.md` §T19.2). It is not a D68 exception — nothing is captured from a run — and `--check` on that script is what says the case still matches the file. |
 
 ### `requires` and the feature vocabulary
 
@@ -378,6 +379,7 @@ The vocabulary so far:
 | `inspect` | the `Inspect` module and its default import (§G43), which is a second thing again: a case may need classes without needing a class stock has no module for | eight: `accept/inspect-*` and `reject/debug-tostring-removed` | `geng-*` |
 | `sized-numeric-types` | D2's `Int64`, `UInt32`, `UInt64` and `Float32` and the four modules beside them (`m1b-int.md` §I13) — stock has no such types, so a case naming one does not compile there at all and a divergence record would have nothing to record | thirteen: `accept/sized-integer-widths`, `accept/float-bits` and the rest of D2's and Ryu's | `geng-*` |
 | `unicode-version` | the `Unicode` module, the version D161 pins, and the generated tables behind it — so a program can say which Unicode its `toUpper`, `trim` and `inspect` answer from (U2, U3) | `accept/unicode-version`, `accept/inspect-nonprintable` | `geng-*` since 2026-09-12 (`m1b-str.md` §T17.4, §T18) |
+| `graphemes` | D8's grapheme API — `String.graphemes`, `graphemeLength` and `foldlGraphemes`, over UAX #29's extended grapheme cluster boundaries at the pinned version (U2, `m1b-str.md` §T19). Stock's `String` has no such function, so the case does not compile there | `accept/graphemes` | `geng-*` since 2026-09-12 |
 | `constrained-binding-monomorphic` | D157 (`classes.md` §0.3) — an unannotated value binding does not generalize a constrained variable, so a bare literal takes the width of its use site rather than being lowered as an `Int` | `accept/constrained-binding-monomorphic`, `reject/binding-used-at-two-widths` | none yet |
 
 `harness/core-golden.py` skips a case naming a feature **the fork** does not

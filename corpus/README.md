@@ -29,6 +29,14 @@ stays free of any platform package — the BEAM and native targets have no
 `harness/README.md` has the full layout, the `case.json` keys, and what a
 `divergence.txt` means.
 
+One case is **generated** rather than written: `accept/graphemes` is
+`GraphemeBreakTest.txt` for the pinned Unicode version, and
+`scripts/unicode-tables.py` writes both its source and its `expected.txt` from
+that file (`case.json` says so in `generated-by`). That is not a hole in D68 —
+the file is the published specification of the algorithm and nothing is captured
+from a run — and `./scripts/unicode-tables.py --check` is what says the case
+still matches it (`docs/m1b-str.md` §T19.2).
+
 ## Running it
 
 ```bash
@@ -95,6 +103,8 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/string-compare-codepoint-order` | D8 | diverges — `compare` orders UTF-16 code units |
 | `accept/string-index-units` | D8; C13; `m1b-str.md` §T2 | diverges — `firstIndexOf`, `lastIndexOf` and `indices` answer in UTF-16 code units while every consumer of an index takes codepoints. Reported as [core#148](https://github.com/gren-lang/core/issues/148) |
 | `accept/string-case-mapping` | U2 | diverges — JS case mapping, not `unicode.md`'s |
+| `accept/graphemes` | U2; D8; `m1b-str.md` §T19 | skipped on stock, which has no grapheme API; green on the fork. `GraphemeBreakTest.txt` for the pinned Unicode version, 766 lines, **generated from the file** by `scripts/unicode-tables.py` — both the source and `expected.txt` |
+| `accept/grapheme-api` | U2; D8; `m1b-str.md` §T19.2 | skipped on stock; green on the fork. What a file of boundaries cannot ask: the empty string, `graphemeLength`, `foldlGraphemes`, and that the clusters join back |
 | `accept/string-trim-whitespace` | U2 | diverges — JS `WhiteSpace`, not `White_Space`; and `words ""` is one empty word there, reported as [core#151](https://github.com/gren-lang/core/issues/151) |
 | `accept/identifier-keyword-prefix` | D86 | passes |
 | `accept/partial-application` | C3 | passes |

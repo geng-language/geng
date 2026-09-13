@@ -50,11 +50,39 @@ REPO = Path(__file__).resolve().parent.parent
 PINS = REPO / "scripts" / "ucd-pins.tsv"
 UCD = REPO / "vendor" / "unicode"
 CORE = REPO / "vendor" / "gren-lang" / "core" / "src"
+CASE = REPO / "corpus" / "accept" / "graphemes"
 
 MAX_CODEPOINT = 0x10FFFF
 
 # U2's definition of "non-printable", as general category names.
 NON_PRINTABLE = {"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp", "Zs"}
+
+# UAX #29's three properties, packed into one value per codepoint: the
+# `Grapheme_Cluster_Break` class in the low four bits, `Extended_Pictographic`
+# in the fifth, and `Indic_Conjunct_Break` above it. `Other`, no pictograph and
+# `InCB=None` is zero, which is what a codepoint the table does not mention
+# means. `graphemeClasses` in the generated module is these same numbers, so
+# `Unicode.Grapheme` reads the layout rather than repeating it.
+GCB = {
+    "Other": 0,
+    "Control": 1,
+    "CR": 2,
+    "LF": 3,
+    "Extend": 4,
+    "ZWJ": 5,
+    "Regional_Indicator": 6,
+    "Prepend": 7,
+    "SpacingMark": 8,
+    "L": 9,
+    "V": 10,
+    "T": 11,
+    "LV": 12,
+    "LVT": 13,
+}
+GCB_MASK = 15
+PICTOGRAPHIC = 16
+INCB = {"None": 0, "Consonant": 32, "Extend": 64, "Linker": 96}
+INCB_MASK = 96
 
 
 def pins() -> tuple[str, dict[str, Path]]:
@@ -238,6 +266,169 @@ def prop_list_ranges(path: Path, prop: str) -> list[tuple[int, int]]:
     return sorted(out)
 
 
+def two_field_ranges(path: Path) -> list[tuple[int, int, str]]:
+    """A `codes ; value` UCD file, as ranges with the value they carry.
+
+    `GraphemeBreakProperty.txt`'s shape, and `emoji-data.txt`'s — the latter
+    writes `; Extended_Pictographic# E0.6` with no space before the comment,
+    which is why the comment is cut before the fields are split rather than
+    after.
+    """
+    out: list[tuple[int, int, str]] = []
+    for line in path.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        codes, value = [x.strip() for x in line.split(";")]
+        lo, _, hi = codes.partition("..")
+        out.append((int(lo, 16), int(hi or lo, 16), value))
+    return out
+
+
+def incb_ranges(path: Path) -> list[tuple[int, int, str]]:
+    """`Indic_Conjunct_Break` out of `DerivedCoreProperties.txt`.
+
+    Three fields rather than two — `094D ; InCB; Linker` — and the file holds
+    every derived property, so this is the one place a property is selected by
+    name out of a file that is mostly something else.
+    """
+    out: list[tuple[int, int, str]] = []
+    for line in path.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        fields = [x.strip() for x in line.split(";")]
+        if len(fields) != 3 or fields[1] != "InCB":
+            continue
+        lo, _, hi = fields[0].partition("..")
+        out.append((int(lo, 16), int(hi or lo, 16), fields[2]))
+    return out
+
+
+def without_hangul(
+    table: list[tuple[int, int, int]], block: tuple[int, int, int]
+) -> list[tuple[int, int, int]]:
+    """The table without the syllables `hangul_syllables` has just proved are
+    arithmetic. Half the entries, and the lookup answers them first."""
+    lo, hi, _ = block
+    return [r for r in table if not (lo <= r[0] and r[1] <= hi)]
+
+
+def grapheme_classes(
+    gcb: list[tuple[int, int, str]],
+    pict: list[tuple[int, int, str]],
+    incb: list[tuple[int, int, str]],
+) -> list[tuple[int, int, int]]:
+    """The three grapheme properties as one table of ranges.
+
+    UAX #29 asks three questions of every character — its
+    `Grapheme_Cluster_Break` class, whether it is `Extended_Pictographic` (GB11)
+    and its `Indic_Conjunct_Break` value (GB9c) — and a segmenter asks all three
+    of nearly every character it walks. Three tables would be three binary
+    searches; one table with the three answers packed into its value is one.
+
+    The packing is `GCB | pictographic | InCB`, and `GRAPHEME_CLASSES` is the
+    only place it is written down: the Gren side reads the same numbers out of
+    `Unicode.Tables.graphemeClasses` rather than spelling them again.
+    """
+    packed = bytearray(MAX_CODEPOINT + 1)
+    for lo, hi, name in gcb:
+        value = GCB[name]
+        for cp in range(lo, hi + 1):
+            packed[cp] |= value
+    for lo, hi, name in pict:
+        if name != "Extended_Pictographic":
+            continue
+        for cp in range(lo, hi + 1):
+            packed[cp] |= PICTOGRAPHIC
+    for lo, hi, name in incb:
+        value = INCB[name]
+        for cp in range(lo, hi + 1):
+            packed[cp] |= value
+
+    out: list[tuple[int, int, int]] = []
+    cp = 0
+    while cp <= MAX_CODEPOINT:
+        value = packed[cp]
+        if value == 0:
+            cp += 1
+            continue
+        start = cp
+        while cp <= MAX_CODEPOINT and packed[cp] == value:
+            cp += 1
+        out.append((start, cp - 1, value))
+    return out
+
+
+def hangul_syllables(table: list[tuple[int, int, int]]) -> tuple[int, int, int]:
+    """The Hangul syllable block, as `(lo, hi, step)` — and the check that makes
+    it safe to compute rather than to store.
+
+    Half of `GraphemeBreakProperty.txt`'s ranges are one Hangul syllable each:
+    11,172 codepoints written as 798 entries, `LV` where the syllable has no
+    final consonant and `LVT` where it has one. That is not a property anyone
+    looked up character by character — it is arithmetic, defined in Unicode's
+    §3.12 as `LV` exactly when the codepoint is a multiple of 28 above the
+    block's base — and the file spells it out because a `codes ; value` file has
+    no way to say a rule.
+
+    So `Unicode.Lookup` computes it, the generator drops those ranges, and what
+    stands between the two is this: the block is derived from the table (its
+    bounds and its step are read off, not written down) and then every codepoint
+    in it is checked against the rule, and no `LV` or `LVT` may exist outside it.
+    A version that reshaped the block raises here (§T19.4, D162).
+    """
+    lv = GCB["LV"]
+    lvt = GCB["LVT"]
+    block = [r for r in table if r[2] in (lv, lvt)]
+    lo = block[0][0]
+    hi = block[-1][1]
+    step = next(r[0] for r in block[1:] if r[2] == lv) - lo
+    for cp in range(lo, hi + 1):
+        want = lv if (cp - lo) % step == 0 else lvt
+        got = next((r[2] for r in block if r[0] <= cp <= r[1]), None)
+        if got != want:
+            raise SystemExit(
+                f"hangul: U+{cp:04X} is {got}, not {want}; the block is no longer "
+                f"{step} syllables to an LV"
+            )
+    for r in table:
+        if r[2] in (lv, lvt) and not (lo <= r[0] and r[1] <= hi):
+            raise SystemExit(f"hangul: LV or LVT outside the block at U+{r[0]:04X}")
+    return lo, hi, step
+
+
+def grapheme_ascii(table: list[tuple[int, int, int]]) -> list[tuple[int, int]]:
+    """The ASCII codepoints whose grapheme class is `Control`, as ranges.
+
+    ASCII is three classes and a default: `CR` at U+000D, `LF` at U+000A,
+    `Control` for the other C0 controls and U+007F, and `Other` for every
+    printable character — no ASCII codepoint is `Extended_Pictographic` (the
+    lowest is U+00A9) and none has an `InCB` value. `Unicode.Lookup` answers
+    ASCII from that shape without searching, so this checks it rather than
+    assuming it: a version that gave some ASCII codepoint another class would
+    raise here instead of generating a table that quietly answers the old thing.
+    """
+    control: list[tuple[int, int]] = []
+    for lo, hi, value in table:
+        if lo > 127:
+            break
+        for cp in range(lo, min(hi, 127) + 1):
+            if cp == 0x0D and value == GCB["CR"]:
+                continue
+            if cp == 0x0A and value == GCB["LF"]:
+                continue
+            if value != GCB["Control"]:
+                raise SystemExit(
+                    f"grapheme: U+{cp:04X} is no longer Other, Control, CR or LF: {value}"
+                )
+            if control and control[-1][1] + 1 == cp:
+                control[-1] = (control[-1][0], cp)
+            else:
+                control.append((cp, cp))
+    return control
+
+
 # --- rendering ---------------------------------------------------------------
 
 
@@ -290,6 +481,197 @@ all, which `scripts/unicode-tables.py` checks rather than assumes.
 """
 
 
+def grapheme_case(path: Path) -> tuple[str, str]:
+    """`corpus/accept/graphemes` out of `GraphemeBreakTest.txt`.
+
+    The file is the specification in a form a harness can read — published by
+    the body that defines UAX #29, one line per case, with `÷` at every break
+    and `×` at every non-break — so the corpus case is generated from it rather
+    than authored beside it, and both halves come from the same read: the source
+    holds each line's codepoints as a string literal, and `expected.txt` holds
+    the clusters the `÷` marks say those codepoints make.
+
+    That is not the D68 exception a reject case's error text is. D68 forbids
+    *capturing* an expectation from a run; nothing here runs, and what the
+    expectation is derived from is the specification itself.
+    """
+    rows: list[tuple[list[int], list[list[int]]]] = []
+    for line in path.read_text().splitlines():
+        line = line.split("#")[0].strip()
+        if not line:
+            continue
+        clusters: list[list[int]] = []
+        codes: list[int] = []
+        for token in line.split():
+            if token == "\u00f7":  # ÷, a break: the cluster so far is finished
+                if clusters and not clusters[-1]:
+                    clusters.pop()
+                clusters.append([])
+            elif token == "\u00d7":  # ×, no break: the cluster continues
+                continue
+            else:
+                cp = int(token, 16)
+                codes.append(cp)
+                clusters[-1].append(cp)
+        clusters = [c for c in clusters if c]
+        rows.append((codes, clusters))
+
+    def hexes(codes: list[int]) -> str:
+        return " ".join(f"{c:04X}" for c in codes)
+
+    literals = "\n    , ".join(
+        't "' + "".join(f"\\u{{{c:04X}}}" for c in codes) + '"' for codes, _ in rows
+    )
+    expected = "".join(
+        f"{hexes(codes)} = {' / '.join(hexes(c) for c in clusters)}\n" for codes, clusters in rows
+    )
+    source = f"""module Case exposing (results)
+
+{{-| `GraphemeBreakTest.txt` for the pinned Unicode version, in full and
+verbatim: {len(rows)} lines, each a sequence of codepoints the file marks with a
+`÷` at every grapheme cluster boundary and a `×` everywhere the cluster
+continues.
+
+**Generated by `scripts/unicode-tables.py` in the `geng-lang` repository — do
+not edit.** `docs/unicode.md` U2 and U6, `docs/m1b-str.md` §T19. The file is the
+one published conformance suite this work has, which is why this case is
+generated from it and not written: what `expected.txt` holds is where the file
+puts its `÷`, one row per line, and nothing here was captured from a run.
+
+Each row reports the codepoints of the input and the codepoints of every cluster
+`String.graphemes` finds in it, separated by ` / `. Codepoints rather than
+characters because most of these are invisible — a combining mark, a zero-width
+joiner, a regional indicator — and because a terminal that renders them would be
+reading the answer rather than showing it.
+-}}
+results : Array {{ name : String, value : String }}
+results =
+    [ {literals}
+    ]
+
+
+{{-| One line of the file: what went in, and what came out.
+-}}
+t : String -> {{ name : String, value : String }}
+t input =
+    {{ name = hex input
+    , value =
+        String.graphemes input
+            |> Array.map hex
+            |> String.join " / "
+    }}
+
+
+{{-| A string as its codepoints, four hex digits each and more where a codepoint
+needs more — `GraphemeBreakTest.txt`'s own spelling.
+-}}
+hex : String -> String
+hex string =
+    String.toArray string
+        |> Array.map (\\c -> String.padLeft 4 '0' (base16 (Char.toCode c)))
+        |> String.join " "
+
+
+base16 : Int -> String
+base16 n =
+    if n < 16 then
+        digit n
+
+    else
+        base16 (n // 16) ++ digit (Basics.modBy 16 n)
+
+
+{{-| One hex digit, by slicing rather than by `Char.fromCode`: C8 makes that a
+`Maybe` and a case that has to answer one has invented an error path of its own.
+-}}
+digit : Int -> String
+digit n =
+    String.slice n (n + 1) "0123456789ABCDEF"
+"""
+    return source, expected
+
+
+def hangul_literal(block: tuple[int, int, int]) -> str:
+    lo, hi, step = block
+    return f"""{{-| The Hangul syllable block: `lo` to `hi` inclusive, every `step`-th
+codepoint from `lo` an `LV` and every other one an `LVT`.
+
+11,172 codepoints that `GraphemeBreakProperty.txt` writes out one syllable at a
+time and Unicode §3.12 defines as arithmetic. `Unicode.Lookup` computes them
+and `graphemeRanges` does not hold them, which is half the table's entries
+(D162, `docs/m1b-str.md` §T19.4); `scripts/unicode-tables.py` checks every
+codepoint of the block against the rule rather than assuming it.
+-}}
+graphemeHangul : {{ lo : Int, hi : Int, step : Int }}
+graphemeHangul =
+    {{ lo = {lo}
+    , hi = {hi}
+    , step = {step}
+    }}
+"""
+
+
+def classes_literal() -> str:
+    """`graphemeClasses`, the one description of what a value in
+    `graphemeRanges` means. A record rather than eighteen bindings because it is
+    one fact, and a record of constants costs a program a property read."""
+    return f"""{{-| What a value in `graphemeRanges` means.
+
+The `Grapheme_Cluster_Break` class is the low four bits, `pictographic` is the
+fifth, and the `Indic_Conjunct_Break` value is above it — so one search answers
+the three questions UAX #29 asks of every character, and a codepoint the table
+does not mention is `other`, not pictographic, `InCB=None`, which is zero.
+
+`gcbMask` and `incbMask` select the two fields; the `incb*` values are already
+shifted, so `Bitwise.and class incbMask == incbLinker` is the whole test.
+-}}
+graphemeClasses :
+    {{ other : Int
+    , control : Int
+    , cr : Int
+    , lf : Int
+    , extend : Int
+    , zwj : Int
+    , regionalIndicator : Int
+    , prepend : Int
+    , spacingMark : Int
+    , hangulL : Int
+    , hangulV : Int
+    , hangulT : Int
+    , hangulLv : Int
+    , hangulLvt : Int
+    , pictographic : Int
+    , incbConsonant : Int
+    , incbExtend : Int
+    , incbLinker : Int
+    , gcbMask : Int
+    , incbMask : Int
+    }}
+graphemeClasses =
+    {{ other = {GCB["Other"]}
+    , control = {GCB["Control"]}
+    , cr = {GCB["CR"]}
+    , lf = {GCB["LF"]}
+    , extend = {GCB["Extend"]}
+    , zwj = {GCB["ZWJ"]}
+    , regionalIndicator = {GCB["Regional_Indicator"]}
+    , prepend = {GCB["Prepend"]}
+    , spacingMark = {GCB["SpacingMark"]}
+    , hangulL = {GCB["L"]}
+    , hangulV = {GCB["V"]}
+    , hangulT = {GCB["T"]}
+    , hangulLv = {GCB["LV"]}
+    , hangulLvt = {GCB["LVT"]}
+    , pictographic = {PICTOGRAPHIC}
+    , incbConsonant = {INCB["Consonant"]}
+    , incbExtend = {INCB["Extend"]}
+    , incbLinker = {INCB["Linker"]}
+    , gcbMask = {GCB_MASK}
+    , incbMask = {INCB_MASK}
+    }}
+"""
+
+
 def gren_chars(s: str) -> str:
     """An `Array Char` literal, escaped to ASCII so the generated source is
     readable in a terminal that is not sure what encoding it has.
@@ -301,7 +683,7 @@ def gren_chars(s: str) -> str:
     return "[ " + ", ".join(f"'\\u{{{ord(c):04X}}}'" for c in s) + " ]"
 
 
-def tables_module(version: str, ws, upper_runs, upper_multi, lower_runs, lower_multi, np) -> str:
+def tables_module(version: str, ws, upper_runs, upper_multi, lower_runs, lower_multi, np, gr, hangul) -> str:
     def flat2(rs):
         return [str(x) for r in rs for x in r]
 
@@ -309,7 +691,11 @@ def tables_module(version: str, ws, upper_runs, upper_multi, lower_runs, lower_m
         return [str(x) for r in rs for x in r]
 
     return f"""module Unicode.Tables exposing
-    ( lowerAscii
+    ( graphemeClasses
+    , graphemeControlAscii
+    , graphemeHangul
+    , graphemeRanges
+    , lowerAscii
     , lowerMultiFrom
     , lowerMultiTo
     , lowerRuns
@@ -345,11 +731,17 @@ Every table is a sorted array of ranges, stored flat, and every lookup in
     one codepoint, which no delta can express — `ß` to `SS` and its kind. They
     are `Array Char` and not `String` because `String` imports the lookups that
     read these tables, and a `String` here would close that circle.
+  - `graphemeRanges` is `[lo, hi, class, ...]`, where a class packs the three
+    properties UAX #29 asks about — see `graphemeClasses`, which is what the
+    packing means. `graphemeControlAscii` is the ASCII half of it, which is
+    three classes and a default, and `graphemeHangul` is the syllable block,
+    which is arithmetic rather than a table (D162).
 
 @docs whitespaceRanges, whitespaceAscii
 @docs upperRuns, upperAscii, upperMultiFrom, upperMultiTo
 @docs lowerRuns, lowerAscii, lowerMultiFrom, lowerMultiTo
 @docs nonPrintableRanges, nonPrintableAscii
+@docs graphemeRanges, graphemeClasses, graphemeControlAscii, graphemeHangul
 
 -}}
 
@@ -380,7 +772,15 @@ import Char exposing (Char)
 
 {literal("nonPrintableRanges", "Int", flat2(np), f"R5's non-printable codepoints: {len(np)} ranges covering {sum(h - l + 1 for l, h in np)} codepoints, most of them unassigned.")}
 
-{words_literal("nonPrintableAscii", ascii_words(np), "R5's non-printable set")}"""
+{words_literal("nonPrintableAscii", ascii_words(np), "R5's non-printable set")}
+
+{literal("graphemeRanges", "Int", [str(x) for r in gr for x in r], f"UAX #29's three properties over the {len(gr)} ranges that carry any of them: `Grapheme_Cluster_Break`, `Extended_Pictographic` and `Indic_Conjunct_Break`, packed one value to a range.")}
+
+{classes_literal()}
+
+{words_literal("graphemeControlAscii", ascii_words(grapheme_ascii(gr)), "the grapheme class `Control`")}
+
+{hangul_literal(hangul)}"""
 
 
 def version_module(version: str) -> str:
@@ -421,11 +821,21 @@ def modules() -> tuple[str, dict[Path, str]]:
     lower_runs, lower_multi = runs_and_multi(mapping(simple_lower, special_lower))
     ws = prop_list_ranges(files["PropList.txt"], "White_Space")
     np = non_printable(cat_runs)
+    gr = grapheme_classes(
+        two_field_ranges(files["auxiliary/GraphemeBreakProperty.txt"]),
+        two_field_ranges(files["emoji/emoji-data.txt"]),
+        incb_ranges(files["DerivedCoreProperties.txt"]),
+    )
+    hangul = hangul_syllables(gr)
+    gr = without_hangul(gr, hangul)
+    case, expected = grapheme_case(files["auxiliary/GraphemeBreakTest.txt"])
     return version, {
         CORE / "Unicode.gren": version_module(version),
         CORE / "Unicode" / "Tables.gren": tables_module(
-            version, ws, upper_runs, upper_multi, lower_runs, lower_multi, np
+            version, ws, upper_runs, upper_multi, lower_runs, lower_multi, np, gr, hangul
         ),
+        CASE / "src" / "Case.gren": case,
+        CASE / "expected.txt": expected,
     }
 
 

@@ -1385,7 +1385,7 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **steps 1 to 4 of six are done**). The survey measures what is
+      2026-09-12; **steps 1 to 5 of six are done**, and step 6 is what is left). The survey measures what is
       true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
@@ -1539,7 +1539,36 @@ from a run.
       entry is a number step 5 gets to choose a representation with, which is
       the one thing §T5's estimates could not give it.*
 
-            *__And two things registered on the way, neither of them step 2's work__:
+            *__Step 5 is done__ (§T19, D162, 2026-09-12). `String.graphemes`,
+      `graphemeLength` and `foldlGraphemes` are UAX #29's sixteen rules in Geng,
+      and `corpus/accept/graphemes` is `GraphemeBreakTest.txt` for the pinned
+      version — 766 lines, in full, __generated from the file__ (both halves,
+      by `scripts/unicode-tables.py`) and green on the four fork targets the
+      first time it ran. `accept/grapheme-api` is the hand-written case beside
+      it, for the twelve things a file of boundaries cannot ask — starting with
+      the empty string, which is where `words` had its upstream defect.*
+
+      *__The three properties are one table__ (§T19.1), packed three values to a
+      range, because a segmenter asks all three of nearly every character and
+      three tables would be three searches. And __half of that table was
+      arithmetic__: 798 of its 1,631 ranges were Hangul syllables the UCD writes
+      out one at a time and Unicode §3.12 defines as a rule, so D162 computes
+      them and the generator checks all 11,172 against the file before dropping
+      them. 28,669 B of table becomes 14,305 B — __the grapheme tables are
+      14,682 B, 8.9% of a 165,518 B program__, which is the last of U2's four
+      size estimates and the only one that came in near it.*
+
+      *__And the fork is faster than the host, for the first time in this work__
+      (§T19.3). The specialized `graphemeLength` of a 1 KB paragraph is 60 µs
+      against `Intl.Segmenter`'s 280 µs, where §T16.2 had `trim` at 10× node's
+      own. The honest reading is that the comparison is against an __API__ —
+      `Intl.Segmenter` allocates an object per segment — rather than against
+      ICU's algorithm. The same measurement says three quarters of
+      `String.graphemes` over that paragraph is `Array.pushLast` copying, which
+      is the registered `pushLast` defect at four times the cost of the work
+      around it.*
+
+      *__And two things registered on the way, neither of them step 2's work__:
       six kernel functions no `.gren` file names — `_Utils_lt`/`le`/`gt`/`ge`,
       `_Array_sort`, `_Array_sortBy` — dead since D131 made `Ord` a class and
       `sort` became `sortWith compare` (§T13.1); and `_Utils_cmp`'s array walk,
@@ -1576,6 +1605,31 @@ from a run.
       reproduction `~/prj/gren-bug-reports/2026-09-12-char-fromcode-range`,
       **filed 2026-09-12 as core#149**. C8's `Maybe` is Geng's answer and predates the
       discovery by a milestone.
+
+- [ ] **The formatter carries a second, hand-written definition of
+      "printable"** (§T19.5, 2026-09-12). `gren-format-lib`'s
+      `Formatter/Logical/LiteralFormat.gren` decides whether a `\u{...}` escape
+      may be spelled as the character itself, and it does it from ranges written
+      out by hand — `isControlOrFormat`, `isSeparatorOtherThanSpace`,
+      `isSurrogateOrPrivateUse`, `isNoncharacter` — whose comment says they were
+      checked against **Unicode 15.0**. `Inspect` now answers the same question
+      from U2's generated table at **17.0.0** (§T18).
+
+      Two copies of one property is the thing U2 exists to prevent, and this one
+      is not a hypothetical: the two sets already differ. The formatter exempts
+      U+3000 on purpose (its divergence #35, and the argument for it is good),
+      and it emits an *unassigned* codepoint verbatim where U2 escapes it,
+      because "a table of every assigned code point is not worth shipping in a
+      formatter" — which was true when it was written and is what
+      `Unicode.Tables` is now.
+
+      Not fixed here, and the reason is structural rather than a matter of time:
+      `Unicode.Lookup` is **not exposed** from `core` (`gren.json` exposes
+      `Unicode` and its version alone), so no package can read the table. Three
+      things would have to be decided together — whether the lookups become
+      public API, whether the formatter's U+3000 exemption survives contact with
+      a shared definition, and whether a formatter is allowed to depend on the
+      Unicode version at all, since a pin bump would then reformat sources.
 
 - [ ] **Every node program ships the 10 KB lowercase table for a five-letter
       ASCII string** (§T17.3, 2026-09-12). `gren-lang/node`'s

@@ -1,0 +1,218 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+digit : (Basics.Int -> String.String)
+digit =
+  \n ->
+    app
+      String.slice
+      n
+      app
+        Basics.$i$Num$Int$add
+        n
+        1i32
+      "0123456789ABCDEF"
+
+base16 : (Basics.Int -> String.String)
+base16 =
+  \n ->
+    case
+      app
+        witapp
+          Basics.lt
+          Basics.$i$Ord$Int
+        n
+        16i32
+    of
+      Basics.True#0 ->
+        app
+          Case.digit
+          n
+      Basics.False#1 ->
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.base16
+            app
+              Basics.$i$Integral$Int$idiv
+              n
+              16i32
+          app
+            Case.digit
+            app
+              Basics.$i$Integral$Int$modBy
+              16i32
+              n
+
+
+hex : (String.String -> String.String)
+hex =
+  \string ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          String.toArray
+          string
+        app
+          Array.map
+          \c ->
+            app
+              String.padLeft
+              4i32
+              char#48
+              app
+                Case.base16
+                app
+                  Char.toCode
+                  c
+      app
+        String.join
+        "+"
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, input ->
+    let
+      clusters =
+        app
+          String.graphemes
+          input
+    in
+      let
+        visited =
+          app
+            String.foldlGraphemes
+            \g, acc ->
+              app
+                Array.pushLast
+                g
+                acc
+            array
+            input
+      in
+        record
+          .name =
+            name
+          .value =
+            app
+              String.join
+              " "
+              array
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      String.count
+                      input
+                  " codepoints"
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    String.fromInt
+                    app
+                      String.graphemeLength
+                      input
+                  " graphemes"
+                app
+                  String.$i$Appendable$String$append
+                  "["
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.join
+                      "|"
+                      app
+                        Array.map
+                        Case.hex
+                        clusters
+                    "]"
+                case
+                  app
+                    witapp
+                      Array.$i$Eq$Array$eq
+                      String.$i$Eq$String
+                    visited
+                    clusters
+                of
+                  Basics.True#0 ->
+                    "fold agrees"
+                  Basics.False#1 ->
+                    "fold disagrees"
+
+                case
+                  app
+                    String.$i$Eq$String$eq
+                    app
+                      String.join
+                      ""
+                      clusters
+                    input
+                of
+                  Basics.True#0 ->
+                    "joins back"
+                  Basics.False#1 ->
+                    "loses something"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "nothing"
+      ""
+    app
+      Case.row
+      "one ascii character"
+      "a"
+    app
+      Case.row
+      "ascii word"
+      "note"
+    app
+      Case.row
+      "combining acute"
+      "café"
+    app
+      Case.row
+      "two combining marks on one letter"
+      "é̈"
+    app
+      Case.row
+      "a flag is two codepoints"
+      "🇳🇴"
+    app
+      Case.row
+      "two flags"
+      "🇳🇴🇦🇹"
+    app
+      Case.row
+      "family, joined by ZWJ"
+      "👩‍👩‍👧"
+    app
+      Case.row
+      "hangul syllable as three jamo"
+      "각"
+    app
+      Case.row
+      "devanagari conjunct"
+      "क्त"
+    app
+      Case.row
+      "CR LF is one"
+      "
+"
+    app
+      Case.row
+      "CR alone then LF alone"
+      "a
+"
+

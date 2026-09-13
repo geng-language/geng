@@ -329,6 +329,10 @@ class GengHaskell(GrenJsTarget):
             # a `Char` became a codepoint (`m1b-str.md` §T12): stock's
             # `Char.fromCode : Int -> Char` cannot refuse a surrogate, so a case
             # asking it to does not compile there.
+            # `graphemes` is D8's grapheme API — `String.graphemes`,
+            # `graphemeLength` and `foldlGraphemes` (`m1b-str.md` §T19). Stock's
+            # `String` has no such function, so `accept/graphemes` does not
+            # compile there and there is no answer of stock's to record.
             features={
                 "task-bracket",
                 "task-race",
@@ -337,6 +341,7 @@ class GengHaskell(GrenJsTarget):
                 "sized-numeric-types",
                 "char-fromcode-maybe",
                 "unicode-version",
+                "graphemes",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
