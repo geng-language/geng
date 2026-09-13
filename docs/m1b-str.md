@@ -2544,3 +2544,73 @@ decision.
 - `devbox run test` in the fork: 371 examples, 0 failures. `ResolveSpec`
   matches the new `Ambiguous` constructor, which `witnessFor` never returns.
   Ormolu passes on every changed Haskell file.
+
+## T25 · D171 · A module name is ASCII — **DECIDED AND BUILT, 2026-09-13**
+
+§T24.5 found module names answering to three rules and put the choice to the
+review. It was answered the same day.
+
+> **D171: a module name is one or more dot-separated segments, each an ASCII
+> capital letter followed by ASCII letters and digits. That is
+> `Compiler.ModuleName.fromString`'s rule, and both parsers enforce it wherever
+> a module name is written: a `module` declaration, an `import`, and an
+> `import … as` alias.**
+
+The argument is §T24.5's: a module name is a file name. File systems disagree
+about case, and macOS stores Unicode names decomposed while nearly everything
+else stores them composed, so a module named with a non-ASCII letter is one
+whose file may not be found under its own name on another machine. `_` is
+excluded as well. `compiler-node` already refused a file with one, so no
+project could contain such a module, and allowing it would have been a widening
+nothing asked for.
+
+It was the file-name rule already: `compiler-node` refused `A_b.gren` and
+`A中.gren`, and stock does too. What changes is **where the refusal happens**.
+It used to happen as a project-wide `FAILED TO FIND PROJECT SOURCES` about a
+file. Now it is a parse error at the declaration, and the message says why:
+
+- **Haskell** (`Parse/Variable.hs`): `moduleName` chomps as before, then checks
+  the name it read against `isAsciiModuleName`, and refuses with the parser's
+  existing `EXPECTING MODULE NAME` / `EXPECTING IMPORT NAME` reports. Their
+  closing sentence now reads "…start with a capital letter and use only ASCII
+  letters and digits after it. That is required: a module name is also a file
+  name, and file systems disagree about everything else."
+- **`compiler-common`** (`Parse/Module.gren`): `moduleNameParser` asks
+  `Compiler.ModuleName.fromString` and answers `InvalidModuleName` when it says
+  no.
+
+**One name is exempt, and `harness/repl.py` is what found it.** The REPL wraps
+each entry in a module the compiler writes itself, `Gren_Repl`
+(`Data.Name.replModule`), and the first gate run after D171 had every REPL
+session failing with `EXPECTING MODULE NAME` on that line. The `_` in it was
+chosen upstream so that no user module could share the name. D171 makes that
+true of every name with a `_`, so the Haskell check exempts exactly
+`Name.replModule` rather than renaming it to an ASCII name a user's
+`src/GrenRepl.gren` could collide with. `compiler-common` has no REPL and no
+exemption.
+
+`Build.hs`'s `isGoodName`, the third rule, still answers on GHC's `isUpper` and
+`isAlphaNum`. It is reached only by a path handed to the `gren` binary
+directly, which `geng make` never does. It is left for the `Data.Char` entry in
+`open-items.md`, which now says so.
+
+### T25.1 · What the gates say, for D169, D170 and D171
+
+D170 is a decision with no code yet. The runs below are the tree with D169's
+default and D171's parsers:
+
+- `harness/run.py`: **430 case-runs, 15 known divergences, no failures, 58
+  skips**. That is §T24.6's 425 plus `reject/module-name-not-ascii` on five
+  targets, skipped on stock (`ascii-module-names`). With the passes on,
+  `geng-hs` answers exactly as `geng-hs-nopasses` does, on every case.
+- `harness/core-golden.py`: 64 items after `--update`. It pins pre-pass Core
+  (D41), so D169 moves nothing, and D171 moves nothing a case reaches.
+- `harness/fmt.py`: 167 sources, 4 not parsed as their cases say, and
+  formatting changed no Core. The front end it drives is now built with the
+  passes (§G48.1).
+- `harness/repl.py`: twenty known divergences, unmoved, after the `Gren_Repl`
+  exemption above. Before it, every session failed, which is the gate doing its
+  job.
+- `harness/wire.py`, `harness/cache.py` (63 checked, 0 failed) and
+  `harness/spike.py` (7 of 7) are unmoved.
+- `devbox run test` in the fork: 371 examples, 0 failures.

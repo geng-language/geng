@@ -254,6 +254,15 @@ included — one body serving six types rather than six identical ones. A method
 would buy `f64_abs` at a `Float`, which makes `abs -0.0` the IEEE `0` instead of
 `-0`; that is an improvement and nobody has decided it, so it is registered.
 
+***Decided 2026-09-13 as D170*** (`m1b-classes.md` §G48.2). `abs` stays one
+function and gives the IEEE `abs -0.0 == 0.0`, written as
+`if n <= fromInt 0 then fromInt 0 - n else n` once `Num` has `fromInt`, which is
+how D149 is being closed. It is not bit-for-bit IEEE `fabs` in one place: **a
+negative NaN keeps its sign bit.** `abs` of a NaN is a NaN, and every comparison
+and `isNaN` agree, but `Float.toBits (abs nan)` can differ from what C's
+`fabs` would give. Accepted, since only `toBits` can observe it. Making `abs` a
+method over `f64_abs` is the change that would remove it.
+
 | expression | `Int` |
 |---|---|
 | `negate minInt` | `minInt` |
@@ -533,9 +542,9 @@ line with a different thing added to it. The identity rows are corpus rows —
   cannot be where A6 puts them, the question is where and what, and
   `m1b-int.md` §I12.3 lays out the three candidates and argues for generic
   functions over a class.
-- **`abs` at a `Float`** (A6, D145). A method over `f64_abs` would make
-  `abs -0.0` the IEEE `0`; the function `Math` has makes it `-0`. Wants a
-  decision, and it is one corpus row either way.
+- ~~**`abs` at a `Float`** (A6, D145).~~ Decided as D170: the IEEE `0`, from
+  the generic function over `fromInt`, with a negative NaN's sign bit left as
+  it is (A6 above). Built with D149's `fromInt`.
 - ~~A named `corpus/accept/` entry per row above.~~ A3, A4, A6, A7 and A11 each
   have one or more as of §I12: `int-division-by-zero`, `int-remainder-by-zero`,
   `int-mod-by-zero`, `shift-count-saturates`, `int-wrapping`,

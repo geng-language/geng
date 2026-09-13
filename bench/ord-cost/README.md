@@ -25,8 +25,8 @@ export GREN_BIN=../../vendor/gren-lang/compiler/gren
 APP=../../vendor/gren-lang/compiler/app
 
 for m in SortInts SortBy Decorated LessThan DictInts; do
-    node $APP make $m --output=app-$m                                   # no passes
-    GENG_CORE_PASSES=specialize,case,tailcall node $APP make $m --output=spec-$m
+    GENG_CORE_PASSES=none node $APP make $m --output=app-$m             # no passes
+    node $APP make $m --output=spec-$m          # the default since D169: all three passes
 done
 ```
 

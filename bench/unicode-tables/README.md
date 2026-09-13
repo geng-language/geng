@@ -69,7 +69,8 @@ Node has to be the devbox one: `Array.pushLast` is `toSpliced`, which needs
 node 20 or later, and a system node older than that fails inside `core` rather
 than in anything here.
 
-Both pass sets are worth running because both are corpus targets: `geng-hs` runs
-no passes, `geng-hs-passes` runs the specializer as well as the other two, and
+Both pass sets are worth running because both are corpus targets:
+`geng-hs-nopasses` runs no passes, `geng-hs` runs the specializer as well as the
+other two (the default since D169; it was `geng-hs-passes` before), and
 the specializer is what decides whether `a < b` at `Int` allocates
 (`docs/m1b-str.md` §T16.2).

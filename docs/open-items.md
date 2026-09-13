@@ -1201,7 +1201,10 @@ from a run.
       __before any new type exists__ — the hard part and the broad part kept
       apart.*
 
-- [ ] **A numeric literal at a rigid type variable has no width** (D149,
+- [ ] **A numeric literal at a rigid type variable has no width** (D149;
+      *decided 2026-09-13 as D170: `Num` gains `fromInt` and the literal is
+      elaborated through the witness, `m1b-classes.md` §G48.2 listing what the
+      build needs; the M1b blocker until built*;
       `m1b-int.md` §I13.3, 2026-09-10). The body of `f : Num a => a -> a` that
       says `x + 1` compiles the `1` as a JavaScript number at every member,
       which is right at `Int`, `UInt32` and `Float32` and is a `BigInt` type
@@ -1717,6 +1720,11 @@ from a run.
       reason, because a module name is a file name and file systems disagree about
       Unicode normalization.*
 
+      *__Decided and built as D171__ (`m1b-str.md` §T25, 2026-09-13): ASCII module
+      names, refused by both parsers at the declaration. What remains here is
+      `Build.hs`'s `isGoodName`, which `geng make` does not reach, and the REPL's
+      and the error renderer's `Data.Char` calls.*
+
 - [ ] **The formatter carries a second, hand-written definition of
       "printable"** (§T19.5, 2026-09-12). `gren-format-lib`'s
       `Formatter/Logical/LiteralFormat.gren` decides whether a `\u{...}` escape
@@ -1771,7 +1779,7 @@ from a run.
       went from 139,079 B to 123,593 B with `--optimize`, and `lowerRuns` is no
       longer in it.*
 
-- [ ] **`a < b` at `Int` allocates a closure per comparison when the specializer
+- [x] **`a < b` at `Int` allocates a closure per comparison when the specializer
       is off** (§T16.2, 2026-09-12). `a < b` emits
       `A2(Basics$lt($i$Ord$Int), a, b)`: the dictionary application builds a
       fresh `F2` on every comparison, and the comparison itself is a kernel call
@@ -1795,6 +1803,11 @@ from a run.
       §G47.6 finds it costs no bundle size. It is not flipped, because that
       redefines what `geng-hs` tests and D41 moves the passes to a Geng program at
       M2. __For the review.__*
+
+      *__Decided as D169__ (`m1b-classes.md` §G48.1, 2026-09-13): all three passes
+      run by default, and `geng-hs-nopasses` is the harness's "without" half. A
+      default build no longer allocates a closure per comparison, so the entry is
+      closed.*
 
 - [x] **`String.toArray` and `Array.pushLast` are O(n) per element** (§T16.2's
       neighbourhood, 2026-09-12, and stock's as much as the fork's).
@@ -2480,6 +2493,12 @@ from a run.
       `Num a` (D149), every formula without one breaks `minInt`, an unsigned type
       or `-infinity`. It needs either `abs` as a method with `f64_abs`, or `Num`
       gaining `fromInt`. __For the review__, beside D149.*
+
+      *__Decided as D170__ (`m1b-classes.md` §G48.2, 2026-09-13): `fromInt` closes
+      D149, and `abs` stays generic over it with the IEEE `abs -0.0 == 0.0`. A
+      negative NaN's sign bit is not cleared, which only `toBits` can see; that
+      is documented in `arithmetic.md` A6 and accepted. Built with D149, so
+      this box closes when that one does.*
 
 - [x] **Ryu, which is R5's `Float` row and `String.fromFloat`'s at once**
       (§G43.4, 2026-09-09). `inspect` at a `Float` renders `nan`, `infinity`,

@@ -5466,3 +5466,92 @@ Both belong in the review.
   formula was worked through by hand here; none was built. Answering it means `abs` becomes a method with `f64_abs` at
   `Float` (D145's option), or `Num` gains `fromInt` (D149's). It stays
   registered, with that finding attached.
+
+## G48 · Two decisions from the pre-M2 review's first questions — **2026-09-13**
+
+§G47 left three questions for the reviewer. They were answered the same day.
+This section records two; the third, module names, is `m1b-str.md` §T25 (D171).
+
+### G48.1 · D169 · The Core→Core passes are on by default
+
+> **D169: `geng make` runs all three Core→Core passes (`specialize`, `case`,
+> `tailcall`) unless `GENG_CORE_PASSES` says otherwise. `GENG_CORE_PASSES=none`
+> turns them off, and an explicit list still picks any subset.**
+
+§G47.5 and §G47.6 are the argument. Without specialization a class method is
+a witness projection at run time, which makes a `<` loop 5.5× stock and a
+`Dict` 2.4×. With it, 1.26× and 1.06×, and total bundle size moves by −0.2%.
+C4 still says the passes are optional, and C12 still asks that a program
+answer the same with and without them, so the harness keeps both halves:
+
+| target | before D169 | after |
+|---|---|---|
+| `geng-hs` | no passes | the default: all three |
+| `geng-hs-passes` → `geng-hs-nopasses` | all three | `GENG_CORE_PASSES=none` |
+| `geng-hs-spec` | `specialize` + strict | unchanged |
+| `geng-hs-wire` | no passes, through the wire | all three, through the wire |
+
+§G47.7 gave two reasons it wasn't flipped then. The first, that it redefines
+what `geng-hs` tests, is answered by the rename: the pair tests what it
+tested before, from the other side. The second, that D41 moves the passes to a
+Geng program at M2, is a reason the M2 port inherits a default rather than a
+reason against having one.
+
+**The front end is built with the passes too.** `build_front_end.sh` compiles
+`app` with the fork's own `gren`, so the default applies to the tool. The
+bundle is 1,653,470 B before and 1,671,579 B after (+1.1%), and `geng fmt
+--check` on the 244 KB `MakeRenderBox.gren` takes 0.76–0.86 s against
+0.86–0.88 s (§T22.4), three runs each.
+
+`harness/core-golden.py` pins **pre-pass** Core (D41's golden) and does not move.
+
+### G48.2 · D170 · D149 is closed by `fromInt`, and `abs` stays one function
+
+> **D170: `Num` gains `fromInt : Int -> a`, and a numeric literal at a type
+> variable the solver cannot close is elaborated as `fromInt` applied through
+> the witness. `Math.abs` stays a generic function, written against it as
+> `if n <= fromInt 0 then fromInt 0 - n else n`, which gives the IEEE
+> `abs -0.0 == 0.0`. A negative NaN keeps its sign bit, where IEEE's `fabs`
+> clears it, and that is accepted and documented.**
+
+The comparison was between D149's two ways out, together with `abs` as a
+method:
+
+| | D149 closed by | `abs` | IEEE `abs` | a user's generic literal |
+|---|---|---|---|---|
+| **chosen: `fromInt` only** | `fromInt` | one generic body | all but a NaN's sign bit | works |
+| `fromInt` + `abs` as a method | `fromInt` | a method with `f64_abs` | exactly | works |
+| refuse + `abs` as a method | refusing the literal | a method (forced) | exactly | compile error |
+
+Refusing the literal would make every generic numeric helper a user writes a
+compile error, so `fromInt` was needed either way. Making `abs` a method as
+well would get the NaN sign bit right. It would also move `abs` from `Math`
+into `Basics` and every program's namespace, and turn one body into six.
+**The NaN sign bit is visible only through `Float.toBits`/`Float32.toBits`**,
+which is not enough to justify that now. If it ever is, making `abs` a method
+is an addition and can be done later.
+
+This decides the design, not the implementation. What `fromInt` needs, from
+§G47's discussion, and so the order its survey starts in:
+
+1. **Elaboration.** `Type.Resolve` inserts nothing for a literal today. A
+   literal at a rigid variable, or at one generalization leaves open, has to
+   become `fromInt n` projected from the witness, and the specializer has to
+   fold `fromInt` at a known type back into the literal, or unspecialized code
+   pays a call per literal.
+2. **Range.** `fromInt` takes a 32-bit `Int`, so a literal outside `Int`'s range
+   at a type variable (`3000000000` in a `Num a =>` body) is a compile error.
+   The function has to work at `Int` too, which makes that a rule and not a
+   limitation.
+3. **A negative literal at an unsigned type.** At a known type D63 refuses it
+   at compile time. Through `fromInt` it happens at run time, and each unsigned
+   instance's body decides wrap or crash. Wrapping matches `UInt32.fromIntWrap`
+   and A6.
+4. **`Fractional`** needs `fromFloat : Float -> a` for `1.5` at a
+   `Fractional a` variable, which is the same hole.
+5. **D157** made the monomorphism restriction the answer for the inferred case
+   *because* `Num` had no `fromInt`. With one, it becomes a choice again, and
+   the survey should say whether it stays.
+
+`open-items.md`'s D149 entry is where this lands, and it remains the M1b
+blocker until built.

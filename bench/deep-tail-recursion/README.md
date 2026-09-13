@@ -34,7 +34,8 @@ to import, and only the other kind runs itself under `node`.
 The table below has three rows because there were three ways to build this
 program when it was measured. Two of them were the old pipeline and the
 Core-path-through-it, both retired in §J18; what is left is the two rows the
-`geng-hs` and `geng-hs-passes` targets still are.
+`geng-hs-nopasses` and `geng-hs` targets are (the second ran the passes as
+`geng-hs-passes` until D169 made them the default).
 
 | | `countDown 200000` | `sumWhen 200000` |
 |---|---|---|

@@ -308,12 +308,17 @@ class GengHaskell(GrenJsTarget):
     were in the binary and the corpus ran every case through each. `stock-gren`
     is what remains of that comparison, and it is the half that was always the
     oracle: it predates the fork.
+
+    It is the compiler as it ships, so it runs the Core->Core passes, which are
+    the default since D169 (`docs/m1b-classes.md` §G47.7): specialization,
+    decision trees and self tail calls. `geng-hs-nopasses` is the same compiler
+    with them off.
     """
 
     def __init__(self) -> None:
         super().__init__(
             name="geng-hs",
-            description="the geng fork: Core -> JS -> node",
+            description="the geng fork, as it ships: Core, its passes -> JS -> node",
             # `core` is the fork's, so what the fork's `core` has is a feature
             # of the target. `task-bracket` is the first of them (D103).
             # `classes` is D124's `class Eq` and the `@derive` that fills it in:
@@ -336,6 +341,8 @@ class GengHaskell(GrenJsTarget):
             # `scalar-value-escapes` is a `\u{...}` escape refusing a surrogate
             # (`m1b-str.md` §T24): stock accepts one, so a reject case naming
             # one compiles there and there is no rejection to check.
+            # `ascii-module-names` is D171 (`m1b-str.md` §T25): stock's parser takes
+            # `_` in an import alias, so the reject case compiles there.
             features={
                 "task-bracket",
                 "task-race",
@@ -346,6 +353,7 @@ class GengHaskell(GrenJsTarget):
                 "unicode-version",
                 "graphemes",
                 "scalar-value-escapes",
+                "ascii-module-names",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
@@ -375,26 +383,28 @@ class GengHaskell(GrenJsTarget):
         return f"local:{FORK_NODE}"
 
 
-class GengPasses(GengHaskell):
-    """The fork with the Core->Core passes turned on.
+class GengNoPasses(GengHaskell):
+    """The fork with every Core->Core pass turned off.
 
     `docs/core.md` C4 says decision-tree construction is an *optional* pass
     whose output is still Core, and C12 turns that into an obligation: the same
-    programs, with and without the pass, answering the same. This target is the
-    "with" half, and it runs the tail-call pass too — `docs/core.md` C15's join
-    points have two producers and this is where both of them are exercised. It
-    is the only target where a join point compiles to a labelled block and a
-    `break` rather than to a closure and a call.
+    programs, with and without the passes, answering the same. Since D169
+    (`docs/m1b-classes.md` §G47.7) the passes are the compiler's default, so
+    `geng-hs` is the "with" half and this is the "without": witnesses passed at
+    run time, pattern matches as nested tests, and self tail calls as calls.
+
+    It was `geng-hs-passes` until 2026-09-13, which turned the passes *on* when
+    the default was off. The pair tests the same thing from the other side.
     """
 
     def __init__(self) -> None:
         super().__init__()
-        self.name = "geng-hs-passes"
-        self.description = "the geng fork, after the Core->Core passes -> node"
+        self.name = "geng-hs-nopasses"
+        self.description = "the geng fork, no Core->Core passes -> node"
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GENG_CORE_PASSES"] = "specialize,case,tailcall"
+        e["GENG_CORE_PASSES"] = "none"
         return e
 
 
@@ -403,12 +413,12 @@ class GengSpecialize(GengHaskell):
 
     `docs/m1b-classes.md` §G27 is the pass and this is its gate: the same
     programs, with and without it, answering the same. It gets a target of its
-    own rather than riding on `geng-hs-passes` because it is the one pass that
-    is not a function of a single module — it reads every module's Core to find
-    what instantiations a program asks for, and it writes new bindings into the
-    module that declared the generic one. A failure here is the specializer's; a
-    failure only in `geng-hs-passes` is the three of them interacting, which is
-    the other thing worth being able to tell apart.
+    own rather than riding on `geng-hs`, which runs all three passes, because it
+    is the one pass that is not a function of a single module — it reads every
+    module's Core to find what instantiations a program asks for, and it writes
+    new bindings into the module that declared the generic one. A failure here is
+    the specializer's; a failure only in `geng-hs` is the three of them
+    interacting, which is the other thing worth being able to tell apart.
 
     What it erases is witnesses, not types (D126): `Core.Lower.Expression` emits
     no `ETyLam` or `ETyApp` and nothing else does either, so the two type-level
@@ -484,7 +494,7 @@ TARGETS: dict[str, Target] = {
     for t in [
         StockGren(),
         GengHaskell(),
-        GengPasses(),
+        GengNoPasses(),
         GengSpecialize(),
         GengWire(),
     ]

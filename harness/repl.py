@@ -10,7 +10,7 @@ it. That walker is the one `inspect` did not replace (`m1b-classes.md` §G45):
 the REPL prints an entry of any type, so there is no instance for it to pick.
 
     ./harness/repl.py                      # every target the machine can run
-    ./harness/repl.py -t geng-hs -t geng-hs-passes
+    ./harness/repl.py -t geng-hs -t geng-hs-nopasses
     ./harness/repl.py -f errors
     ./harness/repl.py --list
 
