@@ -309,10 +309,130 @@ What each platform gives up for portability:
   and Geng's own Unicode tables and float printer instead of the engine's.
 - **BEAM**: a mask after integer arithmetic and tagged floats. Records are maps,
   which is slower than tuples but is what OTP speaks.
-- **Native**: mandatory monomorphization (R2), a conservative collector, and a
-  trampoline for mutual recursion.
-- **Everyone**: transcendentals 2–5× slower than libm once fdlibm lands (A9),
-  for bit-identical answers.
+- **Native** gives up three things, explained below: mandatory
+  monomorphization, a conservative collector, and a trampoline for mutual
+  recursion.
+- **Everyone** gives up libm speed for transcendentals such as `sin`, explained
+  below.
+
+#### Native: mandatory monomorphization (R2)
+
+On JS and the BEAM every value carries enough about itself at runtime — a JS
+object is self-describing, an Erlang term is tagged — so a polymorphic function
+such as `Array.map` can be compiled **once** and work on an `Array Int`, an
+`Array String` or an `Array { x : Float }`.
+
+The native backend deliberately has no such uniform representation. An `Int` is
+a bare `int32_t`, a `Float` a bare `double`, and a record a C struct with a
+layout computed for its exact field types. That is where native speed comes
+from: no boxing and no type tags. But it means compiled code for `Array.map`
+must know the element's size and layout. So **every polymorphic function is
+copied once per concrete type it is used at**, and there is no generic fallback
+to use instead.
+
+What that costs:
+
+- **Compile time and binary size** grow with the number of instantiations.
+- **No precompiled polymorphic library.** A Geng package is shipped as Core and
+  specialized when the final program is linked (R4). A `.so` for C, Python or
+  Go can export only monomorphic functions (D7).
+- **A function that cannot be specialized is a compile error on native only**
+  (R3). Under whole-program compilation from a monomorphic `main` this cannot
+  actually happen, but the error has to exist.
+
+It is safe to require only because D9 guarantees the copying ends: Gren has no
+polymorphic recursion and no higher-rank types, so the set of types a program
+uses is finite. JS and the BEAM monomorphize by default too (R1), but for them
+it is an optimization they could switch off.
+
+#### Native: a conservative collector (D5, Boehm)
+
+A *precise* collector knows exactly which words in memory are pointers. A
+*conservative* one — Boehm — does not. It scans the stack and the heap and
+treats **anything that looks like an address into the heap as a pointer**. It
+needs no help from the compiler, which is why it is the fastest way to get
+native running. What it gives up:
+
+- **It cannot move objects**, since it cannot safely rewrite something that
+  might be an integer. So there is no compaction, and the heap can fragment.
+- **It can keep garbage alive** when an integer happens to look like a pointer
+  to it. This is rare on 64-bit, but it is not zero.
+- **It stops every thread to collect.** Pause time grows with the live heap,
+  which is the ceiling on a multi-threaded native runtime (§N4) and the reason
+  a precise collector or reference counting is D5's eventual revisit.
+- **It cannot see pointers held outside its own memory.** A Geng value held by
+  a Python or Go object would be collected, which is why embedding hands out
+  integer handles from a rooted table rather than pointers (D7, F4).
+- **It rules out Go-style growable stacks** for lightweight processes, because
+  growing a stack means moving it (§N3).
+
+Reversibility is protected by two rules: all allocation goes through one
+`geng_alloc()` seam, and tail calls never use Cheney-on-the-MTA, which would
+fuse the collector into the calling convention (D6).
+
+#### Native: a trampoline for mutual recursion (D14)
+
+A pure functional language loops by recursion, so a call in tail position has
+to run in constant stack. **C does not guarantee that.** A C compiler may turn
+a tail call into a jump, but it does not have to.
+
+- **Self tail calls are free.** A function calling itself in tail position is
+  rewritten into a loop before any backend sees it (`Core.Pass.TailCall`,
+  D82), on every backend.
+- **Mutual tail calls are the problem.** `isEven` calls `isOdd`, which calls
+  `isEven`, and so on: two functions, so no single loop. Compiled as ordinary C
+  calls, a deep chain overflows the stack.
+- **A trampoline fixes it by never making the call.** The function returns a
+  small "call this next, with these arguments" value to a driver loop, and the
+  loop makes the call. The stack never grows, and each such call pays one extra
+  return and one indirect jump. Only mutual and general tail calls pay; ordinary
+  calls and self-loops do not.
+
+The alternative is clang and gcc's `musttail` attribute, which guarantees the
+jump at no cost but ties the build to recent compilers and does not exist on
+MSVC. D14 takes the trampoline now and `musttail` only if a measurement says
+the indirection matters.
+
+For comparison, **JS today has neither**: V8 does no tail calls, so ten million
+mutually recursive calls is a `RangeError` on the JS backend while the C spike
+runs them in constant stack (`harness/spike/mutual-recursion`). The BEAM and
+WasmGC have real tail calls, so they need nothing.
+
+#### Everyone: transcendentals written in Geng (A9, D29)
+
+IEEE 754 requires `+`, `-`, `*`, `/` and `sqrt` to be **correctly rounded**,
+which means the same bits on every conforming machine. It requires nothing of
+the *transcendental* functions: `sin`, `cos`, `tan`, `exp`, `log`, `pow`,
+`atan2` and friends. Each platform's math library computes them its own way, and
+V8, glibc, musl and Erlang's `math` module disagree in the last
+bit for some inputs. So `sin 1.0` can print differently on JS and on the BEAM.
+That would put a permanent hole in the differential harness, and it breaks
+anything that expects the same program to compute the same numbers everywhere:
+simulations, replays, hashes of float data, and float-keyed dictionaries built
+on one backend and read on another.
+
+**The fix is to stop asking the platform.** `sin` and the rest are written once,
+in Geng, as a port of **fdlibm** — Sun's freely distributable math library, the
+one Java's `StrictMath` uses. It is built only from the correctly rounded
+operations and from reading a float's bits (`Math.toBits`), so it gives the same
+bits on every backend. Ryu is the same idea applied to printing floats, and it
+is already built.
+
+What it costs:
+
+- **Speed.** A platform libm is hand-tuned, often in assembly. `arithmetic.md`
+  A9 **estimates** 2–5× slower; it has not been measured. Code that calls `sin`
+  in a hot loop — graphics, physics, signal processing — will notice. Ordinary
+  application code will not.
+- **A risk to measure when it lands.** fdlibm reads a float's high 32 bits on
+  most calls, and `Math.toBits` returns a `UInt64`, which is a `BigInt` on JS
+  (D74). So JS may pay more than the estimate unless its backend reads those
+  bits some cheaper way.
+- **No escape hatch.** A backend may not substitute the platform's `sin`,
+  because the corpus *can* tell the difference. Offering a fast `Math` beside a
+  strict one is what Java did and later undid (A9).
+
+**Not built yet:** `Math.sin` in the fork still calls V8's.
 
 The monomorphization rule (R1) holds on every backend because D9 guarantees it
 terminates: Gren rejects polymorphic recursion even with an annotation, and has
