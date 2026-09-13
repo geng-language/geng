@@ -280,10 +280,74 @@ binds `+` to `addInt`.
 - **A package identifier is a URL path**, `host/path/to/package`.
 - **There is no registry** (D78). Packages are fetched from git, and
   `geng.lock` pins commit hashes.
-- **`geng protobuf`** generates one module per `.proto` file (D52).
+- **`geng protobuf`** generates Geng code from `.proto` files (D52); §2.10.
 - **Gren package compatibility ends at the fork** (D23).
 
 **Today the binary is still `gren`, reading `gren.json`.**
+
+### 2.10 · Protobuf — **designed; only Core's own codec is built**
+
+Protobuf matters to Geng twice: as a language feature SEED.md asks for, and as
+the format Core itself travels in.
+
+**For user programs** (`packaging.md` K5, D52):
+
+- **A compiler subcommand, `geng protobuf`**, not a `protoc` plugin or a
+  separate tool. The name mangling is then part of the language's specification
+  rather than one generator's convention, so every generated codebase agrees.
+  The accepted cost is a `.proto` parser inside the compiler, maintained
+  forever.
+- **One Geng module per `.proto` file.** One module per message looks tidier
+  and is broken: messages reference each other in both directions, and Gren
+  forbids import cycles. `protoc` already forbids cycles between files, so the
+  file is the unit that always works.
+- **A specified mangling:**
+  - `foo/bar/baz.proto` becomes module `Foo.Bar.Baz`;
+  - a message becomes a record `type alias`, or a `type` where a `oneof` needs
+    one;
+  - a nested `MyMsg.Inner` is flattened to `MyMsg_Inner`;
+  - `MY_ENUM_FOO_BAR` becomes the constructor `FooBar`;
+  - `my_field` becomes `myField`;
+  - a keyword collision gets a trailing underscore;
+  - each message gets a `decoder`, an `encoder` and a `default`.
+- **D2 removes half the old problem.** `int32`, `int64`, `uint32`, `uint64`,
+  `fixed32` and `fixed64` become `Int`, `Int64`, `UInt32` and `UInt64`
+  directly, with no library emulation of 64-bit integers.
+- **Two packaging decisions exist for it.** A module may re-export what it
+  imports, constructors included (D48), so generated code can present a tree
+  under one module. A repository may publish several packages (D49). These fix
+  the two limitations SEED.md cited from `elm-protobuf`.
+
+**For Core** (`core.md` C10, D40, D88):
+
+- **Core's wire format is a versioned `.proto`**, `schema/geng/core/v5.proto`,
+  with a **canonical encoding profile**: ascending tags, minimal varints, and
+  interned string and name tables in a content-defined order. Protobuf allows
+  many encodings of one message, and "byte-identical Core" is the gate for
+  self-hosting, so the profile removes the choice.
+- **The codecs are hand-written against the schema**, not taken from a
+  protobuf library, because the profile makes an unknown field a hard error.
+  Proto3 requires unknown fields to be preserved, and no conforming library can
+  be configured to break its own specification.
+- **Built:** the Haskell encoder and decoder, exercised on every corpus run by
+  the `geng-hs-wire` target (`GENG_WIRE=1` round-trips each module before
+  linking, D90), and a second independent codec in Python (`harness/wire.py`)
+  that holds the first to the profile.
+
+**Why it is on M2's critical path.** M2's BEAM backend is a Geng program, so it
+reads Core through a Geng decoder. K5 says that decoder is what `geng protobuf`
+generates, and C10 says what it produces must match the Haskell bytes exactly.
+So `geng protobuf` and a Geng protobuf runtime library (varints, tags,
+length-delimited fields over `Bytes`) have to exist before M2 starts. **Neither
+is started, and there is no brief.**
+
+**An open question the brief will have to settle.** B4 says the generator's
+output must satisfy Core's profile, including the hard error on an unknown
+field. That is right for Core and wrong for an ordinary user's protobuf, where
+preserving unknown fields is what makes schema evolution work across mixed
+versions. So `geng protobuf` needs either a strict mode for Core and a
+conforming default, or Core's reader written by hand over the runtime library.
+Nothing decides which yet.
 
 ## 3 · How the choices land on each platform
 
@@ -344,6 +408,79 @@ It is safe to require only because D9 guarantees the copying ends: Gren has no
 polymorphic recursion and no higher-rank types, so the set of types a program
 uses is finite. JS and the BEAM monomorphize by default too (R1), but for them
 it is an optimization they could switch off.
+
+##### Why native was designed this way
+
+Before any tradeoff, the choice was about what a value looks like in memory.
+A native backend has three options:
+
+1. **A uniform boxed representation**, as OCaml and GHC use. Every value is a
+   pointer or a tagged word, and one compiled polymorphic function handles them
+   all. This gives up what native is for: an `Int` in its own machine word, a
+   `Float` stored inline, a record as a struct.
+2. **Two layouts for every type**, unboxed and boxed, converting at the edges.
+   Every representational decision in `Low` would then exist twice.
+3. **Never need a generic version**, because every polymorphic function is
+   copied per type. `DESIGN.md` §3.3 proposed this and R2 decided it. Records
+   become structs, `==` on a record compares fields directly, and nothing
+   carries a type tag.
+
+The third is out of reach for GHC, whose polymorphic recursion and higher-rank
+types make the set of instantiations unbounded: its specialization is
+best-effort, with dictionaries as the real semantics. D9 verified that Gren has
+neither feature — polymorphic recursion is rejected even with an annotation — so
+Geng can invert GHC's arrangement and make specialization the expected path.
+
+##### What "no precompiled polymorphic library" means
+
+It means what it sounds like: a library that exposes generic functions is
+compiled, in effect, for each application that uses it. Four things make that
+milder than it sounds.
+
+- **It is true on every backend, and Gren already worked this way.** A Geng
+  package ships as source plus serialized Core per module (D51, K4), never as
+  object code, and specialization happens when the final program is linked
+  (R4). Gren's JavaScript compilation is already whole-program, so nothing is
+  lost against Gren. What is lost is the C or Haskell model: a binary artifact,
+  build time saved by separate compilation, source kept private.
+- **It is automatic.** Nobody compiles a library "for" an app. The app's build
+  reads the library's Core and makes the copies it needs, as Rust does with
+  generic crates or C++ with templates in headers. The accepted cost is that link
+  time grows with program size and each application redoes its own
+  specialization; caching specialized copies across applications is not
+  designed.
+- **Geng calling a Geng library has no restriction.** A package can expose
+  `map : (a -> b) -> Array a -> Array b` freely.
+- **The real restriction is at a foreign boundary.** A native `.so` loaded from
+  C, Python or Go (D7) is the one compiled artifact facing code that is not
+  Geng, and there is no Geng linker on the other side to make copies:
+
+```gren
+-- can be exported from a .so:
+sumInts : Array Int -> Int
+parseConfig : String -> Result String Config
+
+-- cannot be:
+map : (a -> b) -> Array a -> Array b
+```
+
+A C host cannot call `map` generically, so the library exports the concrete
+instances it chooses when it is built (`mapIntsToStrings`). F5's handle API
+passes records, custom types and closures as opaque handles; it does not make a
+type-polymorphic function callable. D7 accepts this: an embedded Geng library
+offers a fixed, typed API, as most C libraries do.
+
+##### What is not built
+
+The specializer that exists today copies only definitions that carry **class
+witnesses** (D126): it turns `sort : Ord a => …` into a copy at `Int`. It does
+not copy a plain polymorphic function such as `Array.map` per element type.
+That needs something to produce Core's type-application nodes (`ETyLam`,
+`ETyApp`), which are in the grammar and the wire format but which no frontend
+builds. JS does not need that kind of copying, so R1 records the gap and leaves
+it. Native does need it, which makes it **M3 work** — and it is why the C spike
+checked only monomorphic programs. It is a known gap rather than a doubt about
+the design, but nothing built so far has exercised it.
 
 #### Native: a conservative collector (D5, Boehm)
 
@@ -512,6 +649,38 @@ paths.
 | `harness/spike.py` | the Core → C spike and its generated finding |
 | `bench/` | the measurements decisions cite: BEAM mask, JS `Int64`, ord cost, Unicode tables, JVM limits |
 | `scripts/` | Unicode and Ryu table generators, the Erlang/JS Ryu sweeps, vendoring, `push.sh` |
+
+#### `geng fmt` is part of the standard toolchain
+
+The formatter is not a separate tool. `syntax.md` S4 and D62 make it a
+subcommand of the one compiler binary, shipped with it, for the reason gofmt
+gives: a canonical format cannot be introduced after styles exist, and a
+formatter people may or may not have installed is how styles multiply.
+
+- **Canonical, with zero options.** Nothing about the output can be configured.
+  `geng fmt` formats the project, `geng fmt <paths>` formats those files and
+  directories, and `geng fmt --check` writes nothing and fails with the list of
+  unformatted files, for CI.
+- **One rule is part of the language specification:** where a construct may be
+  written flat or expanded — a record, an `Array` literal, a `when` branch, an
+  argument list — **the author's choice is preserved**, and everything else is
+  normalized.
+- **Shipped, not enforced.** Unformatted source compiles. Coupling the compiler
+  to the formatter would make a formatter bug a compiler bug; `go build` does
+  not care whether you ran `gofmt` either.
+- **It does not remove unused imports** (D87). That is name resolution, and a
+  second resolver disagreeing silently with the compiler's is a worse problem
+  than an unused import. `gofmt` and `goimports` are two commands; this is
+  `gofmt`.
+- **It is written in Gren.** It is `gren-format`'s library
+  (`gilramir/gren-format-lib`) over `compiler-common`'s parser, running in the
+  compiler's front-end bundle. That makes it the second parser D86 accepts, and
+  `harness/fmt.py` holds the two parsers to agreement: every corpus source
+  formats idempotently, and formatted source compiles to byte-identical Core.
+- **Built 2026-09-06, at M1a.** Today it is invoked as `gren fmt`, because the
+  binary has not been renamed. Its library's own test suite does not build in
+  the fork (§4.1), so `harness/fmt.py` is its only running gate.
+  `gren-format` stays a separate tool for stock Gren.
 
 Environment switches that matter: `GENG_CORE_PASSES`, `GENG_WIRE=1`,
 `GENG_SPECIALIZE_STRICT=1` and `GENG_DEP_ERRORS=1`.
