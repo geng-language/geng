@@ -1675,15 +1675,6 @@ from a run.
 
 - [ ] **`String.toArray` and `Array.pushLast` are O(n) per element** (§T16.2's
       neighbourhood, 2026-09-12, and stock's as much as the fork's).
-      **This is step 6's prerequisite now** (§T20.2, measured 2026-09-12):
-      materialising a 61 KB source as an `Array Char` takes **6.6 seconds**
-      through `String.toArray` and **3.0 milliseconds** through
-      `Array.Builder`, and the `Array Char` offset model D8 wants for
-      `String.Parser.Advanced` materialises the source once per parse. The walk
-      over it is free — the same 0.5 ms and 1.0 ms as today's code-unit walk —
-      so this defect is the *entire* cost of the model. Three ways to fix it and
-      no measurement between them: move `Array.Builder` below `Random`, give
-      `String` a kernel `toArray`, or make `Array.pushLast` amortised.
       `Array.pushLast` is `splice1`, which is `toSpliced`, which copies; and
       `String.toArray` is `foldl Array.pushLast []`, so turning a 1 KB string
       into its characters copies half a million array slots. `Array.Builder`
@@ -1696,6 +1687,16 @@ from a run.
       performance defect rather than a wrong answer, and the import cycle means
       the fix is a `core` restructuring rather than an edit. Registered so the
       next person who reaches for `String.toArray` in a loop knows.
+
+      *__It is step 6's prerequisite now__ (§T20.2, measured 2026-09-12).
+      Materialising a 61 KB source as an `Array Char` takes __6.6 seconds__
+      through `String.toArray` and __3.0 milliseconds__ through `Array.Builder`,
+      and the `Array Char` offset model D8 wants for `String.Parser.Advanced`
+      materialises the source once per parse. The walk over it is free — the
+      same 0.5 ms and 1.0 ms as today's code-unit walk — so this defect is the
+      __entire__ cost of that model. Three ways to fix it and no measurement
+      between them: move `Array.Builder` below `Random`, give `String` a kernel
+      `toArray`, or make `Array.pushLast` amortised.*
 
 - [ ] **The REPL and an incomplete `case` print a `Char` as a number**
       (D159, §T12.2, 2026-09-12). `'x'` prints `120 : Char` and
