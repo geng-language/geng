@@ -618,12 +618,137 @@ fetchAll perm urls =
     Concurrency.scope                                 -- the concurrency package
         (\nursery ->
             urls
-                |> Array.map (\url -> Concurrency.start nursery (fetchWithDeadline perm url))
+                |> Array.map (\url -> Concurrency.spawn nursery (fetchWithDeadline perm url) |> Task.mapError fromScopeClosed)
                 |> Task.sequence
                 |> Task.andThen (Task.sequence << Array.map Concurrency.await)
         )
         -- first failure cancels the siblings and fails the scope; nothing outlives it
 ```
+
+### 5.6 · Erlang processes, from Geng — *hypothetical (D17, D55, D71, P3, §N9.6)*
+
+Geng code on the BEAM reaches processes in two layers, and neither is syntax
+(D17).
+
+**Portable code starts fibers, and on the BEAM a fiber is a process.** There is
+no unstructured `spawn` in the portable API (D55). The concurrency package's
+nursery is the mechanism, and §N9.6 maps it straight onto the BEAM: `scope` is
+`spawn_link` per child, plus monitors, plus a wait. A failing child cancels its
+siblings and fails the scope. `Task.concurrent` and `Task.race` in `core` are
+the fixed-child-set forms of the same thing.
+
+```gren
+fetchBoth : Http.Permission -> Task Error { a : Response, b : Response }
+fetchBoth perm =
+    Concurrency.scope
+        (\nursery ->
+            Task.map2 (\fa fb -> { a = fa, b = fb })
+                (Concurrency.spawn nursery (Http.get perm urlA) |> Task.mapError fromScopeClosed)
+                (Concurrency.spawn nursery (Http.get perm urlB) |> Task.mapError fromScopeClosed)
+                |> Task.andThen
+                    (\fibers ->
+                        Task.map2 (\a b -> { a = a, b = b })
+                            (Concurrency.await fibers.a)
+                            (Concurrency.await fibers.b)
+                    )
+        )
+```
+
+The same program runs on node, native and the JVM. On the BEAM those fibers are
+real Erlang processes, with real preemption and parallelism.
+
+**Real OTP is an Erlang package behind the FFI.** P3 checked that everything
+wanted for v1 — `spawn`, `link`, `monitor`, `gen_server`, `supervisor`,
+`application` — is an ordinary `@extern(erlang, …)`:
+
+```gren
+module Otp.Worker exposing (Worker, Event(..), start, stop)
+
+type Worker = Worker                -- abstract; an Erlang pid underneath
+
+type Event
+    = Tick
+    | Reading { sensor : String, value : Float }
+
+
+{-| Starts a linked Erlang process that emits into the given Source. -}
+@extern(erlang, "geng_otp_worker", "start")
+start : Source Event -> { intervalMs : Int } -> Task StartError Worker
+
+@extern(erlang, "geng_otp_worker", "stop")
+stop : Worker -> Task Never {}
+```
+
+```erlang
+%% src/Ext/geng_otp_worker.erl, an ordinary Erlang module
+start(Source, #{intervalMs := Ms}) ->
+    {ok, spawn_link(fun() -> loop(Source, Ms) end)}.
+
+loop(Source, Ms) ->
+    receive stop -> ok
+    after Ms ->
+        geng:emit(Source, {reading, #{sensor => <<"t1">>, value => 21.5}}),
+        loop(Source, Ms)
+    end.
+```
+
+The Geng side reads the messages in an ordinary loop, with the worker's lifetime
+held by a `bracket`:
+
+```gren
+monitor : Task Never {}
+monitor =
+    Task.bracket Source.new Source.close
+        (\events ->
+            Task.bracket (Otp.Worker.start events { intervalMs = 1000 } |> Task.onError handleStart)
+                Otp.Worker.stop
+                (\_ -> readLoop events)
+        )
+```
+
+Four decisions make this work:
+
+- **No marshalling (D32, D43).** A Geng record is an Erlang map with atom keys
+  and a constructor is a tagged tuple, so `{reading, #{...}}` sent from Erlang
+  simply is a Geng `Event`.
+- **Checked on the way in (F3).** Generated code checks every emitted value
+  against `Event`; a malformed term is a boundary crash, not a corrupt value.
+- **`Source` on the BEAM is `make_ref()`.** `Source.next` is
+  `receive {geng, Ref, X} -> X end` and `emit` is `!`. The tag is what lets an
+  ordinary Erlang pattern do the selective receive.
+- **Supervision is OTP's.** A package that wants a `gen_server` under a
+  supervisor starts one through an extern, and OTP answers who supervises and
+  what happens on a crash, the questions P3 inherited from `gren-beam`.
+
+**Not answered yet**, and each will surface at M2:
+
+1. **Exit signals.** When a linked Erlang process crashes, nothing says what the
+   Geng fiber sees: a failed `Task`, a cancellation, or its own process dying.
+   §N9.6 covers scopes mapping onto links, not foreign processes linked into a
+   scope.
+2. **Raw `spawn` in a `beam` package.** D55 forbids unstructured spawn in the
+   *portable* API. Nothing stops a `beam` package from exposing
+   `spawn : … -> Task x Pid`. A worker under an OTP supervisor is structured,
+   just by OTP; a bare fire-and-forget spawn is not, and whether packages may
+   offer one is undecided.
+3. **Erlang calling back into Geng.** A Geng closure crosses as a `fun/N`, so
+   Erlang can call a pure Geng function. If that function returns a `Task`, the
+   Erlang side has no documented way to run it — and that is what a
+   `gen_server` with callbacks written in Geng needs.
+4. **Sending typed messages to a pid.** `Source` covers receiving. There is no
+   `send : Pid msg -> msg -> Task x {}`, and §N8 leaves open whether the BEAM's
+   and native's process APIs should be one API.
+5. **Message cost.** Sending a large `Dict` is O(n) between BEAM processes and
+   O(1) on native (§N2). The design says the divergence must be published; it
+   is not yet.
+6. **Distribution and hot code loading.** Distribution is "OTP's, through the
+   FFI" (§N8), with no design work behind it. Hot code loading is not mentioned
+   anywhere, and R1 makes it awkward: a reloaded module's specialized copies
+   are compiled into its callers.
+
+Questions 1, 3 and 4 decide whether a Geng `gen_server` is pleasant or painful to
+write. They are M2's BEAM survey (`open-items.md`, "M2 — the BEAM survey"),
+answered before the backend is designed rather than found in the middle of it.
 
 ## 6 · Where you might disagree
 
@@ -661,3 +786,8 @@ before M2 builds on it.
    M6 JVM. Native before WasmGC follows SEED.md's priorities. If the browser
    matters more than native to you now, M5 could move ahead of M3; nothing
    technical forces the order.
+8. **Processes on the BEAM** (§5.6). Portable code gets fibers, not `spawn`,
+   and OTP comes through an Erlang package. If you expect to write Erlang-style
+   code in Geng — pids, `send`, a `gen_server` whose callbacks are Geng — the
+   six open questions in §5.6 are where that is won or lost, and the M2 survey
+   should answer them first.

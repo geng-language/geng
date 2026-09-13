@@ -3538,6 +3538,40 @@ from a run.
       costs an ordering rather than a release. Closing it wants a scheduler
       that can join a process, which is M3's shape anyway (§N7.2).
 
+### M2 — the BEAM survey
+
+M2 starts the way M1b's pieces did: a survey document that measures before the
+backend is designed. `gren-beam/prototype.md` survives for codegen (`DESIGN
+§4.2`); what it could not answer is how Geng code meets Erlang *processes*,
+because it predates D55, D71 and P3. `docs/state-of-geng.md` §5.6 has the shape
+and the examples. Added 2026-09-13.
+
+- [ ] **The BEAM survey is written** before any backend code, answering:
+      - **Exit signals.** What a Geng fiber sees when a linked foreign Erlang
+        process exits abnormally: a failed `Task`, a cancellation, or its own
+        process dying. §N9.6 maps scopes onto links and says nothing about a
+        process started by an extern inside a scope.
+      - **Raw `spawn` in a `beam` package.** D55 is about the portable API.
+        Whether a `runtime = "beam"` package may expose an unstructured
+        `spawn : … -> Task x Pid`, or only supervised starts, is undecided.
+      - **Erlang calling back into Geng.** A closure crosses as a `fun/N`
+        (F2). How Erlang runs a Geng function that returns a `Task` — which a
+        `gen_server` with Geng callbacks needs — is not designed.
+      - **Sending to a pid.** `Source` (D71) covers receiving; there is no typed
+        `send`. Whether the BEAM's `Process` API and native's are one API is
+        §N8's question, and this is where it gets answered for the BEAM.
+      - **Message cost.** O(n) sends between BEAM processes against O(1) on
+        native (§N2) is a per-runtime complexity divergence that has to be
+        published, as C7's transient table is.
+      - **Distribution and hot code loading.** Distribution is "OTP's, through
+        the FFI" (§N8) with nothing behind it. Hot code loading is unmentioned,
+        and R1's whole-program specialization compiles a module's copies into
+        its callers, so what reloading a module means has to be stated — even
+        if the answer is "not supported".
+      The first, third and fourth decide whether a Geng `gen_server` is
+      pleasant to write, and are the ones to answer first. Each answer that is
+      backend-shaped is held to `jvm.md` §V5 as well (D173).
+
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
 Not scheduled work, but constraints on scheduled work.
