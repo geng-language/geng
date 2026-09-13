@@ -54,13 +54,14 @@ Measured 2026-09-13 against OpenJDK 21.0.12 (`java -version`) with
 | D31 monomorphization | records become generated classes, custom types sealed interfaces over records — idiomatic Java 17+, and it sidesteps erased generics | — |
 | D14 trampoline, D80/D82 join points | **no tail calls**, the same position as C | a self tail call 10⁷ deep and a mutual one both throw `StackOverflowError` |
 | D19/D21 crash paths | easier than C: stack exhaustion is a catchable `Error`, not a signal | `StackOverflowError` caught at depth 23,620 on the default stack, and at 67,102,348 on a thread created with a 1 GiB stack |
-| D73 `core` has zero `@externPure` | **`core` is JVM-portable by construction**: ~150 primitives and Geng source, no host file to write | — |
+| D73 `core` has zero `@externPure` | **`core` is JVM-portable by construction**: ~150 primitives and Geng source, plus host code for only the four mandatory effects (P1), which every backend supplies anyway | — |
 | P1's four effects, D71 `Source` | `currentTimeMillis`, `nanoTime`, `SecureRandom`, `System.out`/`err`, and a queue | — |
 | D55, §N7 | the Task-as-heap-object scheduler of §N3 carries over; virtual threads (final in JDK 21) are an option, not a need | `Thread.ofVirtual()` runs |
 
 The last row is the one to read twice. D73 made `core` a set of backend
-primitives plus Geng source for the sake of the BEAM and C, and it is the whole
-reason a fifth backend does not mean a fifth `core`.
+primitives plus Geng source for the sake of the BEAM and C — its only externs are
+P1's four mandatory effects — and it is the whole reason a fifth backend does not
+mean a fifth `core`.
 
 ## V3 · What reaching it adds — all additive
 

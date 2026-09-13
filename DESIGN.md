@@ -990,8 +990,8 @@ effect/runtime layer (§3.4), not codegen. That is an argument for getting
 Not in SEED.md's list; added 2026-09-13 (D173). The JVM is a typed target with
 a host collector — the two backend families above at once — and it fits the
 decisions already taken closely: `Int` and `Int64` are Java's `int` and `long`,
-`String` takes JS's strategy, tail calls take C's, and D73 means `core` needs no
-host file to reach it. Implementation is **M6**, after WASM. What is decided now
+`String` takes JS's strategy, tail calls take C's, and D73 means `core` needs
+host code only for P1's four mandatory effects. Implementation is **M6**, after WASM. What is decided now
 is that no decision forecloses it, and `jvm.md` §V5 is the check.
 
 ---
@@ -1363,7 +1363,7 @@ answer is recorded as a constraint rather than as scheduled work.
 
 | # | Decision | Where |
 |---|---|---|
-| D173 | **The JVM is a planned target, after WASM (M6); implementation is deferred and no decision may foreclose it.** Measured against OpenJDK 21: D2's `Int` and D74's `Int64` are Java's `int` and `long` with no mask, D8 takes JS's UTF-16 strategy, D14 takes C's trampoline (no tail calls on the JVM), D19's crash is a caught `StackOverflowError`, and D73's zero-`@externPure` `core` needs no host file. What it adds — a `java` extern language, a `jvm` runtime value — is additive under D77 and D24. `jvm.md` §V5 is the standing check every later backend-shaped decision is held against. Cost accepted: a fifth backend in the differential harness, for a platform without a user yet | `jvm.md` V1, V5 |
+| D173 | **The JVM is a planned target, after WASM (M6); implementation is deferred and no decision may foreclose it.** Measured against OpenJDK 21: D2's `Int` and D74's `Int64` are Java's `int` and `long` with no mask, D8 takes JS's UTF-16 strategy, D14 takes C's trampoline (no tail calls on the JVM), D19's crash is a caught `StackOverflowError`, and D73's zero-`@externPure` `core` needs host code only for P1's four mandatory effects. What it adds — a `java` extern language, a `jvm` runtime value — is additive under D77 and D24. `jvm.md` §V5 is the standing check every later backend-shaped decision is held against. Cost accepted: a fifth backend in the differential harness, for a platform without a user yet | `jvm.md` V1, V5 |
 
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
 target," leaving D5 with no scheduled reason to be revisited.

@@ -198,12 +198,66 @@ now : {} -> Task x Posix
   and the package interface publishes the count (D60).
 - **Marshalling is the identity on JS and the BEAM**, and handles on C (D43).
   Inbound values are normalized by compiler-generated code (F3).
-- **`core` itself has no externs**: string, array and bytes operations are
-  `@prim` primitives with one implementation per backend (D73).
+- **`core` has no `@externPure` at all, and only five `@extern`s**: the four
+  mandatory effects (`Time.now`, `Time.monotonic`, entropy, and `Console`'s
+  two writes). Everything else `core` cannot write in Geng is a `@prim`
+  (below).
 
-**Where it stands:** the `@prim` mechanism is built, with its integer, float
-and conversion groups filled in. `@extern` does not exist, and **15 kernel
-`.js` files remain**.
+#### `@prim` — how `core` names a primitive operation (C13, D73)
+
+`@extern` is how a *package* reaches its host. `@prim` is how `core` reaches the
+**backend**: an operation on a type whose representation the backend owns.
+Those types are the six numerics, `Char`, `String`, `Bytes`, `Array` and its
+transient, plus the `Task` and `Source` nodes the scheduler steps.
+
+```gren
+@prim("i32_add")
+addInt : Int -> Int -> Int
+
+@prim("f64_bits")
+toBits : Float -> UInt64
+```
+
+A `@prim` declaration is an attribute, a name and a type. There is no equation,
+because the attribute names the body. The rules:
+
+- **`core` only, permanently** (`reject/prim-outside-core`). This is the one
+  thing only `core` may write. It is not a package privilege of the kind D59
+  removes, because a primitive *is* the language.
+- **Both sides are compiler-known.** The compiler holds a table of about 150
+  primitives, named `<type>_<op>` (`i32_add`, `f64_eq`, `str_slice`, `arr_get`,
+  `task_and_then`, `source_next`), and checks the declared type against the
+  table by unification. A name with no table entry is refused, as is a type
+  that disagrees with its entry.
+- **A primitive is the raw operation, and the semantics are Geng source over
+  it.** `i32_div` is truncating division with a precondition of a non-zero
+  divisor. A3's `n // 0 == 0` is a Geng guard in front of it, and so are A2's
+  lawful float `Eq`, A4's shift clamp and A10's saturating conversions. Each rule
+  is written once and audited by every backend, rather than reimplemented four
+  times. User code cannot reach a primitive, so `core`'s wrappers are what
+  guarantee the preconditions.
+- **Each backend implements the table**, which is the whole of what a new
+  backend owes `core` besides the four effects and a scheduler. `Generate.CoreJS`
+  emits `(x + 1) | 0` at the call site; the C spike emits
+  `geng_prim_i32_add(a, b)`.
+- **Intrinsics are allowed.** A backend may replace any `core` function written
+  in Geng with a native one, as long as the corpus cannot tell (`String.split`
+  through JS `split`). The rule is switched off for the Unicode-table functions,
+  where the host's tables are exactly the divergence.
+
+Instance declarations sit on top of this as ordinary Geng: `instance Num Int`
+binds `+` to `addInt`.
+
+**Where it stands:**
+
+- **`@prim` is built** (D143, 2026-09-09). The integer, float, conversion and
+  `char_` groups have table entries and are live on JS, with 106 `@prim`
+  declarations in the fork's `core`.
+- **The `str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_` and `source_` groups
+  have no entries yet.** Each is a design question — what `str_cmp` returns,
+  whether `arr_get` returns a `Maybe` — so those operations still reach
+  kernel JavaScript.
+- **`@extern` does not exist**, and **15 kernel `.js` files remain**.
 
 ### 2.8 · Smaller rules
 
@@ -286,7 +340,7 @@ M1b, built:
 - D8 (strings, `Char`, Unicode 17);
 - Ryu;
 - `Task.bracket`, `finally` and `race`, with cancellation that waits;
-- the `@prim` mechanism.
+- the `@prim` mechanism (§2.7).
 
 M1b, not built:
 
