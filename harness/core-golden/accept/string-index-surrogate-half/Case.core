@@ -10,13 +10,32 @@ clef : String.String
 clef =
   "𝄞ab"
 
+fromJson : (String.String -> String.String)
+fromJson =
+  \escape ->
+    case
+      app
+        Json.Decode.decodeString
+        Json.Decode.string
+        app
+          String.$i$Appendable$String$append
+          """
+          app
+            String.$i$Appendable$String$append
+            escape
+            """
+    of
+      (Result.Ok#0 s) ->
+        s
+      (Result.Err#1 _) ->
+        "did not decode"
+
+
 leadHalf : String.String
 leadHalf =
   app
-    String.sliceUnits
-    0i32
-    1i32
-    Case.clef
+    Case.fromJson
+    "\uD834"
 
 showBool : (Basics.Bool -> String.String)
 showBool =
@@ -50,32 +69,25 @@ showIndex =
 trailHalf : String.String
 trailHalf =
   app
-    String.sliceUnits
-    1i32
-    2i32
-    Case.clef
+    Case.fromJson
+    "\uDD1E"
 
 results : Array.Array { name : String.String, value : String.String }
 results =
   array
     record
       .name =
-        "unitLength of the lead half"
+        "the halves put together are the clef"
       .value =
         app
-          String.fromInt
+          Case.showBool
           app
-            String.unitLength
-            Case.leadHalf
-    record
-      .name =
-        "unitLength of the trail half"
-      .value =
-        app
-          String.fromInt
-          app
-            String.unitLength
-            Case.trailHalf
+            String.$i$Eq$String$eq
+            app
+              String.$i$Appendable$String$append
+              Case.leadHalf
+              Case.trailHalf
+            "𝄞"
     record
       .name =
         "firstIndexOf the trail half"
@@ -149,11 +161,7 @@ results =
           app
             String.endsWith
             Case.trailHalf
-            app
-              String.sliceUnits
-              0i32
-              2i32
-              Case.clef
+            "𝄞"
     record
       .name =
         "firstIndexOf the whole character"

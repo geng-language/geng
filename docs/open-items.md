@@ -1394,9 +1394,10 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **steps 1 to 5 of six are done**, and step 6 is what is left —
-      **surveyed and measured in §T20**, its prerequisite done in §T21 (D163),
-      the rest not yet built). The survey measures what is
+      2026-09-12; **steps 1 to 5 of six are done, and step 6's parser half is
+      done** — surveyed in §T20, its prerequisite in §T21 (D163), the parser
+      rewrite and the family's deletion in §T22 (D164); **`String.Regex`
+      leaving `core` is what is left**). The survey measures what is
       true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
@@ -1588,6 +1589,32 @@ from a run.
       non-NaN branch) all hand it a number or a boolean and take its first line
       (§T14.4).*
 
+      *__Step 6's parser half is done__ (§T22, D164, 2026-09-13).
+      `String.Parser.Advanced` reads an `Array Char` that `run` builds once, and
+      its offset, its column and what a predicate sees are all codepoints.
+      `unitLength`, `getUnit`, `foldlUnits`, `foldrUnits` and `sliceUnits` are
+      deleted, and no `target = "js"` package receives them, because after the
+      conversions nothing calls them. `geng fmt` on the largest source in the
+      tree went from 1.02 s to 0.87 s. The census came out short a third time:
+      `takeLast` and `dropFirst` in `String.gren` itself used `unitLength` as a
+      slice end.*
+
+      *__And it found two upstream defects and a corpus gap__. No corpus case
+      ran a `String.Parser` at all, and `accept/parser-codepoint-offsets` is
+      the one that does now. On stock it shows the column after `😀` depending
+      on which combinator consumed it, and `chompUntilEndOr` reporting a column
+      one short at the end of input after a newline. Both are new, and both are
+      __waiting for review__:
+      `docs/upstream/core-parser-column-counts-code-units-in-token.md` and
+      `docs/upstream/core-chompuntilendor-column-one-short.md`.*
+
+      *__What is left is `String.Regex`, and it has a caller__ (§T22.6):
+      `compiler-common`'s `Parse/Variable.gren` asks `\p{Lu}` and `\p{Ll}`,
+      which means the host's Unicode version decides what a letter is.
+      Removing `Regex` needs a letter table (151 ranges at 17.0.0), and first a
+      check of whether the two frontends already disagree about title-case
+      letters.*
+
 - [ ] **A `\u{...}` escape may name a surrogate, and the two frontends now
       disagree about it** (§T12.4, 2026-09-12). The Haskell parser accepts
       `"\u{D800}"` and emits a lone surrogate — the "related question" at the end
@@ -1601,6 +1628,9 @@ from a run.
       rather than urgent. D8 says where it ends up — an opaque `String` with a
       codepoint API cannot hold half a surrogate pair, so the escape leaves the
       language rather than one parser — and that makes it a **syntax decision**
+      (*but see §T22.3: with the `*Units` family gone, `Json.Decode.string` of a
+      `\uD834` escape still yields a lone surrogate, so a program can hold one
+      whatever the source syntax allows*)
       (`syntax.md`) and not a parser bug. What the old `compiler-common` code
       did is worth keeping in view when it is decided: it looked for U+FFFD
       coming back from `Char.fromCode` and called that the failure, which

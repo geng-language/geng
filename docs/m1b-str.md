@@ -10,7 +10,9 @@ and `GraphemeBreakTest.txt` in full). **Every case this survey
 opened with as red on all five targets is now green on the fork**, and **step 6
 — the `*Units` family leaving — is what is left**; §T20 is the measurement §T9's
 first question asked for, taken before the session that spends it, and §T21
-(D163) is its prerequisite, done: `String.toArray` is linear.
+(D163) is its prerequisite, done: `String.toArray` is linear. §T22 (D164) is
+the parser rewrite and the family's deletion; **`String.Regex` leaving `core` is
+what is left of step 6**, and §T22.6 says why it is not a plain deletion.
 §T1–§T11 are what was measured and what is proposed,
 and they are left as written; the four questions that block the work are in §T9,
 of which the second and the third are answered.
@@ -401,7 +403,9 @@ the two steps with the most unknowns come last.
 
 *Five of the six are done. **Step 6 is what is left of D8**, and §T9's first
 question is still the thing it waits on.* *§T20 measured it and §T21 removed the
-one cost it found (D163), so the `Array Char` model is ready to build.*
+one cost it found (D163), so the `Array Char` model is ready to build.* *It is built
+(§T22, D164): the parser reads an `Array Char`, the family is deleted, and
+`String.Regex` is what is left.*
 
 ## T11 · Corpus obligations
 
@@ -2045,3 +2049,194 @@ prediction, and the same cause as `gren-format-lib`'s suite
 (`open-items.md`). It fails identically at `core`'s `HEAD` without this change.
 So the twelve tests leave with the family as a deletion nothing runs, and the
 corpus is the gate for the parser rewrite, as it has been for every step of D8.
+
+## T22 · Step 6 · The parser reads an `Array Char`, and the `*Units` family is gone — **DONE, 2026-09-13 (D164)**
+
+§T21 left step 6 with nothing in front of the parser rewrite, and this is the
+rewrite, plus the family's deletion it was waiting for. `String.Regex` is the
+half of step 6 that is not done, and §T22.6 says why it is not a deletion.
+
+### T22.1 · D164 · One offset, and it counts codepoints
+
+> **D164: `String.Parser.Advanced`'s `State` carries the source as an
+> `Array Char` beside the `String`, materialised once by `run`, and its offset,
+> its column and what a predicate is handed are all codepoints. `unitLength`,
+> `getUnit`, `foldlUnits`, `foldrUnits` and `sliceUnits` are deleted from
+> `core`, with §T15.5's two kernel-private index functions. No `target = "js"`
+> package receives them: nothing in the five trees calls them any more.**
+
+That is §T9's leaning and §T4's second option, and §T20.2 and §T21.2 are its
+cost. The last sentence is a change to D8's wording rather than to its intent.
+D8 said the family *leaves `core` for a package*. The package was there for
+callers that needed code units, and after the conversions below there are none,
+so writing it would mean shipping a package nobody uses. If a JavaScript program
+ever needs one, it can write the package then.
+
+What changed in the parser is the ten sites §T20.1 counted, and they collapse
+into four helpers:
+
+- **`isSubChar`** is `Array.get offset chars`. No surrogate test is left,
+  because an `Array Char` has no half-characters in it. `core#138` was already
+  fixed in the fork (`c887492`), and now it cannot come back.
+- **`isSubString`** (behind `token` and `keyword`) compares two arrays one
+  character at a time and moves `row` and `col` as it goes. `token`, `keyword`,
+  `chompUntil` and `chompUntilEndOr` turn their argument into an array once,
+  when the parser is built, not on every attempt.
+- **`findSubString`** (behind `chompUntil`, `chompUntilEndOr` and
+  `lineComment`) walks forward from the offset, trying a match at each position
+  and counting rows and columns on the way. It no longer slices the rest of the
+  source or searches it for newlines.
+- **`sliceChars`** is `String.fromArray (Array.slice from to chars)`, so
+  `getChompedString` and `variable` cost what they cut rather than what comes
+  before it.
+
+`getOffset` is observable API, and its unit changed. Upstream documents it as
+counting UTF-16 code units, and nothing in the five trees calls it or
+`getSource`, so no caller moves. Its docstring in `String.Parser` now says
+codepoints.
+
+### T22.2 · What the census missed, again
+
+§T20.1 counted callers **outside** `String.gren` and excluded that file from
+the search, because the family is defined there. But `String.gren` also *calls*
+the family. `takeLast` and `dropFirst` were `slice n (unitLength string) string`:
+a unit length used as the end of a codepoint slice. That was correct only
+because the unit length is never smaller than the codepoint count, and
+`_String_slice` clips an end that runs past the string. Both are now
+`slice n (count string) string`. The build found them, not the census, and
+that is the third time this family's caller count has come out short (§T15.5,
+§T20.1).
+
+The other three conversions are the ones §T20.1 predicted: `Parse/Space.gren`'s
+two comment trims and `Parse/Declaration.gren`'s doc-comment trim are
+`dropFirst`/`dropLast` now, and `Cli/Report.gren` calls `String.count`, with a
+comment saying it wants display width.
+
+### T22.3 · What the corpus did not have, and what it found
+
+**No corpus case ran a `String.Parser`.** The parser was exercised only
+through `geng fmt`, which parses corpus sources that are nearly all ASCII.
+`accept/parser-codepoint-offsets` is the case this step owes. It checks what a
+predicate is handed, where an offset lands after an astral character, and the
+column after that character for each combinator that can consume it. It is
+green on the four fork targets. `stock-gren` disagrees on eleven of its sixteen
+rows, and those rows cover three different things:
+
+- **`core#138`**, the four predicate rows. Already filed.
+- **The offset rows**, which are D164's choice. Stock documents its offset as
+  code units, so these are not a defect upstream.
+- **Two upstream defects this step found**, and both are reports waiting for
+  review:
+  - `token`, `keyword`, `chompUntil`, `chompUntilEndOr` and `lineComment` move
+    the column by the chomped text's **unit** length, while `chompIf` and
+    `chompWhile` move it by one per character. So the column after `😀` is
+    `1:2` or `1:3` depending on which combinator consumed it.
+    `docs/upstream/core-parser-column-counts-code-units-in-token.md`.
+  - `chompUntilEndOr`, when it runs out of input and the text it ran over has a
+    newline in it, reports a column **one short**. That is a `- 1` in the
+    not-found branch of `findSubString`, and it has nothing to do with Unicode.
+    `docs/upstream/core-chompuntilendor-column-one-short.md`.
+
+  Neither was in the tracker. They are two reports because fixing either one
+  leaves the other in place. The fork has both defects fixed without trying to:
+  counting one character at a time cannot produce either one.
+
+**`accept/string-index-surrogate-half` needed its halves from somewhere else.**
+It cut them with `sliceUnits`. It now decodes them from JSON, as
+`Json.Decode.string` of the escapes `\uD834` and `\uDD1E`. That is a finding in
+its own right: **taking the family out of `core` does not make a lone
+surrogate unreachable.** JSON's `\u` escape names a UTF-16 code unit, and
+`JSON.parse` hands back whatever it names. So D160 stays, and the registered
+question about a `\u{D800}` escape in source (`open-items.md`) is narrower than
+its "an opaque `String` … cannot hold half a surrogate pair" suggests.
+`accept/string-index-units` lost its `unitLength` row, because no program can
+ask that question now.
+
+`bench/parser-offsets` lost `Units.gren`, for the same reason. §T20.2 keeps its
+numbers.
+
+### T22.4 · What it costs, measured
+
+`geng fmt --check` on `gren-format-lib`'s `MakeRenderBox.gren`, 244,042 bytes,
+the largest source in the five trees. Three runs each, same machine, wall
+clock:
+
+| | before | after |
+|---|---|---|
+| `geng fmt --check MakeRenderBox.gren` | 1.02–1.04 s | 0.86–0.88 s |
+
+It got faster, not slower. That is a measurement and not an explanation. The
+likely cause is that `findSubString` no longer slices the rest of the source and
+searches it for newlines once per comment, but no profile was taken.
+
+§T22.2's `count` is not free, and this is what it costs.
+`String.count (String.dropFirst 2 s)` over a string of 180,000 codepoints, a
+third of them astral, specialized. The cost per call is the difference between
+a run of 1 round and a run of 21, divided by 20, as §T20.2 says a bench like
+this has to be read:
+
+| per call, 180,000 codepoints | before | after |
+|---|---|---|
+| `count (dropFirst 2 s)` | 10.3 ms | 12.0 ms |
+
+That is about 1.7 ms more per call on a string that size. `dropFirst` was
+already O(n), because `_String_slice` is `Array.from`, so the extra `count` adds
+another pass over the string and does not change the complexity. The callers
+that matter here trim a comment, which is a few dozen characters.
+
+### T22.5 · What the gates say
+
+- `harness/run.py`: **395 case-runs, 14 known divergences, no failures**.
+  That is §T21.3's 390 and 13 plus the new case's five runs, one of which is
+  `stock-gren`'s recorded divergence.
+- `harness/core-golden.py`: 16 items moved, and every move has a reason:
+  - `deps.sha256` moved for `String` and `String.Parser.Advanced`.
+  - The two string cases' `Case.core` moved because their sources changed.
+  - `parser-codepoint-offsets` is new.
+  - Fourteen link summaries moved. In thirteen of them it is the same five
+    lines: one binding fewer, and `kernel String.unitLength` off `missing`.
+    Twelve of those reach `takeLast` or `dropFirst`, which named `unitLength`
+    until §T22.2, and the thirteenth is `string-index-units`, which named it
+    itself. The fourteenth is `string-index-surrogate-half`, which traded
+    `sliceUnits` for `Json.Decode`.
+- `harness/fmt.py`: 61 items, and formatting changed no Core. 116 sources parse
+  and format, `--check` agreed on all 116, and all 116 are idempotent. That is
+  the gate that runs this parser over every source in the tree: the formatter
+  now parses with `String.Parser.Advanced` reading an `Array Char`, and nothing
+  it reads changed. The wall clock was 38.7 s for the three source-level checks
+  before, with the old front end.
+- `harness/wire.py`: 128 modules, the new case's module being the extra one.
+  The census moves by its nodes, and the encoding grows by 6,157 B.
+- `harness/cache.py`: 60 checked, 0 failed. `harness/repl.py`: twenty
+  comparisons, twenty known divergences, unchanged. `harness/spike.py`: 7 of 7.
+- `core/tests` still does not build (§T21.4). §T20.1's twelve tests were
+  deleted with the family, and nothing ran them before or after.
+
+### T22.6 · What step 6 has left: `String.Regex`, and it has a caller
+
+`String.Regex` leaving `core` (`portable-core.md` P2, P9) was listed as "a
+deletion and a package" (§T8). The census for it has one caller, and it is not
+a deletion's kind of caller. `compiler-common`'s `Parse/Variable.gren` decides
+what a letter is with `Regex.fromString "\\p{Ll}"` and `"\\p{Lu}"`, so it asks
+the **host's** Unicode version — U2's whole objection, inside the second
+frontend. Taking `Regex` away means `compiler-common` needs those two
+categories from a table.
+
+Measured against the pinned UCD, **`Lu` and `Ll` together are 151 ranges and
+4,169 codepoints**. Apart, they are 655 and 664 ranges, because upper and lower
+case alternate codepoint by codepoint through most of Latin Extended. That is
+a table of the size U2 already carries, and one generator already reads
+`UnicodeData.txt`.
+
+The next session has to measure one more thing before choosing where the table
+lives. The Haskell frontend asks GHC's `Char.isUpper` and `Char.isLower`
+(`Parse/Variable.hs`), and GHC documents `isUpper` as upper-case **or
+title-case**. So the two frontends probably already disagree about `ǅ`
+(U+01C5, `Lt`) as the first letter of a type name. That is a claim to test, the
+way §T12.4's escape disagreement was tested, before a table is generated to
+match one of them.
+
+Leaning: a generated `Lu`/`Ll`(/`Lt`) table in `compiler-common`, not in
+`core`. U2 says `Char.isAlpha` stays ASCII, and a language's identifier rule
+belongs to the language, not to `core` — the same argument
+`core-keyword-treats-non-ascii-as-a-word-boundary.md` makes about `keyword`.

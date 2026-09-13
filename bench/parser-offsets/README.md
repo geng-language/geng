@@ -11,9 +11,10 @@ are read.
 Three models, and one shape between them — walk every character of a source,
 cut the token that ended there every eighth character:
 
-- **`Units`** is what the parser does today: `String.getUnit` to read and
+- **`Units`** was what the parser did: `String.getUnit` to read and
   `String.sliceUnits` to cut. Both index a JavaScript string, so both are O(1)
-  — on a backend that has code units, which is the whole problem.
+  — on a backend that has code units, which is the whole problem. The program
+  left with the family (`m1b-str.md` §T22), and §T20.2 keeps its numbers.
 - **`Codepoints`** is §T4's first option: the offset counts codepoints into the
   same `String`, so reading one character is `String.slice o (o + 1)` and both
   operations walk the prefix.
@@ -42,7 +43,7 @@ export PATH=../../.devbox/nix/profile/default/bin:$PATH
 export GREN_BIN=../../vendor/gren-lang/compiler/gren
 APP=../../vendor/gren-lang/compiler/app
 
-for m in Units Codepoints Chars Materialise CharsPrepared Builder; do
+for m in Codepoints Chars Materialise CharsPrepared Builder; do
     GENG_CORE_PASSES=specialize,case,tailcall node $APP make $m --output=spec-$m
     time node spec-$m
 done

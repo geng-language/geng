@@ -8,12 +8,14 @@ gives back the needle. One needle can break that promise without anything being
 malformed: half of a surrogate pair.
 
 `𝄞` is U+1D11E, stored on JavaScript as the two code units 0xD834 and 0xDD1E.
-`String.sliceUnits` can cut between them — it is the one function in `core` that
-is specified in code units (`m1b-str.md` §T4) — so a program can hold a `String`
-of one unpaired surrogate without writing an escape for one, which is what this
-case does. JavaScript's `indexOf` then finds that needle *inside* the astral
-character: the trail half matches at unit 1, and the lead half matches at unit 0
-but runs out in the middle.
+A program can hold a `String` of one unpaired surrogate without writing an
+escape for one in Gren source: JSON's `\uD834` escape names a UTF-16 code unit,
+and `Json.Decode.string` hands back what it names. That is what this case does.
+It used to cut the two halves with `String.sliceUnits`, which D8 took out of
+`core` (`m1b-str.md` §T22) — and a lone surrogate is still one decode away,
+which is why D160 did not leave with it. JavaScript's `indexOf` then finds that
+needle *inside* the astral character: the trail half matches at unit 1, and the
+lead half matches at unit 0 but runs out in the middle.
 
 Neither is a substring of `"𝄞ab"` by any reading of its characters, which are
 U+1D11E, `a`, `b`. So all five of the searching functions answer as if it were
@@ -27,24 +29,39 @@ the reason the rule is about the match's alignment and not about the needle.
 
 -}
 
+import Json.Decode
+
 
 clef : String
 clef =
     "\u{1D11E}ab"
 
 
+{-| A JSON string literal, decoded. `escape` is the JSON source text, whose
+`\u` escape names one UTF-16 code unit.
+-}
+fromJson : String -> String
+fromJson escape =
+    when Json.Decode.decodeString Json.Decode.string ("\"" ++ escape ++ "\"") is
+        Ok s ->
+            s
+
+        Err _ ->
+            "did not decode"
+
+
 {-| The first code unit of `𝄞`, alone: an unpaired lead surrogate.
 -}
 leadHalf : String
 leadHalf =
-    String.sliceUnits 0 1 clef
+    fromJson "\\uD834"
 
 
 {-| The second: an unpaired trail surrogate.
 -}
 trailHalf : String
 trailHalf =
-    String.sliceUnits 1 2 clef
+    fromJson "\\uDD1E"
 
 
 showIndex : Maybe Int -> String
@@ -68,9 +85,8 @@ showBool b =
 
 results : Array { name : String, value : String }
 results =
-    [ -- THE TWO HALVES ARE EACH ONE UNIT OF SOMETHING LARGER
-      { name = "unitLength of the lead half", value = String.fromInt (String.unitLength leadHalf) }
-    , { name = "unitLength of the trail half", value = String.fromInt (String.unitLength trailHalf) }
+    [ -- THE TWO HALVES ARE THE TWO HALVES OF THE CLEF
+      { name = "the halves put together are the clef", value = showBool (leadHalf ++ trailHalf == "\u{1D11E}") }
 
     -- AND NEITHER IS A SUBSTRING OF THE CHARACTER IT IS HALF OF
     , { name = "firstIndexOf the trail half", value = showIndex (String.firstIndexOf trailHalf clef) }
@@ -79,7 +95,7 @@ results =
     , { name = "indices of the trail half", value = String.join "," (Array.map String.fromInt (String.indices trailHalf clef)) }
     , { name = "contains the trail half", value = showBool (String.contains trailHalf clef) }
     , { name = "startsWith the lead half", value = showBool (String.startsWith leadHalf clef) }
-    , { name = "endsWith the trail half", value = showBool (String.endsWith trailHalf (String.sliceUnits 0 2 clef)) }
+    , { name = "endsWith the trail half", value = showBool (String.endsWith trailHalf "\u{1D11E}") }
 
     -- THE CONTROLS: A WHOLE CHARACTER, AND ASCII
     , { name = "firstIndexOf the whole character", value = showIndex (String.firstIndexOf "\u{1D11E}" clef) }

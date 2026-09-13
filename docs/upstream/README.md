@@ -31,12 +31,18 @@ corpus entry changes colour on its own.
 | `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149) |
 | `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | [core#150](https://github.com/gren-lang/core/issues/150) |
 | `core-words-of-nothing-is-one-empty-word.md` | `gren-lang/core` | `accept/string-trim-whitespace` | [core#151](https://github.com/gren-lang/core/issues/151) |
+| `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
+| `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 
-All nineteen were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and three have not, for
-two reasons — two because the behaviour was already recorded upstream, and one
-because it was reviewed and judged not worth filing. Nothing is waiting for
-review. `node-writefromoffset-ignores-its-offset.md` is the first report against
+All twenty-one were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and five have not, for
+three reasons — two because the behaviour was already recorded upstream, one
+because it was reviewed and judged not worth filing, and **two because they are
+waiting for review**: the `chompUntilEndOr` column and the unit-counted column,
+both found while `String.Parser.Advanced` was being rewritten onto an
+`Array Char` (`docs/m1b-str.md` §T22). They are two reports and not one because
+fixing either leaves the other standing, and neither is `core#138`, which is
+about what a predicate is handed rather than where the column lands. `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports

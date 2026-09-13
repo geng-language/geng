@@ -1,0 +1,46 @@
+# targets: stock-gren
+# why: three defects in stock's `String.Parser.Advanced`, and one choice D8
+# makes differently.
+#
+# The first four rows are `core#138`: `isSubChar` decodes a surrogate pair and
+# then hands the predicate the undecoded lead surrogate, so a predicate that asks
+# what an astral character *is* never sees it, and one that asks about 0xD83D
+# chomps a whole `😀`.
+#
+# The `offset` rows are the choice. Stock's offset is a UTF-16 code-unit offset
+# and its documentation says so (`getOffset`: "the offset moves by those
+# rules"). D8 takes the code-unit family out of `core`, and the parser's offset
+# counts codepoints with it (`m1b-str.md` §T22, D164). Not a defect upstream.
+#
+# The `position` rows after `token`, `chompUntil` and `lineComment` are the
+# second defect: those three move the column by the chomped text's *unit*
+# length, while `chompIf` and `chompWhile` move it by one per character, so the
+# column after `😀` depends on which combinator chomped it — `1:2` for
+# `chompIf`, `1:3` for `token`. Reported as
+# docs/upstream/core-parser-column-counts-code-units-in-token.md.
+#
+# The last group's middle row is the third, and it has nothing to do with
+# Unicode: when `chompUntilEndOr` runs out of input and the text it ran over has
+# a newline in it, the column is one short (`2:2` after `"a\nbc"`, where the
+# match case two rows below says `2:3`). Reported as
+# docs/upstream/core-chompuntilendor-column-one-short.md.
+#
+# resolved-by: never for the offset rows; the rest when core#138 and the two
+# reports are fixed. Done in the fork 2026-09-13 (§T22): the parser reads an
+# `Array Char`, so every combinator counts the same thing.
+chompWhile an astral character = Ok ""
+chompIf the codepoint U+1F600 = Err
+chompIf its lead surrogate 0xD83D = Ok "😀"
+variable starting with an astral letter = Err
+chompWhile anything, across an astral character = Ok "a😀b"
+offset after chompIf of 😀 = Ok 2
+offset after token 😀a = Ok 3
+offset after chompUntil b = Ok 4
+end after one astral character = Ok {}
+position after chompIf of 😀 = Ok 1:2
+position after token 😀 = Ok 1:3
+position after chompUntil b = Ok 1:5
+position after a line comment with 😀 in it = Ok 1:6
+chompUntilEndOr to the end, one line = Ok 1:4
+chompUntilEndOr to the end, over a newline = Ok 2:2
+chompUntilEndOr to a match, over a newline = Ok 2:3

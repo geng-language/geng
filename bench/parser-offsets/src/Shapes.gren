@@ -10,9 +10,9 @@ character at that offset, and slices between two of them. §T4 names three
 replacements, and the difference between them is not style — it is the
 complexity of those two operations:
 
-  - `Units` is what the parser does today: `String.getUnit` to read a character
-    and `String.sliceUnits` to cut a token. Both are host primitives that index
-    a JavaScript string, so both are O(1) — on a backend that has code units.
+  - `Units` was what the parser did: `String.getUnit` to read a character and
+    `String.sliceUnits` to cut a token, O(1) on a backend that has code units.
+    It is gone with the family (§T22), and §T20.2 keeps its numbers.
   - `Codepoints` is §T4's first option: the offset counts codepoints into the
     same `String`, so reading one character is `String.slice o (o + 1)` and
     cutting a token is `String.slice`. Both walk the prefix, so both are O(o).
@@ -40,8 +40,7 @@ import Task exposing (Task)
 
 
 type Model
-    = Units
-    | Codepoints
+    = Codepoints
     | Chars
     | Materialise
 
@@ -83,9 +82,6 @@ answer how many characters were seen — so that nothing can be optimised away.
 scan : Model -> String -> Int
 scan model src =
     when model is
-        Units ->
-            units src (String.unitLength src) 0 0 0
-
         Codepoints ->
             codepoints src (String.count src) 0 0 0
 
@@ -98,24 +94,6 @@ scan model src =
 
         Materialise ->
             Array.length (String.toArray src)
-
-
-units : String -> Int -> Int -> Int -> Int -> Int
-units src end offset tokenStart seen =
-    if offset >= end then
-        seen
-
-    else
-        when String.getUnit offset src is
-            Nothing ->
-                seen
-
-            Just _ ->
-                if modBy 8 offset == 7 then
-                    units src end (offset + 1) offset (seen + String.count (String.sliceUnits tokenStart offset src))
-
-                else
-                    units src end (offset + 1) tokenStart (seen + 1)
 
 
 codepoints : String -> Int -> Int -> Int -> Int -> Int

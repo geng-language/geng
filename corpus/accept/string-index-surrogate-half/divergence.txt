@@ -15,16 +15,16 @@
 # docs/upstream/core-string-matches-half-a-surrogate-pair.md, filed 2026-09-12
 # as core#150: https://github.com/gren-lang/core/issues/150
 #
-# The two halves here are cut with `String.sliceUnits` rather than written as an
-# escape, so the case needs nothing from the parser: `sliceUnits` is specified
-# in code units (`m1b-str.md` §T4) and cutting a pair with it is what it is for.
+# The two halves here are decoded from JSON's `\uD834` and `\uDD1E` escapes
+# rather than written as a Gren escape, so the case needs nothing from the
+# parser. Until 2026-09-13 they were cut with `String.sliceUnits`, which D8 took
+# out of `core` (`m1b-str.md` §T22).
 #
 # resolved-by: never for stock unless both are fixed; done in the fork
 # 2026-09-12 (D160, `m1b-str.md` §T15). A match that does not land on codepoint
 # boundaries at both ends is not a match, which is two `charCodeAt`s per
 # candidate match and no scan.
-unitLength of the lead half = 1
-unitLength of the trail half = 1
+the halves put together are the clef = True
 firstIndexOf the trail half = Just 1
 firstIndexOf the lead half = Just 0
 lastIndexOf the trail half = Just 1

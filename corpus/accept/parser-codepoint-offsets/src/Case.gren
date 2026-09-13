@@ -1,0 +1,97 @@
+module Case exposing (results)
+
+{-| `String.Parser` counts in codepoints: its offset, its column, and what its
+predicates are handed.
+
+`docs/m1b-str.md` §T22. The parser used to thread a UTF-16 code-unit offset
+through every combinator, so anything past an astral character — `😀` is
+U+1F600, one codepoint and two units — was one further along than it is. Where
+that leaked depended on which combinator did the reading: `chompIf` moved the
+column by one for an astral character and `token` moved it by two, and
+`getOffset` said two either way.
+
+Nothing else in the corpus runs a `String.Parser`, so this case is also the only
+place a run of the corpus sees one.
+
+The groups are: what a predicate is handed (`core#138`: the lead surrogate,
+upstream); where an offset lands after an astral character; the column, which
+now moves by one per character whichever combinator chomped it; and
+`chompUntilEndOr` at the end of the input, where the column was one short
+whenever the text it ran over had a newline in it.
+
+-}
+
+import Char
+import String.Parser as P
+
+
+showResult : (a -> String) -> Result e a -> String
+showResult show result =
+    when result is
+        Ok a ->
+            "Ok " ++ show a
+
+        Err _ ->
+            "Err"
+
+
+quoted : String -> String
+quoted s =
+    "\"" ++ s ++ "\""
+
+
+position : { row : Int, col : Int } -> String
+position { row, col } =
+    String.fromInt row ++ ":" ++ String.fromInt col
+
+
+chomped : P.Parser a -> String -> String
+chomped parser src =
+    showResult quoted (P.run (P.getChompedString parser) src)
+
+
+isAstral : Char -> Bool
+isAstral c =
+    Char.toCode c >= 0x10000
+
+
+{-| Run `parser`, then say where it left off.
+-}
+positionAfter : P.Parser a -> String -> String
+positionAfter parser src =
+    showResult position (P.run (P.succeed identity |> P.skip parser |> P.keep P.getPosition) src)
+
+
+offsetAfter : P.Parser a -> String -> String
+offsetAfter parser src =
+    showResult String.fromInt (P.run (P.succeed identity |> P.skip parser |> P.keep P.getOffset) src)
+
+
+results : Array { name : String, value : String }
+results =
+    [ -- WHAT A PREDICATE IS HANDED
+      { name = "chompWhile an astral character", value = chomped (P.chompWhile isAstral) "😀😀b" }
+    , { name = "chompIf the codepoint U+1F600", value = chomped (P.chompIf (\c -> Char.toCode c == 0x1F600)) "😀b" }
+    , { name = "chompIf its lead surrogate 0xD83D", value = chomped (P.chompIf (\c -> Char.toCode c == 0xD83D)) "😀b" }
+    , { name = "variable starting with an astral letter"
+      , value = showResult quoted (P.run (P.variable { start = isAstral, inner = Char.isAlpha }) "𝐚bc = 1")
+      }
+    , { name = "chompWhile anything, across an astral character", value = chomped (P.chompWhile (\_ -> True)) "a😀b" }
+
+    -- WHERE AN OFFSET LANDS
+    , { name = "offset after chompIf of 😀", value = offsetAfter (P.chompIf (\_ -> True)) "😀b" }
+    , { name = "offset after token 😀a", value = offsetAfter (P.token "😀a") "😀ab" }
+    , { name = "offset after chompUntil b", value = offsetAfter (P.chompUntil "b") "😀😀b" }
+    , { name = "end after one astral character", value = showResult (\_ -> "{}") (P.run (P.chompIf (\_ -> True) |> P.skip P.end) "😀") }
+
+    -- THE COLUMN MOVES BY ONE PER CHARACTER, WHOEVER CHOMPS IT
+    , { name = "position after chompIf of 😀", value = positionAfter (P.chompIf (\_ -> True)) "😀b" }
+    , { name = "position after token 😀", value = positionAfter (P.token "😀") "😀b" }
+    , { name = "position after chompUntil b", value = positionAfter (P.chompUntil "b") "😀😀b" }
+    , { name = "position after a line comment with 😀 in it", value = positionAfter (P.lineComment "--") "-- 😀\nx" }
+
+    -- chompUntilEndOr, RUNNING OUT OF INPUT
+    , { name = "chompUntilEndOr to the end, one line", value = positionAfter (P.chompUntilEndOr "X") "abc" }
+    , { name = "chompUntilEndOr to the end, over a newline", value = positionAfter (P.chompUntilEndOr "X") "a\nbc" }
+    , { name = "chompUntilEndOr to a match, over a newline", value = positionAfter (P.chompUntilEndOr "X") "a\nbcX" }
+    ]
