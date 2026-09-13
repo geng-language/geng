@@ -1385,7 +1385,8 @@ from a run.
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **steps 1 to 5 of six are done**, and step 6 is what is left). The survey measures what is
+      2026-09-12; **steps 1 to 5 of six are done**, and step 6 is what is left —
+      **surveyed and measured in §T20**, not yet built). The survey measures what is
       true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
@@ -1674,6 +1675,15 @@ from a run.
 
 - [ ] **`String.toArray` and `Array.pushLast` are O(n) per element** (§T16.2's
       neighbourhood, 2026-09-12, and stock's as much as the fork's).
+      **This is step 6's prerequisite now** (§T20.2, measured 2026-09-12):
+      materialising a 61 KB source as an `Array Char` takes **6.6 seconds**
+      through `String.toArray` and **3.0 milliseconds** through
+      `Array.Builder`, and the `Array Char` offset model D8 wants for
+      `String.Parser.Advanced` materialises the source once per parse. The walk
+      over it is free — the same 0.5 ms and 1.0 ms as today's code-unit walk —
+      so this defect is the *entire* cost of the model. Three ways to fix it and
+      no measurement between them: move `Array.Builder` below `Random`, give
+      `String` a kernel `toArray`, or make `Array.pushLast` amortised.
       `Array.pushLast` is `splice1`, which is `toSpliced`, which copies; and
       `String.toArray` is `foldl Array.pushLast []`, so turning a 1 KB string
       into its characters copies half a million array slots. `Array.Builder`

@@ -1,0 +1,36 @@
+module CharsPrepared exposing (main)
+
+{-| `Shapes.scanChars` over an array materialised once, `rounds` times.
+
+The other three programs pay `String.toArray` on every round, which is what a
+parser would pay once per parse. This one pays it once, which is what the
+`Array Char` model costs when `String.toArray` is not the quadratic thing it is
+today (`open-items.md`, and `docs/m1b-str.md` §T20).
+-}
+
+import Node
+import Shapes
+
+
+lines : Int
+lines =
+    400
+
+
+rounds : Int
+rounds =
+    21
+
+
+main : Node.SimpleProgram a
+main =
+    Shapes.run "CharsPrepared" rounds (loop (String.toArray (Shapes.source lines)))
+
+
+loop : Array Char -> Int -> Int
+loop chars n =
+    if n == 0 then
+        0
+
+    else
+        Shapes.scanChars chars + loop chars (n - 1)

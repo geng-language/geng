@@ -1,0 +1,161 @@
+module Shapes exposing (Model(..), run, scan, scanChars, source)
+
+{-| What an offset into a `String` costs, per model (`docs/m1b-str.md` §T9's
+first question, and §T20 is where the numbers are written down).
+
+D8's step 6 takes the `*Units` family out of `core`, and
+`String.Parser.Advanced` is the caller that cannot simply stop using it: its
+`State` threads a **code-unit offset** through every combinator, reads one
+character at that offset, and slices between two of them. §T4 names three
+replacements, and the difference between them is not style — it is the
+complexity of those two operations:
+
+  - `Units` is what the parser does today: `String.getUnit` to read a character
+    and `String.sliceUnits` to cut a token. Both are host primitives that index
+    a JavaScript string, so both are O(1) — on a backend that has code units.
+  - `Codepoints` is §T4's first option: the offset counts codepoints into the
+    same `String`, so reading one character is `String.slice o (o + 1)` and
+    cutting a token is `String.slice`. Both walk the prefix, so both are O(o).
+  - `Chars` is §T4's second: the source is materialised once as an
+    `Array Char`, an offset indexes it in O(1), and a token is
+    `String.fromArray (Array.slice a b chars)`.
+
+Each shape does the same abstract work: walk every character of the source, and
+every eighth one cut the token that ended there. That is a tokenizer's shape
+with the parsing taken out, which is what makes the three comparable.
+
+The measurement `Chars` needs and does not get from `scan` is the
+materialisation itself — `String.toArray` is `foldl Array.pushLast []` and
+`pushLast` copies, so it is O(n²) before the parse starts. `Materialise` is that
+one call timed on its own, and `scanChars` is the other half: the walk over an
+array that is already built, which is what the model would cost if
+`String.toArray` were linear.
+
+-}
+
+import Init
+import Node
+import Stream
+import Task exposing (Task)
+
+
+type Model
+    = Units
+    | Codepoints
+    | Chars
+    | Materialise
+
+
+{-| A source of about 4 KB, the shape of a `.gren` file: short lines, mostly
+ASCII, with an occasional astral character so that a unit offset and a codepoint
+offset are not the same number.
+-}
+source : Int -> String
+source lines =
+    Array.initialize lines
+        0
+        (\i ->
+            when modBy 8 i is
+                0 ->
+                    "module Case" ++ String.fromInt i ++ " exposing (results)"
+
+                3 ->
+                    "    -- a comment with an astral character: \u{1F600}"
+
+                5 ->
+                    "    , { name = \"row" ++ String.fromInt i ++ "\", value = codes x }"
+
+                _ ->
+                    "    value" ++ String.fromInt i ++ " = String.trim input" ++ String.fromInt i
+        )
+        |> String.join "\n"
+
+
+{-| The `Chars` walk over an array built once, outside the loop. -}
+scanChars : Array Char -> Int
+scanChars chars =
+    charsAt chars (Array.length chars) 0 0 0
+
+
+{-| Walk the source one character at a time, cutting a token every eight, and
+answer how many characters were seen — so that nothing can be optimised away.
+-}
+scan : Model -> String -> Int
+scan model src =
+    when model is
+        Units ->
+            units src (String.unitLength src) 0 0 0
+
+        Codepoints ->
+            codepoints src (String.count src) 0 0 0
+
+        Chars ->
+            let
+                chars =
+                    String.toArray src
+            in
+            charsAt chars (Array.length chars) 0 0 0
+
+        Materialise ->
+            Array.length (String.toArray src)
+
+
+units : String -> Int -> Int -> Int -> Int -> Int
+units src end offset tokenStart seen =
+    if offset >= end then
+        seen
+
+    else
+        when String.getUnit offset src is
+            Nothing ->
+                seen
+
+            Just _ ->
+                if modBy 8 offset == 7 then
+                    units src end (offset + 1) offset (seen + String.count (String.sliceUnits tokenStart offset src))
+
+                else
+                    units src end (offset + 1) tokenStart (seen + 1)
+
+
+codepoints : String -> Int -> Int -> Int -> Int -> Int
+codepoints src end offset tokenStart seen =
+    if offset >= end then
+        seen
+
+    else if modBy 8 offset == 7 then
+        codepoints src end (offset + 1) offset (seen + String.count (String.slice tokenStart offset src))
+
+    else
+        codepoints src end (offset + 1) tokenStart (seen + String.count (String.slice offset (offset + 1) src))
+
+
+charsAt : Array Char -> Int -> Int -> Int -> Int -> Int
+charsAt chars end offset tokenStart seen =
+    if offset >= end then
+        seen
+
+    else
+        when Array.get offset chars is
+            Nothing ->
+                seen
+
+            Just _ ->
+                if modBy 8 offset == 7 then
+                    charsAt chars end (offset + 1) offset (seen + String.count (String.fromArray (Array.slice tokenStart offset chars)))
+
+                else
+                    charsAt chars end (offset + 1) tokenStart (seen + 1)
+
+
+run : String -> Int -> (Int -> Int) -> Node.SimpleProgram a
+run label rounds shape =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (label ++ " = " ++ String.fromInt (shape rounds)
+                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )

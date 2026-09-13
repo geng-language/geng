@@ -8,7 +8,8 @@ pinned, and `trim`/`words` over the `White_Space` table), §T17
 U2's definition, and R1's bundle number is measured) and §T19 (D162, graphemes,
 and `GraphemeBreakTest.txt` in full). **Every case this survey
 opened with as red on all five targets is now green on the fork**, and **step 6
-— the `*Units` family leaving — is what is left.**
+— the `*Units` family leaving — is what is left**; §T20 is the measurement §T9's
+first question asked for, taken before the session that spends it.
 §T1–§T11 are what was measured and what is proposed,
 and they are left as written; the four questions that block the work are in §T9,
 of which the second and the third are answered.
@@ -347,6 +348,11 @@ work where such a thing exists.
    `Array Char`, because it is the only one of the four that is both O(1) per
    index and expressible in the primitives C13 already has — the cursor is the
    one that reads as most portable and needs a fifteenth primitive to exist.*
+   **The measurement is taken** (§T20, 2026-09-12) and it moves the question:
+   the `Array Char` walk costs exactly what today's code-unit walk costs,
+   codepoint offsets into a `String` are quadratic and 25 seconds for a 61 KB
+   source, and the whole price of the leaning is `String.toArray` being O(n²).
+   The question left is a `core` restructuring, not an offset model.
 2. **Which Unicode version to pin, and where the UCD files live** (U3). Vendored
    under `vendor/unicode/<version>/` and read by a checked-in generator, or
    fetched by the generator at table-build time. *Leaning: vendored, because
@@ -1851,3 +1857,96 @@ wants a measurement of `geng fmt`'s parse of the corpus before it is chosen. The
 leaning is unchanged and is §T9's: an `Array Char`, because it is the only
 candidate that is both O(1) per index and expressible in the primitives C13
 already has.
+
+## T20 · Step 6, measured before it is chosen — **the question, not the work**
+
+Step 6 is the last of §T10 and it is the one §T9 said could not start until a
+question was answered: what replaces `String.Parser.Advanced`'s code-unit
+offset. §T9 also said the answer "wants a measurement on `geng fmt`'s parse of
+the corpus before it is chosen". This section is that measurement, taken in the
+session before the one that does the work. **It decides nothing** — the decision
+is the next session's, and it lands with the code that executes it.
+
+### T20.1 · The census, and it is smaller than §T4 said in one direction and larger in another
+
+Every caller of the five exposed `*Units` functions in the five vendored trees,
+counted 2026-09-12:
+
+| file | sites | what it wants |
+|---|---|---|
+| `core/src/String/Parser/Advanced.gren` | 10 | an **offset model**: read at an offset, arithmetic on it, slice between two |
+| `core/tests/src/Test/String.gren` | 12 | the family's own behaviour — they go with it |
+| `compiler-common/src/Compiler/Parse/Space.gren` | 2 | strip `--` or `{- -}` off a comment |
+| `compiler-common/src/Compiler/Parse/Declaration.gren` | 1 | strip `{-|` and `-}` off a doc comment |
+| `compiler-node/src/Cli/Report.gren` | 2 | the **display width** of a title |
+
+**Three of those sites are new to this table** (§T4 had the parser, the tests
+and `Cli/Report`), and they are the good kind of surprise: the two parsers in
+`compiler-common` use the family to **trim a prefix and a suffix**, which is
+`String.dropFirst` and `String.dropLast` in codepoints and has no offset in it
+at all. `sliceUnits 3 -2 doc` is `dropFirst 3 >> dropLast 2`. They are
+one-line conversions, not a rewrite, and they would have been found the hard
+way — by the second frontend failing to compile — if nobody had looked.
+
+So step 6 is **one file with a model in it**, twelve tests that follow the
+family out, three one-line conversions, and `Cli/Report`'s display width, which
+§T4 already separated out as not a code-unit question: it wants East Asian
+Width, which is a fourth table U2 does not have, and `String.count` is the
+honest placeholder.
+
+### T20.2 · The three models, measured
+
+`bench/parser-offsets` is the shape of a tokenizer with the parsing taken out:
+walk every character of a source, and cut the token that ended there every
+eighth character. Node 22, specialized, node's own startup subtracted; the
+sources are 100, 400 and 1600 lines of Gren-shaped text.
+
+| per parse, source of | 3,610 | 14,935 | 61,135 codepoints |
+|---|---|---|---|
+| **`Units`** — today | 0.5 ms | 1.0 ms | 2.0 ms |
+| **`Codepoints`** — offsets into the `String` | 55 ms | 870 ms | 24,700 ms |
+| **`Chars`** — `Array Char`, walk only | 0.5 ms | 1.0 ms | ~1 ms |
+| `String.toArray`, which `Chars` pays first | 2.5 ms | 47 ms | 6,558 ms |
+| the same through `Array.Builder` | 0.5 ms | 1.0 ms | 3.0 ms |
+
+Three readings, and the third is the one worth having taken the measurement for.
+
+**§T4's first option is dead on the numbers.** Codepoint offsets into the
+`String` are quadratic in the source, as predicted, and the constant is not
+small: 55 ms for a 3.6 KB source and 25 seconds for a 61 KB one. The largest
+source `geng fmt` has to parse in this tree is
+`gren-format-lib/src/Formatter/Render/MakeRenderBox.gren` at **243,456
+codepoints**, where the same curve is about seven minutes. It is not a trade-off
+to weigh; it is an option to drop.
+
+**§T4's second option costs nothing to *use*.** An `Array Char` indexed by a
+codepoint offset walks at exactly the speed of today's code-unit walk — 0.5 ms
+and 1.0 ms against 0.5 ms and 1.0 ms, and at 61k characters it is lost in the
+noise. C7's claim that `arr_get` is O(1) holds where a parser puts weight on it.
+
+**And the whole cost of the model is one registered defect.** `String.toArray`
+is `foldl Array.pushLast []`, `pushLast` is `toSpliced`, and `toSpliced`
+copies — so materialising the source is O(n²) and it is *the entire difference*
+between the two columns: 6.6 seconds for a 61 KB source, which extrapolates to
+about 100 seconds for the 243 KB one. The same materialisation through
+`Array.Builder` is **3.0 ms**, about 2,200× faster, and linear. `String` cannot
+call `Array.Builder` today — it reaches `Random`, which reaches `Task` and
+`Platform`, and `String` is underneath all of them — which is exactly what
+`open-items.md` registered after §T16.2 and did not act on.
+
+So the shape of step 6 is now visible: **the offset model is not the hard part
+and `String.toArray` is.** The recommendation this measurement supports is §T9's
+own leaning, for a reason §T9 did not have — the `Array Char`, because its walk
+is free — with the `core` restructuring that makes `toArray` linear as a
+*prerequisite* rather than a follow-up. Whether that restructuring is moving
+`Array.Builder` below `Random`, giving `String` a kernel `toArray`, or making
+`Array.pushLast` amortised is a `core` question with three answers and no
+measurement yet, and it is the first thing the next session has to decide.
+
+**One methodological note, because it cost an hour.** The first version of
+`CharsPrepared` was read straight off the wall clock, which made the array walk
+look 300× slower than it is and quadratic besides. The materialisation happens
+*once*, outside the timed rounds, so it is in the wall time and not in the
+per-round cost: the walk is the difference between a run of 1 round and a run of
+21, not the total divided by 21. A bench that pays a large one-time cost has to
+be read as a difference, and this one now says so in its own README.

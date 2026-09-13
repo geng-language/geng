@@ -1,0 +1,35 @@
+module Units exposing (main)
+
+{-| `Shapes.Units`, over a source of `lines` lines, `rounds` times.
+
+`lines` and `rounds` are edited by the sweep in this directory's `README.md`
+rather than read from anywhere: a bench that takes an argument needs an
+environment and a decoder, and what is being measured here is a loop.
+-}
+
+import Node
+import Shapes
+
+
+lines : Int
+lines =
+    400
+
+
+rounds : Int
+rounds =
+    20
+
+
+main : Node.SimpleProgram a
+main =
+    Shapes.run "Units" rounds (loop (Shapes.source lines))
+
+
+loop : String -> Int -> Int
+loop src n =
+    if n == 0 then
+        0
+
+    else
+        Shapes.scan Shapes.Units src + loop src (n - 1)
