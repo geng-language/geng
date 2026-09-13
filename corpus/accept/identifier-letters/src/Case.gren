@@ -1,0 +1,68 @@
+module Case exposing (results)
+
+{-| Which letters a name may use.
+
+`docs/m1b-str.md` §T23. A lower-case name starts with a lowercase letter (`Ll`),
+an upper-case name with an uppercase or titlecase one (`Lu`, `Lt`), and either
+continues with any letter at all — `Lm` and `Lo` included — or an ASCII digit or
+`_`. That is the rule the compiler has always had. `compiler-common`, which the
+formatter parses with, used to accept only `Ll` and `Lu`, so every name below
+except the first compiled and could not be formatted; `harness/fmt.py` parsing
+this file is half of what the case is for.
+
+The values are what the program prints, and the names are what it is about: a
+name that did not parse would not print anything.
+
+-}
+
+
+type ǅwarf
+    = ǅwarf
+
+
+{-| `Lo`: CJK. -}
+x中 : Int
+x中 =
+    1
+
+
+{-| `Lm`: a modifier letter. -}
+xʰ : Int
+xʰ =
+    2
+
+
+{-| `Lt` after the first letter. -}
+xǅ : Int
+xǅ =
+    3
+
+
+{-| `Ll` from outside the Basic Multilingual Plane, first. -}
+𝐚x : Int
+𝐚x =
+    4
+
+
+{-| `Lo`: Arabic, after an ASCII letter. -}
+nameالاسم : Int
+nameالاسم =
+    5
+
+
+describe : ǅwarf -> String
+describe ǅwarf =
+    when ǅwarf is
+        ǅwarf ->
+            "matched"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "x中 (Lo)", value = String.fromInt x中 }
+    , { name = "xʰ (Lm)", value = String.fromInt xʰ }
+    , { name = "xǅ (Lt)", value = String.fromInt xǅ }
+    , { name = "𝐚x (astral Ll)", value = String.fromInt 𝐚x }
+    , { name = "nameالاسم (Lo)", value = String.fromInt nameالاسم }
+    , { name = "type and constructor ǅwarf (Lt)", value = describe ǅwarf }
+    ]

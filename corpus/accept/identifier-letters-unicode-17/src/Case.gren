@@ -1,0 +1,47 @@
+module Case exposing (results)
+
+{-| Letters assigned after Unicode 15.1, in names.
+
+`docs/m1b-str.md` §T23. What a letter is comes from `core`'s pinned Unicode
+version (D161: 17.0.0) in both of the fork's frontends. Before, the Haskell
+frontend asked GHC's `Data.Char`, which is Unicode 15, so a letter assigned in
+16.0 or 17.0 was a letter to the formatter and not to the compiler.
+
+`requires: unicode-version`, because stock's compiler asks its own GHC and does
+not compile this at all: there is no answer of stock's to record.
+
+-}
+
+
+{-| U+1C89 CYRILLIC CAPITAL LETTER TJE, `Lu`, new in Unicode 16.0. -}
+type ᲉA
+    = ᲉA
+
+
+{-| U+1C8A CYRILLIC SMALL LETTER TJE, `Ll`, new in Unicode 16.0, first. -}
+ᲊx : Int
+ᲊx =
+    1
+
+
+{-| U+A7CE LATIN CAPITAL LETTER PHARYNGEAL VOICED FRICATIVE, `Lu`, new in
+Unicode 17.0, after an ASCII letter.
+-}
+x꟎ : Int
+x꟎ =
+    2
+
+
+describe : ᲉA -> String
+describe a =
+    when a is
+        ᲉA ->
+            "matched"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "ᲊx (Ll, 16.0)", value = String.fromInt ᲊx }
+    , { name = "x꟎ (Lu, 17.0)", value = String.fromInt x꟎ }
+    , { name = "type and constructor ᲉA (Lu, 16.0)", value = describe ᲉA }
+    ]

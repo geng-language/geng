@@ -11,8 +11,9 @@ opened with as red on all five targets is now green on the fork**, and **step 6
 — the `*Units` family leaving — is what is left**; §T20 is the measurement §T9's
 first question asked for, taken before the session that spends it, and §T21
 (D163) is its prerequisite, done: `String.toArray` is linear. §T22 (D164) is
-the parser rewrite and the family's deletion; **`String.Regex` leaving `core` is
-what is left of step 6**, and §T22.6 says why it is not a plain deletion.
+the parser rewrite and the family's deletion, and §T23 (D165) is `String.Regex`
+leaving `core` with an identifier letter taken from the pinned database in both
+frontends. **All six steps are done.**
 §T1–§T11 are what was measured and what is proposed,
 and they are left as written; the four questions that block the work are in §T9,
 of which the second and the third are answered.
@@ -405,7 +406,8 @@ the two steps with the most unknowns come last.
 question is still the thing it waits on.* *§T20 measured it and §T21 removed the
 one cost it found (D163), so the `Array Char` model is ready to build.* *It is built
 (§T22, D164): the parser reads an `Array Char`, the family is deleted, and
-`String.Regex` is what is left.*
+`String.Regex` is what is left.* *And that is done too (§T23, D165), so D8 is
+finished.*
 
 ## T11 · Corpus obligations
 
@@ -2240,3 +2242,167 @@ Leaning: a generated `Lu`/`Ll`(/`Lt`) table in `compiler-common`, not in
 `core`. U2 says `Char.isAlpha` stays ASCII, and a language's identifier rule
 belongs to the language, not to `core` — the same argument
 `core-keyword-treats-non-ascii-as-a-word-boundary.md` makes about `keyword`.
+
+*Taken the same day, §T23 (D165). The claim about the two frontends turned out
+to be too small: they disagreed about seven of thirteen names.*
+
+## T23 · `String.Regex` leaves `core`, and an identifier letter is the pinned database's — **DONE, 2026-09-13 (D165)**
+
+§T22.6 left step 6 with one caller in its way. The reviewer took the leaning
+(2026-09-13): the identifier rule belongs with the parser, so the table goes in
+`compiler-common`, and Geng needs a regex engine of its own, which is a
+package and not `core`. This section is that step, and the measurement §T22.6
+asked for came first.
+
+### T23.1 · The two frontends disagreed, and about more than title case
+
+§T22.6 guessed one disagreement: `ǅ`, a titlecase letter, at the start of a
+type name. The probe asked both frontends about thirteen names. For each name,
+the fork compiled it with the Haskell frontend and ran `geng fmt --check`,
+which parses with `compiler-common`:
+
+| name | category | Haskell frontend | `compiler-common` |
+|---|---|---|---|
+| `x`, `xé`, `xÉ`, `éx`, `type Éa` | ASCII, `Ll`, `Lu` | accepts | accepts |
+| `xǅ` | `Lt`, after the first letter | accepts | **rejects** |
+| `xʰ` | `Lm`, after the first letter | accepts | **rejects** |
+| `x中` | `Lo`, after the first letter | accepts | **rejects** |
+| `type ǅa` | `Lt`, first letter of an upper-case name | accepts | **rejects** |
+| `x٣`, `中x` | `Nd` after, `Lo` first | rejects | rejects |
+| `xᲊ`, `ᲊx` | `Ll`, new in Unicode 16.0 | **rejects** | accepts |
+| `type ᲉA` | `Lu`, new in Unicode 16.0 | **rejects** | accepts |
+
+That is **seven disagreements, of two kinds.**
+
+**The rule.** The Haskell frontend (`Parse/Variable.hs`) starts an upper-case
+name with GHC's `isUpper` (`Lu` or `Lt`), a lower-case name with `isLower`
+(`Ll`), and continues it with `isAlpha`, which is every `L*` category.
+`compiler-common` had `\p{Lu}`, `\p{Ll}`, and those two again for every later
+character. So `compiler-common` refused the titlecase, modifier and "other"
+letters, and "other" (`Lo`) is where most of the world's scripts are: CJK,
+Arabic, Hebrew, Devanagari, Thai.
+
+**The version.** GHC 9.10's `Data.Char` answers from Unicode 15. A tally over
+the codespace gives 1,831 `Lu` and 2,233 `Ll` codepoints there, against 1,886
+and 2,283 at the pinned 17.0.0. `compiler-common`'s regexes answered from node's
+ICU, which is 17.0. So a letter assigned in 16.0 or 17.0 was a letter to the
+formatter and not to the compiler, in the opposite direction from the first
+kind.
+
+The first kind is upstream's as well. Stock `gren` 0.6.6 compiles `x中` and
+published `compiler-common` 3.0.0 refuses it.
+`docs/upstream/compiler-common-identifier-letters-narrower-than-gren-make.md`
+is the report, waiting for review. The second kind is not a defect anyone
+upstream would recognise: it is U2's argument, that an answer which depends on
+a Unicode version has to come from one pinned version, showing up inside the
+compiler instead of inside `core`.
+
+### T23.2 · D165 · One table, generated twice
+
+> **D165: what counts as a letter in an identifier is the pinned database's.
+> `scripts/unicode-tables.py` generates one table — every letter above ASCII as
+> `[lo, hi, class]`, where class 1 is `Lu`/`Lt`, 2 is `Ll`, 3 is `Lm`/`Lo` —
+> into `compiler-common` as `Compiler.Parse.Letters` and into the Haskell
+> frontend as `Parse.Letters`. Both parsers keep their rule: a name starts with
+> class 1 or 2 as its case requires and continues with any class. `String.Regex`
+> leaves `core`, and `geng/regex` is a package still to be written.**
+
+The rule is the Haskell frontend's, since that is the one the language has
+always had. Only the version it reads changes. **1,900 ranges.** Classes 1 and
+2 alternate codepoint by codepoint through most of Latin Extended and Greek, so
+the merged table is long. Three separate tables would be 684 + 658 + 664 ranges,
+about the same size, and would take three searches where this takes one:
+§T19.1's argument again.
+
+- **`compiler-common`**: `letterClass` is a binary search over
+  `Letters.ranges`. Below 128 it answers 0 without searching, because the
+  callers ask `Char.isLower`, `Char.isUpper` and `Char.isAlphaNum` first. The
+  generator refuses to write a table in which the ASCII letters are anything
+  but `A`–`Z` and `a`–`z`, which is what makes that shortcut safe.
+- **Haskell**: `Parse.Letters.letterClass` searches an unboxed vector, and
+  `Parse/Variable.hs`'s three `Data.Char` calls read it instead. They are asked
+  only about multi-byte UTF-8 sequences, which are never ASCII. The module is
+  written in Ormolu's layout, so `devbox run format` leaves it alone, and
+  `ormolu --mode check` passes on both files.
+
+After the change, the thirteen names get the same answer from both frontends,
+and so do `𝐚x` (astral `Ll`) and `x꟎` (U+A7CE, `Lu`, new in 17.0).
+
+**What is still `Data.Char`'s** in the Haskell tree, and stays that way here
+because none of it decides what a program means:
+- `Reporting/Render/Code.hs` colours a name in an error message.
+- `builder/src/Build.hs` checks that a module name looks like one.
+- `terminal/Repl.hs` decides whether a line is an expression.
+
+All three can disagree with the parser about an unusual letter. The first
+changes a colour. The other two are registered (`open-items.md`).
+
+### T23.3 · The corpus
+
+- **`accept/identifier-letters`**: a value name for each of `Lo`, `Lm` and
+  `Lt`, an astral `Ll` first letter, Arabic after an ASCII prefix, and a type
+  and constructor starting with `ǅ`. It is green on **all five targets**,
+  `stock-gren` included, because these are names stock's compiler has always
+  accepted. The regression it guards is the formatter's: the front end from
+  before this change refuses to parse the file (`FAILED TO PARSE`), and
+  `harness/fmt.py` parses every corpus source.
+- **`accept/identifier-letters-unicode-17`**: two letters from 16.0 and one
+  from 17.0. It `requires: unicode-version`, the feature
+  `accept/unicode-version` already declares, because stock's compiler asks its
+  own GHC and does not compile the file, so there is no answer of stock's to
+  record. Green on the four fork targets.
+
+### T23.4 · `String.Regex` is gone
+
+`String/Regex.gren` (282 lines), `Gren/Kernel/Regex.js` (88 lines) and
+`tests/src/Test/Regex.gren` are deleted. `String.Regex` is off `core`'s
+`exposed-modules`, and `String.replace`'s docstring points at `String.Parser`
+instead. **Nothing else in the five vendored trees, the corpus, the probes or
+the benches named it.** P9 predicted that anything depending on `String.Regex`
+would break when it left, and the one thing that did was `compiler-common`,
+where the dependence was a question about letters and not about regular
+expressions.
+
+**`geng/regex` does not exist**, and nothing in the tree needs it. It is a
+portable engine written in Geng (`portable-core.md` P2), and it starts the way
+every milestone piece here starts: as a survey. Its questions include which
+dialect, what semantics for Unicode classes (which would read this same pinned
+database), and whether its backtracking is bounded. It is registered in
+`open-items.md`.
+
+### T23.5 · What the gates say
+
+- `harness/run.py`: **405 case-runs, 14 known divergences, no failures, 54
+  skips**. That is §T22.5's 395 plus the two new cases on five targets, one of
+  those runs being `stock-gren`'s skip of the case that `requires
+  unicode-version`.
+- `harness/core-golden.py`: the two new cases are new. `deps.sha256` lost one
+  line, `gren-lang-core.String.Regex`. No existing case's Core or link summary
+  moved, which is the evidence that nothing reached `String.Regex`.
+- `harness/fmt.py`: 61 items, and formatting changed no Core. 118 sources parse
+  and format, where there were 116 — the two new cases, one of which the
+  previous front end could not parse. `--check` agreed on all 118, and all 118
+  are idempotent.
+- `harness/wire.py`: 129 distinct modules, from 128, and the encoding grows by
+  2,323 B.
+- `harness/cache.py`: 62 checked, 0 failed. `harness/repl.py`: twenty
+  comparisons, twenty known divergences, unchanged. `harness/spike.py`: 7 of 7.
+- `ormolu --mode check` passes on `Parse/Letters.hs` and `Parse/Variable.hs`,
+  and `scripts/unicode-tables.py --check` says all six generated files are
+  current.
+
+### T23.6 · D8 is done
+
+This is step 6's last piece and the end of §T10:
+- `Char` is a codepoint (§T12).
+- `compare` is codepoint order (§T14).
+- An index is a codepoint index (§T15).
+- The three tables and their generator (§T16–§T18).
+- Graphemes (§T19).
+- The `*Units` family and `String.Regex` are out of `core` (§T22, §T23).
+
+**`String` is opaque, with a codepoint and grapheme API, on every target the
+fork has.** The encoding is still JavaScript's, which D8 always said it would
+be on JS. What a backend that is not JavaScript owes is §T6's: an API
+expressible in C13's fourteen `str_*` primitives. The parser rewrite was the
+last piece of `core` that needed a fifteenth.

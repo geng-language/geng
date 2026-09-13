@@ -33,16 +33,25 @@ corpus entry changes colour on its own.
 | `core-words-of-nothing-is-one-empty-word.md` | `gren-lang/core` | `accept/string-trim-whitespace` | [core#151](https://github.com/gren-lang/core/issues/151) |
 | `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
+| `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | not yet filed |
 
-All twenty-one were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and five have not, for
-three reasons — two because the behaviour was already recorded upstream, one
-because it was reviewed and judged not worth filing, and **two because they are
-waiting for review**: the `chompUntilEndOr` column and the unit-counted column,
-both found while `String.Parser.Advanced` was being rewritten onto an
-`Array Char` (`docs/m1b-str.md` §T22). They are two reports and not one because
-fixing either leaves the other standing, and neither is `core#138`, which is
-about what a predicate is handed rather than where the column lands. `node-writefromoffset-ignores-its-offset.md` is the first report against
+All twenty-two were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and six have not. Two
+were already recorded upstream, one was reviewed and judged not worth filing,
+and **three are waiting for review**:
+
+- The `chompUntilEndOr` column and the unit-counted column were both found
+  while `String.Parser.Advanced` was being rewritten onto an `Array Char`
+  (`docs/m1b-str.md` §T22). They are two reports and not one because fixing
+  either leaves the other standing. Neither is `core#138`, which is about what
+  a predicate is handed rather than where the column lands.
+- The identifier-letters report is the first against
+  `gren-lang/compiler-common`. It came from replacing that package's use of
+  `String.Regex` (§T23), and it is D86's duplication paying a third time:
+  stock's compiler and any tool built on `compiler-common` disagree about which
+  names are names.
+
+`node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports

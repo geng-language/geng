@@ -1393,11 +1393,11 @@ from a run.
 
 ### M1b — `String` is opaque, and `Char` is a codepoint
 
-- [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
-      2026-09-12; **steps 1 to 5 of six are done, and step 6's parser half is
-      done** — surveyed in §T20, its prerequisite in §T21 (D163), the parser
-      rewrite and the family's deletion in §T22 (D164); **`String.Regex`
-      leaving `core` is what is left**). The survey measures what is
+- [x] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
+      2026-09-12; **all six steps done 2026-09-13** — step 6 surveyed in §T20,
+      its prerequisite in §T21 (D163), the parser rewrite and the family's
+      deletion in §T22 (D164), and `String.Regex` leaving `core` in §T23
+      (D165)). The survey measures what is
       true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
@@ -1615,6 +1615,17 @@ from a run.
       check of whether the two frontends already disagree about title-case
       letters.*
 
+      *__Done__ (§T23, D165, 2026-09-13), and the check found more than it was
+      looking for. The two frontends disagreed about seven of thirteen names,
+      in two ways. `compiler-common` refused `Lt`, `Lm` and `Lo` letters that
+      the Haskell frontend accepts, which is upstream's defect too and a third
+      report waiting for review. The Haskell frontend refused letters assigned
+      after Unicode 15, because it asked GHC. One generated table, from the
+      pinned 17.0.0 and 1,900 ranges long, now goes into both frontends.
+      `String.Regex` is deleted, and nothing else named it.
+      `accept/identifier-letters` is green on all five targets, and
+      `accept/identifier-letters-unicode-17` on the four that have the pin.*
+
 - [ ] **A `\u{...}` escape may name a surrogate, and the two frontends now
       disagree about it** (§T12.4, 2026-09-12). The Haskell parser accepts
       `"\u{D800}"` and emits a lone surrogate — the "related question" at the end
@@ -1646,6 +1657,31 @@ from a run.
       reproduction `~/prj/gren-bug-reports/2026-09-12-char-fromcode-range`,
       **filed 2026-09-12 as core#149**. C8's `Maybe` is Geng's answer and predates the
       discovery by a milestone.
+
+- [ ] **`geng/regex` does not exist** (`portable-core.md` P2, P9;
+      `m1b-str.md` §T23.4, 2026-09-13). `String.Regex` left `core` with no
+      caller left in the tree, so nothing is broken. But a Geng program has no
+      regular expressions, and the reviewer has agreed that Geng needs an
+      engine of its own. It starts as a survey, the way M1b's pieces have. The
+      questions to settle: which dialect; Unicode classes over the same pinned
+      tables as `core`, since U2's argument applies to `\p{L}` exactly as it
+      did to `\p{Ll}` in `compiler-common`; and whether matching is linear
+      time or backtracking, and how backtracking is bounded if it is.
+
+- [ ] **Three places in the Haskell tree still ask `Data.Char` what a letter
+      is** (§T23.2, 2026-09-13). `Parse/Variable.hs` reads the pinned table
+      since D165, so the parser no longer does. What is left:
+      - `builder/src/Build.hs:1059` accepts a module name with `Char.isUpper` and
+        `Char.isAlphaNum`, which are Unicode and at GHC's version.
+        `compiler-common`'s `Compiler.ModuleName` uses the ASCII `Char`
+        predicates, so the two may already disagree about a module name with a
+        non-ASCII letter in it. That has not been probed.
+      - `terminal/Repl.hs` uses `Char.isAlphaNum` to classify a line.
+      - `Reporting/Render/Code.hs` uses `Data.Char` only to colour a name in an
+        error message.
+
+      None of them decides what a program means. The first is the one to
+      probe.
 
 - [ ] **The formatter carries a second, hand-written definition of
       "printable"** (§T19.5, 2026-09-12). `gren-format-lib`'s

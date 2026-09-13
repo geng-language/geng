@@ -371,7 +371,10 @@ constructors unexported.
 - `corpus/accept/console-write` — the one effect every runtime has, on all four.
 - The `geng/regex` package needs a portable engine written in Geng. Not M0
   work, but `String.Regex` leaves `core` at M1b regardless, so anything
-  depending on it breaks at that point.
+  depending on it breaks at that point. *It left 2026-09-13 (`m1b-str.md`
+  §T23, D165). The one dependent was `compiler-common`, which was using it to
+  ask what a letter is, and it reads a generated table now. The package is
+  registered and not written.*
 - ~~The FFI subscription-source mechanism that replaces `effect module` is an
   **O4 obligation**: P3 depends on it and O4 must specify it.~~ Specified as
   `Source` (`ffi.md` F4, D71); its corpus entries are in `ffi.md` F8.
