@@ -343,6 +343,10 @@ class GengHaskell(GrenJsTarget):
             # one compiles there and there is no rejection to check.
             # `ascii-module-names` is D171 (`m1b-str.md` §T25): stock's parser takes
             # `_` in an import alias, so the reject case compiles there.
+            # `constrained-binding-monomorphic` is D157 (`classes.md` §0.3,
+            # `m1b-classes.md` §G50): an unannotated value does not generalize a
+            # constrained variable. Stock has no sized types for a width to be
+            # wrong at, so there is nothing of stock's to compare.
             features={
                 "task-bracket",
                 "task-race",
@@ -354,6 +358,7 @@ class GengHaskell(GrenJsTarget):
                 "graphemes",
                 "scalar-value-escapes",
                 "ascii-module-names",
+                "constrained-binding-monomorphic",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

@@ -382,7 +382,7 @@ The vocabulary so far:
 | `graphemes` | D8's grapheme API — `String.graphemes`, `graphemeLength` and `foldlGraphemes`, over UAX #29's extended grapheme cluster boundaries at the pinned version (U2, `m1b-str.md` §T19). Stock's `String` has no such function, so the case does not compile there | `accept/graphemes` | `geng-*` since 2026-09-12 |
 | `scalar-value-escapes` | a `\u{...}` escape in source names a Unicode scalar value, so a surrogate `D800`–`DFFF` is refused as a number past `10FFFF` is (C8; `m1b-str.md` §T24). Stock accepts it and emits half a surrogate pair | `reject/escape-surrogate` | `geng-*` since 2026-09-13 |
 | `ascii-module-names` | D171: a module name, and an `import … as` alias, is ASCII letters and digits after a capital, refused at parse time by both parsers (`m1b-str.md` §T25). Stock's parser takes `_` in an alias | `reject/module-name-not-ascii` | `geng-*` since 2026-09-13 |
-| `constrained-binding-monomorphic` | D157 (`classes.md` §0.3) — an unannotated value binding does not generalize a constrained variable, so a bare literal takes the width of its use site rather than being lowered as an `Int` | `accept/constrained-binding-monomorphic`, `reject/binding-used-at-two-widths` | none yet |
+| `constrained-binding-monomorphic` | D157 (`classes.md` §0.3) — an unannotated value binding does not generalize a constrained variable, so a bare literal takes the width of its use site rather than being lowered as an `Int` | `accept/constrained-binding-monomorphic`, `reject/binding-used-at-two-widths` | every `geng-*` target (`m1b-classes.md` §G50) |
 
 `harness/core-golden.py` skips a case naming a feature **the fork** does not
 have, for the same reason the run reports it as a skip: the case does not

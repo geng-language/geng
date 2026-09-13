@@ -1319,7 +1319,7 @@ from a run.
       a witness is a function, and D157's own case still throws on the new
       compiler. So the inferred half is its own entry now, directly below.
 
-- [ ] **D157 is decided and unbuilt, and it is the M1b blocker** (`classes.md`
+- [x] **D157 is decided and unbuilt, and it is the M1b blocker** (`classes.md`
       §0.3, `m1b-classes.md` §G49.8, 2026-09-13). What D170 leaves of D149's
       hole is every literal that reaches its use through an __unannotated value
       binding__: `let one = 1` used at a `UInt64`, `base = { …, lastRemoved =
@@ -1332,6 +1332,14 @@ from a run.
       skipped under `constrained-binding-monomorphic`. With it built, D172's one
       misjudged shape goes too (§G49.7), and Ryu's six load-bearing annotations
       can come out.
+
+      *__Built 2026-09-13__ (`m1b-classes.md` §G50). A `CRestrict` around an
+      argument-less definition's `CLet` tells `Type.Solve.generalize` to give its
+      constrained variables the enclosing rank. `defaultStuck` now sweeps the
+      environment as well, which the build found it had to (§G50.2). Both
+      cases pass on every fork target, `plusOne`'s `let` answers at `Int64`, the
+      D172 shape compiles, and Ryu's six annotations are deleted. The literal
+      half of D149 has no open entry left.*
 
 - [x] ~~**Neither parser can carry a literal D2 admits**~~ — **done
       2026-09-11** (D153, `m1b-int.md` §I16). Two ceilings, one on each side of

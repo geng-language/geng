@@ -7,37 +7,30 @@ module Case
 -- files
   0 Case
 
-locally : String.String
-locally =
+locallyLoose : String.String
+locallyLoose =
   let
     n =
-      1i32
+      1.0f64
   in
     app
-      String.$i$Appendable$String$append
+      String.fromFloat
       app
-        String.fromInt
-        app
-          Basics.$i$Num$Int$add
-          n
-          1i32
-      app
-        String.$i$Appendable$String$append
-        "/"
-        app
-          String.fromFloat
-          app
-            Basics.$i$Num$Float$add
-            n
-            0.5f64
+        Basics.$i$Num$Float$add
+        n
+        0.5f64
+
+loose : Basics.Float
+loose =
+  0.0f64
 
 same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
 same =
-  \wit $w0 ->
+  \wit $w1 ->
     \x, y ->
       app
         access .eq
-          $w0
+          $w1
         x
         y
 
@@ -65,9 +58,13 @@ whatever =
         3i32
         3i32
 
-zero : Basics.Int
+zero : forall a. (Basics.Num a) => a
 zero =
-  0i32
+  \wit $w0 ->
+    app
+      access .fromInt
+        $w0
+      0i32
 
 bothWays : String.String
 bothWays =
@@ -77,7 +74,9 @@ bothWays =
       String.fromInt
       app
         Basics.$i$Num$Int$add
-        Case.zero
+        witapp
+          Case.zero
+          Basics.$i$Num$Int
         1i32
     app
       String.$i$Appendable$String$append
@@ -86,7 +85,9 @@ bothWays =
         String.fromFloat
         app
           Basics.$i$Num$Float$add
-          Case.zero
+          witapp
+            Case.zero
+            Basics.$i$Num$Float
           1.5f64
 
 results : Array.Array { name : String.String, value : String.String }
@@ -125,14 +126,9 @@ results =
           record
     record
       .name =
-        "an unannotated constant stays polymorphic"
+        "an annotated constant stays polymorphic"
       .value =
         Case.bothWays
-    record
-      .name =
-        "a local binding stays polymorphic"
-      .value =
-        Case.locally
     record
       .name =
         "comparable with nowhere to go"
@@ -181,4 +177,19 @@ results =
               String.$i$Eq$String
             "a"
             "a"
+    record
+      .name =
+        "an unannotated constant takes its use's type"
+      .value =
+        app
+          String.fromFloat
+          app
+            Basics.$i$Num$Float$add
+            Case.loose
+            1.5f64
+    record
+      .name =
+        "an unannotated local binding takes its use's type"
+      .value =
+        Case.locallyLoose
 

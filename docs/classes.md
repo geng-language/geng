@@ -297,6 +297,18 @@ name the feature `constrained-binding-monomorphic`, which no target declares, so
 both report `skip` everywhere until the fork has it and neither can pass by
 accident (`harness/README.md`).
 
+***Built 2026-09-13*** (`m1b-classes.md` §G50). The review asked whether D170's
+`fromInt` made it unnecessary, and the answer was no (§G49.8). It went where
+this section said: `constrainDef` wraps an argument-less `Can.Def`'s `CLet` in a
+new `CRestrict`, and `generalize` gives such a definition's constrained young
+variables the enclosing rank rather than `noRank`. The build found one thing
+this section did not predict. `defaultStuck` skipped every variable a top-level
+type contains, so an unpinned top-level `loose = 1` was left to
+`Type.Resolve`, whose substitution is keyed by variable name. That made
+`loose` a `Float` because `looseFraction = 0.5` sat beside it. The environment
+is swept now. Both cases pass on every fork target, and Ryu's six annotations
+are gone.
+
 ---
 
 ## 1. The classes

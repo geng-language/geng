@@ -10,8 +10,8 @@ against `String` (D8, `m1b-str.md`, finished 2026-09-13 at §T23);
 `Debug.toString` is deleted (§G45) and `Debug.log` carries `Inspect a =>`
 (§G46). §G47–§G49 are the pre-M2 review's: the register closed out, D169 and
 D170 decided, and **D170 built** — a literal at a type variable is `fromInt`
-through the witness, a literal pattern at one is refused (D172), and D157 is
-what is left of the M1b blocker (§G49.8). The rest of what is left is in
+through the witness, a literal pattern at one is refused (D172) — and **D157
+built** (§G50), which closes the last of D149's hole and the M1b blocker it was. The rest of what is left is in
 `docs/open-items.md` rather than here, including the two the review added,
 `Source` (D71) and `geng protobuf` (K5), neither of which is a class.
 *(This line said "Nothing is built" until 2026-09-12, which had been false since
@@ -5786,7 +5786,7 @@ a pattern has no node id (§N9). One case the check can misjudge: a
 value binding whose pattern variable `Type.Resolve` closes later under D137
 (`f = \x -> when x is 0 -> …`, unannotated). The solver still reports a
 variable there, and the check refuses it. D157 makes the solver close that
-variable itself, so the case goes away with it.
+variable itself, so the case goes away with it. *It did (§G50.3).*
 
 `corpus/reject/literal-pattern-at-a-type-variable` has both shapes, annotated
 and inferred. `corpus/reject/literal-pattern-at-a-float` has `Float` and
@@ -5883,3 +5883,134 @@ wraps at `UInt32` and `UInt64`, `16777217` rounding to the even `16777216` at
 `Float32`, and `abs -0.0` at both widths. The same shapes on the compiler before
 D170 are §G49.1's table: a `TypeError` at the first `Int64` row, and `False`
 where this file says `True`.
+
+## G50 · D157 is built: an unannotated value does not generalize a constrained variable — **DONE, 2026-09-13**
+
+§G49.8 answered D170's fifth question: D157 stays. It was also what was left of
+the M1b blocker. This is the build. The rule is `classes.md` §0.3's, unchanged,
+and so is where it goes. What the build found is §G50.2.
+
+### G50.1 · `CRestrict`, and one branch in `generalize`
+
+`Type.Constrain.Expression.constrainDef` wraps the `CLet` of a `Can.Def` with no
+argument patterns in a new constraint, `CRestrict`. `Type.Solve` solves the
+`CLet` inside as it always did, through a `solveLet` that now takes a flag, and
+passes the flag to `generalize`. In a restricted pop, a young variable whose
+content is `FlexSuper` gets `youngRank - 1` and goes into that rank's pool, not
+`noRank`. That is the branch just above it, for a variable that was never young,
+applied to one more kind of variable. So it stays unifiable, a use site
+pins it, and whatever encloses the definition gets it. If that is a function,
+the function generalizes it and infers the context, and the literal becomes
+`fromInt` through the function's witness (D170). If it is the top level, §G50.2
+closes it.
+
+**A new constructor, not a field on `CLet`**, because `CLet` is built at more
+than a dozen sites and one of them wants the flag. `Can.TypedDef` is untouched: an
+annotation says what it generalizes. So is a recursive group, because Gren
+refuses a value that refers to itself and a function has arguments. Only the
+closed classes are here. An open class never reaches the unifier (D130), and
+its half of the rule has been `Type.Resolve`'s since D137.
+
+### G50.2 · The finding: `defaultStuck` skipped every top-level variable
+
+The first build answered eleven of `accept/constrained-binding-monomorphic`'s
+twelve rows. The twelfth was `nothing pins it = 1.0`, where the case says `1`.
+
+`defaultStuck` marked every variable the module's environment reaches and
+defaulted only the rest. Its reason was that a variable a top-level type
+contains belongs to that definition. For a generalized one that is still true,
+and the `noRank` test says so by itself. D157 adds a new kind of variable: a
+top-level value's, kept monomorphic, which no use pinned. `loose = 1` is one.
+Skipped here, it reached `Type.Resolve`'s D137 path, whose `Substitution` is
+keyed by variable **name**. `loose`'s variable and `looseFraction`'s are both
+called `number`, and the `Float` default for the second closed the first.
+
+`defaultStuck` now sweeps the environment with `sweepVar`. Its comment gives the
+reason and the example that failed, and the paragraph that used `let n = 1` as
+its example of a generalized local now uses a function.
+
+### G50.3 · What it fixes, measured
+
+On both pipelines:
+
+- `accept/constrained-binding-monomorphic`: all twelve rows, including `let one
+  = 1` at `UInt64`, which threw `Cannot mix BigInt and other types` (§G49.8),
+  and `isZero (UInt64.fromInt 0)` through a bare record field, which answered
+  `False`.
+- `plusOne : Num a => a -> a` written as `let one = 1 in x + one`: `42i64` at
+  `Int64` and `1.5f32` at `Float32`. It threw at `Int64` after D170. `one` is
+  monomorphic in `plusOne`'s `a` now, so its literal is `fromInt` through
+  `plusOne`'s witness.
+- §G49.7's misjudged shape, `isZero = \x -> when x is 0 -> …` unannotated,
+  compiles and answers `True` at `0`. The solver closes its variable at `Int`,
+  so D172's check sees a width.
+
+**`reject/binding-used-at-two-widths` is rejected, and the message had to
+change.** Elm's `badMath` said "(+) only works with Int and Float values"
+whenever an arithmetic operand mismatched, which has been false since D2 for
+every pair of numeric types: `UInt64` works with `+`, just not with an `Int`.
+`Reporting.Error.Type.badMath` now has a branch for two numeric types that says
+the two sides differ. It shows both types, says that a value without an
+annotation or arguments has the one type its first use gives it, and names
+the conversions. The case records that message for `geng-hs`. It reports
+line 31, `atInt`, because the top level is solved in dependency order and
+`atUInt64` pinned `one` first.
+
+The feature `constrained-binding-monomorphic` is declared by every `geng-*`
+target, so neither case skips on the fork any more.
+
+**`accept/defaulting` asserted the opposite, and it is amended.** Two of its
+rows were `zero = 0` and `let n = 1`, unannotated, each used at `Int` and at
+`Float` in one expression, under the heading "stays polymorphic". That is the
+exemption D157 reverses. §0.3 named this exact cost ("a `zero + 1.5` below it
+stops compiling"), and the full corpus run found it on all four fork targets.
+The rows are now what §0's sentence about a polymorphic numeric constant was
+about: `zero : Num a => a`, written down. After D170 that is one value at both
+types, `1/1.5`. Two new rows show D157's answer for the unannotated shapes, one
+type each. A third, an annotated local `n : Num a => a` used at both types,
+answered `2/1.5` and was dropped. `geng-hs-spec` refuses it, because a local
+constrained definition keeps its witness lambda, which is §G27.6's entry again
+and not a defaulting question.
+
+### G50.4 · Ryu's six annotations are deleted
+
+`mmShift : UInt64` in both `shortest` functions and `base : Scaled` in all four
+scaling functions existed only to stop a binding generalizing, and each had a
+comment saying so (§Y13, §Y15.3). All six annotations and their comments are
+gone. `base`'s `lastRemoved = 0` is now pinned at `UInt64` by the record's use,
+which is the silent `0 === 0n` §Y15.3 measured as a wrong last digit at every
+exact tie. What holds it is the two sweeps below, which are what found it.
+
+### G50.5 · What it cost, and what the gates say
+
+**Nothing that builds changed.** The front end rebuilt with D157 is
+byte-identical to the one D170 built. No line of `core`, `node`,
+`compiler-common`, `compiler-node`, `gren-format-lib` or the front end relied
+on a value generalizing a constrained variable. The only code that
+mentioned it was Ryu's workaround.
+
+`String.Ryu`'s pre-pass Core did not move either: `core-golden`'s
+`deps.sha256`, which hashes every dependency module, is unchanged by deleting
+the six annotations. The solver now gives those bindings the types the
+annotations used to force.
+
+- `harness/run.py`: **445 case-runs, 15 known divergences, no failures, 53
+  skips**. Eight fewer skips than §G49.11, which is D157's two cases on four
+  fork targets.
+- `harness/core-golden.py`: 66 items after `--update`. The new item is
+  `constrained-binding-monomorphic`, pinned for the first time, and
+  `defaulting` moved because its source did.
+- `harness/fmt.py`: 170 sources parse and format, 4 not parsed as their cases
+  say, and formatting changed no Core.
+- `harness/repl.py`: twenty known divergences, unmoved.
+- `harness/wire.py`: nothing refused, 132 distinct modules.
+- `harness/cache.py`: 65 checked, 0 failed. `harness/spike.py`: 7 of 7.
+- `devbox run test`: 371 examples, 0 failures.
+- `scripts/ryu-erl-sweep.py`: over §Y12.4's 3,401,741 doubles, 0 digit
+  differences between Geng, JavaScript and Erlang. That is §Y15's result
+  without the annotations.
+- `scripts/ryu-f32-sweep.py --shards 16`: 4,278,190,080 singles, 0 failures in
+  all five properties, and **8,388,608 ties rounded to even**, which is 2^23
+  and §Y15.5's count. That count is the measurement that says `lastRemoved = 0`
+  is a `UInt64` without its annotation. §Y15.3's defect showed up as the ties
+  going the wrong way.

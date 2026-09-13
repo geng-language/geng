@@ -1236,6 +1236,8 @@ under it did not.**
   `Float32` row keeps the oracle §Y14.5 gave it, because the BEAM has no single.
 - **§Y13's defect is twice as expensive as its item said** and still unfixed.
   The port now carries six load-bearing annotations rather than two.
+  *Fixed 2026-09-13 by D157 (`m1b-classes.md` §G50), and all six annotations
+  are deleted. The sweeps that measured their absence are in §G50.*
 - The C spike still prints `%.17g` with R5's layout patched on (§Y10.2), for
   §Y12.5's reason: `Generate.LowC` has no conversion primitives yet.
 - Nothing here needed a decision number. The tie-break was never a choice —

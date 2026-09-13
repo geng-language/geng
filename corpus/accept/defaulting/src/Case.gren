@@ -12,10 +12,20 @@ with it, and a variable is not something an instance can be picked by.
 
 The rows below are the two halves of the rule, because getting only the first
 half right is easy and wrong. Defaulting has to fire on an ambiguous variable
-**and stay off a polymorphic one** — `zero` here is exported, unannotated and
-used at `Int` and at `Float` in the same expression, which is exactly what §0
-means by "an exported polymorphic numeric constant is not an ambiguity case at
-all". A rule that defaulted it would make the fourth row a type error.
+**and stay off a polymorphic one** — `zero` here is exported, annotated
+`Num a => a` and used at `Int` and at `Float` in the same expression, which is
+exactly what §0 means by "an exported polymorphic numeric constant is not an
+ambiguity case at all". A rule that defaulted it would make the fourth row a
+type error.
+
+*Amended 2026-09-13 for D157* (`classes.md` §0.3, `m1b-classes.md` §G50). These
+rows used to have `zero = 0` and `let n = 1` **unannotated**, and said both
+stayed polymorphic. D157 reverses that: an unannotated value does not generalize
+a constrained variable, so its first use fixes the type and a second use at
+another type is `reject/binding-used-at-two-widths`. The polymorphic constant is
+now the one somebody wrote down, which is the half of §0's sentence D157 leaves
+alone, and D170's `fromInt` is what lets it be one value at both types. The last
+two rows are D157's answer for the unannotated shapes.
 
 -}
 
@@ -25,12 +35,13 @@ results =
     [ { name = "method at a literal", value = show (same 3 3) }
     , { name = "method at a literal, differing", value = show (same 3 4) }
     , { name = "under an annotation with a variable", value = whatever {} }
-    , { name = "an unannotated constant stays polymorphic", value = bothWays }
-    , { name = "a local binding stays polymorphic", value = locally }
+    , { name = "an annotated constant stays polymorphic", value = bothWays }
     , { name = "comparable with nowhere to go", value = show (1 < 2) }
     , { name = "a literal array nobody keeps", value = String.fromInt (Array.length [ 1, 2, 3 ]) }
     , { name = "a float literal needs no rule", value = show (same 1.5 1.5) }
     , { name = "and neither does a string", value = show (same "a" "a") }
+    , { name = "an unannotated constant takes its use's type", value = String.fromFloat (loose + 1.5) }
+    , { name = "an unannotated local binding takes its use's type", value = locallyLoose }
     ]
 
 
@@ -54,8 +65,14 @@ whatever _ =
     show (same 3 3)
 
 
-{-| Unannotated and exported: `number`, and it has to stay `number`. -}
+{-| Annotated and exported: `Num a => a`, and it has to stay that. -}
+zero : Num a => a
 zero =
+    0
+
+
+{-| Unannotated: one numeric type, the one its only use gives it (D157). -}
+loose =
     0
 
 
@@ -64,16 +81,20 @@ bothWays =
     String.fromInt (zero + 1) ++ "/" ++ String.fromFloat (zero + 1.5)
 
 
-{-| A `let` generalizes too, and each use instantiates its own copy. Defaulting
-the generic variable would type the binding `Int` under a use that is `Float`.
+{-| A `let` with no annotation, which D157 keeps at the one type it is used at.
+
+There was a row here for the annotated version, `n : Num a => a`, used at both
+types. It answers `2/1.5` and is correct, but `geng-hs-spec` refuses it: a local
+constrained definition keeps its witness lambda, which is `open-items.md`'s
+§G27.6 entry and not a question about defaulting.
 -}
-locally : String
-locally =
+locallyLoose : String
+locallyLoose =
     let
         n =
             1
     in
-    String.fromInt (n + 1) ++ "/" ++ String.fromFloat (n + 0.5)
+    String.fromFloat (n + 0.5)
 
 
 show : Bool -> String
