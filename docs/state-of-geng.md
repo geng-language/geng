@@ -1,0 +1,663 @@
+# Geng at the M1b/M2 boundary
+
+Written 2026-09-13 as a review, for the person who designed the language. It
+assumes Gren, the four platforms and the documents' history. What it adds is the
+whole picture in one place: what Geng has become, what is **built** against what
+is only **designed**, and what the path to M2 looks like, so you can say whether
+it is the path you want.
+
+Every claim here was checked against the tree on the day rather than taken from
+the documents' own summaries. Where a document says one thing and the code says
+another, this file says what the code says.
+
+Status words, used throughout:
+
+- **Built**: in the fork, exercised by the corpus or another gate.
+- **Designed**: decided and written down, but no code yet.
+- **Open**: not decided.
+
+---
+
+## 1 · What Geng is
+
+Geng is Gren with its semantics made **portable**. Nearly everything about Gren
+that was really "whatever JavaScript does" has been replaced with a
+specification, so that one program means the same thing on JavaScript, the BEAM,
+native code, WasmGC and, after those, the JVM (D173).
+
+The syntax is still Gren. A Gren programmer reading Geng sees one new
+declaration pair (`class` and `instance`), attributes (`@derive`, `@extern`),
+constraint arrows (`Eq a =>`) and suffixed literals (`42i64`), and otherwise
+the same language. The changes are underneath: `Int` is 32-bit, `==` is a class
+method, `String` has no code units, and effects will be `Task`s rather than
+`Cmd`/`Sub`.
+
+The compiler's design comes down to one decision, D1: **a typed, serializable
+Core IR is the waist.** Every backend reads Core and nothing else.
+
+```
+source ─▶ parse ─▶ canonicalize ─▶ typecheck + elaborate witnesses ─▶ CORE
+                                                                        │
+                        Core→Core passes: specialize · case · tailcall  │
+                                                                        │
+             ┌──────────────┬──────────────┬──────────────┬─────────────┤
+             ▼              ▼              ▼              ▼             ▼
+            JS           Erlang        C (via Low)     WasmGC          JVM
+          built           M2              M3             M5             M6
+```
+
+Core is n-ary, keeps every type and every pattern, has join points (D80), and
+travels as a versioned protobuf with a canonical encoding profile (C10), so two
+frontends can be held to **byte-identical Core**. That gate is how the
+self-hosted frontend will be checked at M4. The oracle for behaviour is a
+conformance corpus whose expected outputs are **written from the
+specification, never captured from a run** (D68).
+
+## 2 · The language: Gren, and what changed
+
+### 2.1 · Unchanged from Gren
+
+Most of the everyday language:
+
+- the module system and `import`;
+- `when … is`, `let … in`, `if … then … else`, lambdas and pipelines;
+- records, including extensible records;
+- custom types whose constructors take **at most one** argument, and no tuples;
+- `Array` literals and patterns, and `Maybe`/`Result`;
+- purity and immutability, with no exceptions, no `null` and no mutable
+  variables;
+- forbidden shadowing;
+- Hindley–Milner inference with optional annotations.
+
+### 2.2 · Numbers — **built**
+
+| | Gren | Geng |
+|---|---|---|
+| `Int` | documented as 32-bit, a JS double in practice | **exactly 32-bit, wrapping** (D2) |
+| wider or unsigned | none | `Int64`, `UInt32`, `UInt64`, `Float32`, each with its own module |
+| literals | `number`, resolved by unification | `42` defaults to `Int` and `1.5` to `Float`. `42i64`, `42u32`, `42u64` and `1.5f32` are monomorphic. An out-of-range literal is a compile error |
+| `x // 0` | `Infinity` leaks into an `Int` | **`0`**. Arithmetic is total (D27), so `remainderBy 0 n == n`, shift counts clamp, and lossy conversions saturate |
+| `Float` equality | IEEE: `nan /= nan` | **lawful** (D26): `nan == nan`, `-0.0 == 0.0`, NaN sorts last, so `Dict Float v` works |
+| `number` | a hardcoded supertype | closed classes `Num`, `Integral`, `Fractional`, `Bits` |
+| float printing | whatever `Number.toString` does | Geng's own Ryu port, identical on every backend; `String.fromFloat 123` is `"123.0"` |
+
+`Time.Posix` is `Int64` milliseconds. The random generator is a documented PCG
+over `UInt32`.
+
+**Not built:** the fdlibm port for transcendentals (A9). `Math.sin` still calls
+the kernel, so `sin` is V8's for now.
+
+### 2.3 · Classes, equality and ordering — **built**
+
+This is the biggest change, and it is finished.
+
+```gren
+class Eq a where
+    eq : a -> a -> Bool
+
+instance Ord a => Ord (Array a) where
+    compare a b =
+        compareFrom 0 a b
+```
+
+- **Three open classes are derived structurally: `Eq`, `Ord` and `Inspect`.**
+  A transparent type (constructors exposed) gets them implicitly. An abstract
+  type asks with `@derive(Eq, Ord, Inspect)`, or writes an `instance` when the
+  structural answer would be wrong, as `Dict` and `Set` do.
+- **The closed numeric classes** are `Num`, `Integral`, `Fractional` and `Bits`.
+- **`Appendable`** is an open class whose one method is `++`. D138 kept the
+  operator: 852 uses in the trees measured.
+- **`==` is `Eq`'s method** (D141), so `==` on a function is a compile error,
+  not a runtime crash.
+- **`Dict` and `Set` keys are any `Ord` type**, custom types included.
+- **Single-parameter classes only.** There are no higher-kinded variables, so
+  `Functor` and `Monad` cannot be expressed. Instance resolution terminates by
+  grammar: every context constraint is smaller than the instance head, which
+  is the Paterson condition, so no separate check is needed (§G22.2).
+- **`class` and `instance` declarations are first-party only** (D54, D70) until
+  D10 opens them. They are contextual keywords, so `class` is still a usable
+  identifier.
+- **Defaulting is one fixed rule** (`classes.md` §0): a `Num` variable nothing
+  can reach becomes `Int`, or `Float` if `Fractional` is among its
+  constraints. Anything else unresolved is an ambiguity error.
+- **An unannotated value does not generalize a constrained variable** (D157).
+  `zero = 0` takes the type of its first use; writing `zero : Num a => a` keeps
+  it polymorphic.
+- **A literal at a type variable is `fromInt` through the witness** (D170), so
+  `double : Num a => a -> a; double x = x + 1` works at all six numeric types. A
+  literal *pattern* at a type variable or at a float is refused (D172).
+- **Specialization** removes witnesses in a Core pass and is on by default
+  (D169). Measured: a `<` loop runs at 5.5× stock Gren without the pass and
+  1.26× with it; a `Dict` at 2.4× and 1.06×. Bundle size moves −0.2%.
+
+### 2.4 · `inspect` and `Debug` — **built**
+
+`Debug.toString` is gone. `inspect : Inspect a => a -> String` replaces it, is
+allowed in packages and in optimized builds, and has a **pinned format** (R5):
+single-line, record fields alphabetical, `42i64` suffixes, `nan` and `-0.0`
+spelled out. It is byte-identical across backends by construction.
+`Debug.log` is now `Inspect a => String -> a -> a` (D158) and is dev-only.
+
+### 2.5 · Strings and `Char` — **built**
+
+- **`String` is opaque with a codepoint API** (D8). The `*Units` family is gone,
+  indexes are codepoint indexes, and `compare` is codepoint order, which differs
+  from UTF-16 order for astral characters.
+- **`Char` is a codepoint**, a number and not a one- or two-unit string.
+  `Char.fromCode` returns a `Maybe`.
+- **Case mapping, `White_Space` and graphemes (UAX #29)** come from Geng's own
+  tables at a pinned **Unicode 17.0.0** (D75, D161). `accept/graphemes` is
+  generated from the published test file.
+- **`String.Regex` has left `core`** (D165), and `geng/regex` does not exist
+  yet.
+- **Identifier letters** come from the same pinned database in both parsers.
+  Module names are ASCII (D171).
+
+### 2.6 · Effects — **partly built; the larger half is designed**
+
+Built:
+
+```gren
+Task.bracket : Task x r -> (r -> Task Never {}) -> (r -> Task x a) -> Task x a
+Task.finally : Task Never {} -> Task x a -> Task x a
+Task.race    : Task x a -> Array (Task x a) -> Task x a
+```
+
+Release runs on success, failure and cancellation. `concurrent` and `race` wait
+for their cancelled children's releases before answering (D107).
+
+Designed, not built:
+
+- **`main : Task Never {}` on every runtime** (D35, D72). `Cmd`, `Sub`,
+  `Platform.worker`, ports and `effect module` leave the language, and TEA
+  becomes a library. The fork's `core` still has `Platform.Cmd`/`Sub` and three
+  `effect module`s.
+- **`Source msg`** (D71), a pull-based mailbox that replaces `Sub`: a host emits
+  into it and a `Task` loop reads it.
+- **`core` shrinks to pure computation, `Task` and four effects**: wall clock,
+  monotonic clock, entropy and `Console` (D34). `Crypto`, `Stream` and
+  `Process` are still in the fork's `core`.
+- **Capabilities are opaque tokens on every runtime** (P4), generalizing node's
+  `Permission`.
+- **All concurrency is structured** (D55, D56). There is no `spawn`, only a
+  nursery indexed by the error type.
+
+### 2.7 · The FFI — **designed, not built**
+
+Kernel JavaScript and its splicer are replaced by typed declarations in Geng
+source, with implementations in ordinary files per language (F1, D42, D77):
+
+```gren
+@extern(js,     "geng_time", "now")
+@extern(erlang, "geng_time", "now")
+@extern(c,      "geng_time_now")
+now : {} -> Task x Posix
+```
+
+- **An `@extern` must return a `Task`.** `@externPure` is the greppable opt-in,
+  and the package interface publishes the count (D60).
+- **Marshalling is the identity on JS and the BEAM**, and handles on C (D43).
+  Inbound values are normalized by compiler-generated code (F3).
+- **`core` itself has no externs**: string, array and bytes operations are
+  `@prim` primitives with one implementation per backend (D73).
+
+**Where it stands:** the `@prim` mechanism is built, with its integer, float
+and conversion groups filled in. `@extern` does not exist, and **15 kernel
+`.js` files remain**.
+
+### 2.8 · Smaller rules
+
+| rule | status |
+|---|---|
+| Strict left-to-right evaluation of arguments, fields and array elements (S5) | designed; the JS backend already does it |
+| No user-defined operators; `infix` leaves even `core` (S1) | designed; `Basics` still declares `infix` |
+| `import X exposing (..)` and `module X exposing (..)` forbidden, while `exposing (Type(..))` stays (D64, D65) | designed; `core` has 20 such imports |
+| A top-level recursive value binding (`x = x + 1`) is an error (S5) | designed |
+| `Array` is flat and dense, with a full transient `Array.Builder` (`set`/`get`) (C7) | contract built; `Builder` has no `set`/`get` yet |
+| New keywords only at major versions, with a migration tool (D61) | designed |
+| No REPL (D69) | the inherited Gren REPL still exists and `harness/repl.py` gates it |
+| BSD-3-Clause (D67) | done |
+
+### 2.9 · Packaging — **designed, not built**
+
+- **`geng.toml`** declares a `runtime` from D24's hierarchy
+  (`any ⊃ browser | node | beam | os ⊃ linux | darwin | windows | host`); the
+  `target` axis is derived from the `@extern` languages.
+- **A package identifier is a URL path**, `host/path/to/package`.
+- **There is no registry** (D78). Packages are fetched from git, and
+  `geng.lock` pins commit hashes.
+- **`geng protobuf`** generates one module per `.proto` file (D52).
+- **Gren package compatibility ends at the fork** (D23).
+
+**Today the binary is still `gren`, reading `gren.json`.**
+
+## 3 · How the choices land on each platform
+
+| | JS | BEAM | native (C) | WasmGC | JVM |
+|---|---|---|---|---|---|
+| `Int` | `number`, `\|0` (a third *faster* than float64) | masked integer (~1.5× on arithmetic-heavy code) | `int32_t` | `i32` | `int` |
+| `Int64` | `BigInt` (2.2× on timestamp code, 20–30× in tight loops, D74) | masked integer | `int64_t` | `i64` | `long` |
+| `Float` | `number` | `float()` or a `nan`/`infinity` atom (~2×, D25) | `double` | `f64` | `double` |
+| `String` | engine UTF-16, codepoint compare | UTF-8 binary | UTF-8 | — | UTF-16, as JS |
+| record | object | **map** (D32) | monomorphized struct | struct type | generated class |
+| custom type | tagged object | tagged tuple | tagged union | struct types | sealed interface |
+| `Array` | JS array | **tuple**; transient O(log n) | flat block | wasm array | Java array |
+| mutual tail calls | none (V8) | native | trampoline (D14) | native (Wasm 3.0) | trampoline |
+| collector | host | host, per process | **Boehm** (D5) | host | host |
+| `Task` scheduler | `Scheduler.js` | processes, under OTP | one-thread interpreter at M3 (D18) | host JS | open |
+| extern language | `js` | `erlang` | `c` | `js` (D77) | `java` |
+| marshalling | identity | identity | handles | host objects | identity, except `null` |
+| stack exhaustion | `RangeError` | — | guard page and handler (D19) | exception handling | `StackOverflowError` |
+
+What each platform gives up for portability:
+
+- **JS**: `BigInt` for `Int64`, `Char` as a number, codepoint-order compare,
+  and Geng's own Unicode tables and float printer instead of the engine's.
+- **BEAM**: a mask after integer arithmetic and tagged floats. Records are maps,
+  which is slower than tuples but is what OTP speaks.
+- **Native**: mandatory monomorphization (R2), a conservative collector, and a
+  trampoline for mutual recursion.
+- **Everyone**: transcendentals 2–5× slower than libm once fdlibm lands (A9),
+  for bit-identical answers.
+
+The monomorphization rule (R1) holds on every backend because D9 guarantees it
+terminates: Gren rejects polymorphic recursion even with an annotation, and has
+no higher-rank types.
+
+## 4 · Where things stand
+
+### 4.1 · Milestones
+
+- **M0 · semantics frozen — done.** O1–O12 closed as documents.
+- **M1a · Core IR in the Haskell fork — done.**
+  - Canonical → Core lowering, and the JS backend rebuilt to read Core. The
+    old pipeline is deleted.
+  - `geng fmt`.
+  - The Core → C spike, where Core carried everything layout needed.
+  - The wire format, at schema v5 with string and name interning: 70% smaller
+    than the flat encoding.
+  - A determinism audit, and cache reproducibility.
+- **M1b · the language — the language work is done; the charter is not.**
+
+M1b, built:
+
+- classes, from end to end;
+- D2's integer types, suffixes and the arithmetic table;
+- D8 (strings, `Char`, Unicode 17);
+- Ryu;
+- `Task.bracket`, `finally` and `race`, with cancellation that waits;
+- the `@prim` mechanism.
+
+M1b, not built:
+
+| item | decision | note |
+|---|---|---|
+| `Source` | D71 | not started |
+| `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | not started |
+| `@extern`, and deleting the kernel splicer | D45 | 15 kernel files remain |
+| Moving `Crypto`/`Stream`/`Process` out of `core`, adding `Console` | D34 | not started |
+| `geng protobuf` and a Geng protobuf runtime | K5 | not started, no brief. **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
+| Hand-porting gren-argparse, gren-unit-node, gren-toml | D23 | not started |
+| fdlibm | A9 | not started |
+| `@prim` tables for strings, bytes, arrays, the transient, `Task` and `Source` | C13 | each is a design question, not transcription |
+
+Two debts worth knowing about:
+
+- **`core`'s own test suite and `gren-format-lib`'s cannot build in the fork.**
+  Both pin published Gren packages that do not typecheck against `Ord`-keyed
+  `Dict` or class syntax. The corpus is the gate that runs.
+- **The `browser` package is not vendored at all.** Only `node` is, and it has
+  not been rewritten.
+
+### 4.2 · The numbers
+
+- **Decisions:** D1–D173. `docs/` is about 30,000 lines.
+- **This repository:** 217 commits since 2026-09-04.
+- **The corpus:** 62 accept and 27 reject cases, run across five harness
+  targets, 445 case-runs. Every target is JavaScript today. There is no second
+  backend until M2.
+- **Upstream reports:** three waiting for you in `docs/upstream/`.
+
+### 4.3 · Tooling
+
+The toolchain is the fork's `gren` binary plus its `app` front end, built with
+`devbox run build` in `vendor/gren-lang/compiler`, with the vendored `core`,
+`node`, `compiler-common`, `compiler-node` and `gren-format-lib` as local
+paths.
+
+| tool | what it is |
+|---|---|
+| `gren make` | Geng compilation: Core, three passes, JS |
+| `gren fmt [--check]` | canonical and zero-option (D62); keeps the author's flat-or-expanded choice |
+| `harness/run.py` | the differential harness: every corpus case on every target, also with `--optimize` |
+| `harness/core-golden.py` | pins the **pre-pass** Core every accept case emits |
+| `harness/fmt.py` | every source parses and formats idempotently, and formatted source gives byte-identical Core |
+| `harness/wire.py` | a second, independent codec built from the `.proto`, holding the Haskell one to C10 |
+| `harness/cache.py` | builds twice and demands the same bytes |
+| `harness/repl.py` | the inherited REPL, differentially |
+| `harness/spike.py` | the Core → C spike and its generated finding |
+| `bench/` | the measurements decisions cite: BEAM mask, JS `Int64`, ord cost, Unicode tables, JVM limits |
+| `scripts/` | Unicode and Ryu table generators, the Erlang/JS Ryu sweeps, vendoring, `push.sh` |
+
+Environment switches that matter: `GENG_CORE_PASSES`, `GENG_WIRE=1`,
+`GENG_SPECIALIZE_STRICT=1` and `GENG_DEP_ERRORS=1`.
+
+Two things are **deliberately not tooling yet**: `geng test` (whose
+test-discovery convention D65 obliges it to define), and the migration tool
+(D61).
+
+## 5 · What Geng code looks like
+
+The first program uses only syntax that is **built** and would compile in the
+fork today, apart from `Console`. The rest are **hypothetical**, written against
+the designed APIs so you can judge them as code rather than as decisions. Where
+a document names only a shape, the function names are invented and marked.
+
+### 5.1 · A pure module: classes, derivation, sized integers — *built syntax*
+
+```gren
+module Inventory exposing (Sku, Item, Stock, restock, lowItems, summary)
+
+import Dict exposing (Dict)
+
+
+{-| Abstract: constructors not exposed, so it asks for its instances. -}
+@derive(Eq, Ord, Inspect)
+type Sku
+    = Sku { vendor : String, code : UInt32 }
+
+
+{-| Transparent record alias: Eq, Ord and Inspect come for free. -}
+type alias Item =
+    { sku : Sku
+    , name : String
+    , priceCents : Int64
+    , weightKg : Float32
+    }
+
+
+type alias Stock =
+    Dict Sku Int                    -- a custom type as a Dict key: Ord Sku
+
+
+restock : Sku -> Int -> Stock -> Stock
+restock sku count stock =
+    Dict.update sku (\old -> Just (Maybe.withDefault 0 old + count)) stock
+
+
+{-| Generic over any numeric type; the `0` is `fromInt 0` through the witness. -}
+total : Num a => Array a -> a
+total values =
+    Array.foldl (+) 0 values
+
+
+lowItems : Int -> Stock -> Array Sku
+lowItems threshold stock =
+    stock
+        |> Dict.keepIf (\_ count -> count < threshold)
+        |> Dict.keys
+
+
+summary : Array Item -> String
+summary items =
+    let
+        cents : Int64
+        cents =
+            total (Array.map .priceCents items)
+
+        heaviest : Maybe Item
+        heaviest =
+            Array.sortBy .weightKg items |> Array.last
+    in
+    "value " ++ inspect cents ++ ", heaviest " ++ inspect (Maybe.map .sku heaviest)
+    -- e.g. "value 1250000i64, heaviest Just (Sku { code = 7u32, vendor = \"acme\" })"
+```
+
+What a Gren programmer notices: `@derive`, `Num a =>`, the sized types, and
+`inspect` in place of `Debug.toString`. What they don't see is also new:
+`cents` can pass 2^53 correctly, `Dict Sku` needs no `comparable`, and the
+rendered string is the same on every backend.
+
+### 5.2 · A command-line program on `os` — *hypothetical (D72, P4, P5, D57)*
+
+```gren
+module Main exposing (main)
+
+import Bytes
+import Console
+import Os.Env
+import Os.File
+import Os.Path exposing (Path)
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    run
+        |> Task.onError (\err -> Console.writeErr (errorToString err))
+        -- a chosen exit status would be Os.Env.exit; completing is exit 0
+
+
+type Error
+    = Usage
+    | FileError Os.File.Error
+
+
+errorToString : Error -> String
+errorToString err =
+    when err is
+        Usage ->
+            "usage: count FILE\n"
+
+        FileError fileError ->
+            fileError.operation ++ ": " ++ fileError.detail ++ "\n"
+
+
+run : Task Error {}
+run =
+    Os.Env.arguments                                   -- name illustrative
+        |> Task.andThen
+            (\args ->
+                when args is
+                    [ file ] ->
+                        Os.File.permission             -- the capability token (P4); name illustrative
+                            |> Task.andThen (\perm -> countLines perm (Os.Path.fromString file))
+
+                    _ ->
+                        Task.fail Usage
+            )
+
+
+countLines : Os.File.Permission -> Path -> Task Error {}
+countLines perm path =
+    Task.bracket
+        (Os.File.open perm path |> Task.mapError FileError)
+        (\handle -> Os.File.close handle)              -- runs on success, failure, cancellation
+        (\handle ->
+            Os.File.readAll handle
+                |> Task.mapError FileError
+                |> Task.andThen
+                    (\bytes ->
+                        when Bytes.toString bytes is   -- UTF-8 on every target
+                            Just text ->
+                                Console.write (String.fromInt (Array.length (String.lines text)) ++ "\n")
+
+                            Nothing ->
+                                Console.write "not UTF-8\n"
+                    )
+        )
+```
+
+This is the same program on native at M3, on node, on the BEAM and on the JVM;
+only the build's `runtime` changes. There is no `Cmd`, no `Init` and no
+`defineProgram`. A failure has to be handled before `main`, because `main`'s
+error type is `Never`.
+
+### 5.3 · TEA as a library, on `Source` — *hypothetical (D35, D71)*
+
+```gren
+module Counter exposing (main)
+
+import Browser                                        -- the rewritten browser package
+import Html exposing (Html, button, div, text)
+import Html.Events exposing (onClick)
+import Task exposing (Task)
+
+
+type Msg
+    = Increment
+    | Decrement
+
+
+view : Int -> Html Msg
+view count =
+    div []
+        [ button [ onClick Decrement ] [ text "-" ]
+        , text (String.fromInt count)
+        , button [ onClick Increment ] [ text "+" ]
+        ]
+
+
+update : Msg -> Int -> Int
+update msg count =
+    when msg is
+        Increment ->
+            count + 1
+
+        Decrement ->
+            count - 1
+
+
+main : Task Never {}
+main =
+    Browser.sandbox { init = 0, view = view, update = update }
+```
+
+User code does not change shape. What changes is inside `Browser.sandbox`,
+which is now ordinary Geng:
+
+```gren
+sandbox : { init : model, view : model -> Html msg, update : msg -> model -> model } -> Task Never {}
+sandbox app =
+    Task.bracket Source.new Source.close
+        (\events ->
+            let
+                loop model =
+                    Dom.render events (app.view model)       -- extern; handlers emit into `events`
+                        |> Task.andThen (\_ -> Source.next events)
+                        |> Task.andThen
+                            (\next ->
+                                when next is
+                                    Just msg -> loop (app.update msg model)
+                                    Nothing -> Task.succeed {}
+                            )
+            in
+            loop app.init
+        )
+```
+
+No `Router`, no `sendToSelf` and no compiler privilege: a mailbox and a loop,
+which is all `Sub` ever was.
+
+### 5.4 · A package with externs — *hypothetical (D42, D50, D60, D77, D173)*
+
+```toml
+# geng.toml
+[package]
+name    = "github.com/acme/hash"
+version = "1.0.0"
+license = "BSD-3-Clause"
+
+[platform]
+runtime = "any"          # target is derived: js + erlang + c + java externs → every backend
+
+[modules]
+exposed = ["Hash"]
+```
+
+```gren
+module Hash exposing (sha256, nowMillis)
+
+import Bytes exposing (Bytes)
+import Task exposing (Task)
+import Time
+
+
+{-| Pure, and declared as such: greppable, and counted in the package interface. -}
+@externPure(js,     "hash", "sha256")
+@externPure(erlang, "hash", "sha256")
+@externPure(c,      "acme_hash_sha256")
+@externPure(java,   "Hash", "sha256")
+sha256 : Bytes -> Bytes
+
+
+{-| An effect, so a Task; implementations live in src/Ext/. -}
+@extern(js,     "hash", "now")
+@extern(erlang, "hash", "now")
+@extern(c,      "acme_hash_now")
+@extern(java,   "Hash", "now")
+nowMillis : {} -> Task x Time.Posix
+```
+
+Drop the `erlang` lines and the package is still valid, but a BEAM build that
+depends on it fails at resolution with a message naming the missing language.
+
+### 5.5 · Structured concurrency — *`race` built; `scope` designed (D55, D56)*
+
+```gren
+fetchWithDeadline : Http.Permission -> Url -> Task FetchError Response
+fetchWithDeadline perm url =
+    Task.race (Http.get perm url)
+        [ Time.sleep (Time.seconds 5) |> Task.andThen (\_ -> Task.fail Timeout) ]
+        -- first to settle wins; the loser is cancelled and its brackets released
+        -- before `race` answers
+
+
+fetchAll : Http.Permission -> Array Url -> Task FetchError (Array Response)
+fetchAll perm urls =
+    Concurrency.scope                                 -- the concurrency package
+        (\nursery ->
+            urls
+                |> Array.map (\url -> Concurrency.start nursery (fetchWithDeadline perm url))
+                |> Task.sequence
+                |> Task.andThen (Task.sequence << Array.map Concurrency.await)
+        )
+        -- first failure cancels the siblings and fails the scope; nothing outlives it
+```
+
+## 6 · Where you might disagree
+
+These are the places where the path depends on a judgement, not a
+measurement. Each was taken deliberately, and each is worth a yes from you
+before M2 builds on it.
+
+1. **The M1b charter's remaining items.** This is the pre-M2 review's real
+   question.
+   - `geng protobuf` has to come before M2, because M2 reads Core through it.
+   - `@extern` and `Source` are one mechanism (an extern emits into a
+     `Source`). They can move together.
+   - The package ports are the same "published packages don't build" problem
+     as `core`'s test suite.
+   - My proposal: protobuf, `@extern` with kernel removal, `Source` with `main`,
+     and a `gren-lang/test` port before starting the BEAM backend. The three
+     package ports and fdlibm can run beside M2.
+2. **Accepted costs you will feel as a user:**
+   - token threading on every runtime (P4);
+   - no `exposing (..)` in imports, including `import Html exposing (..)`;
+   - no user-defined operators;
+   - `Int64` is slow on JS;
+   - D157's "annotate a polymorphic numeric constant or it's monomorphic".
+3. **Two parsers** (D86), the Haskell one and `compiler-common`'s, until
+   self-hosting. `harness/fmt.py` catches disagreements, and it has caught
+   real ones.
+4. **Specialization written twice** (D41): 637 lines of Haskell to port to Geng
+   at M2.
+5. **The REPL.** D69 says there is none, but the inherited one is still built
+   and gated. Either delete it or amend D69; carrying both is incoherent.
+6. **The name.** The binary, the manifest and every error message still say
+   `gren`. That is cheap to change and gets more expensive once packages
+   publish.
+7. **Ordering after M2.** The plan is M3 native, M4 self-host, M5 WasmGC, then
+   M6 JVM. Native before WasmGC follows SEED.md's priorities. If the browser
+   matters more than native to you now, M5 could move ahead of M3; nothing
+   technical forces the order.
