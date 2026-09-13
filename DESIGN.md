@@ -985,6 +985,15 @@ Separately, and true in all three cases: the genuinely wasm-specific work is the
 effect/runtime layer (§3.4), not codegen. That is an argument for getting
 §3.4's *types* right early even though the implementation is deferred.
 
+### 4.5 JVM — planned after WASM, see `docs/jvm.md`
+
+Not in SEED.md's list; added 2026-09-13 (D173). The JVM is a typed target with
+a host collector — the two backend families above at once — and it fits the
+decisions already taken closely: `Int` and `Int64` are Java's `int` and `long`,
+`String` takes JS's strategy, tail calls take C's, and D73 means `core` needs no
+host file to reach it. Implementation is **M6**, after WASM. What is decided now
+is that no decision forecloses it, and `jvm.md` §V5 is the check.
+
 ---
 
 ## 5. Self-hosting, and the conflict with SEED.md's Milestone 1
@@ -1037,6 +1046,8 @@ gated on byte-identical Core.
 - **M4 · Self-host the frontend**, incrementally, gated on byte-identical Core
   against the Haskell frontend per phase.
 - **M5 · WASM**, and the runtime/effect layer per target.
+- **M6 · JVM** (D173, `docs/jvm.md`). *Added 2026-09-13.* Deferred, not
+  optional: every milestone before it is held to `jvm.md` §V5.
 
 The trade, accepted knowingly: this route keeps a Haskell dependency around
 longer than SEED.md wants. What it buys is that the restructuring happens once,
@@ -1345,6 +1356,14 @@ instead.
 | D92 | **Core's strings are interned; the type table waits on a second measurement.** A `Module` carries every string it mentions once, in ascending UTF-8 byte order, and the thirty fields that held a `string` in schema version 1 hold a 1-based index into it — zero being the empty string, which is what keeps rule 5 saying what it said. This is D89's measurement acted on rather than `core.md` C10's §B6 proposal taken whole: names were 69% of the flat encoding and type structure 19%, so the string table alone was most of the win. **It cut a 63-module program from 3,088,805 bytes to 1,484,152 — 52% — and the table costs 3% of what remains.** §B6's sort rule is unchanged and is the whole of what makes the table reproducible: a property of the content, never of a traversal (C6). The second measurement then says something neither §B3 nor §B6 anticipated — **the dominant cost is now a name's *shape*, not its letters**: `ModuleName` and `QualName` are 47.3% of the file as pure framing, ahead of type structure at 28.5% and spans at 14%. So the next table is qualified names, not types. Cost, accepted: schema version 2, tags reused across the bump (safe because the version stamp is checked first and is a hard error — unlike D91's case, where the successor keeps the same wire type), and C10's rule 3 stops being vacuous | `m1a-wire.md` §B19, `core.md` C10 |
 | D93 | **Core's qualified names are interned too.** A `Module` carries every `QualName` it mentions once, ordered by (author, project, module, name) with each part compared as UTF-8 bytes, and the twenty fields that held a `QualName` in schema version 2 hold a 1-based index into it. D92's measurement ranked this first and `core.md` C10's §B6 had ranked it nowhere — §B6 proposed a string table and a type table, and the win between them was a table §B6 could not have thought of, because the cost it removes did not exist until the string table did. **It took a 63-module program from 1,484,152 bytes to 922,056 — 70% below the flat encoding — with both tables together costing 4.9%.** Two things it settled that D92 had left implicit: **the sort rule is stated over the *content*, not over the encoded bytes** (a string's encoding is its content, a qualified name's is four varints whose widths would decide the order), and **the derived `Ord QualName` is not that order** — it compares the module before the package, which is C6's hazard exactly, so the comparator is written out in both codecs. The tables are ordered by their dependency: the name table's entries index into the string table, so it is tag 2 and the string table is tag 1. Cost: schema version 3. The third measurement then puts §B6's original proposal genuinely first — type structure at 56.3%, ahead of spans at 22.5%, with `Type`'s `oneof` wrapper costing as much as the `TCon` inside it | `m1a-wire.md` §B20, `core.md` C10 |
 | D81 | **Kernel JavaScript stays in the build system**, not in Core and not in a blob beside it. 298 of the 308 names a link over `core`, `node` and `url` cannot resolve are kernel functions, and a Core-based emitter reads them from the graph `Gren.Kernel` already fills — so Core stays clean, `core` stays untouched, and C13's `@prim` table stays M1b's work rather than being brought forward into M1a. It removes the question from M1a's critical path rather than answering it early: what it decides is *when* `core` stops having a kernel, which is F7's business | `core.md` C16, `m1a-js-on-core.md` §J7 |
+
+**Decided 2026-09-13 — a sixth target.** Asked ahead of the pre-M2 review,
+whether the JVM is reachable from the design as it stands; it is, and the
+answer is recorded as a constraint rather than as scheduled work.
+
+| # | Decision | Where |
+|---|---|---|
+| D173 | **The JVM is a planned target, after WASM (M6); implementation is deferred and no decision may foreclose it.** Measured against OpenJDK 21: D2's `Int` and D74's `Int64` are Java's `int` and `long` with no mask, D8 takes JS's UTF-16 strategy, D14 takes C's trampoline (no tail calls on the JVM), D19's crash is a caught `StackOverflowError`, and D73's zero-`@externPure` `core` needs no host file. What it adds — a `java` extern language, a `jvm` runtime value — is additive under D77 and D24. `jvm.md` §V5 is the standing check every later backend-shaped decision is held against. Cost accepted: a fifth backend in the differential harness, for a platform without a user yet | `jvm.md` V1, V5 |
 
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
 target," leaving D5 with no scheduled reason to be revisited.

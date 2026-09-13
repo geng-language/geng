@@ -149,6 +149,7 @@ Each document ends with its own obligations. Collected:
 | `core.md` §C13, `representation.md` §R2.1 | review additions, listed in §C12 and §R6 |
 | `unicode.md` | §U6 |
 | `wasm.md` | §W5 — deferred to M5 with the backend |
+| `jvm.md` | §V7 — deferred to M6 with the backend |
 
 The corpus today holds **62 accept cases and 27 reject cases**, run against five
 targets — 445 case-runs — by `harness/run.py`. It started as one
@@ -3561,3 +3562,29 @@ Not scheduled work, but constraints on scheduled work.
 - [ ] **§4.3c's two reversibility conditions hold**: all allocation behind
       `geng_alloc()`, and D6's ban on Cheney-on-the-MTA. These are now what keep
       D5's *successor* trigger — a multi-threaded native runtime — affordable.
+
+### Standing constraint — keeping the JVM reachable (D173)
+
+Not scheduled work either. `docs/jvm.md` §V5 has the reasoning; D173 makes the
+JVM a target after WASM, so every decision from M2 on is held against a typed,
+host-GC'd target with no tail calls and 64 KB methods, and one that fails says
+so in its own record. The obligations:
+
+- [ ] **`core` stays at zero `@externPure`** (D73): a new `core` function is a
+      primitive or Geng source, never a host file only some backends have.
+- [ ] **No semantics rests on guaranteed tail calls or `goto`.** D80's
+      tail-position rule for jumps is what keeps Core's control flow
+      structured; loosening it breaks this.
+- [ ] **`Low` does not become C-shaped** — D4's condition, now with two more
+      consumers (WasmGC and the JVM) that have no pointers, unboxed stack
+      structs or `setjmp`.
+- [ ] **Nothing observable depends on pointer identity** (D141: every `==` is
+      `Eq`).
+- [ ] **The extern language table and D24's runtime axis stay open-ended**: no
+      closed enumeration of either in the wire format, K4's artifact or
+      `geng.toml`. None exists as of 2026-09-13 (`schema/geng/core/v5.proto`).
+- [ ] **The transient's owning-thread check (§N7.1) holds on every
+      multi-threaded runtime**, not only the M3 `os` one.
+- [ ] **A portable API never assumes a UTF-8 representation** (D8).
+- [ ] **The host-dependency design (npm, hex, Maven), when it comes, is per
+      extern language** (`jvm.md` §V4.5).

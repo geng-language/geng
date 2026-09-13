@@ -25,6 +25,8 @@ more platforms than just Javascript. I want to target:
 * The Erlang BEAM
 * Eventually, WASM
 
+*[DESIGN: the JVM is added after WASM, as M6 — D173, `docs/jvm.md`.]*
+
 Platforms:
 
 Targeting the BEAM is a major goal for me, as is native executables. Keeping
