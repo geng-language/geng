@@ -2,13 +2,13 @@ module Builder exposing (main)
 
 {-| What `String.toArray` would cost if it were linear.
 
-`String.toArray` is `foldl Array.pushLast []` and `Array.pushLast` is
-`toSpliced`, which copies — so materialising an *n*-character source is O(n²)
+`String.toArray` was `foldl Array.pushLast []` and `Array.pushLast` is
+`toSpliced`, which copies — so materialising an *n*-character source was O(n²)
 (`Materialise` measures it). `Array.Builder` is the linear way to build an
-array and `String` cannot import it: `Array.Builder` reaches `Random`, which
-reaches `Task` and `Platform`, and `String` is underneath all of them
-(`open-items.md`). A bench has no such problem, so this is the number the fix
-would buy.
+array, and `String` could not import it while `Array.Builder` imported `Random`
+(`open-items.md`). This was the number the fix would buy; since D163
+(`m1b-str.md` §T21) `String.toArray` builds through `Array.Builder`, and this
+program and `Materialise` measure the same thing.
 -}
 
 import Array.Builder as Builder

@@ -9,7 +9,8 @@ U2's definition, and R1's bundle number is measured) and §T19 (D162, graphemes,
 and `GraphemeBreakTest.txt` in full). **Every case this survey
 opened with as red on all five targets is now green on the fork**, and **step 6
 — the `*Units` family leaving — is what is left**; §T20 is the measurement §T9's
-first question asked for, taken before the session that spends it.
+first question asked for, taken before the session that spends it, and §T21
+(D163) is its prerequisite, done: `String.toArray` is linear.
 §T1–§T11 are what was measured and what is proposed,
 and they are left as written; the four questions that block the work are in §T9,
 of which the second and the third are answered.
@@ -399,7 +400,8 @@ the corpus has been failing since it was written go green in steps 2 and 4, and
 the two steps with the most unknowns come last.
 
 *Five of the six are done. **Step 6 is what is left of D8**, and §T9's first
-question is still the thing it waits on.*
+question is still the thing it waits on.* *§T20 measured it and §T21 removed the
+one cost it found (D163), so the `Array Char` model is ready to build.*
 
 ## T11 · Corpus obligations
 
@@ -1950,3 +1952,96 @@ look 300× slower than it is and quadratic besides. The materialisation happens
 per-round cost: the walk is the difference between a run of 1 round and a run of
 21, not the total divided by 21. A bench that pays a large one-time cost has to
 be read as a difference, and this one now says so in its own README.
+
+## T21 · Step 6 · `String.toArray` is linear, and the import cycle was one constant — **DONE, 2026-09-12 (D163)**
+
+§T20 left step 6 with one decision in front of it: which of three `core`
+restructurings makes `String.toArray` linear. **Reading the code the register
+entry described dissolved the question.** It said `String` cannot call
+`Array.Builder` because `Array.Builder` imports `Random`, which reaches `Task`
+and `Platform`. What `Array.Builder` takes from `Random` is `Random.maxInt` —
+the literal `2147483647`, used once, as the ceiling of a `clamp` on a capacity
+hint. The "restructuring" was deleting an import and writing the number down.
+
+### T21.1 · D163 · `String` builds arrays through the transient, and `Array.pushLast` stays O(n)
+
+> **D163: `Array.Builder` imports nothing above `Array` and `Basics`, and
+> `String.toArray`, `String.graphemes` and `String.words` build their answers
+> through it. `Array.pushLast` keeps C7's published O(n).**
+
+The other two fixes were live only while the first looked like a restructuring,
+and each has an argument against it that does not depend on cost:
+
+- **A kernel `String.toArray`** is JavaScript that the C and BEAM backends would
+  each have to write again, and C13's table has no row it maps to — it would be
+  a new `str_` primitive. `Array.Builder` is still kernel code today, the way
+  `Array.get` is (`ffi.md` F7's row), so D163 does put three kernel names on
+  the `missing` list of every program that reaches these functions
+  (`Array.emptyBuilder`, `pushToBuilder`, `fromBuilder`) — but they are the
+  three C13's `tr_` row already answers, as `tr_new`, `tr_push` and
+  `tr_to_array`. This adds no primitive and no kernel function.
+- **An amortised `Array.pushLast`** puts the transient's `finalized` flag on
+  every `Array`, which is a change to C7's representation on all three backends
+  made to fix something C7 already has a type for. `core.md` publishes
+  `pushLast` as O(n) and the transient as how an array is built; D163 is that
+  table being followed rather than amended.
+
+`String.toArray` and `String.graphemes` were `foldl Array.pushLast []` in two
+spellings. `String.words` had the same shape one level up — a copy per *word*
+rather than per character — and is converted with them, its record carrying a
+`Builder` rather than an `Array`. No behaviour moves; the corpus is what says so.
+
+### T21.2 · What it buys, measured
+
+`bench/parser-offsets`, the same programs and the same reading as §T20.2 — a
+difference between a run of 1 round and a run of 201, over the 1,600-line
+source of 61,135 codepoints:
+
+| per materialisation of 61,135 codepoints | before | after |
+|---|---|---|
+| `String.toArray` (`Materialise`) | 6,558 ms | **1.7 ms** |
+| `Array.Builder` directly (`Builder`) | 3.0 ms | 1.8 ms |
+
+`String.toArray` is now `Array.Builder`, and the two rows are the same number
+within the noise. **So §T20.2's `Chars` column is the whole cost of the
+`Array Char` offset model**: materialise once at 1.7 ms, then walk at the speed
+of today's code-unit walk. §T20.2 extrapolated the 243,456-codepoint
+`MakeRenderBox.gren` to 100 seconds; a 6,400-line source of **249,535**
+codepoints, measured the same way (1 round against 51), materialises in
+**6.5 ms** — four times the source, 3.8 times the cost.
+
+`Dict.keys`, `Dict.values` and two more `Dict` folds are the same
+`foldl Array.pushLast []` and are **not** converted here: they are not
+`String`'s, and nothing about D163 blocks them now. `open-items.md` keeps the
+entry open for them.
+
+### T21.3 · What the gates say
+
+- `harness/run.py`: 390 case-runs, 13 known divergences, no failures — the
+  same as §T19.5. `words` and `graphemes` answer as they did.
+- `harness/core-golden.py`: **no case's `Case.core` moved.** `deps.sha256`
+  moved for two modules, `Array.Builder` and `String`, and the link summary of
+  the twelve cases that reach `toArray`, `words` or `graphemes` moved by the
+  same seven lines each — four more bindings, and the three `Array.Builder`
+  kernel names of §T21.1 on `missing`.
+- `harness/fmt.py`: 60 items, and formatting changed no Core.
+- `harness/wire.py`: 127 modules, unmoved; the census moves by a handful of
+  nodes (`array` 679 → 676, `global` 9,109 → 9,118) and the encoding by 194 B.
+- `harness/cache.py`: 59 checked, 0 failed. `harness/repl.py`: twenty
+  comparisons, twenty known divergences, unmoved. `harness/spike.py`: 7 of 7.
+
+### T21.4 · What step 6 has left
+
+Everything §T20.1 counted, with the prerequisite gone: `String.Parser.Advanced`
+onto an `Array Char` and a codepoint offset, the three one-line
+`dropFirst`/`dropLast` conversions in `compiler-common`, `Cli/Report`'s
+`String.count` placeholder, the family's deletion, and `String.Regex` out of
+`core`.
+
+**`core`'s own test suite does not build in this checkout**, and it is where
+§T20.1's twelve tests live. It pins published `gren-lang/test` 5.0.0, and that
+package's `MicroDictExtra` does not compile against the rewritten `Dict` — D131's
+prediction, and the same cause as `gren-format-lib`'s suite
+(`open-items.md`). It fails identically at `core`'s `HEAD` without this change.
+So the twelve tests leave with the family as a deletion nothing runs, and the
+corpus is the gate for the parser rewrite, as it has been for every step of D8.

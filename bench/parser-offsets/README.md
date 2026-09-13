@@ -27,9 +27,10 @@ and three programs that take those apart:
 - **`CharsPrepared`** is the `Chars` walk over an array built *outside* the
   loop, which is what the model costs when materialising is not quadratic.
 - **`Builder`** is materialising through `Array.Builder` instead of
-  `String.toArray` — the linear way, which `String` cannot use because
-  `Array.Builder` reaches `Random` and `String` is underneath it. It is the
-  number the registered `pushLast` fix would buy.
+  `String.toArray` — the linear way, which `String` could not use while
+  `Array.Builder` imported `Random`. It was the number the registered fix
+  would buy; since D163 (§T21) `String.toArray` *is* `Array.Builder`, and the
+  two programs measure the same thing.
 
 ## Running it
 
@@ -49,7 +50,8 @@ done
 
 `lines` and `rounds` are constants at the top of each program and the sweep in
 §T20 edits them: 100, 400 and 1600 lines are sources of 3,610, 14,935 and
-61,135 codepoints. Two of the six are quadratic, so their round counts have to
+61,135 codepoints. Two of the six were quadratic when §T20 ran and one still
+is (`Materialise` is linear since D163), so its round counts have to
 come down as the source grows — `Codepoints` at 1600 lines is 25 seconds a
 round.
 

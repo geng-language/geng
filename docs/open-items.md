@@ -1357,6 +1357,15 @@ from a run.
       work that changes formatter *layout*, and it is a milestone-sized item of
       its own when it is.
 
+- [ ] **`core`'s own test suite cannot build in this checkout either**
+      (`m1b-str.md` §T21.4, found 2026-09-12). `core/tests` pins published
+      `gren-lang/test` 5.0.0, whose `MicroDictExtra.updateWithDefault` is
+      `UNCONSTRAINED TYPE VARIABLE` against the fork's `Ord`-keyed `Dict` — D131
+      again, one package over. It fails identically at `core`'s `HEAD`. Nothing
+      had said so, and D8's step 6 deletes twelve of its tests; the corpus is
+      the gate that actually runs. The fix is the item above's: vendor and port
+      `gren-lang/test` (and `test-runner-node`) when something needs the suite.
+
 - [x] ~~**`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
       hold `±(2^53 - 1)`**~~ — **done 2026-09-11** with D2's flag day
       (`m1b-int.md` §I19.5), which is where §I15.4 said it belonged. They are
@@ -1386,7 +1395,8 @@ from a run.
 
 - [ ] **D8, C8 and U2 — verb 7's second half** (`docs/m1b-str.md`, surveyed
       2026-09-12; **steps 1 to 5 of six are done**, and step 6 is what is left —
-      **surveyed and measured in §T20**, not yet built). The survey measures what is
+      **surveyed and measured in §T20**, its prerequisite done in §T21 (D163),
+      the rest not yet built). The survey measures what is
       true
       today, names the four questions that block it (§T9) and proposes six
       steps (§T10): `Char` becomes a codepoint on JS and goes first and alone;
@@ -1697,6 +1707,15 @@ from a run.
       __entire__ cost of that model. Three ways to fix it and no measurement
       between them: move `Array.Builder` below `Random`, give `String` a kernel
       `toArray`, or make `Array.pushLast` amortised.*
+
+      *__Fixed for `String`__ (§T21, D163, 2026-09-12), and the import cycle was
+      not one: `Array.Builder` took `Random.maxInt` from `Random`, a literal, and
+      nothing else. With the import gone, `String.toArray`, `String.graphemes`
+      and `String.words` build through `Array.Builder`, and materialising the
+      61 KB source is __1.7 ms__. `Array.pushLast` keeps C7's O(n); the
+      transient is how an array is built. __Left open for `Dict`__:
+      `Dict.keys`, `Dict.values` and two more folds in `Dict.gren` are the same
+      `foldl Array.pushLast []`, and nothing prevents the same conversion now.*
 
 - [ ] **The REPL and an incomplete `case` print a `Char` as a number**
       (D159, §T12.2, 2026-09-12). `'x'` prints `120 : Char` and
