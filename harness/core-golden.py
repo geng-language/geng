@@ -10,7 +10,7 @@ are inherited from a container rather than written down. So this pins the bytes.
     ./harness/core-golden.py                 # check every golden
     ./harness/core-golden.py --update        # rewrite them
     ./harness/core-golden.py -f record       # only matching items
-    ./harness/core-golden.py --gren-bin PATH # a different backend build
+    ./harness/core-golden.py --geng-bin PATH # a different backend build
 
 What it holds, under `harness/core-golden/`:
 
@@ -152,13 +152,13 @@ def collect(harness, corpus: Path = None, probe_src: Path = None) -> list[Item]:
 class Runner:
     """One warm project shell, and a fresh dump directory per compile."""
 
-    def __init__(self, harness, gren_bin: str | None, index: int) -> None:
+    def __init__(self, harness, geng_bin: str | None, index: int) -> None:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
-        self.env["GREN_HOME"] = str(harness.gren_home(WORK / "home"))
-        if gren_bin:
-            self.env["GREN_BIN"] = gren_bin
+        self.env["GENG_HOME"] = str(harness.geng_home(WORK / "home"))
+        if geng_bin:
+            self.env["GENG_BIN"] = geng_bin
         self.dir = WORK / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "gren.json").write_text(
@@ -209,8 +209,8 @@ class Runner:
         dependencies' artifacts moved out of the project (D101).
 
         Two caches, because there are two: `.gren/` holds what this project
-        compiled, and `$GREN_HOME/<key>/artifacts/` holds the dependencies',
-        which is why `Runner` sets a `GREN_HOME` of the harness's own rather
+        compiled, and `$GENG_HOME/<key>/artifacts/` holds the dependencies',
+        which is why `Runner` sets a `GENG_HOME` of the harness's own rather
         than deleting anything of the user's.
 
         Compiling cold is what this gate was always doing, since until then the
@@ -337,7 +337,7 @@ def main() -> int:
     ap.add_argument("-f", "--filter", help="only items whose id contains this")
     ap.add_argument("--update", action="store_true", help="rewrite the goldens")
     ap.add_argument(
-        "--gren-bin",
+        "--geng-bin",
         help="backend binary to use instead of vendor/gren-lang/compiler/gren",
     )
     ap.add_argument(
@@ -372,7 +372,7 @@ def main() -> int:
 
     harness = load_harness()
     why = harness.TARGETS["geng-hs"].available()
-    if why and not args.gren_bin:
+    if why and not args.geng_bin:
         print(f"geng-hs is unavailable: {why}", file=sys.stderr)
         return 2
 
@@ -383,8 +383,8 @@ def main() -> int:
         print("no items selected", file=sys.stderr)
         return 2
 
-    first = Runner(harness, args.gren_bin, 0)
-    second = None if args.no_determinism else Runner(harness, args.gren_bin, 1)
+    first = Runner(harness, args.geng_bin, 0)
+    second = None if args.no_determinism else Runner(harness, args.geng_bin, 1)
 
     deps_seen: dict[str, bytes] = {}
     deps_owner = ""

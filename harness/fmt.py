@@ -110,6 +110,17 @@ class Formatter:
             return "no node in the devbox profile"
         return None
 
+    def env(self) -> dict[str, str]:
+        """`geng fmt` never runs the backend, but the front end will not start
+        without one to find. Until D174 this gate named none and started only
+        because stock's downloaded backend happened to be at the cache path the
+        fork shared with it; the front end no longer downloads one, so the
+        gate names the backend built beside the bundle."""
+        return {
+            "PATH": f"{devbox_bin()}:/usr/bin:/bin",
+            "GENG_BIN": str(self.app.parent / "geng"),
+        }
+
     def format(self, path: Path) -> str | None:
         """Format in place. None on success, else the error text.
 
@@ -117,7 +128,7 @@ class Formatter:
         `geng fmt` would be faster and would say only that *something* did not
         parse, and `fmt-known.txt` excuses a named file.
         """
-        env = {"PATH": f"{devbox_bin()}:/usr/bin:/bin"}
+        env = self.env()
         proc = subprocess.run(
             [str(devbox_bin() / "node"), str(self.app), "fmt", str(path)],
             capture_output=True,
@@ -135,7 +146,7 @@ class Formatter:
         unformatted one — `--check`'s exit code is one bit and the caller
         already knows, from the format pass, which files parse.
         """
-        env = {"PATH": f"{devbox_bin()}:/usr/bin:/bin"}
+        env = self.env()
         proc = subprocess.run(
             [str(devbox_bin() / "node"), str(self.app), "fmt", "--check", str(path)],
             capture_output=True,
@@ -236,7 +247,7 @@ def main() -> int:
     ap.add_argument("-v", "--verbose", action="store_true", help="show the diffs")
     ap.add_argument("--fmt-bin", type=Path, default=DEFAULT_FMT)
     ap.add_argument(
-        "--gren-bin",
+        "--geng-bin",
         help="backend binary, passed through to core-golden.py",
     )
     ap.add_argument(
@@ -394,8 +405,8 @@ def main() -> int:
         "--probe-src",
         str(roots["probe"]),
     ]
-    if args.gren_bin:
-        cmd += ["--gren-bin", args.gren_bin]
+    if args.geng_bin:
+        cmd += ["--geng-bin", args.geng_bin]
     proc = subprocess.run(cmd)
     if proc.returncode != 0:
         print("\nformatting changed the Core — the diffs are above")

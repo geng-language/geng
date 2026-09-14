@@ -366,7 +366,7 @@ cache is `~/.cache/gren` under `GREN_HOME`, and source files end in `.gren`.
 These are three changes with different costs and different prerequisites, so
 they happen at three moments rather than as one flag day.
 
-### Step 1 · The command — **first, as the M1b close-out begins**
+### Step 1 · The command — **DONE 2026-09-13**
 
 The binary becomes `geng`. `GREN_HOME` becomes `GENG_HOME`, the cache directory
 becomes `geng`, and the help text and the name in report headers follow.
@@ -388,6 +388,64 @@ directory); the terminal's help and report text; `build_front_end.sh` and the
 front end's `Main.gren`, which pass the backend path as `GREN_BIN`; and the
 harness, which names both. Stock Gren keeps its name, since it is the oracle.
 Estimated at about a day, with every gate run after it.
+
+#### As built
+
+- **Two binaries were called `gren`, and both are `geng` now.** The command a
+  user types is the front end (`package.json`'s `bin`, `Terminal.Parser`'s
+  program name); the Haskell backend it runs was the checkout's `./gren`. The
+  backend is `gren.cabal`'s `Executable geng`, so `build_dev_bin.sh` leaves
+  `./geng` in the checkout. The cabal *package* is still `gren`, with
+  `Paths_gren`, as the internals are.
+- **`GENG_BIN` and `GENG_HOME`, with no fallback to the old names.** A
+  `GREN_HOME` set for stock Gren is exactly what the fork must not read. The
+  backend's home defaults to the XDG cache's `geng`, and the front end's cache
+  root is `~/.cache/geng/<version>` with the backend expected at `bin/geng`.
+- **The front end no longer downloads a backend.** Stock fetches one from
+  gren-lang's GitHub releases when none is at the cache path. That binary is
+  stock Gren. Under the old name the mix-up was harmless only by luck, and
+  after the rename it saved stock's backend as `~/.cache/geng/0.6.6/bin/geng`,
+  which a run without `GENG_BIN` then used as the fork. That happened in the
+  session that did this work. The backend is now `GENG_BIN`, or a `geng` already
+  at the cache path. Otherwise the front end stops and names the variable.
+  **`harness/fmt.py` depended on the download without knowing it.** `geng fmt`
+  never runs the backend, but the front end will not start without finding one.
+  The gate named none, so it had been starting on stock's downloaded
+  `~/.cache/gren/0.6.6/bin/gren`, and it failed all 170 sources until it passed
+  `GENG_BIN` too.
+- **Every command in help and report text** (`geng make`, `geng package
+  install`, `geng init`, `geng diff`, `geng bump`, `geng fmt`, …) in the front
+  end, `compiler-node`'s doc comments and the Haskell reports.
+- **The harness**: `run.geng_home`, `GENG_HOME` and `GENG_BIN` in `run.py`,
+  `cache.py` and `core-golden.py`, the fork's binary at `…/compiler/geng` in
+  `run.py` and `wire.py`, and `--geng-bin` on `core-golden.py` and `fmt.py`.
+  `stock-gren` still runs devbox's `gren`.
+- **The front end bootstraps across the rename once.** An `app` built before it
+  reads `GREN_BIN`, so the first new `app` was built with that variable, and
+  `build_front_end.sh`'s self-check then passed under `GENG_BIN`. The script
+  says so for a checkout that is still behind.
+- **Package sources are not migrated.** The fork's package cache is
+  `~/.cache/geng/0.6.6/packages`, and a machine with only stock's has to fill
+  it once, by copying `~/.cache/gren/0.6.6/packages` (what was done here, 95 MB)
+  or by downloading it again.
+
+Still `gren` after step 1, because they belong to the later steps: `gren.json`
+and its `gren-version` field, `gren_packages/`, the project's `.gren/` build
+directory and the `.gren` extension (steps 2 and 3); `gren-lang/*` package
+names (K7); the npm package name `gren-lang`; the `hints/` links, which point at
+upstream's documents; and `Generate.Html`'s `id="gren"`, which is output rather
+than a name a user types. The greeting still says "Gren 0.6.6", which is the
+language version projects are checked against until step 2 replaces
+`gren-version`. `bin/compiler`, the minified bundle `npm publish` ships, is
+stale, as it already was. Documents written before this step say `gren make`
+and `GREN_HOME`, because they record what was run at the time.
+
+Measured after step 1, with the checkout rebuilt by `devbox run build`:
+`run.py` 445 case-runs, 15 known divergences, 53 skips and no failures, the same
+as the last recorded run (`m1b-classes.md` §G50). `core-golden.py` checked 66
+items, `repl.py` agreed except for the 20 known divergences, `fmt.py` changed no
+Core, `spike.py` passed 7 of 7, `wire.py` decoded 132 modules, and `cache.py`
+passed 65 checks. None of the checked-in reports changed.
 
 ### Step 2 · The manifest and package identity — **after `@extern`, before the package ports**
 

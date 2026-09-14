@@ -1125,7 +1125,7 @@ has to be told which kind it is.
   dependency module.*
 - **Serializer conformance**: Haskell and Geng produce byte-identical Core for
   the whole corpus (C10). *Half of it exists: the goldens above are what the
-  second frontend will be compared against, `--gren-bin` is how, and
+  second frontend will be compared against, `--geng-bin` is how, and
   `docs/m1a-determinism.md` §T2 and §T4 are the two orders that have to be
   specified first.*
 - `corpus/accept/array-transient-set` — index-wise construction through the

@@ -3545,12 +3545,15 @@ The M1b *language* work is done; this is the rest of the charter that M2 cannot
 start without, in dependency order. Items already registered elsewhere are
 referenced rather than repeated.
 
-- [ ] **Rename the command from `gren` to `geng`** (D174 step 1,
+- [x] **Rename the command from `gren` to `geng`** (D174 step 1,
       `packaging.md` K10). The binary, `GENG_HOME` and the cache directory, the
       help and report text, `GREN_BIN` in `build_front_end.sh` and the front
       end's `Main.gren`, and the harness's names for the fork. Stock Gren and
       the `stock-gren` target keep theirs. First, because `geng protobuf` is
       the next subcommand and should not be added under the old name.
+      *Done 2026-09-13 (K10 "As built"): both binaries, `GENG_BIN`,
+      `GENG_HOME`, the reports and the harness. The front end no longer
+      downloads a backend, since the one it fetched was stock's.*
 - [ ] **`geng protobuf` and a Geng protobuf runtime** — registered under
       "Named risks". Starts as a brief (survey before code) and has to settle
       `state-of-geng.md` §2.10's open question: `m1a-wire.md` §B4 holds

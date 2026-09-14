@@ -277,7 +277,7 @@ to D68 after a reject case's error text, and for the same reason: Core's printed
 form is not specified anywhere, so an authored expectation would be a fiction.
 
 When the Gren frontend exists, C10's gate is this tool with a different
-`--gren-bin`.
+`--geng-bin` (`--gren-bin` until D174).
 
 ## T8 · Obligations
 

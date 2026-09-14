@@ -283,12 +283,13 @@ binds `+` to `addInt`.
 - **`geng protobuf`** generates Geng code from `.proto` files (D52); §2.10.
 - **Gren package compatibility ends at the fork** (D23).
 
-**Today the binary is still `gren`, reading `gren.json`.** D174
-(`packaging.md` K10) renames it in three steps:
+**Today the command is `geng`, and it still reads `gren.json`.** D174
+(`packaging.md` K10) renames the toolchain in three steps:
 
-1. **The command first**, as the M1b close-out begins: `geng`, `GENG_HOME` and
-   the help and report text, before `geng protobuf` adds a subcommand under the
-   old name.
+1. **The command first** — *done 2026-09-13*: `geng`, `GENG_BIN`, `GENG_HOME`
+   and the help and report text, before `geng protobuf` adds a subcommand under
+   the old name. The front end no longer downloads stock Gren's backend when it
+   cannot find its own.
 2. **The manifest and package identity after `@extern`**: `geng.toml`, `core`,
    URL identifiers and `geng.lock`, because `target` is derived from `@extern`
    languages.
@@ -622,7 +623,7 @@ M1b, not built:
 | Hand-porting gren-argparse, gren-unit-node, gren-toml | D23 | not started |
 | fdlibm | A9 | not started |
 | `@prim` tables for strings, bytes, arrays, the transient, `Task` and `Source` | C13 | each is a design question, not transcription |
-| Renaming `gren` to `geng` | D174 | not started; the command is the close-out's first step, the manifest follows `@extern` |
+| Renaming `gren` to `geng` | D174 | the command is done (K10 step 1); the manifest follows `@extern` |
 
 Two debts worth knowing about:
 
@@ -1136,10 +1137,10 @@ before M2 builds on it.
    at M2.
 5. **The REPL.** D69 says there is none, but the inherited one is still built
    and gated. Either delete it or amend D69; carrying both is incoherent.
-6. **The name.** The binary, the manifest and every error message still say
+6. **The name.** The binary, the manifest and every error message said
    `gren`. *Decided 2026-09-13 as D174* (`packaging.md` K10, and §2.9 above):
    the command first, the manifest and package identity after `@extern`, the
-   file extension with the manifest.
+   file extension with the manifest. The command was renamed the same day.
 7. **Ordering after M2.** The plan is M3 native, M4 self-host, M5 WasmGC, then
    M6 JVM. Native before WasmGC follows SEED.md's priorities. If the browser
    matters more than native to you now, M5 could move ahead of M3; nothing

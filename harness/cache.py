@@ -16,11 +16,11 @@ because `docs/core.md` C6 went to the trouble of specifying every order that
 could move.
 
 **There are two caches and they answer different questions** (D101). `.gren/`
-holds what *this project* compiled; `$GREN_HOME/<artifact key>/artifacts/` holds
+holds what *this project* compiled; `$GENG_HOME/<artifact key>/artifacts/` holds
 the *dependencies'*, one file per package version, shared by every project on
 the machine. Checks 1 to 7 are about the first and check 8 is about the second,
-and this gate runs against a `GREN_HOME` of its own so that "cold" is something
-it can arrange without touching the user's cache — see `run.gren_home`.
+and this gate runs against a `GENG_HOME` of its own so that "cold" is something
+it can arrange without touching the user's cache — see `run.geng_home`.
 
 **What a build recompiled is observable, and that is what makes this testable
 at all.** `GENG_DUMP_CORE` is written by `Compile`, one file per module, as each
@@ -137,7 +137,7 @@ class Project:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
-        self.env["GREN_HOME"] = str(harness.gren_home(WORK / "home"))
+        self.env["GENG_HOME"] = str(harness.geng_home(WORK / "home"))
         self.dir = WORK / name
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True, exist_ok=True)
@@ -172,7 +172,7 @@ class Project:
         A glob rather than a computed path: the key is a fingerprint of the
         `gren` executable (`Directories.artifactKey`) and nothing outside the
         compiler can work it out. There is one directory here per fork build
-        that has run under this `GREN_HOME`, which the harness created and
+        that has run under this `GENG_HOME`, which the harness created and
         nothing else writes.
         """
         return sorted((WORK / "home").glob("*-geng.*/artifacts"))

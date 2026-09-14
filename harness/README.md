@@ -196,9 +196,9 @@ with two bindings swapped would compute the same answers and would still be a
 bug.
 
 There are two caches. `.gren/` holds what **this project** compiled;
-`$GREN_HOME/<artifact key>/artifacts/` holds the **dependencies'**, one file per
+`$GENG_HOME/<artifact key>/artifacts/` holds the **dependencies'**, one file per
 package version, shared by every project on the machine (D101). This gate runs
-against a `GREN_HOME` of its own — `run.gren_home`, with the downloaded package
+against a `GENG_HOME` of its own — `run.geng_home`, with the downloaded package
 sources symlinked in from the real cache — because "cold" is otherwise not
 something a gate can arrange without deleting a directory of the user's.
 

@@ -1042,7 +1042,7 @@ def gren_reads(path: Path) -> tuple[int, str]:
     """What the Haskell reader says about a file, through `GENG_WIRE_READ`."""
     root = REPO / "vendor" / "gren-lang" / "compiler"
     proc = subprocess.run(
-        [str(root / "gren")],
+        [str(root / "geng")],
         env={"GENG_WIRE_READ": str(path), "PATH": "/usr/bin:/bin"},
         capture_output=True,
         timeout=120,

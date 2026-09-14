@@ -44,11 +44,11 @@ ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 OPTIMIZE = False
 
 
-def gren_home(where: Path) -> Path:
-    """A `GREN_HOME` a gate owns, with the real package cache linked into it.
+def geng_home(where: Path) -> Path:
+    """A `GENG_HOME` a gate owns, with the real package cache linked into it.
 
     The dependencies' compiled artifacts are not in the project any more
-    (`docs/m1a-cache.md` D101): they are in `$GREN_HOME/<artifact key>/artifacts/`
+    (`docs/m1a-cache.md` D101): they are in `$GENG_HOME/<artifact key>/artifacts/`
     and are shared by every project on the machine. That is the point of them,
     and it is also why a gate that has to make a build *cold* can no longer do
     it by deleting `.gren/`. Deleting a directory under the user's real cache
@@ -57,13 +57,13 @@ def gren_home(where: Path) -> Path:
 
     So a gate gets a home of its own here. The downloaded package **sources**
     are linked in from the real cache rather than copied or fetched again --
-    they are the one part of `GREN_HOME` that costs a network to make and the
+    they are the one part of `GENG_HOME` that costs a network to make and the
     one part that cannot vary with the compiler build. Only the version
     directories are linked: a name with `-geng.` in it is a fork build's own
     output, which is exactly what must not be shared with the machine.
     """
     where.mkdir(parents=True, exist_ok=True)
-    real = Path(os.environ.get("GREN_HOME", Path.home() / ".cache" / "gren"))
+    real = Path(os.environ.get("GENG_HOME", Path.home() / ".cache" / "geng"))
     if real.is_dir():
         for entry in sorted(real.iterdir()):
             if not entry.is_dir() or "-geng." in entry.name:
@@ -299,7 +299,7 @@ class StockGren(GrenJsTarget):
 class GengHaskell(GrenJsTarget):
     """The Haskell fork in `vendor/gren-lang/compiler`, on the `geng` branch.
 
-    Built by `devbox run build` in that checkout, which produces the `gren`
+    Built by `devbox run build` in that checkout, which produces the `geng`
     backend binary and the `app` front-end bundle.
 
     One compiler with one backend: `Generate.CoreJS` reads `Core.Program.link`'s
@@ -367,7 +367,7 @@ class GengHaskell(GrenJsTarget):
         base = super().available()
         if base:
             return base
-        if not (self.root / "gren").exists() or not (self.root / "app").exists():
+        if not (self.root / "geng").exists() or not (self.root / "app").exists():
             return (
                 "not built — run `devbox run build` in vendor/gren-lang/compiler"
             )
@@ -375,7 +375,7 @@ class GengHaskell(GrenJsTarget):
 
     def env(self) -> dict[str, str]:
         e = super().env()
-        e["GREN_BIN"] = str(self.root / "gren")
+        e["GENG_BIN"] = str(self.root / "geng")
         return e
 
     def gren(self) -> list[str]:
