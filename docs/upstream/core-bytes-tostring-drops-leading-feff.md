@@ -4,7 +4,8 @@
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** in https://github.com/gilramir/gren-bug-reports, `2026-09-14-bytes-tostring-feff`; `./run.sh` prints the run
 below.
-**Filed:** not yet.
+**Filed:** 2026-09-14 as
+[core#155](https://github.com/gren-lang/core/issues/155).
 
 ## Summary
 

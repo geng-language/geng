@@ -36,13 +36,13 @@ corpus entry changes colour on its own.
 | `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | not yet filed |
 | `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152) |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154) |
-| `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | not yet filed |
+| `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |
 | `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | [core#153](https://github.com/gren-lang/core/issues/153) |
 
 All twenty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Nineteen have been filed and seven have not. Two
+`gren-lang/node` 6.1.3, node 22. Twenty have been filed and six have not. Two
 were already recorded upstream, one was reviewed and judged not worth filing,
-and **four are waiting for review**:
+and **three are waiting for review**:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
@@ -69,7 +69,9 @@ and **four are waiting for review**:
   character decoded one character short, and `canonical` refused the message.
   It is `TextDecoder`'s `ignoreBOM` option left at its default. The tracker had
   nothing for the symptom under "BOM", "FEFF", "byte order mark" or
-  "decode string".
+  "decode string". Filed 2026-09-14 as [core#155](https://github.com/gren-lang/core/issues/155), after a section was added
+  answering the objection that a library, not the program, should handle a
+  byte-order mark.
 - The port report came from checking the register's "`Bytes` offsets dropped
   outside `Bytes`" item (`docs/open-items.md`) against stock, 2026-09-14. All
   five of `Platform.js`'s `buffer.slice()` copies — flags, outgoing, incoming,

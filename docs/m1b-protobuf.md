@@ -757,7 +757,7 @@ With the fork's kernel restored, both it and `protobuf-edges` fail on
 `geng-hs`; with the fix, both pass on the four `geng-*` targets, in dev mode and
 under `--optimize`. The tracker had nothing for the symptom, so it is a new
 upstream report, `docs/upstream/core-bytes-tostring-drops-leading-feff.md`,
-waiting for review.
+filed 2026-09-14 as [core#155](https://github.com/gren-lang/core/issues/155).
 
 `Stream`'s `TextDecoderStream` also takes the default and so also drops a
 leading mark. That is left alone and not measured: a text stream is where a
