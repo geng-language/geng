@@ -241,9 +241,28 @@ that never hits also does. It is also why `core-golden.py` throws **both** cache
 away before any compile that dumps Core — it compares what was lowered against
 what the backend was handed, and a build that reuses anything lowers a subset.
 
+## The `.proto` reader
+
+`./harness/proto.py` is `geng protobuf`'s gate (`docs/m1b-protobuf.md` §Q17).
+`corpus/proto/accept/` holds `.proto` files beside the authored output of
+`geng protobuf --describe`, and `corpus/proto/reject/` holds files beside the
+authored refusals, one line each, `file:line:column: reason`. Every file's
+first line says whether `protoc` accepts it, since some files are refused only
+because `geng protobuf` does not read them yet. `--protoc` checks those lines,
+and each accepted file's description, against `protoc` itself, given a Python
+with `grpcio-tools`; the gate does not need one. `schema/geng/core/v5.proto`
+must be accepted as well.
+
+```bash
+./harness/proto.py
+./harness/proto.py -f enums -v
+./harness/proto.py --protoc --python /tmp/geng-protoc-venv/bin/python
+```
+
 ## Running the gates together
 
-`./harness/gates.py` runs all seven at once and writes each one's output to
+`./harness/gates.py` runs all of them at once (eight since `proto.py` joined on
+2026-09-14; the table below was measured with seven) and writes each one's output to
 `.harness-work/gates/<gate>.log`. `--build` runs `devbox run build` in the fork
 first, `-g` picks gates, and `-j` sets the workers inside each gate that takes
 them. `run.py` always had `-j`; `core-golden.py`, `fmt.py`, `wire.py` and

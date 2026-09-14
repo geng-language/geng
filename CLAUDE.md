@@ -83,8 +83,9 @@ observable output. `./harness/core-golden.py` pins the Core the fork emits,
 `./harness/fmt.py` says the formatter does not change one, `./harness/spike.py`
 runs the Core → C spike and regenerates its finding, `./harness/wire.py`
 holds the Core wire format to C10's canonical profile with a second codec built
-from the schema, and `./harness/cache.py` builds every case twice and demands
-the same bytes. `./harness/gates.py` runs all of them at once, each into
+from the schema, `./harness/cache.py` builds every case twice and demands
+the same bytes, and `./harness/proto.py` holds `geng protobuf`'s reader to
+`corpus/proto/`. `./harness/gates.py` runs all of them at once, each into
 `.harness-work/gates/<gate>.log`, in about 7.5 minutes instead of 34
 (`harness/README.md`, "Running the gates together"). A change that moves any of them without an explanation in the
 same commit is not finished.

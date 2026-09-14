@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all seven, at the same time
+    ./harness/gates.py                    # all eight, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -42,7 +42,8 @@ FORK = REPO / "vendor" / "gren-lang" / "compiler"
 
 # In the order `CLAUDE.md` lists them. `run.py` has always taken `-j`; the other
 # gates that compile case after case took it when this driver was written, and
-# `spike.py` has seven programs and runs in seconds.
+# `spike.py` has seven programs and runs in seconds. `proto.py` runs the front
+# end once per `.proto` file and takes about ten seconds (`m1b-protobuf.md` §Q17).
 GATES = {
     "run": ["run.py"],
     "core-golden": ["core-golden.py"],
@@ -51,6 +52,7 @@ GATES = {
     "spike": ["spike.py"],
     "wire": ["wire.py"],
     "cache": ["cache.py"],
+    "proto": ["proto.py"],
 }
 TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache"}
 

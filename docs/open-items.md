@@ -3581,6 +3581,18 @@ referenced rather than repeated.
       step 4's parser to accept `map` and refuse `import` (§Q10).*
       *2026-09-14, §Q16: D187 is done. A failed decode says where and why, and
       `canonical` names the rule. Next is step 4.*
+      *2026-09-14, §Q17: step 4 is done. `geng protobuf [--describe]` reads
+      proto3 in the front end (`Proto.*`), refuses what `protoc` refuses and
+      what it does not read yet, and matches `protoc`'s descriptor on
+      `v5.proto`. `harness/proto.py` is the eighth gate. Next is step 5, the
+      generator, first run on `v5.proto`.*
+- [ ] **`geng protobuf` refuses `packed = false` and `allow_alias = true`**
+      (D188, `m1b-protobuf.md` §Q17.1). `protoc` accepts both. The first needs an
+      encoder that writes a repeated number unpacked, which D181's table does not
+      have, and `canonical`'s `NotPacked` rule would then refuse what such a
+      writer wrote. The second needs a rule for which of two constructors a
+      decoded number becomes, beside D176's. Neither is in `v5.proto`; both
+      are wanted before user schemas (§Q8 step 7).
 - [ ] **`geng protobuf` refuses `import`** (D186). An import path, file
       resolution and one module per imported file, with K5's `import` row and
       the well-known types behind it. Not needed for `v5.proto`; wanted before

@@ -1,0 +1,46 @@
+// protoc: accepts
+syntax = "proto3";
+
+// A package of three parts is three scopes, and a name can start in any of them.
+package org.example.names;
+
+message Outer {
+  message Inner {
+    // `Inner` from inside itself, and `Outer` from inside `Inner`: both are
+    // found by searching outward from the field's message.
+    Inner self = 1;
+    Outer parent = 2;
+    enum State {
+      STATE_IDLE = 0;
+      STATE_BUSY = 1;
+    }
+  }
+  // A field named like a message does not hide it, because the search passes
+  // over what is not a type.
+  int32 Inner2 = 1;
+  Inner.State state = 2;
+  .org.example.names.Outer.Inner absolute = 3;
+  example.names.Outer by_package = 4;
+  // Two maps, whose entry messages are `ByIdEntry` and `ByNameEntry`.
+  map<uint32, Inner> by_id = 5;
+  map<string, Inner.State> by_name = 6;
+  oneof first {
+    string a = 7;
+    string b = 8;
+  }
+  oneof second {
+    string c = 9;
+  }
+}
+
+// An enum's values are siblings of the enum, so this `STATE_UNKNOWN` is in
+// `org.example.names`, beside `Outer`, and does not meet `Inner.State`'s.
+enum State {
+  STATE_UNKNOWN = 0;
+}
+
+message User {
+  Outer.Inner.State state = 1;
+  State top = 2;
+  names.Outer outer = 3;
+}

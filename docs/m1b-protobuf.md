@@ -6,8 +6,9 @@ defects, K5's table completed as D180–D182, and the runtime library
 `geng/protobuf` as D183–D184. §Q14 holds the runtime to a third corpus case,
 which found a fourth `Bytes` defect and a nesting cliff. §Q15 reproduces and
 fixes the two sites §Q11's audit registered. §Q16 is D187, done: a failed
-decode says where and why, and `canonical` names the rule. Step 4, the `.proto`
-parser, is next. §Q1–§Q9
+decode says where and why, and `canonical` names the rule. §Q17 is step 4,
+done: `geng protobuf` reads proto3 files, and D188 refuses `packed = false` and
+`allow_alias`. Step 5, the generator, is next. §Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
 steps are §Q8.
@@ -470,6 +471,12 @@ Two more were decided on 2026-09-14, before step 4:
   `core` addition stays in the fork. §Q13 deferred this
   to step 6. It is brought forward, ahead of step 4, because a failure without
   a reason is one that cannot be debugged. §Q16 is the plan.
+
+One more on 2026-09-14, while step 4 was built:
+
+- **D188** — M1b's `.proto` reader refuses `packed = false` and
+  `allow_alias = true` as not supported yet. Both change what generated code
+  must do on the wire, and `v5.proto` has neither (§Q17.1).
 
 ## Q11 · Step 1 · `core`'s `Bytes` defects are fixed — **DONE, 2026-09-13**
 
@@ -1211,3 +1218,128 @@ schemas changed. Every link summary's `fields` count went up by one, because
 link `Bytes.Decode` gained a binding, `failWith`. `cache.py` checks 75 with no
 failures. `wire.py`'s reports count 149 modules where they counted 147: `Protobuf.Rule`
 and the new case's module.
+
+## Q17 · Step 4 · The `.proto` reader — **DONE, 2026-09-14 (D188)**
+
+`geng protobuf` reads proto3 files. It parses each one, checks it, and prints
+every refusal as `file:line:column: reason`. With `--describe` it prints what
+the file declares instead, every type name resolved, one declaration a line.
+Nothing is generated yet; that is step 5, and `geng protobuf FILE` without the
+flag says so.
+
+It is in the Gren front end, as D185 put it, in six modules:
+
+| module | lines | what it is |
+|---|---|---|
+| `Proto.Lexer` | 502 | tokens: identifiers, the three integer bases, floats, strings in either quote with C's escapes, both comments |
+| `Proto.Syntax` | 204 | the file as written, every node with its position |
+| `Proto.Parser` | 1,004 | tokens into `Proto.Syntax`, stopping at the first syntax error |
+| `Proto.Check` | 1,765 | the rules, name resolution, and the schema built once nothing is wrong |
+| `Proto.Schema` | 286 | the checked file, which step 5 generates from, and `describe` |
+| `Terminal.Protobuf` | 104 | the subcommand: read, parse, check, print |
+
+The parser is written over an array of tokens rather than `String.Parser`,
+which §Q5 expected. A hand parser over tokens can say `expected \`;\` after the
+field \`x\`, found \`}\`` without a `Problem` type per production, and a loop over
+tokens is a self tail call that a long message does not grow the stack for.
+The lexer counts columns in codepoints; `protoc` moves a tab to the next
+multiple of eight, so the two differ on a line with a tab before the error.
+
+### Q17.1 · What it accepts, and what it refuses
+
+It accepts proto3 as the language specification gives it: messages nested to
+any depth, enums, `optional`, `oneof`, `map` (D186), `reserved` numbers, ranges
+and names, adjacent strings, and the options `descriptor.proto` declares for
+each kind of declaration. An option that does not change the bytes on the wire
+is checked for its kind (`true` or `false`, a string, one of an enum's names)
+and ignored.
+
+**What `protoc` refuses, it refuses**, in Geng's own words. Every check here was
+put to `protoc` 35.1 once, as a file breaking that one rule alone
+(`scripts/protobuf-survey/parser/rules.py`, 37 rules, all refused): a field
+number that is 0, past 2^29 - 1, in 19000–19999, used twice (a `oneof` member
+included) or reserved; reserved ranges that run backwards or overlap, and a name
+reserved twice or used; `required`, groups and `extensions`; a `oneof` that is
+empty, holds a label or holds a map; a map key that is a float, `bytes`, an enum
+or a message; two fields with one JSON name; an enum that is empty, does not
+start at 0, gives one number two names, uses a reserved number or name, or holds
+a value past `int32`; two enum values that are one name once the enum's name is
+stripped from their front; a name declared twice in a scope, with an enum's
+values in the scope around it; a map's entry message colliding with a nested
+message; a type name that names nothing, or names a field or a package; an
+unknown option, an option set twice, an option given the wrong kind of value, a
+custom option, `features`, `packed` on a field that cannot be packed, `default`,
+`map_entry`; and two `package` statements.
+
+**Name resolution is `protoc`'s.** A relative name's first part is looked up
+from the field's message outward, and at each scope a part that is not a
+message, an enum or a package is passed over. When the first part is found, the
+rest of the name must be under it, and the search does not go on. So `A.B` in a
+message that declares its own `A` is not declared, even when a top-level `A.B`
+exists. The refusal names what `A` was found as and where the name was looked
+for, as `protoc`'s does. `corpus/proto/accept/names.proto` holds the cases that
+succeed, and `reject/types.proto` the ones that do not.
+
+**What `geng protobuf` does not read yet, it refuses as not supported**, which
+`protoc` accepts:
+
+| construct | why | decided by |
+|---|---|---|
+| no `syntax`, `syntax = "proto2"`, `edition` | proto3 only | D178 |
+| `service`, `extend` | messages and enums only | D178 |
+| `import`, a custom option, `weak` | one file on its own | D186 |
+| `packed = false` | the encoder packs every repeated number (D181) | D188 |
+| `allow_alias = true` | an enum number with two names needs a rule for which constructor it decodes to (D176) | D188 |
+
+**D188** is the last two rows. Both change what generated code must do on the
+wire, and neither is in `v5.proto` or needed by M2, so M1b's reader refuses them
+with a reason rather than generating code that ignores them. Refusing is also
+the form that can be relaxed later without a generated module changing under
+its users. Each is registered (`open-items.md`).
+
+### Q17.2 · How it is held
+
+**`harness/proto.py`, the eighth gate.** `corpus/proto/accept/` has 4 files and
+`corpus/proto/reject/` 21, each beside an authored `.expected` (D68): an
+accepted file's `--describe` output, or a refused file's refusals, 65 lines in
+all. Every file's first line says whether `protoc` accepts it, and three
+refused files (`no-syntax`, `proto2`, `edition`) are ones it does.
+`schema/geng/core/v5.proto` must be accepted too.
+
+| file | holds |
+|---|---|
+| `accept/demo`, `accept/edges` | the schemas `Demo` and `Edges` were written by hand for (§Q13, §Q14) |
+| `accept/names` | scoping: a three-part package, names relative to each scope, a leading `.`, a field named like a message, two enums called `State` |
+| `accept/lexical` | both comments, adjacent strings, `\x` and `\u` escapes, hexadecimal and octal numbers, a tab, empty statements, options of each kind, reserved ranges to `max`, negative enum values to `-2^31`, every map key type |
+| `reject/` 10 files | one syntax error each: an unclosed string, comment and message; a bad escape; a number running into a name; `09`; a stray character; a missing `;`; a labelled map; a negative field number |
+| `reject/` 11 files | the check's refusals by theme: syntax, file statements, duplicates, types, numbers, fields, enums, options |
+
+Every expectation was worked out by hand before the first run, and **all 25
+files matched on it.** Working the expectations out found two defects in the
+messages first, and they were fixed before a line of expected output was
+written: a duplicate enum value was "as a enum value", and the resolution hint
+suggested `.A.B` where a package makes the top-level name `.p.A.B`.
+
+**Checked once against `protoc`.** `./harness/proto.py --protoc` agrees with
+every file's first line, and `scripts/protobuf-survey/parser/describe.py`, which
+writes `--describe`'s format from `protoc`'s own `FileDescriptorProto`, gives
+each accepted file's `.expected` exactly. On `v5.proto` the two descriptions are
+identical: 51 messages, 6 enums, 171 fields, every type resolved to the same
+full name. Reading it takes 0.08 s for the whole command.
+
+### Q17.3 · Not done, and why
+
+- **Names after mangling.** D182 refuses a collision between Geng names, and
+  K5's mangling is step 5's; the only name-collision rule here is `protoc`'s
+  JSON one. So `foo_bar` beside `FooBar` is accepted now, and step 5 decides.
+- **A second syntax error.** The parser stops at the first. `Proto.Check`
+  reports everything it finds.
+- **Synthetic `oneof` names.** `protoc` gives each `optional` field a hidden
+  `oneof` named `_field`, and renames it when a real `oneof` has that name.
+  Nothing here needs the hidden name, so no rule about it is checked.
+
+**The gates.** All eight pass, in 550 s. The front end's bundle changed, and
+`fmt.py` and `repl.py`, which drive it, are unchanged by that; they were run
+again after the last edit to the parser's exports. Nothing in the corpus, the
+Core goldens or the wire reports moved, since no Geng program uses the new
+modules.

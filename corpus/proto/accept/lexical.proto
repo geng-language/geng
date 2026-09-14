@@ -1,0 +1,54 @@
+// protoc: accepts
+/* A block comment,
+   over two lines, before the syntax statement. */
+syntax = 'pro' "to3"; // adjacent strings join, in either quote
+
+package lex;;
+
+option java_package = "org.example\x2elex";
+option optimize_for = CODE_SIZE;
+option deprecated = true;
+
+message Numbers {
+	int32 tab_indented = 1;
+  int32 hexadecimal = 0x10;
+  int32 octal = 021;
+  int32 largest = 536870911;
+  repeated int32 packed_true = 2 [packed = true, deprecated = false];
+  string renamed = 3 [json_name = "other\u00e9"];
+  string lazy_text = 4 [debug_redact = true];
+  reserved 5, 6 to 9, 20000 to 29999;
+  reserved "gone", 'also_gone';
+  ;
+}
+
+enum Signs {
+  option deprecated = true;
+  SIGNS_ZERO = 0;
+  SIGNS_NEGATIVE = -1;
+  SIGNS_LOWEST = -0x80000000;
+  SIGNS_HIGHEST = 2147483647 [deprecated = true];
+  reserved -5 to -3, 100 to 200;
+  reserved "SIGNS_OLD";
+}
+
+message MapKeys {
+  map<int32, string> int32_key = 1;
+  map<int64, string> int64_key = 2;
+  map<uint32, string> uint32_key = 3;
+  map<uint64, string> uint64_key = 4;
+  map<sint32, string> sint32_key = 5;
+  map<sint64, string> sint64_key = 6;
+  map<fixed32, string> fixed32_key = 7;
+  map<fixed64, string> fixed64_key = 8;
+  map<sfixed32, string> sfixed32_key = 9;
+  map<sfixed64, string> sfixed64_key = 10;
+  map<bool, string> bool_key = 11;
+  map<string, bytes> string_key = 12;
+}
+
+message Empty {}
+
+message AllReserved {
+  reserved 1 to max;
+}
