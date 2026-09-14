@@ -464,7 +464,9 @@ Two more were decided on 2026-09-14, before step 4:
   the import path, wait for a later milestone.
 - **D187** — a failed decode says where and why. `core`'s `Bytes.Decode` gains
   a failure that carries a reason and a way to run a decoder that returns it,
-  and `geng/protobuf` names the rule at every place it fails. §Q13 deferred this
+  and `geng/protobuf` names the rule at every place it fails. Its error is a
+  structured `Rule`, `canonical` names which canonical rule failed, and the
+  `core` addition stays in the fork. §Q13 deferred this
   to step 6. It is brought forward, ahead of step 4, because a failure without
   a reason is one that cannot be debugged. §Q16 is the plan.
 
@@ -523,6 +525,8 @@ defects, and what shape they take is clearer once the runtime library is being
 written against them.
 
 ## Q12 · Step 2 · K5's table is complete — **DONE, 2026-09-13 (D180–D182)**
+
+*D180–D182 reviewed and accepted by Gilbert on 2026-09-14.*
 
 `packaging.md` K5 now has a row for everything in §Q3's list, and §B4 of
 `m1a-wire.md` carries D175's amendment. The decisions are three:
@@ -590,6 +594,9 @@ value whatever they hold. The programs are `scripts/protobuf-survey/upb/` and
 `scripts/protobuf-survey/go-defaults/`.
 
 ## Q13 · Step 3 · The runtime library — **DONE, 2026-09-13 (D183, D184)**
+
+*D183 and D184 reviewed and accepted by Gilbert on 2026-09-14. The review raised
+D183's missing failure reason, which D187 (§Q16) addresses.*
 
 `packages/protobuf/` in this repository, a Geng package named `geng/protobuf`
 until D174 step 2 gives packages URL identifiers. It is 1,433 lines across four
@@ -948,17 +955,79 @@ decodeWithReason : Decoder a -> Bytes -> Result { offset : Int, reason : String 
 - `fail` stays and becomes `failWith "Bytes.Decode.fail"`. `decode` keeps its
   `Maybe` and its signature.
 
-**In `geng/protobuf`:**
+`core`'s own failures use it too: `Bytes.Decode.string` on bytes that are not
+UTF-8 becomes `failWith "not UTF-8"` rather than `fail`.
 
-- Each of §Q16.1's 12 sites becomes `failWith` with a reason that names the
-  rule and what was seen, such as `"field number 0"` or `"unknown field 7
-  (canonical)"`.
-- `decode` and `canonical` return `Result Protobuf.Decode.Error a`, with
-  `Error = { offset : Int, reason : String }`. That is D183's signature
-  changing, and generated code does not call either, so the generator's output
-  does not move.
-- `canonical`'s comparison reports the first byte where the re-encoding differs
-  from the input, as `"not canonical: the re-encoding differs"` at that offset.
+**In `geng/protobuf`**, the error is structured (§Q16.3 answer 1), and a
+`canonical` failure names its rule (answer 2):
+
+```gren
+type alias Error =
+    { offset : Int, rule : Rule }
+
+type Rule
+    = InputEnded
+    | NotUtf8
+    | VarintTooLong
+    | LengthOutOfRange
+    | TagTooWide
+    | FieldNumberZero
+    | UnexpectedEndGroup
+    | GroupEndMismatch { opened : Int, closed : Int }
+    | ReservedWireType Int
+    | FieldsOverrunLength
+    | PackedOverrunLength
+    | TrailingBytes
+    | UnknownField { number : Int, wireType : Int }      -- canonical only
+    | UnrecognizedEnum Int                               -- canonical only
+    | NotCanonical Canonical
+
+type Canonical
+    = FieldOutOfOrder { number : Int, after : Int }
+    | FieldRepeated Int
+    | DefaultWritten Int
+    | NonMinimalVarint Int
+    | NotPacked Int
+    | EmptyPacked Int
+    | TwoOneofMembers { first : Int, second : Int }
+    | MapOutOfOrder Int
+```
+
+The constructors are a sketch, one per §Q16.1 site and one per §Q2 rule. The
+session fixes the names and payloads.
+
+- **The bridge.** `core`'s `failWith` carries a `String`, because `core` cannot
+  name protobuf's rules. A decoder whose failure type is a parameter
+  (`Decoder e a`) would change every `Bytes.Decode` signature, for one consumer.
+  So the runtime writes each `Rule` as a reason string through a private
+  `ruleToReason`, and turns `decodeWithReason`'s `Err` back with
+  `ruleFromReason`. That is total on what the runtime writes, and `core`'s own
+  two reasons map to `InputEnded` and `NotUtf8`. A corpus row round-trips every
+  constructor. An unrecognized string is a runtime defect, and it is reported as
+  one rather than hidden.
+- `decode` and `canonical` return `Result Protobuf.Decode.Error a`. That is
+  D183's signature changing, and generated code calls neither, so the
+  generator's output does not move.
+- **Naming the canonical rule.** When the input and its re-encoding differ, a
+  diagnosis runs. It never runs on success. It walks the input's fields and the
+  re-encoding's fields side by side, from the start of the message that holds
+  the first differing byte, and stops at the first field where they part. What
+  it finds there names the rule:
+
+  | in the input, at that field | rule |
+  |---|---|
+  | a field number lower than the one before it | `FieldOutOfOrder` |
+  | a singular field's number seen a second time | `FieldRepeated` |
+  | a field the re-encoding leaves out, because it holds its default | `DefaultWritten` |
+  | the same value, written in more bytes | `NonMinimalVarint` |
+  | a repeated scalar written one element per tag | `NotPacked` |
+  | a packed field with no elements | `EmptyPacked` |
+  | a second member of a `oneof` | `TwoOneofMembers` |
+  | map entries whose keys are not ascending | `MapOutOfOrder` |
+
+  The offset is that field's tag in the input. §Q2's example of an unhelpful
+  message, "the re-encoding differs at byte 212", becomes `FieldOutOfOrder`
+  at the byte where the field starts.
 
 **What holds it:**
 
@@ -966,7 +1035,9 @@ decodeWithReason : Decoder a -> Bytes -> Result { offset : Int, reason : String 
   API so `stock-gren` skips it. Rows: `failWith` at offset 0, after a read, and
   inside `andThen`; running out of input; `fail`; a success.
 - `accept/protobuf-messages`, `protobuf-wire` and `protobuf-edges` change
-  their refusal rows from `Nothing` to the `Err` they expect, offset and reason.
+  their refusal rows from `Nothing` to the `Err` they expect, offset and rule.
+  Every canonical row names its §Q2 rule, and one row per `Rule` constructor
+  round-trips through the reason string.
   Every expected offset is worked out by hand from the bytes, as their other
   rows were (D68).
 - The gates, with `core-golden.py`'s moved digests explained in the commit.
@@ -974,17 +1045,16 @@ decodeWithReason : Decoder a -> Bytes -> Result { offset : Int, reason : String 
   see a difference, since the claim that success pays nothing is a claim to
   measure.
 
-### Q16.3 · To settle at the start of the session
+### Q16.3 · Settled 2026-09-14, as part of D187
 
-1. **`String` or a structured reason.** `core`'s API has to be generic, so
-   `String` is the likely answer there. Whether `geng/protobuf`'s `Error` should
-   be a custom type of rules, so a caller can match on it, is a separate
-   question, and M2's Core reader is the consumer that decides it.
-2. **Naming the rule in `canonical`.** The first differing byte is cheap. Naming
-   *which* canonical rule failed means decoding the tag at that offset and
-   comparing it with what the encoder wrote. That is more work, and it may be
-   worth it, because `canonical` is the check Core files go through (§B7).
-3. **Upstream.** Check `gren-lang/core`'s tracker for a request for
-   `Bytes.Decode` error reasons. If there is none, decide whether this goes
-   upstream as a proposal. It is an addition, not a defect report.
+1. **A structured error.** `geng/protobuf`'s `Error` is a `Rule` a caller can
+   match on, with the offset. `core`'s reason stays a `String`, bridged as in
+   §Q16.2.
+2. **`canonical` names the rule**, by §Q16.2's diagnosis, and not only the first
+   differing byte.
+3. **Not upstream.** `failWith` and `decodeWithReason` are the fork's `core`
+   only, and nothing is proposed to `gren-lang/core`.
+
+The bridge in §Q16.2 is the one design choice these answers leave to the
+session. Confirm it or replace it before writing the runtime's half.
 
