@@ -2,8 +2,15 @@ module Case exposing (results)
 
 {-| Messages through `geng/protobuf`, in the shape K5 says generated code has.
 
-`Demo` is that code for one `.proto` file, written by hand (`m1b-protobuf.md`
-§Q12, §Q13). The rows are proto3's decoding rules, which D175 makes the
+`Demo` is that code for `corpus/proto/accept/demo.proto`. It was written by hand
+before a generator existed (`m1b-protobuf.md` §Q12, §Q13), and it is now what
+`geng protobuf` writes for the file, which `harness/proto.py` holds it to (§Q18).
+Every name from a default import is qualified, because a message may be called
+`String` (D182), and `Shape` refers to itself three ways: through a `oneof`,
+through a repeated field, and through its nested message's map. The decoder says
+what `canonical` needs to name a rule and the wire does not: `weight` is
+`optional`, so a 0 there is written, and `child` and `label` are members of the
+message's first `oneof` (D187, §Q16). The rows are proto3's decoding rules, which D175 makes the
 reader's: any order, the last value wins, a message seen twice merges, packed
 and unpacked mix, a map key seen twice replaces, and whatever the schema does
 not name -- a field number, a wrong wire type, an enum number, a group -- is

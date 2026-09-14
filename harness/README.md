@@ -153,7 +153,7 @@ afterwards. Two implementations that agreed by construction would prove nothing.
 ./harness/wire.py --reports             # print the generated reports, run nothing
 ```
 
-Five checks, and two of them are reports rather than pass/fail:
+Six checks, and two of them are reports rather than pass/fail:
 
 - **Schema agreement.** Every `.corepb` the fork writes decodes here, from the
   schema and nothing else. A tag that drifted between `v5.proto` and
@@ -183,6 +183,12 @@ Five checks, and two of them are reports rather than pass/fail:
   constructors the corpus actually encodes, so that "the round-trip passes" is
   not read as "the codec is exercised". The ones it cannot reach are covered by
   hand in `tests/Core/WireSpec.hs` in the fork.
+- **The generated codec** (`docs/m1b-protobuf.md` §Q18). A third codec, the
+  module `geng protobuf` writes from `v5.proto`, compiled with
+  `harness/wire-codec/Main.gren`. Every distinct module must decode, encode
+  back to the same bytes and pass `canonical`. Each malformed file must get the
+  answer `GENG_SAYS` authors for it, which is §Q2's split: `canonical` refuses
+  what breaks a protobuf rule, and accepts what only the Core layer can refuse.
 
 The whole-program half of the same gate is not here: it is `run.py`'s
 `geng-hs-wire` target (D90), which runs the corpus through the bytes and fails
@@ -241,9 +247,9 @@ that never hits also does. It is also why `core-golden.py` throws **both** cache
 away before any compile that dumps Core — it compares what was lowered against
 what the backend was handed, and a build that reuses anything lowers a subset.
 
-## The `.proto` reader
+## `geng protobuf`
 
-`./harness/proto.py` is `geng protobuf`'s gate (`docs/m1b-protobuf.md` §Q17).
+`./harness/proto.py` is `geng protobuf`'s gate (`docs/m1b-protobuf.md` §Q17, §Q18).
 `corpus/proto/accept/` holds `.proto` files beside the authored output of
 `geng protobuf --describe`, and `corpus/proto/reject/` holds files beside the
 authored refusals, one line each, `file:line:column: reason`. Every file's
@@ -252,6 +258,15 @@ because `geng protobuf` does not read them yet. `--protoc` checks those lines,
 and each accepted file's description, against `protoc` itself, given a Python
 with `grpcio-tools`; the gate does not need one. `schema/geng/core/v5.proto`
 must be accepted as well.
+
+Every accepted file must also generate a module. A file whose opening comment
+says `// generates: PATH` must generate exactly that file, which is how
+`demo.proto` and `edges.proto` hold the `Demo` and `Edges` modules the protobuf
+corpus cases run. A refused file is run with `--output`, the way a user
+generates, so D182's mangling refusals sit beside the reader's. Then
+`geng fmt --check` must pass on everything generated (D189), and the generated
+modules, `v5.proto`'s among them, must compile together on `geng-hs`.
+`harness/wire.py`'s sixth check runs the `v5.proto` module over Core itself.
 
 ```bash
 ./harness/proto.py

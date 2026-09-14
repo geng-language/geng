@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""`geng protobuf`'s reader, held to its corpus. `docs/m1b-protobuf.md` §Q17.
+"""`geng protobuf`, held to its corpus. `docs/m1b-protobuf.md` §Q17, §Q18.
 
     ./harness/proto.py                 # every file under corpus/proto/
     ./harness/proto.py -f enum -v      # the ones whose name contains "enum", with diffs
@@ -9,7 +9,7 @@ Two directories of `.proto` files, each beside an authored `.expected` (D68):
 
     corpus/proto/accept/<name>.proto     `geng protobuf --describe` must exit 0
     corpus/proto/accept/<name>.expected  and print exactly this
-    corpus/proto/reject/<name>.proto     it must exit 1
+    corpus/proto/reject/<name>.proto     `geng protobuf --output=DIR` must exit 1
     corpus/proto/reject/<name>.expected  and print exactly this to stderr
 
 A refusal names the file as it was given, so each is run from its own directory
@@ -24,15 +24,29 @@ writes the same format from `protoc`'s descriptor. It needs a Python with
 `grpcio-tools` (`--python`, default `/tmp/geng-protoc-venv/bin/python`), so the
 gate runs without it, and it was run once when the corpus was written.
 
-`schema/geng/core/v5.proto` is read as well, and must be accepted: it is the file
-step 5 generates M2's Core codec from.
+Generation (§Q18). Every accepted file must also generate a module, and a file
+whose opening comment has a line `// generates: PATH` must generate exactly the
+file at `PATH`: `demo.proto` and `edges.proto` name the `Demo` and `Edges`
+modules `accept/protobuf-messages` and `accept/protobuf-edges` run, which were
+written by hand before the generator existed. A refused file is run the way a
+user generates, so a refusal from the mangling (D182) and one from the checker
+look the same. `schema/geng/core/v5.proto` must be accepted and generate too:
+it is the file M2's Core codec comes from, and `harness/wire.py` runs that codec.
+
+Then two things of everything generated: `geng fmt --check` must pass on it, so
+that a project formatting its sources in CI is not failed by generated ones, and
+the modules must compile together on `geng-hs`, in a project shell of
+`harness/run.py`'s with `geng/protobuf` in it.
 """
 
 from __future__ import annotations
 
 import argparse
 import difflib
+import importlib.util
+import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +58,7 @@ FORK = REPO / "vendor" / "gren-lang" / "compiler"
 V5 = REPO / "schema" / "geng" / "core" / "v5.proto"
 DESCRIBE = REPO / "scripts" / "protobuf-survey" / "parser" / "describe.py"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
+WORK = REPO / ".harness-work" / "proto"
 
 
 def env() -> dict[str, str]:
@@ -75,6 +90,60 @@ def diff(expected: str, actual: str) -> str:
     )
 
 
+def generates(path: Path) -> Path | None:
+    """The module an accepted file must generate exactly, from its opening comment."""
+    for line in path.read_text().splitlines():
+        if not line.startswith("//"):
+            return None
+        if line.startswith("// generates: "):
+            return REPO / line[len("// generates: ") :].strip()
+    return None
+
+
+def load_run():
+    spec = importlib.util.spec_from_file_location("run", HERE / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["run"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def modules_under(src: Path) -> list[str]:
+    return sorted(
+        ".".join(p.relative_to(src).with_suffix("").parts) for p in src.rglob("*.gren")
+    )
+
+
+def compile_generated(project: Path) -> str | None:
+    """Every generated module compiled together on `geng-hs`, or why not."""
+    harness = load_run()
+    target = harness.TARGETS["geng-hs"]
+    problem = target.available()
+    if problem:
+        return f"geng-hs is not available: {problem}"
+    src = project / "src"
+    imports = "".join(f"import {m}\n" for m in modules_under(src))
+    (project / "gren.json").write_text(json.dumps(target.shell(), indent=4) + "\n")
+    (src / "ProtoGateMain.gren").write_text(
+        "module ProtoGateMain exposing (main)\n\n"
+        + imports
+        + "import Node\nimport Task\n\n\nmain : Node.SimpleProgram a\nmain =\n"
+        + "    Node.defineSimpleProgram (\\_ -> Node.endSimpleProgram (Task.succeed {}))\n"
+    )
+    proc = subprocess.run(
+        target.compile_cmd("ProtoGateMain", "/dev/null"),
+        cwd=project,
+        env=target.env(),
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    (src / "ProtoGateMain.gren").unlink()
+    if proc.returncode != 0:
+        return proc.stdout + proc.stderr
+    return None
+
+
 def protoc_says(path: Path) -> str:
     first = path.read_text().splitlines()[0] if path.read_text() else ""
     if first.strip() == "// protoc: accepts":
@@ -82,6 +151,32 @@ def protoc_says(path: Path) -> str:
     if first.strip() == "// protoc: refuses":
         return "refuses"
     return ""
+
+
+def generate(proto: Path, src: Path, verbose: bool) -> list[str]:
+    """An accepted file's module: written, and equal to its `// generates:` file."""
+    out = WORK / "one" / proto.stem
+    shutil.rmtree(out, ignore_errors=True)
+    result = geng([f"--output={out}", proto.name], proto.parent)
+    if result.returncode != 0:
+        return [f"generating: exit {result.returncode}:\n{result.stderr}"]
+    written = sorted(out.rglob("*.gren"))
+    if len(written) != 1:
+        return [f"generating wrote {len(written)} modules, not one"]
+    problems = []
+    want = generates(proto)
+    if want is not None:
+        if not want.exists():
+            problems.append(f"it names {want.relative_to(REPO)}, which does not exist")
+        elif want.read_text() != written[0].read_text():
+            problems.append(
+                f"the generated module differs from {want.relative_to(REPO)}"
+                + (":\n" + diff(want.read_text(), written[0].read_text()) if verbose else "")
+            )
+    dest = src / written[0].relative_to(out)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(written[0], dest)
+    return problems
 
 
 def main() -> int:
@@ -94,6 +189,9 @@ def main() -> int:
 
     failures = 0
     checked = 0
+    shutil.rmtree(WORK, ignore_errors=True)
+    project = WORK / "project"
+    (project / "src").mkdir(parents=True)
     for kind in ("accept", "reject"):
         for proto in sorted((CORPUS / kind).glob("*.proto")):
             name = f"{kind}/{proto.stem}"
@@ -109,13 +207,15 @@ def main() -> int:
             if not said:
                 problems.append("the first line does not say `// protoc: accepts` or `// protoc: refuses`")
 
-            result = geng(["--describe", proto.name], proto.parent)
             if kind == "accept":
+                result = geng(["--describe", proto.name], proto.parent)
                 if result.returncode != 0:
                     problems.append(f"exit {result.returncode}, refused:\n{result.stderr}")
                 elif expected is not None and result.stdout != expected:
                     problems.append("the description differs" + (":\n" + diff(expected, result.stdout) if args.verbose else ""))
+                problems += generate(proto, project / "src", args.verbose)
             else:
+                result = geng([f"--output={WORK / 'refused'}", proto.name], proto.parent)
                 if result.returncode != 1:
                     problems.append(f"exit {result.returncode}, where a refusal exits 1:\n{result.stdout}{result.stderr}")
                 elif expected is not None and result.stderr != expected:
@@ -153,11 +253,37 @@ def main() -> int:
     if not args.filter or args.filter in "v5":
         checked += 1
         result = geng(["--describe", str(V5)], REPO)
-        if result.returncode != 0:
+        made = geng(["--proto-path=schema", f"--output={project / 'src'}", str(V5.relative_to(REPO))], REPO)
+        if result.returncode != 0 or made.returncode != 0:
             failures += 1
-            print(f"[ FAIL ] schema/geng/core/v5.proto\n         {result.stderr}")
+            print(f"[ FAIL ] schema/geng/core/v5.proto\n         {result.stderr}{made.stderr}")
         else:
             print("[  ok  ] schema/geng/core/v5.proto")
+
+    generated = sorted((project / "src").rglob("*.gren"))
+    if generated:
+        checked += 1
+        fmt = subprocess.run(
+            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "fmt", "--check", *map(str, generated)],
+            cwd=project,
+            env=env(),
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        if fmt.returncode != 0:
+            failures += 1
+            print(f"[ FAIL ] geng fmt --check would change generated modules:\n{fmt.stdout}{fmt.stderr}")
+        else:
+            print(f"[  ok  ] geng fmt --check leaves the {len(generated)} generated modules alone")
+
+        checked += 1
+        problem = compile_generated(project)
+        if problem:
+            failures += 1
+            print("[ FAIL ] the generated modules do not compile together:\n         " + problem.replace("\n", "\n         "))
+        else:
+            print(f"[  ok  ] the {len(generated)} generated modules compile together on geng-hs")
 
     print(f"\n{checked} checked, {failures} failed")
     return 1 if failures else 0

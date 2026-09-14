@@ -1,0 +1,196 @@
+module Main exposing (main)
+
+{-| `harness/wire.py`'s third codec: the one `geng protobuf` generates from
+`schema/geng/core/v5.proto` (`m1b-protobuf.md` §Q6 gate 1, §Q18).
+
+    node app check FILE...      one line per file
+    node app time ROUNDS FILE...  decode every file ROUNDS times, and say how long
+
+`check` prints, for each `.corepb` it is given,
+
+    NAME PLAIN | STRICT
+
+where `PLAIN` is what `Protobuf.Decode.decode` of `decodeModule` makes of the
+bytes after the file header: `round-trip` when encoding the value gives back
+the same bytes, `re-encoding differs` when it does not, or the refusal. `STRICT`
+is `canonical` when `Protobuf.Decode.canonical` accepts the bytes, or its
+refusal. A refusal's offset counts from the start of the file, header included,
+as `wire.py`'s and the Haskell reader's do. A header that is not `GENGCORE`
+followed by the single byte 5 is `header`, and nothing else is tried: the
+header is the Core layer's, not protobuf's.
+
+A file that cannot be read is written to stderr, and `wire.py` fails on anything
+there.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as D
+import FileSystem
+import FileSystem.Path as Path
+import Geng.Core.V5 as V5
+import Init
+import Node
+import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
+import Stream.Log
+import Task
+import Time
+
+
+main : Node.Program {} {}
+main =
+    Node.defineProgram
+        { init = init
+        , update = \_ model -> { model = model, command = Cmd.none }
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+headerLength : Int
+headerLength =
+    9
+
+
+{-| The bytes after the header, when the header is version 5's. -}
+body : Bytes -> Maybe Bytes
+body data =
+    D.decode
+        (D.map3
+            (\magic version rest ->
+                if magic == Bytes.fromString "GENGCORE" && version == 5 then
+                    Just rest
+
+                else
+                    Nothing
+            )
+            (D.bytes 8)
+            D.unsignedInt8
+            (D.bytes (Bytes.length data - headerLength))
+        )
+        data
+        |> Maybe.andThen identity
+
+
+refusal : Decode.Error -> String
+refusal error =
+    inspect { offset = error.offset + headerLength, rule = error.rule }
+
+
+check : { name : String, data : Bytes } -> String
+check file =
+    when body file.data is
+        Nothing ->
+            file.name ++ " header"
+
+        Just bytes ->
+            let
+                plain =
+                    when Decode.decode V5.decodeModule bytes is
+                        Ok value ->
+                            if Encode.encode V5.encodeModule value == bytes then
+                                "round-trip"
+
+                            else
+                                "re-encoding differs"
+
+                        Err error ->
+                            refusal error
+
+                strict =
+                    when Decode.canonical V5.decodeModule V5.encodeModule bytes is
+                        Ok _ ->
+                            "canonical"
+
+                        Err error ->
+                            refusal error
+            in
+            file.name ++ " " ++ plain ++ " | " ++ strict
+
+
+{-| How many files decoded, so a timing run that refused something says so. -}
+decodeAll : Array Bytes -> Int
+decodeAll bodies =
+    Array.foldl
+        (\bytes n ->
+            when Decode.decode V5.decodeModule bytes is
+                Ok _ ->
+                    n + 1
+
+                Err _ ->
+                    n
+        )
+        0
+        bodies
+
+
+init : Node.Environment -> Init.Task { model : {}, command : Cmd {} }
+init env =
+    Init.await FileSystem.initialize <| \fs ->
+        let
+            read paths =
+                paths
+                    |> Array.map
+                        (\p ->
+                            FileSystem.readFile fs (Path.fromPosixString p)
+                                |> Task.map (\data -> { name = p, data = data })
+                        )
+                    |> Task.sequence
+                    |> Task.mapError FileSystem.errorToString
+
+            command =
+                when Array.get 2 env.args is
+                    Just "check" ->
+                        read (Array.dropFirst 3 env.args)
+                            |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> check f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
+
+                    Just "time" ->
+                        read (Array.dropFirst 4 env.args)
+                            |> Task.andThen
+                                (\files ->
+                                    let
+                                        rounds =
+                                            Array.get 3 env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 1
+
+                                        bodies =
+                                            Array.mapAndKeepJust (\f -> body f.data) files
+                                    in
+                                    Time.now
+                                        |> Task.andThen
+                                            (\t0 ->
+                                                let
+                                                    decoded =
+                                                        Array.foldl (\_ total -> total + decodeAll bodies) 0 (Array.range 1 rounds)
+                                                in
+                                                Time.now
+                                                    |> Task.map (\t1 -> { decoded = decoded, ms = Time.posixToMillis t1 - Time.posixToMillis t0 })
+                                            )
+                                        |> Task.andThen
+                                            (\r ->
+                                                Stream.Log.line env.stdout
+                                                    ("files "
+                                                        ++ String.fromInt (Array.length bodies)
+                                                        ++ " bytes "
+                                                        ++ String.fromInt (Array.foldl (\b acc -> acc + Bytes.length b) 0 bodies)
+                                                        ++ " rounds "
+                                                        ++ String.fromInt rounds
+                                                        ++ " decoded "
+                                                        ++ String.fromInt r.decoded
+                                                        ++ " ms "
+                                                        ++ String.fromInt64 r.ms
+                                                    )
+                                                    |> Task.mapError (\_ -> "stdout")
+                                            )
+                                )
+
+                    _ ->
+                        Task.fail "usage: app check FILE... | app time ROUNDS FILE..."
+        in
+        Node.startProgram
+            { model = {}
+            , command =
+                command
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\problem -> Stream.Log.line env.stderr problem |> Task.onError (\_ -> Task.succeed {}))
+                    |> Task.execute
+            }

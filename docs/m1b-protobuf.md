@@ -8,7 +8,9 @@ which found a fourth `Bytes` defect and a nesting cliff. §Q15 reproduces and
 fixes the two sites §Q11's audit registered. §Q16 is D187, done: a failed
 decode says where and why, and `canonical` names the rule. §Q17 is step 4,
 done: `geng protobuf` reads proto3 files, and D188 refuses `packed = false` and
-`allow_alias`. Step 5, the generator, is next. §Q1–§Q9
+`allow_alias`. §Q18 is step 5, done: the generator, whose `v5.proto` module
+round-trips every corpus module (D189, D190). Step 6, the Core layer, is next.
+§Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
 steps are §Q8.
@@ -477,6 +479,16 @@ One more on 2026-09-14, while step 4 was built:
 - **D188** — M1b's `.proto` reader refuses `packed = false` and
   `allow_alias = true` as not supported yet. Both change what generated code
   must do on the wire, and `v5.proto` has neither (§Q17.1).
+
+And two while step 5 was built, the same day (§Q18), both accepted by Gilbert
+the same day:
+
+- **D189** — generated code is `geng fmt`'s fixed point: exposing lists sorted
+  with a name a line, and a one-entry record or list on one line. A project
+  that checks its formatting is then not failed by a module it did not write.
+- **D190** — `geng protobuf --output=DIR [--proto-path=DIR] FILE...`. The module
+  name is the file's path below the proto path, as `protoc` names it, with the
+  current directory as the default. A file outside the proto path is refused.
 
 ## Q11 · Step 1 · `core`'s `Bytes` defects are fixed — **DONE, 2026-09-13**
 
@@ -1343,3 +1355,164 @@ full name. Reading it takes 0.08 s for the whole command.
 again after the last edit to the parser's exports. Nothing in the corpus, the
 Core goldens or the wire reports moved, since no Geng program uses the new
 modules.
+
+## Q18 · Step 5 · The generator, first run on `v5.proto` — **DONE, 2026-09-14 (D189, D190)**
+
+*D189 and D190 reviewed and accepted by Gilbert on 2026-09-14.*
+
+`geng protobuf FILE` writes a Geng module. §Q6's gate 1 holds: the module
+generated from `v5.proto` decodes all 149 distinct corpus modules, writes each
+back byte for byte, and `canonical` accepts every one. It also gives every file of
+`wire.py`'s authored table the answer written down for it beforehand. Both held
+on the first run. What is left of M2's reader is the Core layer, step 6.
+
+**In the front end** (D185):
+
+| module | lines | what it is |
+|---|---|---|
+| `Proto.Generate` | 1,166 | K5's mangling, D182's refusals, and the module's source |
+| `Terminal.Protobuf` | 194, was 104 | `--output` and `--proto-path`, and writing the file |
+| `Proto.Schema`, `Proto.Check` | +23 | a position on every message, enum, `oneof`, field and enum value, so a refusal can point at a declaration |
+
+**D190** is the command line. `geng protobuf --output=DIR [--proto-path=DIR]
+FILE...` writes each file's module under `DIR` at the path its name gives it.
+The module name comes from the file's path below `--proto-path`, as `protoc`'s
+`--proto_path` does, and the current directory stands in when it is not given,
+as it does for `protoc`. So `geng protobuf --proto-path=schema --output=src
+schema/geng/core/v5.proto` writes `src/Geng/Core/V5.gren`. A file that is not
+below the proto path is refused rather than named some other way. Both paths
+are resolved against the current directory, `.` and `..` included, so a
+relative and an absolute path to one file name one module. `--output`
+is required, since there is no directory a module belongs in by default.
+`--describe` still prints the schema and writes nothing.
+
+### Q18.1 · The shape: `Demo` and `Edges`, then `geng fmt`'s layout
+
+§Q13 and §Q14 wrote `Demo` and `Edges` by hand in K5's shape, to be what the
+generator writes. They were fixed before a line of the generator existed, so
+they were its expectation (D68). The generator follows them in every choice K5
+leaves open. Top-level enums come before messages, and inside a message its
+enums come before its messages, which is `Proto.Schema`'s order. A declaration's
+types precede its values. A record lists fields in declaration order, with a
+`oneof` where its first member is. The encoder lists fields by number.
+
+**On its first run, the generated `Demo` and `Edges` differed from the
+hand-written ones in two places.** One was the doc comment, since the
+hand-written files explained themselves and a generated one says only where it
+came from. The other was `defaultShape_Point`, which the hand-written `Demo`
+put on one line. Every declaration, name, type and expression matched.
+
+**D189: generated code is `geng fmt`'s fixed point.** Run over the generated
+modules, `geng fmt` changed two things: every exposing list, and every record or
+list with one entry. It sorts an exposing list with one name a line, where the
+hand-written files grouped them by declaration, and it puts a one-entry record or
+list on one line. A project whose CI runs `geng fmt --check` over `src/` would
+fail on a module it did not write and must not edit. So the generator writes
+that layout. `Demo` and `Edges` in the corpus are now its output, and what
+their doc comments explained moved to their `Case.gren` and `.proto` files.
+`proto.py` runs `geng fmt --check` over everything it generates, `v5.proto`'s
+3,771 lines included.
+
+**Gren refuses a negative pattern**, measured: `-1 ->` in a `when` is "It is not
+possible to pattern match on negative numbers at this time". So an enum decoder
+matches its non-negative values in the `when` and tests the negative ones with
+`if` in the wildcard branch. `corpus/proto/accept/lexical.proto`'s `Signs` has
+`-1` and `-2^31`. A probe wrote each value and read it back, and all four came
+back, plus `Signs_Unrecognized -2`.
+
+### Q18.2 · What it refuses (D182)
+
+A name that mangles to what another declaration's name mangles to is refused,
+and so is a name that mangles to something that is not a Geng name. The
+refusal is at the second declaration and names the first. There are four
+namespaces: types, which are messages, enums and `oneof`s; constructors, which
+are messages, enum values, the constructor for numbers an enum does not name,
+and `oneof` members; each message's record fields; and the values, which follow
+from the types.
+
+| file | refusals | holds |
+|---|---|---|
+| `reject/mangling` | 10 | a nested message against a `oneof` member (`Shape_Point`) and against a `oneof` (`Outer_Inner`); `foo_bar` against `FooBar`; `COLOR_RED` against a message `ColorRed`; a nested enum value against a `oneof` member (`Expr_Lit`); a `oneof` against a field (`fooBar`); two enums whose names differ in case, colliding as types, as values and as unrecognized-number constructors |
+| `reject/unnamed` | 5 | a message `_9Lives`, fields `_` and `__2`, an enum value `_1`, a `oneof` `_3` |
+| `reject/nothing` | 1 | a file declaring no message and no enum, which has no module to generate |
+
+`protoc` accepts all three, and each says so on its first line. The refusals
+were written before the first run. **Two of them were wrong**, and the
+generator was right. They expected a top-level message `Outer_Inner` to collide
+with the nested `Outer.Inner`, and a message `Level_Unrecognized` with enum
+`Level`'s unrecognized-number constructor. K5 capitalizes every `_`-separated
+part, so those names become `OuterInner` and `LevelUnrecognized`. An underscore
+in a Geng type name only ever means nesting, which is why K5 wrote the rule
+that way. Those two cases were replaced with collisions K5 does allow, and the
+replacements matched.
+
+`proto.py` now runs a refused file as a user generates it, with `--output`
+rather than `--describe`, so the reader's refusals and these come out the same
+way. The reader's 25 expectations did not change.
+
+### Q18.3 · Gate 1: Core through the generated codec
+
+`harness/wire.py` has a sixth check. It generates `v5.proto`'s module, compiles
+it with `harness/wire-codec/Main.gren` on `geng-hs`, and runs it over every
+distinct module check 1 decoded and every file of check 3. For each file, the
+program prints what a plain `decode` makes of the bytes after the header
+(`round-trip`, `re-encoding differs`, or the refusal) and what `canonical` says.
+
+**All 149 distinct modules round-trip and are canonical**, on the first run.
+
+**Check 3's files split the way §Q2's table said they would.** `GENG_SAYS` in
+`wire.py` holds the expected answer for all 23 files, offsets included. They were
+worked from the bytes before the program ran, and every one matched:
+
+| §Q2's layer | files | what the generated codec says |
+|---|---|---|
+| the header | `bad-magic`, `future-version`, `non-minimal-varint` | `header`, and nothing else is tried |
+| U | `unknown-field`, `wrong-wire-type` | a plain decode keeps the field and writes the same bytes back; `canonical` refuses `UnknownField` at the tag |
+| R | `out-of-order`, `repeated-singular`, `present-with-default`, `unpacked-repeated-scalar`, `empty-packed-field` | the re-encoding differs; `canonical` names `FieldOutOfOrder`, `FieldRepeated`, `DefaultWritten`, `NotPacked` and `EmptyPacked` at the offending tag |
+| D | `truncated-submessage` | both refuse, `InputEnded` at byte 13 |
+| S, and the Haskell-only four | `missing-required`, the six table files, `index-past-the-table`, `name-index-past-the-table`, `type-index-past-the-table`, `span-delta-before-the-file`, and the valid minimum | round-trip and canonical: only the Core layer can refuse them |
+
+`wrong-wire-type` names `UnknownField { number = 4, wireType = 0 }`. A known
+field number with the wrong wire type counts as an unknown field (§Q13 item 5),
+which is the Haskell reader's "wrong wire type" said the conforming way.
+
+**Speed**, at last on something large enough (§Q13 left it unmeasured). Five
+decodes of the 149 modules, 1,259,112 bytes after their headers, three runs
+each:
+
+| reader | time |
+|---|---|
+| generated, `--optimize` | 2.014–2.024 s |
+| generated, dev | 2.159–2.176 s |
+| `wire.py`'s Python decoder, same files | 4.02–4.07 s |
+
+That is about 3.1 MB/s. §Q4's schema-free walker read 5.3 MB/s and built
+nothing. The Python row is not like for like: `wire.py` also takes its census and
+checks the tables' invariants. `canonical` was not timed here. §Q16.4 measured it
+at about 2.3 times a decode on `Demo`.
+
+### Q18.4 · Not done, and why
+
+- **The Core layer** (§Q8 step 6): the header beyond magic and version, the
+  required submessages, a `oneof` with no member, and the three tables' order
+  and indices. It is `Core.Wire.Decode`'s non-protobuf half, written by hand
+  over the generated types, and it is what turns check 6's twelve accepted files
+  into refusals.
+- **Paths are not in the corpus**, since `proto.py` runs each file from its own
+  directory. They were checked by hand, seven ways: a relative, an absolute and
+  a `..` path to a file below the current directory, a proto path with `./` and a
+  trailing `/`, an absolute proto path with a relative file and the reverse, and
+  two files outside their proto path, which are refused. The first build
+  compared the paths as written and refused the absolute one; the check found
+  that, and it was fixed before this was written.
+- **`import`**, still refused (D186), and with it more than one module per run
+  that refer to each other. User schemas are step 7.
+
+**The gates.** All eight pass, in 551 s. `run.py` has 495 case-runs: 417 pass,
+19 diverge as recorded, 59 skip. `proto.py` checks 31 where it checked 26: three
+new refused files, and the `fmt` and compile checks. `core-golden.py` checks 76
+and no digest moved. The regenerated `Demo` and `Edges` differ from the
+hand-written ones only in their doc comments and layout, which Core does not
+carry. `wire.py`'s `SIZES.txt` moved by one byte in 1,259,112: `Demo`'s layout
+moved its span deltas, and a delta is a varint whose length depends on the
+number.

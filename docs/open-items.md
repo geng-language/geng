@@ -3586,6 +3586,12 @@ referenced rather than repeated.
       what it does not read yet, and matches `protoc`'s descriptor on
       `v5.proto`. `harness/proto.py` is the eighth gate. Next is step 5, the
       generator, first run on `v5.proto`.*
+      *2026-09-14, §Q18: step 5 is done. `geng protobuf --output=DIR` writes a
+      module per file (`Proto.Generate`, D189, D190), refuses D182's
+      collisions, and writes `Demo` and `Edges` as they were written by hand.
+      Its `v5.proto` module round-trips all 149 corpus modules and gives
+      `wire.py`'s authored files the answers written for them, as `wire.py`'s
+      sixth check. Next is step 6, the Core layer over the generated types.*
 - [ ] **`geng protobuf` refuses `packed = false` and `allow_alias = true`**
       (D188, `m1b-protobuf.md` §Q17.1). `protoc` accepts both. The first needs an
       encoder that writes a repeated number unpacked, which D181's table does not

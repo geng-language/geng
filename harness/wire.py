@@ -18,7 +18,7 @@ free), while this one reads records in stream order and checks the ordering
 afterwards. Two implementations that agree by construction would prove nothing;
 these do not.
 
-Five checks, and two of them are reports rather than pass/fail:
+Six checks, and two of them are reports rather than pass/fail:
 
   1. **Schema agreement.** Every `.corepb` the fork writes decodes here, using
      the schema and nothing else. A tag that drifted between `v5.proto` and
@@ -48,6 +48,13 @@ Five checks, and two of them are reports rather than pass/fail:
      appear. `Core.Lower.Expression` emits no `EPrim` and none of the four
      specialization nodes, so "the round-trip passes" must not be read as "the
      codec is exercised" — this report is what stops it being.
+  6. **The generated codec** (`docs/m1b-protobuf.md` §Q6 gate 1, §Q18). A third
+     codec, the one `geng protobuf` writes from `v5.proto`, compiled with
+     `harness/wire-codec/Main.gren` on `geng-hs`. Every distinct module must
+     decode, encode back to the same bytes, and pass `canonical`; each file of
+     check 3 must get the answer `GENG_SAYS` authors for it. That is M2's reader
+     of Core, less the Core layer (§Q8 step 6), which is why the files only that
+     layer can refuse are accepted here.
 
 The whole-program half of the serializer's gate is not here: it is
 `harness/run.py`'s `geng-hs-wire` target (D90), which runs the corpus through
@@ -75,6 +82,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 SCHEMA = REPO / "schema" / "geng" / "core" / "v5.proto"
+CODEC = HERE / "wire-codec"
 OUT = HERE / "wire"
 WORK = Path(tempfile.gettempdir()) / "geng-wire"
 
@@ -991,6 +999,42 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
 ]
 
 
+# What the generated codec says about each of check 3's files: `PLAIN | STRICT`,
+# as `harness/wire-codec/Main.gren` prints them. Authored before the codec first
+# ran (D68), from §Q2's table of which layer refuses what: the header and the
+# Core layer's rules are not protobuf's, so a file that breaks only those
+# round-trips and is canonical; U and R are `canonical`'s refusals, and a plain
+# decode keeps the unknown field or writes the value back differently; D is a
+# refusal from both. The offsets count from the start of the file, header
+# included, and were worked from the bytes above.
+ACCEPTED = "round-trip | canonical"
+GENG_SAYS = {
+    "bad-magic": "header",
+    "future-version": "header",
+    "non-minimal-varint": "header",
+    "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 15, wireType = 2 } }",
+    "out-of-order": "re-encoding differs | { offset = 13, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) }",
+    "repeated-singular": "re-encoding differs | { offset = 11, rule = NotCanonical (FieldRepeated 4) }",
+    "present-with-default": "re-encoding differs | { offset = 11, rule = NotCanonical (DefaultWritten 1) }",
+    "wrong-wire-type": "round-trip | { offset = 9, rule = UnknownField { number = 4, wireType = 0 } }",
+    "missing-required": ACCEPTED,
+    "truncated-submessage": "{ offset = 13, rule = InputEnded } | { offset = 13, rule = InputEnded }",
+    "table-out-of-order": ACCEPTED,
+    "table-duplicate": ACCEPTED,
+    "table-empty-entry": ACCEPTED,
+    "index-past-the-table": ACCEPTED,
+    "name-table-out-of-order": ACCEPTED,
+    "name-index-past-the-table": ACCEPTED,
+    "type-table-out-of-order": ACCEPTED,
+    "type-table-forward-reference": ACCEPTED,
+    "type-index-past-the-table": ACCEPTED,
+    "span-delta-before-the-file": ACCEPTED,
+    "unpacked-repeated-scalar": "re-encoding differs | { offset = 13, rule = NotCanonical (NotPacked 1) }",
+    "empty-packed-field": "re-encoding differs | { offset = 13, rule = NotCanonical (EmptyPacked 1) }",
+    "valid": ACCEPTED,
+}
+
+
 # --------------------------------------------------------------------------
 # producing the files
 
@@ -1039,6 +1083,51 @@ class Compiler:
         if proc.returncode != 0:
             out_text = (proc.stderr + proc.stdout).decode("utf-8", "replace")
             raise RuntimeError(f"{case.name} did not compile:\n{out_text}")
+
+
+def build_codec(harness) -> Path:
+    """`geng protobuf`'s codec for `v5.proto`, compiled with the program that
+    drives it. Check 6."""
+    target = harness.TARGETS["geng-hs"]
+    project = WORK / "codec"
+    shutil.rmtree(project, ignore_errors=True)
+    (project / "src").mkdir(parents=True)
+    (project / "gren.json").write_text(json.dumps(target.shell(), indent=4) + "\n")
+    shutil.copyfile(CODEC / "Main.gren", project / "src" / "Main.gren")
+    steps = [
+        (
+            target.gren()
+            + ["protobuf", "--proto-path=schema", f"--output={project / 'src'}", str(SCHEMA.relative_to(REPO))],
+            REPO,
+        ),
+        (target.compile_cmd("Main", "app"), project),
+    ]
+    for cmd, cwd in steps:
+        proc = subprocess.run(cmd, cwd=cwd, env=target.env(), capture_output=True, timeout=900)
+        if proc.returncode != 0:
+            raise RuntimeError(
+                f"{' '.join(cmd[:3])} failed:\n" + (proc.stdout + proc.stderr).decode("utf-8", "replace")
+            )
+    return project / "app"
+
+
+def codec_says(harness, app: Path, paths: list[Path]) -> dict[str, str]:
+    """What the generated codec prints for each file, keyed by path."""
+    target = harness.TARGETS["geng-hs"]
+    proc = subprocess.run(
+        target.run_cmd(str(app)) + ["check", *map(str, paths)],
+        env=target.env(),
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    if proc.returncode != 0 or proc.stderr:
+        raise RuntimeError(f"the generated codec exited {proc.returncode}:\n{proc.stderr}")
+    said = {}
+    for line in proc.stdout.splitlines():
+        name, _, rest = line.partition(" ")
+        said[name] = rest
+    return said
 
 
 def gren_reads(path: Path) -> tuple[int, str]:
@@ -1244,6 +1333,7 @@ def main() -> int:
     census = Census()
     failures: list[str] = []
     seen_digests: set[str] = set()
+    distinct: list[Path] = []
     modules = 0
     text_bytes = 0
 
@@ -1274,6 +1364,7 @@ def main() -> int:
             if digest in seen_digests:
                 continue
             seen_digests.add(digest)
+            distinct.append(path)
             modules += 1
             try:
                 decoded = decode_file(schema, data, census)
@@ -1334,6 +1425,28 @@ def main() -> int:
         f"{len(MALFORMED)} malformed files refused by the Haskell reader, "
         f"{both} of them by this one too"
     )
+
+    # check 6
+    try:
+        app = build_codec(harness)
+        malformed = [bad / "valid.corepb"] + [bad / f"{name}.corepb" for name, _, _, _ in MALFORMED]
+        said = codec_says(harness, app, distinct + malformed)
+        for path in distinct:
+            got = said.get(str(path))
+            if got != ACCEPTED:
+                failures.append(f"generated codec: {path.parent.name}/{path.name}: {got}")
+        for path in malformed:
+            want = GENG_SAYS.get(path.stem)
+            got = said.get(str(path))
+            if got != want:
+                failures.append(f"generated codec: malformed/{path.stem}: said {got!r}, wanted {want!r}")
+        refused = sum(1 for p in malformed if said.get(str(p)) != ACCEPTED)
+        print(
+            f"the generated codec: {len(distinct)} modules round-trip and are canonical; "
+            f"of {len(malformed)} authored files it refuses {refused}"
+        )
+    except RuntimeError as exc:
+        failures.append(f"generated codec: {exc}")
 
     # the reports
     OUT.mkdir(parents=True, exist_ok=True)

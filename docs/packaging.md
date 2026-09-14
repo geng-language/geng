@@ -129,9 +129,10 @@ own structure exactly, since protoc already rejects import cycles between files.
 ### The mangling
 
 *Completed 2026-09-13 as D180–D182 (`m1b-protobuf.md` §Q12), from §Q3's list of
-what the first table left out. `corpus/accept/protobuf-messages` holds a module
+what the first table left out. `corpus/accept/protobuf-messages` held a module
 written by hand to these rows, compiled and run on every `geng-*` target, until
-the generator writes it.*
+the generator wrote it. Since 2026-09-14 (§Q18) `geng protobuf` writes it, and
+`harness/proto.py` compares the two. Its layout is `geng fmt`'s (D189).*
 
 **Names** (D176, D182):
 
@@ -581,6 +582,8 @@ editors.
   *Until the generator exists, `corpus/accept/protobuf-messages` holds the rows
   it can by hand: a nested message and enum, a `oneof`, `optional`, two maps,
   recursion three ways and the unknown fields (`m1b-protobuf.md` §Q13).*
+  *2026-09-14 (§Q18): the generator writes that module now, and
+  `corpus/proto/reject/mangling.proto` holds D182's collisions.*
 - **`geng diff` teaching**: adding a function field to a transparent record is
   reported as a breaking change to its class set (`classes.md` §7).
 - `corpus/reject/package-name-mismatch` — a `geng.toml` whose `name` path does

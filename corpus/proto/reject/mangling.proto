@@ -1,0 +1,65 @@
+// protoc: accepts
+// Each declaration here is proto3 that protoc accepts, and becomes a Geng name
+// another declaration also becomes (K5, D182). The second of the two is refused,
+// naming the first; neither is renamed.
+syntax = "proto3";
+package mangling;
+
+// A nested message and a oneof member of the same name: both `Shape_Point`.
+message Shape {
+  message Point {
+    sint32 x = 1;
+  }
+  oneof body {
+    Point point = 1;
+  }
+}
+
+// A nested message and a oneof of the same name: both the type `Outer_Inner`.
+message Outer {
+  message Inner {}
+  oneof inner {
+    string x = 1;
+  }
+}
+
+// Two top-level messages whose names differ by an underscore: both `FooBar`.
+message foo_bar {}
+message FooBar {}
+
+// An enum value, and a message whose name is the value's constructor.
+enum Color {
+  COLOR_UNSPECIFIED = 0;
+  COLOR_RED = 1;
+}
+message ColorRed {}
+
+// A nested enum's value and a oneof member, both `Expr_Lit`.
+message Expr {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    LIT = 1;
+  }
+  oneof node {
+    string lit = 2;
+  }
+}
+
+// A oneof and a field with one record field name, `fooBar`.
+message Record {
+  oneof foo_bar {
+    string a = 1;
+  }
+  string fooBar = 2;
+}
+
+// Two enums whose names differ in case, so their types, their values and their
+// constructors for unrecognized numbers all collide.
+message Cases {
+  enum Loud {
+    LOUD_ZERO = 0;
+  }
+  enum loud {
+    loud_zero = 0;
+  }
+}

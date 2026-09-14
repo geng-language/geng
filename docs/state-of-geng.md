@@ -356,7 +356,9 @@ reads Core through a Geng decoder. K5 says that decoder is what `geng protobuf`
 generates, and C10 says what it produces must match the Haskell bytes exactly.
 So `geng protobuf` and a Geng protobuf runtime library (varints, tags,
 length-delimited fields over `Bytes`) have to exist before M2 starts. **The
-runtime is built; the generator is not.** The survey is `m1b-protobuf.md`,
+runtime is built; the generator is not.** *(2026-09-14: the generator is built
+too, `m1b-protobuf.md` §Q18. Its `v5.proto` codec round-trips every corpus
+module, and what is left of M2's reader is the Core layer.)* The survey is `m1b-protobuf.md`,
 written 2026-09-13, and D175–D179 decided its questions. Steps 1–3 are done:
 `core`'s `Bytes` defects, K5's table, and `geng/protobuf` in `packages/protobuf`
 (§Q13), held by two corpus cases on every fork target. Next are the `.proto`
