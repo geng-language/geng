@@ -34,8 +34,8 @@ corpus entry changes colour on its own.
 | `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | not yet filed |
-| `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | — | not yet filed |
-| `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | — | not yet filed |
+| `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | not yet filed |
+| `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | not yet filed |
 
 All twenty-four were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Sixteen have been filed and eight have not. Two

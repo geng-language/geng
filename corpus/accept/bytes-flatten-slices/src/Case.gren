@@ -1,0 +1,58 @@
+module Case exposing (results)
+
+{-| Joining slices joins the slices (D179).
+
+`docs/m1b-protobuf.md` §Q4, and upstream as core#137. A slice from
+`Bytes.Decode.bytes` shares its parent's buffer at a non-zero offset. Stock
+`core` 7.4.2's `flatten` copies the right number of bytes from the start of the
+buffer, so it returns the parent's first bytes instead of the slice's. D177
+keeps a message's unknown fields as slices and writes them back, which is this
+operation. `Bytes.Encode.bytes` reads through the view and was already right;
+its rows protect that.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+
+
+whole : Bytes
+whole =
+    Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 [ 1, 2, 3, 4, 5, 6 ]))
+
+
+{-| `[1, 2]`, `[3, 4]` and `[5, 6]`, all three views onto `whole`. -}
+pieces : { first : Bytes, middle : Bytes, last : Bytes }
+pieces =
+    Decode.decode (Decode.map3 (\a b c -> { first = a, middle = b, last = c }) (Decode.bytes 2) (Decode.bytes 2) (Decode.bytes 2)) whole
+        |> Maybe.withDefault { first = Bytes.empty, middle = Bytes.empty, last = Bytes.empty }
+
+
+ints : Bytes -> String
+ints bytes =
+    Decode.decode
+        (Decode.loop []
+            (\acc ->
+                if Array.length acc == Bytes.length bytes then
+                    Decode.succeed (Decode.Done acc)
+
+                else
+                    Decode.map (\b -> Decode.Loop (Array.pushLast b acc)) Decode.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.map (\acc -> "[" ++ String.join ", " (Array.map String.fromInt acc) ++ "]")
+        |> Maybe.withDefault "?"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "the last slice", value = ints pieces.last }
+    , { name = "flatten [last]", value = ints (Bytes.flatten [ pieces.last ]) }
+    , { name = "flatten [last, first]", value = ints (Bytes.flatten [ pieces.last, pieces.first ]) }
+    , { name = "flatten [middle, whole]", value = ints (Bytes.flatten [ pieces.middle, whole ]) }
+    , { name = "flatten []", value = ints (Bytes.flatten []) }
+    , { name = "encode (bytes last)", value = ints (Encode.encode (Encode.bytes pieces.last)) }
+    , { name = "encode (sequence [bytes last, bytes middle])", value = ints (Encode.encode (Encode.sequence [ Encode.bytes pieces.last, Encode.bytes pieces.middle ])) }
+    ]

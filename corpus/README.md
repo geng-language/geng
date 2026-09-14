@@ -130,6 +130,14 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `reject/literal-pattern-at-a-float` | D172, D154; `m1b-classes.md` §G49.7 | skipped on stock — needs classes; stock refuses it too, as a type mismatch |
 | `reject/negative-literal-pattern` | D86; `syntax.md` S5; `m1b-int.md` §I20 | rejected by both parsers, error text recorded |
 | `reject/binding-used-at-two-widths` | D157; `classes.md` §0.3; `m1b-classes.md` §G50 | skipped on stock — needs D2's types |
+| `accept/bytes-decode-fail` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.fail` throws past `decode` and the program dies printing nothing, exit 0. Reported in `docs/upstream/core-bytes-decode-fail-crashes.md`, not yet filed |
+| `accept/bytes-decode-slice-bounds` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.bytes` on a slice reads on into the parent's bytes. Reported in `docs/upstream/core-bytes-decode-bytes-reads-past-its-input.md`, not yet filed |
+| `accept/bytes-flatten-slices` | D179, D177; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.flatten` copies a slice from the start of its buffer; [core#137](https://github.com/gren-lang/core/issues/137) |
+
+*Recounted 2026-09-13 with `ls`, when the three `bytes-` rows were added: **65**
+accept cases, **27** rejections and **18** divergence records. The paragraphs
+below are the earlier counts and are left as they were written; the table had
+fallen behind the directory between them.*
 
 Twelve of the fifty-two accept cases diverge from stock, which is the point:
 they are the M1b work list written as tests that change colour when the work

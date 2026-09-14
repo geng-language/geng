@@ -1,0 +1,240 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+distance : Bytes.Decode.Decoder String.String
+distance =
+  app
+    Basics.apR
+    Bytes.Decode.unsignedInt8
+    app
+      Bytes.Decode.andThen
+      \tag ->
+        case
+          tag
+        of
+          0i32 ->
+            app
+              Bytes.Decode.map
+              \$0 ->
+                "yards"
+              app
+                Bytes.Decode.float32
+                Bytes.BE#1
+          1i32 ->
+            app
+              Bytes.Decode.map
+              \$0 ->
+                "meters"
+              app
+                Bytes.Decode.float32
+                Bytes.BE#1
+          _ ->
+            Bytes.Decode.fail
+
+
+input : (Array.Array Basics.Int -> Bytes.Bytes)
+input =
+  \ints ->
+    app
+      Bytes.Encode.encode
+      app
+        Bytes.Encode.sequence
+        app
+          Array.map
+          Bytes.Encode.unsignedInt8
+          ints
+
+message : Bytes.Decode.Decoder String.String
+message =
+  app
+    Basics.apR
+    Bytes.Decode.unsignedInt8
+    app
+      Bytes.Decode.andThen
+      \b ->
+        case
+          app
+            Basics.$i$Eq$Int$eq
+            b
+            8i32
+        of
+          Basics.True#0 ->
+            app
+              Bytes.Decode.map
+              \n ->
+                app
+                  String.$i$Appendable$String$append
+                  "message "
+                  app
+                    String.fromInt
+                    n
+              Bytes.Decode.unsignedInt8
+          Basics.False#1 ->
+            Bytes.Decode.fail
+
+
+field : Bytes.Decode.Decoder String.String
+field =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Bytes.Decode.unsignedInt8
+      app
+        Bytes.Decode.andThen
+        Bytes.Decode.bytes
+    app
+      Bytes.Decode.map
+      \payload ->
+        case
+          app
+            Bytes.Decode.decode
+            Case.message
+            payload
+        of
+          (Maybe.Just#0 m) ->
+            m
+          Maybe.Nothing#1 ->
+            app
+              String.$i$Appendable$String$append
+              "text of "
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Bytes.length
+                    payload
+                " bytes"
+
+
+show : (Maybe.Maybe String.String -> String.String)
+show =
+  \result ->
+    case
+      result
+    of
+      (Maybe.Just#0 s) ->
+        app
+          String.$i$Appendable$String$append
+          "Just "
+          s
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "known tag"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            Case.distance
+            app
+              Case.input
+              array
+                0i32
+                63i32
+                192i32
+                0i32
+                0i32
+    record
+      .name =
+        "known tag, input too short"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            Case.distance
+            app
+              Case.input
+              array
+                1i32
+    record
+      .name =
+        "unknown tag"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            Case.distance
+            app
+              Case.input
+              array
+                7i32
+                63i32
+                192i32
+                0i32
+                0i32
+    record
+      .name =
+        "fail on no input"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            Bytes.Decode.fail
+            Bytes.empty
+    record
+      .name =
+        "fail after a successful read"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map2
+              \$0, s ->
+                s
+              Bytes.Decode.unsignedInt8
+              Bytes.Decode.fail
+            app
+              Case.input
+              array
+                1i32
+                2i32
+    record
+      .name =
+        "a payload that is a message"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            Case.field
+            app
+              Case.input
+              array
+                2i32
+                8i32
+                5i32
+    record
+      .name =
+        "a payload that is not, falling back"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            Case.field
+            app
+              Case.input
+              array
+                2i32
+                97i32
+                98i32
+

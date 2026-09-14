@@ -351,7 +351,8 @@ reads Core through a Geng decoder. K5 says that decoder is what `geng protobuf`
 generates, and C10 says what it produces must match the Haskell bytes exactly.
 So `geng protobuf` and a Geng protobuf runtime library (varints, tags,
 length-delimited fields over `Bytes`) have to exist before M2 starts. **Neither
-is built.** The survey is `m1b-protobuf.md`, written 2026-09-13.
+is built.** The survey is `m1b-protobuf.md`, written 2026-09-13; D175–D179
+decided its questions, and step 1 (`core`'s `Bytes` defects) is done.
 
 **An open question the brief will have to settle.** B4 says the generator's
 output must satisfy Core's profile, including the hard error on an unknown
@@ -624,7 +625,7 @@ M1b, not built:
 | `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | not started |
 | `@extern`, and deleting the kernel splicer | D45 | 15 kernel files remain |
 | Moving `Crypto`/`Stream`/`Process` out of `core`, adding `Console` | D34 | not started |
-| `geng protobuf` and a Geng protobuf runtime | K5 | surveyed (`m1b-protobuf.md` §Q1–§Q9), nothing built. **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
+| `geng protobuf` and a Geng protobuf runtime | K5, D175–D179 | surveyed and decided (`m1b-protobuf.md`); step 1, the `Bytes` fixes, is done (§Q11). **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
 | Hand-porting gren-argparse, gren-unit-node, gren-toml | D23 | not started |
 | fdlibm | A9 | not started |
 | `@prim` tables for strings, bytes, arrays, the transient, `Task` and `Source` | C13 | each is a design question, not transcription |

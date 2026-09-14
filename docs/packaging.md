@@ -135,18 +135,21 @@ own structure exactly, since protoc already rejects import cycles between files.
 | message `MyMsg` | `type alias MyMsg` (or `type` where a oneof requires it) in that module |
 | nested message `MyMsg.Inner` | `MyMsg_Inner`, flattened — Geng has no nested type names |
 | enum `MyEnum` | `type MyEnum` |
-| enum value `MY_ENUM_FOO_BAR` | constructor `FooBar` — the conventional enum-name prefix is stripped, then `PascalCase` |
+| enum value `MY_ENUM_FOO_BAR` | constructor `MyEnumFooBar` — the proto name in `PascalCase`, prefix kept (D176) |
+| nested enum value `MyMsg.MY_ENUM_FOO` | `MyMsg_MyEnumFoo` |
+| an enum value the schema does not name | `MyEnum_Unrecognized Int` (D176) |
 | field `my_field` | record field `myField` |
 | any name colliding with a Geng keyword | trailing underscore |
 | generated per message | `decoder`, `encoder`, `default` |
 
-*Surveyed 2026-09-13 (`m1b-protobuf.md` §Q3):* the enum-value row is wrong
-as written. Protobuf does not scope enum values by their enum, which is why its
+*Surveyed 2026-09-13 (`m1b-protobuf.md` §Q3):* the enum-value row was wrong
+as first written, and D176 replaced it. Protobuf does not scope enum values by their enum, which is why its
 style guide requires the prefix and an `_UNSPECIFIED` zero value. So two such
 enums in one file both strip to `Unspecified`, and the fork refuses the module
 with a NAME CLASH. §Q3 also lists the constructs this table does not cover yet
 (`optional`, open enums, `map`, nested enums, the module name when path and
-`package` disagree, unknown fields). §Q7 has the proposed answers.
+`package` disagree, unknown fields). D175–D178 answer four of §Q7's questions;
+what is still open is the rest of §Q3's table and the `-0.0` default.
 
 Sized integer types (`DESIGN.md` §3.1) remove the other half of the problem:
 `int32`, `int64`, `uint32`, `uint64`, `fixed32`, `fixed64` stop needing library

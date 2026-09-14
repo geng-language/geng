@@ -1,0 +1,18 @@
+# targets: stock-gren
+# why: `_Bytes_flatten` builds `new Uint8Array(arrayOfBytes[i].buffer)` and
+# copies `byteLength` bytes from index 0, so for a slice at a non-zero offset it
+# copies the right number of bytes from the wrong place: the start of the parent.
+# `flatten [last]` is `[1, 2]` where the slice is `[5, 6]`. `Bytes.Encode.bytes`
+# reads through the view with `getUint32` and `getUint8`, and is right.
+#
+# Upstream: core#137, already open: https://github.com/gren-lang/core/issues/137
+# resolved-by: never for stock unless core#137 is fixed; done in the fork
+# 2026-09-13 (`m1b-protobuf.md` §Q11, D179). Each input is copied with
+# `Uint8Array.set` from a view carrying its own `byteOffset`.
+the last slice = [5, 6]
+flatten [last] = [1, 2]
+flatten [last, first] = [1, 2, 1, 2]
+flatten [middle, whole] = [1, 2, 1, 2, 3, 4, 5, 6]
+flatten [] = []
+encode (bytes last) = [5, 6]
+encode (sequence [bytes last, bytes middle]) = [5, 6, 3, 4]

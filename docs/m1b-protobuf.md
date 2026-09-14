@@ -1,6 +1,7 @@
 # `geng protobuf`, and a Geng protobuf runtime
 
-Status: **survey §Q1–§Q9, written 2026-09-13.** Nothing is built. §Q1–§Q9
+Status: **survey §Q1–§Q9, written 2026-09-13; §Q7 decided the same day as
+D175–D179 (§Q10).** Step 1 of §Q8 is §Q11. §Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
 steps are §Q8.
@@ -424,3 +425,75 @@ Three gates are available. They are ordered by what they cost to stand up.
 | `corpus/accept/proto-mutual-recursion` | K6's, unchanged: two messages in one file that refer to each other |
 | `corpus/accept/proto-mangling` | K6's, with §Q3's rows added: two enums with `_UNSPECIFIED`, a nested enum, a keyword, `optional`, a `map` |
 | the `wire.py` third-codec check | §Q6 gate 1, as a check in the existing gate rather than a new harness |
+
+---
+
+## Q10 · The decisions, taken 2026-09-13
+
+§Q7's leanings were accepted as written.
+
+- **D175** — §Q7.1. The generated codec is ordinary proto3; `canonical` is the
+  profile, checked beside it; Core's reader is `canonical` and a hand-written
+  Core layer.
+- **D176** — §Q7.2 and §Q7.4. Enum constructors keep the prefix, and each enum
+  has an `_Unrecognized Int` constructor. K5's table is amended.
+- **D177** — §Q7.3. Unknown fields are preserved, which puts D179's `flatten`
+  fix ahead of it.
+- **D178** — §Q7.6. Proto3 binary only, for M1b.
+- **D179** — §Q7.7. The three `Bytes` defects are fixed in the fork first.
+
+§Q7.5, the `-0.0` default, is a measurement rather than a decision. It is
+still owed, and it goes into K5 when the generator's encoder is written.
+
+## Q11 · Step 1 · `core`'s `Bytes` defects are fixed — **DONE, 2026-09-13**
+
+D179, in `vendor/gren-lang/core/src/Gren/Kernel/Bytes.js`. It is 20 lines added and 9 removed in the
+kernel and no Geng source, so no signature and no Core changed.
+
+| defect | before | now |
+|---|---|---|
+| `Decode.fail` | `throw 0`, which `_Bytes_decode` rethrew because it catches only a `RangeError` | throws a sentinel object that `_Bytes_decode` answers `Nothing` for, beside `RangeError`. Anything else is still rethrown, which is what core#47 wanted |
+| `Decode.bytes` | `new DataView(bytes.buffer, bytes.byteOffset + offset, len)`, bounded by the whole buffer | the length is checked against the view being read first, and a request past it is the `RangeError` `decode` already handles |
+| `flatten` | copied `byteLength` bytes from index 0 of each input's buffer | each input is copied with `Uint8Array.set` from a view carrying its own `byteOffset` |
+
+**The corpus cases are §Q9's first three**, and each was checked in both
+directions. With the fork's kernel restored to what it was, all three fail on
+`geng-hs`. With the fix, all three pass on the four `geng-*` targets, in dev
+mode and under `--optimize`. `stock-gren` is recorded in each `divergence.txt`:
+
+- `accept/bytes-decode-fail`: stock dies building `results`, prints nothing,
+  writes `0` to stderr and exits 0.
+- `accept/bytes-decode-slice-bounds`: `bytes 4` of the three-byte body is
+  `[10, 20, 30, 2]`, `bytes 2, then bytes 2` is `[30, 2]`, and `bytes 2` of a
+  one-byte slice is `[10, 20]`. `bytes -1` and four `unsignedInt8` reads are
+  `Nothing` on stock too, which is why those rows are there.
+- `accept/bytes-flatten-slices`: `flatten [last]` is `[1, 2]`, where the slice
+  is `[5, 6]`. `Encode.bytes` of the same slice is right on stock, because
+  `_Bytes_write_bytes` reads through the view, and its rows protect that.
+
+**`Bytes.fromString` was checked and left alone.** It builds its view from
+`TextEncoder`'s `.buffer` with no offset, which would have the same defect if
+the encoder handed back a pooled buffer. On node 22 it does not: the offset is
+0 and the buffer length is the byte length, for strings of 0, 3 and 5,000
+characters.
+
+**An audit of every `.buffer` in the kernels** found two more sites of the same
+kind. Neither is reproduced and neither is protobuf's, so they are registered
+(`open-items.md`) rather than fixed here:
+
+- `core`'s `Platform.js`, in five places, copies an outgoing or incoming `Bytes`
+  with `value.buffer.slice()`. That copies the whole buffer and drops the view's
+  offset and length, so a slice sent through a port or given as flags would
+  arrive as its parent. Ports leave with P3, which may make this moot.
+- `node`'s `HttpClient.js` sends a request body through
+  `new Uint8Array(bytes.buffer)`, with the same loss.
+
+Every other `.buffer` in `core`'s and `node`'s kernels (`Stream`, `ChildProcess`,
+`HttpServer`, `WebSocketServer`, `FileSystem`, `Crypto`) passes `byteOffset` and
+`byteLength`, or builds a fresh buffer.
+
+**Not done in this step, and moved to step 3.** §Q8's step 1 also suggested
+adding the runtime's other needs to `core`: 64-bit reads and writes, `Float32`,
+and a failure that carries a reason. Those are API additions rather than
+defects, and what shape they take is clearer once the runtime library is being
+written against them.

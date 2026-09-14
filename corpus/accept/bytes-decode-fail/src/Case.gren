@@ -1,0 +1,90 @@
+module Case exposing (results)
+
+{-| `Bytes.Decode.fail` makes `Bytes.Decode.decode` answer `Nothing` (D179).
+
+`docs/m1b-protobuf.md` §Q4. `fail`'s own documentation shows it choosing a
+decoder by a tag byte and failing on an unknown tag. Stock `core` 7.4.2 throws
+from `fail` and catches only a `RangeError` in `decode`, so the program dies
+instead. The first rows are that example. The last two are the shape a protobuf
+decoder needs: try a payload as a message, and fall back when that fails.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+
+
+input : Array Int -> Bytes
+input ints =
+    Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 ints))
+
+
+{-| `fail`'s documented example: a tag byte, then a float for the known tags. -}
+distance : Decode.Decoder String
+distance =
+    Decode.unsignedInt8
+        |> Decode.andThen
+            (\tag ->
+                when tag is
+                    0 ->
+                        Decode.map (\_ -> "yards") (Decode.float32 Bytes.BE)
+
+                    1 ->
+                        Decode.map (\_ -> "meters") (Decode.float32 Bytes.BE)
+
+                    _ ->
+                        Decode.fail
+            )
+
+
+{-| A payload that is a message only if its first byte is 0x08. -}
+message : Decode.Decoder String
+message =
+    Decode.unsignedInt8
+        |> Decode.andThen
+            (\b ->
+                if b == 0x08 then
+                    Decode.map (\n -> "message " ++ String.fromInt n) Decode.unsignedInt8
+
+                else
+                    Decode.fail
+            )
+
+
+{-| A length byte, then that many bytes, read as a message or else as text. -}
+field : Decode.Decoder String
+field =
+    Decode.unsignedInt8
+        |> Decode.andThen Decode.bytes
+        |> Decode.map
+            (\payload ->
+                when Decode.decode message payload is
+                    Just m ->
+                        m
+
+                    Nothing ->
+                        "text of " ++ String.fromInt (Bytes.length payload) ++ " bytes"
+            )
+
+
+show : Maybe String -> String
+show result =
+    when result is
+        Just s ->
+            "Just " ++ s
+
+        Nothing ->
+            "Nothing"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "known tag", value = show (Decode.decode distance (input [ 0, 0x3F, 0xC0, 0, 0 ])) }
+    , { name = "known tag, input too short", value = show (Decode.decode distance (input [ 1 ])) }
+    , { name = "unknown tag", value = show (Decode.decode distance (input [ 7, 0x3F, 0xC0, 0, 0 ])) }
+    , { name = "fail on no input", value = show (Decode.decode Decode.fail Bytes.empty) }
+    , { name = "fail after a successful read", value = show (Decode.decode (Decode.map2 (\_ s -> s) Decode.unsignedInt8 Decode.fail) (input [ 1, 2 ])) }
+    , { name = "a payload that is a message", value = show (Decode.decode field (input [ 2, 0x08, 5 ])) }
+    , { name = "a payload that is not, falling back", value = show (Decode.decode field (input [ 2, 0x61, 0x62 ])) }
+    ]

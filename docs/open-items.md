@@ -3565,6 +3565,15 @@ referenced rather than repeated.
       §Q4 finds three `Bytes` defects that come first: `fail` crashes, `bytes`
       reads past its input (two new upstream reports), and `flatten` ignores
       offsets (core#137). §Q7 holds seven questions, and §Q8 the steps.
+      *§Q7 decided 2026-09-13 as D175–D179. Step 1 done the same day (§Q11): the
+      three `Bytes` defects are fixed in the fork, with three corpus cases.*
+- [ ] **`Bytes` offsets dropped outside `Bytes`** (`m1b-protobuf.md` §Q11's
+      audit, 2026-09-13, not reproduced). `core`'s `Platform.js` copies a port's
+      or the flags' `Bytes` with `value.buffer.slice()` in five places, and
+      `node`'s `HttpClient.js` sends a body as `new Uint8Array(bytes.buffer)`.
+      Both drop a slice's offset and length, which is the defect D179 fixed in
+      `flatten`. Ports leave with P3. The request body does not, so it wants a
+      reproduction and, if confirmed, an upstream check.
 - [ ] **`@extern`, and the kernel splicer's deletion** (D45, `ffi.md` F7, D60).
       15 kernel `.js` files remain on 2026-09-13. The `@prim` groups still
       without table entries (`str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_`,

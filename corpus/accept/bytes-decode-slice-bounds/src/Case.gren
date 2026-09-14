@@ -1,0 +1,72 @@
+module Case exposing (results)
+
+{-| A slice is as long as it says it is, to every decoder (D179).
+
+`docs/m1b-protobuf.md` §Q4. `Bytes.Decode.bytes` returns a view onto its input's
+buffer rather than a copy. In stock `core` 7.4.2 that view is bounded only by the
+whole buffer, so `bytes` and `string` run over a slice read on into the bytes
+after it, while `unsignedInt8` stops where it should. The buffer is two
+length-prefixed messages, and every row decodes the first message's three-byte
+body.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+
+
+{-| `[3, 10, 20, 30]`, then `[2, 40, 50]`. -}
+buffer : Bytes
+buffer =
+    Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 [ 3, 10, 20, 30, 2, 40, 50 ]))
+
+
+{-| `[10, 20, 30]`. -}
+body : Bytes
+body =
+    Decode.decode (Decode.unsignedInt8 |> Decode.andThen Decode.bytes) buffer
+        |> Maybe.withDefault Bytes.empty
+
+
+ints : Bytes -> String
+ints bytes =
+    Decode.decode
+        (Decode.loop []
+            (\acc ->
+                if Array.length acc == Bytes.length bytes then
+                    Decode.succeed (Decode.Done acc)
+
+                else
+                    Decode.map (\b -> Decode.Loop (Array.pushLast b acc)) Decode.unsignedInt8
+            )
+        )
+        bytes
+        |> Maybe.map (\acc -> "[" ++ String.join ", " (Array.map String.fromInt acc) ++ "]")
+        |> Maybe.withDefault "?"
+
+
+show : Maybe Bytes -> String
+show result =
+    when result is
+        Just bytes ->
+            "Just " ++ ints bytes
+
+        Nothing ->
+            "Nothing"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "the body", value = ints body }
+    , { name = "bytes 3", value = show (Decode.decode (Decode.bytes 3) body) }
+    , { name = "bytes 4", value = show (Decode.decode (Decode.bytes 4) body) }
+    , { name = "bytes 5", value = show (Decode.decode (Decode.bytes 5) body) }
+    , { name = "bytes 2, then bytes 2", value = show (Decode.decode (Decode.map2 (\_ b -> b) (Decode.bytes 2) (Decode.bytes 2)) body) }
+    , { name = "bytes 3, then bytes 0", value = show (Decode.decode (Decode.map2 (\_ b -> b) (Decode.bytes 3) (Decode.bytes 0)) body) }
+    , { name = "bytes -1", value = show (Decode.decode (Decode.bytes -1) body) }
+    , { name = "unsignedInt8, four times", value = show (Decode.decode (Decode.map4 (\_ _ _ _ -> Bytes.empty) Decode.unsignedInt8 Decode.unsignedInt8 Decode.unsignedInt8 Decode.unsignedInt8) body) }
+    , { name = "string 4", value = show (Decode.decode (Decode.map Bytes.fromString (Decode.string 4)) body) }
+    , { name = "a slice of the slice, then bytes 2", value = show (Decode.decode (Decode.bytes 1) body |> Maybe.andThen (Decode.decode (Decode.bytes 2))) }
+    , { name = "the buffer is unchanged", value = ints buffer }
+    ]

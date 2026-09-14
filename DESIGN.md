@@ -1372,6 +1372,17 @@ document had noted that every user-facing surface still says `gren`.
 |---|---|---|
 | D174 | **The rename from `gren` to `geng` happens in three steps, not one flag day.** *First*, as the M1b close-out begins: the binary, `GENG_HOME` and the cache directory, the help and report text — before `geng protobuf` (K5) adds a subcommand under the name, and while two `gren` binaries (stock 0.6.6 and the fork) can still be confused. *After `@extern` and before the package ports*: `gren.json` → `geng.toml`, `core` as the toolchain-distributed package, URL identifiers, `geng.lock` — not earlier, because D50 derives `target` from `@extern`. *With that second step*: whether `.gren` becomes `.geng`. The Haskell internals, `Gren.Kernel.*` and the `stock-gren` target are not renamed | `packaging.md` K10 |
 
+**Decided 2026-09-13 — protobuf, from the survey.** `docs/m1b-protobuf.md`
+§Q7's leanings, accepted as written.
+
+| # | Decision | Where |
+|---|---|---|
+| D175 | **`geng protobuf` generates an ordinary proto3 codec, and C10's profile is a check beside it.** `canonical` decodes, refuses unknown fields and unrecognized enum values, re-encodes and compares bytes. Core's reader is `canonical` followed by a hand-written Core layer (header, tables, indices, spans). Measured on the corpus and §B7's malformed files: it refuses everything the strict reader refuses for a protobuf reason. Amends §B4's sentence on generated code; D88 stands for the Haskell codec | `m1b-protobuf.md` §Q2, §Q10 |
+| D176 | **An enum value's constructor is its proto name in `PascalCase`, prefix kept** (`COLOR_RED` → `ColorRed`); a nested enum's values take the flattened message name as types do; and every enum has one more constructor, `<Enum>_Unrecognized Int`, for an open enum's unknown number. Replaces K5's prefix-stripping row, which collides on the style guide's `_UNSPECIFIED` | `packaging.md` K5, `m1b-protobuf.md` §Q3 |
+| D177 | **Generated records preserve unknown fields**, as proto3 requires, in a field no proto field name can mangle to | `m1b-protobuf.md` §Q7 |
+| D178 | **M1b's `geng protobuf` is proto3's binary format only.** `proto2`, editions, services and the JSON mapping are registered and not built | `m1b-protobuf.md` §Q7 |
+| D179 | **`core`'s three `Bytes` defects are fixed in the fork before any runtime is written**, each with a corpus case: `Decode.fail` gives `Nothing`, `Decode.bytes` is bounded by its input, and `flatten` honours a slice's offset | `m1b-protobuf.md` §Q4, §Q11 |
+
 **D5's successor revisit trigger.** D47 retired "wasm becomes a release
 target," leaving D5 with no scheduled reason to be revisited.
 `docs/concurrency-native.md` §N4 supplies the successor: **a multi-threaded

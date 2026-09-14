@@ -1,0 +1,209 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+ints : (Bytes.Bytes -> String.String)
+ints =
+  \bytes ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Bytes.Decode.decode
+          app
+            Bytes.Decode.loop
+            array
+            \acc ->
+              case
+                app
+                  Basics.$i$Eq$Int$eq
+                  app
+                    Array.length
+                    acc
+                  app
+                    Bytes.length
+                    bytes
+              of
+                Basics.True#0 ->
+                  app
+                    Bytes.Decode.succeed
+                    Bytes.Decode.Done#1
+                      acc
+                Basics.False#1 ->
+                  app
+                    Bytes.Decode.map
+                    \b ->
+                      Bytes.Decode.Loop#0
+                        app
+                          Array.pushLast
+                          b
+                          acc
+                    Bytes.Decode.unsignedInt8
+
+          bytes
+        app
+          Maybe.map
+          \acc ->
+            app
+              String.$i$Appendable$String$append
+              "["
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.join
+                  ", "
+                  app
+                    Array.map
+                    String.fromInt
+                    acc
+                "]"
+      app
+        Maybe.withDefault
+        "?"
+
+whole : Bytes.Bytes
+whole =
+  app
+    Bytes.Encode.encode
+    app
+      Bytes.Encode.sequence
+      app
+        Array.map
+        Bytes.Encode.unsignedInt8
+        array
+          1i32
+          2i32
+          3i32
+          4i32
+          5i32
+          6i32
+
+pieces : { first : Bytes.Bytes, last : Bytes.Bytes, middle : Bytes.Bytes }
+pieces =
+  app
+    Basics.apR
+    app
+      Bytes.Decode.decode
+      app
+        Bytes.Decode.map3
+        \a, b, c ->
+          record
+            .first =
+              a
+            .last =
+              c
+            .middle =
+              b
+        app
+          Bytes.Decode.bytes
+          2i32
+        app
+          Bytes.Decode.bytes
+          2i32
+        app
+          Bytes.Decode.bytes
+          2i32
+      Case.whole
+    app
+      Maybe.withDefault
+      record
+        .first =
+          Bytes.empty
+        .last =
+          Bytes.empty
+        .middle =
+          Bytes.empty
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the last slice"
+      .value =
+        app
+          Case.ints
+          access .last
+            Case.pieces
+    record
+      .name =
+        "flatten [last]"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.flatten
+            array
+              access .last
+                Case.pieces
+    record
+      .name =
+        "flatten [last, first]"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.flatten
+            array
+              access .last
+                Case.pieces
+              access .first
+                Case.pieces
+    record
+      .name =
+        "flatten [middle, whole]"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.flatten
+            array
+              access .middle
+                Case.pieces
+              Case.whole
+    record
+      .name =
+        "flatten []"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.flatten
+            array
+    record
+      .name =
+        "encode (bytes last)"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.Encode.encode
+            app
+              Bytes.Encode.bytes
+              access .last
+                Case.pieces
+    record
+      .name =
+        "encode (sequence [bytes last, bytes middle])"
+      .value =
+        app
+          Case.ints
+          app
+            Bytes.Encode.encode
+            app
+              Bytes.Encode.sequence
+              array
+                app
+                  Bytes.Encode.bytes
+                  access .last
+                    Case.pieces
+                app
+                  Bytes.Encode.bytes
+                  access .middle
+                    Case.pieces
+
