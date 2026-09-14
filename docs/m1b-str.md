@@ -2292,7 +2292,7 @@ kind.
 The first kind is upstream's as well. Stock `gren` 0.6.6 compiles `x中` and
 published `compiler-common` 3.0.0 refuses it.
 `docs/upstream/compiler-common-identifier-letters-narrower-than-gren-make.md`
-is the report, waiting for review. The second kind is not a defect anyone
+is the report, filed 2026-09-14 as [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38). The second kind is not a defect anyone
 upstream would recognise: it is U2's argument, that an answer which depends on
 a Unicode version has to come from one pinned version, showing up inside the
 compiler instead of inside `core`.

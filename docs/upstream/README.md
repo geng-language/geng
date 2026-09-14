@@ -33,16 +33,16 @@ corpus entry changes colour on its own.
 | `core-words-of-nothing-is-one-empty-word.md` | `gren-lang/core` | `accept/string-trim-whitespace` | [core#151](https://github.com/gren-lang/core/issues/151) |
 | `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
-| `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | not yet filed |
+| `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38) |
 | `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152) |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154) |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |
 | `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | [core#153](https://github.com/gren-lang/core/issues/153) |
 
 All twenty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Twenty have been filed and six have not. Two
+`gren-lang/node` 6.1.3, node 22. Twenty-one have been filed and five have not. Two
 were already recorded upstream, one was reviewed and judged not worth filing,
-and **three are waiting for review**:
+and **two are waiting for review**:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
@@ -53,7 +53,7 @@ and **three are waiting for review**:
   `gren-lang/compiler-common`. It came from replacing that package's use of
   `String.Regex` (§T23), and it is D86's duplication paying a third time:
   stock's compiler and any tool built on `compiler-common` disagree about which
-  names are names.
+  names are names. Filed 2026-09-14 as [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38).
 - The two `Bytes.Decode` reports came from the `geng protobuf` survey
   (`docs/m1b-protobuf.md` §Q4), whose schema-free walker was the first program
   here to decode a slice with a decoder that can fail. `fail` crashing and
