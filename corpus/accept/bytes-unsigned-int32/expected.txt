@@ -1,0 +1,16 @@
+read BE 00 00 00 01 = Just 1u32
+read LE 01 00 00 00 = Just 1u32
+read BE 7F FF FF FF = Just 2147483647u32
+read BE 80 00 00 00 = Just 2147483648u32
+read BE FF FF FF FF = Just 4294967295u32
+read LE FE FF FF FF = Just 4294967294u32
+FF FF FF FF == 4294967295u32 = True
+FF FF FF FF + 0 = 4294967295u32
+FF FF FF FF + 1 = 0u32
+FF FF FF FF > 2147483647u32 = True
+UInt32.toIntWrap of FF FF FF FF = -1
+write BE 4294967295u32 = Just [255, 255, 255, 255]
+write LE 2147483648u32 = Just [0, 0, 0, 128]
+write BE 16909060u32 = Just [1, 2, 3, 4]
+write LE 0u32 = Just [0, 0, 0, 0]
+three bytes = Nothing

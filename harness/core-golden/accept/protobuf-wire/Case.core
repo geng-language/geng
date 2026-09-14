@@ -1,0 +1,737 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+fromInts : (Array.Array Basics.Int -> Bytes.Bytes)
+fromInts =
+  \ints ->
+    app
+      Bytes.Encode.encode
+      app
+        Bytes.Encode.sequence
+        app
+          Array.map
+          Bytes.Encode.unsignedInt8
+          ints
+
+read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Maybe.Maybe a)
+read =
+  \decoder, ints ->
+    app
+      Protobuf.Decode.decode
+      decoder
+      app
+        Case.fromInts
+        ints
+
+write : (Protobuf.Encode.Encoder a, a -> String.String)
+write =
+  \encoder, value ->
+    app
+      Bytes.$i$Inspect$Bytes$inspect
+      app
+        Protobuf.Encode.encode
+        encoder
+        value
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "int32 0"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          0i32
+    record
+      .name =
+        "int32 1"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          1i32
+    record
+      .name =
+        "int32 127"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          127i32
+    record
+      .name =
+        "int32 128"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          128i32
+    record
+      .name =
+        "int32 150"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          150i32
+    record
+      .name =
+        "int32 300"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          300i32
+    record
+      .name =
+        "int32 2147483647"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          2147483647i32
+    record
+      .name =
+        "int32 -1"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          -1i32
+    record
+      .name =
+        "int32 -2147483648"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int32
+          -2147483648i32
+    record
+      .name =
+        "uint32 4294967295"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.uint32
+          4294967295u32
+    record
+      .name =
+        "int64 9223372036854775807"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int64
+          9223372036854775807i64
+    record
+      .name =
+        "int64 -1"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.int64
+          -1i64
+    record
+      .name =
+        "uint64 18446744073709551615"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.uint64
+          18446744073709551615u64
+    record
+      .name =
+        "sint32 0"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint32
+          0i32
+    record
+      .name =
+        "sint32 -1"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint32
+          -1i32
+    record
+      .name =
+        "sint32 1"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint32
+          1i32
+    record
+      .name =
+        "sint32 -2"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint32
+          -2i32
+    record
+      .name =
+        "sint32 2147483647"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint32
+          2147483647i32
+    record
+      .name =
+        "sint32 -2147483648"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint32
+          -2147483648i32
+    record
+      .name =
+        "sint64 -1"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint64
+          -1i64
+    record
+      .name =
+        "sint64 9223372036854775807"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint64
+          9223372036854775807i64
+    record
+      .name =
+        "sint64 -9223372036854775808"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sint64
+          -9223372036854775808i64
+    record
+      .name =
+        "fixed32 4294967295"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.fixed32
+          4294967295u32
+    record
+      .name =
+        "fixed64 72623859790382856"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.fixed64
+          72623859790382856u64
+    record
+      .name =
+        "sfixed32 -2"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sfixed32
+          -2i32
+    record
+      .name =
+        "sfixed64 -2"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.sfixed64
+          -2i64
+    record
+      .name =
+        "bool True"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.bool
+          Basics.True#0
+    record
+      .name =
+        "double 1.0"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.double
+          1.0f64
+    record
+      .name =
+        "double -0.0"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.double
+          app
+            Basics.$i$Num$Float$negate
+            0.0f64
+    record
+      .name =
+        "float 1.0"
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.float
+          1.0f32
+    record
+      .name =
+        "string "testing""
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.string
+          "testing"
+    record
+      .name =
+        "string "é""
+      .value =
+        app
+          Case.write
+          Protobuf.Encode.string
+          "é"
+    record
+      .name =
+        "read int32 150"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.int32
+            array
+              150i32
+              1i32
+    record
+      .name =
+        "read int32 from ten bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.int32
+            array
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              1i32
+    record
+      .name =
+        "read int32 from five bytes of ones"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.int32
+            array
+              255i32
+              255i32
+              255i32
+              255i32
+              15i32
+    record
+      .name =
+        "read int64 from five bytes of ones"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int64
+          app
+            Case.read
+            Protobuf.Decode.int64
+            array
+              255i32
+              255i32
+              255i32
+              255i32
+              15i32
+    record
+      .name =
+        "read uint32 from ten bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$UInt32
+          app
+            Case.read
+            Protobuf.Decode.uint32
+            array
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              1i32
+    record
+      .name =
+        "read uint64 from ten bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$UInt64
+          app
+            Case.read
+            Protobuf.Decode.uint64
+            array
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              1i32
+    record
+      .name =
+        "read bool, only bit 63 set"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Bool
+          app
+            Case.read
+            Protobuf.Decode.bool
+            array
+              128i32
+              128i32
+              128i32
+              128i32
+              128i32
+              128i32
+              128i32
+              128i32
+              128i32
+              1i32
+    record
+      .name =
+        "read sint32 3"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.sint32
+            array
+              3i32
+    record
+      .name =
+        "read sint32 4294967295"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.sint32
+            array
+              255i32
+              255i32
+              255i32
+              255i32
+              15i32
+    record
+      .name =
+        "read sint64 18446744073709551614"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int64
+          app
+            Case.read
+            Protobuf.Decode.sint64
+            array
+              254i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              1i32
+    record
+      .name =
+        "read fixed64"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$UInt64
+          app
+            Case.read
+            Protobuf.Decode.fixed64
+            array
+              8i32
+              7i32
+              6i32
+              5i32
+              4i32
+              3i32
+              2i32
+              1i32
+    record
+      .name =
+        "read sfixed64 -2"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int64
+          app
+            Case.read
+            Protobuf.Decode.sfixed64
+            array
+              254i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+    record
+      .name =
+        "read double -0.0"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Float
+          app
+            Case.read
+            Protobuf.Decode.double
+            array
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              0i32
+              128i32
+    record
+      .name =
+        "read float 1.0"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Float32
+          app
+            Case.read
+            Protobuf.Decode.float
+            array
+              0i32
+              0i32
+              128i32
+              63i32
+    record
+      .name =
+        "read string "é""
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$String
+          app
+            Case.read
+            Protobuf.Decode.string
+            array
+              195i32
+              169i32
+    record
+      .name =
+        "read bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Bytes.$i$Inspect$Bytes
+          app
+            Case.read
+            Protobuf.Decode.bytes
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "a varint in two bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.int32
+            array
+              128i32
+              0i32
+    record
+      .name =
+        "a varint in three bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.int32
+            array
+              129i32
+              128i32
+              0i32
+    record
+      .name =
+        "a varint of eleven bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$UInt64
+          app
+            Case.read
+            Protobuf.Decode.uint64
+            array
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              1i32
+    record
+      .name =
+        "a tenth byte holding more than bit 63"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$UInt64
+          app
+            Case.read
+            Protobuf.Decode.uint64
+            array
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              255i32
+              2i32
+    record
+      .name =
+        "a varint cut short"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.int32
+            array
+              128i32
+    record
+      .name =
+        "a byte after the value"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Int
+          app
+            Case.read
+            Protobuf.Decode.int32
+            array
+              1i32
+              0i32
+    record
+      .name =
+        "a fixed32 of three bytes"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$UInt32
+          app
+            Case.read
+            Protobuf.Decode.fixed32
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "a string that is not UTF-8"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$String
+          app
+            Case.read
+            Protobuf.Decode.string
+            array
+              255i32
+    record
+      .name =
+        "a string cut inside a character"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$String
+          app
+            Case.read
+            Protobuf.Decode.string
+            array
+              195i32
+

@@ -133,6 +133,14 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/bytes-decode-fail` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.fail` throws past `decode` and the program dies printing nothing, exit 0. Reported in `docs/upstream/core-bytes-decode-fail-crashes.md`, not yet filed |
 | `accept/bytes-decode-slice-bounds` | D179; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.Decode.bytes` on a slice reads on into the parent's bytes. Reported in `docs/upstream/core-bytes-decode-bytes-reads-past-its-input.md`, not yet filed |
 | `accept/bytes-flatten-slices` | D179, D177; `m1b-protobuf.md` §Q4, §Q11 | diverges — `Bytes.flatten` copies a slice from the start of its buffer; [core#137](https://github.com/gren-lang/core/issues/137) |
+| `accept/bytes-unsigned-int32` | D184; D2; `m1b-protobuf.md` §Q13 | skipped on stock, which has no `UInt32`; green on the fork. `unsignedInt32` read and written at `UInt32`, where it had answered an `Int` holding `4294967295` |
+| `accept/bytes-eq-inspect` | D184; `classes.md` §2.5; `representation.md` R5; `m1b-protobuf.md` §Q13 | skipped on stock, which has no classes; green on the fork. `Bytes` compares by content, a slice equal to a copy, and `inspect` is `Bytes [10, 20, 30]` |
+| `accept/protobuf-wire` | D181; D183; `packaging.md` K5; `m1b-protobuf.md` §Q13 | skipped on stock, which cannot build `geng/protobuf`; green on the fork. 57 rows: every proto3 scalar at its edges, and the lone values a reader refuses |
+| `accept/protobuf-messages` | D175–D177; D180–D183; `packaging.md` K5; `m1b-protobuf.md` §Q2, §Q13 | skipped on stock, likewise. 54 rows over a module written by hand in K5's generated shape: proto3's decoding rules, unknown fields kept and written back, malformed input refused, and `canonical` against §Q2's table |
+
+*Recounted 2026-09-13 with `ls`, when the four rows above were added: **69**
+accept cases, **27** rejections and **18** divergence records. None of the four
+has a divergence record, because stock skips each of them.*
 
 *Recounted 2026-09-13 with `ls`, when the three `bytes-` rows were added: **65**
 accept cases, **27** rejections and **18** divergence records. The paragraphs

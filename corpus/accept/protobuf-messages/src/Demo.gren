@@ -1,0 +1,333 @@
+module Demo exposing
+    ( Color(..), Shape(..), Shape_Body(..), Shape_Kind(..), Shape_Point(..)
+    , decodeColor, encodeColor
+    , decodeShape, encodeShape, defaultShape
+    , decodeShape_Kind, encodeShape_Kind
+    , decodeShape_Point, encodeShape_Point, defaultShape_Point
+    )
+
+{-| What `geng protobuf` is to write for this file, written by hand against
+`packaging.md` K5 before the generator exists (`m1b-protobuf.md` §Q12, §Q13).
+
+    syntax = "proto3";
+    package demo;
+
+    enum Color {
+      COLOR_UNSPECIFIED = 0;
+      COLOR_RED = 1;
+      COLOR_GREEN = 2;
+    }
+
+    message Shape {
+      message Point {
+        sint32 x = 1;
+        sint32 y = 2;
+      }
+      enum Kind {
+        KIND_UNSPECIFIED = 0;
+        KIND_CIRCLE = 1;
+      }
+      string name = 1;
+      Color color = 2;
+      repeated int32 sizes = 3;
+      optional int32 weight = 4;
+      Point origin = 5;
+      oneof body {
+        Shape child = 6;
+        string label = 7;
+      }
+      map<string, int32> tags = 8;
+      repeated Point points = 9;
+      Kind kind = 10;
+      bytes data = 11;
+      repeated Shape children = 12;
+      double ratio = 13;
+      map<int32, Point> places = 14;
+    }
+
+Every name from a default import is written qualified, because a message may be
+called `String` (D182), and `Shape` refers to itself three ways: through a
+`oneof`, through a repeated field, and through its nested message's map.
+
+-}
+
+import Array
+import Basics
+import Bytes
+import Dict
+import Maybe
+import Protobuf.Decode
+import Protobuf.Encode
+import Protobuf.Unknown
+import String
+
+
+type Color
+    = ColorUnspecified
+    | ColorRed
+    | ColorGreen
+    | Color_Unrecognized Basics.Int
+
+
+decodeColor : Protobuf.Decode.Decoder Color
+decodeColor =
+    Protobuf.Decode.enum
+        (\n ->
+            when n is
+                0 ->
+                    Maybe.Just ColorUnspecified
+
+                1 ->
+                    Maybe.Just ColorRed
+
+                2 ->
+                    Maybe.Just ColorGreen
+
+                _ ->
+                    Maybe.Nothing
+        )
+        Color_Unrecognized
+
+
+encodeColor : Protobuf.Encode.Encoder Color
+encodeColor =
+    Protobuf.Encode.enum
+        (\e ->
+            when e is
+                ColorUnspecified ->
+                    0
+
+                ColorRed ->
+                    1
+
+                ColorGreen ->
+                    2
+
+                Color_Unrecognized n ->
+                    n
+        )
+
+
+type Shape
+    = Shape
+        { name : String.String
+        , color : Color
+        , sizes : Array.Array Basics.Int
+        , weight : Maybe.Maybe Basics.Int
+        , origin : Maybe.Maybe Shape_Point
+        , body : Maybe.Maybe Shape_Body
+        , tags : Dict.Dict String.String Basics.Int
+        , points : Array.Array Shape_Point
+        , kind : Shape_Kind
+        , data : Bytes.Bytes
+        , children : Array.Array Shape
+        , ratio : Basics.Float
+        , places : Dict.Dict Basics.Int Shape_Point
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+type Shape_Body
+    = Shape_Child Shape
+    | Shape_Label String.String
+
+
+type Shape_Kind
+    = Shape_KindUnspecified
+    | Shape_KindCircle
+    | Shape_Kind_Unrecognized Basics.Int
+
+
+type Shape_Point
+    = Shape_Point
+        { x : Basics.Int
+        , y : Basics.Int
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultShape : Shape
+defaultShape =
+    Shape
+        { name = ""
+        , color = ColorUnspecified
+        , sizes = []
+        , weight = Maybe.Nothing
+        , origin = Maybe.Nothing
+        , body = Maybe.Nothing
+        , tags = Dict.empty
+        , points = []
+        , kind = Shape_KindUnspecified
+        , data = Bytes.empty
+        , children = []
+        , ratio = 0
+        , places = Dict.empty
+        , unknown_fields = []
+        }
+
+
+decodeShape : Protobuf.Decode.Decoder Shape
+decodeShape =
+    Protobuf.Decode.message
+        { default = defaultShape
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.string (\v (Shape m) -> Shape { m | name = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.field decodeColor (\v (Shape m) -> Shape { m | color = v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.int32 (\(Shape m) -> m.sizes) (\v (Shape m) -> Shape { m | sizes = v }))
+
+                    4 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.int32 (\v (Shape m) -> Shape { m | weight = Maybe.Just v }))
+
+                    5 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeShape_Point (\(Shape m) -> m.origin) (\v (Shape m) -> Shape { m | origin = Maybe.Just v }))
+
+                    6 ->
+                        Maybe.Just
+                            (Protobuf.Decode.merge decodeShape
+                                (\(Shape m) ->
+                                    when m.body is
+                                        Maybe.Just (Shape_Child v) ->
+                                            Maybe.Just v
+
+                                        _ ->
+                                            Maybe.Nothing
+                                )
+                                (\v (Shape m) -> Shape { m | body = Maybe.Just (Shape_Child v) })
+                            )
+
+                    7 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.string (\v (Shape m) -> Shape { m | body = Maybe.Just (Shape_Label v) }))
+
+                    8 ->
+                        Maybe.Just (Protobuf.Decode.dict Protobuf.Decode.string Protobuf.Decode.int32 (\(Shape m) -> m.tags) (\v (Shape m) -> Shape { m | tags = v }))
+
+                    9 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeShape_Point (\(Shape m) -> m.points) (\v (Shape m) -> Shape { m | points = v }))
+
+                    10 ->
+                        Maybe.Just (Protobuf.Decode.field decodeShape_Kind (\v (Shape m) -> Shape { m | kind = v }))
+
+                    11 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bytes (\v (Shape m) -> Shape { m | data = v }))
+
+                    12 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeShape (\(Shape m) -> m.children) (\v (Shape m) -> Shape { m | children = v }))
+
+                    13 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.double (\v (Shape m) -> Shape { m | ratio = v }))
+
+                    14 ->
+                        Maybe.Just (Protobuf.Decode.dict Protobuf.Decode.int32 decodeShape_Point (\(Shape m) -> m.places) (\v (Shape m) -> Shape { m | places = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Shape m) -> Shape { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeShape : Protobuf.Encode.Encoder Shape
+encodeShape =
+    Protobuf.Encode.message
+        (\(Shape m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.string 1 m.name
+            , Protobuf.Encode.field encodeColor 2 m.color
+            , Protobuf.Encode.repeated Protobuf.Encode.int32 3 m.sizes
+            , Protobuf.Encode.optional Protobuf.Encode.int32 4 m.weight
+            , Protobuf.Encode.optional encodeShape_Point 5 m.origin
+            , when m.body is
+                Maybe.Just (Shape_Child v) ->
+                    Protobuf.Encode.always encodeShape 6 v
+
+                _ ->
+                    Protobuf.Encode.none
+            , when m.body is
+                Maybe.Just (Shape_Label v) ->
+                    Protobuf.Encode.always Protobuf.Encode.string 7 v
+
+                _ ->
+                    Protobuf.Encode.none
+            , Protobuf.Encode.dict Protobuf.Encode.string Protobuf.Encode.int32 8 m.tags
+            , Protobuf.Encode.repeated encodeShape_Point 9 m.points
+            , Protobuf.Encode.field encodeShape_Kind 10 m.kind
+            , Protobuf.Encode.field Protobuf.Encode.bytes 11 m.data
+            , Protobuf.Encode.repeated encodeShape 12 m.children
+            , Protobuf.Encode.field Protobuf.Encode.double 13 m.ratio
+            , Protobuf.Encode.dict Protobuf.Encode.int32 encodeShape_Point 14 m.places
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+decodeShape_Kind : Protobuf.Decode.Decoder Shape_Kind
+decodeShape_Kind =
+    Protobuf.Decode.enum
+        (\n ->
+            when n is
+                0 ->
+                    Maybe.Just Shape_KindUnspecified
+
+                1 ->
+                    Maybe.Just Shape_KindCircle
+
+                _ ->
+                    Maybe.Nothing
+        )
+        Shape_Kind_Unrecognized
+
+
+encodeShape_Kind : Protobuf.Encode.Encoder Shape_Kind
+encodeShape_Kind =
+    Protobuf.Encode.enum
+        (\e ->
+            when e is
+                Shape_KindUnspecified ->
+                    0
+
+                Shape_KindCircle ->
+                    1
+
+                Shape_Kind_Unrecognized n ->
+                    n
+        )
+
+
+defaultShape_Point : Shape_Point
+defaultShape_Point =
+    Shape_Point { x = 0, y = 0, unknown_fields = [] }
+
+
+decodeShape_Point : Protobuf.Decode.Decoder Shape_Point
+decodeShape_Point =
+    Protobuf.Decode.message
+        { default = defaultShape_Point
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Shape_Point m) -> Shape_Point { m | x = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Shape_Point m) -> Shape_Point { m | y = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Shape_Point m) -> Shape_Point { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeShape_Point : Protobuf.Encode.Encoder Shape_Point
+encodeShape_Point =
+    Protobuf.Encode.message
+        (\(Shape_Point m) ->
+            [ Protobuf.Encode.field Protobuf.Encode.sint32 1 m.x
+            , Protobuf.Encode.field Protobuf.Encode.sint32 2 m.y
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )

@@ -1,0 +1,54 @@
+encode the default = Bytes []
+decode no bytes = True
+encode the sample = Bytes [10, 1, 97, 16, 1, 26, 3, 1, 172, 2, 32, 0, 42, 4, 8, 1, 16, 2, 58, 1, 98, 66, 5, 10, 1, 107, 16, 2, 90, 1, 9]
+decode the sample's bytes = True
+canonical, the sample's bytes = True
+encode a child in the oneof and one in the repeated field = Bytes [50, 3, 10, 1, 99, 98, 3, 10, 1, 100]
+decode them = True
+unknown varint, fixed32 and bytes = Just [Field { number = 100, value = Varint 5u64 }, Field { number = 101, value = Fixed32 1u32 }, Field { number = 102, value = Delimited (Bytes [7, 8]) }]
+unknown fields, written back = Just (Bytes [10, 1, 97, 160, 6, 5, 173, 6, 1, 0, 0, 0, 178, 6, 2, 7, 8])
+an unknown field first is written last = Just (Bytes [10, 1, 97, 160, 6, 5])
+a string field sent as a varint = Just [Field { number = 1, value = Varint 5u64 }]
+a string field sent as a varint, written back = Just (Bytes [8, 5])
+an enum number the schema does not name = Just (Color_Unrecognized 7)
+an enum number the schema does not name, written back = Just (Bytes [16, 7])
+a negative enum number = Just (Color_Unrecognized -1)
+a negative enum number, written back = Just (Bytes [16, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
+a group = Just [Field { number = 200, value = Group [Field { number = 1, value = Varint 1u64 }] }]
+a group, written back = Just (Bytes [195, 12, 8, 1, 196, 12])
+a string twice: the last wins = Just "b"
+a message twice: merged = Just (Just (Shape_Point { unknown_fields = [], x = -1, y = 1 }))
+packed and unpacked in one message = Just [1, 2, 3, 4]
+two members of one oneof, written back = Just (Bytes [50, 0])
+a map key twice: the last wins = Just (Dict { "k" = 3 })
+a map entry with no value = Just (Dict { "k" = 0 })
+a map entry, value before key = Just (Dict { "k" = 2 })
+a map entry with no message value = Just (Dict { 5 = Shape_Point { unknown_fields = [], x = 0, y = 0 } })
+a map is written in key order, key and value both = Bytes [66, 5, 10, 1, 97, 16, 1, 66, 5, 10, 1, 98, 16, 0]
+a ratio of -0.0 is written = Bytes [105, 0, 0, 0, 0, 0, 0, 0, 128]
+a submessage cut short = refused
+an end-group with no start = refused
+an end-group for another field = refused
+field number 0 = refused
+wire type 6 = refused
+wire type 7 = refused
+a length past the end = refused
+a string that is not UTF-8 = refused
+a length of 2^64 - 1 = refused
+decode, out of order = accepted
+canonical, out of order = refused
+canonical, a string twice = refused
+canonical, a default written = refused
+canonical, an optional 0 written = accepted
+canonical, a ratio of -0.0 = accepted
+canonical, a ratio of 0.0 written = refused
+decode, a varint in two bytes = accepted
+canonical, a varint in two bytes = refused
+canonical, a varint in two bytes inside a submessage = refused
+canonical, a repeated number not packed = refused
+canonical, an empty packed field = refused
+canonical, an unknown field = refused
+canonical, an enum number the schema does not name = refused
+canonical, two members of one oneof = refused
+canonical, a map in key order = accepted
+canonical, a map out of key order = refused

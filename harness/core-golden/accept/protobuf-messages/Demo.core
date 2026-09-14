@@ -1,0 +1,1564 @@
+module Demo
+
+-- exports
+  Demo.decodeColor
+  Demo.decodeShape
+  Demo.decodeShape_Kind
+  Demo.decodeShape_Point
+  Demo.defaultShape
+  Demo.defaultShape_Point
+  Demo.encodeColor
+  Demo.encodeShape
+  Demo.encodeShape_Kind
+  Demo.encodeShape_Point
+
+-- files
+  0 Demo
+
+data Demo.Color
+  | 0 Demo.ColorUnspecified
+  | 1 Demo.ColorRed
+  | 2 Demo.ColorGreen
+  | 3 Demo.Color_Unrecognized Basics.Int
+
+data Demo.Shape
+  | 0 Demo.Shape { body : Maybe.Maybe Demo.Shape_Body, children : Array.Array Demo.Shape, color : Demo.Color, data : Bytes.Bytes, kind : Demo.Shape_Kind, name : String.String, origin : Maybe.Maybe Demo.Shape_Point, places : Dict.Dict Basics.Int Demo.Shape_Point, points : Array.Array Demo.Shape_Point, ratio : Basics.Float, sizes : Array.Array Basics.Int, tags : Dict.Dict String.String Basics.Int, unknown_fields : Array.Array Protobuf.Unknown.Field, weight : Maybe.Maybe Basics.Int }
+
+data Demo.Shape_Body
+  | 0 Demo.Shape_Child Demo.Shape
+  | 1 Demo.Shape_Label String.String
+
+data Demo.Shape_Kind
+  | 0 Demo.Shape_KindUnspecified
+  | 1 Demo.Shape_KindCircle
+  | 2 Demo.Shape_Kind_Unrecognized Basics.Int
+
+data Demo.Shape_Point
+  | 0 Demo.Shape_Point { unknown_fields : Array.Array Protobuf.Unknown.Field, x : Basics.Int, y : Basics.Int }
+
+
+derived instance Basics.Eq Demo.Color
+  eq =
+    Demo.$i$Eq$Color$eq
+
+derived instance Basics.Eq Demo.Shape
+  eq =
+    Demo.$i$Eq$Shape$eq
+
+derived instance Basics.Eq Demo.Shape_Body
+  eq =
+    Demo.$i$Eq$Shape_Body$eq
+
+derived instance Basics.Eq Demo.Shape_Kind
+  eq =
+    Demo.$i$Eq$Shape_Kind$eq
+
+derived instance Basics.Eq Demo.Shape_Point
+  eq =
+    Demo.$i$Eq$Shape_Point$eq
+
+derived instance Basics.Ord Demo.Color
+  compare =
+    Demo.$i$Ord$Color$compare
+
+derived instance Basics.Ord Demo.Shape_Kind
+  compare =
+    Demo.$i$Ord$Shape_Kind$compare
+
+derived instance Inspect.Inspect Demo.Color
+  inspect =
+    Demo.$i$Inspect$Color$inspect
+
+derived instance Inspect.Inspect Demo.Shape
+  inspect =
+    Demo.$i$Inspect$Shape$inspect
+
+derived instance Inspect.Inspect Demo.Shape_Body
+  inspect =
+    Demo.$i$Inspect$Shape_Body$inspect
+
+derived instance Inspect.Inspect Demo.Shape_Kind
+  inspect =
+    Demo.$i$Inspect$Shape_Kind$inspect
+
+derived instance Inspect.Inspect Demo.Shape_Point
+  inspect =
+    Demo.$i$Inspect$Shape_Point$inspect
+
+
+$i$Eq$Color$eq : (Demo.Color, Demo.Color -> Basics.Bool)
+$i$Eq$Color$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Demo.ColorUnspecified#0 ->
+        case
+          $1
+        of
+          Demo.ColorUnspecified#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Demo.ColorRed#1 ->
+        case
+          $1
+        of
+          Demo.ColorRed#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Demo.ColorGreen#2 ->
+        case
+          $1
+        of
+          Demo.ColorGreen#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Demo.Color_Unrecognized#3 $l0) ->
+        case
+          $1
+        of
+          (Demo.Color_Unrecognized#3 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Color : { eq : (Demo.Color, Demo.Color -> Basics.Bool) }
+$i$Eq$Color =
+  record
+    .eq =
+      Demo.$i$Eq$Color$eq
+
+$i$Eq$Shape_Kind$eq : (Demo.Shape_Kind, Demo.Shape_Kind -> Basics.Bool)
+$i$Eq$Shape_Kind$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Demo.Shape_KindUnspecified#0 ->
+        case
+          $1
+        of
+          Demo.Shape_KindUnspecified#0 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      Demo.Shape_KindCircle#1 ->
+        case
+          $1
+        of
+          Demo.Shape_KindCircle#1 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+      (Demo.Shape_Kind_Unrecognized#2 $l0) ->
+        case
+          $1
+        of
+          (Demo.Shape_Kind_Unrecognized#2 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Shape_Kind : { eq : (Demo.Shape_Kind, Demo.Shape_Kind -> Basics.Bool) }
+$i$Eq$Shape_Kind =
+  record
+    .eq =
+      Demo.$i$Eq$Shape_Kind$eq
+
+$i$Eq$Shape_Point$eq : (Demo.Shape_Point, Demo.Shape_Point -> Basics.Bool)
+$i$Eq$Shape_Point$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Demo.Shape_Point#0 $l0) ->
+        case
+          $1
+        of
+          (Demo.Shape_Point#0 $r0) ->
+            case
+              app
+                witapp
+                  Array.$i$Eq$Array$eq
+                  Protobuf.Unknown.$i$Eq$Field
+                access .unknown_fields
+                  $l0
+                access .unknown_fields
+                  $r0
+            of
+              Basics.True#0 ->
+                case
+                  app
+                    Basics.$i$Eq$Int$eq
+                    access .x
+                      $l0
+                    access .x
+                      $r0
+                of
+                  Basics.True#0 ->
+                    app
+                      Basics.$i$Eq$Int$eq
+                      access .y
+                        $l0
+                      access .y
+                        $r0
+                  Basics.False#1 ->
+                    Basics.False#1
+
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Shape_Point : { eq : (Demo.Shape_Point, Demo.Shape_Point -> Basics.Bool) }
+$i$Eq$Shape_Point =
+  record
+    .eq =
+      Demo.$i$Eq$Shape_Point$eq
+
+rec $i$Eq$Shape : { eq : (Demo.Shape, Demo.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Demo.$i$Eq$Shape$eq
+
+rec $i$Eq$Shape$eq : (Demo.Shape, Demo.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Demo.Shape#0 $l0) ->
+        case
+          $1
+        of
+          (Demo.Shape#0 $r0) ->
+            case
+              app
+                witapp
+                  Maybe.$i$Eq$Maybe$eq
+                  Demo.$i$Eq$Shape_Body
+                access .body
+                  $l0
+                access .body
+                  $r0
+            of
+              Basics.True#0 ->
+                case
+                  app
+                    witapp
+                      Array.$i$Eq$Array$eq
+                      Demo.$i$Eq$Shape
+                    access .children
+                      $l0
+                    access .children
+                      $r0
+                of
+                  Basics.True#0 ->
+                    case
+                      app
+                        Demo.$i$Eq$Color$eq
+                        access .color
+                          $l0
+                        access .color
+                          $r0
+                    of
+                      Basics.True#0 ->
+                        case
+                          app
+                            Bytes.$i$Eq$Bytes$eq
+                            access .data
+                              $l0
+                            access .data
+                              $r0
+                        of
+                          Basics.True#0 ->
+                            case
+                              app
+                                Demo.$i$Eq$Shape_Kind$eq
+                                access .kind
+                                  $l0
+                                access .kind
+                                  $r0
+                            of
+                              Basics.True#0 ->
+                                case
+                                  app
+                                    String.$i$Eq$String$eq
+                                    access .name
+                                      $l0
+                                    access .name
+                                      $r0
+                                of
+                                  Basics.True#0 ->
+                                    case
+                                      app
+                                        witapp
+                                          Maybe.$i$Eq$Maybe$eq
+                                          Demo.$i$Eq$Shape_Point
+                                        access .origin
+                                          $l0
+                                        access .origin
+                                          $r0
+                                    of
+                                      Basics.True#0 ->
+                                        case
+                                          app
+                                            witapp
+                                              Dict.$i$Eq$Dict$eq
+                                              Basics.$i$Eq$Int
+                                              Demo.$i$Eq$Shape_Point
+                                            access .places
+                                              $l0
+                                            access .places
+                                              $r0
+                                        of
+                                          Basics.True#0 ->
+                                            case
+                                              app
+                                                witapp
+                                                  Array.$i$Eq$Array$eq
+                                                  Demo.$i$Eq$Shape_Point
+                                                access .points
+                                                  $l0
+                                                access .points
+                                                  $r0
+                                            of
+                                              Basics.True#0 ->
+                                                case
+                                                  app
+                                                    Basics.$i$Eq$Float$eq
+                                                    access .ratio
+                                                      $l0
+                                                    access .ratio
+                                                      $r0
+                                                of
+                                                  Basics.True#0 ->
+                                                    case
+                                                      app
+                                                        witapp
+                                                          Array.$i$Eq$Array$eq
+                                                          Basics.$i$Eq$Int
+                                                        access .sizes
+                                                          $l0
+                                                        access .sizes
+                                                          $r0
+                                                    of
+                                                      Basics.True#0 ->
+                                                        case
+                                                          app
+                                                            witapp
+                                                              Dict.$i$Eq$Dict$eq
+                                                              String.$i$Eq$String
+                                                              Basics.$i$Eq$Int
+                                                            access .tags
+                                                              $l0
+                                                            access .tags
+                                                              $r0
+                                                        of
+                                                          Basics.True#0 ->
+                                                            case
+                                                              app
+                                                                witapp
+                                                                  Array.$i$Eq$Array$eq
+                                                                  Protobuf.Unknown.$i$Eq$Field
+                                                                access .unknown_fields
+                                                                  $l0
+                                                                access .unknown_fields
+                                                                  $r0
+                                                            of
+                                                              Basics.True#0 ->
+                                                                app
+                                                                  witapp
+                                                                    Maybe.$i$Eq$Maybe$eq
+                                                                    Basics.$i$Eq$Int
+                                                                  access .weight
+                                                                    $l0
+                                                                  access .weight
+                                                                    $r0
+                                                              Basics.False#1 ->
+                                                                Basics.False#1
+
+                                                          Basics.False#1 ->
+                                                            Basics.False#1
+
+                                                      Basics.False#1 ->
+                                                        Basics.False#1
+
+                                                  Basics.False#1 ->
+                                                    Basics.False#1
+
+                                              Basics.False#1 ->
+                                                Basics.False#1
+
+                                          Basics.False#1 ->
+                                            Basics.False#1
+
+                                      Basics.False#1 ->
+                                        Basics.False#1
+
+                                  Basics.False#1 ->
+                                    Basics.False#1
+
+                              Basics.False#1 ->
+                                Basics.False#1
+
+                          Basics.False#1 ->
+                            Basics.False#1
+
+                      Basics.False#1 ->
+                        Basics.False#1
+
+                  Basics.False#1 ->
+                    Basics.False#1
+
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+
+rec $i$Eq$Shape_Body : { eq : (Demo.Shape_Body, Demo.Shape_Body -> Basics.Bool) }
+$i$Eq$Shape_Body =
+  record
+    .eq =
+      Demo.$i$Eq$Shape_Body$eq
+
+rec $i$Eq$Shape_Body$eq : (Demo.Shape_Body, Demo.Shape_Body -> Basics.Bool)
+$i$Eq$Shape_Body$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Demo.Shape_Child#0 $l0) ->
+        case
+          $1
+        of
+          (Demo.Shape_Child#0 $r0) ->
+            app
+              Demo.$i$Eq$Shape$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Demo.Shape_Label#1 $l0) ->
+        case
+          $1
+        of
+          (Demo.Shape_Label#1 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Inspect$Color$inspect : (Demo.Color -> String.String)
+$i$Inspect$Color$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Demo.ColorUnspecified#0 ->
+        app
+          Inspect.ctor
+          "ColorUnspecified"
+          array
+      Demo.ColorRed#1 ->
+        app
+          Inspect.ctor
+          "ColorRed"
+          array
+      Demo.ColorGreen#2 ->
+        app
+          Inspect.ctor
+          "ColorGreen"
+          array
+      (Demo.Color_Unrecognized#3 $c0) ->
+        app
+          Inspect.ctor
+          "Color_Unrecognized"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Int$inspect
+                $c0
+
+
+$i$Inspect$Color : { inspect : (Demo.Color -> String.String) }
+$i$Inspect$Color =
+  record
+    .inspect =
+      Demo.$i$Inspect$Color$inspect
+
+$i$Inspect$Shape_Kind$inspect : (Demo.Shape_Kind -> String.String)
+$i$Inspect$Shape_Kind$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      Demo.Shape_KindUnspecified#0 ->
+        app
+          Inspect.ctor
+          "Shape_KindUnspecified"
+          array
+      Demo.Shape_KindCircle#1 ->
+        app
+          Inspect.ctor
+          "Shape_KindCircle"
+          array
+      (Demo.Shape_Kind_Unrecognized#2 $c0) ->
+        app
+          Inspect.ctor
+          "Shape_Kind_Unrecognized"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Int$inspect
+                $c0
+
+
+$i$Inspect$Shape_Kind : { inspect : (Demo.Shape_Kind -> String.String) }
+$i$Inspect$Shape_Kind =
+  record
+    .inspect =
+      Demo.$i$Inspect$Shape_Kind$inspect
+
+$i$Inspect$Shape_Point$inspect : (Demo.Shape_Point -> String.String)
+$i$Inspect$Shape_Point$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Demo.Shape_Point#0 $c0) ->
+        app
+          Inspect.ctor
+          "Shape_Point"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "unknown_fields"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Array$inspect
+                          Protobuf.Unknown.$i$Inspect$Field
+                        access .unknown_fields
+                          $c0
+                  record
+                    .name =
+                      "x"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .x
+                          $c0
+                  record
+                    .name =
+                      "y"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .y
+                          $c0
+
+
+$i$Inspect$Shape_Point : { inspect : (Demo.Shape_Point -> String.String) }
+$i$Inspect$Shape_Point =
+  record
+    .inspect =
+      Demo.$i$Inspect$Shape_Point$inspect
+
+rec $i$Inspect$Shape : { inspect : (Demo.Shape -> String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Demo.$i$Inspect$Shape$inspect
+
+rec $i$Inspect$Shape$inspect : (Demo.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Demo.Shape#0 $c0) ->
+        app
+          Inspect.ctor
+          "Shape"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "body"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Maybe$inspect
+                          Demo.$i$Inspect$Shape_Body
+                        access .body
+                          $c0
+                  record
+                    .name =
+                      "children"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Array$inspect
+                          Demo.$i$Inspect$Shape
+                        access .children
+                          $c0
+                  record
+                    .name =
+                      "color"
+                    .value =
+                      app
+                        Demo.$i$Inspect$Color$inspect
+                        access .color
+                          $c0
+                  record
+                    .name =
+                      "data"
+                    .value =
+                      app
+                        Bytes.$i$Inspect$Bytes$inspect
+                        access .data
+                          $c0
+                  record
+                    .name =
+                      "kind"
+                    .value =
+                      app
+                        Demo.$i$Inspect$Shape_Kind$inspect
+                        access .kind
+                          $c0
+                  record
+                    .name =
+                      "name"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$String$inspect
+                        access .name
+                          $c0
+                  record
+                    .name =
+                      "origin"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Maybe$inspect
+                          Demo.$i$Inspect$Shape_Point
+                        access .origin
+                          $c0
+                  record
+                    .name =
+                      "places"
+                    .value =
+                      app
+                        witapp
+                          Dict.$i$Inspect$Dict$inspect
+                          Inspect.$i$Inspect$Int
+                          Demo.$i$Inspect$Shape_Point
+                        access .places
+                          $c0
+                  record
+                    .name =
+                      "points"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Array$inspect
+                          Demo.$i$Inspect$Shape_Point
+                        access .points
+                          $c0
+                  record
+                    .name =
+                      "ratio"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Float$inspect
+                        access .ratio
+                          $c0
+                  record
+                    .name =
+                      "sizes"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Array$inspect
+                          Inspect.$i$Inspect$Int
+                        access .sizes
+                          $c0
+                  record
+                    .name =
+                      "tags"
+                    .value =
+                      app
+                        witapp
+                          Dict.$i$Inspect$Dict$inspect
+                          Inspect.$i$Inspect$String
+                          Inspect.$i$Inspect$Int
+                        access .tags
+                          $c0
+                  record
+                    .name =
+                      "unknown_fields"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Array$inspect
+                          Protobuf.Unknown.$i$Inspect$Field
+                        access .unknown_fields
+                          $c0
+                  record
+                    .name =
+                      "weight"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Maybe$inspect
+                          Inspect.$i$Inspect$Int
+                        access .weight
+                          $c0
+
+
+rec $i$Inspect$Shape_Body : { inspect : (Demo.Shape_Body -> String.String) }
+$i$Inspect$Shape_Body =
+  record
+    .inspect =
+      Demo.$i$Inspect$Shape_Body$inspect
+
+rec $i$Inspect$Shape_Body$inspect : (Demo.Shape_Body -> String.String)
+$i$Inspect$Shape_Body$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Demo.Shape_Child#0 $c0) ->
+        app
+          Inspect.ctor
+          "Shape_Child"
+          array
+            app
+              Inspect.arg
+              app
+                Demo.$i$Inspect$Shape$inspect
+                $c0
+      (Demo.Shape_Label#1 $c0) ->
+        app
+          Inspect.ctor
+          "Shape_Label"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+
+
+$i$Ord$Color$compare : (Demo.Color, Demo.Color -> Basics.Order)
+$i$Ord$Color$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Demo.ColorUnspecified#0 ->
+        case
+          $1
+        of
+          Demo.ColorUnspecified#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Demo.ColorRed#1 ->
+        case
+          $1
+        of
+          Demo.ColorRed#1 ->
+            Basics.EQ#1
+          Demo.ColorUnspecified#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      Demo.ColorGreen#2 ->
+        case
+          $1
+        of
+          Demo.ColorGreen#2 ->
+            Basics.EQ#1
+          Demo.ColorUnspecified#0 ->
+            Basics.GT#2
+          Demo.ColorRed#1 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Demo.Color_Unrecognized#3 $l0) ->
+        case
+          $1
+        of
+          (Demo.Color_Unrecognized#3 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              $l0
+              $r0
+          Demo.ColorUnspecified#0 ->
+            Basics.GT#2
+          Demo.ColorRed#1 ->
+            Basics.GT#2
+          Demo.ColorGreen#2 ->
+            Basics.GT#2
+
+
+
+$i$Ord$Color : { compare : (Demo.Color, Demo.Color -> Basics.Order) }
+$i$Ord$Color =
+  record
+    .compare =
+      Demo.$i$Ord$Color$compare
+
+$i$Ord$Shape_Kind$compare : (Demo.Shape_Kind, Demo.Shape_Kind -> Basics.Order)
+$i$Ord$Shape_Kind$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      Demo.Shape_KindUnspecified#0 ->
+        case
+          $1
+        of
+          Demo.Shape_KindUnspecified#0 ->
+            Basics.EQ#1
+          _ ->
+            Basics.LT#0
+
+      Demo.Shape_KindCircle#1 ->
+        case
+          $1
+        of
+          Demo.Shape_KindCircle#1 ->
+            Basics.EQ#1
+          Demo.Shape_KindUnspecified#0 ->
+            Basics.GT#2
+          _ ->
+            Basics.LT#0
+
+      (Demo.Shape_Kind_Unrecognized#2 $l0) ->
+        case
+          $1
+        of
+          (Demo.Shape_Kind_Unrecognized#2 $r0) ->
+            app
+              Basics.$i$Ord$Int$compare
+              $l0
+              $r0
+          Demo.Shape_KindUnspecified#0 ->
+            Basics.GT#2
+          Demo.Shape_KindCircle#1 ->
+            Basics.GT#2
+
+
+
+$i$Ord$Shape_Kind : { compare : (Demo.Shape_Kind, Demo.Shape_Kind -> Basics.Order) }
+$i$Ord$Shape_Kind =
+  record
+    .compare =
+      Demo.$i$Ord$Shape_Kind$compare
+
+decodeColor : Protobuf.Decode.Decoder Demo.Color
+decodeColor =
+  app
+    Protobuf.Decode.enum
+    \n ->
+      case
+        n
+      of
+        0i32 ->
+          Maybe.Just#0
+            Demo.ColorUnspecified#0
+        1i32 ->
+          Maybe.Just#0
+            Demo.ColorRed#1
+        2i32 ->
+          Maybe.Just#0
+            Demo.ColorGreen#2
+        _ ->
+          Maybe.Nothing#1
+
+    \$0 ->
+      Demo.Color_Unrecognized#3
+        $0
+
+decodeShape_Kind : Protobuf.Decode.Decoder Demo.Shape_Kind
+decodeShape_Kind =
+  app
+    Protobuf.Decode.enum
+    \n ->
+      case
+        n
+      of
+        0i32 ->
+          Maybe.Just#0
+            Demo.Shape_KindUnspecified#0
+        1i32 ->
+          Maybe.Just#0
+            Demo.Shape_KindCircle#1
+        _ ->
+          Maybe.Nothing#1
+
+    \$0 ->
+      Demo.Shape_Kind_Unrecognized#2
+        $0
+
+defaultShape : Demo.Shape
+defaultShape =
+  Demo.Shape#0
+    record
+      .body =
+        Maybe.Nothing#1
+      .children =
+        array
+      .color =
+        Demo.ColorUnspecified#0
+      .data =
+        Bytes.empty
+      .kind =
+        Demo.Shape_KindUnspecified#0
+      .name =
+        ""
+      .origin =
+        Maybe.Nothing#1
+      .places =
+        Dict.empty
+      .points =
+        array
+      .ratio =
+        0.0f64
+      .sizes =
+        array
+      .tags =
+        Dict.empty
+      .unknown_fields =
+        array
+      .weight =
+        Maybe.Nothing#1
+
+defaultShape_Point : Demo.Shape_Point
+defaultShape_Point =
+  Demo.Shape_Point#0
+    record
+      .unknown_fields =
+        array
+      .x =
+        0i32
+      .y =
+        0i32
+
+decodeShape_Point : Protobuf.Decode.Decoder Demo.Shape_Point
+decodeShape_Point =
+  app
+    Protobuf.Decode.message
+    record
+      .default =
+        Demo.defaultShape_Point
+      .field =
+        \number ->
+          case
+            number
+          of
+            1i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Protobuf.Decode.sint32
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape_Point#0 m) ->
+                        Demo.Shape_Point#0
+                          update
+                            m
+                            .x =
+                              v
+
+            2i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Protobuf.Decode.sint32
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape_Point#0 m) ->
+                        Demo.Shape_Point#0
+                          update
+                            m
+                            .y =
+                              v
+
+            _ ->
+              Maybe.Nothing#1
+
+      .unknown =
+        \u, $1 ->
+          case
+            $1
+          of
+            (Demo.Shape_Point#0 m) ->
+              Demo.Shape_Point#0
+                update
+                  m
+                  .unknown_fields =
+                    app
+                      Array.pushLast
+                      u
+                      access .unknown_fields
+                        m
+
+
+decodeShape : Protobuf.Decode.Decoder Demo.Shape
+decodeShape =
+  app
+    Protobuf.Decode.message
+    record
+      .default =
+        Demo.defaultShape
+      .field =
+        \number ->
+          case
+            number
+          of
+            1i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Protobuf.Decode.string
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .name =
+                              v
+
+            2i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Demo.decodeColor
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .color =
+                              v
+
+            3i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.repeated
+                  Protobuf.Decode.int32
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .sizes
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .sizes =
+                              v
+
+            4i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Protobuf.Decode.int32
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .weight =
+                              Maybe.Just#0
+                                v
+
+            5i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.merge
+                  Demo.decodeShape_Point
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .origin
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .origin =
+                              Maybe.Just#0
+                                v
+
+            6i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.merge
+                  Demo.decodeShape
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        case
+                          access .body
+                            m
+                        of
+                          (Maybe.Just#0 (Demo.Shape_Child#0 v)) ->
+                            Maybe.Just#0
+                              v
+                          _ ->
+                            Maybe.Nothing#1
+
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .body =
+                              Maybe.Just#0
+                                Demo.Shape_Child#0
+                                  v
+
+            7i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Protobuf.Decode.string
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .body =
+                              Maybe.Just#0
+                                Demo.Shape_Label#1
+                                  v
+
+            8i32 ->
+              Maybe.Just#0
+                app
+                  witapp
+                    Protobuf.Decode.dict
+                    String.$i$Ord$String
+                  Protobuf.Decode.string
+                  Protobuf.Decode.int32
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .tags
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .tags =
+                              v
+
+            9i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.repeated
+                  Demo.decodeShape_Point
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .points
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .points =
+                              v
+
+            10i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Demo.decodeShape_Kind
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .kind =
+                              v
+
+            11i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Protobuf.Decode.bytes
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .data =
+                              v
+
+            12i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.repeated
+                  Demo.decodeShape
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .children
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .children =
+                              v
+
+            13i32 ->
+              Maybe.Just#0
+                app
+                  Protobuf.Decode.field
+                  Protobuf.Decode.double
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .ratio =
+                              v
+
+            14i32 ->
+              Maybe.Just#0
+                app
+                  witapp
+                    Protobuf.Decode.dict
+                    Basics.$i$Ord$Int
+                  Protobuf.Decode.int32
+                  Demo.decodeShape_Point
+                  \$0 ->
+                    case
+                      $0
+                    of
+                      (Demo.Shape#0 m) ->
+                        access .places
+                          m
+
+                  \v, $1 ->
+                    case
+                      $1
+                    of
+                      (Demo.Shape#0 m) ->
+                        Demo.Shape#0
+                          update
+                            m
+                            .places =
+                              v
+
+            _ ->
+              Maybe.Nothing#1
+
+      .unknown =
+        \u, $1 ->
+          case
+            $1
+          of
+            (Demo.Shape#0 m) ->
+              Demo.Shape#0
+                update
+                  m
+                  .unknown_fields =
+                    app
+                      Array.pushLast
+                      u
+                      access .unknown_fields
+                        m
+
+
+encodeColor : Protobuf.Encode.Encoder Demo.Color
+encodeColor =
+  app
+    Protobuf.Encode.enum
+    \e ->
+      case
+        e
+      of
+        Demo.ColorUnspecified#0 ->
+          0i32
+        Demo.ColorRed#1 ->
+          1i32
+        Demo.ColorGreen#2 ->
+          2i32
+        (Demo.Color_Unrecognized#3 n) ->
+          n
+
+
+encodeShape_Kind : Protobuf.Encode.Encoder Demo.Shape_Kind
+encodeShape_Kind =
+  app
+    Protobuf.Encode.enum
+    \e ->
+      case
+        e
+      of
+        Demo.Shape_KindUnspecified#0 ->
+          0i32
+        Demo.Shape_KindCircle#1 ->
+          1i32
+        (Demo.Shape_Kind_Unrecognized#2 n) ->
+          n
+
+
+encodeShape_Point : Protobuf.Encode.Encoder Demo.Shape_Point
+encodeShape_Point =
+  app
+    Protobuf.Encode.message
+    \$0 ->
+      case
+        $0
+      of
+        (Demo.Shape_Point#0 m) ->
+          array
+            app
+              Protobuf.Encode.field
+              Protobuf.Encode.sint32
+              1i32
+              access .x
+                m
+            app
+              Protobuf.Encode.field
+              Protobuf.Encode.sint32
+              2i32
+              access .y
+                m
+            app
+              Protobuf.Encode.unknown
+              access .unknown_fields
+                m
+
+
+encodeShape : Protobuf.Encode.Encoder Demo.Shape
+encodeShape =
+  app
+    Protobuf.Encode.message
+    \$0 ->
+      case
+        $0
+      of
+        (Demo.Shape#0 m) ->
+          array
+            app
+              Protobuf.Encode.field
+              Protobuf.Encode.string
+              1i32
+              access .name
+                m
+            app
+              Protobuf.Encode.field
+              Demo.encodeColor
+              2i32
+              access .color
+                m
+            app
+              Protobuf.Encode.repeated
+              Protobuf.Encode.int32
+              3i32
+              access .sizes
+                m
+            app
+              Protobuf.Encode.optional
+              Protobuf.Encode.int32
+              4i32
+              access .weight
+                m
+            app
+              Protobuf.Encode.optional
+              Demo.encodeShape_Point
+              5i32
+              access .origin
+                m
+            case
+              access .body
+                m
+            of
+              (Maybe.Just#0 (Demo.Shape_Child#0 v)) ->
+                app
+                  Protobuf.Encode.always
+                  Demo.encodeShape
+                  6i32
+                  v
+              _ ->
+                Protobuf.Encode.none
+
+            case
+              access .body
+                m
+            of
+              (Maybe.Just#0 (Demo.Shape_Label#1 v)) ->
+                app
+                  Protobuf.Encode.always
+                  Protobuf.Encode.string
+                  7i32
+                  v
+              _ ->
+                Protobuf.Encode.none
+
+            app
+              Protobuf.Encode.dict
+              Protobuf.Encode.string
+              Protobuf.Encode.int32
+              8i32
+              access .tags
+                m
+            app
+              Protobuf.Encode.repeated
+              Demo.encodeShape_Point
+              9i32
+              access .points
+                m
+            app
+              Protobuf.Encode.field
+              Demo.encodeShape_Kind
+              10i32
+              access .kind
+                m
+            app
+              Protobuf.Encode.field
+              Protobuf.Encode.bytes
+              11i32
+              access .data
+                m
+            app
+              Protobuf.Encode.repeated
+              Demo.encodeShape
+              12i32
+              access .children
+                m
+            app
+              Protobuf.Encode.field
+              Protobuf.Encode.double
+              13i32
+              access .ratio
+                m
+            app
+              Protobuf.Encode.dict
+              Protobuf.Encode.int32
+              Demo.encodeShape_Point
+              14i32
+              access .places
+                m
+            app
+              Protobuf.Encode.unknown
+              access .unknown_fields
+                m
+
+

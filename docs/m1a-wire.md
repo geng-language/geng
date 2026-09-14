@@ -162,6 +162,17 @@ the intended shape, not an accident: **the generator's output must satisfy the
 profile too**, which makes the profile a constraint on K5 and is worth writing
 into `packaging.md` when this lands.
 
+*Amended 2026-09-13 by D175 (`m1b-protobuf.md` §Q2, §Q12). "Satisfy the
+profile" is true of the generator's **encoder** and not of its **decoder**. An
+ordinary proto3 writer already writes the profile for a schema without maps, so
+the encoder needs nothing special. The decoder is an ordinary proto3 reader:
+it keeps unknown fields and does not check order. The profile is
+`Protobuf.Decode.canonical` beside it, which decodes refusing unknown fields
+and unrecognized enum numbers, re-encodes, and compares bytes. §Q2 measured
+that this refuses every file the Haskell reader refuses for a protobuf reason.
+Core's Geng reader is `canonical` followed by a hand-written Core layer. The
+argument above still stands for the Haskell codec.*
+
 Rejected: `proto3-wire` or a similar low-level library, which would supply the
 varint primitives and none of the rules — it is the 120 lines, as a dependency
 with a version bound, and it still leaves every rule to be implemented by hand.

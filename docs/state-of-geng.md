@@ -297,7 +297,7 @@ binds `+` to `addInt`.
 
 The Haskell compiler's internals keep their names, because M4 retires them.
 
-### 2.10 · Protobuf — **designed; only Core's own codec is built**
+### 2.10 · Protobuf — **designed; Core's codec and the Geng runtime are built, the generator is not**
 
 Protobuf matters to Geng twice: as a language feature SEED.md asks for, and as
 the format Core itself travels in.
@@ -313,15 +313,20 @@ the format Core itself travels in.
   and is broken: messages reference each other in both directions, and Gren
   forbids import cycles. `protoc` already forbids cycles between files, so the
   file is the unit that always works.
-- **A specified mangling:**
-  - `foo/bar/baz.proto` becomes module `Foo.Bar.Baz`;
-  - a message becomes a record `type alias`, or a `type` where a `oneof` needs
-    one;
+- **A specified mangling** (K5, completed 2026-09-13 as D180–D182):
+  - `foo/bar_baz.proto` becomes module `Foo.BarBaz`, from the path alone;
+  - a message becomes `type MyMsg = MyMsg { … }`, always, because record
+    aliases cannot be recursive and messages are;
   - a nested `MyMsg.Inner` is flattened to `MyMsg_Inner`;
-  - `MY_ENUM_FOO_BAR` becomes the constructor `FooBar`;
-  - `my_field` becomes `myField`;
-  - a keyword collision gets a trailing underscore;
-  - each message gets a `decoder`, an `encoder` and a `default`.
+  - `MY_ENUM_FOO_BAR` becomes the constructor `MyEnumFooBar`, prefix kept, and
+    each enum has a `MyEnum_Unrecognized Int` for numbers the schema does not
+    name;
+  - an `optional` field or a message field is a `Maybe`, a `oneof` is a
+    `Maybe` of a custom type, `repeated` is `Array`, and `map` is `Dict`;
+  - `my_field` becomes `myField`, and a reserved word gets a trailing
+    underscore;
+  - each message keeps its unknown fields in `unknown_fields`;
+  - each message gets `decodeMyMsg`, `encodeMyMsg` and `defaultMyMsg`.
 - **D2 removes half the old problem.** `int32`, `int64`, `uint32`, `uint64`,
   `fixed32` and `fixed64` become `Int`, `Int64`, `UInt32` and `UInt64`
   directly, with no library emulation of 64-bit integers.
@@ -350,11 +355,15 @@ the format Core itself travels in.
 reads Core through a Geng decoder. K5 says that decoder is what `geng protobuf`
 generates, and C10 says what it produces must match the Haskell bytes exactly.
 So `geng protobuf` and a Geng protobuf runtime library (varints, tags,
-length-delimited fields over `Bytes`) have to exist before M2 starts. **Neither
-is built.** The survey is `m1b-protobuf.md`, written 2026-09-13; D175–D179
-decided its questions, and step 1 (`core`'s `Bytes` defects) is done.
+length-delimited fields over `Bytes`) have to exist before M2 starts. **The
+runtime is built; the generator is not.** The survey is `m1b-protobuf.md`,
+written 2026-09-13, and D175–D179 decided its questions. Steps 1–3 are done:
+`core`'s `Bytes` defects, K5's table, and `geng/protobuf` in `packages/protobuf`
+(§Q13), held by two corpus cases on every fork target. Next are the `.proto`
+parser and the generator, first run on `v5.proto`.
 
-**An open question the brief will have to settle.** B4 says the generator's
+**An open question the brief had to settle** — *settled by D175: the
+generated codec is conforming, and `canonical` is the profile beside it.* B4 says the generator's
 output must satisfy Core's profile, including the hard error on an unknown
 field. That is right for Core and wrong for an ordinary user's protobuf, where
 preserving unknown fields is what makes schema evolution work across mixed
@@ -625,7 +634,7 @@ M1b, not built:
 | `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | not started |
 | `@extern`, and deleting the kernel splicer | D45 | 15 kernel files remain |
 | Moving `Crypto`/`Stream`/`Process` out of `core`, adding `Console` | D34 | not started |
-| `geng protobuf` and a Geng protobuf runtime | K5, D175–D179 | surveyed and decided (`m1b-protobuf.md`); step 1, the `Bytes` fixes, is done (§Q11). **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
+| `geng protobuf` and a Geng protobuf runtime | K5, D175–D184 | surveyed and decided (`m1b-protobuf.md`). Steps 1–3 are done: the `Bytes` fixes (§Q11), K5's complete table (§Q12) and the runtime `geng/protobuf` (§Q13). The `.proto` parser and the generator are next. **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
 | Hand-porting gren-argparse, gren-unit-node, gren-toml | D23 | not started |
 | fdlibm | A9 | not started |
 | `@prim` tables for strings, bytes, arrays, the transient, `Task` and `Source` | C13 | each is a design question, not transcription |

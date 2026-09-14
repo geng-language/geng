@@ -128,28 +128,93 @@ own structure exactly, since protoc already rejects import cycles between files.
 
 ### The mangling
 
+*Completed 2026-09-13 as D180–D182 (`m1b-protobuf.md` §Q12), from §Q3's list of
+what the first table left out. `corpus/accept/protobuf-messages` holds a module
+written by hand to these rows, compiled and run on every `geng-*` target, until
+the generator writes it.*
+
+**Names** (D176, D182):
+
 | proto | Geng |
 |---|---|
-| file `foo/bar/baz.proto`, `package foo.bar` | module `Foo.Bar.Baz` |
-| each path segment | `snake_case` → `PascalCase` |
-| message `MyMsg` | `type alias MyMsg` (or `type` where a oneof requires it) in that module |
+| file `foo/bar_baz.proto` | module `Foo.BarBaz`: the file's path below its import root, each segment `PascalCase`. `package` does not take part; it scopes proto names, and several files share one |
+| message `MyMsg` | `type MyMsg = MyMsg { … }` — always a `type`, never an alias (D180) |
 | nested message `MyMsg.Inner` | `MyMsg_Inner`, flattened — Geng has no nested type names |
+| any type name — message, enum, `oneof` | each `_`-separated part's first letter capitalized and the rest kept, so `HTTPRequest` stays and `my_msg` is `MyMsg`. An underscore in a Geng type name therefore only ever means nesting |
 | enum `MyEnum` | `type MyEnum` |
-| enum value `MY_ENUM_FOO_BAR` | constructor `MyEnumFooBar` — the proto name in `PascalCase`, prefix kept (D176) |
+| enum value `MY_ENUM_FOO_BAR` | constructor `MyEnumFooBar` — each part lower-cased then capitalized, prefix kept (D176) |
 | nested enum value `MyMsg.MY_ENUM_FOO` | `MyMsg_MyEnumFoo` |
 | an enum value the schema does not name | `MyEnum_Unrecognized Int` (D176) |
-| field `my_field` | record field `myField` |
-| any name colliding with a Geng keyword | trailing underscore |
-| generated per message | `decoder`, `encoder`, `default` |
+| `oneof body` in `MyMsg` | field `body : Maybe MyMsg_Body`, and `type MyMsg_Body` with one constructor per member |
+| `oneof` member `label` in `MyMsg` | constructor `MyMsg_Label` |
+| field `my_field` | record field `myField`: protoc's JSON name with its first letter lower-cased |
+| a field name that is one of Geng's 14 reserved words | trailing underscore: `type_` |
+| the preserved unknown fields (D177) | record field `unknown_fields : Array Protobuf.Unknown.Field` in every message. An underscore in the middle is what no field name mangles to |
+| generated per message | `decodeMyMsg`, `encodeMyMsg`, `defaultMyMsg` |
+| generated per enum | `decodeMyEnum`, `encodeMyEnum` |
+| an `import "a/b.proto"` | `import A.B`. protoc forbids cycles between files, so this is always a legal Geng import |
+
+**Types** (D180, D181):
+
+| proto3 | Geng |
+|---|---|
+| `double` / `float` | `Float` / `Float32` (D2) |
+| `int32`, `sint32`, `sfixed32` | `Int` |
+| `int64`, `sint64`, `sfixed64` | `Int64` |
+| `uint32`, `fixed32` | `UInt32` |
+| `uint64`, `fixed64` | `UInt64` |
+| `bool` / `string` / `bytes` | `Bool` / `String` / `Bytes`. A `string` that is not UTF-8 fails the decode, as proto3 requires |
+| an enum | its `type` |
+| a singular scalar, implicit presence | the type; absent on the wire means the default |
+| an `optional` scalar | `Maybe a` |
+| a singular message field | `Maybe MyMsg` — a message field always has presence |
+| `repeated a` | `Array a` |
+| `map<K, V>` | `Dict K V`. Every key type proto allows has `Ord` |
+
+**What generated code writes** (D181):
+
+- A field with implicit presence is left out when it holds its default, and for
+  `float` and `double` the default is the zero **bits**: `-0.0` is written.
+  Measured, both implementations writing it: Python's `upb` 7.36.1 and Go's
+  `google.golang.org/protobuf` 1.36.12 (`scripts/protobuf-survey/upb/negzero.py`,
+  `scripts/protobuf-survey/go-defaults`).
+- A map entry writes its key and its value even when either is a default, and
+  entries go in key order. Both implementations write the defaults, measured by
+  the same two programs; the order is `Dict`'s and makes the bytes a function
+  of the value.
+- Repeated numbers, booleans and enums are packed.
+
+**Rules that are not a row:**
+
+- **A message is a `type` because nothing else works.** A record alias cannot be
+  part of a cycle, even through `Maybe` or `Array` — measured on the fork, `ALIAS
+  PROBLEM` — and messages refer to each other. A cycle-dependent choice would make
+  adding one field turn another message from an alias into a `type`, which is
+  D176's objection to stripping enum prefixes only when nothing collides. And an
+  alias inside `Array` would not have `Eq`, `Ord` or `Inspect` at all, because a
+  record in argument position does not derive (`m1b-classes.md` §G37.4).
+- **Generated code writes every imported name qualified** — `Basics.Int`,
+  `Maybe.Just`, `Dict.Dict`. A local declaration shadows a default import without
+  complaint, measured: a module may declare `type alias String` or a constructor
+  `Just`, and a message may be called `String`.
+- **A collision after mangling is refused by `geng protobuf`, naming both proto
+  declarations.** It is never resolved by renaming, for D176's reason. Proto
+  names are case-sensitive and these rules fold case, so `foo_bar` beside
+  `fooBar`, or a nested enum value `LIT` beside a `oneof` member `lit`, collide.
+  A schema following the style guide does not.
+- **Well-known types are not shipped** with M1b's generator.
+  `google/protobuf/timestamp.proto` and the rest are ordinary files, and an
+  import of one works when the file is on the import path.
 
 *Surveyed 2026-09-13 (`m1b-protobuf.md` §Q3):* the enum-value row was wrong
-as first written, and D176 replaced it. Protobuf does not scope enum values by their enum, which is why its
-style guide requires the prefix and an `_UNSPECIFIED` zero value. So two such
-enums in one file both strip to `Unspecified`, and the fork refuses the module
-with a NAME CLASH. §Q3 also lists the constructs this table does not cover yet
-(`optional`, open enums, `map`, nested enums, the module name when path and
-`package` disagree, unknown fields). D175–D178 answer four of §Q7's questions;
-what is still open is the rest of §Q3's table and the `-0.0` default.
+as first written, and D176 replaced it. Protobuf does not scope enum values by
+their enum, which is why its style guide requires the prefix and an
+`_UNSPECIFIED` zero value. So two such enums in one file both strip to
+`Unspecified`, and the fork refuses the module with a NAME CLASH. §Q3's second
+collision, an enum value against a message's record constructor, **does not
+exist**: a Gren record alias defines no constructor, measured in §Q12. The
+first table's message row said `type alias`, which the recursion measurement
+above rules out.
 
 Sized integer types (`DESIGN.md` §3.1) remove the other half of the problem:
 `int32`, `int64`, `uint32`, `uint64`, `fixed32`, `fixed64` stop needing library
@@ -509,6 +574,9 @@ editors.
 - `corpus/accept/proto-mutual-recursion` — two messages in one `.proto` file
   referencing each other generate one module and compile.
 - `corpus/accept/proto-mangling` — one entry per K5 row.
+  *Until the generator exists, `corpus/accept/protobuf-messages` holds the rows
+  it can by hand: a nested message and enum, a `oneof`, `optional`, two maps,
+  recursion three ways and the unknown fields (`m1b-protobuf.md` §Q13).*
 - **`geng diff` teaching**: adding a function field to a transparent record is
   reported as a breaking change to its class set (`classes.md` §7).
 - `corpus/reject/package-name-mismatch` — a `geng.toml` whose `name` path does

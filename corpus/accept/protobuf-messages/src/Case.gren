@@ -1,0 +1,172 @@
+module Case exposing (results)
+
+{-| Messages through `geng/protobuf`, in the shape K5 says generated code has.
+
+`Demo` is that code for one `.proto` file, written by hand (`m1b-protobuf.md`
+§Q12, §Q13). The rows are proto3's decoding rules, which D175 makes the
+reader's: any order, the last value wins, a message seen twice merges, packed
+and unpacked mix, a map key seen twice replaces, and whatever the schema does
+not name -- a field number, a wrong wire type, an enum number, a group -- is
+kept and written back. Then the malformed inputs no reader may accept, and
+then `canonical`, which refuses the rows of §Q2's table that a plain decode
+accepts.
+
+Every byte below is from protobuf's encoding specification, worked by hand. A
+tag is `number << 3 | wire type`: `10` is field 1 length-delimited, `16` field 2
+varint, `160, 6` field 100 varint.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode
+import Demo exposing (Color(..), Shape(..), Shape_Body(..), Shape_Point(..))
+import Dict
+import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
+import Protobuf.Unknown
+
+
+fromInts : Array Int -> Bytes
+fromInts ints =
+    Bytes.Encode.encode (Bytes.Encode.sequence (Array.map Bytes.Encode.unsignedInt8 ints))
+
+
+decode : Array Int -> Maybe Shape
+decode ints =
+    Decode.decode Demo.decodeShape (fromInts ints)
+
+
+{-| Decoded, then written back. -}
+rewrite : Array Int -> String
+rewrite ints =
+    inspect (Maybe.map (Encode.encode Demo.encodeShape) (decode ints))
+
+
+accepted : Maybe a -> String
+accepted result =
+    when result is
+        Just _ ->
+            "accepted"
+
+        Nothing ->
+            "refused"
+
+
+canonical : Array Int -> String
+canonical ints =
+    accepted (Decode.canonical Demo.decodeShape Demo.encodeShape (fromInts ints))
+
+
+edit change =
+    when Demo.defaultShape is
+        Shape fields ->
+            Shape (change fields)
+
+
+sample : Shape
+sample =
+    edit
+        (\s ->
+            { s
+                | name = "a"
+                , color = ColorRed
+                , sizes = [ 1, 300 ]
+                , weight = Just 0
+                , origin = Just (Shape_Point { x = -1, y = 1, unknown_fields = [] })
+                , body = Just (Shape_Label "b")
+                , tags = Dict.singleton "k" 2
+                , data = fromInts [ 9 ]
+            }
+        )
+
+
+sampleBytes : Array Int
+sampleBytes =
+    [ 10, 1, 97, 16, 1, 26, 3, 1, 172, 2, 32, 0, 42, 4, 8, 1, 16, 2, 58, 1, 98, 66, 5, 10, 1, 107, 16, 2, 90, 1, 9 ]
+
+
+named : String -> Shape
+named name =
+    edit (\s -> { s | name = name })
+
+
+family : Shape
+family =
+    edit (\s -> { s | body = Just (Shape_Child (named "c")), children = [ named "d" ] })
+
+
+field : (Shape -> a) -> Array Int -> Maybe a
+field get ints =
+    Maybe.map get (decode ints)
+
+
+unknowns : Shape -> Array Protobuf.Unknown.Field
+unknowns (Shape s) =
+    s.unknown_fields
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "encode the default", value = inspect (Encode.encode Demo.encodeShape Demo.defaultShape) }
+    , { name = "decode no bytes", value = inspect (decode [] == Just Demo.defaultShape) }
+    , { name = "encode the sample", value = inspect (Encode.encode Demo.encodeShape sample) }
+    , { name = "decode the sample's bytes", value = inspect (decode sampleBytes == Just sample) }
+    , { name = "canonical, the sample's bytes", value = inspect (Decode.canonical Demo.decodeShape Demo.encodeShape (fromInts sampleBytes) == Just sample) }
+    , { name = "encode a child in the oneof and one in the repeated field", value = inspect (Encode.encode Demo.encodeShape family) }
+    , { name = "decode them", value = inspect (decode [ 50, 3, 10, 1, 99, 98, 3, 10, 1, 100 ] == Just family) }
+
+    -- what the schema does not name
+    , { name = "unknown varint, fixed32 and bytes", value = inspect (field unknowns [ 10, 1, 97, 160, 6, 5, 173, 6, 1, 0, 0, 0, 178, 6, 2, 7, 8 ]) }
+    , { name = "unknown fields, written back", value = rewrite [ 10, 1, 97, 160, 6, 5, 173, 6, 1, 0, 0, 0, 178, 6, 2, 7, 8 ] }
+    , { name = "an unknown field first is written last", value = rewrite [ 160, 6, 5, 10, 1, 97 ] }
+    , { name = "a string field sent as a varint", value = inspect (field unknowns [ 8, 5 ]) }
+    , { name = "a string field sent as a varint, written back", value = rewrite [ 8, 5 ] }
+    , { name = "an enum number the schema does not name", value = inspect (field (\(Shape s) -> s.color) [ 16, 7 ]) }
+    , { name = "an enum number the schema does not name, written back", value = rewrite [ 16, 7 ] }
+    , { name = "a negative enum number", value = inspect (field (\(Shape s) -> s.color) [ 16, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "a negative enum number, written back", value = rewrite [ 16, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ] }
+    , { name = "a group", value = inspect (field unknowns [ 195, 12, 8, 1, 196, 12 ]) }
+    , { name = "a group, written back", value = rewrite [ 195, 12, 8, 1, 196, 12 ] }
+
+    -- proto3's rules for what is there twice
+    , { name = "a string twice: the last wins", value = inspect (field (\(Shape s) -> s.name) [ 10, 1, 97, 10, 1, 98 ]) }
+    , { name = "a message twice: merged", value = inspect (field (\(Shape s) -> s.origin) [ 42, 2, 8, 1, 42, 2, 16, 2 ]) }
+    , { name = "packed and unpacked in one message", value = inspect (field (\(Shape s) -> s.sizes) [ 24, 1, 26, 2, 2, 3, 24, 4 ]) }
+    , { name = "two members of one oneof, written back", value = rewrite [ 58, 1, 98, 50, 0 ] }
+    , { name = "a map key twice: the last wins", value = inspect (field (\(Shape s) -> s.tags) [ 66, 5, 10, 1, 107, 16, 2, 66, 5, 10, 1, 107, 16, 3 ]) }
+    , { name = "a map entry with no value", value = inspect (field (\(Shape s) -> s.tags) [ 66, 3, 10, 1, 107 ]) }
+    , { name = "a map entry, value before key", value = inspect (field (\(Shape s) -> s.tags) [ 66, 5, 16, 2, 10, 1, 107 ]) }
+    , { name = "a map entry with no message value", value = inspect (field (\(Shape s) -> s.places) [ 114, 2, 8, 5 ]) }
+    , { name = "a map is written in key order, key and value both", value = inspect (Encode.encode Demo.encodeShape (edit (\s -> { s | tags = Dict.singleton "b" 0 |> Dict.set "a" 1 }))) }
+    , { name = "a ratio of -0.0 is written", value = inspect (Encode.encode Demo.encodeShape (edit (\s -> { s | ratio = -0.0 }))) }
+
+    -- malformed
+    , { name = "a submessage cut short", value = accepted (decode [ 42, 4, 8, 1 ]) }
+    , { name = "an end-group with no start", value = accepted (decode [ 196, 12 ]) }
+    , { name = "an end-group for another field", value = accepted (decode [ 195, 12, 204, 12 ]) }
+    , { name = "field number 0", value = accepted (decode [ 2, 0 ]) }
+    , { name = "wire type 6", value = accepted (decode [ 14 ]) }
+    , { name = "wire type 7", value = accepted (decode [ 15 ]) }
+    , { name = "a length past the end", value = accepted (decode [ 10, 5, 97 ]) }
+    , { name = "a string that is not UTF-8", value = accepted (decode [ 10, 1, 255 ]) }
+    , { name = "a length of 2^64 - 1", value = accepted (decode [ 10, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+
+    -- `canonical`, against §Q2's table
+    , { name = "decode, out of order", value = accepted (decode [ 16, 1, 10, 1, 97 ]) }
+    , { name = "canonical, out of order", value = canonical [ 16, 1, 10, 1, 97 ] }
+    , { name = "canonical, a string twice", value = canonical [ 10, 1, 97, 10, 1, 98 ] }
+    , { name = "canonical, a default written", value = canonical [ 16, 0 ] }
+    , { name = "canonical, an optional 0 written", value = canonical [ 32, 0 ] }
+    , { name = "canonical, a ratio of -0.0", value = canonical [ 105, 0, 0, 0, 0, 0, 0, 0, 128 ] }
+    , { name = "canonical, a ratio of 0.0 written", value = canonical [ 105, 0, 0, 0, 0, 0, 0, 0, 0 ] }
+    , { name = "decode, a varint in two bytes", value = accepted (decode [ 16, 129, 0 ]) }
+    , { name = "canonical, a varint in two bytes", value = canonical [ 16, 129, 0 ] }
+    , { name = "canonical, a varint in two bytes inside a submessage", value = canonical [ 42, 3, 8, 129, 0 ] }
+    , { name = "canonical, a repeated number not packed", value = canonical [ 24, 1 ] }
+    , { name = "canonical, an empty packed field", value = canonical [ 26, 0 ] }
+    , { name = "canonical, an unknown field", value = canonical [ 160, 6, 5 ] }
+    , { name = "canonical, an enum number the schema does not name", value = canonical [ 16, 7 ] }
+    , { name = "canonical, two members of one oneof", value = canonical [ 58, 1, 98, 50, 0 ] }
+    , { name = "canonical, a map in key order", value = canonical [ 66, 5, 10, 1, 97, 16, 1, 66, 5, 10, 1, 98, 16, 0 ] }
+    , { name = "canonical, a map out of key order", value = canonical [ 66, 5, 10, 1, 98, 16, 0, 66, 5, 10, 1, 97, 16, 1 ] }
+    ]

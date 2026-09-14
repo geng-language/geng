@@ -1,0 +1,591 @@
+module Protobuf.Decode exposing
+    ( Decoder
+    , Field
+    , bool
+    , bytes
+    , canonical
+    , decode
+    , dict
+    , double
+    , enum
+    , field
+    , fixed32
+    , fixed64
+    , float
+    , int32
+    , int64
+    , merge
+    , message
+    , repeated
+    , sfixed32
+    , sfixed64
+    , sint32
+    , sint64
+    , string
+    , uint32
+    , uint64
+    )
+
+{-| Reading protobuf's binary format.
+
+`decode` is an ordinary proto3 reader (D175). Fields may come in any order; the
+last value of a singular field wins, and a message field seen twice is merged;
+a repeated number is accepted packed or not; a field the schema does not name,
+or a known number with the wrong wire type, is kept as an unknown field; an
+enum number the schema does not name is kept too; and a varint in more bytes
+than it needs is read for its value.
+
+`canonical` is C10's profile, checked on top of that reader.
+
+@docs Decoder, decode, canonical
+
+
+## Values
+
+The names are proto's, so a field declared `sint64` is read with `sint64`.
+Each decoder also knows its type's default, which is what a field that is not
+on the wire holds.
+
+@docs int32, int64, uint32, uint64, sint32, sint64
+@docs fixed32, fixed64, sfixed32, sfixed64
+@docs bool, double, float, string, bytes, enum
+
+
+## Messages
+
+@docs Field, message, field, merge, repeated, dict
+
+-}
+
+import Array.Builder
+import Bitwise
+import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Decode as D
+import Dict exposing (Dict)
+import Float32
+import Int64
+import Protobuf.Encode as Encode
+import Protobuf.Unknown as Unknown
+import Protobuf.Wire as Wire
+import UInt32
+import UInt64
+
+
+{-| How to read a value of type `a`. -}
+type Decoder a
+    = Scalar
+        { wire : Int
+        , default : a
+        , read : Mode -> D.Decoder (Sized a)
+        }
+    | Delimited
+        { default : a
+        , body : Mode -> Maybe a -> Int -> D.Decoder a
+        }
+
+
+type alias Sized a =
+    { value : a
+    , size : Int
+    }
+
+
+{-| `Strict` is `canonical`'s reader: an unknown field or an unrecognized enum
+number fails the decode instead of being kept.
+-}
+type Mode
+    = Conforming
+    | Strict
+
+
+{-| Read a value from the whole of some bytes. For a message, the bytes are its
+fields with no length prefix, as `Protobuf.Encode.encode` writes them.
+-}
+decode : Decoder a -> Bytes -> Maybe a
+decode decoder input =
+    D.decode (whole decoder Conforming input) input
+
+
+whole : Decoder a -> Mode -> Bytes -> D.Decoder a
+whole decoder mode input =
+    when decoder is
+        Scalar s ->
+            s.read mode
+                |> D.andThen
+                    (\r ->
+                        if r.size == Bytes.length input then
+                            D.succeed r.value
+
+                        else
+                            D.fail
+                    )
+
+        Delimited d ->
+            d.body mode Nothing (Bytes.length input)
+
+
+{-| C10's canonical profile (D175): the value, if the bytes are exactly what
+`Protobuf.Encode` writes for it, and `Nothing` otherwise.
+
+It decodes refusing unknown fields and unrecognized enum numbers, encodes what
+it read, and compares. So fields out of order, a singular field twice, a varint
+longer than it needs, a default written where it could be left out, repeated
+numbers not packed, and two members of one `oneof` are all refused, because each
+of them re-encodes to different bytes. §Q2 of `m1b-protobuf.md` measured that
+this refuses everything the Haskell reader refuses for a protobuf reason.
+
+-}
+canonical : Decoder a -> Encode.Encoder a -> Bytes -> Maybe a
+canonical decoder encoder input =
+    when D.decode (whole decoder Strict input) input is
+        Just value ->
+            if Encode.encode encoder value == input then
+                Just value
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+-- VALUES
+
+
+varint : a -> (Wire.Varint -> a) -> Decoder a
+varint default convert =
+    Scalar
+        { wire = 0
+        , default = default
+        , read = \_ -> D.map (\v -> { value = convert v, size = v.size }) Wire.varint
+        }
+
+
+{-| The low 32 bits of the varint, so an `int32` written as ten bytes reads back
+as the negative number it is.
+-}
+int32 : Decoder Int
+int32 =
+    varint 0 (\v -> v.lo)
+
+
+{-| -}
+int64 : Decoder Int64
+int64 =
+    varint 0 (\v -> Int64.fromUInt64Wrap (Wire.toUInt64 v.lo v.hi))
+
+
+{-| -}
+uint32 : Decoder UInt32
+uint32 =
+    varint 0 (\v -> UInt32.fromIntWrap v.lo)
+
+
+{-| -}
+uint64 : Decoder UInt64
+uint64 =
+    varint 0 (\v -> Wire.toUInt64 v.lo v.hi)
+
+
+{-| -}
+sint32 : Decoder Int
+sint32 =
+    varint 0 (\v -> Bitwise.xor (Bitwise.shiftRightZfBy 1 v.lo) (negate (Bitwise.and v.lo 1)))
+
+
+{-| -}
+sint64 : Decoder Int64
+sint64 =
+    varint 0
+        (\v ->
+            let
+                sign =
+                    negate (Bitwise.and v.lo 1)
+            in
+            Int64.fromUInt64Wrap
+                (Wire.toUInt64
+                    (Bitwise.xor (Bitwise.or (Bitwise.shiftRightZfBy 1 v.lo) (Bitwise.shiftLeftBy 31 v.hi)) sign)
+                    (Bitwise.xor (Bitwise.shiftRightZfBy 1 v.hi) sign)
+                )
+        )
+
+
+fixed : Int -> a -> D.Decoder a -> Decoder a
+fixed width default read =
+    Scalar
+        { wire =
+            if width == 4 then
+                5
+
+            else
+                1
+        , default = default
+        , read = \_ -> D.map (\value -> { value = value, size = width }) read
+        }
+
+
+{-| -}
+fixed32 : Decoder UInt32
+fixed32 =
+    fixed 4 0 (D.unsignedInt32 LE)
+
+
+{-| -}
+fixed64 : Decoder UInt64
+fixed64 =
+    fixed 8 0 eightBytes
+
+
+eightBytes : D.Decoder UInt64
+eightBytes =
+    D.map2 (\lo hi -> Bitwise.or (Bitwise.shiftLeftBy 32 (UInt64.fromUInt32 hi)) (UInt64.fromUInt32 lo))
+        (D.unsignedInt32 LE)
+        (D.unsignedInt32 LE)
+
+
+{-| -}
+sfixed32 : Decoder Int
+sfixed32 =
+    fixed 4 0 (D.signedInt32 LE)
+
+
+{-| -}
+sfixed64 : Decoder Int64
+sfixed64 =
+    fixed 8 0 (D.map Int64.fromUInt64Wrap eightBytes)
+
+
+{-| Any bit set is `True`, including one past the low 32. -}
+bool : Decoder Bool
+bool =
+    varint False (\v -> v.lo /= 0 || v.hi /= 0)
+
+
+{-| -}
+double : Decoder Float
+double =
+    fixed 8 0 (D.float64 LE)
+
+
+{-| A `float` is a `Float32` (D2). It is read through its bits rather than
+through `Bytes.Decode.float32`, which answers a `Float`.
+-}
+float : Decoder Float32
+float =
+    fixed 4 0 (D.map Float32.fromBits (D.unsignedInt32 LE))
+
+
+{-| Refuses bytes that are not UTF-8, which proto3 requires of a `string`. -}
+string : Decoder String
+string =
+    Delimited { default = "", body = \_ _ n -> D.string n }
+
+
+{-| The bytes are a view onto the input rather than a copy. -}
+bytes : Decoder Bytes
+bytes =
+    Delimited { default = Bytes.empty, body = \_ _ n -> D.bytes n }
+
+
+{-| An enum: the constructor a number names, and the constructor that keeps a
+number the schema does not name (D176). The default is the constructor for `0`.
+
+    decodeColor : Decoder Color
+    decodeColor =
+        enum colorFromNumber Color_Unrecognized
+
+-}
+enum : (Int -> Maybe e) -> (Int -> e) -> Decoder e
+enum known unrecognized =
+    Scalar
+        { wire = 0
+        , default =
+            when known 0 is
+                Just e ->
+                    e
+
+                Nothing ->
+                    unrecognized 0
+        , read =
+            \mode ->
+                Wire.varint
+                    |> D.andThen
+                        (\v ->
+                            when known v.lo is
+                                Just e ->
+                                    D.succeed { value = e, size = v.size }
+
+                                Nothing ->
+                                    when mode is
+                                        Strict ->
+                                            D.fail
+
+                                        Conforming ->
+                                            D.succeed { value = unrecognized v.lo, size = v.size }
+                        )
+        }
+
+
+-- MESSAGES
+
+
+{-| How one field folds into the message being read. -}
+type Field a
+    = Field
+        { accepts : Int -> Bool
+        , read : Mode -> Int -> a -> D.Decoder (Sized a)
+        }
+
+
+{-| A message: its default, the field each number names, and where to keep a
+field the schema does not name.
+
+    decodePoint : Decoder Point
+    decodePoint =
+        message
+            { default = defaultPoint
+            , field =
+                \number ->
+                    when number is
+                        1 ->
+                            Just (field int32 (\x (Point p) -> Point { p | x = x }))
+
+                        2 ->
+                            Just (field int32 (\y (Point p) -> Point { p | y = y }))
+
+                        _ ->
+                            Nothing
+            , unknown = \u (Point p) -> Point { p | unknown_fields = Array.pushLast u p.unknown_fields }
+            }
+
+-}
+message :
+    { default : a
+    , field : Int -> Maybe (Field a)
+    , unknown : Unknown.Field -> a -> a
+    }
+    -> Decoder a
+message config =
+    Delimited
+        { default = config.default
+        , body = \mode base length -> fields config mode (Maybe.withDefault config.default base) length
+        }
+
+
+fields :
+    { default : a
+    , field : Int -> Maybe (Field a)
+    , unknown : Unknown.Field -> a -> a
+    }
+    -> Mode
+    -> a
+    -> Int
+    -> D.Decoder a
+fields config mode start length =
+    D.loop { left = length, value = start }
+        (\state ->
+            if state.left == 0 then
+                D.succeed (D.Done state.value)
+
+            else if state.left < 0 then
+                D.fail
+
+            else
+                Wire.varint
+                    |> D.andThen
+                        (\tag ->
+                            let
+                                number =
+                                    Bitwise.shiftRightZfBy 3 tag.lo
+
+                                wire =
+                                    Bitwise.and tag.lo 7
+
+                                left =
+                                    state.left - tag.size
+
+                                unknown =
+                                    when mode is
+                                        Strict ->
+                                            D.fail
+
+                                        Conforming ->
+                                            D.map
+                                                (\u ->
+                                                    D.Loop
+                                                        { left = left - u.size
+                                                        , value = config.unknown (Unknown.Field { number = number, value = u.value }) state.value
+                                                        }
+                                                )
+                                                (Wire.decodeUnknown number wire)
+                            in
+                            if tag.hi /= 0 || number == 0 || wire == 4 then
+                                D.fail
+
+                            else
+                                when config.field number is
+                                    Just (Field f) ->
+                                        if f.accepts wire then
+                                            D.map (\r -> D.Loop { left = left - r.size, value = r.value })
+                                                (f.read mode wire state.value)
+
+                                        else
+                                            unknown
+
+                                    Nothing ->
+                                        unknown
+                        )
+        )
+
+
+wireOf : Decoder a -> Int
+wireOf decoder =
+    when decoder is
+        Scalar s ->
+            s.wire
+
+        Delimited _ ->
+            2
+
+
+{-| One value, after its tag: a length prefix and a body for a delimited one.
+`base` is what a message merges into.
+-}
+readValue : Decoder a -> Mode -> Maybe a -> D.Decoder (Sized a)
+readValue decoder mode base =
+    when decoder is
+        Scalar s ->
+            s.read mode
+
+        Delimited d ->
+            Wire.varint
+                |> D.andThen
+                    (\length ->
+                        if length.hi /= 0 || length.lo < 0 then
+                            D.fail
+
+                        else
+                            D.map (\v -> { value = v, size = length.size + length.lo })
+                                (d.body mode base length.lo)
+                    )
+
+
+{-| A singular field whose last value wins: a scalar, a string, bytes, an enum. -}
+field : Decoder v -> (v -> a -> a) -> Field a
+field decoder set =
+    Field
+        { accepts = \wire -> wire == wireOf decoder
+        , read =
+            \mode _ acc ->
+                D.map (\r -> { value = set r.value acc, size = r.size }) (readValue decoder mode Nothing)
+        }
+
+
+{-| A singular message field, or a `oneof` member that is a message. A second
+occurrence is merged into the first, as proto3 requires: `current` is the value
+already there, if there is one.
+-}
+merge : Decoder v -> (a -> Maybe v) -> (v -> a -> a) -> Field a
+merge decoder current set =
+    Field
+        { accepts = \wire -> wire == wireOf decoder
+        , read =
+            \mode _ acc ->
+                D.map (\r -> { value = set r.value acc, size = r.size }) (readValue decoder mode (current acc))
+        }
+
+
+{-| A repeated field. A number, a boolean or an enum is accepted packed or one
+at a time, and both may appear in one message.
+-}
+repeated : Decoder v -> (a -> Array v) -> (Array v -> a -> a) -> Field a
+repeated decoder get set =
+    when decoder is
+        Scalar s ->
+            Field
+                { accepts = \wire -> wire == s.wire || wire == 2
+                , read =
+                    \mode wire acc ->
+                        if wire == 2 then
+                            Wire.varint
+                                |> D.andThen
+                                    (\length ->
+                                        if length.hi /= 0 || length.lo < 0 then
+                                            D.fail
+
+                                        else
+                                            D.map
+                                                (\elements -> { value = set (get acc ++ elements) acc, size = length.size + length.lo })
+                                                (packed (s.read mode) length.lo)
+                                    )
+
+                        else
+                            D.map (\r -> { value = set (Array.pushLast r.value (get acc)) acc, size = r.size }) (s.read mode)
+                }
+
+        Delimited _ ->
+            Field
+                { accepts = \wire -> wire == 2
+                , read =
+                    \mode _ acc ->
+                        D.map (\r -> { value = set (Array.pushLast r.value (get acc)) acc, size = r.size })
+                            (readValue decoder mode Nothing)
+                }
+
+
+packed : D.Decoder (Sized v) -> Int -> D.Decoder (Array v)
+packed read length =
+    D.loop { left = length, elements = Array.Builder.empty 0 }
+        (\state ->
+            if state.left == 0 then
+                D.succeed (D.Done (Array.Builder.toArray state.elements))
+
+            else if state.left < 0 then
+                D.fail
+
+            else
+                D.map (\r -> D.Loop { left = state.left - r.size, elements = Array.Builder.pushLast r.value state.elements }) read
+        )
+
+
+{-| A `map` field. Each entry is a message whose field 1 is the key and field 2
+the value; either may be missing, and then it is its type's default. A key seen
+again replaces the earlier entry.
+-}
+dict : Ord k => Decoder k -> Decoder v -> (a -> Dict k v) -> (Dict k v -> a -> a) -> Field a
+dict keyDecoder valueDecoder get set =
+    let
+        entry =
+            message
+                { default = { key = defaultOf keyDecoder, value = defaultOf valueDecoder }
+                , field =
+                    \number ->
+                        when number is
+                            1 ->
+                                Just (field keyDecoder (\k e -> { e | key = k }))
+
+                            2 ->
+                                Just (merge valueDecoder (\e -> Just e.value) (\v e -> { e | value = v }))
+
+                            _ ->
+                                Nothing
+                , unknown = \_ e -> e
+                }
+    in
+    Field
+        { accepts = \wire -> wire == 2
+        , read =
+            \mode _ acc ->
+                D.map (\r -> { value = set (Dict.set r.value.key r.value.value (get acc)) acc, size = r.size })
+                    (readValue entry mode Nothing)
+        }
+
+
+defaultOf : Decoder a -> a
+defaultOf decoder =
+    when decoder is
+        Scalar s ->
+            s.default
+
+        Delimited d ->
+            d.default

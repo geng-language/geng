@@ -1,0 +1,51 @@
+from google.protobuf import descriptor_pb2 as d, descriptor_pool, message_factory
+T=d.FieldDescriptorProto
+f=d.FileDescriptorProto(name="demo.proto", package="demo", syntax="proto3")
+c=f.enum_type.add(name="Color")
+for n,v in [("COLOR_UNSPECIFIED",0),("COLOR_RED",1),("COLOR_GREEN",2)]: c.value.add(name=n,number=v)
+s=f.message_type.add(name="Shape")
+p=s.nested_type.add(name="Point")
+p.field.add(name="x",number=1,type=T.TYPE_SINT32,label=T.LABEL_OPTIONAL)
+p.field.add(name="y",number=2,type=T.TYPE_SINT32,label=T.LABEL_OPTIONAL)
+k=s.enum_type.add(name="Kind"); k.value.add(name="KIND_UNSPECIFIED",number=0); k.value.add(name="KIND_CIRCLE",number=1)
+def ent(name,kt,vt,vtn=None):
+    e=s.nested_type.add(name=name); e.options.map_entry=True
+    e.field.add(name="key",number=1,type=kt,label=T.LABEL_OPTIONAL)
+    x=e.field.add(name="value",number=2,type=vt,label=T.LABEL_OPTIONAL)
+    if vtn: x.type_name=vtn
+ent("TagsEntry",T.TYPE_STRING,T.TYPE_INT32); ent("PlacesEntry",T.TYPE_INT32,T.TYPE_MESSAGE,".demo.Shape.Point")
+s.oneof_decl.add(name="body"); s.oneof_decl.add(name="_weight")
+F=lambda **kw: s.field.add(**kw)
+F(name="name",number=1,type=T.TYPE_STRING,label=T.LABEL_OPTIONAL)
+F(name="color",number=2,type=T.TYPE_ENUM,type_name=".demo.Color",label=T.LABEL_OPTIONAL)
+F(name="sizes",number=3,type=T.TYPE_INT32,label=T.LABEL_REPEATED)
+F(name="weight",number=4,type=T.TYPE_INT32,label=T.LABEL_OPTIONAL,oneof_index=1,proto3_optional=True)
+F(name="origin",number=5,type=T.TYPE_MESSAGE,type_name=".demo.Shape.Point",label=T.LABEL_OPTIONAL)
+F(name="child",number=6,type=T.TYPE_MESSAGE,type_name=".demo.Shape",label=T.LABEL_OPTIONAL,oneof_index=0)
+F(name="label",number=7,type=T.TYPE_STRING,label=T.LABEL_OPTIONAL,oneof_index=0)
+F(name="tags",number=8,type=T.TYPE_MESSAGE,type_name=".demo.Shape.TagsEntry",label=T.LABEL_REPEATED)
+F(name="points",number=9,type=T.TYPE_MESSAGE,type_name=".demo.Shape.Point",label=T.LABEL_REPEATED)
+F(name="kind",number=10,type=T.TYPE_ENUM,type_name=".demo.Shape.Kind",label=T.LABEL_OPTIONAL)
+F(name="data",number=11,type=T.TYPE_BYTES,label=T.LABEL_OPTIONAL)
+F(name="children",number=12,type=T.TYPE_MESSAGE,type_name=".demo.Shape",label=T.LABEL_REPEATED)
+F(name="ratio",number=13,type=T.TYPE_DOUBLE,label=T.LABEL_OPTIONAL)
+F(name="places",number=14,type=T.TYPE_MESSAGE,type_name=".demo.Shape.PlacesEntry",label=T.LABEL_REPEATED)
+pool=descriptor_pool.DescriptorPool(); pool.Add(f)
+S=message_factory.GetMessageClass(pool.FindMessageTypeByName("demo.Shape"))
+L=lambda b: list(b)
+x=S(name="a",color=1,sizes=[1,300],weight=0,label="b",data=bytes([9])); x.origin.x=-1; x.origin.y=1; x.tags["k"]=2
+print("sample", L(x.SerializeToString(deterministic=True)))
+y=S(); y.child.name="c"; y.children.add(name="d"); print("family", L(y.SerializeToString()))
+z=S(); z.tags["b"]=0; z.tags["a"]=1; print("map order", L(z.SerializeToString(deterministic=True)))
+print("ratio -0.0", L(S(ratio=-0.0).SerializeToString()))
+def rw(b): return L(S.FromString(bytes(b)).SerializeToString(deterministic=True))
+for name,b in [("unknowns",[10,1,97,160,6,5,173,6,1,0,0,0,178,6,2,7,8]),("unknown first",[160,6,5,10,1,97]),("string as varint",[8,5]),("enum 7",[16,7]),("enum -1",[16]+[255]*9+[1]),("group",[195,12,8,1,196,12]),("oneof twice",[58,1,98,50,0])]:
+    print("rewrite", name, rw(b))
+m=S.FromString(bytes([42,2,8,1,42,2,16,2])); print("merge", m.origin.x, m.origin.y)
+m=S.FromString(bytes([24,1,26,2,2,3,24,4])); print("mixed", list(m.sizes))
+for name,b in [("dup key",[66,5,10,1,107,16,2,66,5,10,1,107,16,3]),("no value",[66,3,10,1,107]),("value first",[66,5,16,2,10,1,107])]:
+    print(name, dict(S.FromString(bytes(b)).tags))
+print("places", {k:(v.x,v.y) for k,v in S.FromString(bytes([114,2,8,5])).places.items()})
+for name,b in [("cut",[42,4,8,1]),("endgroup",[196,12]),("wrong endgroup",[195,12,204,12]),("field0",[2,0]),("wt6",[14]),("wt7",[15]),("len past",[10,5,97]),("utf8",[10,1,255]),("len huge",[10]+[255]*9+[1])]:
+    try: S.FromString(bytes(b)); print("malformed", name, "accepted")
+    except Exception as e: print("malformed", name, "refused")

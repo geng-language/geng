@@ -3567,6 +3567,22 @@ referenced rather than repeated.
       offsets (core#137). §Q7 holds seven questions, and §Q8 the steps.
       *§Q7 decided 2026-09-13 as D175–D179. Step 1 done the same day (§Q11): the
       three `Bytes` defects are fixed in the fork, with three corpus cases.*
+      *Steps 2 and 3 done 2026-09-13. §Q12: K5's table is complete (D180–D182),
+      and §B4 carries D175's amendment. §Q13: the runtime `geng/protobuf` is in
+      `packages/protobuf` (D183), held by `accept/protobuf-wire` and
+      `accept/protobuf-messages`. Writing it found a D2 hole in
+      `Bytes.Decode.unsignedInt32` and that `Bytes` had no `Eq` (D184). Next is
+      step 4, the `.proto` parser in the front end.*
+- [ ] **`geng/protobuf` cannot say why a decode failed** (`m1b-protobuf.md`
+      §Q13). `Bytes.Decode.decode` answers `Maybe`, so `decode` and `canonical`
+      answer `Nothing` with no byte offset and no rule. The Haskell reader's
+      messages remain the reference for §B7's table. Wants either a `core`
+      addition or a `Result` threaded through the runtime, decided when step 6's
+      Core layer shows what M2 needs.
+- [ ] **`geng/protobuf`'s speed is unmeasured** (§Q13). Nothing large enough to
+      time exists before step 5 generates `v5.proto`'s codec. §Q4's walker was
+      1.2× CPython; the runtime does more per field (a closure per lookup, a
+      record rebuilt per field). Measure over the 132 corpus modules at step 5.
 - [ ] **`Bytes` offsets dropped outside `Bytes`** (`m1b-protobuf.md` §Q11's
       audit, 2026-09-13, not reproduced). `core`'s `Platform.js` copies a port's
       or the flags' `Bytes` with `value.buffer.slice()` in five places, and
@@ -3588,7 +3604,9 @@ referenced rather than repeated.
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two
       outline readers need TOML: `builder/src/Gren/Outline.hs` and
-      `compiler-node`'s `Compiler/Outline.gren`.
+      `compiler-node`'s `Compiler/Outline.gren`. `packages/protobuf` is the
+      first package this repository publishes, named `geng/protobuf` in a
+      `gren.json` for now (D183). It takes a K7 identifier at this step.
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either".

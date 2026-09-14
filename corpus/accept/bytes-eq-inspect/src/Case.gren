@@ -1,0 +1,66 @@
+module Case exposing (results)
+
+{-| Two `Bytes` are equal when their bytes are, and `inspect` shows them (D184).
+
+A `Bytes` is a view onto a buffer, so the same bytes can be a slice of one
+buffer or a copy in another, at any offset. Equality is about the bytes, and the
+slice rows are the ones an identity or a whole-buffer comparison gets wrong.
+Before D184 `Bytes` had neither instance, and so neither did any record with a
+`Bytes` in it -- which is every message `geng protobuf` generates, because each
+one keeps its unknown fields.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+
+
+fromInts : Array Int -> Bytes
+fromInts ints =
+    Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 ints))
+
+
+{-| `[3, 10, 20, 30]`, then `[3, 10, 20, 30]` again. -}
+buffer : Bytes
+buffer =
+    fromInts [ 3, 10, 20, 30, 3, 10, 20, 30 ]
+
+
+{-| The second copy's three-byte body, at offset 5 of `buffer`. -}
+second : Bytes
+second =
+    Decode.decode (Decode.map2 (\_ b -> b) (Decode.bytes 5) (Decode.bytes 3)) buffer
+        |> Maybe.withDefault Bytes.empty
+
+
+{-| The first copy's body, at offset 1. -}
+first : Bytes
+first =
+    Decode.decode (Decode.map2 (\_ b -> b) (Decode.bytes 1) (Decode.bytes 3)) buffer
+        |> Maybe.withDefault Bytes.empty
+
+
+holder : { name : String, payload : Bytes }
+holder =
+    { name = "a", payload = fromInts [ 255, 0 ] }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a copy == a copy", value = inspect (fromInts [ 10, 20, 30 ] == fromInts [ 10, 20, 30 ]) }
+    , { name = "a slice == a copy", value = inspect (second == fromInts [ 10, 20, 30 ]) }
+    , { name = "two slices at different offsets", value = inspect (first == second) }
+    , { name = "a slice == its whole buffer", value = inspect (first == buffer) }
+    , { name = "a prefix", value = inspect (fromInts [ 10, 20 ] == first) }
+    , { name = "one byte differs", value = inspect (fromInts [ 10, 20, 31 ] == first) }
+    , { name = "empty == a zero-length slice", value = inspect (Bytes.empty == (Decode.decode (Decode.bytes 0) buffer |> Maybe.withDefault buffer)) }
+    , { name = "fromString == the same UTF-8", value = inspect (Bytes.fromString "é" == fromInts [ 195, 169 ]) }
+    , { name = "/= of a slice and a copy", value = inspect (second /= fromInts [ 10, 20, 30 ]) }
+    , { name = "records holding equal bytes", value = inspect ({ name = "a", payload = first } == { name = "a", payload = fromInts [ 10, 20, 30 ] }) }
+    , { name = "arrays of bytes", value = inspect ([ first, Bytes.empty ] == [ second, fromInts [] ]) }
+    , { name = "inspect a slice", value = inspect second }
+    , { name = "inspect empty", value = inspect Bytes.empty }
+    , { name = "inspect Just", value = inspect (Just first) }
+    , { name = "inspect a record", value = inspect holder }
+    ]

@@ -104,6 +104,15 @@ FORK_CORE = REPO / "vendor" / "gren-lang" / "core"
 # `stock-gren` keeps the published one, because it is still the pre-fork oracle.
 FORK_NODE = REPO / "vendor" / "gren-lang" / "node"
 
+# ... and the Geng packages this repository holds, which only a `geng-*` target
+# can build (`geng/protobuf` is written against D2's integer types). They are in
+# every fork shell rather than named per case: a workspace is warmed once and
+# reused across cases, and an unused dependency costs one compile per workspace.
+# `docs/m1b-protobuf.md` §Q13.
+LOCAL_PACKAGES = {
+    "geng/protobuf": REPO / "packages" / "protobuf",
+}
+
 # The wrapper that turns a case's pure `results` into observable output. It is
 # per-runtime by construction (`DESIGN.md` §6): the BEAM and native targets
 # will each need their own, and the corpus source stays free of any of them.
@@ -347,6 +356,9 @@ class GengHaskell(GrenJsTarget):
             # `m1b-classes.md` §G50): an unannotated value does not generalize a
             # constrained variable. Stock has no sized types for a width to be
             # wrong at, so there is nothing of stock's to compare.
+            # `protobuf-runtime` is `packages/protobuf` in the project shell
+            # (`LOCAL_PACKAGES`), which stock's shell does not have and could
+            # not build (`m1b-protobuf.md` §Q13).
             features={
                 "task-bracket",
                 "task-race",
@@ -359,6 +371,7 @@ class GengHaskell(GrenJsTarget):
                 "scalar-value-escapes",
                 "ascii-module-names",
                 "constrained-binding-monomorphic",
+                "protobuf-runtime",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
@@ -386,6 +399,12 @@ class GengHaskell(GrenJsTarget):
 
     def node(self) -> str:
         return f"local:{FORK_NODE}"
+
+    def shell(self) -> dict:
+        shell = super().shell()
+        for name, path in LOCAL_PACKAGES.items():
+            shell["dependencies"]["direct"][name] = f"local:{path}"
+        return shell
 
 
 class GengNoPasses(GengHaskell):

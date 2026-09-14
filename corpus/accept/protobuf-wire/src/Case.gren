@@ -1,0 +1,100 @@
+module Case exposing (results)
+
+{-| One value of each proto3 scalar type, written and read (`m1b-protobuf.md`
+§Q13).
+
+These are values with no tag in front, as a message field's payload is. The
+bytes are worked by hand from protobuf's encoding specification: a varint is
+seven bits a byte, low group first, with the top bit saying another byte
+follows, so `300` is `172, 2`. The rows are the edges where an implementation
+goes wrong -- the high bit of each width, a negative `int32`, which proto3
+writes in ten bytes so that an `int64` reader sees the same number, ZigZag at
+both ends, and D2's types at the top of their ranges.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Encode
+import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
+
+
+fromInts : Array Int -> Bytes
+fromInts ints =
+    Bytes.Encode.encode (Bytes.Encode.sequence (Array.map Bytes.Encode.unsignedInt8 ints))
+
+
+write : Encode.Encoder a -> a -> String
+write encoder value =
+    inspect (Encode.encode encoder value)
+
+
+read : Decode.Decoder a -> Array Int -> Maybe a
+read decoder ints =
+    Decode.decode decoder (fromInts ints)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "int32 0", value = write Encode.int32 0 }
+    , { name = "int32 1", value = write Encode.int32 1 }
+    , { name = "int32 127", value = write Encode.int32 127 }
+    , { name = "int32 128", value = write Encode.int32 128 }
+    , { name = "int32 150", value = write Encode.int32 150 }
+    , { name = "int32 300", value = write Encode.int32 300 }
+    , { name = "int32 2147483647", value = write Encode.int32 2147483647 }
+    , { name = "int32 -1", value = write Encode.int32 -1 }
+    , { name = "int32 -2147483648", value = write Encode.int32 -2147483648 }
+    , { name = "uint32 4294967295", value = write Encode.uint32 4294967295u32 }
+    , { name = "int64 9223372036854775807", value = write Encode.int64 9223372036854775807i64 }
+    , { name = "int64 -1", value = write Encode.int64 -1i64 }
+    , { name = "uint64 18446744073709551615", value = write Encode.uint64 18446744073709551615u64 }
+    , { name = "sint32 0", value = write Encode.sint32 0 }
+    , { name = "sint32 -1", value = write Encode.sint32 -1 }
+    , { name = "sint32 1", value = write Encode.sint32 1 }
+    , { name = "sint32 -2", value = write Encode.sint32 -2 }
+    , { name = "sint32 2147483647", value = write Encode.sint32 2147483647 }
+    , { name = "sint32 -2147483648", value = write Encode.sint32 -2147483648 }
+    , { name = "sint64 -1", value = write Encode.sint64 -1i64 }
+    , { name = "sint64 9223372036854775807", value = write Encode.sint64 9223372036854775807i64 }
+    , { name = "sint64 -9223372036854775808", value = write Encode.sint64 -9223372036854775808i64 }
+    , { name = "fixed32 4294967295", value = write Encode.fixed32 4294967295u32 }
+    , { name = "fixed64 72623859790382856", value = write Encode.fixed64 72623859790382856u64 }
+    , { name = "sfixed32 -2", value = write Encode.sfixed32 -2 }
+    , { name = "sfixed64 -2", value = write Encode.sfixed64 -2i64 }
+    , { name = "bool True", value = write Encode.bool True }
+    , { name = "double 1.0", value = write Encode.double 1.0 }
+    , { name = "double -0.0", value = write Encode.double -0.0 }
+    , { name = "float 1.0", value = write Encode.float 1.0f32 }
+    , { name = "string \"testing\"", value = write Encode.string "testing" }
+    , { name = "string \"é\"", value = write Encode.string "é" }
+
+    -- reading
+    , { name = "read int32 150", value = inspect (read Decode.int32 [ 150, 1 ]) }
+    , { name = "read int32 from ten bytes", value = inspect (read Decode.int32 [ 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "read int32 from five bytes of ones", value = inspect (read Decode.int32 [ 255, 255, 255, 255, 15 ]) }
+    , { name = "read int64 from five bytes of ones", value = inspect (read Decode.int64 [ 255, 255, 255, 255, 15 ]) }
+    , { name = "read uint32 from ten bytes", value = inspect (read Decode.uint32 [ 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "read uint64 from ten bytes", value = inspect (read Decode.uint64 [ 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "read bool, only bit 63 set", value = inspect (read Decode.bool [ 128, 128, 128, 128, 128, 128, 128, 128, 128, 1 ]) }
+    , { name = "read sint32 3", value = inspect (read Decode.sint32 [ 3 ]) }
+    , { name = "read sint32 4294967295", value = inspect (read Decode.sint32 [ 255, 255, 255, 255, 15 ]) }
+    , { name = "read sint64 18446744073709551614", value = inspect (read Decode.sint64 [ 254, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "read fixed64", value = inspect (read Decode.fixed64 [ 8, 7, 6, 5, 4, 3, 2, 1 ]) }
+    , { name = "read sfixed64 -2", value = inspect (read Decode.sfixed64 [ 254, 255, 255, 255, 255, 255, 255, 255 ]) }
+    , { name = "read double -0.0", value = inspect (read Decode.double [ 0, 0, 0, 0, 0, 0, 0, 128 ]) }
+    , { name = "read float 1.0", value = inspect (read Decode.float [ 0, 0, 128, 63 ]) }
+    , { name = "read string \"é\"", value = inspect (read Decode.string [ 195, 169 ]) }
+    , { name = "read bytes", value = inspect (read Decode.bytes [ 1, 2, 3 ]) }
+
+    -- what a lone value refuses
+    , { name = "a varint in two bytes", value = inspect (read Decode.int32 [ 128, 0 ]) }
+    , { name = "a varint in three bytes", value = inspect (read Decode.int32 [ 129, 128, 0 ]) }
+    , { name = "a varint of eleven bytes", value = inspect (read Decode.uint64 [ 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "a tenth byte holding more than bit 63", value = inspect (read Decode.uint64 [ 255, 255, 255, 255, 255, 255, 255, 255, 255, 2 ]) }
+    , { name = "a varint cut short", value = inspect (read Decode.int32 [ 128 ]) }
+    , { name = "a byte after the value", value = inspect (read Decode.int32 [ 1, 0 ]) }
+    , { name = "a fixed32 of three bytes", value = inspect (read Decode.fixed32 [ 1, 2, 3 ]) }
+    , { name = "a string that is not UTF-8", value = inspect (read Decode.string [ 255 ]) }
+    , { name = "a string cut inside a character", value = inspect (read Decode.string [ 195 ]) }
+    ]

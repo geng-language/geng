@@ -1,7 +1,9 @@
 # `geng protobuf`, and a Geng protobuf runtime
 
 Status: **survey §Q1–§Q9, written 2026-09-13; §Q7 decided the same day as
-D175–D179 (§Q10).** Step 1 of §Q8 is §Q11. §Q1–§Q9
+D175–D179 (§Q10).** Steps 1–3 of §Q8 are §Q11–§Q13, all done: `core`'s `Bytes`
+defects, K5's table completed as D180–D182, and the runtime library
+`geng/protobuf` as D183–D184. Step 4, the `.proto` parser, is next. §Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
 steps are §Q8.
@@ -497,3 +499,191 @@ adding the runtime's other needs to `core`: 64-bit reads and writes, `Float32`,
 and a failure that carries a reason. Those are API additions rather than
 defects, and what shape they take is clearer once the runtime library is being
 written against them.
+
+## Q12 · Step 2 · K5's table is complete — **DONE, 2026-09-13 (D180–D182)**
+
+`packaging.md` K5 now has a row for everything in §Q3's list, and §B4 of
+`m1a-wire.md` carries D175's amendment. The decisions are three:
+
+- **D180** — every message is `type MyMsg = MyMsg { … }`. A singular message
+  field and an `optional` scalar are `Maybe`, `repeated` is `Array`, `map` is
+  `Dict`, a `oneof` is a `Maybe` of a custom type with one constructor per
+  member, and every message has `unknown_fields : Array Protobuf.Unknown.Field`.
+- **D181** — the scalar types (`float` is `Float32`; the `s` and `fixed`
+  variants share their plain siblings' types), and what the encoder writes: a
+  float is a default only when its bits are zero, and a map entry holds both
+  key and value, in key order.
+- **D182** — the names: the module from the path alone, type names with `_` only
+  for nesting, oneof member constructors, `decodeX`/`encodeX`/`defaultX`, core
+  names qualified in generated code, and a collision after mangling refused by
+  the generator rather than renamed.
+
+Four of them rest on measurements, all taken for this step.
+
+**Record aliases cannot be recursive, through anything.** Two aliases that refer
+to each other through `Maybe` and `Array`:
+
+```
+-- ALIAS PROBLEM --------------------------------------------------- src/P1.gren
+
+This type alias is part of a mutually recursive set of type aliases.
+```
+
+So K5's first row, `type alias MyMsg (or type where a oneof requires it)`,
+could not have been built. A `oneof` never required a `type` for the message;
+recursion does, and messages are recursive in ordinary schemas, `v5.proto`
+among them. D180 makes every message a `type` rather than only those in a
+cycle, for D176's reason: otherwise adding one field could change how another
+message is written. §Q13 then found a second reason. `Array` of a record alias
+has no `Eq`, `Ord` or `Inspect` (`m1b-classes.md` §G37.4), so `repeated Point`
+would have left every message holding one without `==`.
+
+**Local declarations shadow default imports.** `type alias String = { x : Int }`
+compiles, and so does `type Color = Just | Nothing | True | LT | Ok` alongside
+`Maybe.Just 3`. A message called `String` therefore breaks every `String` field
+in its module unless the field says `String.String`, which is why D182 has
+generated code write every imported name qualified. `type alias Int = { x : Int }`
+is the extreme case: it is refused as an infinitely recursive alias, because
+the field's `Int` is the alias itself.
+
+**§Q3's second collision does not exist.** §Q3 said an enum value stripping to
+the name of a message collides with the record alias's constructor. A Gren record
+alias defines no constructor: `type Kind = Unit | Other` beside
+`type alias Unit = { x : Int }` compiles, and `Unit 1` is `I cannot find a Unit
+variant`. That was Elm's rule carried over without being checked. With D176's
+prefix kept, the case could not arise anyway.
+
+**`-0.0` is written, and map entries hold their defaults.** §Q7.5's owed
+measurement, against two implementations. For an implicit-presence field:
+
+| value | Python `upb` 7.36.1 | Go `protobuf` 1.36.12 |
+|---|---|---|
+| `double d = 1` holding `-0.0` | `09 0000000000000080` | the same |
+| `float f = 2` holding `-0.0` | `15 00000080` | the same |
+| `double d = 1` holding `0.0` | nothing | nothing |
+| `map<string, int32>` holding `"" → 0` | `0a 04 0a00 1000` | the same |
+
+So the test for a float's default is on its bits, and an entry writes key and
+value whatever they hold. The programs are `scripts/protobuf-survey/upb/` and
+`scripts/protobuf-survey/go-defaults/`.
+
+## Q13 · Step 3 · The runtime library — **DONE, 2026-09-13 (D183, D184)**
+
+`packages/protobuf/` in this repository, a Geng package named `geng/protobuf`
+until D174 step 2 gives packages URL identifiers. It is 1,433 lines across four
+modules:
+
+| module | lines | exposed | what it is |
+|---|---|---|---|
+| `Protobuf.Decode` | 591 | yes | `Decoder a` for each proto3 type, `message`, the four field kinds (`field`, `merge`, `repeated`, `dict`), `decode` and `canonical` |
+| `Protobuf.Encode` | 456 | yes | `Encoder a` for each type, `message`, `field`, `optional`, `always`, `repeated`, `dict`, `unknown`, `none`, `encode` |
+| `Protobuf.Unknown` | 51 | yes | `Field` and `Value`, the preserved unknown fields |
+| `Protobuf.Wire` | 335 | no | varints as two 32-bit halves, tags, fixed64, reading and writing an unknown field |
+
+**D183** is its shape. A decoder and an encoder are values that know their
+wire type and their type's default. A message is built from a function from field
+number to field, which generated code writes as a `when` over integer literals:
+
+```gren
+decodeShape_Point =
+    Protobuf.Decode.message
+        { default = defaultShape_Point
+        , field =
+            \number ->
+                when number is
+                    1 -> Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Shape_Point m) -> Shape_Point { m | x = v }))
+                    2 -> Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Shape_Point m) -> Shape_Point { m | y = v }))
+                    _ -> Maybe.Nothing
+        , unknown = \u (Shape_Point m) -> Shape_Point { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+```
+
+Recursion needs no `lazy`. A decoder that refers to itself does so inside the
+`field` function, and the fork accepts a top-level value whose cycle passes
+through a lambda. That was measured with the passes on before the shape was
+chosen, and `Demo` has a message that refers to itself three ways.
+
+`decode` is the conforming reader of D175, and **`canonical`** is the profile:
+the same loop with unknown fields and unrecognized enum numbers failing the
+decode, then `Protobuf.Encode.encode` of the result compared with the input. The
+comparison is `==` on `Bytes`, which is D184's.
+
+Five things the writing found or had to settle:
+
+1. **`Bytes.Decode.unsignedInt32` answered an `Int` that was not one.** It
+   returned `getUint32`'s number directly, so `FF FF FF FF` was an `Int` holding
+   `4294967295`. That value printed as `4294967295`, was `/= -1`, and was `-1`
+   after `+ 0`. D2's migration moved `Random.Seed` to `UInt32` and missed this
+   one. It is a fork defect, since stock's `Int` is a double and `4294967295` is
+   one, so there is no upstream report. **D184** makes both `unsignedInt32`s
+   take and give a `UInt32`, with no kernel change, because a `UInt32` on JS is
+   already the non-negative number `getUint32` returns. An audit of every
+   kernel for another unsigned 32-bit read into an `Int` found none.
+   `corpus/accept/bytes-unsigned-int32`.
+2. **`Bytes` had no `Eq` and no `Inspect`.** No record holding a `Bytes`, and so
+   no generated message, could be compared or shown. **D184** adds both in
+   `Bytes.gren`, by content through two kernel functions: `Eq` compares bytes,
+   so a slice equals a copy, and `inspect` is `Bytes [106, 97]`, which is
+   `Set`'s shape. `corpus/accept/bytes-eq-inspect`.
+3. **`Protobuf.Unknown.Field` is a custom type, not a record alias**, because
+   `Array` of a record alias does not derive (§G37.4), and every message holds an
+   `Array` of these.
+4. **A tenth varint byte above `1` is refused.** Python's `upb` drops the bits
+   (`18ffffffffffffffffff02` decodes as `-1`) and Go refuses the input with
+   `cannot parse invalid wire-format data`. Both refuse an eleventh byte. This
+   follows Go, since the bits cannot be put anywhere.
+5. **A known field number with the wrong wire type is an unknown field**, and a
+   group (wire types 3 and 4) is kept whole as one. Both implementations do the
+   first, measured by `go-defaults` and `upb/maps.py`.
+
+**How it is held.** Two corpus cases, run on every `geng-*` target in dev mode
+and under `--optimize`. `stock-gren` skips them: they need D2's types, and
+stock's shell does not have the package.
+
+- `accept/protobuf-wire`, 57 rows: each scalar type written at its edges (a
+  negative `int32` in ten bytes, ZigZag at both ends, `-0.0`), read back, and the
+  lone values a reader must refuse.
+- `accept/protobuf-messages`, 54 rows, over `Demo`, a module written by hand in
+  the shape K5 gives generated code. Unknown fields of every wire type are kept
+  and written back, and so are a wrong wire type, an unrecognized and a negative
+  enum number, and a group. A string field seen twice keeps the last value, a
+  message field seen twice is merged, packed and unpacked numbers mix, a map key
+  seen twice keeps the last, and a map entry may be missing either half. Nine
+  malformed inputs are refused. Then `canonical` against §Q2's table: out of
+  order, a field twice, a default written, a non-minimal varint (at the top and
+  inside a submessage), unpacked, empty packed, an unknown field, an
+  unrecognized enum, two `oneof` members and a map out of key order are refused,
+  while an `optional` 0, a `-0.0` and a map in key order are accepted.
+
+Every expected byte was worked by hand from the encoding specification (D68),
+and then **checked once** against Python's `upb`, which agreed on all of them
+(`scripts/protobuf-survey/upb/scalars.py`, `shape.py`). Nothing was captured
+from a run. With the fork's `core` restored to before D184, all three cases that
+need it fail on `geng-hs`.
+
+`harness/run.py` gives every `geng-*` target's project shell the packages in
+`packages/` (`LOCAL_PACKAGES`), and the feature `protobuf-runtime` names that.
+`harness/core-golden.py` pins the new cases' Core, and the four package modules
+join `deps.sha256`. Seven existing digests moved as well. Three are `Bytes`,
+`Bytes.Decode` and `Bytes.Encode`, which D184 edited. The other four are
+`node`'s `ChildProcess`, `HttpClient`, `HttpServer.Response` and
+`WebSocketServer`: each has a transparent type holding a `Bytes`, and those types
+now derive `Eq` (§G37) where they could not before. No corpus case's own Core
+moved. `harness/wire.py`'s reports count 144 modules where they counted 135: the
+four package modules and the five new case modules. All seven gates pass, in
+509 s.
+
+**Not done, and why:**
+
+- **A failure has no reason.** `Bytes.Decode.decode` answers `Maybe`, so neither
+  `decode` nor `canonical` can say which byte or which rule. §Q2 expected this,
+  and the Haskell reader's messages stay the reference for §B7's table. Giving
+  a reason needs either an API addition to `core` or a decoder that threads a
+  `Result` through every read, and what M2 needs from it is clearer at step 6.
+- **Speed is unmeasured.** Nothing large enough to time exists until step 5
+  generates `v5.proto`'s codec. §Q4's walker, 1.2× CPython, is the nearest
+  number. The runtime does more per field than the walker did: a closure per
+  field lookup, and a record rebuilt per field.
+- **No 64-bit reads or `Float32` were added to `core`.** §Q11 moved them here,
+  and the runtime composes both from `unsignedInt32`. That is enough, and an
+  API addition nothing needs is not made.

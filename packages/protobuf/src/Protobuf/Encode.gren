@@ -1,0 +1,456 @@
+module Protobuf.Encode exposing
+    ( Encoder
+    , Field
+    , always
+    , bool
+    , bytes
+    , dict
+    , double
+    , encode
+    , enum
+    , field
+    , fixed32
+    , fixed64
+    , float
+    , int32
+    , int64
+    , message
+    , none
+    , optional
+    , repeated
+    , sfixed32
+    , sfixed64
+    , sint32
+    , sint64
+    , string
+    , uint32
+    , uint64
+    , unknown
+    )
+
+{-| Writing protobuf's binary format.
+
+What this writes is canonical in the sense `canonical` in
+[Protobuf.Decode](Protobuf.Decode) checks (D175): fields in the order the
+message lists them, which generated code makes ascending; varints in as few
+bytes as they need; repeated numbers packed; and a field with implicit presence
+left out when it holds its default. For a schema without maps that is what
+every conforming writer produces, which is why the bytes of C10's profile are
+an ordinary proto3 writer's bytes.
+
+@docs Encoder, encode
+
+
+## Values
+
+An `Encoder a` knows how to write one value of type `a`, and what that type's
+default is. The names are proto's, so a field declared `sint64` is written with
+`sint64`.
+
+@docs int32, int64, uint32, uint64, sint32, sint64
+@docs fixed32, fixed64, sfixed32, sfixed64
+@docs bool, double, float, string, bytes, enum
+
+
+## Messages
+
+@docs Field, message, field, optional, always, repeated, dict, unknown, none
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Encode as E
+import Dict exposing (Dict)
+import Float32
+import Int64
+import Math
+import Protobuf.Unknown as Unknown
+import Protobuf.Wire as Wire exposing (Sized)
+import UInt32
+import UInt64
+
+
+{-| How to write a value of type `a`. -}
+type Encoder a
+    = Encoder
+        { wire : Int
+        , isDefault : a -> Bool
+        , write : a -> Sized
+        }
+
+
+{-| The bytes of a value. For a message, that is its fields with no length
+prefix in front, which is what a file or a network frame holds.
+-}
+encode : Encoder a -> a -> Bytes
+encode (Encoder encoder) value =
+    E.encode (encoder.write value).encoder
+
+
+-- VALUES
+
+
+varint : (a -> Bool) -> (a -> Sized) -> Encoder a
+varint isDefault write =
+    Encoder { wire = 0, isDefault = isDefault, write = write }
+
+
+{-| A varint of the value's 32 bits, sign-extended to 64: a negative `int32`
+takes ten bytes, as proto3 requires, so that an `int64` reader sees the same
+number.
+-}
+int32 : Encoder Int
+int32 =
+    varint (\n -> n == 0) signExtended
+
+
+signExtended : Int -> Sized
+signExtended n =
+    if n < 0 then
+        Wire.varint64 n -1
+
+    else
+        Wire.varint32 n
+
+
+{-| -}
+int64 : Encoder Int64
+int64 =
+    varint (\n -> n == 0) (\n -> halves (UInt64.fromInt64Wrap n))
+
+
+{-| -}
+uint32 : Encoder UInt32
+uint32 =
+    varint (\n -> n == 0) (\n -> Wire.varint32 (UInt32.toIntWrap n))
+
+
+{-| -}
+uint64 : Encoder UInt64
+uint64 =
+    varint (\n -> n == 0) halves
+
+
+halves : UInt64 -> Sized
+halves n =
+    let
+        h =
+            Wire.fromUInt64 n
+    in
+    Wire.varint64 h.lo h.hi
+
+
+{-| ZigZag: `0, -1, 1, -2` are written as `0, 1, 2, 3`. -}
+sint32 : Encoder Int
+sint32 =
+    varint (\n -> n == 0)
+        (\n -> Wire.varint32 (Bitwise.xor (Bitwise.shiftLeftBy 1 n) (Bitwise.shiftRightBy 31 n)))
+
+
+{-| -}
+sint64 : Encoder Int64
+sint64 =
+    varint (\n -> n == 0)
+        (\n ->
+            let
+                h =
+                    Wire.fromUInt64 (UInt64.fromInt64Wrap n)
+
+                sign =
+                    Bitwise.shiftRightBy 31 h.hi
+            in
+            Wire.varint64
+                (Bitwise.xor (Bitwise.shiftLeftBy 1 h.lo) sign)
+                (Bitwise.xor (Bitwise.or (Bitwise.shiftLeftBy 1 h.hi) (Bitwise.shiftRightZfBy 31 h.lo)) sign)
+        )
+
+
+fixed : Int -> (a -> Bool) -> (a -> E.Encoder) -> Encoder a
+fixed width isDefault write =
+    Encoder
+        { wire =
+            if width == 4 then
+                5
+
+            else
+                1
+        , isDefault = isDefault
+        , write = \n -> { size = width, encoder = write n }
+        }
+
+
+{-| -}
+fixed32 : Encoder UInt32
+fixed32 =
+    fixed 4 (\n -> n == 0) (E.unsignedInt32 LE)
+
+
+{-| -}
+fixed64 : Encoder UInt64
+fixed64 =
+    fixed 8 (\n -> n == 0) Wire.fixed64
+
+
+{-| -}
+sfixed32 : Encoder Int
+sfixed32 =
+    fixed 4 (\n -> n == 0) (E.signedInt32 LE)
+
+
+{-| -}
+sfixed64 : Encoder Int64
+sfixed64 =
+    fixed 8 (\n -> n == 0) (\n -> Wire.fixed64 (UInt64.fromInt64Wrap n))
+
+
+{-| -}
+bool : Encoder Bool
+bool =
+    varint (\b -> not b)
+        (\b ->
+            Wire.varint32
+                (if b then
+                    1
+
+                 else
+                    0
+                )
+        )
+
+
+{-| A `double`. Its default is `0.0` and not `-0.0`: the test is on the bits,
+because Go's and Python's implementations both write an implicit-presence
+`-0.0`, measured (`packaging.md` K5).
+-}
+double : Encoder Float
+double =
+    fixed 8 (\x -> Math.toBits x == 0) (E.float64 LE)
+
+
+{-| A `float`, which is a `Float32` (D2), with `double`'s rule for its default. -}
+float : Encoder Float32
+float =
+    fixed 4 (\x -> Float32.toBits x == 0) (\x -> E.unsignedInt32 LE (Float32.toBits x))
+
+
+delimited : (a -> Bool) -> (a -> Sized) -> Encoder a
+delimited isDefault write =
+    Encoder { wire = 2, isDefault = isDefault, write = write }
+
+
+{-| UTF-8, which is the only encoding a proto3 `string` has. -}
+string : Encoder String
+string =
+    delimited (\s -> s == "") (\s -> raw (Bytes.fromString s))
+
+
+{-| -}
+bytes : Encoder Bytes
+bytes =
+    delimited (\b -> Bytes.length b == 0) raw
+
+
+raw : Bytes -> Sized
+raw b =
+    { size = Bytes.length b, encoder = E.bytes b }
+
+
+{-| An enum, given its constructors' numbers. The default is the one numbered
+`0`, which proto3 requires every enum to have.
+-}
+enum : (e -> Int) -> Encoder e
+enum toNumber =
+    varint (\e -> toNumber e == 0) (\e -> signExtended (toNumber e))
+
+
+-- MESSAGES
+
+
+{-| One field of a message, tag and all, or nothing. -}
+type Field
+    = Field Sized
+    | None
+
+
+{-| A message, as the fields it writes.
+
+    encodePoint : Encoder Point
+    encodePoint =
+        message
+            (\(Point p) ->
+                [ field int32 1 p.x
+                , field int32 2 p.y
+                , unknown p.unknown_fields
+                ]
+            )
+
+-}
+message : (a -> Array Field) -> Encoder a
+message fields =
+    delimited (\_ -> False)
+        (\value ->
+            let
+                present =
+                    Array.foldl
+                        (\f acc ->
+                            when f is
+                                Field sized ->
+                                    Array.pushLast sized acc
+
+                                None ->
+                                    acc
+                        )
+                        []
+                        (fields value)
+            in
+            { size = Array.foldl (\s total -> s.size + total) 0 present
+            , encoder = E.sequence (Array.map (\s -> s.encoder) present)
+            }
+        )
+
+
+{-| A field with implicit presence: left out when it holds its type's default. -}
+field : Encoder a -> Int -> a -> Field
+field ((Encoder e) as encoder) number value =
+    if e.isDefault value then
+        None
+
+    else
+        always encoder number value
+
+
+{-| A field with explicit presence -- an `optional` scalar, or a message -- which
+is written whenever it is there, default or not.
+-}
+optional : Encoder a -> Int -> Maybe a -> Field
+optional encoder number maybe =
+    when maybe is
+        Just value ->
+            always encoder number value
+
+        Nothing ->
+            None
+
+
+{-| A field written whatever it holds: a `oneof` member that is set. -}
+always : Encoder a -> Int -> a -> Field
+always (Encoder e) number value =
+    Field (tagged e.wire number (e.write value))
+
+
+tagged : Int -> Int -> Sized -> Sized
+tagged wire number payload =
+    let
+        tag =
+            Wire.key number wire
+    in
+    if wire == 2 then
+        let
+            length =
+                Wire.varint32 payload.size
+        in
+        { size = tag.size + length.size + payload.size
+        , encoder = E.sequence [ tag.encoder, length.encoder, payload.encoder ]
+        }
+
+    else
+        { size = tag.size + payload.size
+        , encoder = E.sequence [ tag.encoder, payload.encoder ]
+        }
+
+
+{-| A repeated field. Numbers, booleans and enums are packed into one
+length-delimited field; strings, bytes and messages are one field each. An
+empty array writes nothing.
+-}
+repeated : Encoder a -> Int -> Array a -> Field
+repeated (Encoder e) number values =
+    if Array.length values == 0 then
+        None
+
+    else if e.wire == 2 then
+        let
+            each =
+                Array.map (\v -> tagged 2 number (e.write v)) values
+        in
+        Field
+            { size = Array.foldl (\s total -> s.size + total) 0 each
+            , encoder = E.sequence (Array.map (\s -> s.encoder) each)
+            }
+
+    else
+        let
+            each =
+                Array.map e.write values
+        in
+        Field
+            (tagged 2
+                number
+                { size = Array.foldl (\s total -> s.size + total) 0 each
+                , encoder = E.sequence (Array.map (\s -> s.encoder) each)
+                }
+            )
+
+
+{-| A `map` field: one entry per key, in the order of the keys, each a message
+holding the key as field 1 and the value as field 2. Both are written even when
+they are defaults, which is what Go and Python write, measured (`packaging.md`
+K5).
+-}
+dict : Encoder k -> Encoder v -> Int -> Dict k v -> Field
+dict (Encoder k) (Encoder v) number entries =
+    if Dict.isEmpty entries then
+        None
+
+    else
+        let
+            each =
+                Dict.foldl
+                    (\key value acc ->
+                        let
+                            first =
+                                tagged k.wire 1 (k.write key)
+
+                            second =
+                                tagged v.wire 2 (v.write value)
+                        in
+                        Array.pushLast
+                            (tagged 2
+                                number
+                                { size = first.size + second.size
+                                , encoder = E.sequence [ first.encoder, second.encoder ]
+                                }
+                            )
+                            acc
+                    )
+                    []
+                    entries
+        in
+        Field
+            { size = Array.foldl (\s total -> s.size + total) 0 each
+            , encoder = E.sequence (Array.map (\s -> s.encoder) each)
+            }
+
+
+{-| The fields the schema did not name, written back after the ones it did. -}
+unknown : Array Unknown.Field -> Field
+unknown fields =
+    if Array.length fields == 0 then
+        None
+
+    else
+        let
+            each =
+                Array.map Wire.encodeUnknown fields
+        in
+        Field
+            { size = Array.foldl (\s total -> s.size + total) 0 each
+            , encoder = E.sequence (Array.map (\s -> s.encoder) each)
+            }
+
+
+{-| No field: what a `oneof` with no member set writes. -}
+none : Field
+none =
+    None
