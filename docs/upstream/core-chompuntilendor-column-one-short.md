@@ -2,7 +2,7 @@
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
-**Reproduction:** `2026-09-13-chompuntilendor-column`; `./run.sh` prints the rows below.
+**Reproduction:** in https://github.com/gilramir/gren-bug-reports, `2026-09-13-chompuntilendor-column`; `./run.sh` prints the rows below.
 **Filed:** not yet filed.
 
 ## Summary

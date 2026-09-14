@@ -34,15 +34,15 @@ corpus entry changes colour on its own.
 | `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | not yet filed |
-| `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | not yet filed |
+| `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152) |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | not yet filed |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | not yet filed |
 | `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | not yet filed |
 
 All twenty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and ten have not. Two
+`gren-lang/node` 6.1.3, node 22. Seventeen have been filed and nine have not. Two
 were already recorded upstream, one was reviewed and judged not worth filing,
-and **seven are waiting for review**:
+and **six are waiting for review**:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
@@ -60,7 +60,9 @@ and **seven are waiting for review**:
   `bytes` reading past its input are separate defects in the same kernel file,
   and a protobuf decoder needs both fixed. The survey also found
   `Bytes.flatten` ignoring a slice's offset, which was already open as
-  [core#137](https://github.com/gren-lang/core/issues/137).
+  [core#137](https://github.com/gren-lang/core/issues/137). `fail` crashing
+  was filed 2026-09-14 as [core#152](https://github.com/gren-lang/core/issues/152),
+  so of the two only `bytes` reading past its input still waits.
 - The leading-U+FEFF report came from the protobuf runtime's edge cases
   (`docs/m1b-protobuf.md` §Q14): a `string` field whose value starts with the
   character decoded one character short, and `canonical` refused the message.

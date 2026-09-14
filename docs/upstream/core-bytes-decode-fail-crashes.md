@@ -2,9 +2,10 @@
 
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
-**Reproduction:** `2026-09-13-bytes-decode-fail`; `./run.sh` prints both runs
+**Reproduction:** in https://github.com/gilramir/gren-bug-reports, `2026-09-13-bytes-decode-fail`; `./run.sh` prints both runs
 below.
-**Filed:** not yet.
+**Filed:** 2026-09-14 as
+[core#152](https://github.com/gren-lang/core/issues/152).
 
 ## Summary
 
