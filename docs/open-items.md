@@ -3577,6 +3577,12 @@ referenced rather than repeated.
       (fixed in the fork, `accept/bytes-tostring-bom`, a new upstream report)
       and a nesting cliff (below). Next is step 4, the `.proto` parser in the
       front end.*
+      *2026-09-14: D185 puts the generator in the front end, and D186 scopes
+      step 4's parser to accept `map` and refuse `import` (§Q10).*
+- [ ] **`geng protobuf` refuses `import`** (D186). An import path, file
+      resolution and one module per imported file, with K5's `import` row and
+      the well-known types behind it. Not needed for `v5.proto`; wanted before
+      user schemas (§Q8 step 7) are more than one file.
 - [ ] **`geng/protobuf` cannot say why a decode failed** (`m1b-protobuf.md`
       §Q13). `Bytes.Decode.decode` answers `Maybe`, so `decode` and `canonical`
       answer `Nothing` with no byte offset and no rule. The Haskell reader's

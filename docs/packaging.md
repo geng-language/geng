@@ -152,7 +152,7 @@ the generator writes it.*
 | the preserved unknown fields (D177) | record field `unknown_fields : Array Protobuf.Unknown.Field` in every message. An underscore in the middle is what no field name mangles to |
 | generated per message | `decodeMyMsg`, `encodeMyMsg`, `defaultMyMsg` |
 | generated per enum | `decodeMyEnum`, `encodeMyEnum` |
-| an `import "a/b.proto"` | `import A.B`. protoc forbids cycles between files, so this is always a legal Geng import |
+| an `import "a/b.proto"` | `import A.B`. protoc forbids cycles between files, so this is always a legal Geng import. *Not in M1b: the parser refuses `import` (D186, `m1b-protobuf.md` §Q10)* |
 
 **Types** (D180, D181):
 
@@ -207,7 +207,8 @@ the generator writes it.*
   A schema following the style guide does not.
 - **Well-known types are not shipped** with M1b's generator.
   `google/protobuf/timestamp.proto` and the rest are ordinary files, and an
-  import of one works when the file is on the import path.
+  import of one works when the file is on the import path. That waits for
+  `import` itself, which M1b refuses (D186).
 
 *Surveyed 2026-09-13 (`m1b-protobuf.md` §Q3):* the enum-value row was wrong
 as first written, and D176 replaced it. Protobuf does not scope enum values by

@@ -450,6 +450,19 @@ Three gates are available. They are ordered by what they cost to stand up.
 §Q7.5, the `-0.0` default, is a measurement rather than a decision. It is
 still owed, and it goes into K5 when the generator's encoder is written.
 
+Two more were decided on 2026-09-14, before step 4:
+
+- **D185** — §Q5. The generator lives in the Gren front end, beside
+  `Terminal/Format.gren`, so it is a Geng program from the start and survives
+  M4's self-hosting unchanged.
+- **D186** — step 4's scope. M1b's `.proto` parser accepts `map` and refuses
+  `import`. `map` is already in K5's table and in the runtime (`Protobuf.Decode.dict`),
+  so accepting it costs only the parser. `import` needs an import path, file
+  resolution and a module per imported file, and `v5.proto` uses neither. A
+  refused `import` names the line and says it is not supported yet. K5's
+  `import` row, and its rule that a well-known type works when its file is on
+  the import path, wait for a later milestone.
+
 ## Q11 · Step 1 · `core`'s `Bytes` defects are fixed — **DONE, 2026-09-13**
 
 D179, in `vendor/gren-lang/core/src/Gren/Kernel/Bytes.js`. It is 20 lines added and 9 removed in the
