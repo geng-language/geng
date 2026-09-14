@@ -836,7 +836,8 @@ a 5-byte message leaves as the 5 bytes. A 2-byte window onto 10 bytes arrives in
 the program as 10. A Node `Buffer.from([4, 5])` arrives as 8,192 bytes, because
 Node allocates small `Buffer`s out of an 8 KiB pool. The tracker had nothing
 for it, so `docs/upstream/core-port-bytes-carry-the-whole-buffer.md` is a new
-report, and it names `core#137` as the same mistake in `flatten`.
+report, filed the same day as [core#153](https://github.com/gren-lang/core/issues/153). It names `core#137` as the same mistake in
+`flatten`.
 
 **The request body.** `HttpClient.js`'s `_HttpClient_prepBytes` builds a
 `Uint8Array` from the buffer alone, and both `withBytesBody` and the streaming

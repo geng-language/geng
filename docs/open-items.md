@@ -3610,7 +3610,8 @@ referenced rather than repeated.
       `Bytes.Decode.bytes` slice leaves as its 5-byte message, and a Node
       `Buffer.from([4, 5])` sent in arrives as 8,192 bytes. Nothing on the
       tracker, so `docs/upstream/core-port-bytes-carry-the-whole-buffer.md` is
-      a new report awaiting review, with the fix checked in a patched bundle.
+      a new report, filed 2026-09-14 as [core#153](https://github.com/gren-lang/core/issues/153), with the fix checked in a patched
+      bundle.
       **Request body:** already upstream as
       [node#57](https://github.com/gren-lang/node/issues/57), filed 2026-08-16,
       so there is no new report. It also covers `sendChunk`, which calls the

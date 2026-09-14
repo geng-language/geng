@@ -37,12 +37,12 @@ corpus entry changes colour on its own.
 | `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152) |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | not yet filed |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | not yet filed |
-| `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | not yet filed |
+| `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | [core#153](https://github.com/gren-lang/core/issues/153) |
 
 All twenty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Seventeen have been filed and nine have not. Two
+`gren-lang/node` 6.1.3, node 22. Eighteen have been filed and eight have not. Two
 were already recorded upstream, one was reviewed and judged not worth filing,
-and **six are waiting for review**:
+and **five are waiting for review**:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
@@ -80,7 +80,8 @@ and **six are waiting for review**:
   It has no corpus entry, for `compiler-a-port-is-emitted-before-its-kernel.md`'s
   reason: a port needs a program with a host under it. `bench/ports` holds it
   instead: stock's line there now differs in two places (`m1b-protobuf.md`
-  §Q15). The fork carries the fix, and `node#57`'s as well.
+  §Q15). The fork carries the fix, and `node#57`'s as well. Filed 2026-09-14
+  as [core#153](https://github.com/gren-lang/core/issues/153).
 
 `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
