@@ -3584,7 +3584,9 @@ referenced rather than repeated.
       the well-known types behind it. Not needed for `v5.proto`; wanted before
       user schemas (§Q8 step 7) are more than one file.
 - [ ] **`geng/protobuf` cannot say why a decode failed** (`m1b-protobuf.md`
-      §Q13). `Bytes.Decode.decode` answers `Maybe`, so `decode` and `canonical`
+      §Q13). *__Planned 2026-09-14 as D187__ (§Q16), for the next session and
+      ahead of step 4. `core` gains `Bytes.Decode.failWith` and
+      `decodeWithReason`, and the runtime names each rule it fails on.* `Bytes.Decode.decode` answers `Maybe`, so `decode` and `canonical`
       answer `Nothing` with no byte offset and no rule. The Haskell reader's
       messages remain the reference for §B7's table. Wants either a `core`
       addition or a `Result` threaded through the runtime, decided when step 6's

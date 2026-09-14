@@ -5,8 +5,8 @@ D175–D179 (§Q10).** Steps 1–3 of §Q8 are §Q11–§Q13, all done: `core`'s
 defects, K5's table completed as D180–D182, and the runtime library
 `geng/protobuf` as D183–D184. §Q14 holds the runtime to a third corpus case,
 which found a fourth `Bytes` defect and a nesting cliff. §Q15 reproduces and
-fixes the two sites §Q11's audit registered. Step 4, the `.proto`
-parser, is next. §Q1–§Q9
+fixes the two sites §Q11's audit registered. §Q16 plans D187, a failed decode
+that says where and why, and it is next; step 4, the `.proto` parser, follows it. §Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
 steps are §Q8.
@@ -462,6 +462,11 @@ Two more were decided on 2026-09-14, before step 4:
   refused `import` names the line and says it is not supported yet. K5's
   `import` row, and its rule that a well-known type works when its file is on
   the import path, wait for a later milestone.
+- **D187** — a failed decode says where and why. `core`'s `Bytes.Decode` gains
+  a failure that carries a reason and a way to run a decoder that returns it,
+  and `geng/protobuf` names the rule at every place it fails. §Q13 deferred this
+  to step 6. It is brought forward, ahead of step 4, because a failure without
+  a reason is one that cannot be debugged. §Q16 is the plan.
 
 ## Q11 · Step 1 · `core`'s `Bytes` defects are fixed — **DONE, 2026-09-13**
 
@@ -692,7 +697,7 @@ four package modules and the five new case modules. All seven gates pass, in
 
 **Not done, and why:**
 
-- **A failure has no reason.** `Bytes.Decode.decode` answers `Maybe`, so neither
+- **A failure has no reason** *(D187 brings this forward, §Q16)*. `Bytes.Decode.decode` answers `Maybe`, so neither
   `decode` nor `canonical` can say which byte or which rule. §Q2 expected this,
   and the Haskell reader's messages stay the reference for §B7's table. Giving
   a reason needs either an API addition to `core` or a decoder that threads a
@@ -880,3 +885,106 @@ program against a local server, and is registered (`open-items.md`).
 19 diverging as recorded and 58 skipped. `core-golden.py` checks 75 items and no
 digest moved, because the fix is kernel JavaScript and Core does not carry it.
 `cache.py` checks 74 with no failures.
+
+## Q16 · A failed decode says where and why — **PLAN, 2026-09-14 (D187)**
+
+Written at the end of the session that decided D187, for the next one to carry
+out. Nothing below is built.
+
+### Q16.1 · Why `Nothing` is all there is today
+
+`geng/protobuf` fails in two ways, and both reach the caller as `Nothing`:
+
+- **It calls `Bytes.Decode.fail`**, which carries nothing. The fork's kernel
+  throws a sentinel (D179), and `_Bytes_decode` catches it and returns
+  `Nothing`. There are 12 such sites, each of which knows the rule it enforces:
+
+  | module | line | the rule |
+  |---|---|---|
+  | `Protobuf.Wire` | 64 | a varint with no end in ten bytes, or whose tenth byte holds more than bit 63 |
+  | `Protobuf.Wire` | 140 | an unknown length-delimited field whose length is negative or wider than 32 bits |
+  | `Protobuf.Wire` | 160 | a tag inside an unknown group that is wider than 32 bits or has field number 0 |
+  | `Protobuf.Wire` | 172 | a group closed by the end tag of a different field number |
+  | `Protobuf.Wire` | 190 | an unknown field of wire type 6 or 7 |
+  | `Protobuf.Decode` | 120 | a scalar decoded at the top level that did not consume the whole input |
+  | `Protobuf.Decode` | 321 | `canonical`: an unrecognized enum number |
+  | `Protobuf.Decode` | 391 | a message's fields ran past its length |
+  | `Protobuf.Decode` | 410 | `canonical`: an unknown field |
+  | `Protobuf.Decode` | 423 | a field's tag wider than 32 bits, field number 0, or an end-group tag where a field begins |
+  | `Protobuf.Decode` | 465 | a message field whose length is negative or wider than 32 bits |
+  | `Protobuf.Decode` | 514, 544 | a packed field's length, and its elements running past it |
+
+  The rules were checked against the code around each site. The line numbers
+  are as of 2026-09-14 and will move.
+- **It runs out of input.** A `DataView` read past the end throws `RangeError`,
+  which `_Bytes_decode` also turns into `Nothing`.
+
+`canonical` has a third way. Order, minimal varints, defaults written, packing and
+map order are not checked by a `fail`. They are checked by re-encoding the
+decoded value and comparing with `==` (`Protobuf.Decode` line 142), and a
+mismatch returns `Nothing` too.
+
+Every decode in the runtime is one `Bytes.Decode.decode` over the whole input.
+Submessages are read inline with a count of bytes left, not as slices. So an
+offset seen inside any decoder is already an offset into the caller's input.
+
+### Q16.2 · The plan (option 1)
+
+**In the fork's `core`, `Bytes.Decode`:**
+
+```gren
+failWith : String -> Decoder a
+
+decodeWithReason : Decoder a -> Bytes -> Result { offset : Int, reason : String } a
+```
+
+- `failWith reason` is a `Decoder`, so it receives the current offset as its
+  argument, and throws a sentinel carrying `{ offset, reason }`. The offset costs
+  nothing.
+- `decodeWithReason` catches it and returns `Err`. For `RangeError` it returns
+  `Err { offset = Bytes.length input, reason = "the input ended" }`. The offset
+  is where the input ended, not where the read that ran off it began. No read
+  gets a bounds check, so a decode that succeeds pays nothing.
+- `fail` stays and becomes `failWith "Bytes.Decode.fail"`. `decode` keeps its
+  `Maybe` and its signature.
+
+**In `geng/protobuf`:**
+
+- Each of §Q16.1's 12 sites becomes `failWith` with a reason that names the
+  rule and what was seen, such as `"field number 0"` or `"unknown field 7
+  (canonical)"`.
+- `decode` and `canonical` return `Result Protobuf.Decode.Error a`, with
+  `Error = { offset : Int, reason : String }`. That is D183's signature
+  changing, and generated code does not call either, so the generator's output
+  does not move.
+- `canonical`'s comparison reports the first byte where the re-encoding differs
+  from the input, as `"not canonical: the re-encoding differs"` at that offset.
+
+**What holds it:**
+
+- A `core` case, `accept/bytes-decode-reason`, requiring a feature for the new
+  API so `stock-gren` skips it. Rows: `failWith` at offset 0, after a read, and
+  inside `andThen`; running out of input; `fail`; a success.
+- `accept/protobuf-messages`, `protobuf-wire` and `protobuf-edges` change
+  their refusal rows from `Nothing` to the `Err` they expect, offset and reason.
+  Every expected offset is worked out by hand from the bytes, as their other
+  rows were (D68).
+- The gates, with `core-golden.py`'s moved digests explained in the commit.
+- A timing of a successful decode before and after, on a case large enough to
+  see a difference, since the claim that success pays nothing is a claim to
+  measure.
+
+### Q16.3 · To settle at the start of the session
+
+1. **`String` or a structured reason.** `core`'s API has to be generic, so
+   `String` is the likely answer there. Whether `geng/protobuf`'s `Error` should
+   be a custom type of rules, so a caller can match on it, is a separate
+   question, and M2's Core reader is the consumer that decides it.
+2. **Naming the rule in `canonical`.** The first differing byte is cheap. Naming
+   *which* canonical rule failed means decoding the tag at that offset and
+   comparing it with what the encoder wrote. That is more work, and it may be
+   worth it, because `canonical` is the check Core files go through (§B7).
+3. **Upstream.** Check `gren-lang/core`'s tracker for a request for
+   `Bytes.Decode` error reasons. If there is none, decide whether this goes
+   upstream as a proposal. It is an addition, not a defect report.
+
