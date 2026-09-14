@@ -241,6 +241,64 @@ that never hits also does. It is also why `core-golden.py` throws **both** cache
 away before any compile that dumps Core — it compares what was lowered against
 what the backend was handed, and a build that reuses anything lowers a subset.
 
+## Running the gates together
+
+`./harness/gates.py` runs all seven at once and writes each one's output to
+`.harness-work/gates/<gate>.log`. `--build` runs `devbox run build` in the fork
+first, `-g` picks gates, and `-j` sets the workers inside each gate that takes
+them. `run.py` always had `-j`; `core-golden.py`, `fmt.py`, `wire.py` and
+`cache.py` took one on 2026-09-13, and `repl.py` runs one session's targets at
+once.
+
+Measured that day, on 16 CPUs:
+
+| gate | serial | on its own, with workers | all seven together, `-j 3` |
+|---|---|---|---|
+| `core-golden.py` | 8.6 min | 109 s (`-j 8`) | 425 s |
+| `fmt.py` | 9.5 min | 124 s (`-j 8`) | 452 s |
+| `cache.py` | 6.8 min | 144 s (`-j 4`, beside two other gates) | 349 s |
+| `repl.py` | 3.1 min | 167 s (beside two other gates) | 259 s |
+| `wire.py` | 3.1 min | 94 s (`-j 4`, beside two other gates) | 224 s |
+| `run.py` | 2.4 min (`-j 4`) | — | 368 s |
+| `spike.py` | seconds | — | 24 s |
+| **all seven** | **about 34 min** | | **452 s** |
+
+Every gate's output is the same as a serial run's, line for line, apart from
+`run.py`, which prints in the order its workers finish (as it always has). With
+all seven running, the load average sits near 19 whether `-j` is 3 or 8, and the
+totals were 452 s and 456 s. So the machine is CPU-bound, and the default is
+3. Of that CPU, 96% of a cold compile is the Haskell backend, which
+`build_dev_bin.sh` builds with `-f dev`, meaning `-O0`.
+
+**What keeps them from stepping on each other:**
+
+- **A work directory per gate.** `run.py` uses `.harness-work/<target>/w<n>`,
+  `core-golden.py` `.harness-work/core-golden`, `fmt.py` `.harness-work/fmt`,
+  `cache.py` `.harness-work/cache`, `repl.py` `.harness-work/repl/<target>`,
+  `spike.py` `.spike-work` and `wire.py` `$TMPDIR/geng-wire`. `fmt.py` runs
+  `core-golden.py` over its formatted sources, and that run used to share
+  `core-golden.py`'s own directory. It passes `--work .harness-work/fmt/core-golden`
+  now, which is what lets the two gates run at once.
+- **A workspace per worker** inside a gate: `w<k>` in each gate's directory,
+  used by one item at a time and handed back when the item is done.
+- **A `GENG_HOME` per worker where a gate deletes caches.** `core-golden.py`
+  empties its home's artifacts before every compile that dumps Core
+  (`Runner.cold`), so each worker's pair of workspaces has `home<k>`.
+  `cache.py`'s per-case checks touch only their own project's `.gren/`, so its
+  workers share one home; its three whole-cache checks, which delete that home's
+  artifacts, run after every case has finished.
+- **Rename for what is shared.** `run.py`, `repl.py` and `wire.py` use the real
+  `~/.cache/geng`, and the dependencies' artifacts in it are written by
+  `File.writeBinaryAtomic` (D101), so two compiles producing the same package's
+  artifacts leave one whole file.
+- **Ordered output.** A gate's workers compile; the gate reads their results
+  back in item order, and everything that depends on order (`core-golden.py`
+  comparing each item's dependency Core with the first item's, the goldens, the
+  reports `wire.py` writes) happens in that ordered pass.
+
+Two runs of the *same* gate at once still collide, since they share that gate's
+directory. Nothing here needs that.
+
 ## Targets
 
 A target is a (compiler, backend, runtime) triple, not just a backend.

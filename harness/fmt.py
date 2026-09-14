@@ -64,8 +64,10 @@ that are not already formatted are not an obstacle; that it parses, that
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import filecmp
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -255,6 +257,13 @@ def main() -> int:
         action="store_true",
         help="skip check 4 (the Core comparison), leaving the source-level ones",
     )
+    ap.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=max(1, (os.cpu_count() or 2) // 2),
+        help="files formatted at once, and core-golden.py's workers",
+    )
     args = ap.parse_args()
 
     fmt = Formatter(args.fmt_bin)
@@ -281,13 +290,20 @@ def main() -> int:
     changed = 0
     disagreed: list[str] = []
     print(f"=== formatting {len(files)} source(s)")
-    for tree, f in files:
-        name = rel(roots, tree, f)
+
+    def first_pass(tree_f: tuple[str, Path]) -> tuple[bytes, bool, str | None]:
+        _, f = tree_f
         before = f.read_bytes()
         # Asked before the file is rewritten, which is the only moment the
         # question means anything.
         said_formatted = fmt.check(f)
-        err = fmt.format(f)
+        return before, said_formatted, fmt.format(f)
+
+    # Each file is its own two `node` runs and touches only itself, so they go
+    # out at once; the verdicts below are read back in file order.
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs))
+    for (tree, f), (before, said_formatted, err) in zip(files, pool.map(first_pass, files)):
+        name = rel(roots, tree, f)
         if name in by_design:
             if err is None:
                 failures.append(name)
@@ -345,13 +361,15 @@ def main() -> int:
     # 3 — IT IS IDEMPOTENT
     second = mirror(WORK / "second")
     # Start the second pass from the *formatted* text, not the original.
+    todo = []
     for tree, f in files:
         name = rel(roots, tree, f)
         if name in skipped:
             continue
         dst = second[tree] / f.relative_to(roots[tree])
         shutil.copyfile(f, dst)
-        err = fmt.format(dst)
+        todo.append((name, dst))
+    for (name, _), err in zip(todo, pool.map(lambda t: fmt.format(t[1]), todo)):
         if err is not None:
             failures.append(name)
             print(f"[ FAIL ] {name}  second pass did not format")
@@ -404,6 +422,10 @@ def main() -> int:
         str(roots["corpus"]),
         "--probe-src",
         str(roots["probe"]),
+        "--work",
+        str(WORK / "core-golden"),
+        "-j",
+        str(max(1, args.jobs)),
     ]
     if args.geng_bin:
         cmd += ["--geng-bin", args.geng_bin]

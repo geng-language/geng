@@ -11,6 +11,7 @@ are inherited from a container rather than written down. So this pins the bytes.
     ./harness/core-golden.py --update        # rewrite them
     ./harness/core-golden.py -f record       # only matching items
     ./harness/core-golden.py --geng-bin PATH # a different backend build
+    ./harness/core-golden.py -j 8            # eight workers (default: half the CPUs)
 
 What it holds, under `harness/core-golden/`:
 
@@ -46,19 +47,25 @@ commit had better say why.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import difflib
 import hashlib
 import importlib.util
 import json
+import os
+import queue
 import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 GOLDEN = HERE / "core-golden"
+# `--work` replaces it, so that `fmt.py`'s run of this gate over formatted sources
+# has workspaces of its own and the two gates can run at the same time.
 WORK = REPO / ".harness-work" / "core-golden"
 
 # An application has no package name of its own, so the compiler dumps its
@@ -152,14 +159,15 @@ def collect(harness, corpus: Path = None, probe_src: Path = None) -> list[Item]:
 class Runner:
     """One warm project shell, and a fresh dump directory per compile."""
 
-    def __init__(self, harness, geng_bin: str | None, index: int) -> None:
+    def __init__(self, harness, geng_bin: str | None, work: Path, index: int, home: Path) -> None:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
-        self.env["GENG_HOME"] = str(harness.geng_home(WORK / "home"))
+        self.home = home
+        self.env["GENG_HOME"] = str(harness.geng_home(home))
         if geng_bin:
             self.env["GENG_BIN"] = geng_bin
-        self.dir = WORK / f"w{index}"
+        self.dir = work / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "gren.json").write_text(
             json.dumps(self.target.shell(), indent=4) + "\n"
@@ -218,7 +226,7 @@ class Runner:
         is that a cached module equals the lowered one; that is
         `harness/cache.py`, which is the gate written for it.
         """
-        for cache in [self.dir / ".gren", *(WORK / "home").glob("*-geng.*/artifacts")]:
+        for cache in [self.dir / ".gren", *self.home.glob("*-geng.*/artifacts")]:
             if cache.exists():
                 shutil.rmtree(cache)
 
@@ -332,6 +340,75 @@ def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> tuple[str | 
     return detail or None, link_file.read_bytes()
 
 
+@dataclass
+class Compiled:
+    """One item's compiles, done on some worker: what the ordered pass needs."""
+
+    own: dict[str, bytes]
+    deps: dict[str, bytes]
+    link: bytes | None
+    error: str | None = None
+
+
+@dataclass
+class Worker:
+    """Two workspaces and the `GENG_HOME` they share, used by one item at a time.
+
+    The pair is the determinism check: every item is compiled in both, and the
+    Core has to agree. The home is per worker rather than per gate because
+    `Runner.cold` deletes the artifacts in it before a compile that dumps Core,
+    and a worker must not delete them from under another worker's compile.
+    """
+
+    first: Runner
+    second: Runner | None
+
+    @staticmethod
+    def make(harness, args, k: int) -> "Worker":
+        home = args.work / f"home{k}"
+        first = Runner(harness, args.geng_bin, args.work, 2 * k, home)
+        second = None
+        if not args.no_determinism:
+            second = Runner(harness, args.geng_bin, args.work, 2 * k + 1, home)
+        return Worker(first, second)
+
+    def compile(self, item: Item, tmp: Path, n: int, args) -> Compiled:
+        dump = tmp / f"a{n}"
+        try:
+            self.first.compile_item(item, dump)
+        except RuntimeError as err:
+            return Compiled({}, {}, None, f"[ FAIL ] {item.id}\n{indent(str(err))}")
+        own, deps = split(dump)
+
+        link: bytes | None = None
+        if item.kind == "accept" and not args.no_program:
+            detail, link = check_program(self.first, item, tmp, n)
+            if detail:
+                return Compiled(own, deps, link, f"[ FAIL ] {item.id}  ({detail})")
+
+        if self.second is not None:
+            twice = tmp / f"b{n}"
+            try:
+                self.second.compile_item(item, twice)
+            except RuntimeError as err:
+                return Compiled(
+                    own, deps, link,
+                    f"[ FAIL ] {item.id}  (the second workspace failed)\n{indent(str(err))}",
+                )
+            own2, deps2 = split(twice)
+            unstable = [
+                name
+                for name, data in list(own.items()) + list(deps.items())
+                if {**own2, **deps2}.get(name) != data
+            ]
+            if unstable:
+                return Compiled(
+                    own, deps, link,
+                    f"[ FAIL ] {item.id}  (not deterministic: {', '.join(unstable[:5])})",
+                )
+        return Compiled(own, deps, link)
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-f", "--filter", help="only items whose id contains this")
@@ -360,6 +437,19 @@ def main() -> int:
         type=Path,
         help="take probe sources from here instead of harness/core-golden/probe/",
     )
+    ap.add_argument(
+        "--work",
+        type=Path,
+        default=WORK,
+        help="where the workspaces go (default .harness-work/core-golden)",
+    )
+    ap.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=max(1, (os.cpu_count() or 2) // 2),
+        help="workers, each with its own two workspaces and GENG_HOME",
+    )
     args = ap.parse_args()
 
     if (args.corpus or args.probe_src) and args.update:
@@ -383,98 +473,89 @@ def main() -> int:
         print("no items selected", file=sys.stderr)
         return 2
 
-    first = Runner(harness, args.geng_bin, 0)
-    second = None if args.no_determinism else Runner(harness, args.geng_bin, 1)
+    workers = max(1, min(args.jobs, len(items)))
+    slots: queue.Queue[Worker] = queue.Queue()
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+        for w in ex.map(
+            lambda k: Worker.make(harness, args, k), range(workers)
+        ):
+            slots.put(w)
 
     deps_seen: dict[str, bytes] = {}
     deps_owner = ""
     failures: list[str] = []
 
     with tempfile.TemporaryDirectory() as tmp:
-        for n, item in enumerate(items):
-            dump = Path(tmp) / f"a{n}"
+
+        def compile_one(n_item: tuple[int, Item]) -> Compiled:
+            n, item = n_item
+            worker = slots.get()
             try:
-                first.compile_item(item, dump)
-            except RuntimeError as err:
-                failures.append(item.id)
-                print(f"[ FAIL ] {item.id}\n{indent(str(err))}")
-                continue
-            own, deps = split(dump)
+                return worker.compile(item, Path(tmp), n, args)
+            finally:
+                slots.put(worker)
 
-            link: bytes | None = None
-            if item.kind == "accept" and not args.no_program:
-                detail, link = check_program(first, item, Path(tmp), n)
-                if detail:
+        # The compiles are independent and run on every worker at once. What
+        # depends on order -- the dependency Core compared against the first
+        # item's, the goldens, the output -- happens below, in item order, as
+        # each result is taken in turn.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as ex:
+            for item, done in zip(items, ex.map(compile_one, enumerate(items))):
+                if done.error:
                     failures.append(item.id)
-                    print(f"[ FAIL ] {item.id}  ({detail})")
+                    print(done.error)
                     continue
+                own, deps, link = done.own, done.deps, done.link
 
-            if second is not None:
-                twice = Path(tmp) / f"b{n}"
-                second.compile_item(item, twice)
-                own2, deps2 = split(twice)
-                unstable = [
-                    name
-                    for name, data in list(own.items()) + list(deps.items())
-                    if {**own2, **deps2}.get(name) != data
-                ]
-                if unstable:
+                if not deps_seen:
+                    deps_seen, deps_owner = deps, item.id
+                elif deps != deps_seen:
+                    changed = sorted(
+                        k for k in set(deps) | set(deps_seen) if deps.get(k) != deps_seen.get(k)
+                    )
                     failures.append(item.id)
                     print(
-                        f"[ FAIL ] {item.id}  (not deterministic: "
-                        f"{', '.join(unstable[:5])})"
+                        f"[ FAIL ] {item.id}  (dependency Core differs from "
+                        f"{deps_owner}: {', '.join(changed[:5])})"
                     )
                     continue
 
-            if not deps_seen:
-                deps_seen, deps_owner = deps, item.id
-            elif deps != deps_seen:
-                changed = sorted(
-                    k for k in set(deps) | set(deps_seen) if deps.get(k) != deps_seen.get(k)
-                )
-                failures.append(item.id)
-                print(
-                    f"[ FAIL ] {item.id}  (dependency Core differs from "
-                    f"{deps_owner}: {', '.join(changed[:5])})"
-                )
-                continue
-
-            item.golden_dir.mkdir(parents=True, exist_ok=True)
-            stale = {p.name for p in item.golden_dir.glob("*.core")}
-            bad: list[str] = []
-            if link is not None:
-                golden = GOLDEN / "link" / f"{item.name}.txt"
+                item.golden_dir.mkdir(parents=True, exist_ok=True)
+                stale = {p.name for p in item.golden_dir.glob("*.core")}
+                bad: list[str] = []
+                if link is not None:
+                    golden = GOLDEN / "link" / f"{item.name}.txt"
+                    if args.update:
+                        golden.parent.mkdir(parents=True, exist_ok=True)
+                        golden.write_bytes(link)
+                    elif not golden.is_file():
+                        bad.append(f"link: no golden (run --update)")
+                    elif golden.read_bytes() != link:
+                        bad.append("link:\n" + diff(golden.read_bytes(), link, str(golden), "emitted"))
+                for module, data in sorted(own.items()):
+                    golden = item.golden_dir / f"{module}.core"
+                    stale.discard(golden.name)
+                    if args.update:
+                        golden.write_bytes(data)
+                    elif not golden.is_file():
+                        bad.append(f"{module}: no golden (run --update)")
+                    elif golden.read_bytes() != data:
+                        bad.append(
+                            f"{module}:\n" + diff(golden.read_bytes(), data, str(golden), "emitted")
+                        )
                 if args.update:
-                    golden.parent.mkdir(parents=True, exist_ok=True)
-                    golden.write_bytes(link)
-                elif not golden.is_file():
-                    bad.append(f"link: no golden (run --update)")
-                elif golden.read_bytes() != link:
-                    bad.append("link:\n" + diff(golden.read_bytes(), link, str(golden), "emitted"))
-            for module, data in sorted(own.items()):
-                golden = item.golden_dir / f"{module}.core"
-                stale.discard(golden.name)
-                if args.update:
-                    golden.write_bytes(data)
-                elif not golden.is_file():
-                    bad.append(f"{module}: no golden (run --update)")
-                elif golden.read_bytes() != data:
-                    bad.append(
-                        f"{module}:\n" + diff(golden.read_bytes(), data, str(golden), "emitted")
-                    )
-            if args.update:
-                for name in sorted(stale):
-                    (item.golden_dir / name).unlink()
-            elif stale:
-                bad.append(f"goldens with no module: {', '.join(sorted(stale))}")
+                    for name in sorted(stale):
+                        (item.golden_dir / name).unlink()
+                elif stale:
+                    bad.append(f"goldens with no module: {', '.join(sorted(stale))}")
 
-            if bad:
-                failures.append(item.id)
-                print(f"[ FAIL ] {item.id}")
-                for b in bad:
-                    print(indent(b))
-            else:
-                print(f"[  ok  ] {item.id}  ({len(own)} module(s))")
+                if bad:
+                    failures.append(item.id)
+                    print(f"[ FAIL ] {item.id}")
+                    for b in bad:
+                        print(indent(b))
+                else:
+                    print(f"[  ok  ] {item.id}  ({len(own)} module(s))")
 
     if deps_seen:
         manifest = GOLDEN / "deps.sha256"

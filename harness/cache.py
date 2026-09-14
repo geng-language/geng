@@ -95,8 +95,11 @@ each is a *sequence of builds*, or a shape of project, and not a program:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import importlib.util
 import json
+import queue
+import os
 import shutil
 import subprocess
 import sys
@@ -632,6 +635,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-f", "--filter", default="")
     parser.add_argument("-v", "--verbose", action="store_true")
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=max(1, (os.cpu_count() or 2) // 2),
+        help="cases checked at once, each in a project of its own",
+    )
     args = parser.parse_args()
 
     harness = load_run()
@@ -641,16 +651,38 @@ def main() -> int:
         print(f"geng-hs is not available: {problem}")
         return 1
 
-    project = Project(harness, "w")
     failures = 0
     checked = 0
+    todo = []
     for case in harness.load_cases(["accept"]):
         if args.filter and args.filter not in case.name:
             continue
+        todo.append(case)
+
+    # A case's checks use only its own project's `.gren/`. The dependencies'
+    # artifacts are shared by every worker, which is D101's situation on any
+    # machine and why the compiler writes them by rename; nothing below deletes
+    # them until the three whole-cache checks, which run after every case.
+    # `--verbose` lines are printed by the worker as they happen.
+    workers = max(1, min(args.jobs, len(todo) or 1))
+    projects: queue.Queue[Project] = queue.Queue()
+    for k in range(workers):
+        projects.put(Project(harness, f"w{k}"))
+
+    def check(case) -> list[str] | None:
         if any(f not in target.features for f in case.requires):
+            return None
+        project = projects.get()
+        try:
+            return check_case(project, case, args.verbose)
+        finally:
+            projects.put(project)
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    for case, problems in zip(todo, pool.map(check, todo)):
+        if problems is None:
             print(f"[ skip ] {case.name} (requires {', '.join(case.requires)})")
             continue
-        problems = check_case(project, case, args.verbose)
         checked += 1
         if problems:
             failures += 1
@@ -659,6 +691,7 @@ def main() -> int:
                 print(f"           {p}")
         else:
             print(f"[  ok  ] {case.name}")
+    pool.shutdown()
 
     for label, check in (
         ("the module nobody rebuilt", check_stale_across_entrypoints),

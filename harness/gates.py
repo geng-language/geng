@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""Run every gate at once, each into a log of its own.
+
+    ./harness/gates.py                    # all seven, at the same time
+    ./harness/gates.py --build            # `devbox run build` in the fork first
+    ./harness/gates.py -g core-golden -g fmt
+    ./harness/gates.py -j 4               # each gate's own worker count (default 3)
+
+`CLAUDE.md` names the gates, and a change is not finished until all of them
+agree. Run one after another they took about 34 minutes on a 16-CPU machine,
+with most of it one CPU at a time. Here they run concurrently, and the five
+that compile case after case also split their own work across workers
+(`-j`). What makes that safe is written down in `harness/README.md`, under
+"Running the gates together": every gate has a work directory of its own, a
+gate that deletes a compiler cache gives each worker a `GENG_HOME` of its own,
+and the one cache every gate shares, the dependencies' artifacts under
+`~/.cache/geng`, is written by rename (D101).
+
+Measured on 2026-09-13 on 16 CPUs: all seven gates took 456 s with `-j 8` and
+452 s with `-j 3`, with the load average near 19 both times. The machine is
+saturated either way, so the default is the smaller number: fewer processes and
+less memory for the same time. What is left is CPU work, and 96% of a cold
+compile's CPU is the Haskell backend, which `build_dev_bin.sh` builds `-O0`.
+
+The logs are `.harness-work/gates/<gate>.log`. Each gate's last line is printed
+when it finishes, and the run fails if any gate does.
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+LOGS = REPO / ".harness-work" / "gates"
+FORK = REPO / "vendor" / "gren-lang" / "compiler"
+
+# In the order `CLAUDE.md` lists them. `run.py` has always taken `-j`; the other
+# gates that compile case after case took it when this driver was written, and
+# `spike.py` has seven programs and runs in seconds.
+GATES = {
+    "run": ["run.py"],
+    "core-golden": ["core-golden.py"],
+    "repl": ["repl.py"],
+    "fmt": ["fmt.py"],
+    "spike": ["spike.py"],
+    "wire": ["wire.py"],
+    "cache": ["cache.py"],
+}
+TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache"}
+
+
+def last_line(path: Path) -> str:
+    lines = [l for l in path.read_text(errors="replace").splitlines() if l.strip()]
+    return lines[-1].strip() if lines else ""
+
+
+def run_gate(name: str, jobs: int) -> tuple[str, int, float]:
+    cmd = [sys.executable, str(HERE / GATES[name][0])]
+    if name in TAKES_JOBS:
+        cmd += ["-j", str(jobs)]
+    log = LOGS / f"{name}.log"
+    start = time.monotonic()
+    with log.open("wb") as out:
+        code = subprocess.run(cmd, cwd=REPO, stdout=out, stderr=subprocess.STDOUT).returncode
+    return name, code, time.monotonic() - start
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("-g", "--gate", action="append", choices=list(GATES), help="gate(s) to run")
+    ap.add_argument("--build", action="store_true", help="devbox run build in the fork first")
+    ap.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=3,
+        help="workers inside each gate that takes them (default 3)",
+    )
+    args = ap.parse_args()
+
+    LOGS.mkdir(parents=True, exist_ok=True)
+    names = args.gate or list(GATES)
+
+    if args.build:
+        log = LOGS / "build.log"
+        start = time.monotonic()
+        with log.open("wb") as out:
+            code = subprocess.run(
+                ["devbox", "run", "build"], cwd=FORK, stdout=out, stderr=subprocess.STDOUT
+            ).returncode
+        print(f"[{'  ok  ' if code == 0 else ' FAIL '}] build  {time.monotonic() - start:5.0f}s")
+        if code != 0:
+            print(f"         see {log.relative_to(REPO)}")
+            return 1
+
+    print(f"running {', '.join(names)}; logs in {LOGS.relative_to(REPO)}/")
+    start = time.monotonic()
+    failed = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(names)) as ex:
+        futures = [ex.submit(run_gate, n, args.jobs) for n in names]
+        for future in concurrent.futures.as_completed(futures):
+            name, code, seconds = future.result()
+            if code != 0:
+                failed.append(name)
+            status = "  ok  " if code == 0 else " FAIL "
+            print(f"[{status}] {name:12} {seconds:5.0f}s  {last_line(LOGS / f'{name}.log')}")
+            sys.stdout.flush()
+
+    print(f"\n{len(names) - len(failed)}/{len(names)} gates pass in {time.monotonic() - start:.0f}s")
+    if failed:
+        print("failed: " + ", ".join(f"{n} ({(LOGS / f'{n}.log').relative_to(REPO)})" for n in failed))
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

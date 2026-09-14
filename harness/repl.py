@@ -32,6 +32,7 @@ directory under `harness/repl/`:
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import shutil
 import subprocess
 import sys
@@ -231,9 +232,14 @@ def main() -> int:
     for session in sessions:
         print(f"\n=== {session.name}")
         want = None
-        for target in targets:
+        # Every target works in a directory of its own (`transcript`), so one
+        # session's targets run at once; the verdicts are read in target order,
+        # the reference first, as a serial run would have printed them.
+        with concurrent.futures.ThreadPoolExecutor(max_workers=len(targets)) as ex:
+            pending = [ex.submit(transcript, t, session, args.timeout) for t in targets]
+        for target, future in zip(targets, pending):
             try:
-                got = transcript(target, session, args.timeout)
+                got = future.result()
             except subprocess.TimeoutExpired:
                 results.append(Result(session.name, target.name, FAIL, "timed out"))
                 print(f"  {FAIL} {target.name:24} timed out")

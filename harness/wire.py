@@ -57,9 +57,12 @@ the bytes and fails on a program that computes a different answer.
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
 import hashlib
 import importlib.util
 import json
+import os
+import queue
 import re
 import shutil
 import struct
@@ -1003,11 +1006,11 @@ def load_run():
 class Compiler:
     """One warm project shell, and a `.corepb` dump per case."""
 
-    def __init__(self, harness) -> None:
+    def __init__(self, harness, name: str = "w") -> None:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
-        self.dir = WORK / "w"
+        self.dir = WORK / name
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "gren.json").write_text(
@@ -1193,6 +1196,13 @@ def write_coverage(census: Census, modules: int) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("-f", "--filter", default="")
+    parser.add_argument(
+        "-j",
+        "--jobs",
+        type=int,
+        default=max(1, (os.cpu_count() or 2) // 2),
+        help="cases compiled at once, each in a project shell of its own",
+    )
     parser.add_argument("--reports", action="store_true", help="print the reports and stop")
     args = parser.parse_args()
 
@@ -1237,11 +1247,26 @@ def main() -> int:
     modules = 0
     text_bytes = 0
 
-    compiler = Compiler(harness)
-    for case in cases:
+    # The compiles are independent: each case dumps into a directory of its own,
+    # in a project shell of its own. Decoding, the census and the reports read
+    # the dumps back in case order below, so they come out as a serial run's would.
+    workers = max(1, min(args.jobs, len(cases)))
+    shells: queue.Queue[Compiler] = queue.Queue()
+    for k in range(workers):
+        shells.put(Compiler(harness, f"w{k}"))
+
+    def dump(case) -> Path:
         out = WORK / "dump" / case.name
         shutil.rmtree(out, ignore_errors=True)
-        compiler.dump(case, out)
+        compiler = shells.get()
+        try:
+            compiler.dump(case, out)
+        finally:
+            shells.put(compiler)
+        return out
+
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    for case, out in zip(cases, pool.map(dump, cases)):
 
         for path in sorted(out.glob("*.corepb")):
             data = path.read_bytes()
