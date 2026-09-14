@@ -3604,6 +3604,24 @@ referenced rather than repeated.
       Both drop a slice's offset and length, which is the defect D179 fixed in
       `flatten`. Ports leave with P3. The request body does not, so it wants a
       reproduction and, if confirmed, an upstream check.
+      *Both confirmed against stock 2026-09-14, and both are still in the fork.*
+      **Ports:** all five copies (flags, outgoing, incoming, task-port input
+      and result) hand over the whole backing buffer. A 3-byte
+      `Bytes.Decode.bytes` slice leaves as its 5-byte message, and a Node
+      `Buffer.from([4, 5])` sent in arrives as 8,192 bytes. Nothing on the
+      tracker, so `docs/upstream/core-port-bytes-carry-the-whole-buffer.md` is
+      a new report awaiting review, with the fix checked in a patched bundle.
+      **Request body:** already upstream as
+      [node#57](https://github.com/gren-lang/node/issues/57), filed 2026-08-16,
+      so there is no new report. It also covers `sendChunk`, which calls the
+      same `_HttpClient_prepBytes`. Measured here, it leaks memory: two bytes
+      of `ChildProcess.run` stdout sent with `withBytesBody` put 8,192 bytes on
+      the wire, including an earlier child's output (`password=hunter2`),
+      because `Buffer.concat` allocates from Node's pool. Neither is fixed in
+      the fork yet. The same reading cleared the other kernel `.buffer` uses in
+      `core` 7.4.2 and `node` 6.1.3: `Bytes.fromString` and `Crypto`'s random
+      bytes own exact buffers, `HttpClient`'s `res.arrayBuffer()` is fresh,
+      and every other site passes `byteOffset` and `byteLength`.
 - [ ] **`@extern`, and the kernel splicer's deletion** (D45, `ffi.md` F7, D60).
       15 kernel `.js` files remain on 2026-09-13. The `@prim` groups still
       without table entries (`str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_`,

@@ -37,11 +37,12 @@ corpus entry changes colour on its own.
 | `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | not yet filed |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | not yet filed |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | not yet filed |
+| `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | not yet filed |
 
-All twenty-five were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and nine have not. Two
+All twenty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and ten have not. Two
 were already recorded upstream, one was reviewed and judged not worth filing,
-and **six are waiting for review**:
+and **seven are waiting for review**:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
@@ -66,6 +67,16 @@ and **six are waiting for review**:
   It is `TextDecoder`'s `ignoreBOM` option left at its default. The tracker had
   nothing for the symptom under "BOM", "FEFF", "byte order mark" or
   "decode string".
+- The port report came from checking the register's "`Bytes` offsets dropped
+  outside `Bytes`" item (`docs/open-items.md`) against stock, 2026-09-14. All
+  five of `Platform.js`'s `buffer.slice()` copies — flags, outgoing, incoming,
+  task-port input and result — carry the whole backing buffer, and a Node
+  `Buffer` sent in arrives as 8192 bytes. The fix was checked by patching the
+  five lines in the compiled bundle. The tracker had nothing under "port
+  Bytes", "DataView", "byteOffset", "buffer slice" or "task port bytes";
+  `compiler#376` (a `Bytes` field in a flags record) is a different defect.
+  It has no corpus entry, for `compiler-a-port-is-emitted-before-its-kernel.md`'s
+  reason: a port needs a program with a host under it.
 
 `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
