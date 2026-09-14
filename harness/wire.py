@@ -48,13 +48,15 @@ Six checks, and two of them are reports rather than pass/fail:
      appear. `Core.Lower.Expression` emits no `EPrim` and none of the four
      specialization nodes, so "the round-trip passes" must not be read as "the
      codec is exercised" — this report is what stops it being.
-  6. **The generated codec** (`docs/m1b-protobuf.md` §Q6 gate 1, §Q18). A third
-     codec, the one `geng protobuf` writes from `v5.proto`, compiled with
-     `harness/wire-codec/Main.gren` on `geng-hs`. Every distinct module must
-     decode, encode back to the same bytes, and pass `canonical`; each file of
-     check 3 must get the answer `GENG_SAYS` authors for it. That is M2's reader
-     of Core, less the Core layer (§Q8 step 6), which is why the files only that
-     layer can refuse are accepted here.
+  6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
+     gate 1, §Q18, §Q19). A third codec, the one `geng protobuf` writes from
+     `v5.proto`, and `Geng.Core.Wire.read` over it, both in
+     `packages/core-wire`, compiled with `harness/wire-codec/Main.gren` on
+     `geng-hs`. Every distinct module must decode, encode back to the same
+     bytes, pass `canonical` and be read; each file of check 3 must get the
+     three answers `GENG_SAYS` authors for it. `canonical` accepts the files
+     only the Core layer can refuse, and `read` refuses every file of check 3,
+     the four the Python reader cannot refuse included.
 
 The whole-program half of the serializer's gate is not here: it is
 `harness/run.py`'s `geng-hs-wire` target (D90), which runs the corpus through
@@ -996,41 +998,191 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "holding its default",
         BOTH,
     ),
+    # The Core layer's rules that the table above had no file for (§Q19), added
+    # when Geng's reader of that layer was written. Each is canonical protobuf,
+    # so the Python reader, which checks only protobuf and the tables, accepts
+    # most of them; both the Haskell and the Geng reader must refuse each.
+    (
+        "header-ended",
+        MAGIC,
+        "ends before its schema version",
+        BOTH,
+    ),
+    (
+        # One Type entry with no member of its `oneof`.
+        "oneof-no-member",
+        MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x1A, 0x00]) + MODULE_NAME_EMPTY,
+        "has no member set",
+        BOTH,
+    ),
+    (
+        # A `TCon` whose name is absent, which is index 0.
+        "name-index-zero",
+        MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x1A, 0x02, 0x12, 0x00]) + MODULE_NAME_EMPTY,
+        "(name) is missing",
+        HASKELL_ONLY,
+    ),
+    (
+        # A FileEntry with an id and no module name.
+        "missing-submessage",
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x2A, 0x02, 0x08, 0x01]),
+        "(name) is missing",
+        BOTH,
+    ),
+    (
+        # Rule 4: file ids 2 then 1.
+        "file-table-out-of-order",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + MODULE_NAME_EMPTY
+        + bytes([0x2A, 0x04, 0x08, 0x02, 0x12, 0x00])
+        + bytes([0x2A, 0x04, 0x08, 0x01, 0x12, 0x00]),
+        "strictly ascending key order",
+        HASKELL_ONLY,
+    ),
+    (
+        # C19: a Program main (kind 2) with no flags converter.
+        "program-without-flags",
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x02, 0x08, 0x02]),
+        "has no flags converter",
+        HASKELL_ONLY,
+    ),
+    (
+        # C17: a CMD manager (kind 0, absent) with no cmd_map. Its three
+        # required names are the one entry of the name table.
+        "manager-map-for-wrong-kind",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + qual_entry(1)
+        + MODULE_NAME_EMPTY
+        + bytes([0x62, 0x06, 0x18, 0x01, 0x20, 0x01, 0x28, 0x01]),
+        "cmd_map is present exactly",
+        HASKELL_ONLY,
+    ),
+    (
+        # A method body that is a Debug.todo crash (kind 0, absent) with no
+        # message. `Expr.crash` is field 27, whose tag is two bytes.
+        "todo-without-message",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + qual_entry(1)
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + method_body(bytes([0x08, 0x01, 0xDA, 0x01, 0x00])),
+        "has no message",
+        HASKELL_ONLY,
+    ),
+    (
+        # An incomplete-match crash (kind 1) carrying a message, string 1.
+        "message-without-todo",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + qual_entry(1)
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + method_body(bytes([0x08, 0x01, 0xDA, 0x01, 0x04, 0x08, 0x01, 0x10, 0x01])),
+        "only a Debug.todo crash may carry a message",
+        HASKELL_ONLY,
+    ),
+    (
+        # C19 the other way: a String main (kind 0, absent) carrying a flags
+        # converter, whose code is `Expr { type = 1, var = 1 }`.
+        "flags-without-program",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + bytes([0x72, 0x08, 0x12, 0x06, 0x12, 0x04, 0x08, 0x01, 0x38, 0x01]),
+        "only a Program main may carry a flags converter",
+        HASKELL_ONLY,
+    ),
+    (
+        # A method body with no type, which is type index 0.
+        "type-index-zero",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + qual_entry(1)
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + method_body(bytes([0x38, 0x01])),
+        "(type) is missing",
+        HASKELL_ONLY,
+    ),
+    (
+        # C13: `EPrim.op` 158, one past `Core.Prim.allPrims`, whose length the
+        # fork's `tests/Core/PrimSpec.hs` pins. Appending a primitive makes the
+        # Haskell reader accept this, which fails here, and that is the reminder
+        # to raise `primCount` in `Geng.Core.Wire` too.
+        "no-such-prim",
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"a")
+        + qual_entry(1)
+        + type_var(1)
+        + MODULE_NAME_EMPTY
+        + method_body(bytes([0x08, 0x01, 0xA2, 0x01, 0x03, 0x08, 0x9E, 0x01])),
+        "no such primitive: 158",
+        HASKELL_ONLY,
+    ),
 ]
 
 
-# What the generated codec says about each of check 3's files: `PLAIN | STRICT`,
-# as `harness/wire-codec/Main.gren` prints them. Authored before the codec first
-# ran (D68), from §Q2's table of which layer refuses what: the header and the
-# Core layer's rules are not protobuf's, so a file that breaks only those
-# round-trips and is canonical; U and R are `canonical`'s refusals, and a plain
-# decode keeps the unknown field or writes the value back differently; D is a
-# refusal from both. The offsets count from the start of the file, header
-# included, and were worked from the bytes above.
-ACCEPTED = "round-trip | canonical"
+# What the Geng reader says about each of check 3's files: `PLAIN | STRICT |
+# READ`, as `harness/wire-codec/Main.gren` prints them. Authored before the
+# program first ran (D68).
+#
+# PLAIN and STRICT follow §Q2's table of which layer refuses what (§Q18): the
+# header and the Core layer's rules are not protobuf's, so a file that breaks
+# only those round-trips and is canonical; U and R are `canonical`'s refusals,
+# and a plain decode keeps the unknown field or writes the value back
+# differently; D is a refusal from both.
+#
+# READ is `Geng.Core.Wire.read` (§Q19), which refuses every one, with a path
+# into the module for the Core layer's rules. Offsets count from the start of the
+# file, header included, and paths count a repeated field's elements from 0.
+# Every value was worked from the bytes above.
+ACCEPTED = "round-trip | canonical | core"
+CANONICAL = "round-trip | canonical"
 GENG_SAYS = {
-    "bad-magic": "header",
-    "future-version": "header",
-    "non-minimal-varint": "header",
-    "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 15, wireType = 2 } }",
-    "out-of-order": "re-encoding differs | { offset = 13, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) }",
-    "repeated-singular": "re-encoding differs | { offset = 11, rule = NotCanonical (FieldRepeated 4) }",
-    "present-with-default": "re-encoding differs | { offset = 11, rule = NotCanonical (DefaultWritten 1) }",
-    "wrong-wire-type": "round-trip | { offset = 9, rule = UnknownField { number = 4, wireType = 0 } }",
-    "missing-required": ACCEPTED,
-    "truncated-submessage": "{ offset = 13, rule = InputEnded } | { offset = 13, rule = InputEnded }",
-    "table-out-of-order": ACCEPTED,
-    "table-duplicate": ACCEPTED,
-    "table-empty-entry": ACCEPTED,
-    "index-past-the-table": ACCEPTED,
-    "name-table-out-of-order": ACCEPTED,
-    "name-index-past-the-table": ACCEPTED,
-    "type-table-out-of-order": ACCEPTED,
-    "type-table-forward-reference": ACCEPTED,
-    "type-index-past-the-table": ACCEPTED,
-    "span-delta-before-the-file": ACCEPTED,
-    "unpacked-repeated-scalar": "re-encoding differs | { offset = 13, rule = NotCanonical (NotPacked 1) }",
-    "empty-packed-field": "re-encoding differs | { offset = 13, rule = NotCanonical (EmptyPacked 1) }",
+    "bad-magic": "header | header: NotCoreFile",
+    "future-version": "header | header: SchemaVersion 6u64",
+    "non-minimal-varint": "header | header: VersionNotMinimal",
+    "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 15, wireType = 2 } } | byte 11: UnknownField { number = 15, wireType = 2 }",
+    "out-of-order": "re-encoding differs | { offset = 13, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 13: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
+    "repeated-singular": "re-encoding differs | { offset = 11, rule = NotCanonical (FieldRepeated 4) } | byte 11: NotCanonical (FieldRepeated 4)",
+    "present-with-default": "re-encoding differs | { offset = 11, rule = NotCanonical (DefaultWritten 1) } | byte 11: NotCanonical (DefaultWritten 1)",
+    "wrong-wire-type": "round-trip | { offset = 9, rule = UnknownField { number = 4, wireType = 0 } } | byte 9: UnknownField { number = 4, wireType = 0 }",
+    "missing-required": f"{CANONICAL} | name: Missing",
+    "truncated-submessage": "{ offset = 13, rule = InputEnded } | { offset = 13, rule = InputEnded } | byte 13: InputEnded",
+    "table-out-of-order": f"{CANONICAL} | strings[1]: NotAscending",
+    "table-duplicate": f"{CANONICAL} | strings[1]: NotAscending",
+    "table-empty-entry": f"{CANONICAL} | strings[0]: EmptyString",
+    "index-past-the-table": f"{CANONICAL} | name.author: PastTheTable {{ index = 1u32, table = Strings }}",
+    "name-table-out-of-order": f"{CANONICAL} | names[1]: NotAscending",
+    "name-index-past-the-table": f"{CANONICAL} | exports[0]: PastTheTable {{ index = 1u32, table = Names }}",
+    "type-table-out-of-order": f"{CANONICAL} | types[1]: NotAscending",
+    "type-table-forward-reference": f"{CANONICAL} | types[0].type.fun.result: PastTheTable {{ index = 2u32, table = Types }}",
+    "type-index-past-the-table": f"{CANONICAL} | instances[0].head: PastTheTable {{ index = 1u32, table = Types }}",
+    "span-delta-before-the-file": f"{CANONICAL} | instances[0].methods[0].body.span_start_row: NotAPosition -1i64",
+    "unpacked-repeated-scalar": "re-encoding differs | { offset = 13, rule = NotCanonical (NotPacked 1) } | byte 13: NotCanonical (NotPacked 1)",
+    "empty-packed-field": "re-encoding differs | { offset = 13, rule = NotCanonical (EmptyPacked 1) } | byte 13: NotCanonical (EmptyPacked 1)",
+    "header-ended": "header | header: HeaderEnded",
+    "oneof-no-member": f"{CANONICAL} | types[0].type: NoMember",
+    "name-index-zero": f"{CANONICAL} | types[0].type.con.name: NoIndex Names",
+    "missing-submessage": f"{CANONICAL} | files[0].name: Missing",
+    "file-table-out-of-order": f"{CANONICAL} | files[1]: NotAscending",
+    "program-without-flags": f"{CANONICAL} | main: ProgramWithoutFlags",
+    "manager-map-for-wrong-kind": f"{CANONICAL} | manager.cmd_map: MapNotForKind",
+    "todo-without-message": f"{CANONICAL} | instances[0].methods[0].body.node.crash: TodoWithoutMessage",
+    "message-without-todo": f"{CANONICAL} | instances[0].methods[0].body.node.crash: MessageWithoutTodo",
+    "flags-without-program": f"{CANONICAL} | main: FlagsWithoutProgram",
+    "type-index-zero": f"{CANONICAL} | instances[0].methods[0].body.type: NoIndex Types",
+    "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim 158u32",
     "valid": ACCEPTED,
 }
 
@@ -1092,22 +1244,17 @@ def build_codec(harness) -> Path:
     project = WORK / "codec"
     shutil.rmtree(project, ignore_errors=True)
     (project / "src").mkdir(parents=True)
-    (project / "gren.json").write_text(json.dumps(target.shell(), indent=4) + "\n")
+    # `geng/core-wire` joins this shell only. In `run.py`'s `LOCAL_PACKAGES` it
+    # would be compiled into every case's workspace and its two modules into
+    # `core-golden.py`'s `deps.sha256`, for a package no corpus case imports.
+    shell = target.shell()
+    shell["dependencies"]["direct"]["geng/core-wire"] = f"local:{REPO / 'packages' / 'core-wire'}"
+    (project / "gren.json").write_text(json.dumps(shell, indent=4) + "\n")
     shutil.copyfile(CODEC / "Main.gren", project / "src" / "Main.gren")
-    steps = [
-        (
-            target.gren()
-            + ["protobuf", "--proto-path=schema", f"--output={project / 'src'}", str(SCHEMA.relative_to(REPO))],
-            REPO,
-        ),
-        (target.compile_cmd("Main", "app"), project),
-    ]
-    for cmd, cwd in steps:
-        proc = subprocess.run(cmd, cwd=cwd, env=target.env(), capture_output=True, timeout=900)
-        if proc.returncode != 0:
-            raise RuntimeError(
-                f"{' '.join(cmd[:3])} failed:\n" + (proc.stdout + proc.stderr).decode("utf-8", "replace")
-            )
+    cmd = target.compile_cmd("Main", "app")
+    proc = subprocess.run(cmd, cwd=project, env=target.env(), capture_output=True, timeout=900)
+    if proc.returncode != 0:
+        raise RuntimeError("the codec did not compile:\n" + (proc.stdout + proc.stderr).decode("utf-8", "replace"))
     return project / "app"
 
 
@@ -1440,10 +1587,11 @@ def main() -> int:
             got = said.get(str(path))
             if got != want:
                 failures.append(f"generated codec: malformed/{path.stem}: said {got!r}, wanted {want!r}")
-        refused = sum(1 for p in malformed if said.get(str(p)) != ACCEPTED)
+        strict = sum(1 for p in malformed if not said.get(str(p), "").startswith(CANONICAL))
+        read = sum(1 for p in malformed if not said.get(str(p), "").endswith("| core"))
         print(
-            f"the generated codec: {len(distinct)} modules round-trip and are canonical; "
-            f"of {len(malformed)} authored files it refuses {refused}"
+            f"the generated codec: {len(distinct)} modules round-trip, are canonical and are read; "
+            f"of {len(malformed)} authored files, canonical refuses {strict} and read refuses {read}"
         )
     except RuntimeError as exc:
         failures.append(f"generated codec: {exc}")

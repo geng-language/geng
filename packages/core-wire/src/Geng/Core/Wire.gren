@@ -1,0 +1,1139 @@
+module Geng.Core.Wire exposing
+    ( Error(..)
+    , Header(..)
+    , Rule(..)
+    , Table(..)
+    , errorToString
+    , read
+    )
+
+{-| Reading a `.corepb` in Geng: the file header, C10's canonical profile, and
+what Core requires beyond protobuf (`m1b-protobuf.md` §Q19).
+
+`Geng.Core.V5` is what `geng protobuf` generates from `schema/geng/core/v5.proto`,
+and it is an ordinary proto3 codec (D175). [`read`](#read) is Core's reader on
+top of it, in three layers:
+
+1.  **The header**: `GENGCORE`, then the schema version as a minimal varint,
+    which must be 5.
+2.  **The profile**: `Protobuf.Decode.canonical` over the rest, which refuses
+    what is not the one encoding C10 allows.
+3.  **The Core layer**: every rule `Core.Wire.Decode` in the fork enforces and
+    no `.proto` can state. A required submessage is present, a `oneof` has a
+    member, the three tables hold D92–D94's order and every index into them
+    points at an entry, the file table is in key order (rule 4), a span's
+    deltas resolve to positions (D95), and `Main`, `Manager`, `Crash` and
+    `EPrim` hold C19's, C17's, C12's and C13's rules.
+
+The value `read` gives back is the generated one, with every index still an
+index: what Core becomes as a Geng value is M2's to decide, and this only
+promises that looking an index up will find something.
+
+A Core-layer refusal names a **path** rather than an offset, because the
+generated values carry no offsets. The path is the proto field names from the
+module down, with a repeated field's position, from 0, in brackets:
+`defs[3].value.node.app.fn`. A table's index is 1-based, as the schema says, so
+the entry index 4 names is `types[3]`.
+
+The checks run in the order the Haskell reader reads, so for a file with one
+fault both readers stop at the same thing.
+
+@docs read, Error, Header, Rule, Table, errorToString
+
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import Bytes.Decode as D
+import Geng.Core.V5 as V5
+import Int64
+import Protobuf.Decode
+import UInt32
+import UInt64
+
+
+{-| Why a file is not Core.
+
+  - `Header`: the first bytes are not a version 5 Core file's.
+  - `Protobuf`: the rest is not canonical protobuf for `v5.proto`. The offset
+    counts from the start of the file, header included.
+  - `Core`: well-formed protobuf that is not well-formed Core, at a path.
+
+-}
+type Error
+    = Header Header
+    | Protobuf Protobuf.Decode.Error
+    | Core { path : Array String, rule : Rule }
+
+
+{-| What is wrong with the header.
+
+  - `NotCoreFile`: the file does not start with `GENGCORE`.
+  - `HeaderEnded`: the file ends inside the version.
+  - `VersionTooLong`: the version's varint runs past ten bytes or 64 bits.
+  - `VersionNotMinimal`: the version is written in more bytes than it needs.
+  - `SchemaVersion`: a version this reader does not read, which is any but 5.
+
+-}
+type Header
+    = NotCoreFile
+    | HeaderEnded
+    | VersionTooLong
+    | VersionNotMinimal
+    | SchemaVersion UInt64
+
+
+{-| The three tables an index points into (D92, D93, D94). -}
+type Table
+    = Strings
+    | Names
+    | Types
+
+
+{-| What Core requires that protobuf does not, and a file broke.
+
+  - `Missing`: a submessage the schema's comments require is absent.
+  - `NoMember`: a `oneof` with no member set.
+  - `NoIndex`: a name or a type field holding 0, which is absent. Every name and
+    type field is required where it appears; a string index of 0 is the empty
+    string and is allowed.
+  - `PastTheTable`: an index larger than its table. Inside the type table, an
+    entry naming itself or a later entry is this too, since D94's height order
+    makes a forward reference impossible in a well-formed file.
+  - `EmptyString`: an entry of the string table that is empty.
+  - `NotAscending`: a table entry, or a file table key, that does not come
+    strictly after the one before it in its table's order.
+  - `NotAPosition`: a span coordinate whose delta resolves outside 0 to
+    2^32 - 1.
+  - `ProgramWithoutFlags`, `FlagsWithoutProgram`: `Main.flags` is present
+    exactly when the kind is `MAIN_KIND_PROGRAM` (C19).
+  - `MapNotForKind`: `Manager.cmd_map` is present exactly for a CMD or FX
+    manager, and `sub_map` for SUB or FX (C17). The path says which.
+  - `TodoWithoutMessage`, `MessageWithoutTodo`: `Crash.todo` is present
+    exactly when the kind is `CRASH_KIND_TODO`.
+  - `NoSuchPrim`: an `EPrim.op` past `Core.Prim.allPrims`, which has 158
+    entries.
+
+-}
+type Rule
+    = Missing
+    | NoMember
+    | NoIndex Table
+    | PastTheTable { table : Table, index : UInt32 }
+    | EmptyString
+    | NotAscending
+    | NotAPosition Int64
+    | ProgramWithoutFlags
+    | FlagsWithoutProgram
+    | MapNotForKind
+    | TodoWithoutMessage
+    | MessageWithoutTodo
+    | NoSuchPrim UInt32
+
+
+{-| A module, or the first thing wrong with the file. -}
+read : Bytes -> Result Error V5.Module
+read data =
+    when header data is
+        Err problem ->
+            Err (Header problem)
+
+        Ok { size, body } ->
+            when Protobuf.Decode.canonical V5.decodeModule V5.encodeModule body is
+                Err problem ->
+                    Err (Protobuf { problem | offset = problem.offset + size })
+
+                Ok value ->
+                    when moduleCheck value is
+                        Err failure ->
+                            Err (Core failure)
+
+                        Ok {} ->
+                            Ok value
+
+
+{-| One line, for a person. -}
+errorToString : Error -> String
+errorToString error =
+    when error is
+        Header h ->
+            "header: " ++ inspect h
+
+        Protobuf p ->
+            "byte " ++ String.fromInt p.offset ++ ": " ++ inspect p.rule
+
+        Core c ->
+            String.join "." c.path ++ ": " ++ inspect c.rule
+
+
+-- THE HEADER
+
+
+magicLength : Int
+magicLength =
+    8
+
+
+{-| The header's length, and the bytes after it. -}
+header : Bytes -> Result Header { size : Int, body : Bytes }
+header data =
+    let
+        total =
+            Bytes.length data
+
+        magic =
+            D.decode (D.bytes magicLength) data
+    in
+    if magic /= Just (Bytes.fromString "GENGCORE") then
+        Err NotCoreFile
+
+    else
+        when D.decode (D.map2 (\_ v -> v) (D.bytes magicLength) version) data is
+            Nothing ->
+                Err HeaderEnded
+
+            Just v ->
+                if v.tooLong then
+                    Err VersionTooLong
+
+                else if not v.minimal then
+                    Err VersionNotMinimal
+
+                else if v.value /= UInt64.fromInt 5 then
+                    Err (SchemaVersion v.value)
+
+                else
+                    when D.decode (D.map2 (\_ rest -> rest) (D.bytes (magicLength + v.size)) (D.bytes (total - magicLength - v.size))) data is
+                        Just body ->
+                            Ok { size = magicLength + v.size, body = body }
+
+                        Nothing ->
+                            Err HeaderEnded
+
+
+version : D.Decoder { value : UInt64, size : Int, minimal : Bool, tooLong : Bool }
+version =
+    D.loop { shift = 0, acc = UInt64.fromInt 0, size = 0 }
+        (\s ->
+            D.map
+                (\b ->
+                    let
+                        low =
+                            Bitwise.and b 0x7F
+
+                        acc =
+                            Bitwise.or s.acc (Bitwise.shiftLeftBy s.shift (UInt64.fromInt low))
+                    in
+                    if Bitwise.and b 0x80 /= 0 then
+                        if s.size == 9 then
+                            D.Done { value = acc, size = s.size + 1, minimal = True, tooLong = True }
+
+                        else
+                            D.Loop { shift = s.shift + 7, acc = acc, size = s.size + 1 }
+
+                    else
+                        D.Done
+                            { value = acc
+                            , size = s.size + 1
+                            , minimal = s.size == 0 || low /= 0
+                            , tooLong = s.size == 9 && low > 1
+                            }
+                )
+                D.unsignedInt8
+        )
+
+
+-- CHECKING
+
+
+type alias Failure =
+    { path : Array String, rule : Rule }
+
+
+type alias Check =
+    Result Failure {}
+
+
+{-| Where a check is: the path so far, each table's size as far as an index
+may reach, the string table for the orders that compare content, and the span a
+span is written against.
+-}
+type alias Ctx =
+    { path : Array String
+    , strings : Array String
+    , names : Int
+    , types : Int
+    , enclosing : Bases
+    }
+
+
+{-| The enclosing span's start row, start column and end column (D95). -}
+type alias Bases =
+    { row : Int64, col : Int64, endCol : Int64 }
+
+
+origin : Bases
+origin =
+    { row = Int64.fromInt 0, col = Int64.fromInt 0, endCol = Int64.fromInt 0 }
+
+
+ok : Check
+ok =
+    Ok {}
+
+
+fail : Ctx -> Rule -> Result Failure a
+fail ctx rule =
+    Err { path = ctx.path, rule = rule }
+
+
+at : String -> Ctx -> Ctx
+at segment ctx =
+    { ctx | path = Array.pushLast segment ctx.path }
+
+
+{-| Each step, until one fails. -}
+steps : Array ({} -> Check) -> Check
+steps thunks =
+    Array.foldl
+        (\thunk acc ->
+            when acc is
+                Ok _ ->
+                    thunk {}
+
+                Err _ ->
+                    acc
+        )
+        ok
+        thunks
+
+
+{-| A repeated field, each element at `name[i]`. -}
+each : String -> (Ctx -> a -> Check) -> Ctx -> Array a -> Check
+each name check ctx items =
+    Array.foldl
+        (\item acc ->
+            when acc is
+                Ok i ->
+                    check (at (name ++ "[" ++ String.fromInt i ++ "]") ctx) item
+                        |> Result.map (\_ -> i + 1)
+
+                Err e ->
+                    Err e
+        )
+        (Ok 0)
+        items
+        |> Result.map (\_ -> {})
+
+
+required : String -> (Ctx -> a -> Check) -> Ctx -> Maybe a -> Check
+required name check ctx field =
+    when field is
+        Just value ->
+            check (at name ctx) value
+
+        Nothing ->
+            fail (at name ctx) Missing
+
+
+optional : String -> (Ctx -> a -> Check) -> Ctx -> Maybe a -> Check
+optional name check ctx field =
+    when field is
+        Just value ->
+            check (at name ctx) value
+
+        Nothing ->
+            ok
+
+
+oneof : String -> (Ctx -> a -> Check) -> Ctx -> Maybe a -> Check
+oneof name check ctx member =
+    when member is
+        Just value ->
+            check (at name ctx) value
+
+        Nothing ->
+            fail (at name ctx) NoMember
+
+
+fitsIn : Int -> UInt32 -> Bool
+fitsIn size index =
+    Int64.fromUInt32 index <= Int64.fromInt size
+
+
+{-| A string index, where 0 is the empty string. -}
+stringAt : Ctx -> UInt32 -> Check
+stringAt ctx index =
+    if fitsIn (Array.length ctx.strings) index then
+        ok
+
+    else
+        fail ctx (PastTheTable { table = Strings, index = index })
+
+
+indexAt : Table -> Int -> Ctx -> UInt32 -> Check
+indexAt table size ctx index =
+    if index == UInt32.fromInt 0 then
+        fail ctx (NoIndex table)
+
+    else if fitsIn size index then
+        ok
+
+    else
+        fail ctx (PastTheTable { table = table, index = index })
+
+
+nameAt : Ctx -> UInt32 -> Check
+nameAt ctx =
+    indexAt Names ctx.names ctx
+
+
+typeAt : Ctx -> UInt32 -> Check
+typeAt ctx =
+    indexAt Types ctx.types ctx
+
+
+string : String -> Ctx -> UInt32 -> Check
+string name ctx =
+    stringAt (at name ctx)
+
+
+name_ : String -> Ctx -> UInt32 -> Check
+name_ field ctx =
+    nameAt (at field ctx)
+
+
+type_ : String -> Ctx -> UInt32 -> Check
+type_ field ctx =
+    typeAt (at field ctx)
+
+
+stringOf : Ctx -> UInt32 -> String
+stringOf ctx index =
+    Array.get (UInt32.toInt index - 1) ctx.strings
+        |> Maybe.withDefault ""
+
+
+{-| Each entry strictly after the one before, by a key the caller computes. -}
+ascending : String -> Ctx -> (a -> a -> Order) -> Array a -> Check
+ascending name ctx order keys =
+    Array.foldl
+        (\key acc ->
+            when acc is
+                Ok state ->
+                    when state.previous is
+                        Just previous ->
+                            if order previous key == LT then
+                                Ok { previous = Just key, i = state.i + 1 }
+
+                            else
+                                fail (at (name ++ "[" ++ String.fromInt state.i ++ "]") ctx) NotAscending
+
+                        Nothing ->
+                            Ok { previous = Just key, i = state.i + 1 }
+
+                Err e ->
+                    Err e
+        )
+        (Ok { previous = Nothing, i = 0 })
+        keys
+        |> Result.map (\_ -> {})
+
+
+{-| Lexicographic, a shorter prefix first, which is Haskell's list order. -}
+compareArrays : (a -> a -> Order) -> Array a -> Array a -> Order
+compareArrays order left right =
+    when Array.popFirst left is
+        Nothing ->
+            if Array.isEmpty right then
+                EQ
+
+            else
+                LT
+
+        Just l ->
+            when Array.popFirst right is
+                Nothing ->
+                    GT
+
+                Just r ->
+                    when order l.first r.first is
+                        EQ ->
+                            compareArrays order l.rest r.rest
+
+                        unequal ->
+                            unequal
+
+
+-- THE MODULE
+
+
+moduleCheck : V5.Module -> Check
+moduleCheck (V5.Module m) =
+    let
+        ctx =
+            { path = [], strings = m.strings, names = 0, types = 0, enclosing = origin }
+
+        withNames =
+            { ctx | names = Array.length m.names }
+
+        withTypes =
+            { withNames | types = Array.length m.types }
+    in
+    steps
+        [ \_ -> stringTable ctx m.strings
+        , \_ -> each "names" qualName ctx m.names
+        , \_ -> ascending "names" ctx (compareArrays compare) (Array.map (qualKey ctx) m.names)
+        , \_ -> typeTable withNames m.types
+        , \_ -> required "name" moduleName withTypes m.name
+        , \_ -> each "files" fileEntry withTypes m.files
+        , \_ -> ascending "files" withTypes compare (Array.map (\(V5.FileEntry f) -> f.id) m.files)
+        , \_ -> each "data_decls" dataDecl withTypes m.dataDecls
+        , \_ -> each "classes" classDecl withTypes m.classes
+        , \_ -> each "instances" instanceDecl withTypes m.instances
+        , \_ -> each "defs" bind withTypes m.defs
+        , \_ -> each "defs_rec" (\c (V5.RecGroup r) -> each "names" nameAt c r.names) withTypes m.defsRec
+        , \_ -> each "exports" nameAt withTypes m.exports
+        , \_ -> optional "manager" manager withTypes m.manager
+        , \_ -> each "ports" portDecl withTypes m.ports
+        , \_ -> optional "main" mainDecl withTypes m.main
+        ]
+
+
+{-| D92: no empty entry, then strictly ascending, which for `String` is UTF-8
+byte order (`m1b-str.md` §T14).
+-}
+stringTable : Ctx -> Array String -> Check
+stringTable ctx strings =
+    steps
+        [ \_ ->
+            each "strings"
+                (\c s ->
+                    if String.isEmpty s then
+                        fail c EmptyString
+
+                    else
+                        ok
+                )
+                ctx
+                strings
+        , \_ -> ascending "strings" ctx compare strings
+        ]
+
+
+moduleName : Ctx -> V5.ModuleName -> Check
+moduleName ctx (V5.ModuleName n) =
+    steps
+        [ \_ -> string "author" ctx n.author
+        , \_ -> string "project" ctx n.project
+        , \_ -> string "module" ctx n.module_
+        ]
+
+
+qualName : Ctx -> V5.QualName -> Check
+qualName ctx (V5.QualName q) =
+    steps
+        [ \_ -> required "home" moduleName ctx q.home
+        , \_ -> string "name" ctx q.name
+        ]
+
+
+{-| D93's order: (author, project, module, name), each as its string. -}
+qualKey : Ctx -> V5.QualName -> Array String
+qualKey ctx (V5.QualName q) =
+    when q.home is
+        Just (V5.ModuleName home) ->
+            [ stringOf ctx home.author, stringOf ctx home.project, stringOf ctx home.module_, stringOf ctx q.name ]
+
+        Nothing ->
+            [ "", "", "", stringOf ctx q.name ]
+
+
+fileEntry : Ctx -> V5.FileEntry -> Check
+fileEntry ctx (V5.FileEntry f) =
+    required "name" moduleName ctx f.name
+
+
+-- TYPES
+
+
+{-| D94. Each entry is checked with only the entries before it in the table, so
+a forward reference is `PastTheTable`; then the order, by height and content.
+-}
+typeTable : Ctx -> Array V5.Type -> Check
+typeTable ctx types =
+    steps
+        [ \_ ->
+            Array.foldl
+                (\t acc ->
+                    when acc is
+                        Ok i ->
+                            typeEntry (at ("types[" ++ String.fromInt i ++ "]") { ctx | types = i }) t
+                                |> Result.map (\_ -> i + 1)
+
+                        Err e ->
+                            Err e
+                )
+                (Ok 0)
+                types
+                |> Result.map (\_ -> {})
+        , \_ ->
+            ascending "types" ctx (compareArrays compare) (typeKeys types)
+        ]
+
+
+typeEntry : Ctx -> V5.Type -> Check
+typeEntry ctx (V5.Type t) =
+    oneof "type" typeMember ctx t.type_
+
+
+typeMember : Ctx -> V5.Type_Type -> Check
+typeMember ctx member =
+    when member is
+        V5.Type_Var var ->
+            string "var" ctx var
+
+        V5.Type_Con (V5.TCon c) ->
+            steps
+                [ \_ -> name_ "con.name" ctx c.name
+                , \_ -> each "con.args" typeAt ctx c.args
+                ]
+
+        V5.Type_Fun (V5.TFun f) ->
+            steps
+                [ \_ -> each "fun.args" typeAt ctx f.args
+                , \_ -> type_ "fun.result" ctx f.result
+                ]
+
+        V5.Type_Record (V5.TRecord r) ->
+            steps
+                [ \_ ->
+                    each "record.fields"
+                        (\c (V5.FieldType ft) ->
+                            steps
+                                [ \_ -> string "field" c ft.field
+                                , \_ -> type_ "type" c ft.type_
+                                ]
+                        )
+                        ctx
+                        r.fields
+                , \_ -> optional "record.row" stringAt ctx r.row
+                ]
+
+        V5.Type_Forall (V5.TForall f) ->
+            steps
+                [ \_ -> each "forall.vars" stringAt ctx f.vars
+                , \_ ->
+                    each "forall.constraints"
+                        (\c (V5.Constraint k) ->
+                            steps
+                                [ \_ -> name_ "class_name" c k.className
+                                , \_ -> type_ "type" c k.type_
+                                ]
+                        )
+                        ctx
+                        f.constraints
+                , \_ -> type_ "forall.body" ctx f.body
+                ]
+
+
+{-| Each entry's key: its height, then its content as `Core.Wire.Decode`'s
+`typeSortKey` states it, every leaf as its index. Called only once every index
+is known to point backwards, so a height is always there to look up.
+-}
+typeKeys : Array V5.Type -> Array (Array Int)
+typeKeys types =
+    Array.foldl
+        (\t acc ->
+            let
+                heightOf index =
+                    Array.get (UInt32.toInt index - 1) acc.heights
+                        |> Maybe.withDefault 0
+
+                tallest indices =
+                    Array.foldl (\index best -> max best (heightOf index)) 0 indices
+
+                ix index =
+                    UInt32.toInt index
+
+                counted groups =
+                    [ Array.length groups ] ++ Array.flatten groups
+
+                (V5.Type entry) =
+                    t
+
+                content =
+                    when entry.type_ is
+                        Just (V5.Type_Var var) ->
+                            { height = 1, key = [ 1, ix var ] }
+
+                        Just (V5.Type_Con (V5.TCon c)) ->
+                            { height = 1 + tallest c.args
+                            , key = [ 2, ix c.name ] ++ counted (Array.map (\a -> [ ix a ]) c.args)
+                            }
+
+                        Just (V5.Type_Fun (V5.TFun f)) ->
+                            { height = 1 + tallest (Array.pushLast f.result f.args)
+                            , key = [ 3 ] ++ counted (Array.map (\a -> [ ix a ]) f.args) ++ [ ix f.result ]
+                            }
+
+                        Just (V5.Type_Record (V5.TRecord r)) ->
+                            { height = 1 + tallest (Array.map (\(V5.FieldType ft) -> ft.type_) r.fields)
+                            , key =
+                                [ 4 ]
+                                    ++ counted (Array.map (\(V5.FieldType ft) -> [ ix ft.field, ix ft.type_ ]) r.fields)
+                                    ++ (when r.row is
+                                            Just row ->
+                                                [ 1, ix row ]
+
+                                            Nothing ->
+                                                [ 0 ]
+                                       )
+                            }
+
+                        Just (V5.Type_Forall (V5.TForall f)) ->
+                            { height = 1 + tallest (Array.pushLast f.body (Array.map (\(V5.Constraint k) -> k.type_) f.constraints))
+                            , key =
+                                [ 5 ]
+                                    ++ counted (Array.map (\v -> [ ix v ]) f.vars)
+                                    ++ counted (Array.map (\(V5.Constraint k) -> [ ix k.className, ix k.type_ ]) f.constraints)
+                                    ++ [ ix f.body ]
+                            }
+
+                        Nothing ->
+                            { height = 0, key = [] }
+            in
+            { heights = Array.pushLast content.height acc.heights
+            , keys = Array.pushLast ([ content.height ] ++ content.key) acc.keys
+            }
+        )
+        { heights = [], keys = [] }
+        types
+        |> .keys
+
+
+-- DECLARATIONS
+
+
+dataDecl : Ctx -> V5.DataDecl -> Check
+dataDecl ctx (V5.DataDecl d) =
+    steps
+        [ \_ -> name_ "name" ctx d.name
+        , \_ -> each "params" stringAt ctx d.params
+        , \_ ->
+            each "ctors"
+                (\c (V5.Ctor k) ->
+                    steps
+                        [ \_ -> name_ "name" c k.name
+                        , \_ -> each "fields" typeAt c k.fields
+                        ]
+                )
+                ctx
+                d.ctors
+        , \_ -> each "classes" nameAt ctx d.classes
+        ]
+
+
+classDecl : Ctx -> V5.ClassDecl -> Check
+classDecl ctx (V5.ClassDecl d) =
+    steps
+        [ \_ -> name_ "name" ctx d.name
+        , \_ -> string "param" ctx d.param
+        , \_ ->
+            each "methods"
+                (\c (V5.MethodSig s) ->
+                    steps
+                        [ \_ -> string "name" c s.name
+                        , \_ -> type_ "type" c s.type_
+                        ]
+                )
+                ctx
+                d.methods
+        ]
+
+
+instanceDecl : Ctx -> V5.InstanceDecl -> Check
+instanceDecl ctx (V5.InstanceDecl d) =
+    steps
+        [ \_ -> name_ "class_name" ctx d.className
+        , \_ -> type_ "head" ctx d.head
+        , \_ ->
+            each "methods"
+                (\c (V5.MethodImpl i) ->
+                    steps
+                        [ \_ -> string "name" c i.name
+                        , \_ -> required "body" expr c i.body
+                        ]
+                )
+                ctx
+                d.methods
+        ]
+
+
+{-| C17. The indices first, as the Haskell reader reads them, then the rule. -}
+manager : Ctx -> V5.Manager -> Check
+manager ctx (V5.Manager g) =
+    let
+        wantsCmd =
+            g.kind /= V5.ManagerKindSub
+
+        wantsSub =
+            g.kind /= V5.ManagerKindCmd
+
+        present field =
+            field /= Nothing
+    in
+    steps
+        [ \_ -> each "entries" nameAt ctx g.entries
+        , \_ -> name_ "init" ctx g.init
+        , \_ -> name_ "on_effects" ctx g.onEffects
+        , \_ -> name_ "on_self_msg" ctx g.onSelfMsg
+        , \_ -> optional "cmd_map" nameAt ctx g.cmdMap
+        , \_ -> optional "sub_map" nameAt ctx g.subMap
+        , \_ ->
+            if wantsCmd /= present g.cmdMap then
+                fail (at "cmd_map" ctx) MapNotForKind
+
+            else if wantsSub /= present g.subMap then
+                fail (at "sub_map" ctx) MapNotForKind
+
+            else
+                ok
+        ]
+
+
+portDecl : Ctx -> V5.Port -> Check
+portDecl ctx (V5.Port p) =
+    steps
+        [ \_ -> required "binder" binder ctx p.binder
+        , \_ ->
+            required "flow"
+                (\c (V5.PortFlow f) ->
+                    oneof "flow"
+                        (\m member ->
+                            when member is
+                                V5.PortFlow_Outgoing converter_ ->
+                                    converter (at "outgoing" m) converter_
+
+                                V5.PortFlow_Incoming converter_ ->
+                                    converter (at "incoming" m) converter_
+
+                                V5.PortFlow_Task (V5.PortTask t) ->
+                                    steps
+                                        [ \_ -> optional "task.input" converter m t.input
+                                        , \_ -> required "task.payload" converter m t.payload
+                                        ]
+                        )
+                        c
+                        f.flow
+                )
+                ctx
+                p.flow
+        ]
+
+
+converter : Ctx -> V5.Converter -> Check
+converter ctx (V5.Converter c) =
+    required "code" expr ctx c.code
+
+
+{-| C19. The converter first, as the Haskell reader reads it, then the rule. -}
+mainDecl : Ctx -> V5.Main -> Check
+mainDecl ctx (V5.Main m) =
+    steps
+        [ \_ -> optional "flags" converter ctx m.flags
+        , \_ ->
+            if m.kind == V5.MainKindProgram && m.flags == Nothing then
+                fail ctx ProgramWithoutFlags
+
+            else if m.kind /= V5.MainKindProgram && m.flags /= Nothing then
+                fail ctx FlagsWithoutProgram
+
+            else
+                ok
+        ]
+
+
+-- EXPRESSIONS
+
+
+{-| An expression's type, its span against the enclosing one, and its node
+against its own span.
+-}
+expr : Ctx -> V5.Expr -> Check
+expr ctx (V5.Expr e) =
+    type_ "type" ctx e.type_
+        |> Result.andThen (\_ -> spanOf ctx e)
+        |> Result.andThen (\bases -> oneof "node" node { ctx | enclosing = bases } e.node)
+
+
+{-| D95's three bases: the start against the enclosing start, the end row
+against this start row, the end column against the enclosing end column. The
+result is what a child's span is written against.
+-}
+spanOf : Ctx -> { s | spanStartRow : Int, spanStartCol : Int, spanEndRow : Int, spanEndCol : Int } -> Result Failure Bases
+spanOf ctx s =
+    let
+        coord field base delta =
+            let
+                n =
+                    base + Int64.fromInt delta
+            in
+            if n < Int64.fromInt 0 || n > Int64.fromUInt32 UInt32.maxValue then
+                fail (at field ctx) (NotAPosition n)
+
+            else
+                Ok n
+    in
+    coord "span_start_row" ctx.enclosing.row s.spanStartRow
+        |> Result.andThen
+            (\row ->
+                coord "span_start_col" ctx.enclosing.col s.spanStartCol
+                    |> Result.andThen
+                        (\col ->
+                            coord "span_end_row" row s.spanEndRow
+                                |> Result.andThen
+                                    (\_ ->
+                                        coord "span_end_col" ctx.enclosing.endCol s.spanEndCol
+                                            |> Result.map (\endCol -> { row = row, col = col, endCol = endCol })
+                                    )
+                        )
+            )
+
+
+primCount : Int
+primCount =
+    158
+
+
+node : Ctx -> V5.Expr_Node -> Check
+node ctx member =
+    when member is
+        V5.Expr_Var var ->
+            string "var" ctx var
+
+        V5.Expr_Global global ->
+            name_ "global" ctx global
+
+        V5.Expr_Lit lit ->
+            literal (at "lit" ctx) lit
+
+        V5.Expr_Lam a ->
+            abstraction (at "lam" ctx) a
+
+        V5.Expr_App a ->
+            app (at "app" ctx) a
+
+        V5.Expr_Let b ->
+            binds (at "let" ctx) b
+
+        V5.Expr_Letrec b ->
+            binds (at "letrec" ctx) b
+
+        V5.Expr_Case (V5.ECase c) ->
+            steps
+                [ \_ -> required "case.scrutinee" expr ctx c.scrutinee
+                , \_ -> each "case.alts" alt ctx c.alts
+                , \_ -> optional "case.fallback" expr ctx c.fallback
+                ]
+
+        V5.Expr_Ctor (V5.ECtor c) ->
+            steps
+                [ \_ -> name_ "ctor.name" ctx c.name
+                , \_ -> each "ctor.args" expr ctx c.args
+                ]
+
+        V5.Expr_Record (V5.ERecord r) ->
+            each "record.fields" fieldExpr ctx r.fields
+
+        V5.Expr_Update (V5.EUpdate u) ->
+            steps
+                [ \_ -> required "update.base" expr ctx u.base
+                , \_ -> each "update.fields" fieldExpr ctx u.fields
+                ]
+
+        V5.Expr_Access (V5.EAccess a) ->
+            steps
+                [ \_ -> required "access.base" expr ctx a.base
+                , \_ -> string "access.field" ctx a.field
+                ]
+
+        V5.Expr_Array (V5.EArray a) ->
+            each "array.items" expr ctx a.items
+
+        V5.Expr_Prim (V5.EPrim p) ->
+            steps
+                [ \_ -> each "prim.args" expr ctx p.args
+                , \_ ->
+                    if fitsIn (primCount - 1) p.op then
+                        ok
+
+                    else
+                        fail (at "prim.op" ctx) (NoSuchPrim p.op)
+                ]
+
+        V5.Expr_Join b ->
+            binds (at "join" ctx) b
+
+        V5.Expr_Jump (V5.EJump j) ->
+            steps
+                [ \_ -> string "jump.join" ctx j.join
+                , \_ -> each "jump.args" expr ctx j.args
+                ]
+
+        V5.Expr_TyLam (V5.ETyLam l) ->
+            steps
+                [ \_ -> each "ty_lam.vars" stringAt ctx l.vars
+                , \_ -> required "ty_lam.body" expr ctx l.body
+                ]
+
+        V5.Expr_TyApp (V5.ETyApp a) ->
+            steps
+                [ \_ -> required "ty_app.fn" expr ctx a.fn
+                , \_ -> each "ty_app.args" typeAt ctx a.args
+                ]
+
+        V5.Expr_WitLam a ->
+            abstraction (at "wit_lam" ctx) a
+
+        V5.Expr_WitApp a ->
+            app (at "wit_app" ctx) a
+
+        V5.Expr_Crash (V5.Crash c) ->
+            steps
+                [ \_ -> optional "crash.todo" stringAt ctx c.todo
+                , \_ ->
+                    if c.kind == V5.CrashKindTodo && c.todo == Nothing then
+                        fail (at "crash" ctx) TodoWithoutMessage
+
+                    else if c.kind /= V5.CrashKindTodo && c.todo /= Nothing then
+                        fail (at "crash" ctx) MessageWithoutTodo
+
+                    else
+                        ok
+                ]
+
+
+abstraction : Ctx -> V5.Abs -> Check
+abstraction ctx (V5.Abs a) =
+    steps
+        [ \_ -> each "binders" binder ctx a.binders
+        , \_ -> required "body" expr ctx a.body
+        ]
+
+
+app : Ctx -> V5.App -> Check
+app ctx (V5.App a) =
+    steps
+        [ \_ -> required "fn" expr ctx a.fn
+        , \_ -> each "args" expr ctx a.args
+        ]
+
+
+binds : Ctx -> V5.Binds -> Check
+binds ctx (V5.Binds b) =
+    steps
+        [ \_ -> each "binds" bind ctx b.binds
+        , \_ -> required "body" expr ctx b.body
+        ]
+
+
+bind : Ctx -> V5.Bind -> Check
+bind ctx (V5.Bind b) =
+    steps
+        [ \_ -> required "binder" binder ctx b.binder
+        , \_ -> required "value" expr ctx b.value
+        ]
+
+
+fieldExpr : Ctx -> V5.FieldExpr -> Check
+fieldExpr ctx (V5.FieldExpr f) =
+    steps
+        [ \_ -> string "field" ctx f.field
+        , \_ -> required "value" expr ctx f.value
+        ]
+
+
+alt : Ctx -> V5.Alt -> Check
+alt ctx (V5.Alt a) =
+    steps
+        [ \_ -> required "pattern" pattern ctx a.pattern
+        , \_ -> required "body" expr ctx a.body
+        ]
+
+
+{-| A binder's name, type and span. A binder encloses nothing, so its span is
+checked and dropped.
+-}
+binder : Ctx -> V5.Binder -> Check
+binder ctx (V5.Binder b) =
+    steps
+        [ \_ -> string "name" ctx b.name
+        , \_ -> type_ "type" ctx b.type_
+        , \_ -> spanOf ctx b |> Result.map (\_ -> {})
+        ]
+
+
+literal : Ctx -> V5.Literal -> Check
+literal ctx (V5.Literal l) =
+    oneof "literal"
+        (\c member ->
+            when member is
+                V5.Literal_Str s ->
+                    string "str" c s
+
+                _ ->
+                    ok
+        )
+        ctx
+        l.literal
+
+
+-- PATTERNS
+
+
+pattern : Ctx -> V5.Pattern -> Check
+pattern ctx (V5.Pattern p) =
+    oneof "pattern" patternMember ctx p.pattern
+
+
+patternMember : Ctx -> V5.Pattern_Pattern -> Check
+patternMember ctx member =
+    when member is
+        V5.Pattern_Var b ->
+            binder (at "var" ctx) b
+
+        V5.Pattern_Wild _ ->
+            ok
+
+        V5.Pattern_Lit l ->
+            literal (at "lit" ctx) l
+
+        V5.Pattern_Ctor (V5.PCtor c) ->
+            steps
+                [ \_ -> name_ "ctor.name" ctx c.name
+                , \_ -> each "ctor.args" pattern ctx c.args
+                ]
+
+        V5.Pattern_Record (V5.PRecord r) ->
+            each "record.fields"
+                (\c (V5.FieldPattern f) ->
+                    steps
+                        [ \_ -> string "field" c f.field
+                        , \_ -> required "pattern" pattern c f.pattern
+                        ]
+                )
+                ctx
+                r.fields
+
+        V5.Pattern_Array (V5.PArray a) ->
+            steps
+                [ \_ -> each "array.items" pattern ctx a.items
+                , \_ -> optional "array.tail" binder ctx a.tail
+                ]
+
+        V5.Pattern_Named (V5.PAs n) ->
+            steps
+                [ \_ -> required "named.binder" binder ctx n.binder
+                , \_ -> required "named.pattern" pattern ctx n.pattern
+                ]

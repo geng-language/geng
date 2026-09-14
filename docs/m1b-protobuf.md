@@ -9,7 +9,8 @@ fixes the two sites §Q11's audit registered. §Q16 is D187, done: a failed
 decode says where and why, and `canonical` names the rule. §Q17 is step 4,
 done: `geng protobuf` reads proto3 files, and D188 refuses `packed = false` and
 `allow_alias`. §Q18 is step 5, done: the generator, whose `v5.proto` module
-round-trips every corpus module (D189, D190). Step 6, the Core layer, is next.
+round-trips every corpus module (D189, D190). §Q19 is step 6, done: Core's
+reader in Geng, `geng/core-wire` (D191).
 §Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
@@ -489,6 +490,13 @@ the same day:
 - **D190** — `geng protobuf --output=DIR [--proto-path=DIR] FILE...`. The module
   name is the file's path below the proto path, as `protoc` names it, with the
   current directory as the default. A file outside the proto path is refused.
+
+And one for step 6, the same day (§Q19), awaiting Gilbert's review:
+
+- **D191** — Core's Geng reader is a check over the generated types, in the
+  package `geng/core-wire` with the checked-in `Geng.Core.V5`, and its
+  Core-layer refusals name a path rather than an offset. A Geng Core AST is
+  M2's.
 
 ## Q11 · Step 1 · `core`'s `Bytes` defects are fixed — **DONE, 2026-09-13**
 
@@ -1516,3 +1524,127 @@ hand-written ones only in their doc comments and layout, which Core does not
 carry. `wire.py`'s `SIZES.txt` moved by one byte in 1,259,112: `Demo`'s layout
 moved its span deltas, and a delta is a varint whose length depends on the
 number.
+
+## Q19 · Step 6 · Core's reader in Geng — **DONE, 2026-09-14 (D191)**
+
+`Geng.Core.Wire.read : Bytes -> Result Error V5.Module` reads a `.corepb` the
+way the fork's `Core.Wire.read` does. It checks the header, runs `canonical`, and
+then checks every rule `Core.Wire.Decode` enforces that no `.proto` can state. On
+the corpus it reads all 149 distinct modules, and it refuses all 34 malformed
+files that `wire.py` authors, the Haskell-only ones included. With it, M2 has a
+Geng reader of Core.
+
+**D191** is its shape, and it has three parts:
+
+- **A check over the generated types, not a Core AST.** `read` gives back the
+  `Geng.Core.V5.Module` that `canonical` decoded, with every index still an
+  index. What it promises is that every index finds an entry, every required
+  thing is present, and every span resolves. What Core becomes as a Geng value
+  (resolved names, absolute spans, a tree the BEAM backend walks) is M2's
+  design, and it should be settled against what that backend needs, not
+  guessed here.
+- **A package, `geng/core-wire`**, in `packages/core-wire`. It holds
+  `Geng.Core.V5`, generated from `v5.proto` and checked in, and
+  `Geng.Core.Wire`. A Geng program depends on it the way it depends on
+  `geng/protobuf`. `v5.proto` names the file with `// generates:`, so
+  `proto.py` fails if the checked-in module is not what the generator writes.
+  Only `wire.py`'s codec shell has it. In `run.py`'s `LOCAL_PACKAGES` it was
+  compiled into every case's workspace and moved `core-golden.py`'s
+  `deps.sha256` for a package no case imports, so it came out again.
+- **A Core-layer refusal names a path, not a byte.** The generated values
+  carry no offsets, so where a Haskell error says `byte 41 at
+  Module.instances.InstanceDecl.methods…`, the Geng one says
+  `instances[0].methods[0].body.node.crash: TodoWithoutMessage`. The path has
+  proto field names and each repeated element's position from 0. A oneof
+  appears under its own name. The error is structured, as D187's is:
+  `Error = Header Header | Protobuf Protobuf.Decode.Error | Core { path, rule }`,
+  with 13 `Rule` constructors and 5 `Header` ones. A header or protobuf
+  refusal keeps its offset, counted from the start of the file.
+
+**The checks** are `Core.Wire.Decode`'s, in its reading order, so on a file
+with one fault both readers stop at the same thing:
+
+| rule | where the Haskell reader has it |
+|---|---|
+| header: magic, a minimal varint version, version 5 | `Core.Wire.decode`, `readVarint` |
+| a required submessage is present (`Missing`) | `msg` |
+| a `oneof` has a member (`NoMember`) | `oneof` |
+| a name or type field is not 0 (`NoIndex`) | `qual`, `typ`, `resolveQual 0`, `resolveType 0` |
+| an index finds its entry, a type-table entry only earlier ones (`PastTheTable`) | `resolve`, `resolveQual`, `resolveType`, `typeTable` |
+| the string table has no empty entry and is ascending | `withTable` |
+| the name and type tables are in D93's and D94's order; the file table in key order | `withQualTable`, `withTypeTable`, `fileTable` |
+| every span coordinate resolves to 0 … 2^32 − 1 (`NotAPosition`) | `coord` |
+| `Main`, `Manager`, `Crash`: C19's, C17's and the crash kind's presence rules | `mainP`, `managerP`, `crashP` |
+| `EPrim.op` names a primitive (`NoSuchPrim`) | `primP`; 158 is `tests/Core/PrimSpec.hs`'s length |
+
+D94's order is stated a second time, from `typeSortKey`, over the indices
+themselves. Because each table is strictly ascending, an index and its content
+determine each other, so the order over indices is the order over content.
+
+**How it is held.** `wire.py`'s sixth check now prints three answers per file:
+plain decode, `canonical`, and `read`. It builds `harness/wire-codec` against
+the package instead of generating a module on the fly. Check 3's table grew
+by twelve files, one for each Core rule it had no file for. They are
+`header-ended`, `oneof-no-member`, `name-index-zero`, `type-index-zero`,
+`missing-submessage`, `file-table-out-of-order`, `program-without-flags`,
+`flags-without-program`, `manager-map-for-wrong-kind`, `todo-without-message`,
+`message-without-todo` and `no-such-prim`. The Haskell reader refuses each with
+the message the table names. The Python reader refuses three and is marked
+`HASKELL_ONLY` for the other nine, as its four older files are, for D92's reason.
+Every expectation, for all 35 files, was worked from the bytes before the
+program ran:
+
+| | files | `canonical` refuses | `read` refuses |
+|---|---|---|---|
+| §Q18's table | 23 | 11 | 22, all but the valid minimum |
+| added here | 12 | 1, `header-ended` | 12 |
+
+**31 of the first 33 expectations matched on the first run; the two added
+after that matched too.** The two misses were mine. A oneof's name is in the
+path, as `body.node.crash` shows and as `oneof-no-member`'s own expectation
+(`types[0].type: NoMember`) had it. The expectations for `name-index-zero` and
+`type-table-forward-reference` left it out inside the type table. The program
+said `types[0].type.con.name` and `types[0].type.fun.result`, and the
+expectations were corrected to that.
+
+Two `Rule`s and one `Header` are reached by no file. `NotAPosition` is reached
+for `span_start_row` only. `MapNotForKind` is reached for `cmd_map` only.
+`VersionTooLong` has no file because the Haskell reader has no ten-byte limit on
+the version's varint and reads any length. That one difference between the two
+readers is left, since a version varint that long is not a Core file either way.
+
+**Cost.** The same 149 modules as §Q18.3, five passes, `--optimize`, three runs:
+
+| | time |
+|---|---|
+| `decode` | 2.005–2.023 s |
+| `canonical` | 4.599–4.618 s |
+| `read`: header, `canonical`, the Core layer | 5.220–5.255 s |
+
+So the Core layer costs about 0.63 s in five passes, 12% of a read, and a read
+is 2.6 times a plain decode. Most of that is `canonical`'s re-encode and compare.
+The Haskell reader was not timed beside it, since its hook, `GENG_WIRE_READ`,
+starts a process per file.
+
+**Found on the way: a package summary of 80 characters or more crashes the
+backend.** The first `gren.json` for `geng/core-wire` had a long summary. The
+front end accepted it, and the backend died with `DecodeProblem` and 1.3 MB of
+the request it could not decode. Stock 0.6.6 does the same, and it is
+already open upstream as [compiler#380](https://github.com/gren-lang/compiler/issues/380),
+so there is no new report.
+
+### Q19.1 · Not done, and why
+
+- **A Core AST in Geng**, and the resolution of indices and spans that would
+  build it. That is M2's (D191).
+- **Semantic well-formedness**: an `EJump` in tail position naming a join in
+  scope, a saturated `EPrim` with its arity, a `Ctor` tag within its data
+  declaration. The Haskell reader does not check them either. They are the
+  Core linter's (`core.md`), not the wire format's.
+- **User schemas** (§Q8 step 7) and **the conformance runner** (step 8).
+
+**The gates.** All eight pass, in 632 s. `wire.py` reads 149 distinct modules and
+34 of the 35 authored files are refused by `read`, and its reports did not move.
+`core-golden.py` checks 76 and no digest moved. `proto.py` checks 31, and
+`schema/geng/core/v5.proto`'s row now also compares the checked-in `V5.gren`.
+The Haskell code is unchanged, so the fork has no commit for this step.

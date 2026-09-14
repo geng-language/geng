@@ -167,8 +167,10 @@ Six checks, and two of them are reports rather than pass/fail:
   profile plus the three tables' own invariants, fed to *both* readers. They are
   **authored, not captured** (D68): the bytes are written out in `wire.py` as the
   executable form of §B7, not recorded from a run. Both readers must refuse each
-  one and the Haskell reader must say why — bar four cases marked
-  `HASKELL_ONLY`, which are a real limit rather than an oversight. **The schema
+  one and the Haskell reader must say why — bar the cases marked
+  `HASKELL_ONLY` (four at first, thirteen since §Q19 added the Core layer's
+  rules), which are a real limit of a reader driven by the schema alone rather
+  than an oversight. **The schema
   cannot say which `uint32` is an index**, so a codec driven by the schema alone
   can check framing, ordering, presence and the tables' invariants, and cannot
   check that an index points at anything; D95 put a fourth thing past it, since
@@ -183,12 +185,14 @@ Six checks, and two of them are reports rather than pass/fail:
   constructors the corpus actually encodes, so that "the round-trip passes" is
   not read as "the codec is exercised". The ones it cannot reach are covered by
   hand in `tests/Core/WireSpec.hs` in the fork.
-- **The generated codec** (`docs/m1b-protobuf.md` §Q18). A third codec, the
-  module `geng protobuf` writes from `v5.proto`, compiled with
+- **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q18,
+  §Q19). A third codec, the module `geng protobuf` writes from `v5.proto`, and
+  `Geng.Core.Wire.read` over it, both in `packages/core-wire`, compiled with
   `harness/wire-codec/Main.gren`. Every distinct module must decode, encode
-  back to the same bytes and pass `canonical`. Each malformed file must get the
-  answer `GENG_SAYS` authors for it, which is §Q2's split: `canonical` refuses
-  what breaks a protobuf rule, and accepts what only the Core layer can refuse.
+  back to the same bytes, pass `canonical` and be read. Each malformed file must
+  get the three answers `GENG_SAYS` authors for it: `canonical` refuses what
+  breaks a protobuf rule (§Q2's split), and `read` refuses every one, the
+  `HASKELL_ONLY` files included.
 
 The whole-program half of the same gate is not here: it is `run.py`'s
 `geng-hs-wire` target (D90), which runs the corpus through the bytes and fails

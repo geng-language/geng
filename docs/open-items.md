@@ -3592,6 +3592,11 @@ referenced rather than repeated.
       Its `v5.proto` module round-trips all 149 corpus modules and gives
       `wire.py`'s authored files the answers written for them, as `wire.py`'s
       sixth check. Next is step 6, the Core layer over the generated types.*
+      *2026-09-14, §Q19: step 6 is done. `Geng.Core.Wire.read`, in
+      `packages/core-wire` beside the checked-in `Geng.Core.V5` (D191), reads
+      all 149 corpus modules and refuses all 34 of `wire.py`'s malformed files,
+      twelve of them new. Steps 7 (user schemas) and 8 (the conformance
+      runner) are what is left, and neither is needed by M2.*
 - [ ] **`geng protobuf` refuses `packed = false` and `allow_alias = true`**
       (D188, `m1b-protobuf.md` §Q17.1). `protoc` accepts both. The first needs an
       encoder that writes a repeated number unpacked, which D181's table does not

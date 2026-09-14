@@ -1,14 +1,15 @@
 module Main exposing (main)
 
 {-| `harness/wire.py`'s third codec: the one `geng protobuf` generates from
-`schema/geng/core/v5.proto` (`m1b-protobuf.md` §Q6 gate 1, §Q18).
+`schema/geng/core/v5.proto`, and Core's reader over it (`m1b-protobuf.md` §Q6
+gate 1, §Q18, §Q19). Both are `geng/core-wire`, in `packages/core-wire`.
 
     node app check FILE...      one line per file
-    node app time ROUNDS FILE...  decode every file ROUNDS times, and say how long
+    node app time ROUNDS FILE...  decode, canonical and read every file ROUNDS times, and say how long each took
 
 `check` prints, for each `.corepb` it is given,
 
-    NAME PLAIN | STRICT
+    NAME PLAIN | STRICT | READ
 
 where `PLAIN` is what `Protobuf.Decode.decode` of `decodeModule` makes of the
 bytes after the file header: `round-trip` when encoding the value gives back
@@ -16,8 +17,9 @@ the same bytes, `re-encoding differs` when it does not, or the refusal. `STRICT`
 is `canonical` when `Protobuf.Decode.canonical` accepts the bytes, or its
 refusal. A refusal's offset counts from the start of the file, header included,
 as `wire.py`'s and the Haskell reader's do. A header that is not `GENGCORE`
-followed by the single byte 5 is `header`, and nothing else is tried: the
-header is the Core layer's, not protobuf's.
+followed by the single byte 5 is `header` for both, since the header is the Core
+layer's, not protobuf's. `READ` is `core` when `Geng.Core.Wire.read` accepts
+the whole file, or `Geng.Core.Wire.errorToString` of its refusal.
 
 A file that cannot be read is written to stderr, and `wire.py` fails on anything
 there.
@@ -29,6 +31,7 @@ import Bytes.Decode as D
 import FileSystem
 import FileSystem.Path as Path
 import Geng.Core.V5 as V5
+import Geng.Core.Wire as Wire
 import Init
 import Node
 import Protobuf.Decode as Decode
@@ -79,9 +82,23 @@ refusal error =
 
 check : { name : String, data : Bytes } -> String
 check file =
-    when body file.data is
+    let
+        read =
+            when Wire.read file.data is
+                Ok _ ->
+                    "core"
+
+                Err error ->
+                    Wire.errorToString error
+    in
+    file.name ++ " " ++ layers file.data ++ " | " ++ read
+
+
+layers : Bytes -> String
+layers data =
+    when body data is
         Nothing ->
-            file.name ++ " header"
+            "header"
 
         Just bytes ->
             let
@@ -105,23 +122,32 @@ check file =
                         Err error ->
                             refusal error
             in
-            file.name ++ " " ++ plain ++ " | " ++ strict
+            plain ++ " | " ++ strict
 
 
-{-| How many files decoded, so a timing run that refused something says so. -}
-decodeAll : Array Bytes -> Int
-decodeAll bodies =
+{-| How many inputs `accepts` took, so a timing run that refused something says so. -}
+countOk : (Bytes -> Bool) -> Array Bytes -> Int
+countOk accepts inputs =
     Array.foldl
         (\bytes n ->
-            when Decode.decode V5.decodeModule bytes is
-                Ok _ ->
-                    n + 1
+            if accepts bytes then
+                n + 1
 
-                Err _ ->
-                    n
+            else
+                n
         )
         0
-        bodies
+        inputs
+
+
+isOk : Result e a -> Bool
+isOk result =
+    when result is
+        Ok _ ->
+            True
+
+        Err _ ->
+            False
 
 
 init : Node.Environment -> Init.Task { model : {}, command : Cmd {} }
@@ -155,32 +181,36 @@ init env =
                                         bodies =
                                             Array.mapAndKeepJust (\f -> body f.data) files
                                     in
-                                    Time.now
-                                        |> Task.andThen
-                                            (\t0 ->
-                                                let
-                                                    decoded =
-                                                        Array.foldl (\_ total -> total + decodeAll bodies) 0 (Array.range 1 rounds)
-                                                in
+                                    [ { what = "decode", inputs = bodies, accepts = \b -> isOk (Decode.decode V5.decodeModule b) }
+                                    , { what = "canonical", inputs = bodies, accepts = \b -> isOk (Decode.canonical V5.decodeModule V5.encodeModule b) }
+                                    , { what = "read", inputs = Array.map .data files, accepts = \b -> isOk (Wire.read b) }
+                                    ]
+                                        |> Array.map
+                                            (\run ->
                                                 Time.now
-                                                    |> Task.map (\t1 -> { decoded = decoded, ms = Time.posixToMillis t1 - Time.posixToMillis t0 })
+                                                    |> Task.andThen
+                                                        (\t0 ->
+                                                            let
+                                                                accepted =
+                                                                    Array.foldl (\_ total -> total + countOk run.accepts run.inputs) 0 (Array.range 1 rounds)
+                                                            in
+                                                            Time.now
+                                                                |> Task.map
+                                                                    (\t1 ->
+                                                                        run.what
+                                                                            ++ " files "
+                                                                            ++ String.fromInt (Array.length run.inputs)
+                                                                            ++ " rounds "
+                                                                            ++ String.fromInt rounds
+                                                                            ++ " accepted "
+                                                                            ++ String.fromInt accepted
+                                                                            ++ " ms "
+                                                                            ++ String.fromInt64 (Time.posixToMillis t1 - Time.posixToMillis t0)
+                                                                    )
+                                                        )
                                             )
-                                        |> Task.andThen
-                                            (\r ->
-                                                Stream.Log.line env.stdout
-                                                    ("files "
-                                                        ++ String.fromInt (Array.length bodies)
-                                                        ++ " bytes "
-                                                        ++ String.fromInt (Array.foldl (\b acc -> acc + Bytes.length b) 0 bodies)
-                                                        ++ " rounds "
-                                                        ++ String.fromInt rounds
-                                                        ++ " decoded "
-                                                        ++ String.fromInt r.decoded
-                                                        ++ " ms "
-                                                        ++ String.fromInt64 r.ms
-                                                    )
-                                                    |> Task.mapError (\_ -> "stdout")
-                                            )
+                                        |> Task.sequence
+                                        |> Task.andThen (\lines -> Stream.Log.string env.stdout (String.join "" (Array.map (\l -> l ++ "\n") lines)) |> Task.mapError (\_ -> "stdout"))
                                 )
 
                     _ ->
