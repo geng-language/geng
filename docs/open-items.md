@@ -3559,6 +3559,12 @@ referenced rather than repeated.
       `state-of-geng.md` §2.10's open question: `m1a-wire.md` §B4 holds
       generated code to C10's unknown-field hard error, which is right for Core
       and wrong for ordinary proto3.
+      *Surveyed 2026-09-13 (`m1b-protobuf.md`).* §Q2 measures that a conforming
+      codec plus a `canonical` check refuses everything the strict reader
+      refuses for a protobuf reason. §Q3 finds K5's enum-prefix rule collides.
+      §Q4 finds three `Bytes` defects that come first: `fail` crashes, `bytes`
+      reads past its input (two new upstream reports), and `flatten` ignores
+      offsets (core#137). §Q7 holds seven questions, and §Q8 the steps.
 - [ ] **`@extern`, and the kernel splicer's deletion** (D45, `ffi.md` F7, D60).
       15 kernel `.js` files remain on 2026-09-13. The `@prim` groups still
       without table entries (`str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_`,

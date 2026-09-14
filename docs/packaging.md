@@ -140,6 +140,14 @@ own structure exactly, since protoc already rejects import cycles between files.
 | any name colliding with a Geng keyword | trailing underscore |
 | generated per message | `decoder`, `encoder`, `default` |
 
+*Surveyed 2026-09-13 (`m1b-protobuf.md` §Q3):* the enum-value row is wrong
+as written. Protobuf does not scope enum values by their enum, which is why its
+style guide requires the prefix and an `_UNSPECIFIED` zero value. So two such
+enums in one file both strip to `Unspecified`, and the fork refuses the module
+with a NAME CLASH. §Q3 also lists the constructs this table does not cover yet
+(`optional`, open enums, `map`, nested enums, the module name when path and
+`package` disagree, unknown fields). §Q7 has the proposed answers.
+
 Sized integer types (`DESIGN.md` §3.1) remove the other half of the problem:
 `int32`, `int64`, `uint32`, `uint64`, `fixed32`, `fixed64` stop needing library
 emulation and become `Int`, `Int64`, `UInt32`, `UInt64` directly.

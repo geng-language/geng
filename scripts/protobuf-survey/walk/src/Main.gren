@@ -1,0 +1,202 @@
+module Main exposing (main)
+
+{-| A schema-free protobuf walker: every field's key, every varint decoded to
+64 bits, every length-delimited payload tried as a submessage. The inner loop a
+generated decoder spends its time in, without the records.
+-}
+
+import Bitwise
+import Bytes exposing (Bytes)
+import Bytes.Decode as D
+import FileSystem
+import FileSystem.Path as Path
+import Init
+import Int64
+import Node
+import Stream.Log
+import Task exposing (Task)
+import Time
+import UInt64
+
+
+main : Node.Program {} {}
+main =
+    Node.defineProgram
+        { init = init
+        , update = \_ model -> { model = model, command = Cmd.none }
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+type alias Sized a =
+    { value : a, size : Int }
+
+
+varint32 : D.Decoder (Sized Int)
+varint32 =
+    D.loop { shift = 0, acc = 0, size = 0 }
+        (\s ->
+            D.map
+                (\b ->
+                    let
+                        acc =
+                            Bitwise.or s.acc (Bitwise.shiftLeftBy s.shift (Bitwise.and b 0x7F))
+                    in
+                    if Bitwise.and b 0x80 == 0 then
+                        D.Done { value = acc, size = s.size + 1 }
+
+                    else
+                        D.Loop { shift = s.shift + 7, acc = acc, size = s.size + 1 }
+                )
+                D.unsignedInt8
+        )
+
+
+varint64 : D.Decoder (Sized UInt64)
+varint64 =
+    D.loop { shift = 0, acc = UInt64.fromInt 0, size = 0 }
+        (\s ->
+            D.map
+                (\b ->
+                    let
+                        acc =
+                            Bitwise.or s.acc (Bitwise.shiftLeftBy s.shift (UInt64.fromInt (Bitwise.and b 0x7F)))
+                    in
+                    if Bitwise.and b 0x80 == 0 then
+                        D.Done { value = acc, size = s.size + 1 }
+
+                    else
+                        D.Loop { shift = s.shift + 7, acc = acc, size = s.size + 1 }
+                )
+                D.unsignedInt8
+        )
+
+
+{-| Walk exactly `len` bytes of fields; the count of fields seen, nested ones included. -}
+walk : Mode -> Int -> D.Decoder Int
+walk mode len =
+    D.loop { left = len, count = 0 }
+        (\s ->
+            if s.left == 0 then
+                D.succeed (D.Done s.count)
+
+            else if s.left < 0 then
+                D.fail
+
+            else
+                varint32
+                    |> D.andThen
+                        (\key ->
+                            let
+                                after n c =
+                                    D.Loop { left = s.left - key.size - n, count = s.count + c }
+                            in
+                            when Bitwise.and key.value 7 is
+                                0 ->
+                                    D.map (\v -> after v.size 1) varint64
+
+                                1 ->
+                                    D.map (\_ -> after 8 1) (D.bytes 8)
+
+                                5 ->
+                                    D.map (\_ -> after 4 1) (D.bytes 4)
+
+                                2 ->
+                                    varint32
+                                        |> D.andThen
+                                            (\n ->
+                                                D.map
+                                                    (\payload ->
+                                                        after (n.size + n.value)
+                                                            (if mode.nest then
+                                                                when D.decode (walk mode n.value) payload is
+                                                                    Just inner ->
+                                                                        1 + inner
+
+                                                                    Nothing ->
+                                                                        1
+
+                                                             else
+                                                                1
+                                                            )
+                                                    )
+                                                    (D.bytes n.value)
+                                            )
+
+                                _ ->
+                                    D.fail
+                        )
+        )
+
+
+type alias Mode =
+    { wide : Bool, nest : Bool }
+
+
+walkFile : Mode -> Bytes -> Int
+walkFile mode file =
+    let
+        body =
+            Bytes.length file - 9
+    in
+    D.decode (D.map2 (\_ c -> c) (D.bytes 9) (walk mode body)) file
+        |> Maybe.withDefault -1
+
+
+init : Node.Environment -> Init.Task { model : {}, command : Cmd {} }
+init env =
+    Init.await FileSystem.initialize <| \fs ->
+        Node.startProgram
+            { model = {}
+            , command =
+                Array.dropFirst 4 env.args
+                    |> Array.map (\p -> FileSystem.readFile fs (Path.fromPosixString p))
+                    |> Task.sequence
+                    |> Task.andThen
+                        (\files ->
+                            let
+                                rounds =
+                                    Array.get 2 env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 1
+
+                                mode =
+                                    when Array.get 3 env.args is
+                                        Just "flat32" ->
+                                            { wide = False, nest = False }
+
+                                        Just "flat64" ->
+                                            { wide = True, nest = False }
+
+                                        Just "nest32" ->
+                                            { wide = False, nest = True }
+
+                                        _ ->
+                                            { wide = True, nest = True }
+                            in
+                            Time.now
+                                |> Task.andThen
+                                    (\t0 ->
+                                        let
+                                            fields =
+                                                Array.foldl (\_ total -> Array.foldl (\f acc -> acc + walkFile mode f) total files) 0 (Array.range 1 rounds)
+
+                                            bytes =
+                                                Array.foldl (\f acc -> acc + Bytes.length f) 0 files
+                                        in
+                                        Time.now
+                                            |> Task.andThen
+                                                (\t1 ->
+                                                    Stream.Log.line env.stdout
+                                                        (String.join " "
+                                                            [ "files", String.fromInt (Array.length files)
+                                                            , "bytes", String.fromInt bytes
+                                                            , "fields", String.fromInt fields
+                                                            , "rounds", String.fromInt rounds, "mode", Maybe.withDefault "nest64" (Array.get 3 env.args)
+                                                            , "ms", String.fromInt (Int64.toInt (Time.posixToMillis t1 - Time.posixToMillis t0))
+                                                            ]
+                                                        )
+                                                )
+                                    )
+                        )
+                    |> Task.onError (\_ -> Stream.Log.line env.stderr "read failed")
+                    |> Task.execute
+            }

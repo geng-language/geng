@@ -1,0 +1,426 @@
+# `geng protobuf`, and a Geng protobuf runtime
+
+Status: **survey §Q1–§Q9, written 2026-09-13.** Nothing is built. §Q1–§Q9
+record what was measured and what is proposed, and they stay as written once
+work goes in below them. The questions that block the work are §Q7, and the
+steps are §Q8.
+
+This is the **second item of the M1b close-out** (`open-items.md`, "M1b
+close-out — before M2"). M2 moves the Core → Core passes into a Geng program
+that consumes **and produces** serialized Core (`core.md` C4's milestone table),
+and the BEAM backend reads it. So by M2 Geng needs a Core decoder, and a Core
+encoder whose bytes match the Haskell encoder's exactly (C10). K5 says both come
+from `geng protobuf`.
+
+Governing decisions: **K5** (`packaging.md`: one Geng module per `.proto` file,
+the mangling, a compiler subcommand rather than a plugin), **D52** (K5 as a
+decision), **C10** (`core.md`: Core's wire format is a versioned `.proto` with a
+canonical encoding profile, and two frontends produce byte-identical Core),
+**D88** (`m1a-wire.md` §B4: the codecs are hand-written against the schema,
+because the profile makes an unknown field a hard error and proto3 requires
+preserving one), **D89** (§B7: the reader enforces the whole profile), **D2**
+(`int32`, `int64`, `uint32`, `uint64` are `Int`, `Int64`, `UInt32`, `UInt64`),
+**D48** and **D49** (re-exports, several packages per repository), **D86** (two
+implementations of one format, held together by a gate), **D68** (an
+expectation is authored, never captured).
+
+**The question this survey was asked to settle** is `state-of-geng.md` §2.10's:
+§B4 holds generated code to C10's unknown-field hard error, which is right for
+Core and wrong for ordinary proto3. §Q2 answers it by measurement, and the
+answer is that the question dissolves. A **conforming** generated codec, plus a
+check that knows nothing about Core, refuses every file the strict reader
+refuses for a protobuf reason.
+
+The survey also found three defects in `core`'s `Bytes` (§Q4). Two are new
+upstream reports. One of them made the first Geng protobuf walker **seventy
+times slower than CPython**, and it was not the walker's fault.
+
+---
+
+## Q1 · What is true today, measured
+
+**The schema.** `schema/geng/core/v5.proto` is 739 lines: **51 messages, 6
+enums with 16 values, 171 fields.** Of the fields, 122 are singular, 39
+repeated and 10 `optional`. There are 5 `oneof`s holding 44 members. The
+scalars are 59 `uint32` (almost all of them D92–D94's table indices), 10
+`sint32`, and one each of `string`, `bool`, `sint64`, `uint64`, `double` and
+`float`. The one `double` and the one `float` are both `oneof` members of
+`Literal`. It uses no `map`, no import, no `Any`, no extension and no service
+(rule 7).
+
+**The codecs that exist.** Two, and neither is generated:
+
+| codec | language | lines | what it is for |
+|---|---|---|---|
+| `Core/Wire/Protobuf.hs` | Haskell | 139 | varint, tag, length-delimited primitives |
+| `Core/Wire/Encode.hs` | Haskell | 864 | Core → bytes |
+| `Core/Wire/Decode.hs` | Haskell | 1,328 | bytes → Core, enforcing the profile and the three tables |
+| `harness/wire.py` | Python | ~350 of 1,330 | a second codec driven by the schema alone, and its own `.proto` parser for the subset `v5.proto` uses |
+
+`wire.py`'s schema parser is about 95 lines. It reads exactly the subset above
+and stops at anything else, which is the right size for what it does and
+nowhere near a `.proto` parser for user files (§Q5).
+
+**Nothing to port.** No Gren package for protobuf turned up on
+`packages.gren-lang.org` or in a GitHub repository search. Elm has a runtime,
+`eriktim/elm-protocol-buffers`, and a `protoc` plugin, `eriktim/protoc-gen-elm`,
+which is the shape K5 rejected. There is no existing Geng-shaped code to start
+from, and K5 did not assume there would be.
+
+**What `core` offers a runtime.** `Bytes`, `Bytes.Encode` and `Bytes.Decode`:
+signed and unsigned 8-, 16- and 32-bit integers, `float32` and `float64` (both
+as `Float`), `bytes n`, `string n`, `map` to `map5`, `andThen`, `loop`,
+`succeed`, `fail`. What a protobuf runtime needs from it and does not find:
+
+- **No 64-bit integer reads or writes.** `fixed64`, `sfixed64` and the upper
+  half of a 64-bit varint are built from two 32-bit reads and `Bits UInt64`
+  (`Bitwise.gren` has `Bits` instances for `Int`, `Int64`, `UInt32` and
+  `UInt64`, so the arithmetic is there).
+- **No position.** A decoder cannot ask how many bytes it has consumed, so every
+  length-bounded read either counts its own bytes or slices with `bytes n` and
+  decodes the slice separately. The walker in §Q4 does both.
+- **No reason for a failure.** `decode` answers `Maybe`, so a malformed file
+  cannot say "byte 1,204: field 7 has the wrong wire type" the way
+  `Core.Wire.Decode` and `wire.py` do. §B7's refusals are specified by their
+  messages (`wire.py`'s `MALFORMED` table checks the Haskell reader's text).
+- **`float32` decodes to `Float`,** not D2's `Float32`.
+- **Three defects**, §Q4.
+
+**What M2 needs** is both directions: the passes consume and produce serialized
+Core (`core.md` C4), and C10's conformance test compares bytes. A Geng decoder
+alone would not do.
+
+## Q2 · Strict or conforming — measured, and the answer is both
+
+§B4's argument was about **libraries**: no conforming protobuf library can be
+configured to make an unknown field an error, so the Haskell reader had to be
+hand-written. It then said that generated Geng code must satisfy the profile
+too. That is where `state-of-geng.md` §2.10's question comes from: a generated
+decoder held to rule 6 is not a proto3 decoder, and every user of `geng
+protobuf` would get Core's strictness.
+
+**The hypothesis tested:** the profile is a property that can be *checked* on
+top of an ordinary codec, rather than one that has to be built into the reader.
+
+**The measurement** (`scripts/protobuf-survey/layered.py`, reusing `wire.py`'s
+schema parser and encoder). A **conforming proto3 decoder** was written: any field
+order, the last value wins for a singular scalar, a repeated singular message
+merges, repeated scalars are accepted packed or unpacked, unknown fields are
+kept, a known tag with the wrong wire type counts as an unknown field, enums
+are open, and non-minimal varints are accepted. On top of it sit three checks
+that know nothing about Core:
+
+- **U** — no unknown field anywhere, and no unrecognized enum value.
+- **R** — re-encoding the decoded value with an ordinary proto3 writer (ascending
+  tags, minimal varints, packed repeated scalars, implicit-presence defaults
+  omitted, `optional` and `oneof` members written when set) gives back the input
+  bytes exactly.
+- **D** — the conforming decode itself failed: truncation.
+
+Everything else is left to a **Core layer (S)**: the file header, a required
+submessage, a `oneof` with no member, and the three tables' order and indices.
+That layer is what `Core.Wire.Decode` does beyond protobuf, and it would be
+hand-written in Geng in any design.
+
+**On the corpus:** all **132 distinct modules** that `wire.py` dumps pass the
+conforming decode and all three checks, and the minimal valid file passes too.
+
+**On §B7's authored malformed files**, the 22 in `wire.py`'s `MALFORMED` table
+and four more probes written for this survey:
+
+| file | `wire.py` says | refused by |
+|---|---|---|
+| `bad-magic`, `future-version`, `non-minimal-varint` (in the header) | both | S — the header is not protobuf |
+| `unknown-field` | both | U |
+| `wrong-wire-type` | both | U |
+| `out-of-order` | both | R |
+| `repeated-singular` | both | R |
+| `present-with-default` | both | R |
+| `unpacked-repeated-scalar` | both | R |
+| `empty-packed-field` | both | R |
+| `truncated-submessage` | both | D |
+| `missing-required` | both | S |
+| `table-out-of-order`, `table-duplicate`, `table-empty-entry`, `name-table-out-of-order`, `type-table-out-of-order`, `type-table-forward-reference` | both | S |
+| `index-past-the-table`, `name-index-past-the-table`, `type-index-past-the-table`, `span-delta-before-the-file` | Haskell only | *accepted*: they need the Core layer in every design, which is why `wire.py` cannot refuse them either |
+| *new:* a non-minimal varint inside a message | — | R, and the strict reader refuses it too |
+| *new:* an unrecognized enum value | — | U, and the strict reader refuses it too |
+| *new:* two members of one `oneof` | — | R, and the strict reader refuses it too |
+| *new:* the minimal control of the first probe | — | accepted by both |
+
+**Every file the strict reader refuses for a protobuf reason, the layered
+check refuses as well.** Rules 1, 2, 3 and 5 fall to R. Rule 6 and unknown enum
+values fall to U. Rule 4 (no maps) and rule 7 (no `Any`, extensions or imports)
+are properties of the schema, not of a file.
+
+**What that means for the design.** The generated codec can be an ordinary
+proto3 codec. The profile becomes a function beside it,
+
+```
+canonical : Bytes -> Maybe Message
+-- decode, reject unknown fields and unrecognized enum values, re-encode, compare
+```
+
+and Core's reader is `canonical` followed by the Core layer. A user of `geng
+protobuf` gets normal proto3 behaviour and never meets Core's strictness.
+
+**What it costs, and what was not measured.** R re-encodes every file it reads,
+so a canonical read does roughly twice a plain decode's work. That cost is paid
+only where the profile is wanted: the M2 passes reading Core, and the
+conformance gate. Its size in Geng is unmeasured. R also moves error text from
+the reader to a comparison. "The re-encoding differs at byte 212" is less
+helpful than "field 7 is out of ascending order". Where the text matters, the
+first differing byte can be located and explained after the fact, but that is
+code still to be written.
+
+**One trap in "omit the default".** Whether an implicit-presence `double`
+holding `-0.0` counts as its default is not stated on protobuf.dev's
+field-presence page, and `wire.py` compares with Python's `==`, which says it
+does. `v5.proto` is not exposed: its only `double` and `float` are `oneof`
+members, which are written whatever they hold. A user schema is exposed, so the
+generated encoder has to settle it against the protobuf implementations rather
+than by assumption (§Q7).
+
+**This refines D88 and does not reverse it.** The Haskell codec stays
+hand-written for D88's toolchain reasons (no `protoc`, no generated-source stage
+in cabal), and the Haskell reader's refusal-with-a-reason is still what the
+gate's error text is checked against. What changes is §B4's sentence about
+generated code: the generator's *encoder* must be canonical, which an ordinary
+proto3 writer already is for a schema without maps. Its *decoder* need not be
+strict.
+
+## Q3 · What K5's mangling does not say yet
+
+K5 is a table of nine rows. Held against the proto3 language and the style
+guide, it leaves out the following, and one of its rows is wrong.
+
+**Stripping the enum-name prefix collides, measured.** K5 maps
+`MY_ENUM_FOO_BAR` to the constructor `FooBar`. Protobuf's style guide requires
+the prefix *because* "enum values are semantically considered to not be scoped
+by their containing enum name, so the same name in two sibling enums is not
+allowed", and it requires every enum's first value to end in `_UNSPECIFIED` or
+`_UNKNOWN`. So two enums following the style guide in one file both strip to a
+constructor `Unspecified`, and the fork refuses the module:
+
+```
+-- NAME CLASH ------------------------------------------------- src/Collide.gren
+
+This file defines multiple `Unspecified` type constructors.
+```
+
+K5's rule removes the disambiguation protobuf's own naming relies on. The
+collision is the common case, not an edge case: any file with two enums that
+follow the style guide hits it. `v5.proto` happens to escape it, because its
+zero values are meaningful (`TRANSPARENCY_TRANSPARENT`, `OPENNESS_OPEN`).
+
+There is a second namespace collision. A message is a `type alias` of a record,
+and a record alias defines a constructor function of the same name in the value
+namespace. So an enum value that strips to the name of a message in the same
+file (`KIND_UNIT` beside `message Unit`) collides too.
+
+**Rows the table does not have:**
+
+| proto3 construct | what K5 would have to say |
+|---|---|
+| an `optional` field | `Maybe a`, presumably, since explicit presence is the point of it |
+| a `oneof` | K5 says "`type` where a oneof requires it", but not the constructor names, nor what "no member set" is (proto3 allows it) |
+| an unrecognized enum value | proto3 enums are open, and a decoder must keep the number (§Q2's U check needs it). A constructor for it, named so that it cannot collide |
+| a `map<K, V>` | `Dict K V` needs `Ord K`, and every proto map key type is an integer, `bool` or `string`, all of which have one in `core`. Rule 4 bans maps only in Core |
+| `string` | `String`, and a decoder has to refuse bytes that are not UTF-8, which proto3 requires and `Bytes.toString` already does |
+| `bytes` | `Bytes`, with §Q4's defects fixed |
+| `float` | `Float32` (D2), which `Bytes.Decode.float32` does not return |
+| `sint32`/`sint64`, `fixed32`/`fixed64`, `sfixed32`/`sfixed64` | the same Geng types as their plain siblings; only the wire differs |
+| the module name | K5's row shows both a path and a `package` producing `Foo.Bar.Baz` without saying which one decides when they disagree |
+| a nested enum | its values are scoped to the enclosing message, so the flattened name needs the message's name as well as the enum's |
+| an `import` between files | a Geng `import`. protoc forbids cycles between files, so K5's one-module-per-file argument holds here too |
+| well-known types (`google/protobuf/timestamp.proto` and the rest) | shipped with the generator, or out of scope |
+| preserved unknown fields | a field in every generated record, with a name no proto field can mangle to (§Q7) |
+| `proto2`, editions, `service`, the JSON mapping | out of scope, or in; none is mentioned. Protobuf's editions "replace the proto2 and proto3 designations", and the latest released edition is 2024 |
+
+## Q4 · `core`'s `Bytes` has three defects, and one of them costs 70×
+
+The survey's first Geng program was a schema-free walker (`scripts/protobuf-survey/walk/`):
+read each field's key, decode every varint to 64 bits, and try every
+length-delimited payload as a submessage, falling back to treating it as a
+string. That is the inner loop of any generated decoder, without the records.
+A Python walker with the same algorithm ran beside it. Run over the 132 corpus
+modules (1,010,645 bytes) on the fork, it found three things, all of them in
+stock `core` 7.4.2 as well.
+
+**1 · `Bytes.Decode.fail` crashes the program** instead of making `decode`
+return `Nothing`. `fail` throws `0`, and `_Bytes_decode` catches only
+`RangeError`. It has done so since `core` 5.0.0 (`397368a`, which answered
+core#47 about a stack overflow inside a decoder being turned into `Nothing`). A
+protobuf decoder uses `fail` for every unknown wire type and every bad length.
+Reproduced against stock: `docs/upstream/core-bytes-decode-fail-crashes.md`,
+**new, not yet filed.** Inside a task the crash is silent and the exit status is
+0, because of compiler#385 and core#142.
+
+**2 · `Bytes.Decode.bytes` reads past the end of the `Bytes` it is decoding.**
+`_Bytes_read_bytes` makes a new `DataView` bounded by the whole `ArrayBuffer`,
+not by the view it reads from, so `bytes 4` on a three-byte slice returns the
+parent's next byte:
+
+| decoding the 3-byte body `[10, 20, 30]` of `[3, 10, 20, 30, 2, 40, 50]` | result | expected |
+|---|---|---|
+| `bytes 4` | `Just [10, 20, 30, 2]` | `Nothing` |
+| `unsignedInt8` four times | `Nothing` | `Nothing` |
+| `string 4` | `Just` the same four bytes | `Nothing` |
+
+Reproduced against stock: `docs/upstream/core-bytes-decode-bytes-reads-past-its-input.md`,
+**new, not yet filed.**
+
+**What it cost.** With defect 1 patched, since the walker cannot run at all
+without that, it took **10.9 s** over the corpus where Python took
+0.15 s per pass. A profile showed ordinary combinator overhead with no single
+culprit, and V8 reported two deoptimizations in the whole run. Stack
+traces were not the cause either: turning them off saved 7%. The slowdown was a cliff rather than a
+slope. Sixty files took 86 ms, and one file, `core`'s `Dict` (23,527 bytes),
+took 10.6 s on its own where Python took 3 ms. Counting `decode` calls on that
+file:
+
+| walker | `decode` calls | byte reads |
+|---|---|---|
+| Geng, defect 1 fixed | **10,269,672** | 57,564,533 |
+| Python, Geng's exact semantics (32-bit `Int`, strict slices) | 3,840 | 22,400 |
+| Python, Geng's semantics with slices bounded by the buffer | **10,269,671** | 57,345,601 |
+| Geng, with defects 1 and 2 fixed | 3,841 | — |
+
+A string payload tried as a submessage gets to read past its own end. So
+attempts that should fail keep succeeding on the bytes of whatever follows, and
+each of those nests further attempts. The two Python rows show the bound alone
+accounts for the difference, one call for one call (Geng's extra call is the
+top-level `decode`).
+
+**3 · `Bytes.flatten` ignores a slice's offset** and copies from the start of the
+backing buffer: `Bytes.flatten [slice]` of the slice `[4, 5, 6]` is `[1, 2, 3]`.
+Preserving unknown fields means concatenating slices, which is exactly this.
+It was **already open upstream as core#137**, so there is no new report.
+
+**The walker's speed with defects 1 and 2 fixed** (the kernel patched in the
+compiled bundle, node 22, five passes over the corpus, three runs each):
+
+| walker | time for 5 passes | throughput |
+|---|---|---|
+| Geng on node, with defects 1 and 2 fixed | 935–1,023 ms | about 5.3 MB/s, 2.2 million fields/s |
+| CPython, same algorithm | 761–775 ms | about 6.5 MB/s |
+
+That is roughly 1.2× CPython: slow for a JIT, and fast enough that reading Core
+will not be what M2 waits on. **64-bit varints cost nothing visible.** Decoding
+every varint value as a BigInt `UInt64` against a 32-bit `Int` made no
+measurable difference (10,973 ms against 10,880 ms before the fix), so D2's
+choice of BigInt for `UInt64` on JS is not this runtime's bottleneck. Where the
+time goes in the fixed walker (combinator closures, curried application of
+`loopHelp`, one record per read) is profiled only coarsely, and it is the place
+to look if M2 finds reading slow.
+
+## Q5 · Where the generator lives
+
+K5 decided on a subcommand. It did not say which half of the compiler.
+
+- **In the Gren front end** (`compiler/src/Terminal/`, beside `Format.gren` at
+  586 lines, which is where `geng fmt` went in M1a). The generator is then a Geng
+  program from the start and survives M4's self-hosting unchanged. The `.proto`
+  parser is written over `String.Parser`, which `core` has and the front end's
+  own formatter already uses through `compiler-common`.
+- **In the Haskell backend** (`terminal/`), beside `make`. That would give the
+  generator for free the parser machinery that already reads Gren. M4 then
+  deletes it, and it would have to be written again in Geng, which is D41's
+  "specialization written twice" once more.
+
+**Leaning: the front end.** The runtime library is Geng either way, and at M2 the
+passes are a Geng program that reads Core through generated code. A generator
+written in Geng is exercised by the same toolchain that consumes its output.
+
+## Q6 · How it is held to anything
+
+Three gates are available. They are ordered by what they cost to stand up.
+
+1. **Core itself.** Generate `v5.proto`'s codec, and require that it decodes all
+   132 corpus modules and re-encodes them byte for byte. `canonical`, followed
+   by a Geng Core layer, must refuse the same `MALFORMED` table as `wire.py`,
+   with the same `both` and `haskell` split. This is `harness/wire.py` with a
+   third codec, and C10's conformance test is already defined over it.
+2. **A corpus of user schemas.** Proto files that exercise §Q3's rows (colliding
+   enums, maps, `optional`, nested enums, keywords, imports), each with authored
+   bytes and authored decoded values (D68). The authored bytes can be checked
+   against `protoc --encode` once, by hand, without putting `protoc` in the
+   toolchain.
+3. **Protobuf's own conformance suite.** `protocolbuffers/protobuf/conformance`
+   ships a `conformance_test_runner` that drives any implementation over a pipe,
+   and every official implementation keeps a failure list against it. It is the
+   only external definition of "conforming" there is. It needs a C++ build of
+   protobuf (CMake with `-Dprotobuf_BUILD_CONFORMANCE=ON`) and a Geng testee
+   program that speaks `conformance.proto`, which is itself a first customer of
+   the generator. **Not measured**: whether devbox can supply the runner, and
+   how much of the suite is JSON rather than binary.
+
+## Q7 · The questions that block the work
+
+1. **Strict or conforming.** *Leaning: conforming generated codec, with
+   `canonical` as a function beside it* (§Q2). Measured: it refuses everything
+   the strict reader refuses for a protobuf reason. What the decision needs is a
+   yes to §B4's sentence being amended, since D88's argument stands for the
+   Haskell codec.
+2. **Enum constructors.** *Leaning: keep the prefix.* `COLOR_RED` becomes
+   `ColorRed`, the proto name in PascalCase, and nothing is stripped. It is
+   unique because protobuf already makes it unique within its scope. A nested
+   enum's values take the flattened message name too, as types do
+   (`MyMsg_ColorRed`). The cost is longer constructors than K5 promised.
+   Stripping only when nothing collides is rejected, because then adding an enum
+   to a file renames another enum's constructors.
+3. **Unknown fields.** Preserve them, as proto3 requires, or drop them, as
+   `prost` (Rust) does? tokio-rs/prost#2, "Add support for unknown fields", has
+   been open since 2017. *Leaning: preserve.* K5 made the mangling part of the
+   language specification, and a specification that silently loses data on a
+   read-modify-write is a poor thing to specify. The cost is one field in every
+   generated record, and core#137 has to be fixed first.
+4. **Unrecognized enum values.** *Leaning: one extra constructor per enum
+   carrying the number*, named from the enum (`Color_Unrecognized Int`, with the
+   underscore that no PascalCase-mangled value can produce).
+5. **The `-0.0` default.** Settle it against the protobuf implementations for an
+   implicit-presence `float` or `double`, and write the answer into K5. It does
+   not affect Core.
+6. **Scope.** *Leaning: proto3 binary format only for M1b*, since that is what
+   Core and M2 need. `proto2`, editions, services and the JSON mapping are
+   registered and not built. Editions matter more than `proto2` does, since they
+   are the format going forward.
+7. **The `Bytes` defects.** *Leaning: fix all three in the fork's `core` first,
+   each with a corpus case*, and keep the two new upstream reports for the user
+   to file. A protobuf runtime on top of the unfixed kernel is wrong on slices and
+   crashes on `fail`.
+
+## Q8 · The steps, in order
+
+1. **Fix `core`'s `Bytes`** (§Q4): `fail` returns `Nothing`, `bytes` is bounded
+   by its input, and `flatten` honours offsets. Add the corpus cases in §Q9.
+   Consider the runtime's other needs at the same time: 64-bit reads and writes,
+   `Float32`, and a way to fail with a reason.
+2. **Amend K5** with §Q3's rows and §Q7's answers, and §B4 with §Q2's result,
+   before writing a generator that would bake the current table in.
+3. **The runtime library** (`geng/protobuf`, or a module of the generator's
+   package): varints over `Int`, `Int64` and `UInt64`, zigzag, tags, fixed-width
+   reads and writes, length-delimited framing, packed repeated fields, unknown-field
+   capture, and the `canonical` check.
+4. **The `.proto` parser** in the front end, for the proto3 subset §Q7.6 scopes,
+   with its own corpus of files it must refuse.
+5. **The generator, first run on `v5.proto`.** Gate 1 of §Q6: 132 modules
+   round-trip byte for byte, and the `MALFORMED` table splits the way it does
+   today. This is the point at which M2 has what it needs.
+6. **The Geng Core layer** over the generated types: the header, the three
+   tables and their invariants, indices, and span deltas. This is
+   `Core.Wire.Decode`'s non-protobuf half, and it is measured against the Haskell
+   reader on the same table.
+7. **User schemas**, gate 2 of §Q6.
+8. **Whether to stand up the conformance runner**, gate 3, decided with a
+   measurement of what devbox can provide.
+
+## Q9 · Corpus obligations
+
+| case | what it holds |
+|---|---|
+| `accept/bytes-decode-fail` | `Decode.fail` inside `andThen` gives `Nothing`, beside the two ways that already work: input too short, and a successful decode. Red on `stock-gren`, with core's new report named in `divergence.txt` |
+| `accept/bytes-decode-slice-bounds` | `bytes`, `string` and `unsignedInt8` on a slice cannot see past it. Red on `stock-gren` |
+| `accept/bytes-flatten-slices` | `flatten` of slices copies the slices. Red on `stock-gren`, core#137 |
+| `corpus/accept/proto-mutual-recursion` | K6's, unchanged: two messages in one file that refer to each other |
+| `corpus/accept/proto-mangling` | K6's, with §Q3's rows added: two enums with `_UNSPECIFIED`, a nested enum, a keyword, `optional`, a `map` |
+| the `wire.py` third-codec check | §Q6 gate 1, as a check in the existing gate rather than a new harness |

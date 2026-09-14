@@ -351,7 +351,7 @@ reads Core through a Geng decoder. K5 says that decoder is what `geng protobuf`
 generates, and C10 says what it produces must match the Haskell bytes exactly.
 So `geng protobuf` and a Geng protobuf runtime library (varints, tags,
 length-delimited fields over `Bytes`) have to exist before M2 starts. **Neither
-is started, and there is no brief.**
+is built.** The survey is `m1b-protobuf.md`, written 2026-09-13.
 
 **An open question the brief will have to settle.** B4 says the generator's
 output must satisfy Core's profile, including the hard error on an unknown
@@ -359,7 +359,12 @@ field. That is right for Core and wrong for an ordinary user's protobuf, where
 preserving unknown fields is what makes schema evolution work across mixed
 versions. So `geng protobuf` needs either a strict mode for Core and a
 conforming default, or Core's reader written by hand over the runtime library.
-Nothing decides which yet.
+Nothing decides which yet. *The survey measured a third shape (`m1b-protobuf.md`
+§Q2): a conforming generated codec, plus a `canonical` check that rejects unknown
+fields and unrecognized enum values and requires re-encoding to reproduce the
+input. On the corpus and on §B7's malformed files, that refuses everything the
+strict reader refuses for a protobuf reason. It is the survey's leaning, not a
+decision.*
 
 ## 3 · How the choices land on each platform
 
@@ -619,7 +624,7 @@ M1b, not built:
 | `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | not started |
 | `@extern`, and deleting the kernel splicer | D45 | 15 kernel files remain |
 | Moving `Crypto`/`Stream`/`Process` out of `core`, adding `Console` | D34 | not started |
-| `geng protobuf` and a Geng protobuf runtime | K5 | not started, no brief. **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
+| `geng protobuf` and a Geng protobuf runtime | K5 | surveyed (`m1b-protobuf.md` §Q1–§Q9), nothing built. **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
 | Hand-porting gren-argparse, gren-unit-node, gren-toml | D23 | not started |
 | fdlibm | A9 | not started |
 | `@prim` tables for strings, bytes, arrays, the transient, `Task` and `Source` | C13 | each is a design question, not transcription |
