@@ -1,0 +1,238 @@
+module Edges exposing
+    ( Level(..), Every(..), Every_Choice(..)
+    , decodeLevel, encodeLevel
+    , decodeEvery, encodeEvery, defaultEvery
+    )
+
+{-| What `geng protobuf` is to write for this file, written by hand against
+`packaging.md` K5, as `protobuf-messages`' `Demo` is. Where `Demo` has one of
+each kind of field, this has the kinds `Demo` does not: every width of repeated
+number packed, map keys of four more types, a message as a map value and as a
+`oneof` member beside a scalar.
+
+    syntax = "proto3";
+    package edges;
+
+    enum Level {
+      LEVEL_ZERO = 0;
+      LEVEL_ONE = 1;
+    }
+
+    message Every {
+      repeated fixed32 f32s = 1;
+      repeated double doubles = 2;
+      repeated bool flags = 3;
+      repeated Level levels = 4;
+      repeated sint64 zigzags = 5;
+      map<sint32, string> by_sint = 6;
+      map<uint64, bool> by_uint64 = 7;
+      map<bool, Every> by_bool = 8;
+      repeated string names = 9;
+      optional Level level = 10;
+      Every next = 11;
+      float f = 12;
+      map<string, int32> by_string = 13;
+      oneof choice {
+        Every child = 14;
+        sint32 number = 15;
+      }
+    }
+
+-}
+
+import Array
+import Basics
+import Dict
+import Maybe
+import Protobuf.Decode
+import Protobuf.Encode
+import Protobuf.Unknown
+import String
+
+
+type Level
+    = LevelZero
+    | LevelOne
+    | Level_Unrecognized Basics.Int
+
+
+decodeLevel : Protobuf.Decode.Decoder Level
+decodeLevel =
+    Protobuf.Decode.enum
+        (\n ->
+            when n is
+                0 ->
+                    Maybe.Just LevelZero
+
+                1 ->
+                    Maybe.Just LevelOne
+
+                _ ->
+                    Maybe.Nothing
+        )
+        Level_Unrecognized
+
+
+encodeLevel : Protobuf.Encode.Encoder Level
+encodeLevel =
+    Protobuf.Encode.enum
+        (\e ->
+            when e is
+                LevelZero ->
+                    0
+
+                LevelOne ->
+                    1
+
+                Level_Unrecognized n ->
+                    n
+        )
+
+
+type Every
+    = Every
+        { f32s : Array.Array Basics.UInt32
+        , doubles : Array.Array Basics.Float
+        , flags : Array.Array Basics.Bool
+        , levels : Array.Array Level
+        , zigzags : Array.Array Basics.Int64
+        , bySint : Dict.Dict Basics.Int String.String
+        , byUint64 : Dict.Dict Basics.UInt64 Basics.Bool
+        , byBool : Dict.Dict Basics.Bool Every
+        , names : Array.Array String.String
+        , level : Maybe.Maybe Level
+        , next : Maybe.Maybe Every
+        , f : Basics.Float32
+        , byString : Dict.Dict String.String Basics.Int
+        , choice : Maybe.Maybe Every_Choice
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+type Every_Choice
+    = Every_Child Every
+    | Every_Number Basics.Int
+
+
+defaultEvery : Every
+defaultEvery =
+    Every
+        { f32s = []
+        , doubles = []
+        , flags = []
+        , levels = []
+        , zigzags = []
+        , bySint = Dict.empty
+        , byUint64 = Dict.empty
+        , byBool = Dict.empty
+        , names = []
+        , level = Maybe.Nothing
+        , next = Maybe.Nothing
+        , f = 0
+        , byString = Dict.empty
+        , choice = Maybe.Nothing
+        , unknown_fields = []
+        }
+
+
+decodeEvery : Protobuf.Decode.Decoder Every
+decodeEvery =
+    Protobuf.Decode.message
+        { default = defaultEvery
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.fixed32 (\(Every m) -> m.f32s) (\v (Every m) -> Every { m | f32s = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.double (\(Every m) -> m.doubles) (\v (Every m) -> Every { m | doubles = v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.bool (\(Every m) -> m.flags) (\v (Every m) -> Every { m | flags = v }))
+
+                    4 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeLevel (\(Every m) -> m.levels) (\v (Every m) -> Every { m | levels = v }))
+
+                    5 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.sint64 (\(Every m) -> m.zigzags) (\v (Every m) -> Every { m | zigzags = v }))
+
+                    6 ->
+                        Maybe.Just (Protobuf.Decode.dict Protobuf.Decode.sint32 Protobuf.Decode.string (\(Every m) -> m.bySint) (\v (Every m) -> Every { m | bySint = v }))
+
+                    7 ->
+                        Maybe.Just (Protobuf.Decode.dict Protobuf.Decode.uint64 Protobuf.Decode.bool (\(Every m) -> m.byUint64) (\v (Every m) -> Every { m | byUint64 = v }))
+
+                    8 ->
+                        Maybe.Just (Protobuf.Decode.dict Protobuf.Decode.bool decodeEvery (\(Every m) -> m.byBool) (\v (Every m) -> Every { m | byBool = v }))
+
+                    9 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.string (\(Every m) -> m.names) (\v (Every m) -> Every { m | names = v }))
+
+                    10 ->
+                        Maybe.Just (Protobuf.Decode.field decodeLevel (\v (Every m) -> Every { m | level = Maybe.Just v }))
+
+                    11 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeEvery (\(Every m) -> m.next) (\v (Every m) -> Every { m | next = Maybe.Just v }))
+
+                    12 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.float (\v (Every m) -> Every { m | f = v }))
+
+                    13 ->
+                        Maybe.Just (Protobuf.Decode.dict Protobuf.Decode.string Protobuf.Decode.int32 (\(Every m) -> m.byString) (\v (Every m) -> Every { m | byString = v }))
+
+                    14 ->
+                        Maybe.Just
+                            (Protobuf.Decode.merge decodeEvery
+                                (\(Every m) ->
+                                    when m.choice is
+                                        Maybe.Just (Every_Child v) ->
+                                            Maybe.Just v
+
+                                        _ ->
+                                            Maybe.Nothing
+                                )
+                                (\v (Every m) -> Every { m | choice = Maybe.Just (Every_Child v) })
+                            )
+
+                    15 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Every m) -> Every { m | choice = Maybe.Just (Every_Number v) }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Every m) -> Every { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeEvery : Protobuf.Encode.Encoder Every
+encodeEvery =
+    Protobuf.Encode.message
+        (\(Every m) ->
+            [ Protobuf.Encode.repeated Protobuf.Encode.fixed32 1 m.f32s
+            , Protobuf.Encode.repeated Protobuf.Encode.double 2 m.doubles
+            , Protobuf.Encode.repeated Protobuf.Encode.bool 3 m.flags
+            , Protobuf.Encode.repeated encodeLevel 4 m.levels
+            , Protobuf.Encode.repeated Protobuf.Encode.sint64 5 m.zigzags
+            , Protobuf.Encode.dict Protobuf.Encode.sint32 Protobuf.Encode.string 6 m.bySint
+            , Protobuf.Encode.dict Protobuf.Encode.uint64 Protobuf.Encode.bool 7 m.byUint64
+            , Protobuf.Encode.dict Protobuf.Encode.bool encodeEvery 8 m.byBool
+            , Protobuf.Encode.repeated Protobuf.Encode.string 9 m.names
+            , Protobuf.Encode.optional encodeLevel 10 m.level
+            , Protobuf.Encode.optional encodeEvery 11 m.next
+            , Protobuf.Encode.field Protobuf.Encode.float 12 m.f
+            , Protobuf.Encode.dict Protobuf.Encode.string Protobuf.Encode.int32 13 m.byString
+            , when m.choice is
+                Maybe.Just (Every_Child v) ->
+                    Protobuf.Encode.always encodeEvery 14 v
+
+                _ ->
+                    Protobuf.Encode.none
+            , when m.choice is
+                Maybe.Just (Every_Number v) ->
+                    Protobuf.Encode.always Protobuf.Encode.sint32 15 v
+
+                _ ->
+                    Protobuf.Encode.none
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )

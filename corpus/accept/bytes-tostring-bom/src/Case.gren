@@ -1,0 +1,57 @@
+module Case exposing (results)
+
+{-| A leading U+FEFF survives `Bytes.toString` and `Bytes.Decode.string`
+(`m1b-protobuf.md` §Q14).
+
+U+FEFF is a character. In UTF-8 it is `EF BB BF`, and `Bytes.fromString`
+writes it that way. Reading those bytes back must give it back, wherever it
+is: a protobuf `string` field that starts with one is otherwise shorter after
+a read than before it, and `canonical` refuses the message. Stock `core`
+decodes with a `TextDecoder` built without `ignoreBOM`, which treats the first
+three bytes as a byte-order mark and drops them.
+
+The rows with the character somewhere other than first protect what already
+worked.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+
+
+input : Array Int -> Bytes
+input ints =
+    Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 ints))
+
+
+codepoints : Maybe String -> String
+codepoints result =
+    when result is
+        Just s ->
+            "Just [" ++ String.join ", " (Array.map (\c -> String.fromInt (Char.toCode c)) (String.toArray s)) ++ "]"
+
+        Nothing ->
+            "Nothing"
+
+
+bool : Bool -> String
+bool b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "toString, U+FEFF alone", value = codepoints (Bytes.toString (input [ 0xEF, 0xBB, 0xBF ])) }
+    , { name = "toString, U+FEFF then a", value = codepoints (Bytes.toString (input [ 0xEF, 0xBB, 0xBF, 0x61 ])) }
+    , { name = "toString, U+FEFF twice", value = codepoints (Bytes.toString (input [ 0xEF, 0xBB, 0xBF, 0xEF, 0xBB, 0xBF ])) }
+    , { name = "toString, a then U+FEFF", value = codepoints (Bytes.toString (input [ 0x61, 0xEF, 0xBB, 0xBF ])) }
+    , { name = "fromString then toString, U+FEFF then a", value = bool (Bytes.toString (Bytes.fromString "\u{FEFF}a") == Just "\u{FEFF}a") }
+    , { name = "fromString, U+FEFF then a, is four bytes", value = String.fromInt (Bytes.length (Bytes.fromString "\u{FEFF}a")) }
+    , { name = "Decode.string, U+FEFF then a", value = codepoints (Decode.decode (Decode.string 4) (input [ 0xEF, 0xBB, 0xBF, 0x61 ])) }
+    , { name = "Decode.string after a length byte", value = codepoints (Decode.decode (Decode.unsignedInt8 |> Decode.andThen Decode.string) (input [ 3, 0xEF, 0xBB, 0xBF ])) }
+    ]

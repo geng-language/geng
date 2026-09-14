@@ -3571,14 +3571,28 @@ referenced rather than repeated.
       and §B4 carries D175's amendment. §Q13: the runtime `geng/protobuf` is in
       `packages/protobuf` (D183), held by `accept/protobuf-wire` and
       `accept/protobuf-messages`. Writing it found a D2 hole in
-      `Bytes.Decode.unsignedInt32` and that `Bytes` had no `Eq` (D184). Next is
-      step 4, the `.proto` parser in the front end.*
+      `Bytes.Decode.unsignedInt32` and that `Bytes` had no `Eq` (D184).*
+      *2026-09-14, §Q14: a third case, `accept/protobuf-edges`, holds the edges
+      the first two left. It found `Bytes.toString` dropping a leading U+FEFF
+      (fixed in the fork, `accept/bytes-tostring-bom`, a new upstream report)
+      and a nesting cliff (below). Next is step 4, the `.proto` parser in the
+      front end.*
 - [ ] **`geng/protobuf` cannot say why a decode failed** (`m1b-protobuf.md`
       §Q13). `Bytes.Decode.decode` answers `Maybe`, so `decode` and `canonical`
       answer `Nothing` with no byte offset and no rule. The Haskell reader's
       messages remain the reference for §B7's table. Wants either a `core`
       addition or a `Result` threaded through the runtime, decided when step 6's
       Core layer shows what M2 needs.
+- [ ] **A message nested a few hundred deep fails, and where depends on the JIT**
+      (`m1b-protobuf.md` §Q14.2, measured 2026-09-14 on `geng-hs`). Cold,
+      `decode` answers `Nothing` at 700 deep and `encode` crashes the program at
+      1,000; after warm-up the same thresholds are 1,600 and 2,000, and a
+      derived `==` crashes at 1,600. All three are JavaScript's stack. `decode`'s
+      `Nothing` is core#47 still reachable, because a stack overflow is a
+      `RangeError`. The corpus's Core nests at most 54 deep. Wants a decision
+      before M4's compiler is a Core input: a runtime that does not recurse per
+      message, or a fixed depth limit that Core is held to, as C++ and Go have
+      (not measured here).
 - [ ] **`geng/protobuf`'s speed is unmeasured** (§Q13). Nothing large enough to
       time exists before step 5 generates `v5.proto`'s codec. §Q4's walker was
       1.2× CPython; the runtime does more per field (a closure per lookup, a

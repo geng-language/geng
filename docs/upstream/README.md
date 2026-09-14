@@ -36,11 +36,12 @@ corpus entry changes colour on its own.
 | `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | not yet filed |
 | `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | not yet filed |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | not yet filed |
+| `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | not yet filed |
 
-All twenty-four were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and eight have not. Two
+All twenty-five were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Sixteen have been filed and nine have not. Two
 were already recorded upstream, one was reviewed and judged not worth filing,
-and **five are waiting for review**:
+and **six are waiting for review**:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`
@@ -59,6 +60,12 @@ and **five are waiting for review**:
   and a protobuf decoder needs both fixed. The survey also found
   `Bytes.flatten` ignoring a slice's offset, which was already open as
   [core#137](https://github.com/gren-lang/core/issues/137).
+- The leading-U+FEFF report came from the protobuf runtime's edge cases
+  (`docs/m1b-protobuf.md` §Q14): a `string` field whose value starts with the
+  character decoded one character short, and `canonical` refused the message.
+  It is `TextDecoder`'s `ignoreBOM` option left at its default. The tracker had
+  nothing for the symptom under "BOM", "FEFF", "byte order mark" or
+  "decode string".
 
 `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.

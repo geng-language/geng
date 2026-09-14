@@ -1,0 +1,19 @@
+# targets: stock-gren
+# why: `_Bytes_toString` decodes with `new TextDecoder("utf-8", { fatal: true })`.
+# Without `ignoreBOM: true`, the WHATWG decoder treats `EF BB BF` at the start of
+# its input as a byte-order mark and drops it, so a string that begins with
+# U+FEFF loses that character through `Bytes.toString`, and through
+# `Bytes.Decode.string`, which calls it on the slice it read. Only the first one
+# goes: a second U+FEFF, or one after another character, is kept.
+#
+# Reported upstream: docs/upstream/core-bytes-tostring-drops-leading-feff.md
+# resolved-by: never for stock unless the report is fixed; done in the fork
+# 2026-09-14 (`m1b-protobuf.md` §Q14), with `ignoreBOM: true`.
+toString, U+FEFF alone = Just []
+toString, U+FEFF then a = Just [97]
+toString, U+FEFF twice = Just [65279]
+toString, a then U+FEFF = Just [97, 65279]
+fromString then toString, U+FEFF then a = False
+fromString, U+FEFF then a, is four bytes = 4
+Decode.string, U+FEFF then a = Just [97]
+Decode.string after a length byte = Just []

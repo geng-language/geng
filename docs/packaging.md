@@ -196,7 +196,10 @@ the generator writes it.*
 - **Generated code writes every imported name qualified** — `Basics.Int`,
   `Maybe.Just`, `Dict.Dict`. A local declaration shadows a default import without
   complaint, measured: a module may declare `type alias String` or a constructor
-  `Just`, and a message may be called `String`.
+  `Just`, and a message may be called `String`. A sized type is qualified by the module
+  that defines it, which is `Basics`: `Basics.Float32`, `Basics.UInt64`. The
+  modules `Float32`, `Int64`, `UInt32` and `UInt64` hold only functions, and
+  `Float32.Float32` does not compile (`m1b-protobuf.md` §Q14.4).
 - **A collision after mangling is refused by `geng protobuf`, naming both proto
   declarations.** It is never resolved by renaming, for D176's reason. Proto
   names are case-sensitive and these rules fold case, so `foo_bar` beside

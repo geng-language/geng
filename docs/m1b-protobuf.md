@@ -3,7 +3,9 @@
 Status: **survey §Q1–§Q9, written 2026-09-13; §Q7 decided the same day as
 D175–D179 (§Q10).** Steps 1–3 of §Q8 are §Q11–§Q13, all done: `core`'s `Bytes`
 defects, K5's table completed as D180–D182, and the runtime library
-`geng/protobuf` as D183–D184. Step 4, the `.proto` parser, is next. §Q1–§Q9
+`geng/protobuf` as D183–D184. §Q14 holds the runtime to a third corpus case,
+which found a fourth `Bytes` defect and a nesting cliff. Step 4, the `.proto`
+parser, is next. §Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
 steps are §Q8.
@@ -687,3 +689,134 @@ four package modules and the five new case modules. All seven gates pass, in
 - **No 64-bit reads or `Float32` were added to `core`.** §Q11 moved them here,
   and the runtime composes both from `unsignedInt32`. That is enough, and an
   API addition nothing needs is not made.
+
+## Q14 · The runtime at its edges — **2026-09-14**
+
+§Q13's two cases pass, and reading them again for what they could not see found
+rows whose values hide the fault they are there for. Every 64-bit varint in
+`protobuf-wire` is all ones or an extreme, so a byte ORed into the wrong half
+changes nothing. `Demo` has no repeated fixed-width number, and its maps have
+only `string` and `int32` keys. Nothing nests a length inside another length
+that it overruns. So a third case holds what the first two leave.
+
+**`accept/protobuf-edges`, 103 rows**, over `Edges`, a second module written by
+hand in K5's generated shape. Its one message has every packed width, maps keyed
+by `sint32`, `uint64`, `bool` and `string` (one with a message value), an
+`optional` enum, and a `oneof` of a message and a scalar. The rows:
+
+- **Single bits either side of 32**: `uint64` 2^31, 2^32, 2^35 and 2^63, an
+  `int64` and a `sint64` one past `Int`'s range, and `0x0123456789ABCDEF`, whose
+  bytes are all different, each written and read. An `int32`, a `uint32` and a
+  `sint32` read from a varint wider than 32 bits keep the low 32, as Go and upb
+  do.
+- **UTF-8's edges**: U+1D11E, U+FFFF, a leading U+FEFF, and three byte sequences
+  a reader must refuse (a surrogate, an overlong NUL, past U+10FFFF).
+- **Repeated numbers**: packed `fixed32` of a length that is not a multiple of
+  4, a `double` alone then packed, `bool` 2, an enum packed with an unrecognized
+  number, `sint64` packed across 32 bits, and a packed varint running past its
+  length.
+- **Maps**: the order of each key type, a default message as a value, an entry
+  holding an unknown field or its key twice, one key in two entries (the last
+  message wins whole), and one entry with its message value twice (merged).
+- **Lengths and groups**: a submessage longer than the message holding it, a
+  group running past its submessage, a group inside a group, a group never
+  closed or closed with the outer group's number, the largest field number
+  (536,870,911, a five-byte tag) and one past it, a tag in two bytes, a
+  two-byte length prefix, and a message nested 100 deep.
+- **Merging**: a message field twice concatenates its repeated and unknown
+  fields; a `oneof` message twice merges, and a `oneof` message, then the
+  scalar, then the message again does not.
+- **`canonical`**: an unrecognized enum inside a packed field, an unknown field
+  inside a submessage, an entry holding an unknown field, a tag in two bytes and
+  a `double` not packed are refused; an `optional` enum holding 0, an empty
+  submessage and a `oneof` scalar holding 0 are accepted.
+
+The bytes were worked by hand from the encoding specification (D68), and then
+checked once against Python's `upb` 7.36.1 (`scripts/protobuf-survey/upb/edges.py`)
+and, where `upb` disagreed, against Go's `protobuf` 1.36.12
+(`scripts/protobuf-survey/go-edges/`). **On its first run, 102 of the 103 rows
+matched.** The one that did not was a defect in `core`.
+
+### Q14.1 · `Bytes.toString` dropped a leading U+FEFF
+
+`EF BB BF 61` read as a `string` was `"a"`. `_Bytes_toString` builds its
+`TextDecoder` without `ignoreBOM: true`, and the WHATWG decoder then removes
+`EF BB BF` at the start of its input as a byte-order mark. Only the first one
+goes, so a second U+FEFF, or one after another character, survived.
+`Bytes.Decode.string` calls `toString` on the slice it read, so any protobuf
+`string` field starting with the character decoded one character short, the
+message re-encoded shorter, and **`canonical` refused a valid message**. A
+read-modify-write lost the character with no error.
+
+It is fixed in the fork's `core` with the option set, and one line of kernel.
+`accept/bytes-tostring-bom` holds it at the `Bytes` level, eight rows, and it
+runs on `stock-gren` too, where `divergence.txt` records what stock prints.
+With the fork's kernel restored, both it and `protobuf-edges` fail on
+`geng-hs`; with the fix, both pass on the four `geng-*` targets, in dev mode and
+under `--optimize`. The tracker had nothing for the symptom, so it is a new
+upstream report, `docs/upstream/core-bytes-tostring-drops-leading-feff.md`,
+waiting for review.
+
+`Stream`'s `TextDecoderStream` also takes the default and so also drops a
+leading mark. That is left alone and not measured: a text stream is where a
+byte-order mark is expected, and nothing here reads one.
+
+### Q14.2 · Nesting has a cliff, and where it is depends on the JIT
+
+The first draft of the case nested a message 1,000 deep, and the program printed
+nothing and exited 0. Measured on `geng-hs`, node 22, a message nested through
+field 11:
+
+| operation | cold (the first thing the program does) | after smaller depths have run |
+|---|---|---|
+| `decode` | 600 deep reads; **700 answers `Nothing`** | 800 reads; **1,600 answers `Nothing`** |
+| `encode` | **1,000 deep crashes** the program | 1,600 writes; **2,000 crashes** |
+| `==` on the value (derived `Eq`) | — | **1,600 deep crashes** |
+
+Each is JavaScript's stack. The limit moves with how much the code has been
+optimized, since an optimized frame is smaller, so **the same input can decode
+in one run and not in another**.
+
+`decode` answers `Nothing` rather than crashing because a stack overflow in V8
+is a `RangeError`, and `_Bytes_decode` turns a `RangeError` into `Nothing`. That
+is core#47's symptom, a runtime exception inside a decoder coming back as
+`Nothing`, still reachable after 397368a narrowed the catch to `RangeError` to
+answer it. core#47 is open, so there is nothing new to report. A deep message is
+indistinguishable from a malformed one.
+
+**Core is far from it today.** Walking the 132 corpus modules' Core schema-free
+(a payload counts as a submessage whenever it parses as one, so this is an upper
+bound), the deepest nests 54 and the median 17. A program that differs from the
+corpus in the way that nests (a long `else if` chain, a long pipeline) could go
+further, and M4's self-hosted compiler is such a program. `upb` accepted 101
+deep, which is as far as it was asked. The case pins 100.
+
+It is registered (`open-items.md`) rather than fixed. A decode that does not
+use the stack is a different runtime; a fixed limit, as other implementations
+have, is a decision about what Core may contain. Neither is this step's.
+
+### Q14.3 · Where `upb` and Go disagree, `geng/protobuf` is Go's
+
+| input | `upb` 7.36.1 | Go 1.36.12 | `geng/protobuf` |
+|---|---|---|---|
+| `map<uint64, bool>` holding `2^63` and `1`, written deterministically | `2^63` first | `1` first | `1` first |
+| a `map<string, int32>` entry `0a 01 61 18 01`: key `"a"`, then field 3 | the whole entry kept as an unknown field of the message; the map is empty | the entry read as `"a" → 0`, field 3 dropped | the entry read as `"a" → 0`, field 3 dropped |
+
+So D181's "in key order" is numeric for integer keys, unsigned for `uint32`,
+`uint64`, `fixed32` and `fixed64`, `False` before `True`, and codepoint order for
+strings. Codepoint order is UTF-8 byte order, which is what both implementations
+wrote for U+FF61 beside U+1F600, and the fork's `Ord String` (`m1b-str.md` §T14)
+is it. Stock's is UTF-16 order (core#143), which puts U+1F600 first. Neither
+disagreement reaches Core: `v5.proto` has no `map`.
+
+### Q14.4 · A sized type is qualified by `Basics`
+
+`Edges` first wrote `Float32.Float32`, following D182's rule that generated code
+qualifies every imported name. The fork refuses it: `Float32`, `Int64`, `UInt32`
+and `UInt64` are types of `Basics`, and the modules of the same names hold only
+functions. K5's bullet now says so.
+
+**The gates.** `harness/core-golden.py` pins the two new cases' Core, and no
+existing digest moved: the fix is kernel JavaScript, which Core does not carry.
+`harness/wire.py`'s reports count 147 modules where they counted 144, the three
+new case modules. All seven gates pass, in 518 s.

@@ -1,0 +1,239 @@
+module Case exposing (results)
+
+{-| The edges `protobuf-wire` and `protobuf-messages` leave between them
+(`m1b-protobuf.md` §Q14).
+
+`protobuf-wire`'s 64-bit rows are all-ones patterns and extremes, which hide a
+bit put in the wrong half: a varint that ORs a byte into the low 32 bits as well
+as the high reads `2^35` correctly if every bit is already set. So the first
+rows are single bits either side of bit 32, and one pattern with no two bytes
+alike. Then UTF-8 at its edges, including a leading U+FEFF, which is a character
+in a protobuf `string` and not a byte-order mark.
+
+The rest is `Edges`, whose fields are the kinds `Demo` has none of: every packed
+width, map keys of four more types and their order, a message as a map value
+and as a `oneof` member, a length that runs past the message holding it, groups
+inside groups, the largest field number, and nesting a hundred deep.
+
+Every byte is worked from protobuf's encoding specification. A tag is
+`number << 3 | wire type`: in `Edges`, `10` is field 1 packed, `17` field 2 as
+one `double`, `90` field 11, `101` field 12 as a `float`, `160, 6` field 100.
+
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Bytes.Encode
+import Dict
+import Edges exposing (Every(..), Every_Choice(..), Level(..))
+import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
+import Protobuf.Unknown
+
+
+fromInts : Array Int -> Bytes
+fromInts ints =
+    Bytes.Encode.encode (Bytes.Encode.sequence (Array.map Bytes.Encode.unsignedInt8 ints))
+
+
+write : Encode.Encoder a -> a -> String
+write encoder value =
+    inspect (Encode.encode encoder value)
+
+
+read : Decode.Decoder a -> Array Int -> Maybe a
+read decoder ints =
+    Decode.decode decoder (fromInts ints)
+
+
+{-| A lone value read, then written back: what survives of a float's bits. -}
+again : Decode.Decoder a -> Encode.Encoder a -> Array Int -> String
+again decoder encoder ints =
+    inspect (Maybe.map (Encode.encode encoder) (read decoder ints))
+
+
+{-| A string's codepoints, so that a U+FEFF or a U+FFFF is visible. -}
+codepoints : Array Int -> String
+codepoints ints =
+    inspect (Maybe.map (\s -> Array.map Char.toCode (String.toArray s)) (read Decode.string ints))
+
+
+decode : Array Int -> Maybe Every
+decode ints =
+    Decode.decode Edges.decodeEvery (fromInts ints)
+
+
+rewrite : Array Int -> String
+rewrite ints =
+    inspect (Maybe.map (Encode.encode Edges.encodeEvery) (decode ints))
+
+
+accepted : Maybe a -> String
+accepted result =
+    when result is
+        Just _ ->
+            "accepted"
+
+        Nothing ->
+            "refused"
+
+
+canonical : Array Int -> String
+canonical ints =
+    accepted (Decode.canonical Edges.decodeEvery Edges.encodeEvery (fromInts ints))
+
+
+edit change =
+    when Edges.defaultEvery is
+        Every fields ->
+            Every (change fields)
+
+
+encodeEdit change =
+    inspect (Encode.encode Edges.encodeEvery (edit change))
+
+
+field : (Every -> a) -> Array Int -> Maybe a
+field get ints =
+    Maybe.map get (decode ints)
+
+
+{-| Whether the bytes decode to exactly this value. -}
+decodesTo : Every -> Array Int -> String
+decodesTo expected ints =
+    inspect (Maybe.map (\v -> v == expected) (decode ints))
+
+
+unknowns : Every -> Array Protobuf.Unknown.Field
+unknowns (Every m) =
+    m.unknown_fields
+
+
+nested : Int -> Every
+nested depth =
+    Array.foldl (\_ inner -> edit (\m -> { m | next = Just inner })) Edges.defaultEvery (Array.range 1 depth)
+
+
+long : Every
+long =
+    edit (\m -> { m | next = Just (edit (\n -> { n | names = [ String.repeat 130 "x" ] })) })
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "uint64 2^31", value = write Encode.uint64 2147483648u64 }
+    , { name = "uint64 2^32", value = write Encode.uint64 4294967296u64 }
+    , { name = "uint64 2^35", value = write Encode.uint64 34359738368u64 }
+    , { name = "uint64 2^63", value = write Encode.uint64 9223372036854775808u64 }
+    , { name = "uint64 0x0123456789ABCDEF", value = write Encode.uint64 81985529216486895u64 }
+    , { name = "int64 -2^31 - 1", value = write Encode.int64 -2147483649i64 }
+    , { name = "int64 2^32", value = write Encode.int64 4294967296i64 }
+    , { name = "sint64 2^31", value = write Encode.sint64 2147483648i64 }
+    , { name = "sint64 -2^31 - 1", value = write Encode.sint64 -2147483649i64 }
+    , { name = "sint64 0x0123456789ABCDEF", value = write Encode.sint64 81985529216486895i64 }
+    , { name = "sint64 -0x0123456789ABCDEF", value = write Encode.sint64 -81985529216486895i64 }
+    , { name = "uint32 2^31", value = write Encode.uint32 2147483648u32 }
+    , { name = "fixed32 1", value = write Encode.fixed32 1u32 }
+    , { name = "fixed64 0x0123456789ABCDEF", value = write Encode.fixed64 81985529216486895u64 }
+    , { name = "sfixed32 -2^31", value = write Encode.sfixed32 -2147483648 }
+    , { name = "sfixed64 -2^63", value = write Encode.sfixed64 -9223372036854775808i64 }
+    , { name = "bool False", value = write Encode.bool False }
+    , { name = "float -0.0", value = write Encode.float -0.0f32 }
+    , { name = "string U+1D11E", value = write Encode.string "𝄞" }
+    , { name = "string U+FEFF a", value = write Encode.string "\u{FEFF}a" }
+
+    -- reading
+    , { name = "read uint64 2^32", value = inspect (read Decode.uint64 [ 128, 128, 128, 128, 16 ]) }
+    , { name = "read uint64 2^35", value = inspect (read Decode.uint64 [ 128, 128, 128, 128, 128, 1 ]) }
+    , { name = "read uint64 2^63", value = inspect (read Decode.uint64 [ 128, 128, 128, 128, 128, 128, 128, 128, 128, 1 ]) }
+    , { name = "read uint64 0x0123456789ABCDEF", value = inspect (read Decode.uint64 [ 239, 155, 175, 205, 248, 172, 209, 145, 1 ]) }
+    , { name = "read int64 2^31", value = inspect (read Decode.int64 [ 128, 128, 128, 128, 8 ]) }
+    , { name = "read int64 -2^31 - 1", value = inspect (read Decode.int64 [ 255, 255, 255, 255, 247, 255, 255, 255, 255, 1 ]) }
+    , { name = "read sint64 -2^31 - 1", value = inspect (read Decode.sint64 [ 129, 128, 128, 128, 16 ]) }
+    , { name = "read sint64 -0x0123456789ABCDEF", value = inspect (read Decode.sint64 [ 221, 183, 222, 154, 241, 217, 162, 163, 2 ]) }
+    , { name = "read int32 of 2^32 + 5", value = inspect (read Decode.int32 [ 133, 128, 128, 128, 16 ]) }
+    , { name = "read uint32 of 2^32 + 5", value = inspect (read Decode.uint32 [ 133, 128, 128, 128, 16 ]) }
+    , { name = "read sint32 of 2^64 - 2", value = inspect (read Decode.sint32 [ 254, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "read bool 2", value = inspect (read Decode.bool [ 2 ]) }
+    , { name = "read fixed32 1", value = inspect (read Decode.fixed32 [ 1, 0, 0, 0 ]) }
+    , { name = "read sfixed32 -2^31", value = inspect (read Decode.sfixed32 [ 0, 0, 0, 128 ]) }
+    , { name = "read fixed64 0x0123456789ABCDEF", value = inspect (read Decode.fixed64 [ 239, 205, 171, 137, 103, 69, 35, 1 ]) }
+    , { name = "float, the least subnormal, read and written", value = again Decode.float Encode.float [ 1, 0, 0, 0 ] }
+    , { name = "double, the least subnormal, read and written", value = again Decode.double Encode.double [ 1, 0, 0, 0, 0, 0, 0, 0 ] }
+    , { name = "double infinity, read and written", value = again Decode.double Encode.double [ 0, 0, 0, 0, 0, 0, 240, 127 ] }
+    , { name = "double NaN, read and written", value = again Decode.double Encode.double [ 0, 0, 0, 0, 0, 0, 248, 127 ] }
+    , { name = "read string U+1D11E", value = inspect (read Decode.string [ 240, 157, 132, 158 ]) }
+    , { name = "read string U+FEFF a", value = codepoints [ 239, 187, 191, 97 ] }
+    , { name = "read string U+FFFF", value = codepoints [ 239, 191, 191 ] }
+    , { name = "read string of no bytes", value = inspect (read Decode.string []) }
+    , { name = "read bytes of no bytes", value = inspect (read Decode.bytes []) }
+    , { name = "a string holding a surrogate", value = inspect (read Decode.string [ 237, 160, 128 ]) }
+    , { name = "a string with an overlong NUL", value = inspect (read Decode.string [ 192, 128 ]) }
+    , { name = "a string past U+10FFFF", value = inspect (read Decode.string [ 244, 144, 128, 128 ]) }
+    , { name = "a double of seven bytes", value = inspect (read Decode.double [ 0, 0, 0, 0, 0, 0, 0 ]) }
+    , { name = "nine bytes that all say another follows", value = inspect (read Decode.uint64 [ 255, 255, 255, 255, 255, 255, 255, 255, 255 ]) }
+
+    -- repeated numbers
+    , { name = "packed fixed32", value = inspect (field (\(Every m) -> m.f32s) [ 10, 8, 1, 0, 0, 0, 255, 255, 255, 255 ]) }
+    , { name = "packed fixed32 of six bytes", value = accepted (decode [ 10, 6, 1, 0, 0, 0, 2, 0 ]) }
+    , { name = "a double alone, then packed", value = inspect (field (\(Every m) -> m.doubles) [ 17, 0, 0, 0, 0, 0, 0, 240, 63, 18, 8, 0, 0, 0, 0, 0, 0, 0, 64 ]) }
+    , { name = "packed bools, and 2 is True", value = inspect (field (\(Every m) -> m.flags) [ 26, 3, 1, 0, 2 ]) }
+    , { name = "packed enums, one unrecognized", value = inspect (field (\(Every m) -> m.levels) [ 34, 2, 1, 7 ]) }
+    , { name = "canonical, packed enums, one unrecognized", value = canonical [ 34, 2, 1, 7 ] }
+    , { name = "packed sint64 either side of 32 bits", value = encodeEdit (\m -> { m | zigzags = [ 2147483648i64, -2147483649i64 ] }) }
+    , { name = "read them", value = inspect (field (\(Every m) -> m.zigzags) [ 42, 10, 128, 128, 128, 128, 16, 129, 128, 128, 128, 16 ]) }
+    , { name = "a packed varint running past its length", value = accepted (decode [ 42, 1, 172, 2 ]) }
+    , { name = "a packed field cut short by the input", value = accepted (decode [ 10, 8, 1, 0, 0, 0 ]) }
+    , { name = "a repeated string sent as a varint", value = inspect (field unknowns [ 72, 1 ]) }
+    , { name = "empty strings in a repeated string", value = encodeEdit (\m -> { m | names = [ "", "" ] }) }
+
+    -- maps
+    , { name = "map<sint32, string> in key order", value = encodeEdit (\m -> { m | bySint = Dict.singleton 1 "b" |> Dict.set -1 "a" }) }
+    , { name = "map<uint64, bool> in unsigned order", value = encodeEdit (\m -> { m | byUint64 = Dict.singleton 9223372036854775808u64 False |> Dict.set 1u64 True }) }
+    , { name = "map<bool, Every> holding a default message", value = encodeEdit (\m -> { m | byBool = Dict.singleton False Edges.defaultEvery }) }
+    , { name = "read the default message back", value = decodesTo (edit (\m -> { m | byBool = Dict.singleton False Edges.defaultEvery })) [ 66, 4, 8, 0, 18, 0 ] }
+    , { name = "map<string, int32> in codepoint order, which UTF-16 order is not", value = encodeEdit (\m -> { m | byString = Dict.singleton "\u{1F600}" 2 |> Dict.set "\u{FF61}" 1 }) }
+    , { name = "canonical, that order", value = canonical [ 106, 7, 10, 3, 239, 189, 161, 16, 1, 106, 8, 10, 4, 240, 159, 152, 128, 16, 2 ] }
+    , { name = "canonical, UTF-16 order", value = canonical [ 106, 8, 10, 4, 240, 159, 152, 128, 16, 2, 106, 7, 10, 3, 239, 189, 161, 16, 1 ] }
+    , { name = "a map entry holding an unknown field", value = inspect (field (\(Every m) -> m.byString) [ 106, 5, 10, 1, 97, 24, 1 ]) }
+    , { name = "canonical, a map entry holding an unknown field", value = canonical [ 106, 5, 10, 1, 97, 24, 1 ] }
+    , { name = "a map entry with its key twice", value = inspect (field (\(Every m) -> m.byString) [ 106, 8, 10, 1, 97, 10, 1, 98, 16, 1 ]) }
+    , { name = "one key in two entries: the last message wins whole", value = decodesTo (edit (\m -> { m | byBool = Dict.singleton True (edit (\v -> { v | names = [ "x" ] })) })) [ 66, 6, 8, 1, 18, 2, 120, 2, 66, 7, 8, 1, 18, 3, 74, 1, 120 ] }
+    , { name = "one entry with its message value twice: merged", value = decodesTo (edit (\m -> { m | byBool = Dict.singleton True (edit (\v -> { v | names = [ "x" ], choice = Just (Every_Number 1) })) })) [ 66, 11, 8, 1, 18, 2, 120, 2, 18, 3, 74, 1, 120 ] }
+
+    -- lengths and groups
+    , { name = "a submessage longer than the message holding it", value = accepted (decode [ 90, 2, 90, 5, 101, 0, 0, 128, 63 ]) }
+    , { name = "the same, with the outer length right", value = accepted (decode [ 90, 7, 90, 5, 101, 0, 0, 128, 63 ]) }
+    , { name = "a group running past the submessage holding it", value = accepted (decode [ 90, 2, 195, 12, 196, 12 ]) }
+    , { name = "a group inside a group", value = inspect (field unknowns [ 195, 12, 203, 12, 8, 1, 204, 12, 196, 12 ]) }
+    , { name = "a group inside a group, written back", value = rewrite [ 195, 12, 203, 12, 8, 1, 204, 12, 196, 12 ] }
+    , { name = "a group never closed", value = accepted (decode [ 195, 12, 8, 1 ]) }
+    , { name = "an inner group closed with the outer's number", value = accepted (decode [ 195, 12, 203, 12, 196, 12, 196, 12 ]) }
+    , { name = "unknown fixed64, empty bytes and a ten-byte varint", value = inspect (field unknowns [ 161, 6, 1, 2, 3, 4, 5, 6, 7, 8, 170, 6, 0, 176, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "the same, written back", value = rewrite [ 161, 6, 1, 2, 3, 4, 5, 6, 7, 8, 170, 6, 0, 176, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ] }
+    , { name = "the largest field number", value = inspect (field unknowns [ 248, 255, 255, 255, 15, 1 ]) }
+    , { name = "the largest field number, written back", value = rewrite [ 248, 255, 255, 255, 15, 1 ] }
+    , { name = "a field number past the largest", value = accepted (decode [ 128, 128, 128, 128, 16, 1 ]) }
+    , { name = "decode, a tag in two bytes", value = accepted (decode [ 138, 0, 4, 1, 0, 0, 0 ]) }
+    , { name = "canonical, a tag in two bytes", value = canonical [ 138, 0, 4, 1, 0, 0, 0 ] }
+    , { name = "a length prefix of two bytes", value = inspect (Bytes.Decode.decode (Bytes.Decode.bytes 6) (Encode.encode Edges.encodeEvery long)) }
+    , { name = "its whole length", value = inspect (Bytes.length (Encode.encode Edges.encodeEvery long)) }
+    , { name = "read the long one back", value = inspect (Decode.decode Edges.decodeEvery (Encode.encode Edges.encodeEvery long) == Just long) }
+    , { name = "a message nested a hundred deep, written and read", value = inspect (Decode.decode Edges.decodeEvery (Encode.encode Edges.encodeEvery (nested 100)) == Just (nested 100)) }
+
+    -- merging
+    , { name = "a message field twice: repeated fields concatenate", value = inspect (field (\(Every m) -> Maybe.map (\(Every n) -> n.f32s) m.next) [ 90, 6, 10, 4, 1, 0, 0, 0, 90, 6, 10, 4, 2, 0, 0, 0 ]) }
+    , { name = "a message field twice: unknown fields concatenate", value = rewrite [ 90, 3, 160, 6, 5, 90, 3, 160, 6, 6 ] }
+    , { name = "a oneof message twice: merged", value = decodesTo (edit (\m -> { m | choice = Just (Every_Child (edit (\v -> { v | names = [ "x" ], choice = Just (Every_Number 1) }))) })) [ 114, 2, 120, 2, 114, 3, 74, 1, 120 ] }
+    , { name = "a oneof message, the scalar, the message: not merged", value = decodesTo (edit (\m -> { m | choice = Just (Every_Child (edit (\v -> { v | choice = Just (Every_Number 2) }))) })) [ 114, 3, 74, 1, 120, 120, 2, 114, 2, 120, 4 ] }
+
+    -- presence and canonical
+    , { name = "an optional enum holding its default is written", value = encodeEdit (\m -> { m | level = Just LevelZero }) }
+    , { name = "canonical, that", value = canonical [ 80, 0 ] }
+    , { name = "an optional enum, unrecognized", value = inspect (field (\(Every m) -> m.level) [ 80, 9 ]) }
+    , { name = "a float of -0.0 is written", value = encodeEdit (\m -> { m | f = -0.0f32 }) }
+    , { name = "canonical, next present and empty", value = canonical [ 90, 0 ] }
+    , { name = "canonical, an unknown field inside next", value = canonical [ 90, 3, 160, 6, 5 ] }
+    , { name = "canonical, a double not packed", value = canonical [ 17, 0, 0, 0, 0, 0, 0, 240, 63 ] }
+    , { name = "canonical, a oneof scalar holding its default", value = canonical [ 120, 0 ] }
+    ]

@@ -1,0 +1,195 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+bool : (Basics.Bool -> String.String)
+bool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+codepoints : (Maybe.Maybe String.String -> String.String)
+codepoints =
+  \result ->
+    case
+      result
+    of
+      (Maybe.Just#0 s) ->
+        app
+          String.$i$Appendable$String$append
+          "Just ["
+          app
+            String.$i$Appendable$String$append
+            app
+              String.join
+              ", "
+              app
+                Array.map
+                \c ->
+                  app
+                    String.fromInt
+                    app
+                      Char.toCode
+                      c
+                app
+                  String.toArray
+                  s
+            "]"
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+input : (Array.Array Basics.Int -> Bytes.Bytes)
+input =
+  \ints ->
+    app
+      Bytes.Encode.encode
+      app
+        Bytes.Encode.sequence
+        app
+          Array.map
+          Bytes.Encode.unsignedInt8
+          ints
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "toString, U+FEFF alone"
+      .value =
+        app
+          Case.codepoints
+          app
+            Bytes.toString
+            app
+              Case.input
+              array
+                239i32
+                187i32
+                191i32
+    record
+      .name =
+        "toString, U+FEFF then a"
+      .value =
+        app
+          Case.codepoints
+          app
+            Bytes.toString
+            app
+              Case.input
+              array
+                239i32
+                187i32
+                191i32
+                97i32
+    record
+      .name =
+        "toString, U+FEFF twice"
+      .value =
+        app
+          Case.codepoints
+          app
+            Bytes.toString
+            app
+              Case.input
+              array
+                239i32
+                187i32
+                191i32
+                239i32
+                187i32
+                191i32
+    record
+      .name =
+        "toString, a then U+FEFF"
+      .value =
+        app
+          Case.codepoints
+          app
+            Bytes.toString
+            app
+              Case.input
+              array
+                97i32
+                239i32
+                187i32
+                191i32
+    record
+      .name =
+        "fromString then toString, U+FEFF then a"
+      .value =
+        app
+          Case.bool
+          app
+            witapp
+              Maybe.$i$Eq$Maybe$eq
+              String.$i$Eq$String
+            app
+              Bytes.toString
+              app
+                Bytes.fromString
+                "﻿a"
+            Maybe.Just#0
+              "﻿a"
+    record
+      .name =
+        "fromString, U+FEFF then a, is four bytes"
+      .value =
+        app
+          String.fromInt
+          app
+            Bytes.length
+            app
+              Bytes.fromString
+              "﻿a"
+    record
+      .name =
+        "Decode.string, U+FEFF then a"
+      .value =
+        app
+          Case.codepoints
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.string
+              4i32
+            app
+              Case.input
+              array
+                239i32
+                187i32
+                191i32
+                97i32
+    record
+      .name =
+        "Decode.string after a length byte"
+      .value =
+        app
+          Case.codepoints
+          app
+            Bytes.Decode.decode
+            app
+              Basics.apR
+              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.andThen
+                Bytes.Decode.string
+            app
+              Case.input
+              array
+                3i32
+                239i32
+                187i32
+                191i32
+
