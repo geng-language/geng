@@ -76,7 +76,9 @@ and **seven are waiting for review**:
   Bytes", "DataView", "byteOffset", "buffer slice" or "task port bytes";
   `compiler#376` (a `Bytes` field in a flags record) is a different defect.
   It has no corpus entry, for `compiler-a-port-is-emitted-before-its-kernel.md`'s
-  reason: a port needs a program with a host under it.
+  reason: a port needs a program with a host under it. `bench/ports` holds it
+  instead: stock's line there now differs in two places (`m1b-protobuf.md`
+  §Q15). The fork carries the fix, and `node#57`'s as well.
 
 `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.

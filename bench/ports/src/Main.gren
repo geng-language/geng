@@ -21,6 +21,7 @@ port module Main exposing (main)
 -- incoming ones and registers the two task-port handlers.
 
 import Bytes exposing (Bytes)
+import Bytes.Decode
 import Json.Encode
 import Maybe
 import Platform
@@ -85,6 +86,16 @@ port shout : String -> Task Json.Encode.Value String
 port ticks : Task Json.Encode.Value Int
 
 
+-- `"abc"` as the last three bytes of `"--abc"`: a `Bytes` that is a window
+-- onto a larger buffer, the way `Bytes.Decode.bytes` and a Node `Buffer` make
+-- them. A port that copies the buffer rather than the window sends five bytes.
+abc : Bytes
+abc =
+    Bytes.fromString "--abc"
+        |> Bytes.Decode.decode (Bytes.Decode.map2 (\_ rest -> rest) (Bytes.Decode.bytes 2) (Bytes.Decode.bytes 3))
+        |> Maybe.withDefault Bytes.empty
+
+
 type alias Model =
     { got : Maybe In
     , bytes : Int
@@ -133,7 +144,7 @@ update msg model =
     when msg is
         Got incoming ->
             { model = { model | got = Just incoming }
-            , command = toHostBytes (Bytes.fromString "abc")
+            , command = toHostBytes abc
             }
 
         GotBytes raw ->

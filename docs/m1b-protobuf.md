@@ -4,7 +4,8 @@ Status: **survey §Q1–§Q9, written 2026-09-13; §Q7 decided the same day as
 D175–D179 (§Q10).** Steps 1–3 of §Q8 are §Q11–§Q13, all done: `core`'s `Bytes`
 defects, K5's table completed as D180–D182, and the runtime library
 `geng/protobuf` as D183–D184. §Q14 holds the runtime to a third corpus case,
-which found a fourth `Bytes` defect and a nesting cliff. Step 4, the `.proto`
+which found a fourth `Bytes` defect and a nesting cliff. §Q15 reproduces and
+fixes the two sites §Q11's audit registered. Step 4, the `.proto`
 parser, is next. §Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
@@ -483,7 +484,8 @@ characters.
 
 **An audit of every `.buffer` in the kernels** found two more sites of the same
 kind. Neither is reproduced and neither is protobuf's, so they are registered
-(`open-items.md`) rather than fixed here:
+(`open-items.md`) rather than fixed here. *Both were reproduced and fixed on
+2026-09-14, §Q15.*
 
 - `core`'s `Platform.js`, in five places, copies an outgoing or incoming `Bytes`
   with `value.buffer.slice()`. That copies the whole buffer and drops the view's
@@ -820,3 +822,47 @@ functions. K5's bullet now says so.
 existing digest moved: the fix is kernel JavaScript, which Core does not carry.
 `harness/wire.py`'s reports count 147 modules where they counted 144, the three
 new case modules. All seven gates pass, in 518 s.
+
+## Q15 · The audit's two other sites are real, and fixed — **2026-09-14**
+
+§Q11's audit registered two sites that drop a `Bytes` view's offset and length,
+not reproduced. Both reproduce on stock 0.6.6 (`core` 7.4.2, `node` 6.1.3), and
+both were in the fork unchanged.
+
+**Ports.** `Platform.js` copies a port's `Bytes` with `buffer.slice()` five
+times: flags, an outgoing port, an incoming port, and a task port's input and
+result. Each copy takes the whole buffer. A 3-byte `Bytes.Decode.bytes` slice of
+a 5-byte message leaves as the 5 bytes. A 2-byte window onto 10 bytes arrives in
+the program as 10. A Node `Buffer.from([4, 5])` arrives as 8,192 bytes, because
+Node allocates small `Buffer`s out of an 8 KiB pool. The tracker had nothing
+for it, so `docs/upstream/core-port-bytes-carry-the-whole-buffer.md` is a new
+report, and it names `core#137` as the same mistake in `flatten`.
+
+**The request body.** `HttpClient.js`'s `_HttpClient_prepBytes` builds a
+`Uint8Array` from the buffer alone, and both `withBytesBody` and the streaming
+`sendChunk` go through it. It was already upstream as
+[node#57](https://github.com/gren-lang/node/issues/57). Measured here, it leaks
+memory. Two bytes of `ChildProcess.run` stdout, sent as a body, put 8,192 bytes
+on the wire. Those included an earlier child's output, because `Buffer.concat`
+allocates from the same pool.
+
+**The fix**, in the fork's `core` and `node`. `Platform.js` gains
+`_Platform_copyBytes`, which slices `byteOffset` to `byteOffset + byteLength`,
+and the five sites call it. `_HttpClient_prepBytes` passes the offset and length
+to the `Uint8Array`. The stock reproductions, built by the fork, then give
+every expected row: six port rows, the slice body as its 3 bytes, and the child's
+2 bytes with nothing else.
+
+**What holds it.** No corpus case can, since a port and a request need a host.
+`bench/ports` now sends a `Decode.bytes` slice out and a window in, where it
+sent buffers the values owned before. The fork's output line is unchanged on the
+default and `GENG_CORE_PASSES=none` pipelines, each with and without
+`--optimize`. Stock's now differs in the two places the defect predicts:
+`toHostBytes 5 [45,45,97,98,99]`, and `note` `"6"` rather than `"4"`. The
+request body has no bench, so nothing holds it. It was checked with a scratch
+program against a local server, and is registered (`open-items.md`).
+
+**The gates.** All seven pass, in 531 s. `run.py` has 490 case-runs, 413 passing,
+19 diverging as recorded and 58 skipped. `core-golden.py` checks 75 items and no
+digest moved, because the fix is kernel JavaScript and Core does not carry it.
+`cache.py` checks 74 with no failures.

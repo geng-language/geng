@@ -3597,7 +3597,7 @@ referenced rather than repeated.
       time exists before step 5 generates `v5.proto`'s codec. §Q4's walker was
       1.2× CPython; the runtime does more per field (a closure per lookup, a
       record rebuilt per field). Measure over the 132 corpus modules at step 5.
-- [ ] **`Bytes` offsets dropped outside `Bytes`** (`m1b-protobuf.md` §Q11's
+- [x] **`Bytes` offsets dropped outside `Bytes`** (`m1b-protobuf.md` §Q11's
       audit, 2026-09-13, not reproduced). `core`'s `Platform.js` copies a port's
       or the flags' `Bytes` with `value.buffer.slice()` in five places, and
       `node`'s `HttpClient.js` sends a body as `new Uint8Array(bytes.buffer)`.
@@ -3617,11 +3617,15 @@ referenced rather than repeated.
       same `_HttpClient_prepBytes`. Measured here, it leaks memory: two bytes
       of `ChildProcess.run` stdout sent with `withBytesBody` put 8,192 bytes on
       the wire, including an earlier child's output (`password=hunter2`),
-      because `Buffer.concat` allocates from Node's pool. Neither is fixed in
-      the fork yet. The same reading cleared the other kernel `.buffer` uses in
+      because `Buffer.concat` allocates from Node's pool. The same reading cleared the other kernel `.buffer` uses in
       `core` 7.4.2 and `node` 6.1.3: `Bytes.fromString` and `Crypto`'s random
       bytes own exact buffers, `HttpClient`'s `res.arrayBuffer()` is fresh,
       and every other site passes `byteOffset` and `byteLength`.
+      *__Both fixed in the fork 2026-09-14__ (`m1b-protobuf.md` §Q15).
+      `Platform.js` copies the window in all five places, and `prepBytes`
+      passes the offset and length. `bench/ports` now crosses a slice both ways
+      and holds the port fix. Nothing holds the request body, because it has no
+      bench.*
 - [ ] **`@extern`, and the kernel splicer's deletion** (D45, `ffi.md` F7, D60).
       15 kernel `.js` files remain on 2026-09-13. The `@prim` groups still
       without table entries (`str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_`,

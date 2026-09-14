@@ -30,6 +30,13 @@ the lowering:
 declaration carries the absence and the backend spells it, and `run.js` checks
 that the handler really is called with `null`.
 
+Neither `Bytes` payload owns its buffer. `toHostBytes` sends `"abc"` as a
+`Bytes.Decode.bytes` slice of `"--abc"`, and `run.js` sends `[7, 8, 9, 10]` as
+a window onto six bytes. A port that copies the buffer rather than the window
+prints `toHostBytes 5` and makes `note` `"6"`. Stock does exactly that
+(`docs/upstream/core-port-bytes-carry-the-whole-buffer.md`,
+`docs/m1b-protobuf.md` §Q15).
+
 A `Bytes` payload is only sound at the top level of a port. Inside a record its
 encoder would have to produce a JSON value and `Basics.identity` does not, so
 there is no `Bytes` field in `Out`.
@@ -49,20 +56,28 @@ From this directory, with the fork built (`devbox run build` in
 `vendor/gren-lang/compiler`):
 
 ```bash
-export GREN_BIN=../../vendor/gren-lang/compiler/gren
+export GENG_BIN=../../vendor/gren-lang/compiler/geng
 APP=../../vendor/gren-lang/compiler/app
 
 node $APP make Main --output=out-core.js                                 # the fork
-GENG_CORE_PASSES=case,tailcall \
-    node $APP make Main --output=out-passes.js                           # the fork, both passes
+GENG_CORE_PASSES=none \
+    node $APP make Main --output=out-nopasses.js                         # the fork, no Core passes (D169)
 gren make Main --output=out-stock.js                                     # stock 0.6.6
 ```
 
-Each of those again with `--optimize`, and `node run.js out-*.js` for all six:
+`gren.json` pins the published `core` 7.4.2, which is stock's. To run the
+fork's own `core`, point `gren-lang/core` at
+`local:<repo>/vendor/gren-lang/core` in a copy of the project.
+
+Each of those again with `--optimize`, and `node run.js out-*.js` for all six.
+Every fork build prints this line:
 
 ```
 toHost {"count":2,"extra":"e","label":"hello","note":null,"ok":true,"ratio":1.5,"tags":["a","b"]} | toHostBytes 3 [97,98,99] | ticks input=null | toHost {"count":3,"extra":{"deep":[1,2]},"label":"AGAIN:7","note":"4","ok":true,"ratio":3.25,"tags":["world"]}
 ```
+
+Stock prints it with `toHostBytes 5 [45,45,97,98,99]` and `"note":"6"`, the
+two places the port defect above shows.
 
 Every field of the second `toHost` came back through a port: `count` and `ratio`
 out of the decoded array, `extra` is a raw `Value` that made the round trip,

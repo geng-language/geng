@@ -55,5 +55,7 @@ app.ports.toHost.subscribe((value) => {
 app.ports.toHostBytes.subscribe((view) => {
   const bytes = Array.from(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
   lines.push(`toHostBytes ${view.byteLength} [${bytes}]`);
-  app.ports.fromHostBytes.send(new DataView(new Uint8Array([7, 8, 9, 10]).buffer));
+  // [7, 8, 9, 10] as a window onto six bytes, so a port that copies the
+  // buffer rather than the window makes `note` "6" instead of "4".
+  app.ports.fromHostBytes.send(new DataView(new Uint8Array([0, 7, 8, 9, 10, 0]).buffer, 1, 4));
 });
