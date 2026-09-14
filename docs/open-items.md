@@ -3655,13 +3655,18 @@ referenced rather than repeated.
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either".
+- [ ] **A final pre-M2 review session with Gilbert**, after every item above is
+      done and before the BEAM survey starts. It is the same kind of session as
+      the 2026-09-13 review (`state-of-geng.md` §6): a whole-picture status,
+      checked against the tree, and read before M2 opens. Gilbert asked for it on
+      2026-09-14. M2 does not start without it.
 
 Allowed to run beside M2 rather than before it: the three package ports (D23),
 fdlibm (A9), and `geng/regex`'s survey.
 
 ### M2 — the BEAM survey
 
-M2 starts the way M1b's pieces did: a survey document that measures before the
+M2 opens only after the final pre-M2 review session above. It starts the way M1b's pieces did: a survey document that measures before the
 backend is designed. `gren-beam/prototype.md` survives for codegen (`DESIGN
 §4.2`); what it could not answer is how Geng code meets Erlang *processes*,
 because it predates D55, D71 and P3. `docs/state-of-geng.md` §5.6 has the shape

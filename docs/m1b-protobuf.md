@@ -1055,6 +1055,7 @@ session fixes the names and payloads.
 3. **Not upstream.** `failWith` and `decodeWithReason` are the fork's `core`
    only, and nothing is proposed to `gren-lang/core`.
 
-The bridge in §Q16.2 is the one design choice these answers leave to the
-session. Confirm it or replace it before writing the runtime's half.
+4. **The `String` bridge** of §Q16.2 is confirmed. The runtime writes each
+   `Rule` through `core`'s `String` reason and reads it back, and `core` keeps
+   `Decoder a` with no error parameter.
 
