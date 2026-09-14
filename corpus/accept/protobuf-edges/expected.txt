@@ -18,86 +18,90 @@ bool False = Bytes [0]
 float -0.0 = Bytes [0, 0, 0, 128]
 string U+1D11E = Bytes [240, 157, 132, 158]
 string U+FEFF a = Bytes [239, 187, 191, 97]
-read uint64 2^32 = Just 4294967296u64
-read uint64 2^35 = Just 34359738368u64
-read uint64 2^63 = Just 9223372036854775808u64
-read uint64 0x0123456789ABCDEF = Just 81985529216486895u64
-read int64 2^31 = Just 2147483648i64
-read int64 -2^31 - 1 = Just -2147483649i64
-read sint64 -2^31 - 1 = Just -2147483649i64
-read sint64 -0x0123456789ABCDEF = Just -81985529216486895i64
-read int32 of 2^32 + 5 = Just 5
-read uint32 of 2^32 + 5 = Just 5u32
-read sint32 of 2^64 - 2 = Just 2147483647
-read bool 2 = Just True
-read fixed32 1 = Just 1u32
-read sfixed32 -2^31 = Just -2147483648
-read fixed64 0x0123456789ABCDEF = Just 81985529216486895u64
-float, the least subnormal, read and written = Just (Bytes [1, 0, 0, 0])
-double, the least subnormal, read and written = Just (Bytes [1, 0, 0, 0, 0, 0, 0, 0])
-double infinity, read and written = Just (Bytes [0, 0, 0, 0, 0, 0, 240, 127])
-double NaN, read and written = Just (Bytes [0, 0, 0, 0, 0, 0, 248, 127])
-read string U+1D11E = Just "𝄞"
-read string U+FEFF a = Just [65279, 97]
-read string U+FFFF = Just [65535]
-read string of no bytes = Just ""
-read bytes of no bytes = Just (Bytes [])
-a string holding a surrogate = Nothing
-a string with an overlong NUL = Nothing
-a string past U+10FFFF = Nothing
-a double of seven bytes = Nothing
-nine bytes that all say another follows = Nothing
-packed fixed32 = Just [1u32, 4294967295u32]
-packed fixed32 of six bytes = refused
-a double alone, then packed = Just [1.0, 2.0]
-packed bools, and 2 is True = Just [True, False, True]
-packed enums, one unrecognized = Just [LevelOne, Level_Unrecognized 7]
-canonical, packed enums, one unrecognized = refused
+read uint64 2^32 = Ok 4294967296u64
+read uint64 2^35 = Ok 34359738368u64
+read uint64 2^63 = Ok 9223372036854775808u64
+read uint64 0x0123456789ABCDEF = Ok 81985529216486895u64
+read int64 2^31 = Ok 2147483648i64
+read int64 -2^31 - 1 = Ok -2147483649i64
+read sint64 -2^31 - 1 = Ok -2147483649i64
+read sint64 -0x0123456789ABCDEF = Ok -81985529216486895i64
+read int32 of 2^32 + 5 = Ok 5
+read uint32 of 2^32 + 5 = Ok 5u32
+read sint32 of 2^64 - 2 = Ok 2147483647
+read bool 2 = Ok True
+read fixed32 1 = Ok 1u32
+read sfixed32 -2^31 = Ok -2147483648
+read fixed64 0x0123456789ABCDEF = Ok 81985529216486895u64
+float, the least subnormal, read and written = Ok (Bytes [1, 0, 0, 0])
+double, the least subnormal, read and written = Ok (Bytes [1, 0, 0, 0, 0, 0, 0, 0])
+double infinity, read and written = Ok (Bytes [0, 0, 0, 0, 0, 0, 240, 127])
+double NaN, read and written = Ok (Bytes [0, 0, 0, 0, 0, 0, 248, 127])
+read string U+1D11E = Ok "𝄞"
+read string U+FEFF a = Ok [65279, 97]
+read string U+FFFF = Ok [65535]
+read string of no bytes = Ok ""
+read bytes of no bytes = Ok (Bytes [])
+a string holding a surrogate = Err { offset = 0, rule = NotUtf8 }
+a string with an overlong NUL = Err { offset = 0, rule = NotUtf8 }
+a string past U+10FFFF = Err { offset = 0, rule = NotUtf8 }
+a double of seven bytes = Err { offset = 7, rule = InputEnded }
+nine bytes that all say another follows = Err { offset = 9, rule = InputEnded }
+packed fixed32 = Ok [1u32, 4294967295u32]
+packed fixed32 of six bytes = refused { offset = 8, rule = InputEnded }
+packed fixed32 of six bytes, with more input after = refused { offset = 6, rule = PackedOverrunLength }
+canonical, packed bools holding 2 = refused { offset = 2, rule = NotCanonical (VarintOutOfRange 3) }
+a double alone, then packed = Ok [1.0, 2.0]
+packed bools, and 2 is True = Ok [True, False, True]
+packed enums, one unrecognized = Ok [LevelOne, Level_Unrecognized 7]
+canonical, packed enums, one unrecognized = refused { offset = 3, rule = UnrecognizedEnum 7 }
 packed sint64 either side of 32 bits = Bytes [42, 10, 128, 128, 128, 128, 16, 129, 128, 128, 128, 16]
-read them = Just [2147483648i64, -2147483649i64]
-a packed varint running past its length = refused
-a packed field cut short by the input = refused
-a repeated string sent as a varint = Just [Field { number = 9, value = Varint 1u64 }]
+read them = Ok [2147483648i64, -2147483649i64]
+a packed varint running past its length = refused { offset = 2, rule = PackedOverrunLength }
+a packed field cut short by the input = refused { offset = 6, rule = InputEnded }
+a repeated string sent as a varint = Ok [Field { number = 9, value = Varint 1u64 }]
 empty strings in a repeated string = Bytes [74, 0, 74, 0]
 map<sint32, string> in key order = Bytes [50, 5, 8, 1, 18, 1, 97, 50, 5, 8, 2, 18, 1, 98]
 map<uint64, bool> in unsigned order = Bytes [58, 4, 8, 1, 16, 1, 58, 13, 8, 128, 128, 128, 128, 128, 128, 128, 128, 128, 1, 16, 0]
 map<bool, Every> holding a default message = Bytes [66, 4, 8, 0, 18, 0]
-read the default message back = Just True
+read the default message back = Ok True
 map<string, int32> in codepoint order, which UTF-16 order is not = Bytes [106, 7, 10, 3, 239, 189, 161, 16, 1, 106, 8, 10, 4, 240, 159, 152, 128, 16, 2]
 canonical, that order = accepted
-canonical, UTF-16 order = refused
-a map entry holding an unknown field = Just (Dict { "a" = 0 })
-canonical, a map entry holding an unknown field = refused
-a map entry with its key twice = Just (Dict { "b" = 1 })
-one key in two entries: the last message wins whole = Just True
-one entry with its message value twice: merged = Just True
-a submessage longer than the message holding it = refused
+canonical, UTF-16 order = refused { offset = 10, rule = NotCanonical (MapOutOfOrder 13) }
+a map entry holding an unknown field = Ok (Dict { "a" = 0 })
+canonical, a map entry holding an unknown field = refused { offset = 5, rule = UnknownField { number = 3, wireType = 0 } }
+canonical, an int32 map value in five bytes of ones = refused { offset = 6, rule = NotCanonical (VarintOutOfRange 2) }
+a map entry with its key twice = Ok (Dict { "b" = 1 })
+one key in two entries: the last message wins whole = Ok True
+one entry with its message value twice: merged = Ok True
+a submessage longer than the message holding it = refused { offset = 2, rule = FieldsOverrunLength }
 the same, with the outer length right = accepted
-a group running past the submessage holding it = refused
-a group inside a group = Just [Field { number = 200, value = Group [Field { number = 201, value = Group [Field { number = 1, value = Varint 1u64 }] }] }]
-a group inside a group, written back = Just (Bytes [195, 12, 203, 12, 8, 1, 204, 12, 196, 12])
-a group never closed = refused
-an inner group closed with the outer's number = refused
-unknown fixed64, empty bytes and a ten-byte varint = Just [Field { number = 100, value = Fixed64 578437695752307201u64 }, Field { number = 101, value = Delimited (Bytes []) }, Field { number = 102, value = Varint 18446744073709551615u64 }]
-the same, written back = Just (Bytes [161, 6, 1, 2, 3, 4, 5, 6, 7, 8, 170, 6, 0, 176, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
-the largest field number = Just [Field { number = 536870911, value = Varint 1u64 }]
-the largest field number, written back = Just (Bytes [248, 255, 255, 255, 15, 1])
-a field number past the largest = refused
+a group running past the submessage holding it = refused { offset = 2, rule = FieldsOverrunLength }
+a group inside a group = Ok [Field { number = 200, value = Group [Field { number = 201, value = Group [Field { number = 1, value = Varint 1u64 }] }] }]
+a group inside a group, written back = Ok (Bytes [195, 12, 203, 12, 8, 1, 204, 12, 196, 12])
+a group never closed = refused { offset = 4, rule = InputEnded }
+an inner group closed with the outer's number = refused { offset = 4, rule = GroupEndMismatch { closed = 200, opened = 201 } }
+unknown fixed64, empty bytes and a ten-byte varint = Ok [Field { number = 100, value = Fixed64 578437695752307201u64 }, Field { number = 101, value = Delimited (Bytes []) }, Field { number = 102, value = Varint 18446744073709551615u64 }]
+the same, written back = Ok (Bytes [161, 6, 1, 2, 3, 4, 5, 6, 7, 8, 170, 6, 0, 176, 6, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
+the largest field number = Ok [Field { number = 536870911, value = Varint 1u64 }]
+the largest field number, written back = Ok (Bytes [248, 255, 255, 255, 15, 1])
+a field number past the largest = refused { offset = 0, rule = TagTooWide }
 decode, a tag in two bytes = accepted
-canonical, a tag in two bytes = refused
+canonical, a tag in two bytes = refused { offset = 0, rule = NotCanonical (NonMinimalVarint 1) }
 a length prefix of two bytes = Just (Bytes [90, 133, 1, 74, 130, 1])
 its whole length = 136
 read the long one back = True
 a message nested a hundred deep, written and read = True
-a message field twice: repeated fields concatenate = Just (Just [1u32, 2u32])
-a message field twice: unknown fields concatenate = Just (Bytes [90, 6, 160, 6, 5, 160, 6, 6])
-a oneof message twice: merged = Just True
-a oneof message, the scalar, the message: not merged = Just True
+a message field twice: repeated fields concatenate = Ok (Just [1u32, 2u32])
+a message field twice: unknown fields concatenate = Ok (Bytes [90, 6, 160, 6, 5, 160, 6, 6])
+a oneof message twice: merged = Ok True
+a oneof message, the scalar, the message: not merged = Ok True
 an optional enum holding its default is written = Bytes [80, 0]
 canonical, that = accepted
-an optional enum, unrecognized = Just (Just (Level_Unrecognized 9))
+an optional enum, unrecognized = Ok (Just (Level_Unrecognized 9))
 a float of -0.0 is written = Bytes [101, 0, 0, 0, 128]
 canonical, next present and empty = accepted
-canonical, an unknown field inside next = refused
-canonical, a double not packed = refused
+canonical, an unknown field inside next = refused { offset = 2, rule = UnknownField { number = 100, wireType = 0 } }
+canonical, a double not packed = refused { offset = 0, rule = NotCanonical (NotPacked 2) }
 canonical, a oneof scalar holding its default = accepted
+canonical, the oneof's message, then its scalar = refused { offset = 2, rule = NotCanonical (TwoOneofMembers { first = 14, second = 15 }) }

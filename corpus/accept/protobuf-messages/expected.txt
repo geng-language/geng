@@ -5,50 +5,63 @@ decode the sample's bytes = True
 canonical, the sample's bytes = True
 encode a child in the oneof and one in the repeated field = Bytes [50, 3, 10, 1, 99, 98, 3, 10, 1, 100]
 decode them = True
-unknown varint, fixed32 and bytes = Just [Field { number = 100, value = Varint 5u64 }, Field { number = 101, value = Fixed32 1u32 }, Field { number = 102, value = Delimited (Bytes [7, 8]) }]
-unknown fields, written back = Just (Bytes [10, 1, 97, 160, 6, 5, 173, 6, 1, 0, 0, 0, 178, 6, 2, 7, 8])
-an unknown field first is written last = Just (Bytes [10, 1, 97, 160, 6, 5])
-a string field sent as a varint = Just [Field { number = 1, value = Varint 5u64 }]
-a string field sent as a varint, written back = Just (Bytes [8, 5])
-an enum number the schema does not name = Just (Color_Unrecognized 7)
-an enum number the schema does not name, written back = Just (Bytes [16, 7])
-a negative enum number = Just (Color_Unrecognized -1)
-a negative enum number, written back = Just (Bytes [16, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
-a group = Just [Field { number = 200, value = Group [Field { number = 1, value = Varint 1u64 }] }]
-a group, written back = Just (Bytes [195, 12, 8, 1, 196, 12])
-a string twice: the last wins = Just "b"
-a message twice: merged = Just (Just (Shape_Point { unknown_fields = [], x = -1, y = 1 }))
-packed and unpacked in one message = Just [1, 2, 3, 4]
-two members of one oneof, written back = Just (Bytes [50, 0])
-a map key twice: the last wins = Just (Dict { "k" = 3 })
-a map entry with no value = Just (Dict { "k" = 0 })
-a map entry, value before key = Just (Dict { "k" = 2 })
-a map entry with no message value = Just (Dict { 5 = Shape_Point { unknown_fields = [], x = 0, y = 0 } })
+unknown varint, fixed32 and bytes = Ok [Field { number = 100, value = Varint 5u64 }, Field { number = 101, value = Fixed32 1u32 }, Field { number = 102, value = Delimited (Bytes [7, 8]) }]
+unknown fields, written back = Ok (Bytes [10, 1, 97, 160, 6, 5, 173, 6, 1, 0, 0, 0, 178, 6, 2, 7, 8])
+an unknown field first is written last = Ok (Bytes [10, 1, 97, 160, 6, 5])
+a string field sent as a varint = Ok [Field { number = 1, value = Varint 5u64 }]
+a string field sent as a varint, written back = Ok (Bytes [8, 5])
+an enum number the schema does not name = Ok (Color_Unrecognized 7)
+an enum number the schema does not name, written back = Ok (Bytes [16, 7])
+a negative enum number = Ok (Color_Unrecognized -1)
+a negative enum number, written back = Ok (Bytes [16, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
+a group = Ok [Field { number = 200, value = Group [Field { number = 1, value = Varint 1u64 }] }]
+a group, written back = Ok (Bytes [195, 12, 8, 1, 196, 12])
+a string twice: the last wins = Ok "b"
+a message twice: merged = Ok (Just (Shape_Point { unknown_fields = [], x = -1, y = 1 }))
+packed and unpacked in one message = Ok [1, 2, 3, 4]
+two members of one oneof, written back = Ok (Bytes [50, 0])
+a map key twice: the last wins = Ok (Dict { "k" = 3 })
+a map entry with no value = Ok (Dict { "k" = 0 })
+a map entry, value before key = Ok (Dict { "k" = 2 })
+a map entry with no message value = Ok (Dict { 5 = Shape_Point { unknown_fields = [], x = 0, y = 0 } })
 a map is written in key order, key and value both = Bytes [66, 5, 10, 1, 97, 16, 1, 66, 5, 10, 1, 98, 16, 0]
 a ratio of -0.0 is written = Bytes [105, 0, 0, 0, 0, 0, 0, 0, 128]
-a submessage cut short = refused
-an end-group with no start = refused
-an end-group for another field = refused
-field number 0 = refused
-wire type 6 = refused
-wire type 7 = refused
-a length past the end = refused
-a string that is not UTF-8 = refused
-a length of 2^64 - 1 = refused
+a submessage cut short = refused { offset = 4, rule = InputEnded }
+an end-group with no start = refused { offset = 0, rule = UnexpectedEndGroup 200 }
+an end-group for another field = refused { offset = 2, rule = GroupEndMismatch { closed = 201, opened = 200 } }
+field number 0 = refused { offset = 0, rule = FieldNumberZero }
+wire type 6 = refused { offset = 0, rule = ReservedWireType 6 }
+wire type 7 = refused { offset = 0, rule = ReservedWireType 7 }
+a length past the end = refused { offset = 3, rule = InputEnded }
+a string that is not UTF-8 = refused { offset = 2, rule = NotUtf8 }
+a length of 2^64 - 1 = refused { offset = 1, rule = LengthOutOfRange }
+a field number past 2^29 - 1 = refused { offset = 0, rule = TagTooWide }
+a submessage's field past its length = refused { offset = 2, rule = FieldsOverrunLength }
 decode, out of order = accepted
-canonical, out of order = refused
-canonical, a string twice = refused
-canonical, a default written = refused
+canonical, out of order = refused { offset = 2, rule = NotCanonical (FieldOutOfOrder { after = 2, number = 1 }) }
+canonical, a string twice = refused { offset = 3, rule = NotCanonical (FieldRepeated 1) }
+canonical, a message twice = refused { offset = 2, rule = NotCanonical (FieldRepeated 5) }
+canonical, a packed field twice = refused { offset = 3, rule = NotCanonical (FieldRepeated 3) }
+canonical, a oneof member twice = refused { offset = 3, rule = NotCanonical (FieldRepeated 7) }
+canonical, a default written = refused { offset = 0, rule = NotCanonical (DefaultWritten 2) }
+canonical, an empty string written = refused { offset = 0, rule = NotCanonical (DefaultWritten 1) }
+canonical, a default written after another field = refused { offset = 3, rule = NotCanonical (DefaultWritten 2) }
 canonical, an optional 0 written = accepted
 canonical, a ratio of -0.0 = accepted
-canonical, a ratio of 0.0 written = refused
+canonical, a ratio of 0.0 written = refused { offset = 0, rule = NotCanonical (DefaultWritten 13) }
 decode, a varint in two bytes = accepted
-canonical, a varint in two bytes = refused
-canonical, a varint in two bytes inside a submessage = refused
-canonical, a repeated number not packed = refused
-canonical, an empty packed field = refused
-canonical, an unknown field = refused
-canonical, an enum number the schema does not name = refused
-canonical, two members of one oneof = refused
+canonical, a varint in two bytes = refused { offset = 1, rule = NotCanonical (NonMinimalVarint 2) }
+canonical, a varint in two bytes inside a submessage = refused { offset = 3, rule = NotCanonical (NonMinimalVarint 1) }
+canonical, a length in two bytes = refused { offset = 1, rule = NotCanonical (NonMinimalVarint 1) }
+canonical, an enum whose high bits are not its sign = refused { offset = 1, rule = NotCanonical (VarintOutOfRange 2) }
+canonical, a repeated number not packed = refused { offset = 0, rule = NotCanonical (NotPacked 3) }
+canonical, an empty packed field = refused { offset = 0, rule = NotCanonical (EmptyPacked 3) }
+canonical, an unknown field = refused { offset = 0, rule = UnknownField { number = 100, wireType = 0 } }
+canonical, an enum number the schema does not name = refused { offset = 1, rule = UnrecognizedEnum 7 }
+canonical, two members of one oneof = refused { offset = 3, rule = NotCanonical (TwoOneofMembers { first = 7, second = 6 }) }
 canonical, a map in key order = accepted
-canonical, a map out of key order = refused
+canonical, a map out of key order = refused { offset = 7, rule = NotCanonical (MapOutOfOrder 8) }
+canonical, a map key twice = refused { offset = 7, rule = NotCanonical (MapOutOfOrder 8) }
+canonical, a map entry with no value = refused { offset = 0, rule = NotCanonical (MapEntryIncomplete 8) }
+canonical, a map entry, value before key = refused { offset = 4, rule = NotCanonical (FieldOutOfOrder { after = 2, number = 1 }) }
+canonical, a map value holding its default = accepted

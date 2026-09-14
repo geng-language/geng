@@ -6,16 +6,45 @@ module Case
 -- files
   0 Case
 
-accepted : (Maybe.Maybe a -> String.String)
+accepted : (Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> String.String)
 accepted =
   \result ->
     case
       result
     of
-      (Maybe.Just#0 _) ->
+      (Result.Ok#0 _) ->
         "accepted"
-      Maybe.Nothing#1 ->
-        "refused"
+      (Result.Err#1 error) ->
+        app
+          String.$i$Appendable$String$append
+          "refused "
+          app
+            access .inspect
+              record
+                .inspect =
+                  \$el ->
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "offset"
+                          .value =
+                            app
+                              access .inspect
+                                Inspect.$i$Inspect$Int
+                              access .offset
+                                $el
+                        record
+                          .name =
+                            "rule"
+                          .value =
+                            app
+                              access .inspect
+                                Protobuf.Rule.$i$Inspect$Rule
+                              access .rule
+                                $el
+            error
 
 
 edit : (({ byBool : Dict.Dict Basics.Bool Edges.Every, bySint : Dict.Dict Basics.Int String.String, byString : Dict.Dict String.String Basics.Int, byUint64 : Dict.Dict Basics.UInt64 Basics.Bool, choice : Maybe.Maybe Edges.Every_Choice, doubles : Array.Array Basics.Float, f : Basics.Float32, f32s : Array.Array Basics.UInt32, flags : Array.Array Basics.Bool, level : Maybe.Maybe Edges.Level, levels : Array.Array Edges.Level, names : Array.Array String.String, next : Maybe.Maybe Edges.Every, unknown_fields : Array.Array Protobuf.Unknown.Field, zigzags : Array.Array Basics.Int64 } -> { byBool : Dict.Dict Basics.Bool Edges.Every, bySint : Dict.Dict Basics.Int String.String, byString : Dict.Dict String.String Basics.Int, byUint64 : Dict.Dict Basics.UInt64 Basics.Bool, choice : Maybe.Maybe Edges.Every_Choice, doubles : Array.Array Basics.Float, f : Basics.Float32, f32s : Array.Array Basics.UInt32, flags : Array.Array Basics.Bool, level : Maybe.Maybe Edges.Level, levels : Array.Array Edges.Level, names : Array.Array String.String, next : Maybe.Maybe Edges.Every, unknown_fields : Array.Array Protobuf.Unknown.Field, zigzags : Array.Array Basics.Int64 }) -> Edges.Every)
@@ -68,7 +97,7 @@ canonical =
           Case.fromInts
           ints
 
-decode : (Array.Array Basics.Int -> Maybe.Maybe Edges.Every)
+decode : (Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } Edges.Every)
 decode =
   \ints ->
     app
@@ -83,10 +112,34 @@ decodesTo =
   \expected, ints ->
     app
       witapp
-        Inspect.$i$Inspect$Maybe$inspect
+        Inspect.$i$Inspect$Result$inspect
+        record
+          .inspect =
+            \$el ->
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "offset"
+                    .value =
+                      app
+                        access .inspect
+                          Inspect.$i$Inspect$Int
+                        access .offset
+                          $el
+                  record
+                    .name =
+                      "rule"
+                    .value =
+                      app
+                        access .inspect
+                          Protobuf.Rule.$i$Inspect$Rule
+                        access .rule
+                          $el
         Inspect.$i$Inspect$Bool
       app
-        Maybe.map
+        Result.map
         \v ->
           app
             Edges.$i$Eq$Every$eq
@@ -96,15 +149,32 @@ decodesTo =
           Case.decode
           ints
 
-field : ((Edges.Every -> a), Array.Array Basics.Int -> Maybe.Maybe a)
+field : ((Edges.Every -> a), Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
 field =
   \get, ints ->
     app
-      Maybe.map
+      Result.map
       get
       app
         Case.decode
         ints
+
+holds : forall a. (Basics.Eq a) => (a, Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a -> Basics.Bool)
+holds =
+  \wit $w0 ->
+    \expected, result ->
+      case
+        result
+      of
+        (Result.Ok#0 value) ->
+          app
+            access .eq
+              $w0
+            value
+            expected
+        (Result.Err#1 _) ->
+          Basics.False#1
+
 
 long : Edges.Every
 long =
@@ -147,7 +217,7 @@ nested =
         1i32
         depth
 
-read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Maybe.Maybe a)
+read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)
 read =
   \decoder, ints ->
     app
@@ -162,10 +232,34 @@ again =
   \decoder, encoder, ints ->
     app
       witapp
-        Inspect.$i$Inspect$Maybe$inspect
+        Inspect.$i$Inspect$Result$inspect
+        record
+          .inspect =
+            \$el ->
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "offset"
+                    .value =
+                      app
+                        access .inspect
+                          Inspect.$i$Inspect$Int
+                        access .offset
+                          $el
+                  record
+                    .name =
+                      "rule"
+                    .value =
+                      app
+                        access .inspect
+                          Protobuf.Rule.$i$Inspect$Rule
+                        access .rule
+                          $el
         Bytes.$i$Inspect$Bytes
       app
-        Maybe.map
+        Result.map
         app
           Protobuf.Encode.encode
           encoder
@@ -179,12 +273,36 @@ codepoints =
   \ints ->
     app
       witapp
-        Inspect.$i$Inspect$Maybe$inspect
+        Inspect.$i$Inspect$Result$inspect
+        record
+          .inspect =
+            \$el ->
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "offset"
+                    .value =
+                      app
+                        access .inspect
+                          Inspect.$i$Inspect$Int
+                        access .offset
+                          $el
+                  record
+                    .name =
+                      "rule"
+                    .value =
+                      app
+                        access .inspect
+                          Protobuf.Rule.$i$Inspect$Rule
+                        access .rule
+                          $el
         witapp
           Inspect.$i$Inspect$Array
           Inspect.$i$Inspect$Int
       app
-        Maybe.map
+        Result.map
         \s ->
           app
             Array.map
@@ -202,10 +320,34 @@ rewrite =
   \ints ->
     app
       witapp
-        Inspect.$i$Inspect$Maybe$inspect
+        Inspect.$i$Inspect$Result$inspect
+        record
+          .inspect =
+            \$el ->
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "offset"
+                    .value =
+                      app
+                        access .inspect
+                          Inspect.$i$Inspect$Int
+                        access .offset
+                          $el
+                  record
+                    .name =
+                      "rule"
+                    .value =
+                      app
+                        access .inspect
+                          Protobuf.Rule.$i$Inspect$Rule
+                        access .rule
+                          $el
         Bytes.$i$Inspect$Bytes
       app
-        Maybe.map
+        Result.map
         app
           Protobuf.Encode.encode
           Edges.encodeEvery
@@ -405,7 +547,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$UInt64
           app
             Case.read
@@ -422,7 +588,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$UInt64
           app
             Case.read
@@ -440,7 +630,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$UInt64
           app
             Case.read
@@ -462,7 +676,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$UInt64
           app
             Case.read
@@ -483,7 +721,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Int64
           app
             Case.read
@@ -500,7 +762,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Int64
           app
             Case.read
@@ -522,7 +808,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Int64
           app
             Case.read
@@ -539,7 +849,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Int64
           app
             Case.read
@@ -560,7 +894,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Int
           app
             Case.read
@@ -577,7 +935,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$UInt32
           app
             Case.read
@@ -594,7 +976,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Int
           app
             Case.read
@@ -616,7 +1022,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Bool
           app
             Case.read
@@ -629,7 +1059,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$UInt32
           app
             Case.read
@@ -645,7 +1099,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Int
           app
             Case.read
@@ -661,7 +1139,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$UInt64
           app
             Case.read
@@ -745,7 +1247,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$String
           app
             Case.read
@@ -782,7 +1308,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$String
           app
             Case.read
@@ -794,7 +1344,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Bytes.$i$Inspect$Bytes
           app
             Case.read
@@ -806,7 +1380,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$String
           app
             Case.read
@@ -821,7 +1419,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$String
           app
             Case.read
@@ -835,7 +1457,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$String
           app
             Case.read
@@ -851,7 +1497,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$Float
           app
             Case.read
@@ -870,7 +1540,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             Inspect.$i$Inspect$UInt64
           app
             Case.read
@@ -891,7 +1585,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Inspect.$i$Inspect$UInt32
@@ -935,11 +1653,64 @@ results =
               0i32
     record
       .name =
+        "packed fixed32 of six bytes, with more input after"
+      .value =
+        app
+          Case.accepted
+          app
+            Case.decode
+            array
+              10i32
+              6i32
+              1i32
+              0i32
+              0i32
+              0i32
+              2i32
+              0i32
+              0i32
+              0i32
+    record
+      .name =
+        "canonical, packed bools holding 2"
+      .value =
+        app
+          Case.canonical
+          array
+            26i32
+            1i32
+            2i32
+    record
+      .name =
         "a double alone, then packed"
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Inspect.$i$Inspect$Float
@@ -979,7 +1750,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Inspect.$i$Inspect$Bool
@@ -1005,7 +1800,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Edges.$i$Inspect$Level
@@ -1054,7 +1873,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Inspect.$i$Inspect$Int64
@@ -1115,7 +1958,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Protobuf.Unknown.$i$Inspect$Field
@@ -1309,7 +2176,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Dict.$i$Inspect$Dict
               Inspect.$i$Inspect$String
@@ -1348,11 +2239,53 @@ results =
             1i32
     record
       .name =
+        "canonical, an int32 map value in five bytes of ones"
+      .value =
+        app
+          Case.canonical
+          array
+            106i32
+            9i32
+            10i32
+            1i32
+            97i32
+            16i32
+            255i32
+            255i32
+            255i32
+            255i32
+            15i32
+    record
+      .name =
         "a map entry with its key twice"
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Dict.$i$Inspect$Dict
               Inspect.$i$Inspect$String
@@ -1521,7 +2454,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Protobuf.Unknown.$i$Inspect$Field
@@ -1592,7 +2549,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Protobuf.Unknown.$i$Inspect$Field
@@ -1663,7 +2644,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Array
               Protobuf.Unknown.$i$Inspect$Field
@@ -1772,8 +2777,9 @@ results =
           Inspect.$i$Inspect$Bool$inspect
           app
             witapp
-              Maybe.$i$Eq$Maybe$eq
+              Case.holds
               Edges.$i$Eq$Every
+            Case.long
             app
               Protobuf.Decode.decode
               Edges.decodeEvery
@@ -1781,8 +2787,6 @@ results =
                 Protobuf.Encode.encode
                 Edges.encodeEvery
                 Case.long
-            Maybe.Just#0
-              Case.long
     record
       .name =
         "a message nested a hundred deep, written and read"
@@ -1791,8 +2795,11 @@ results =
           Inspect.$i$Inspect$Bool$inspect
           app
             witapp
-              Maybe.$i$Eq$Maybe$eq
+              Case.holds
               Edges.$i$Eq$Every
+            app
+              Case.nested
+              100i32
             app
               Protobuf.Decode.decode
               Edges.decodeEvery
@@ -1802,17 +2809,37 @@ results =
                 app
                   Case.nested
                   100i32
-            Maybe.Just#0
-              app
-                Case.nested
-                100i32
     record
       .name =
         "a message field twice: repeated fields concatenate"
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Maybe
               witapp
@@ -1970,7 +2997,31 @@ results =
       .value =
         app
           witapp
-            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$Result$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "offset"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .offset
+                              $el
+                      record
+                        .name =
+                          "rule"
+                        .value =
+                          app
+                            access .inspect
+                              Protobuf.Rule.$i$Inspect$Rule
+                            access .rule
+                              $el
             witapp
               Inspect.$i$Inspect$Maybe
               Edges.$i$Inspect$Level
@@ -2046,4 +3097,15 @@ results =
           array
             120i32
             0i32
+    record
+      .name =
+        "canonical, the oneof's message, then its scalar"
+      .value =
+        app
+          Case.canonical
+          array
+            114i32
+            0i32
+            120i32
+            1i32
 

@@ -948,7 +948,7 @@ decodeEvery =
             10i32 ->
               Maybe.Just#0
                 app
-                  Protobuf.Decode.field
+                  Protobuf.Decode.optional
                   Edges.decodeLevel
                   \v, $1 ->
                     case
@@ -1033,54 +1033,60 @@ decodeEvery =
             14i32 ->
               Maybe.Just#0
                 app
-                  Protobuf.Decode.merge
-                  Edges.decodeEvery
-                  \$0 ->
-                    case
-                      $0
-                    of
-                      (Edges.Every#0 m) ->
-                        case
-                          access .choice
-                            m
-                        of
-                          (Maybe.Just#0 (Edges.Every_Child#0 v)) ->
-                            Maybe.Just#0
-                              v
-                          _ ->
-                            Maybe.Nothing#1
-
-
-                  \v, $1 ->
-                    case
-                      $1
-                    of
-                      (Edges.Every#0 m) ->
-                        Edges.Every#0
-                          update
-                            m
-                            .choice =
+                  Protobuf.Decode.oneof
+                  0i32
+                  app
+                    Protobuf.Decode.merge
+                    Edges.decodeEvery
+                    \$0 ->
+                      case
+                        $0
+                      of
+                        (Edges.Every#0 m) ->
+                          case
+                            access .choice
+                              m
+                          of
+                            (Maybe.Just#0 (Edges.Every_Child#0 v)) ->
                               Maybe.Just#0
-                                Edges.Every_Child#0
-                                  v
+                                v
+                            _ ->
+                              Maybe.Nothing#1
+
+
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Edges.Every#0 m) ->
+                          Edges.Every#0
+                            update
+                              m
+                              .choice =
+                                Maybe.Just#0
+                                  Edges.Every_Child#0
+                                    v
 
             15i32 ->
               Maybe.Just#0
                 app
-                  Protobuf.Decode.field
-                  Protobuf.Decode.sint32
-                  \v, $1 ->
-                    case
-                      $1
-                    of
-                      (Edges.Every#0 m) ->
-                        Edges.Every#0
-                          update
-                            m
-                            .choice =
-                              Maybe.Just#0
-                                Edges.Every_Number#1
-                                  v
+                  Protobuf.Decode.oneof
+                  0i32
+                  app
+                    Protobuf.Decode.field
+                    Protobuf.Decode.sint32
+                    \v, $1 ->
+                      case
+                        $1
+                      of
+                        (Edges.Every#0 m) ->
+                          Edges.Every#0
+                            update
+                              m
+                              .choice =
+                                Maybe.Just#0
+                                  Edges.Every_Number#1
+                                    v
 
             _ ->
               Maybe.Nothing#1

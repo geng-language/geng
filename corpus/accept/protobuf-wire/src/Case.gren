@@ -11,6 +11,9 @@ goes wrong -- the high bit of each width, a negative `int32`, which proto3
 writes in ten bytes so that an `int64` reader sees the same number, ZigZag at
 both ends, and D2's types at the top of their ranges.
 
+A value that is refused says where and why (D187, §Q16): the offset of the
+varint that is too long, of the byte after the value, or of the input's end.
+
 -}
 
 import Bytes exposing (Bytes)
@@ -29,7 +32,7 @@ write encoder value =
     inspect (Encode.encode encoder value)
 
 
-read : Decode.Decoder a -> Array Int -> Maybe a
+read : Decode.Decoder a -> Array Int -> Result Decode.Error a
 read decoder ints =
     Decode.decode decoder (fromInts ints)
 

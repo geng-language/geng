@@ -170,7 +170,7 @@ decodeEvery =
                         Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.string (\(Every m) -> m.names) (\v (Every m) -> Every { m | names = v }))
 
                     10 ->
-                        Maybe.Just (Protobuf.Decode.field decodeLevel (\v (Every m) -> Every { m | level = Maybe.Just v }))
+                        Maybe.Just (Protobuf.Decode.optional decodeLevel (\v (Every m) -> Every { m | level = Maybe.Just v }))
 
                     11 ->
                         Maybe.Just (Protobuf.Decode.merge decodeEvery (\(Every m) -> m.next) (\v (Every m) -> Every { m | next = Maybe.Just v }))
@@ -183,20 +183,22 @@ decodeEvery =
 
                     14 ->
                         Maybe.Just
-                            (Protobuf.Decode.merge decodeEvery
-                                (\(Every m) ->
-                                    when m.choice is
-                                        Maybe.Just (Every_Child v) ->
-                                            Maybe.Just v
+                            (Protobuf.Decode.oneof 0
+                                (Protobuf.Decode.merge decodeEvery
+                                    (\(Every m) ->
+                                        when m.choice is
+                                            Maybe.Just (Every_Child v) ->
+                                                Maybe.Just v
 
-                                        _ ->
-                                            Maybe.Nothing
+                                            _ ->
+                                                Maybe.Nothing
+                                    )
+                                    (\v (Every m) -> Every { m | choice = Maybe.Just (Every_Child v) })
                                 )
-                                (\v (Every m) -> Every { m | choice = Maybe.Just (Every_Child v) })
                             )
 
                     15 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Every m) -> Every { m | choice = Maybe.Just (Every_Number v) }))
+                        Maybe.Just (Protobuf.Decode.oneof 0 (Protobuf.Decode.field Protobuf.Decode.sint32 (\v (Every m) -> Every { m | choice = Maybe.Just (Every_Number v) })))
 
                     _ ->
                         Maybe.Nothing

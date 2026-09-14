@@ -11,6 +11,11 @@ kept and written back. Then the malformed inputs no reader may accept, and
 then `canonical`, which refuses the rows of §Q2's table that a plain decode
 accepts.
 
+A refusal says where and why (D187, §Q16): the offset of what broke the rule,
+and the `Protobuf.Rule` it broke. For `canonical`, that is the field whose tag
+is out of order, repeated, a second `oneof` member or a written default, or the
+varint that is longer than it needs.
+
 Every byte below is from protobuf's encoding specification, worked by hand. A
 tag is `number << 3 | wire type`: `10` is field 1 length-delimited, `16` field 2
 varint, `160, 6` field 100 varint.
@@ -31,7 +36,7 @@ fromInts ints =
     Bytes.Encode.encode (Bytes.Encode.sequence (Array.map Bytes.Encode.unsignedInt8 ints))
 
 
-decode : Array Int -> Maybe Shape
+decode : Array Int -> Result Decode.Error Shape
 decode ints =
     Decode.decode Demo.decodeShape (fromInts ints)
 
@@ -39,17 +44,28 @@ decode ints =
 {-| Decoded, then written back. -}
 rewrite : Array Int -> String
 rewrite ints =
-    inspect (Maybe.map (Encode.encode Demo.encodeShape) (decode ints))
+    inspect (Result.map (Encode.encode Demo.encodeShape) (decode ints))
 
 
-accepted : Maybe a -> String
+accepted : Result Decode.Error a -> String
 accepted result =
     when result is
-        Just _ ->
+        Ok _ ->
             "accepted"
 
-        Nothing ->
-            "refused"
+        Err error ->
+            "refused " ++ inspect error
+
+
+{-| Whether a result is a success holding this value. -}
+holds : Eq a => a -> Result Decode.Error a -> Bool
+holds expected result =
+    when result is
+        Ok value ->
+            value == expected
+
+        Err _ ->
+            False
 
 
 canonical : Array Int -> String
@@ -95,9 +111,9 @@ family =
     edit (\s -> { s | body = Just (Shape_Child (named "c")), children = [ named "d" ] })
 
 
-field : (Shape -> a) -> Array Int -> Maybe a
+field : (Shape -> a) -> Array Int -> Result Decode.Error a
 field get ints =
-    Maybe.map get (decode ints)
+    Result.map get (decode ints)
 
 
 unknowns : Shape -> Array Protobuf.Unknown.Field
@@ -108,12 +124,12 @@ unknowns (Shape s) =
 results : Array { name : String, value : String }
 results =
     [ { name = "encode the default", value = inspect (Encode.encode Demo.encodeShape Demo.defaultShape) }
-    , { name = "decode no bytes", value = inspect (decode [] == Just Demo.defaultShape) }
+    , { name = "decode no bytes", value = inspect (holds Demo.defaultShape (decode [])) }
     , { name = "encode the sample", value = inspect (Encode.encode Demo.encodeShape sample) }
-    , { name = "decode the sample's bytes", value = inspect (decode sampleBytes == Just sample) }
-    , { name = "canonical, the sample's bytes", value = inspect (Decode.canonical Demo.decodeShape Demo.encodeShape (fromInts sampleBytes) == Just sample) }
+    , { name = "decode the sample's bytes", value = inspect (holds sample (decode sampleBytes)) }
+    , { name = "canonical, the sample's bytes", value = inspect (holds sample (Decode.canonical Demo.decodeShape Demo.encodeShape (fromInts sampleBytes))) }
     , { name = "encode a child in the oneof and one in the repeated field", value = inspect (Encode.encode Demo.encodeShape family) }
-    , { name = "decode them", value = inspect (decode [ 50, 3, 10, 1, 99, 98, 3, 10, 1, 100 ] == Just family) }
+    , { name = "decode them", value = inspect (holds family (decode [ 50, 3, 10, 1, 99, 98, 3, 10, 1, 100 ])) }
 
     -- what the schema does not name
     , { name = "unknown varint, fixed32 and bytes", value = inspect (field unknowns [ 10, 1, 97, 160, 6, 5, 173, 6, 1, 0, 0, 0, 178, 6, 2, 7, 8 ]) }
@@ -150,18 +166,27 @@ results =
     , { name = "a length past the end", value = accepted (decode [ 10, 5, 97 ]) }
     , { name = "a string that is not UTF-8", value = accepted (decode [ 10, 1, 255 ]) }
     , { name = "a length of 2^64 - 1", value = accepted (decode [ 10, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1 ]) }
+    , { name = "a field number past 2^29 - 1", value = accepted (decode [ 128, 128, 128, 128, 16, 1 ]) }
+    , { name = "a submessage's field past its length", value = accepted (decode [ 42, 2, 8, 129, 1 ]) }
 
     -- `canonical`, against §Q2's table
     , { name = "decode, out of order", value = accepted (decode [ 16, 1, 10, 1, 97 ]) }
     , { name = "canonical, out of order", value = canonical [ 16, 1, 10, 1, 97 ] }
     , { name = "canonical, a string twice", value = canonical [ 10, 1, 97, 10, 1, 98 ] }
+    , { name = "canonical, a message twice", value = canonical [ 42, 0, 42, 0 ] }
+    , { name = "canonical, a packed field twice", value = canonical [ 26, 1, 1, 26, 1, 2 ] }
+    , { name = "canonical, a oneof member twice", value = canonical [ 58, 1, 98, 58, 1, 99 ] }
     , { name = "canonical, a default written", value = canonical [ 16, 0 ] }
+    , { name = "canonical, an empty string written", value = canonical [ 10, 0 ] }
+    , { name = "canonical, a default written after another field", value = canonical [ 10, 1, 97, 16, 0 ] }
     , { name = "canonical, an optional 0 written", value = canonical [ 32, 0 ] }
     , { name = "canonical, a ratio of -0.0", value = canonical [ 105, 0, 0, 0, 0, 0, 0, 0, 128 ] }
     , { name = "canonical, a ratio of 0.0 written", value = canonical [ 105, 0, 0, 0, 0, 0, 0, 0, 0 ] }
     , { name = "decode, a varint in two bytes", value = accepted (decode [ 16, 129, 0 ]) }
     , { name = "canonical, a varint in two bytes", value = canonical [ 16, 129, 0 ] }
     , { name = "canonical, a varint in two bytes inside a submessage", value = canonical [ 42, 3, 8, 129, 0 ] }
+    , { name = "canonical, a length in two bytes", value = canonical [ 10, 129, 0, 97 ] }
+    , { name = "canonical, an enum whose high bits are not its sign", value = canonical [ 16, 129, 128, 128, 128, 16 ] }
     , { name = "canonical, a repeated number not packed", value = canonical [ 24, 1 ] }
     , { name = "canonical, an empty packed field", value = canonical [ 26, 0 ] }
     , { name = "canonical, an unknown field", value = canonical [ 160, 6, 5 ] }
@@ -169,4 +194,8 @@ results =
     , { name = "canonical, two members of one oneof", value = canonical [ 58, 1, 98, 50, 0 ] }
     , { name = "canonical, a map in key order", value = canonical [ 66, 5, 10, 1, 97, 16, 1, 66, 5, 10, 1, 98, 16, 0 ] }
     , { name = "canonical, a map out of key order", value = canonical [ 66, 5, 10, 1, 98, 16, 0, 66, 5, 10, 1, 97, 16, 1 ] }
+    , { name = "canonical, a map key twice", value = canonical [ 66, 5, 10, 1, 107, 16, 2, 66, 5, 10, 1, 107, 16, 3 ] }
+    , { name = "canonical, a map entry with no value", value = canonical [ 66, 3, 10, 1, 107 ] }
+    , { name = "canonical, a map entry, value before key", value = canonical [ 66, 5, 16, 2, 10, 1, 107 ] }
+    , { name = "canonical, a map value holding its default", value = canonical [ 66, 5, 10, 1, 107, 16, 0 ] }
     ]

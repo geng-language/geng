@@ -3579,11 +3579,13 @@ referenced rather than repeated.
       front end.*
       *2026-09-14: D185 puts the generator in the front end, and D186 scopes
       step 4's parser to accept `map` and refuse `import` (§Q10).*
+      *2026-09-14, §Q16: D187 is done. A failed decode says where and why, and
+      `canonical` names the rule. Next is step 4.*
 - [ ] **`geng protobuf` refuses `import`** (D186). An import path, file
       resolution and one module per imported file, with K5's `import` row and
       the well-known types behind it. Not needed for `v5.proto`; wanted before
       user schemas (§Q8 step 7) are more than one file.
-- [ ] **`geng/protobuf` cannot say why a decode failed** (`m1b-protobuf.md`
+- [x] **`geng/protobuf` cannot say why a decode failed** (`m1b-protobuf.md`
       §Q13). *__Planned 2026-09-14 as D187__ (§Q16), for the next session and
       ahead of step 4. `core` gains `Bytes.Decode.failWith` and
       `decodeWithReason`, and the runtime names each rule it fails on.* `Bytes.Decode.decode` answers `Maybe`, so `decode` and `canonical`
@@ -3591,6 +3593,14 @@ referenced rather than repeated.
       messages remain the reference for §B7's table. Wants either a `core`
       addition or a `Result` threaded through the runtime, decided when step 6's
       Core layer shows what M2 needs.
+      *__Done 2026-09-14__ (§Q16.4). `decode` and `canonical` answer
+      `Result Protobuf.Decode.Error a`, an offset and a `Protobuf.Rule.Rule`.
+      `canonical` names which of C10's rules a refused input breaks, by reading
+      it once more with the rules checked field by field, which needed the
+      decoder to know `optional` and `oneof` members: two new functions,
+      `Protobuf.Decode.optional` and `oneof`. `accept/bytes-decode-reason` is
+      new, and the three protobuf cases' refusal rows name offset and rule. A
+      successful decode costs under 1% more (`bench/protobuf-decode`).*
 - [ ] **A message nested a few hundred deep fails, and where depends on the JIT**
       (`m1b-protobuf.md` §Q14.2, measured 2026-09-14 on `geng-hs`). Cold,
       `decode` answers `Nothing` at 700 deep and `encode` crashes the program at
@@ -3601,10 +3611,29 @@ referenced rather than repeated.
       before M4's compiler is a Core input: a runtime that does not recurse per
       message, or a fixed depth limit that Core is held to, as C++ and Go have
       (not measured here).
+      *Since D187 (§Q16.4), `decode` answers `Err { offset = 0, rule =
+      StackExhausted }` rather than `Nothing`, so a deep message can be told
+      from a malformed one. `Bytes.Decode.decodeWithReason` tells the two
+      `RangeError`s apart by V8's message. `encode` and `==` still crash.*
+- [ ] **A signalling-NaN `float` does not survive a read and a write**
+      (`m1b-protobuf.md` §Q16.4, measured 2026-09-14 on `geng-hs`, node 22,
+      x86-64). A `float` field holding `0x7F800001` decodes and encodes as
+      `0x7FC00001`: the quiet bit is set on the way through the JavaScript
+      number `Float32.fromBits` returns. `canonical` therefore refuses a valid
+      message, as `ReencodingDiffers` at the float's third byte, and a
+      read-modify-write changes the bits. A `double` holding `0x7FF0000000000001`
+      comes back unchanged. ECMAScript leaves a NaN's bits to the
+      implementation, so this is D2's `Float32` on JS, not something to report
+      upstream, and no corpus row pins it. Wants a decision on whether a
+      `Float32` on JS carries its bits, before a user schema's floats are
+      promised to round-trip.
 - [ ] **`geng/protobuf`'s speed is unmeasured** (§Q13). Nothing large enough to
       time exists before step 5 generates `v5.proto`'s codec. §Q4's walker was
       1.2× CPython; the runtime does more per field (a closure per lookup, a
       record rebuilt per field). Measure over the 132 corpus modules at step 5.
+      *One number exists since D187 (`bench/protobuf-decode`): a 185 KB `Demo`
+      message decodes in about 44 ms, 4.2 MB/s, and `canonical` takes about
+      102 ms. It was taken to time D187's cost, not the runtime's speed.*
 - [x] **`Bytes` offsets dropped outside `Bytes`** (`m1b-protobuf.md` §Q11's
       audit, 2026-09-13, not reproduced). `core`'s `Platform.js` copies a port's
       or the flags' `Bytes` with `value.buffer.slice()` in five places, and

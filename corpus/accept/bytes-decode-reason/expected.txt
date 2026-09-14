@@ -1,0 +1,21 @@
+a success = Ok 7
+failWith before any read = Err { offset = 0, reason = "nothing read" }
+failWith after a read = Err { offset = 1, reason = "after one byte" }
+failWith inside andThen = Err { offset = 1, reason = "no distance has tag 7" }
+the known tag = Ok "meters"
+failWith three bytes in, two andThens deep = Err { offset = 3, reason = "then 2" }
+failWith inside a loop = Err { offset = 3, reason = "0xFF before the zero" }
+the loop, to its zero = Ok 3
+the input ended: four bytes wanted, two there = Err { offset = 2, reason = "the input ended" }
+the input ended: four bytes wanted at 1, two there = Err { offset = 3, reason = "the input ended" }
+the input ended: bytes 5 of two = Err { offset = 2, reason = "the input ended" }
+the input ended: nothing there = Err { offset = 0, reason = "the input ended" }
+fail = Err { offset = 1, reason = "Bytes.Decode.fail" }
+a string that is not UTF-8, at its first byte = Err { offset = 1, reason = "not UTF-8" }
+a string that is = Ok "ab"
+bytes of a negative length = Err { offset = 1, reason = "a negative length" }
+a slice counts from its own start = Err { offset = 1, reason = "in the slice" }
+a slice ends at its own end = Err { offset = 3, reason = "the input ended" }
+decode, after failWith = Nothing
+decode, after the input ended = Nothing
+decode, a string that is not UTF-8 = Nothing

@@ -359,6 +359,8 @@ class GengHaskell(GrenJsTarget):
             # `protobuf-runtime` is `packages/protobuf` in the project shell
             # (`LOCAL_PACKAGES`), which stock's shell does not have and could
             # not build (`m1b-protobuf.md` §Q13).
+            # `bytes-decode-reason` is D187's `Bytes.Decode.failWith` and
+            # `decodeWithReason` (§Q16), which are the fork's `core` only.
             features={
                 "task-bracket",
                 "task-race",
@@ -372,6 +374,7 @@ class GengHaskell(GrenJsTarget):
                 "ascii-module-names",
                 "constrained-binding-monomorphic",
                 "protobuf-runtime",
+                "bytes-decode-reason",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

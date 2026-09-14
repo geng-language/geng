@@ -3,9 +3,12 @@ module Protobuf.Wire exposing
     , Varint
     , decodeUnknown
     , encodeUnknown
+    , error
+    , failWith
     , fixed64
     , fromUInt64
     , key
+    , minimalSize
     , toUInt64
     , varint
     , varint32
@@ -22,6 +25,11 @@ A varint is carried as two `Int`s, its low and high 32 bits, rather than as a
 none of those has a high half; a `UInt64` is a JavaScript `BigInt` (D74), so it
 is made only by the decoders that answer one.
 
+A failure is a `Protobuf.Rule.Rule` carried through `Bytes.Decode.failWith`'s
+`String` (D187, `m1b-protobuf.md` §Q16), because `core` cannot name protobuf's
+rules. `failWith` writes the rule and how many bytes back its offset is, and
+`error` reads the two back.
+
 -}
 
 import Array.Builder
@@ -29,9 +37,329 @@ import Bitwise
 import Bytes exposing (Bytes, Endianness(..))
 import Bytes.Decode as D
 import Bytes.Encode as E
+import Protobuf.Rule exposing (Canonical(..), Rule(..))
 import Protobuf.Unknown as Unknown
 import UInt32
 import UInt64
+
+
+-- FAILING
+
+
+{-| Fail with a rule, at an offset `back` bytes before the one the decoder has
+reached: a rule is found after the thing that breaks it has been read, and the
+offset names where that thing began.
+-}
+failWith : Int -> Rule -> D.Decoder a
+failWith back rule =
+    D.failWith (prefix ++ String.fromInt back ++ " " ++ ruleToReason rule)
+
+
+prefix : String
+prefix =
+    "geng/protobuf "
+
+
+ruleToReason : Rule -> String
+ruleToReason rule =
+    when rule is
+        InputEnded ->
+            "InputEnded"
+
+        StackExhausted ->
+            "StackExhausted"
+
+        NotUtf8 ->
+            "NotUtf8"
+
+        VarintTooLong ->
+            "VarintTooLong"
+
+        LengthOutOfRange ->
+            "LengthOutOfRange"
+
+        TagTooWide ->
+            "TagTooWide"
+
+        FieldNumberZero ->
+            "FieldNumberZero"
+
+        UnexpectedEndGroup n ->
+            "UnexpectedEndGroup " ++ String.fromInt n
+
+        GroupEndMismatch r ->
+            "GroupEndMismatch " ++ String.fromInt r.opened ++ " " ++ String.fromInt r.closed
+
+        ReservedWireType w ->
+            "ReservedWireType " ++ String.fromInt w
+
+        FieldsOverrunLength ->
+            "FieldsOverrunLength"
+
+        PackedOverrunLength ->
+            "PackedOverrunLength"
+
+        TrailingBytes ->
+            "TrailingBytes"
+
+        UnknownField r ->
+            "UnknownField " ++ String.fromInt r.number ++ " " ++ String.fromInt r.wireType
+
+        UnrecognizedEnum n ->
+            "UnrecognizedEnum " ++ String.fromInt n
+
+        NotCanonical c ->
+            "NotCanonical " ++ canonicalToReason c
+
+        RuntimeDefect reason ->
+            "RuntimeDefect " ++ reason
+
+
+canonicalToReason : Canonical -> String
+canonicalToReason c =
+    when c is
+        FieldOutOfOrder r ->
+            "FieldOutOfOrder " ++ String.fromInt r.number ++ " " ++ String.fromInt r.after
+
+        FieldRepeated n ->
+            "FieldRepeated " ++ String.fromInt n
+
+        DefaultWritten n ->
+            "DefaultWritten " ++ String.fromInt n
+
+        NonMinimalVarint n ->
+            "NonMinimalVarint " ++ String.fromInt n
+
+        VarintOutOfRange n ->
+            "VarintOutOfRange " ++ String.fromInt n
+
+        NotPacked n ->
+            "NotPacked " ++ String.fromInt n
+
+        EmptyPacked n ->
+            "EmptyPacked " ++ String.fromInt n
+
+        TwoOneofMembers r ->
+            "TwoOneofMembers " ++ String.fromInt r.first ++ " " ++ String.fromInt r.second
+
+        MapOutOfOrder n ->
+            "MapOutOfOrder " ++ String.fromInt n
+
+        MapEntryIncomplete n ->
+            "MapEntryIncomplete " ++ String.fromInt n
+
+        ReencodingDiffers ->
+            "ReencodingDiffers"
+
+
+{-| A failure from `Bytes.Decode.decodeWithReason`, as a rule and an offset.
+
+`core`'s own reasons are the input ending, a `string` that is not UTF-8, and the
+stack running out. Anything that is neither those nor one of `failWith`'s is a
+defect here, and says so with the reason it came with.
+-}
+error : { offset : Int, reason : String } -> { offset : Int, rule : Rule }
+error failure =
+    when failure.reason is
+        "the input ended" ->
+            { offset = failure.offset, rule = InputEnded }
+
+        "not UTF-8" ->
+            { offset = failure.offset, rule = NotUtf8 }
+
+        "the stack was exhausted" ->
+            { offset = failure.offset, rule = StackExhausted }
+
+        reason ->
+            let
+                words =
+                    if String.startsWith prefix reason then
+                        String.split " " (String.dropFirst (String.count prefix) reason)
+
+                    else
+                        []
+            in
+            when { back = Maybe.andThen String.toInt (Array.first words), rule = fromWords (Array.dropFirst 1 words) } is
+                { back = Just back, rule = Just rule } ->
+                    { offset = failure.offset - back, rule = rule }
+
+                _ ->
+                    { offset = failure.offset, rule = RuntimeDefect reason }
+
+
+{-| The inverse of `ruleToReason`, and `Nothing` for anything it does not write. -}
+fromWords : Array String -> Maybe Rule
+fromWords words =
+    let
+        name =
+            Array.first words |> Maybe.withDefault ""
+
+        ints =
+            Array.dropFirst 1 words |> Array.mapAndKeepJust String.toInt
+
+        allInts =
+            Array.length ints == Array.length words - 1
+
+        none rule =
+            if Array.length words == 1 then
+                Just rule
+
+            else
+                Nothing
+
+        one make =
+            when ints is
+                [ n ] ->
+                    if allInts then
+                        Just (make n)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        two make =
+            when ints is
+                [ a, b ] ->
+                    if allInts then
+                        Just (make a b)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    when name is
+        "InputEnded" ->
+            none InputEnded
+
+        "StackExhausted" ->
+            none StackExhausted
+
+        "NotUtf8" ->
+            none NotUtf8
+
+        "VarintTooLong" ->
+            none VarintTooLong
+
+        "LengthOutOfRange" ->
+            none LengthOutOfRange
+
+        "TagTooWide" ->
+            none TagTooWide
+
+        "FieldNumberZero" ->
+            none FieldNumberZero
+
+        "UnexpectedEndGroup" ->
+            one UnexpectedEndGroup
+
+        "GroupEndMismatch" ->
+            two (\a b -> GroupEndMismatch { opened = a, closed = b })
+
+        "ReservedWireType" ->
+            one ReservedWireType
+
+        "FieldsOverrunLength" ->
+            none FieldsOverrunLength
+
+        "PackedOverrunLength" ->
+            none PackedOverrunLength
+
+        "TrailingBytes" ->
+            none TrailingBytes
+
+        "UnknownField" ->
+            two (\a b -> UnknownField { number = a, wireType = b })
+
+        "UnrecognizedEnum" ->
+            one UnrecognizedEnum
+
+        "NotCanonical" ->
+            Maybe.map NotCanonical (canonicalFromWords (Array.dropFirst 1 words))
+
+        _ ->
+            Nothing
+
+
+canonicalFromWords : Array String -> Maybe Canonical
+canonicalFromWords words =
+    let
+        name =
+            Array.first words |> Maybe.withDefault ""
+
+        ints =
+            Array.dropFirst 1 words |> Array.mapAndKeepJust String.toInt
+
+        allInts =
+            Array.length ints == Array.length words - 1
+
+        one make =
+            when ints is
+                [ n ] ->
+                    if allInts then
+                        Just (make n)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+
+        two make =
+            when ints is
+                [ a, b ] ->
+                    if allInts then
+                        Just (make a b)
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    when name is
+        "FieldOutOfOrder" ->
+            two (\a b -> FieldOutOfOrder { number = a, after = b })
+
+        "FieldRepeated" ->
+            one FieldRepeated
+
+        "DefaultWritten" ->
+            one DefaultWritten
+
+        "NonMinimalVarint" ->
+            one NonMinimalVarint
+
+        "VarintOutOfRange" ->
+            one VarintOutOfRange
+
+        "NotPacked" ->
+            one NotPacked
+
+        "EmptyPacked" ->
+            one EmptyPacked
+
+        "TwoOneofMembers" ->
+            two (\a b -> TwoOneofMembers { first = a, second = b })
+
+        "MapOutOfOrder" ->
+            one MapOutOfOrder
+
+        "MapEntryIncomplete" ->
+            one MapEntryIncomplete
+
+        "ReencodingDiffers" ->
+            if Array.length words == 1 then
+                Just ReencodingDiffers
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 -- DECODING
@@ -61,7 +389,7 @@ varint =
 varintStep : { lo : Int, hi : Int, index : Int } -> D.Decoder (D.Step { lo : Int, hi : Int, index : Int } Varint)
 varintStep state =
     if state.index > 9 then
-        D.fail
+        failWith 10 VarintTooLong
 
     else
         D.map
@@ -117,11 +445,12 @@ fromUInt64 n =
 {-| The value of an unknown field whose tag has been read, and its size.
 
 A group is read to its end-group tag, which must carry the same number; an
-end-group anywhere else is malformed.
+end-group anywhere else is malformed. `tagSize` is how far back the tag began,
+which is where a reserved wire type is reported.
 
 -}
-decodeUnknown : Int -> Int -> D.Decoder { value : Unknown.Value, size : Int }
-decodeUnknown number wire =
+decodeUnknown : Int -> Int -> Int -> D.Decoder { value : Unknown.Value, size : Int }
+decodeUnknown number wire tagSize =
     when wire is
         0 ->
             D.map (\v -> { value = Unknown.Varint (toUInt64 v.lo v.hi), size = v.size }) varint
@@ -137,7 +466,7 @@ decodeUnknown number wire =
                 |> D.andThen
                     (\length ->
                         if length.hi /= 0 || length.lo < 0 then
-                            D.fail
+                            failWith length.size LengthOutOfRange
 
                         else
                             D.map (\bytes -> { value = Unknown.Delimited bytes, size = length.size + length.lo }) (D.bytes length.lo)
@@ -156,8 +485,11 @@ decodeUnknown number wire =
                                     innerWire =
                                         Bitwise.and tag.lo 7
                                 in
-                                if tag.hi /= 0 || inner == 0 then
-                                    D.fail
+                                if tag.hi /= 0 then
+                                    failWith tag.size TagTooWide
+
+                                else if inner == 0 then
+                                    failWith tag.size FieldNumberZero
 
                                 else if innerWire == 4 then
                                     if inner == number then
@@ -169,7 +501,7 @@ decodeUnknown number wire =
                                             )
 
                                     else
-                                        D.fail
+                                        failWith tag.size (GroupEndMismatch { opened = number, closed = inner })
 
                                 else
                                     D.map
@@ -179,7 +511,7 @@ decodeUnknown number wire =
                                                 , size = state.size + tag.size + field.size
                                                 }
                                         )
-                                        (decodeUnknown inner innerWire)
+                                        (decodeUnknown inner innerWire tag.size)
                             )
                 )
 
@@ -187,7 +519,7 @@ decodeUnknown number wire =
             D.map (\n -> { value = Unknown.Fixed32 n, size = 4 }) (D.unsignedInt32 LE)
 
         _ ->
-            D.fail
+            failWith tagSize (ReservedWireType wire)
 
 
 -- ENCODING
@@ -200,6 +532,18 @@ type alias Sized =
     { size : Int
     , encoder : E.Encoder
     }
+
+
+{-| How many bytes the varint of a 64-bit pattern, given as its halves, takes
+in as few as it needs.
+-}
+minimalSize : Int -> Int -> Int
+minimalSize lo hi =
+    if hi == 0 then
+        size32 lo
+
+    else
+        (64 - Bitwise.countLeadingZeros hi + 6) // 7
 
 
 {-| A varint of a 32-bit pattern, read as unsigned. -}
@@ -244,7 +588,7 @@ varint64 lo hi =
         varint32 lo
 
     else
-        { size = (64 - Bitwise.countLeadingZeros hi + 6) // 7
+        { size = minimalSize lo hi
         , encoder = E.sequence (bytes64 lo hi [])
         }
 

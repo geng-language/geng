@@ -1,0 +1,105 @@
+module Main exposing (main)
+
+{-| A successful decode, timed from outside: `m1b-protobuf.md` §Q16 (D187).
+
+One `Demo.Shape` with `children` children, each carrying a name, packed sizes,
+a map, points and an origin, encoded once and then read `decodeRounds` times
+with `decode` and `canonicalRounds` times with `canonical`. `run.sh` writes the
+two numbers in, since `DECODE` and `CANONICAL` are placeholders; with both at 0
+it is the cost of everything else: startup, building the value and encoding it.
+
+-}
+
+import Array
+import Bytes
+import Demo exposing (Shape(..), Shape_Point(..))
+import Dict
+import Node
+import Protobuf.Decode as Decode
+import Protobuf.Encode as Encode
+import Stream
+import Task
+
+
+children : Int
+children =
+    2000
+
+
+decodeRounds : Int
+decodeRounds =
+    DECODE
+
+
+canonicalRounds : Int
+canonicalRounds =
+    CANONICAL
+
+
+point : Int -> Shape_Point
+point n =
+    Shape_Point { x = n, y = -n, unknown_fields = [] }
+
+
+child : Int -> Shape
+child n =
+    when Demo.defaultShape is
+        Shape s ->
+            Shape
+                { s
+                    | name = "child-" ++ String.fromInt n
+                    , sizes = Array.initialize 10 n identity
+                    , weight = Just n
+                    , origin = Just (point n)
+                    , tags = Dict.singleton "a" n |> Dict.set "b" (n + 1) |> Dict.set "c" 300
+                    , points = [ point 1, point n ]
+                    , ratio = 0.5
+                }
+
+
+big : Shape
+big =
+    when Demo.defaultShape is
+        Shape s ->
+            Shape { s | name = "root", children = Array.initialize children 0 child }
+
+
+input : Bytes.Bytes
+input =
+    Encode.encode Demo.encodeShape big
+
+
+count : (Bytes.Bytes -> Bool) -> Int -> Int -> Int
+count ok left acc =
+    if left <= 0 then
+        acc
+
+    else
+        count ok
+            (left - 1)
+            (if ok input then
+                acc + 1
+
+             else
+                acc
+            )
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            let
+                decoded =
+                    count (\b -> Result.toMaybe (Decode.decode Demo.decodeShape b) /= Nothing) decodeRounds 0
+
+                checked =
+                    count (\b -> Result.toMaybe (Decode.canonical Demo.decodeShape Demo.encodeShape b) /= Nothing) canonicalRounds 0
+            in
+            Node.endSimpleProgram
+                (("bytes " ++ String.fromInt (Bytes.length input) ++ ", decoded " ++ String.fromInt decoded ++ ", canonical " ++ String.fromInt checked)
+                    |> (\text -> Stream.writeLineAsBytes text env.stdout)
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )

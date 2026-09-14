@@ -5,8 +5,9 @@ D175–D179 (§Q10).** Steps 1–3 of §Q8 are §Q11–§Q13, all done: `core`'s
 defects, K5's table completed as D180–D182, and the runtime library
 `geng/protobuf` as D183–D184. §Q14 holds the runtime to a third corpus case,
 which found a fourth `Bytes` defect and a nesting cliff. §Q15 reproduces and
-fixes the two sites §Q11's audit registered. §Q16 plans D187, a failed decode
-that says where and why, and it is next; step 4, the `.proto` parser, follows it. §Q1–§Q9
+fixes the two sites §Q11's audit registered. §Q16 is D187, done: a failed
+decode says where and why, and `canonical` names the rule. Step 4, the `.proto`
+parser, is next. §Q1–§Q9
 record what was measured and what is proposed, and they stay as written once
 work goes in below them. The questions that block the work are §Q7, and the
 steps are §Q8.
@@ -893,10 +894,11 @@ program against a local server, and is registered (`open-items.md`).
 digest moved, because the fix is kernel JavaScript and Core does not carry it.
 `cache.py` checks 74 with no failures.
 
-## Q16 · A failed decode says where and why — **PLAN, 2026-09-14 (D187)**
+## Q16 · A failed decode says where and why — **DONE, 2026-09-14 (D187)**
 
-Written at the end of the session that decided D187, for the next one to carry
-out. Nothing below is built.
+§Q16.1–§Q16.3 were written at the end of the session that decided D187, for the
+next one to carry out. §Q16.4 is what that session built, where it departed
+from the plan, and what it found.
 
 ### Q16.1 · Why `Nothing` is all there is today
 
@@ -1059,3 +1061,153 @@ session fixes the names and payloads.
    `Rule` through `core`'s `String` reason and reads it back, and `core` keeps
    `Decoder a` with no error parameter.
 
+### Q16.4 · As built
+
+**In the fork's `core`**, as §Q16.2 planned: `Bytes.Decode.failWith : String ->
+Decoder a` and `decodeWithReason : Decoder a -> Bytes -> Result { offset : Int,
+reason : String } a`, with `fail` as `failWith "Bytes.Decode.fail"` and `decode`
+unchanged. The kernel's failure is an object carrying the offset and the reason,
+and `decode` answers `Nothing` for it as it did for the sentinel. `core`'s own
+reasons are four, not two:
+
+| reason | offset |
+|---|---|
+| `"the input ended"` | the input's length |
+| `"not UTF-8"`, from `string` | the string's first byte, because `string` is written against the `Decoder` constructor and can fail at the offset it began |
+| `"a negative length"`, from `bytes -1` | where `bytes` was reached. It was a `RangeError` before, so it would have said the input ended |
+| `"the stack was exhausted"` | 0, because where it ran out is not known |
+
+The last is §Q14.2's cliff. V8 reports a stack overflow as a `RangeError`, the
+same class as a read past the end, and without it a message nested 5,000 deep
+would have said `InputEnded`. The kernel tells the two apart by the message
+(`/call stack/i`), which is V8's wording. A probe decoding `Edges` nested 5,000
+and 100,000 deep answered `StackExhausted` both times. No corpus row holds it,
+since where the stack ends is the JIT's business (§Q14.2).
+
+`accept/bytes-decode-reason`, 21 rows, requires the new feature
+`bytes-decode-reason`, so `stock-gren` skips it: `failWith` at 0, after a read,
+inside `andThen`, two `andThen`s deep and inside a `loop`; the input ending in
+four ways, one of them inside a slice that has more bytes after it in its
+buffer; `fail`; `string` and `bytes` failing; a slice counting offsets from its
+own start; and `decode` still answering `Nothing`. The offsets were worked by
+hand, and all 21 rows matched on the first run.
+
+**In `geng/protobuf`**, the error is `Protobuf.Decode.Error = { offset : Int,
+rule : Protobuf.Rule.Rule }`, in a new exposed module `Protobuf.Rule`, and
+`decode` and `canonical` answer `Result Error a`. Five things differ from
+§Q16.2's sketch:
+
+1. **The offset is where the offending thing begins**: a varint's first byte, a
+   field's tag, the element or field that crossed a length. A rule is found
+   after that thing has been read, so `Protobuf.Wire.failWith` takes how many
+   bytes back it began, and writes that count into the reason string beside the
+   rule. `Wire.error` subtracts it. The two exceptions are `InputEnded`, at the
+   input's length, and `StackExhausted`, at 0.
+2. **The rules as built.** §Q16.1's twelve sites split where one site enforced
+   more than one rule: a tag is `TagTooWide`, `FieldNumberZero`,
+   `UnexpectedEndGroup n` or `ReservedWireType w`. The reserved wire type is now
+   checked at the tag in every mode, where before a known field number with wire
+   type 6 fell through to the unknown-field path and a `canonical` read would
+   have called it an unknown field. Added beside the sketch: `StackExhausted`;
+   `Canonical.VarintOutOfRange`, for an `int32` or enum whose high bits are not
+   its sign, a `uint32` or `sint32` past 32 bits, and a `bool` other than 0 or 1,
+   which re-encode shorter and which none of §Q2's rules named;
+   `MapEntryIncomplete`, for an entry missing its key or value, which re-encodes
+   longer; `ReencodingDiffers`, for a mismatch no rule explains; and
+   `RuntimeDefect String`, for a reason from `core` the runtime does not
+   recognize, which §Q16.2 said must be reported rather than hidden.
+3. **The diagnosis is a third reading, not a byte walk.** §Q16.2 planned to walk
+   the input's fields beside the re-encoding's and name the rule from where they
+   part. Written out, that cannot tell two of its rows apart. `08 00` followed by
+   `12 01 61` re-encodes without the `08 00` both when field 1 is an
+   implicit-presence `int32` holding its default (`DefaultWritten`) and when
+   fields 1 and 2 are members of one `oneof` (`TwoOneofMembers`). An `optional`
+   field holding 0 is a third reading of the same bytes, and there it is not a
+   refusal at all. The bytes do not say which; only the schema does, and the
+   runtime did not have it. So `canonical`, when the comparison fails, reads the
+   input again in a `Diagnose` mode: `Strict`, plus each rule checked as the
+   field is read, knowing what the field is. The comparison still decides, and
+   `Diagnose` runs only after it has failed. If `Diagnose` finds nothing, the
+   answer is `ReencodingDiffers` at the first byte that differs.
+4. **So the decoder has to know `optional` and `oneof`**, and generated code
+   changes shape, which §Q16.2 said it would not. `Protobuf.Decode` gains
+   `optional`, `field`'s twin for explicit presence, and `oneof : Int -> Field a
+   -> Field a`, which marks a member with the index of its `oneof` among the
+   message's. `Demo` and `Edges` now write `optional` for `weight` and `level`,
+   and `oneof 0` around their members. The generator does not exist yet, so
+   this is K5's shape settling before step 5 rather than generated code moving.
+   A map entry's key and value read as explicit presence, since both are
+   written whatever they hold.
+5. **Every constructor that crosses the `String` bridge comes from an input.**
+   §Q16.2 planned a row per constructor round-tripping through the reason
+   string, which would need the bridge exposed. Instead every constructor that
+   `failWith` writes is produced by a corpus row from real bytes, which runs the
+   bridge in both directions and checks the offset besides. `StackExhausted`
+   and `ReencodingDiffers` do not cross the bridge and are reached only by the
+   probe below; `RuntimeDefect` is unreachable by construction.
+
+**What holds it.** The three cases' refusal rows now print the error, and each
+offset was worked by hand from the bytes (D68):
+
+| case | rows | refusals naming offset and rule | rows added |
+|---|---|---|---|
+| `accept/protobuf-wire` | 57 | 7 | 0 |
+| `accept/protobuf-messages` | 67 | 33 | 13 |
+| `accept/protobuf-edges` | 107 | 23 | 4 |
+
+The new rows are the constructors the old rows did not reach: a tag past 32
+bits, a submessage's field overrunning it, a message, a packed field and a
+`oneof` member each written twice, an empty string written, a default after
+another field, a length in two bytes, an enum and an `int32` whose high bits are
+not their sign, a `bool` of 2, a map key twice, an entry with no value, an
+entry's value before its key, a packed field overrunning its length with input
+after it, and a `oneof`'s message then its scalar. Every expected offset
+matched the first run. One expected line did not, and it was not a protobuf
+row: an edit that turned the rows' `Just` into `Ok` also caught a
+`Bytes.Decode.decode` row that still answers `Just`.
+
+**A successful decode costs under 1% more.** `bench/protobuf-decode` reads a
+185,012-byte `Demo` message. Four builds at 60 rounds, run interleaved seven
+times, medians less the 0.145 s of everything else:
+
+| build | `core` | runtime | `decode` | `canonical` |
+|---|---|---|---|---|
+| A | before | before | 2.755 s | 6.085 s |
+| B | D187 | before | 2.745 s | 6.025 s |
+| C | D187 | before, with `unknown` made lazy | 2.605 s | 6.055 s |
+| D | D187 | D187 | 2.625 s | 6.105 s |
+
+The spread within a build was about ±0.05 s and ±0.1 s. `core`'s addition
+costs nothing measurable (A to B), and the runtime's under 1% (C to D).
+
+**The first build of the runtime cost 5%**, and measuring it is what found why.
+In `fields`, the unknown-field branch was a `let` value, so it was built for
+every field, known or not. In `Strict` mode it had been the constant
+`Bytes.Decode.fail`; with D187 it was a `failWith` that formatted the rule into
+a string, once per field. It is a function now. That also stopped `Conforming`
+mode building a `decodeUnknown` per field, which it had done since §Q13, and is
+why C and D are 5% faster than A.
+
+**A signalling NaN does not survive.** A probe gave `canonical` a `float` field
+holding `0x7F800001`, the smallest signalling NaN. It answered
+`ReencodingDiffers` at offset 3, the float's third byte: decoded and written
+again, the value is `0x7FC00001`, with the quiet bit set on its way through the
+JavaScript number `Float32.fromBits` returns. So `canonical` refuses a valid
+message, and a read-modify-write changes a float's bits. A `double` holding
+`0x7FF0000000000001` came back unchanged. ECMAScript leaves a NaN's bits to the
+implementation, so no corpus row pins it and there is nothing to report
+upstream. It is registered (`open-items.md`) as a question for D2's `Float32` on
+JS. It is also the first input found that reaches `ReencodingDiffers`, which is
+what that constructor is for.
+
+
+**The gates.** All seven pass. `run.py` has 495 case-runs: 417 pass, 19 diverge
+as recorded, 59 skip. `core-golden.py` checks 76 items, and what moved is
+explained by the change. Four digests in `deps.sha256`: `Bytes.Decode`,
+`Protobuf.Decode` and `Protobuf.Wire`, which D187 edited, and the new
+`Protobuf.Rule`. The Core of the three protobuf cases' modules, whose rows and
+schemas changed. Every link summary's `fields` count went up by one, because
+`reason` is a record field `core` did not have, and the three `Bytes` cases that
+link `Bytes.Decode` gained a binding, `failWith`. `cache.py` checks 75 with no
+failures. `wire.py`'s reports count 149 modules where they counted 147: `Protobuf.Rule`
+and the new case's module.

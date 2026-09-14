@@ -1,0 +1,103 @@
+module Protobuf.Rule exposing
+    ( Canonical(..)
+    , Rule(..)
+    )
+
+{-| Why a decode failed (D187, `m1b-protobuf.md` §Q16).
+
+`Protobuf.Decode.decode` and `Protobuf.Decode.canonical` fail with a `Rule` and
+the byte offset of what broke it. The offset is where the offending thing
+begins: a varint's first byte, a field's tag, a map entry's tag. The exceptions
+are `InputEnded`, which is the length of the input, and `StackExhausted`, which
+is 0.
+
+A field number in a rule is the number in the message that holds the field, so
+inside a map entry the key is field 1 and the value field 2.
+
+@docs Rule, Canonical
+
+-}
+
+
+{-| What a decode refused.
+
+  - `InputEnded`: a read needed more bytes than the input has.
+  - `StackExhausted`: messages nested deeper than JavaScript's stack reaches
+    (`m1b-protobuf.md` §Q14.2).
+  - `NotUtf8`: a `string` holding bytes that are not UTF-8.
+  - `VarintTooLong`: a varint with no end in ten bytes, or a tenth byte holding
+    more than bit 63.
+  - `LengthOutOfRange`: a length prefix that is negative or wider than 32 bits.
+  - `TagTooWide`: a tag wider than 32 bits.
+  - `FieldNumberZero`: a tag for field 0.
+  - `UnexpectedEndGroup`: an end-group tag where a field begins, with its
+    number.
+  - `GroupEndMismatch`: a group closed by the end tag of another field.
+  - `ReservedWireType`: wire type 6 or 7.
+  - `FieldsOverrunLength`: a field running past the end of the message that
+    holds it. The offset is the field's tag.
+  - `PackedOverrunLength`: an element running past the end of its packed field.
+    The offset is the element.
+  - `TrailingBytes`: a lone value that did not use all of the input.
+  - `UnknownField` (`canonical` only): a field the schema does not name, or a
+    known number with the wrong wire type.
+  - `UnrecognizedEnum` (`canonical` only): an enum number the schema does not
+    name.
+  - `NotCanonical`: well-formed, but not the bytes `Protobuf.Encode` writes.
+  - `RuntimeDefect`: a failure this runtime did not expect, with the reason
+    `Bytes.Decode` gave. It is a bug in `geng/protobuf`, never the input's fault
+    alone.
+
+-}
+type Rule
+    = InputEnded
+    | StackExhausted
+    | NotUtf8
+    | VarintTooLong
+    | LengthOutOfRange
+    | TagTooWide
+    | FieldNumberZero
+    | UnexpectedEndGroup Int
+    | GroupEndMismatch { opened : Int, closed : Int }
+    | ReservedWireType Int
+    | FieldsOverrunLength
+    | PackedOverrunLength
+    | TrailingBytes
+    | UnknownField { number : Int, wireType : Int }
+    | UnrecognizedEnum Int
+    | NotCanonical Canonical
+    | RuntimeDefect String
+
+
+{-| Which of C10's canonical rules (`m1b-protobuf.md` §Q2) the input breaks.
+Each carries the number of the field that breaks it.
+
+  - `FieldOutOfOrder`: a field numbered below the one before it.
+  - `FieldRepeated`: a singular field, or a packed field, a second time.
+  - `DefaultWritten`: a field with implicit presence holding its default.
+  - `NonMinimalVarint`: a tag, a length or a value in more bytes than it needs.
+  - `VarintOutOfRange`: a value wider than its type: an `int32` or an enum
+    whose high bits are not its sign, a `uint32` or `sint32` past 32 bits, a
+    `bool` other than 0 or 1.
+  - `NotPacked`: a repeated number written one element to a tag.
+  - `EmptyPacked`: a packed field with no elements.
+  - `TwoOneofMembers`: a second member of one `oneof`.
+  - `MapOutOfOrder`: a map entry whose key is not above the one before it.
+  - `MapEntryIncomplete`: a map entry missing its key or its value.
+  - `ReencodingDiffers`: none of these, and yet the re-encoding differs. The
+    offset is the first byte that does. Nothing in the corpus reaches it; it is
+    there so that a rule this list lacks is still reported where it happens.
+
+-}
+type Canonical
+    = FieldOutOfOrder { number : Int, after : Int }
+    | FieldRepeated Int
+    | DefaultWritten Int
+    | NonMinimalVarint Int
+    | VarintOutOfRange Int
+    | NotPacked Int
+    | EmptyPacked Int
+    | TwoOneofMembers { first : Int, second : Int }
+    | MapOutOfOrder Int
+    | MapEntryIncomplete Int
+    | ReencodingDiffers

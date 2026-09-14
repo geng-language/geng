@@ -49,6 +49,10 @@ Every name from a default import is written qualified, because a message may be
 called `String` (D182), and `Shape` refers to itself three ways: through a
 `oneof`, through a repeated field, and through its nested message's map.
 
+The decoder says what `canonical` needs to name a rule and the wire does not:
+`weight` is `optional`, so a 0 there is written, and `child` and `label` are
+members of the message's first `oneof` (D187, `m1b-protobuf.md` §Q16).
+
 -}
 
 import Array
@@ -183,27 +187,29 @@ decodeShape =
                         Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.int32 (\(Shape m) -> m.sizes) (\v (Shape m) -> Shape { m | sizes = v }))
 
                     4 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.int32 (\v (Shape m) -> Shape { m | weight = Maybe.Just v }))
+                        Maybe.Just (Protobuf.Decode.optional Protobuf.Decode.int32 (\v (Shape m) -> Shape { m | weight = Maybe.Just v }))
 
                     5 ->
                         Maybe.Just (Protobuf.Decode.merge decodeShape_Point (\(Shape m) -> m.origin) (\v (Shape m) -> Shape { m | origin = Maybe.Just v }))
 
                     6 ->
                         Maybe.Just
-                            (Protobuf.Decode.merge decodeShape
-                                (\(Shape m) ->
-                                    when m.body is
-                                        Maybe.Just (Shape_Child v) ->
-                                            Maybe.Just v
+                            (Protobuf.Decode.oneof 0
+                                (Protobuf.Decode.merge decodeShape
+                                    (\(Shape m) ->
+                                        when m.body is
+                                            Maybe.Just (Shape_Child v) ->
+                                                Maybe.Just v
 
-                                        _ ->
-                                            Maybe.Nothing
+                                            _ ->
+                                                Maybe.Nothing
+                                    )
+                                    (\v (Shape m) -> Shape { m | body = Maybe.Just (Shape_Child v) })
                                 )
-                                (\v (Shape m) -> Shape { m | body = Maybe.Just (Shape_Child v) })
                             )
 
                     7 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.string (\v (Shape m) -> Shape { m | body = Maybe.Just (Shape_Label v) }))
+                        Maybe.Just (Protobuf.Decode.oneof 0 (Protobuf.Decode.field Protobuf.Decode.string (\v (Shape m) -> Shape { m | body = Maybe.Just (Shape_Label v) })))
 
                     8 ->
                         Maybe.Just (Protobuf.Decode.dict Protobuf.Decode.string Protobuf.Decode.int32 (\(Shape m) -> m.tags) (\v (Shape m) -> Shape { m | tags = v }))

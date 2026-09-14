@@ -1,5 +1,6 @@
 module Protobuf.Decode exposing
     ( Decoder
+    , Error
     , Field
     , bool
     , bytes
@@ -16,6 +17,8 @@ module Protobuf.Decode exposing
     , int64
     , merge
     , message
+    , oneof
+    , optional
     , repeated
     , sfixed32
     , sfixed64
@@ -37,7 +40,10 @@ than it needs is read for its value.
 
 `canonical` is C10's profile, checked on top of that reader.
 
-@docs Decoder, decode, canonical
+Both say where and why they failed (D187): an `Error` is the byte offset of what
+broke a rule, and the `Protobuf.Rule.Rule` it broke.
+
+@docs Decoder, Error, decode, canonical
 
 
 ## Values
@@ -53,7 +59,7 @@ on the wire holds.
 
 ## Messages
 
-@docs Field, message, field, merge, repeated, dict
+@docs Field, message, field, optional, merge, oneof, repeated, dict
 
 -}
 
@@ -64,7 +70,9 @@ import Bytes.Decode as D
 import Dict exposing (Dict)
 import Float32
 import Int64
+import Math
 import Protobuf.Encode as Encode
+import Protobuf.Rule exposing (Canonical(..), Rule(..))
 import Protobuf.Unknown as Unknown
 import Protobuf.Wire as Wire
 import UInt32
@@ -92,18 +100,66 @@ type alias Sized a =
 
 {-| `Strict` is `canonical`'s reader: an unknown field or an unrecognized enum
 number fails the decode instead of being kept.
+
+`Diagnose` is `Strict` and C10's rules checked one field at a time, which is
+how `canonical` names the rule a refused input breaks. It runs only after the
+re-encoding has differed, so a decode that succeeds never pays for it. The
+`Context` is the field being read.
 -}
 type Mode
     = Conforming
     | Strict
+    | Diagnose Context
+
+
+type alias Context =
+    { number : Int
+    , tagSize : Int
+    , kind : Kind
+    }
+
+
+{-| What a field is, for the rules that depend on it. `Implicit` presence
+leaves a default out; `Explicit` presence -- an `optional` scalar, a message, a
+map entry's key or value -- writes it; a `Member` of a `oneof` numbered by
+the message's `oneof`s writes it too, and has a sibling. A repeated number is
+packed; repeated strings, bytes and messages are not.
+-}
+type Kind
+    = Implicit
+    | Explicit
+    | Member Int
+    | RepeatedScalar
+    | RepeatedDelimited
+    | Map
+
+
+isImplicit : Context -> Bool
+isImplicit ctx =
+    when ctx.kind is
+        Implicit ->
+            True
+
+        _ ->
+            False
+
+
+{-| Where a decode failed, and why. The offset is into the bytes given to
+`decode` or `canonical`, at the thing that broke the rule (`Protobuf.Rule`).
+-}
+type alias Error =
+    { offset : Int
+    , rule : Rule
+    }
 
 
 {-| Read a value from the whole of some bytes. For a message, the bytes are its
 fields with no length prefix, as `Protobuf.Encode.encode` writes them.
 -}
-decode : Decoder a -> Bytes -> Maybe a
+decode : Decoder a -> Bytes -> Result Error a
 decode decoder input =
-    D.decode (whole decoder Conforming input) input
+    D.decodeWithReason (whole decoder Conforming input) input
+        |> Result.mapError Wire.error
 
 
 whole : Decoder a -> Mode -> Bytes -> D.Decoder a
@@ -117,7 +173,7 @@ whole decoder mode input =
                             D.succeed r.value
 
                         else
-                            D.fail
+                            Wire.failWith 0 TrailingBytes
                     )
 
         Delimited d ->
@@ -125,7 +181,7 @@ whole decoder mode input =
 
 
 {-| C10's canonical profile (D175): the value, if the bytes are exactly what
-`Protobuf.Encode` writes for it, and `Nothing` otherwise.
+`Protobuf.Encode` writes for it, and the rule they break otherwise.
 
 It decodes refusing unknown fields and unrecognized enum numbers, encodes what
 it read, and compares. So fields out of order, a singular field twice, a varint
@@ -134,31 +190,130 @@ numbers not packed, and two members of one `oneof` are all refused, because each
 of them re-encodes to different bytes. §Q2 of `m1b-protobuf.md` measured that
 this refuses everything the Haskell reader refuses for a protobuf reason.
 
+The comparison is what decides. When it fails, the input is read once more,
+checking each of `Protobuf.Rule.Canonical`'s rules field by field, to say which
+one it breaks and where (`m1b-protobuf.md` §Q16).
+
 -}
-canonical : Decoder a -> Encode.Encoder a -> Bytes -> Maybe a
+canonical : Decoder a -> Encode.Encoder a -> Bytes -> Result Error a
 canonical decoder encoder input =
-    when D.decode (whole decoder Strict input) input is
-        Just value ->
-            if Encode.encode encoder value == input then
-                Just value
+    when D.decodeWithReason (whole decoder Strict input) input is
+        Ok value ->
+            let
+                reencoded =
+                    Encode.encode encoder value
+            in
+            if reencoded == input then
+                Ok value
 
             else
-                Nothing
+                Err (diagnose decoder input reencoded)
 
-        Nothing ->
-            Nothing
+        Err failure ->
+            Err (Wire.error failure)
+
+
+diagnose : Decoder a -> Bytes -> Bytes -> Error
+diagnose decoder input reencoded =
+    when D.decodeWithReason (whole decoder (Diagnose { number = 0, tagSize = 0, kind = Explicit }) input) input is
+        Err failure ->
+            Wire.error failure
+
+        Ok _ ->
+            { offset = firstDifference (toInts input) (toInts reencoded) 0
+            , rule = NotCanonical ReencodingDiffers
+            }
+
+
+toInts : Bytes -> Array Int
+toInts raw =
+    D.decode
+        (D.loop { left = Bytes.length raw, ints = Array.Builder.empty (Bytes.length raw) }
+            (\state ->
+                if state.left == 0 then
+                    D.succeed (D.Done (Array.Builder.toArray state.ints))
+
+                else
+                    D.map (\b -> D.Loop { left = state.left - 1, ints = Array.Builder.pushLast b state.ints }) D.unsignedInt8
+            )
+        )
+        raw
+        |> Maybe.withDefault []
+
+
+firstDifference : Array Int -> Array Int -> Int -> Int
+firstDifference xs ys index =
+    when { x = Array.get index xs, y = Array.get index ys } is
+        { x = Just x, y = Just y } ->
+            if x == y then
+                firstDifference xs ys (index + 1)
+
+            else
+                index
+
+        _ ->
+            index
+
+
+{-| Fail with one of C10's rules, `back` bytes before where the decoder is. -}
+notCanonical : Int -> Canonical -> D.Decoder a
+notCanonical back rule =
+    Wire.failWith back (NotCanonical rule)
+
+
+{-| C10's rules for a varint value in `Diagnose`: as few bytes as it needs, no
+bits its type does not hold, and not a default where presence is implicit.
+-}
+checkVarint : Context -> Bool -> Wire.Varint -> Sized a -> D.Decoder (Sized a)
+checkVarint ctx inRange v result =
+    if v.size > Wire.minimalSize v.lo v.hi then
+        notCanonical v.size (NonMinimalVarint ctx.number)
+
+    else if not inRange then
+        notCanonical v.size (VarintOutOfRange ctx.number)
+
+    else if isImplicit ctx && v.lo == 0 && v.hi == 0 then
+        notCanonical (v.size + ctx.tagSize) (DefaultWritten ctx.number)
+
+    else
+        D.succeed result
 
 
 -- VALUES
 
 
-varint : a -> (Wire.Varint -> a) -> Decoder a
-varint default convert =
+{-| A varint type: its default, which varints fit it, and its value. -}
+varint : a -> (Wire.Varint -> Bool) -> (Wire.Varint -> a) -> Decoder a
+varint default inRange convert =
     Scalar
         { wire = 0
         , default = default
-        , read = \_ -> D.map (\v -> { value = convert v, size = v.size }) Wire.varint
+        , read =
+            \mode ->
+                when mode is
+                    Diagnose ctx ->
+                        Wire.varint
+                            |> D.andThen (\v -> checkVarint ctx (inRange v) v { value = convert v, size = v.size })
+
+                    _ ->
+                        D.map (\v -> { value = convert v, size = v.size }) Wire.varint
         }
+
+
+{-| An `int32` or an enum: 32 bits, sign-extended to 64 when negative. -}
+signExtended32 : Wire.Varint -> Bool
+signExtended32 v =
+    (v.hi == 0 && v.lo >= 0) || (v.hi == -1 && v.lo < 0)
+
+
+within32 : Wire.Varint -> Bool
+within32 v =
+    v.hi == 0
+
+
+any64 : Wire.Varint -> Bool
+any64 _ =
+    True
 
 
 {-| The low 32 bits of the varint, so an `int32` written as ten bytes reads back
@@ -166,37 +321,38 @@ as the negative number it is.
 -}
 int32 : Decoder Int
 int32 =
-    varint 0 (\v -> v.lo)
+    varint 0 signExtended32 (\v -> v.lo)
 
 
 {-| -}
 int64 : Decoder Int64
 int64 =
-    varint 0 (\v -> Int64.fromUInt64Wrap (Wire.toUInt64 v.lo v.hi))
+    varint 0 any64 (\v -> Int64.fromUInt64Wrap (Wire.toUInt64 v.lo v.hi))
 
 
 {-| -}
 uint32 : Decoder UInt32
 uint32 =
-    varint 0 (\v -> UInt32.fromIntWrap v.lo)
+    varint 0 within32 (\v -> UInt32.fromIntWrap v.lo)
 
 
 {-| -}
 uint64 : Decoder UInt64
 uint64 =
-    varint 0 (\v -> Wire.toUInt64 v.lo v.hi)
+    varint 0 any64 (\v -> Wire.toUInt64 v.lo v.hi)
 
 
 {-| -}
 sint32 : Decoder Int
 sint32 =
-    varint 0 (\v -> Bitwise.xor (Bitwise.shiftRightZfBy 1 v.lo) (negate (Bitwise.and v.lo 1)))
+    varint 0 within32 (\v -> Bitwise.xor (Bitwise.shiftRightZfBy 1 v.lo) (negate (Bitwise.and v.lo 1)))
 
 
 {-| -}
 sint64 : Decoder Int64
 sint64 =
     varint 0
+        any64
         (\v ->
             let
                 sign =
@@ -210,8 +366,9 @@ sint64 =
         )
 
 
-fixed : Int -> a -> D.Decoder a -> Decoder a
-fixed width default read =
+{-| A fixed-width type. `isZero` is on the bits, so `-0.0` is not a default. -}
+fixed : Int -> (a -> Bool) -> a -> D.Decoder a -> Decoder a
+fixed width isZero default read =
     Scalar
         { wire =
             if width == 4 then
@@ -220,20 +377,35 @@ fixed width default read =
             else
                 1
         , default = default
-        , read = \_ -> D.map (\value -> { value = value, size = width }) read
+        , read =
+            \mode ->
+                when mode is
+                    Diagnose ctx ->
+                        read
+                            |> D.andThen
+                                (\value ->
+                                    if isImplicit ctx && isZero value then
+                                        notCanonical (width + ctx.tagSize) (DefaultWritten ctx.number)
+
+                                    else
+                                        D.succeed { value = value, size = width }
+                                )
+
+                    _ ->
+                        D.map (\value -> { value = value, size = width }) read
         }
 
 
 {-| -}
 fixed32 : Decoder UInt32
 fixed32 =
-    fixed 4 0 (D.unsignedInt32 LE)
+    fixed 4 (\n -> n == 0) 0 (D.unsignedInt32 LE)
 
 
 {-| -}
 fixed64 : Decoder UInt64
 fixed64 =
-    fixed 8 0 eightBytes
+    fixed 8 (\n -> n == 0) 0 eightBytes
 
 
 eightBytes : D.Decoder UInt64
@@ -246,25 +418,25 @@ eightBytes =
 {-| -}
 sfixed32 : Decoder Int
 sfixed32 =
-    fixed 4 0 (D.signedInt32 LE)
+    fixed 4 (\n -> n == 0) 0 (D.signedInt32 LE)
 
 
 {-| -}
 sfixed64 : Decoder Int64
 sfixed64 =
-    fixed 8 0 (D.map Int64.fromUInt64Wrap eightBytes)
+    fixed 8 (\n -> n == 0) 0 (D.map Int64.fromUInt64Wrap eightBytes)
 
 
 {-| Any bit set is `True`, including one past the low 32. -}
 bool : Decoder Bool
 bool =
-    varint False (\v -> v.lo /= 0 || v.hi /= 0)
+    varint False (\v -> v.hi == 0 && (v.lo == 0 || v.lo == 1)) (\v -> v.lo /= 0 || v.hi /= 0)
 
 
 {-| -}
 double : Decoder Float
 double =
-    fixed 8 0 (D.float64 LE)
+    fixed 8 (\x -> Math.toBits x == 0) 0 (D.float64 LE)
 
 
 {-| A `float` is a `Float32` (D2). It is read through its bits rather than
@@ -272,7 +444,7 @@ through `Bytes.Decode.float32`, which answers a `Float`.
 -}
 float : Decoder Float32
 float =
-    fixed 4 0 (D.map Float32.fromBits (D.unsignedInt32 LE))
+    fixed 4 (\x -> Float32.toBits x == 0) 0 (D.map Float32.fromBits (D.unsignedInt32 LE))
 
 
 {-| Refuses bytes that are not UTF-8, which proto3 requires of a `string`. -}
@@ -313,15 +485,20 @@ enum known unrecognized =
                         (\v ->
                             when known v.lo is
                                 Just e ->
-                                    D.succeed { value = e, size = v.size }
+                                    when mode is
+                                        Diagnose ctx ->
+                                            checkVarint ctx (signExtended32 v) v { value = e, size = v.size }
+
+                                        _ ->
+                                            D.succeed { value = e, size = v.size }
 
                                 Nothing ->
                                     when mode is
-                                        Strict ->
-                                            D.fail
-
                                         Conforming ->
                                             D.succeed { value = unrecognized v.lo, size = v.size }
+
+                                        _ ->
+                                            Wire.failWith v.size (UnrecognizedEnum v.lo)
                         )
         }
 
@@ -333,6 +510,7 @@ enum known unrecognized =
 type Field a
     = Field
         { accepts : Int -> Bool
+        , kind : Kind
         , read : Mode -> Int -> a -> D.Decoder (Sized a)
         }
 
@@ -382,13 +560,109 @@ fields :
     -> Int
     -> D.Decoder a
 fields config mode start length =
-    D.loop { left = length, value = start }
+    when mode is
+        Diagnose _ ->
+            diagnoseFields config start length
+
+        _ ->
+            D.loop { left = length, size = 0, value = start }
+                (\state ->
+                    if state.left == 0 then
+                        D.succeed (D.Done state.value)
+
+                    else if state.left < 0 then
+                        Wire.failWith state.size FieldsOverrunLength
+
+                    else
+                        Wire.varint
+                            |> D.andThen
+                                (\tag ->
+                                    let
+                                        number =
+                                            Bitwise.shiftRightZfBy 3 tag.lo
+
+                                        wire =
+                                            Bitwise.and tag.lo 7
+
+                                        left =
+                                            state.left - tag.size
+
+                                        unknown _ =
+                                            when mode is
+                                                Conforming ->
+                                                    D.map
+                                                        (\u ->
+                                                            D.Loop
+                                                                { left = left - u.size
+                                                                , size = tag.size + u.size
+                                                                , value = config.unknown (Unknown.Field { number = number, value = u.value }) state.value
+                                                                }
+                                                        )
+                                                        (Wire.decodeUnknown number wire tag.size)
+
+                                                _ ->
+                                                    Wire.failWith tag.size (UnknownField { number = number, wireType = wire })
+                                    in
+                                    when malformedTag tag number wire is
+                                        Just rule ->
+                                            Wire.failWith tag.size rule
+
+                                        Nothing ->
+                                            when config.field number is
+                                                Just (Field f) ->
+                                                    if f.accepts wire then
+                                                        D.map (\r -> D.Loop { left = left - r.size, size = tag.size + r.size, value = r.value })
+                                                            (f.read mode wire state.value)
+
+                                                    else
+                                                        unknown {}
+
+                                                Nothing ->
+                                                    unknown {}
+                                )
+                )
+
+
+{-| A tag no field may have: wider than 32 bits, field 0, an end-group where a
+field begins, or a wire type that does not exist.
+-}
+malformedTag : Wire.Varint -> Int -> Int -> Maybe Rule
+malformedTag tag number wire =
+    if tag.hi /= 0 then
+        Just TagTooWide
+
+    else if number == 0 then
+        Just FieldNumberZero
+
+    else if wire == 4 then
+        Just (UnexpectedEndGroup number)
+
+    else if wire > 5 then
+        Just (ReservedWireType wire)
+
+    else
+        Nothing
+
+
+{-| `fields` in `Diagnose`: `Strict`'s reading, with each field's tag checked
+against the one before it, and each field read knowing what it is.
+-}
+diagnoseFields :
+    { default : a
+    , field : Int -> Maybe (Field a)
+    , unknown : Unknown.Field -> a -> a
+    }
+    -> a
+    -> Int
+    -> D.Decoder a
+diagnoseFields config start length =
+    D.loop { left = length, size = 0, value = start, last = 0, members = Dict.empty }
         (\state ->
             if state.left == 0 then
                 D.succeed (D.Done state.value)
 
             else if state.left < 0 then
-                D.fail
+                Wire.failWith state.size FieldsOverrunLength
 
             else
                 Wire.varint
@@ -400,42 +674,97 @@ fields config mode start length =
 
                                 wire =
                                     Bitwise.and tag.lo 7
-
-                                left =
-                                    state.left - tag.size
-
-                                unknown =
-                                    when mode is
-                                        Strict ->
-                                            D.fail
-
-                                        Conforming ->
-                                            D.map
-                                                (\u ->
-                                                    D.Loop
-                                                        { left = left - u.size
-                                                        , value = config.unknown (Unknown.Field { number = number, value = u.value }) state.value
-                                                        }
-                                                )
-                                                (Wire.decodeUnknown number wire)
                             in
-                            if tag.hi /= 0 || number == 0 || wire == 4 then
-                                D.fail
+                            when malformedTag tag number wire is
+                                Just rule ->
+                                    Wire.failWith tag.size rule
 
-                            else
-                                when config.field number is
-                                    Just (Field f) ->
-                                        if f.accepts wire then
-                                            D.map (\r -> D.Loop { left = left - r.size, value = r.value })
-                                                (f.read mode wire state.value)
+                                Nothing ->
+                                    when config.field number is
+                                        Just (Field f) ->
+                                            if not (f.accepts wire) then
+                                                Wire.failWith tag.size (UnknownField { number = number, wireType = wire })
 
-                                        else
-                                            unknown
+                                            else if tag.size > Wire.minimalSize tag.lo 0 then
+                                                notCanonical tag.size (NonMinimalVarint number)
 
-                                    Nothing ->
-                                        unknown
+                                            else
+                                                when placement f.kind state number is
+                                                    Just rule ->
+                                                        notCanonical tag.size rule
+
+                                                    Nothing ->
+                                                        D.map
+                                                            (\r ->
+                                                                D.Loop
+                                                                    { left = state.left - tag.size - r.size
+                                                                    , size = tag.size + r.size
+                                                                    , value = r.value
+                                                                    , last = number
+                                                                    , members =
+                                                                        when f.kind is
+                                                                            Member group ->
+                                                                                Dict.set group number state.members
+
+                                                                            _ ->
+                                                                                state.members
+                                                                    }
+                                                            )
+                                                            (f.read (Diagnose { number = number, tagSize = tag.size, kind = f.kind }) wire state.value)
+
+                                        Nothing ->
+                                            Wire.failWith tag.size (UnknownField { number = number, wireType = wire })
                         )
         )
+
+
+{-| The rule a field breaks by where it is: after a higher number, after itself
+when only one may be written, or after another member of its `oneof`.
+-}
+placement : Kind -> { s | last : Int, members : Dict Int Int } -> Int -> Maybe Canonical
+placement kind state number =
+    let
+        order =
+            if number < state.last then
+                Just (FieldOutOfOrder { number = number, after = state.last })
+
+            else
+                Nothing
+
+        once =
+            if number == state.last then
+                Just (FieldRepeated number)
+
+            else
+                order
+    in
+    when kind is
+        Member group ->
+            when Dict.get group state.members is
+                Just first ->
+                    if first /= number then
+                        Just (TwoOneofMembers { first = first, second = number })
+
+                    else
+                        once
+
+                Nothing ->
+                    once
+
+        Implicit ->
+            once
+
+        Explicit ->
+            once
+
+        RepeatedScalar ->
+            once
+
+        RepeatedDelimited ->
+            order
+
+        Map ->
+            order
 
 
 wireOf : Decoder a -> Int
@@ -461,24 +790,70 @@ readValue decoder mode base =
             Wire.varint
                 |> D.andThen
                     (\length ->
+                        let
+                            body =
+                                D.map (\v -> { value = v, size = length.size + length.lo })
+                                    (d.body mode base length.lo)
+                        in
                         if length.hi /= 0 || length.lo < 0 then
-                            D.fail
+                            Wire.failWith length.size LengthOutOfRange
 
                         else
-                            D.map (\v -> { value = v, size = length.size + length.lo })
-                                (d.body mode base length.lo)
+                            when mode is
+                                Diagnose ctx ->
+                                    if length.size > Wire.minimalSize length.lo 0 then
+                                        notCanonical length.size (NonMinimalVarint ctx.number)
+
+                                    else if isImplicit ctx && length.lo == 0 then
+                                        notCanonical (length.size + ctx.tagSize) (DefaultWritten ctx.number)
+
+                                    else
+                                        body
+
+                                _ ->
+                                    body
                     )
 
 
-{-| A singular field whose last value wins: a scalar, a string, bytes, an enum. -}
+{-| A singular field with implicit presence, whose last value wins: a scalar, a
+string, bytes, an enum. `canonical` refuses one holding its default.
+-}
 field : Decoder v -> (v -> a -> a) -> Field a
 field decoder set =
+    singular Implicit decoder set
+
+
+{-| A singular scalar with explicit presence, declared `optional`, whose last
+value wins. `canonical` accepts one holding its default, since it is written.
+-}
+optional : Decoder v -> (v -> a -> a) -> Field a
+optional decoder set =
+    singular Explicit decoder set
+
+
+singular : Kind -> Decoder v -> (v -> a -> a) -> Field a
+singular kind decoder set =
     Field
         { accepts = \wire -> wire == wireOf decoder
+        , kind = kind
         , read =
             \mode _ acc ->
                 D.map (\r -> { value = set r.value acc, size = r.size }) (readValue decoder mode Nothing)
         }
+
+
+{-| A member of a `oneof`: `field` or `merge` for the member, and which of the
+message's `oneof`s it belongs to, counting from 0 in the order the `.proto`
+declares them. A member is written whatever it holds, and `canonical` refuses a
+second member of the same `oneof`.
+
+    6 -> Just (oneof 0 (merge decodeShape currentChild setChild))
+    7 -> Just (oneof 0 (field string setLabel))
+
+-}
+oneof : Int -> Field a -> Field a
+oneof group (Field f) =
+    Field { f | kind = Member group }
 
 
 {-| A singular message field, or a `oneof` member that is a message. A second
@@ -489,6 +864,7 @@ merge : Decoder v -> (a -> Maybe v) -> (v -> a -> a) -> Field a
 merge decoder current set =
     Field
         { accepts = \wire -> wire == wireOf decoder
+        , kind = Explicit
         , read =
             \mode _ acc ->
                 D.map (\r -> { value = set r.value acc, size = r.size }) (readValue decoder mode (current acc))
@@ -504,28 +880,51 @@ repeated decoder get set =
         Scalar s ->
             Field
                 { accepts = \wire -> wire == s.wire || wire == 2
+                , kind = RepeatedScalar
                 , read =
                     \mode wire acc ->
                         if wire == 2 then
                             Wire.varint
                                 |> D.andThen
                                     (\length ->
+                                        let
+                                            elements =
+                                                D.map
+                                                    (\more -> { value = set (get acc ++ more) acc, size = length.size + length.lo })
+                                                    (packed (s.read mode) length.lo)
+                                        in
                                         if length.hi /= 0 || length.lo < 0 then
-                                            D.fail
+                                            Wire.failWith length.size LengthOutOfRange
 
                                         else
-                                            D.map
-                                                (\elements -> { value = set (get acc ++ elements) acc, size = length.size + length.lo })
-                                                (packed (s.read mode) length.lo)
+                                            when mode is
+                                                Diagnose ctx ->
+                                                    if length.size > Wire.minimalSize length.lo 0 then
+                                                        notCanonical length.size (NonMinimalVarint ctx.number)
+
+                                                    else if length.lo == 0 then
+                                                        notCanonical (length.size + ctx.tagSize) (EmptyPacked ctx.number)
+
+                                                    else
+                                                        elements
+
+                                                _ ->
+                                                    elements
                                     )
 
                         else
-                            D.map (\r -> { value = set (Array.pushLast r.value (get acc)) acc, size = r.size }) (s.read mode)
+                            when mode is
+                                Diagnose ctx ->
+                                    notCanonical ctx.tagSize (NotPacked ctx.number)
+
+                                _ ->
+                                    D.map (\r -> { value = set (Array.pushLast r.value (get acc)) acc, size = r.size }) (s.read mode)
                 }
 
         Delimited _ ->
             Field
                 { accepts = \wire -> wire == 2
+                , kind = RepeatedDelimited
                 , read =
                     \mode _ acc ->
                         D.map (\r -> { value = set (Array.pushLast r.value (get acc)) acc, size = r.size })
@@ -535,37 +934,38 @@ repeated decoder get set =
 
 packed : D.Decoder (Sized v) -> Int -> D.Decoder (Array v)
 packed read length =
-    D.loop { left = length, elements = Array.Builder.empty 0 }
+    D.loop { left = length, size = 0, elements = Array.Builder.empty 0 }
         (\state ->
             if state.left == 0 then
                 D.succeed (D.Done (Array.Builder.toArray state.elements))
 
             else if state.left < 0 then
-                D.fail
+                Wire.failWith state.size PackedOverrunLength
 
             else
-                D.map (\r -> D.Loop { left = state.left - r.size, elements = Array.Builder.pushLast r.value state.elements }) read
+                D.map (\r -> D.Loop { left = state.left - r.size, size = r.size, elements = Array.Builder.pushLast r.value state.elements }) read
         )
 
 
 {-| A `map` field. Each entry is a message whose field 1 is the key and field 2
 the value; either may be missing, and then it is its type's default. A key seen
-again replaces the earlier entry.
+again replaces the earlier entry. `canonical` wants both halves, and the keys
+ascending.
 -}
 dict : Ord k => Decoder k -> Decoder v -> (a -> Dict k v) -> (Dict k v -> a -> a) -> Field a
 dict keyDecoder valueDecoder get set =
     let
         entry =
             message
-                { default = { key = defaultOf keyDecoder, value = defaultOf valueDecoder }
+                { default = { key = defaultOf keyDecoder, value = defaultOf valueDecoder, seen = 0 }
                 , field =
                     \number ->
                         when number is
                             1 ->
-                                Just (field keyDecoder (\k e -> { e | key = k }))
+                                Just (optional keyDecoder (\k e -> { e | key = k, seen = Bitwise.or e.seen 1 }))
 
                             2 ->
-                                Just (merge valueDecoder (\e -> Just e.value) (\v e -> { e | value = v }))
+                                Just (merge valueDecoder (\e -> Just e.value) (\v e -> { e | value = v, seen = Bitwise.or e.seen 2 }))
 
                             _ ->
                                 Nothing
@@ -574,10 +974,42 @@ dict keyDecoder valueDecoder get set =
     in
     Field
         { accepts = \wire -> wire == 2
+        , kind = Map
         , read =
             \mode _ acc ->
-                D.map (\r -> { value = set (Dict.set r.value.key r.value.value (get acc)) acc, size = r.size })
-                    (readValue entry mode Nothing)
+                let
+                    add r =
+                        { value = set (Dict.set r.value.key r.value.value (get acc)) acc, size = r.size }
+                in
+                when mode is
+                    Diagnose ctx ->
+                        readValue entry mode Nothing
+                            |> D.andThen
+                                (\r ->
+                                    let
+                                        back =
+                                            ctx.tagSize + r.size
+
+                                        ascending =
+                                            when Dict.last (get acc) is
+                                                Just previous ->
+                                                    r.value.key > previous.key
+
+                                                Nothing ->
+                                                    True
+                                    in
+                                    if r.value.seen /= 3 then
+                                        notCanonical back (MapEntryIncomplete ctx.number)
+
+                                    else if not ascending then
+                                        notCanonical back (MapOutOfOrder ctx.number)
+
+                                    else
+                                        D.succeed (add r)
+                                )
+
+                    _ ->
+                        D.map add (readValue entry mode Nothing)
         }
 
 
