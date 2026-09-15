@@ -39,6 +39,8 @@ corpus entry changes colour on its own.
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |
 | `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | [core#153](https://github.com/gren-lang/core/issues/153) |
 | `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | not yet filed |
+| `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | not yet filed |
+| `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | not yet filed |
 
 All twenty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Twenty-one have been filed and five have not. Two

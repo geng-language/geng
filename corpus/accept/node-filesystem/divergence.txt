@@ -1,0 +1,33 @@
+# targets: stock-gren
+# why: two defects in stock's `node` kernel. `writeFromOffset` ignores its
+# offset and writes at 0 (gren-lang/node#63), so the handle row writes WORLD
+# over "hello" and the stream row reads that. Then `makeTempDirectory` fails,
+# and the kernel names the error by parsing the callback's directory, which is
+# undefined on failure, so it throws inside the callback and the program dies
+# before the last row (m1b-extern.md §H16.4).
+#
+# Reported upstream: gren-lang/node#63 for the offset; not yet filed for the
+# temporary directory — docs/upstream/node-maketempdirectory-failure-throws.md
+# resolved-by: the reports
+# exit: 1
+# stderr-first-line: node:internal/errors:540
+write then read: hello
+append: hello world
+metadata: file, 11 bytes: True
+check access: a.txt
+check access, missing: failed ENOENT at missing.txt
+make directories: y
+list: a.txt file, sub directory
+move: b.txt
+read what moved: failed ENOENT at a.txt
+copy: hello world
+soft link, read: b.txt
+soft link, real path: b.txt
+link metadata: symlink
+unlink: link
+truncate: hell
+a handle: WORLD world then WORLD, read after close failed EBADF at b.txt
+a read stream: ORLD
+remove: failed ENOENT at sub
+dev null: /dev/null
+clean up: done

@@ -950,3 +950,61 @@ He asked first whether Gren's `Sqlite` was still in development. Checked
 The census's first defect is still on upstream `main`: the kernel reads the
 option `enableForeignKeyConstraints` from the misspelled field
 `enableForeignKeySConstraints`, so setting it does nothing. It is in unreleased code, so no report is written.
+
+### H16.4 · `FileSystem` and `FileSystem.FileHandle`
+
+The largest file, and the most uniform: every one of its 40 in-scope names is
+one node call, failing with a `FileSystem.Error` about a path.
+
+| what | how it crosses |
+|---|---|
+| a `Path` argument | the string node's own `path` formats: `Internal.Host.pathToString`, which is `toWin32String` on Windows and `toPosixString` elsewhere, with `isWindows` a pure extern |
+| a `Path` result (`realPath`, `readLink`, `makeTempDirectory`, the four system directories) | a string, parsed by `pathFromString` |
+| an operation that answered its input path, or handle, unchanged (16 and 6 names) | `{}`, and Geng answers the path or handle it already had |
+| a failure | node's `code` and `message`, handed to `errorAt path`, which Geng passes in closed over the path the operation is about |
+| `Metadata` | eleven values to `metadataFromHost`: the entity type as an index, then the numbers, then the four times as whole milliseconds |
+| `listDirectory` | names and entity indices as two arrays |
+| a file handle | `type FileHandle r w = FileHandle { path : Path, fd : Int }`, a Geng record, so only the descriptor crosses; `makeReadOnly` and `makeWriteOnly` rebuild it at the narrower type |
+| read and write streams | the web streams core's `Stream` kernel reads, at type variables, as `Node.init`'s are |
+
+`FileSystem` exposes two more functions, `errorAt` and `metadataFromHost`,
+because `FileHandle` fails and answers with them. That is what it already did
+for `accessPermissionsToInt`. `Internal.Host` is a new unexposed module. The
+kernel keeps `watch`, a subscription, and `FilePath.js` keeps `fromString` and
+`toString` for it.
+
+**Two annotations and one path changed with the port:**
+
+- **`FileHandle.metadata` answers `Metadata`.** Its annotation was
+  `ReadableFileHandle a -> Task Error (ReadableFileHandle Metadata)`, and its
+  kernel code answered the `Metadata` record. The Geng side builds the value now,
+  so the annotation has to say what it is. Stock can compile only the uses of
+  that answer that crash: reading a field does not type-check, and passing it to
+  `FileHandle.read` does and dies with `The "fd" argument must be of type
+  number`. This is the census's second defect, confirmed and reported for review
+  (`docs/upstream/node-filehandle-metadata-annotation.md`).
+- **`makeTempDirectory` fails instead of crashing.** On failure the kernel named
+  the error by parsing the callback's directory, which node leaves undefined,
+  and threw `The "path" argument must be of type string` inside the callback. The
+  error is now about the template the directory was to be made from. This is the
+  census's fourth defect, confirmed and reported for review
+  (`docs/upstream/node-maketempdirectory-failure-throws.md`).
+
+**What holds it:**
+
+- `accept/node-filesystem`, `init`-shaped, runs inside a fresh temporary
+  directory: write, read, append, metadata, access, directories, listing, move,
+  copy, soft links, unlink, truncation, a handle's offset write and read, its
+  truncation and close, a read stream, recursive removal, `devNull`, and a
+  failing `makeTempDirectory`. The fork's four targets pass. Stock diverges in
+  two places, both recorded. Its handle row writes at offset 0, which is
+  `gren-lang/node#63`, and its program dies at the last row.
+- `accept/node-filehandle-metadata` holds the corrected annotation, behind a
+  new `filehandle-metadata` feature, since stock cannot compile it.
+- The front end reads and writes every project through `FileSystem`, and was
+  rebuilt on this `node` and rebuilt itself byte for byte.
+
+The gates pass on this checkpoint: `run.py` 600 case-runs (509 pass, 21
+diverge, 70 skip), `cache.py` 85, and `core-golden.py` 86 once the two new cases
+were pinned, with `deps.sha256` moving for `FileSystem` and `FileHandle` and
+gaining `Internal.Host`.

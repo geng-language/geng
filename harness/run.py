@@ -406,6 +406,7 @@ class GengHaskell(GrenJsTarget):
                 "protobuf-runtime",
                 "bytes-decode-reason",
                 "extern",
+                "filehandle-metadata",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
