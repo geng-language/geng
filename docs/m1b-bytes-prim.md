@@ -448,3 +448,46 @@ calls `f64_bits` once per float, so its 8% is about 0.26 µs of D219's 3.3 µs a
 apart. All eight gates pass, in 905 s, with no golden moved: the change is in the
 JavaScript, not in Core. `run.py` has 792 case-runs, 689 pass, 30 diverge as
 recorded, 73 skip. `cabal test` has 381 examples and no failures.
+
+---
+
+## BY11 · Step 2: `accept/bytes-widths`, recorded against the kernel
+
+Built 2026-09-15.
+
+**`accept/bytes-widths`** is a `task` case of 147 lines, requiring
+`sized-numeric-types` and `bytes-decode-reason`, so `stock-gren` skips it. It is
+the case §BY1 found missing:
+
+- **Every width decoded in both byte orders** at the values where its sign, its
+  top bit or its float class changes: 5 inputs for the 8-bit widths, 6 for the
+  16- and 32-bit ones, and 10 bit patterns for each float width (1.5, both
+  zeros, both infinities, the smallest and largest subnormal, the quiet `NaN`,
+  the nearest `float32` to 0.3 and the nearest `float64` to 0.1, and the
+  largest finite value). A float is
+  shown as the bits of the `Float` it decoded to, so `-0` and the subnormals are
+  told apart. Each value is **written back** and shown as hex.
+- **Integers outside a width's range**, which the kernel writes as the width's
+  low bits (`DataView`'s `ToInt8` and its siblings), and `float32` of 0.1,
+  which rounds, and of values that overflow to an infinity and underflow to a
+  signed zero.
+- **A sequence of every width** encoded, and **`map5`** of five widths decoded.
+- **Every width one byte short** in both orders, answering the input's length
+  and `"the input ended"` (D230), after an earlier read, and inside a slice of a
+  longer buffer, where the offset counts from the slice's start.
+- **`getHostEndianness`**, as the last line.
+
+**The expected output was not captured from a run** (D68). A Python script over
+`struct` and `ctypes.c_float` computed every line from the bytes, and the kernel
+matched all 147 on its first run, on all five fork targets. Changing the last
+line to `BE` failed the case, so the comparison is live. **The prototype of
+§BY2 passes it too**, run with the corpus pointed at its worktree, so step 4 has
+a case that already agrees with it.
+
+`NaN` payloads are left out: a `float32` or `float64` `NaN` whose payload is not
+the quiet default does not keep its bits through a JavaScript `Float` on every
+host (the signalling-`NaN` open item, §Q16.4), so a row for one would pin V8.
+
+`harness/core-golden.py` pins the new case's Core and link. No other golden
+moved. All eight gates pass, in 920 s: `run.py` has 798 case-runs, 694 pass, 30
+diverge as recorded and 74 skip, and `wire.py`'s reports count the new module.

@@ -1,0 +1,285 @@
+module Case exposing (run)
+
+{-| Every width `Bytes.Decode` reads and `Bytes.Encode` writes, in both byte
+orders, at the values where a width's sign, its top bit or its float class
+changes (`docs/m1b-bytes-prim.md` §BY7 step 2).
+
+It is written before `Bytes.js` is deleted, so that the Geng `Bytes` of D229 is
+held to what the kernel answered. §BY1 found no case that reads the same bytes
+through every width, and none that calls `signedInt8`, `signedInt16`,
+`Encode.unsignedInt16`, `Encode.float32`, `map5` or `getHostEndianness`.
+
+- **Decoding**: each input is written as hex, and each width reads it in both
+  byte orders. A float is shown as the bits of the `Float` it decoded to, so
+  that `-0`, the infinities and the subnormals are told apart; a `float32` is
+  widened first, which keeps every value and the one quiet `NaN` used here.
+- **Encoding**: each decoded value is written back and shown as hex, and so are
+  integers outside a width's range, which wrap to the width's low bits.
+- **Running out**: each width from one byte too few answers the input's length
+  and `"the input ended"` (D187, D230), after an earlier read and inside a slice
+  too, where the offset counts from the slice's start.
+- **The host's byte order** is the last line. Every host the harness runs on is
+  little-endian.
+
+Every expected line was computed from the bytes by Python's `struct`, not
+captured from a run (D68).
+
+-}
+
+import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+import Math
+import Task exposing (Task)
+import UInt32
+
+
+{-| Bytes from hex pairs separated by spaces. -}
+hex : String -> Bytes
+hex text =
+    Encode.encode
+        (Encode.sequence
+            (Array.map (\pair -> Encode.unsignedInt8 (Maybe.withDefault 0 (fromHex pair))) (String.split " " text))
+        )
+
+
+fromHex : String -> Maybe Int
+fromHex pair =
+    String.foldl
+        (\c acc ->
+            Maybe.andThen
+                (\n ->
+                    let
+                        code =
+                            Char.toCode c
+                    in
+                    if code >= 48 && code <= 57 then
+                        Just (n * 16 + code - 48)
+
+                    else if code >= 97 && code <= 102 then
+                        Just (n * 16 + code - 87)
+
+                    else
+                        Nothing
+                )
+                acc
+        )
+        (Just 0)
+        pair
+
+
+digits : String
+digits =
+    "0123456789abcdef"
+
+
+{-| Bytes as hex pairs separated by spaces. -}
+toHex : Bytes -> String
+toHex bytes =
+    Decode.decode (Decode.loop { left = Bytes.length bytes, pairs = [] } hexStep) bytes
+        |> Maybe.withDefault []
+        |> String.join " "
+
+
+hexStep : { left : Int, pairs : Array String } -> Decode.Decoder (Decode.Step { left : Int, pairs : Array String } (Array String))
+hexStep state =
+    if state.left == 0 then
+        Decode.succeed (Decode.Done state.pairs)
+
+    else
+        Decode.map
+            (\b -> Decode.Loop { left = state.left - 1, pairs = Array.pushLast (String.slice (b // 16) (b // 16 + 1) digits ++ String.slice (modBy 16 b) (modBy 16 b + 1) digits) state.pairs })
+            Decode.unsignedInt8
+
+
+order : Endianness -> String
+order e =
+    when e is
+        BE ->
+            "BE"
+
+        LE ->
+            "LE"
+
+
+answer : (a -> String) -> Result { offset : Int, reason : String } a -> String
+answer show result =
+    when result is
+        Ok v ->
+            show v
+
+        Err e ->
+            "Err " ++ String.fromInt e.offset ++ " " ++ e.reason
+
+
+bits : Float -> String
+bits f =
+    String.fromUInt64 (Math.toBits f)
+
+
+row : String -> String -> String
+row name value =
+    name ++ " = " ++ value
+
+
+{-| One width: its name, its decoder, how to show a value, and how to write one back. -}
+type alias Width a =
+    { name : String
+    , decoder : Endianness -> Decode.Decoder a
+    , show : a -> String
+    , encoder : Endianness -> a -> Encode.Encoder
+    , size : Int
+    }
+
+
+i8 : Width Int
+i8 =
+    { name = "signedInt8", decoder = \_ -> Decode.signedInt8, show = String.fromInt, encoder = \_ -> Encode.signedInt8, size = 1 }
+
+
+u8 : Width Int
+u8 =
+    { name = "unsignedInt8", decoder = \_ -> Decode.unsignedInt8, show = String.fromInt, encoder = \_ -> Encode.unsignedInt8, size = 1 }
+
+
+i16 : Width Int
+i16 =
+    { name = "signedInt16", decoder = Decode.signedInt16, show = String.fromInt, encoder = Encode.signedInt16, size = 2 }
+
+
+u16 : Width Int
+u16 =
+    { name = "unsignedInt16", decoder = Decode.unsignedInt16, show = String.fromInt, encoder = Encode.unsignedInt16, size = 2 }
+
+
+i32 : Width Int
+i32 =
+    { name = "signedInt32", decoder = Decode.signedInt32, show = String.fromInt, encoder = Encode.signedInt32, size = 4 }
+
+
+u32 : Width UInt32
+u32 =
+    { name = "unsignedInt32", decoder = Decode.unsignedInt32, show = String.fromUInt32, encoder = Encode.unsignedInt32, size = 4 }
+
+
+f32 : Width Float
+f32 =
+    { name = "float32", decoder = Decode.float32, show = bits, encoder = Encode.float32, size = 4 }
+
+
+f64 : Width Float
+f64 =
+    { name = "float64", decoder = Decode.float64, show = bits, encoder = Encode.float64, size = 8 }
+
+
+{-| Read the input in one byte order, show the value, and write it back. -}
+readAndWrite : Width a -> Endianness -> String -> String
+readAndWrite width e input =
+    let
+        name =
+            "decode " ++ width.name ++ " " ++ order e ++ " " ++ input
+    in
+    when Decode.decodeWithReason (width.decoder e) (hex input) is
+        Ok v ->
+            row name (width.show v ++ ", written back " ++ toHex (Encode.encode (width.encoder e v)))
+
+        Err err ->
+            row name (answer width.show (Err err))
+
+
+both : Width a -> Array String -> Array String
+both width inputs =
+    Array.flatten (Array.map (\input -> [ readAndWrite width BE input, readAndWrite width LE input ]) inputs)
+
+
+short : Width a -> Array String
+short width =
+    let
+        input =
+            Encode.encode (Encode.sequence (Array.repeat (width.size - 1) (Encode.unsignedInt8 0xAB)))
+    in
+    [ BE, LE ]
+        |> Array.map
+            (\e ->
+                row ("decode " ++ width.name ++ " " ++ order e ++ " from " ++ String.fromInt (width.size - 1) ++ " bytes")
+                    (answer width.show (Decode.decodeWithReason (width.decoder e) input))
+            )
+
+
+written : String -> Encode.Encoder -> String
+written name encoder =
+    row ("encode " ++ name) (toHex (Encode.encode encoder))
+
+
+rows : Array String
+rows =
+    Array.flatten
+        [ both i8 [ "00", "01", "7f", "80", "ff" ]
+        , both u8 [ "00", "01", "7f", "80", "ff" ]
+        , both i16 [ "00 00", "01 02", "7f ff", "80 00", "ff 7f", "ff ff" ]
+        , both u16 [ "00 00", "01 02", "7f ff", "80 00", "ff 7f", "ff ff" ]
+        , both i32 [ "00 00 00 00", "01 02 03 04", "7f ff ff ff", "80 00 00 00", "ff ff ff 7f", "ff ff ff ff" ]
+        , both u32 [ "00 00 00 00", "01 02 03 04", "7f ff ff ff", "80 00 00 00", "ff ff ff 7f", "ff ff ff ff" ]
+        , both f32 [ "3f c0 00 00", "00 00 00 00", "80 00 00 00", "7f 80 00 00", "ff 80 00 00", "00 00 00 01", "00 7f ff ff", "7f c0 00 00", "3e 99 99 9a", "7f 7f ff ff" ]
+        , both f64 [ "3f f8 00 00 00 00 00 00", "00 00 00 00 00 00 00 00", "80 00 00 00 00 00 00 00", "7f f0 00 00 00 00 00 00", "ff f0 00 00 00 00 00 00", "00 00 00 00 00 00 00 01", "00 0f ff ff ff ff ff ff", "7f f8 00 00 00 00 00 00", "3f b9 99 99 99 99 99 9a", "7f ef ff ff ff ff ff ff" ]
+        , [ written "signedInt8 128" (Encode.signedInt8 128)
+          , written "signedInt8 -129" (Encode.signedInt8 -129)
+          , written "unsignedInt8 256" (Encode.unsignedInt8 256)
+          , written "unsignedInt8 -1" (Encode.unsignedInt8 -1)
+          , written "signedInt16 BE 32768" (Encode.signedInt16 BE 32768)
+          , written "signedInt16 LE -32769" (Encode.signedInt16 LE -32769)
+          , written "unsignedInt16 BE 65536" (Encode.unsignedInt16 BE 65536)
+          , written "unsignedInt16 LE -1" (Encode.unsignedInt16 LE -1)
+          , written "unsignedInt16 BE 70000" (Encode.unsignedInt16 BE 70000)
+          , written "signedInt32 LE -1" (Encode.signedInt32 LE -1)
+          , written "unsignedInt32 BE fromIntWrap -2" (Encode.unsignedInt32 BE (UInt32.fromIntWrap -2))
+          , written "float32 BE 0.1" (Encode.float32 BE 0.1)
+          , written "float32 LE 1e40" (Encode.float32 LE 1.0e40)
+          , written "float32 BE -1e40" (Encode.float32 BE -1.0e40)
+          , written "float32 BE 1e-50" (Encode.float32 BE 1.0e-50)
+          , written "float32 BE -1e-50" (Encode.float32 BE -1.0e-50)
+          , written "float64 LE 0.1" (Encode.float64 LE 0.1)
+          , written "float64 BE -0.0" (Encode.float64 BE (negate 0))
+          , written "a sequence of every width" (Encode.sequence [ Encode.signedInt8 -1, Encode.unsignedInt16 LE 258, Encode.signedInt32 BE -2, Encode.float32 LE 1.5, Encode.float64 BE -2.5, Encode.bytes (hex "de ad"), Encode.unsignedInt32 LE (UInt32.fromIntWrap 1) ])
+          ]
+        , [ row "decode map5 of five widths"
+                (answer identity
+                    (Decode.decodeWithReason
+                        (Decode.map5 (\a b c d e -> String.join ", " [ String.fromInt a, String.fromInt b, String.fromInt c, bits d, String.fromUInt32 e ])
+                            Decode.signedInt8
+                            (Decode.unsignedInt16 LE)
+                            (Decode.signedInt32 BE)
+                            (Decode.float32 LE)
+                            (Decode.unsignedInt32 BE)
+                        )
+                        (hex "ff 02 01 ff ff ff fe 00 00 c0 3f 80 00 00 01")
+                    )
+                )
+          ]
+        , short i8
+        , short u8
+        , short i16
+        , short u16
+        , short i32
+        , short u32
+        , short f32
+        , short f64
+        , [ row "decode unsignedInt32 BE after a byte, from 4 bytes"
+                (answer String.fromUInt32 (Decode.decodeWithReason (Decode.map2 (\_ n -> n) Decode.unsignedInt8 (Decode.unsignedInt32 BE)) (hex "01 02 03 04")))
+          , row "decode float64 LE inside a 7-byte slice of 9"
+                (when Decode.decode (Decode.bytes 7) (hex "00 01 02 03 04 05 06 07 08") is
+                    Just slice ->
+                        answer bits (Decode.decodeWithReason (Decode.float64 LE) slice)
+
+                    Nothing ->
+                        "the slice did not decode"
+                )
+          ]
+        ]
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    Array.foldl (\line acc -> acc |> Task.andThen (\_ -> write line)) (Task.succeed {}) rows
+        |> Task.andThen (\_ -> Bytes.getHostEndianness)
+        |> Task.andThen (\e -> write (row "the host's byte order" (order e)))

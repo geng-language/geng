@@ -3831,6 +3831,11 @@ referenced rather than repeated.
       share one buffer on JavaScript. `String.fromFloat` is 8% faster and the
       prototype's float reads and writes 68 to 79%. Next is step 2,
       `accept/bytes-widths` recorded against the kernel.*
+      *Step 2 is done the same day (§BY11): `accept/bytes-widths`, 147 lines
+      computed by Python's `struct` over every width in both byte orders, the
+      float classes, out-of-range writes, reads one byte short and the host's
+      byte order; the kernel and the prototype both match it. Next is step 3,
+      the table and the types.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
