@@ -1,0 +1,465 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+describe : (HttpClient.Error -> String.String)
+describe =
+  \error ->
+    case
+      error
+    of
+      (HttpClient.BadUrl#0 url) ->
+        app
+          String.$i$Appendable$String$append
+          "bad url "
+          url
+      HttpClient.BadHeaders#1 ->
+        "bad headers"
+      (HttpClient.BadStatus#2 response) ->
+        app
+          String.$i$Appendable$String$append
+          "bad status "
+          app
+            String.fromInt
+            access .statusCode
+              response
+      (HttpClient.UnexpectedResponseBody#3 _) ->
+        "unexpected response body"
+      HttpClient.Timeout#4 ->
+        "timeout"
+      (HttpClient.UnknownError#5 message) ->
+        app
+          String.$i$Appendable$String$append
+          "unknown error: "
+          message
+
+
+run : ((String.String -> Platform.Task Basics.Never {  }), (Platform.Task Basics.Never {  } -> Internal.Init.Task (Platform.Cmd.Cmd a)) -> Internal.Init.Task (Platform.Cmd.Cmd a))
+run =
+  \write, end ->
+    app
+      Basics.apL
+      app
+        Init.await
+        HttpClient.initialize
+      \http ->
+        let
+          row =
+            \name, task ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  task
+                  app
+                    Task.onError
+                    \error ->
+                      app
+                        Task.succeed
+                        app
+                          Case.describe
+                          error
+                app
+                  Task.andThen
+                  \answer ->
+                    app
+                      write
+                      app
+                        String.$i$Appendable$String$append
+                        name
+                        app
+                          String.$i$Appendable$String$append
+                          ": "
+                          answer
+        in
+          app
+            end
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    row
+                                    "a string"
+                                    app
+                                      Basics.apR
+                                      app
+                                        Basics.apR
+                                        app
+                                          Basics.apR
+                                          app
+                                            HttpClient.get
+                                            "data:text/plain,hello"
+                                          HttpClient.expectString
+                                        app
+                                          HttpClient.send
+                                          http
+                                      app
+                                        Task.map
+                                        \r ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            app
+                                              String.fromInt
+                                              access .statusCode
+                                                r
+                                            app
+                                              String.$i$Appendable$String$append
+                                              " "
+                                              app
+                                                String.$i$Appendable$String$append
+                                                access .statusText
+                                                  r
+                                                app
+                                                  String.$i$Appendable$String$append
+                                                  " "
+                                                  access .data
+                                                    r
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        row
+                                        "json"
+                                        app
+                                          Basics.apR
+                                          app
+                                            Basics.apR
+                                            app
+                                              Basics.apR
+                                              app
+                                                HttpClient.get
+                                                "data:application/json,{"a":7}"
+                                              app
+                                                HttpClient.expectJson
+                                                app
+                                                  Json.Decode.field
+                                                  "a"
+                                                  Json.Decode.int
+                                            app
+                                              HttpClient.send
+                                              http
+                                          app
+                                            Task.map
+                                            \r ->
+                                              app
+                                                String.fromInt
+                                                access .data
+                                                  r
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      row
+                                      "json that does not parse"
+                                      app
+                                        Basics.apR
+                                        app
+                                          Basics.apR
+                                          app
+                                            Basics.apR
+                                            app
+                                              HttpClient.get
+                                              "data:application/json,nope"
+                                            app
+                                              HttpClient.expectJson
+                                              Json.Decode.int
+                                          app
+                                            HttpClient.send
+                                            http
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            "decoded"
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    row
+                                    "json of another shape"
+                                    app
+                                      Basics.apR
+                                      app
+                                        Basics.apR
+                                        app
+                                          Basics.apR
+                                          app
+                                            HttpClient.get
+                                            "data:application/json,{"b":7}"
+                                          app
+                                            HttpClient.expectJson
+                                            app
+                                              Json.Decode.field
+                                              "a"
+                                              Json.Decode.int
+                                        app
+                                          HttpClient.send
+                                          http
+                                      app
+                                        Task.map
+                                        \$0 ->
+                                          "decoded"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  row
+                                  "bytes"
+                                  app
+                                    Basics.apR
+                                    app
+                                      Basics.apR
+                                      app
+                                        Basics.apR
+                                        app
+                                          HttpClient.get
+                                          "data:application/octet-stream;base64,AAEC"
+                                        HttpClient.expectBytes
+                                      app
+                                        HttpClient.send
+                                        http
+                                    app
+                                      Task.map
+                                      \r ->
+                                        app
+                                          String.$i$Appendable$String$append
+                                          app
+                                            String.fromInt
+                                            app
+                                              Bytes.length
+                                              access .data
+                                                r
+                                          " bytes"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                row
+                                "nothing, and nothing came"
+                                app
+                                  Basics.apR
+                                  app
+                                    Basics.apR
+                                    app
+                                      Basics.apR
+                                      app
+                                        HttpClient.get
+                                        "data:,"
+                                      HttpClient.expectNothing
+                                    app
+                                      HttpClient.send
+                                      http
+                                  app
+                                    Task.map
+                                    \r ->
+                                      app
+                                        String.fromInt
+                                        access .statusCode
+                                          r
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              row
+                              "nothing, and something came"
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    Basics.apR
+                                    app
+                                      HttpClient.get
+                                      "data:text/plain,x"
+                                    HttpClient.expectNothing
+                                  app
+                                    HttpClient.send
+                                    http
+                                app
+                                  Task.map
+                                  \r ->
+                                    app
+                                      String.fromInt
+                                      access .statusCode
+                                        r
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            row
+                            "anything"
+                            app
+                              Basics.apR
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    HttpClient.get
+                                    "data:text/plain,x"
+                                  HttpClient.expectAnything
+                                app
+                                  HttpClient.send
+                                  http
+                              app
+                                Task.map
+                                \r ->
+                                  app
+                                    String.fromInt
+                                    access .statusCode
+                                      r
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          row
+                          "a stream"
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                Basics.apR
+                                app
+                                  HttpClient.get
+                                  "data:text/plain,streamed"
+                                HttpClient.expectStream
+                              app
+                                HttpClient.send
+                                http
+                            app
+                              Task.andThen
+                              \r ->
+                                app
+                                  Basics.apR
+                                  app
+                                    Stream.readUntilClosed
+                                    \chunk, acc ->
+                                      Result.Ok#0
+                                        app
+                                          String.$i$Appendable$String$append
+                                          acc
+                                          app
+                                            Basics.apR
+                                            app
+                                              Bytes.toString
+                                              chunk
+                                            app
+                                              Maybe.withDefault
+                                              "?"
+                                    ""
+                                    access .data
+                                      r
+                                  app
+                                    Task.onError
+                                    \$0 ->
+                                      app
+                                        Task.succeed
+                                        "<stream failed>"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        row
+                        "not a url"
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              HttpClient.get
+                              "not a url"
+                            app
+                              HttpClient.send
+                              http
+                          app
+                            Task.map
+                            \$0 ->
+                              "sent"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      row
+                      "a bad header name"
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              HttpClient.get
+                              "data:,"
+                            app
+                              HttpClient.withHeader
+                              "bad name"
+                              "x"
+                          app
+                            HttpClient.send
+                            http
+                        app
+                          Task.map
+                          \$0 ->
+                            "sent"
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    row
+                    "a header"
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          HttpClient.get
+                          "data:text/plain,x"
+                        app
+                          HttpClient.send
+                          http
+                      app
+                        Task.map
+                        \r ->
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                witapp
+                                  Dict.get
+                                  String.$i$Ord$String
+                                "content-type"
+                                access .headers
+                                  r
+                              app
+                                Maybe.map
+                                app
+                                  String.join
+                                  " | "
+                            app
+                              Maybe.withDefault
+                              "none"
+

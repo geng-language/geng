@@ -2,7 +2,8 @@
 
 Status: **survey §H1–§H9, written 2026-09-14; §H7 decided the same day as
 D192–D197 (§H10).** The steps are §H8. Steps 1–3 are done (§H10–§H12), and
-step 4, the JS backend, had six questions, decided as D198–D203 (§H13, §H14).
+step 4, the JS backend, had six questions, decided as D198–D203 (§H13, §H14),
+and was built at §H15. Step 5 moved `node`'s effects, all but `Sqlite` (§H16).
 
 This is the **third item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"). `ffi.md` decided the FFI in F1–F8, and F7 decided that
@@ -777,7 +778,7 @@ compiled the case in the same workspace, so the count is dropped from both
 sides. `extern-not-compiled-yet` had the same exposure at §H12 and was never
 caught by it.
 
-## H16 · Step 5 · `node`'s effects as `@extern` — **IN PROGRESS, 2026-09-14**
+## H16 · Step 5 · `node`'s effects as `@extern` — **DONE, 2026-09-15 (D204)**
 
 Step 5 moves `node`'s 72 in-scope kernel names (§H13.1) to `@extern`, file by
 file. Each file's Gren module keeps its public API, a `src/Ext/<File>.js`
@@ -1008,3 +1009,103 @@ The gates pass on this checkpoint: `run.py` 600 case-runs (509 pass, 21
 diverge, 70 skip), `cache.py` 85, and `core-golden.py` 86 once the two new cases
 were pinned, with `deps.sha256` moving for `FileSystem` and `FileHandle` and
 gaining `Internal.Host`.
+
+### H16.5 · `HttpClient`
+
+`HttpClient.send` is one implementation, `request`, behind four declarations,
+one per shape of response body: none, text, bytes and a stream. A request
+crosses flattened: the method, URL, header names and values, the body as its
+kind plus a string, bytes and a stream, and the timeout. A response crosses as
+its status, status text, header names and header values, with its body. A
+failure crosses as a kind and a detail, except a bad status, which carries a
+whole response with its body as bytes. The streaming API (`stream`,
+`sendChunk`, `startReceive`, `abort`) is its effect manager's and stays kernel
+code.
+
+**One step is taken on trust, and it is named.** `Expect a` fixes the response
+body's type only by which constructor it is: `ExpectString` means `a` is
+`String`. A `when` on it cannot tell the type checker so, so no typed Geng code
+can hand a `Response String` on as a `Response a`, and the kernel never had to,
+since it answered whatever it built. The port builds each response at the type
+its extern knows, then passes it through
+`@externPure(js, "HttpClient", "believe") believe : x -> y`, the identity. That
+is D200's rule used deliberately, in one place that can be found by name.
+`ExpectJson` does not need it: the text crosses as a `String` and Geng decodes
+it with the decoder, so its `a` is a real `a`.
+
+**What changed besides the move:**
+
+- **Response headers are arrays.** `Response`'s headers are a
+  `Dict String (Array String)`, and stock's kernel put `fetch`'s string for each
+  value there. On stock, `Array.length` of a `text/plain` content type is 10,
+  `Array.first` is `"t"`, and `String.join` throws. That throw happens inside
+  `fetch`'s promise chain, which catches it after the task has succeeded, so the
+  program silently stops. The implementation collects each name's values into an
+  array, so `set-cookie`, which `fetch` gives once per cookie, keeps every
+  cookie. This is the census's third defect, confirmed, and reported for review
+  (`docs/upstream/node-httpclient-header-values-are-strings.md`).
+- **JSON is parsed as text, and fails as it did.** `res.json()` became
+  `res.text()` then `JSON.parse`, so a body that is not JSON still fails as
+  `UnknownError` with the same message. A body of the wrong shape still fails as
+  `UnexpectedResponseBody`.
+- **A body-less response's builder takes four arguments.** D203 refuses a `{}`
+  parameter even on a function passed to an extern, so `noBody` ignores the
+  `{}` the implementation passes as a fifth.
+
+**What holds it:**
+
+- `accept/node-httpclient`, `init`-shaped, sends every request to a `data:` URL,
+  which node's `fetch` answers without a network or a server, and so reaches
+  every `Expect`, a refused URL and a refused header name. The fork's four
+  targets pass. Stock matches every row but the last, a header read, where it
+  stops silently (recorded in `divergence.txt`).
+- Request bodies, repeated request and response headers, a bad status, a
+  timeout and a refused connection cannot come from a `data:` URL, so they were
+  run by hand against a small node echo server, in a development build and under
+  `--optimize`, with the same output in both: a string body with a repeated
+  `x-two` header, a bytes body, a stream body read from a file, two `set-cookie`
+  values, `bad status 404 not here`, `Timeout`, and `fetch failed`.
+
+The gates pass on this checkpoint: `run.py` 605 case-runs (513 pass, 22
+diverge, 70 skip), `cache.py` 86, and `core-golden.py` 87 once the new case was
+pinned, with `deps.sha256` moving for `HttpClient` alone. The front end was
+rebuilt on this `node` and passed its bootstrap check.
+
+### H16.6 · Where `node` is left
+
+| | before step 5 (§H1) | after |
+|---|---|---|
+| kernel files | 9 | 9 |
+| kernel lines | 2,165 | 964 |
+| kernel names Gren calls | 92 by the census (§H13.1) | 29 |
+| implementation files, `src/Ext` | 0 | 8, 1,035 lines |
+
+The 29 names left are what D197 and D204 left:
+
+- **The 20 subscription and effect-manager names the census set aside:**
+  `ChildProcess.spawn`, `FileSystem.watch`, `HttpClient`'s four streaming
+  names, `HttpServer`'s seven listener and response names, `Node`'s three
+  listeners, `Terminal.attachListener`, and `WebSocketServer`'s three handler
+  names. They wait for `Source` (item 4).
+- **`Sqlite`'s 8** (D204).
+- **`FilePath.toString`**, which `FileSystem`'s watcher still passes a path
+  through. It goes with the watcher.
+
+The kernel still holds helper code those names use, `FilePath.js`'s
+parser among it, and `Node.log`, which a `main : String` is handed. §H8 step 6
+is next: `core`'s effects, `Time`, and `Crypto` and `Stream` if D34's move
+happens here.
+
+All six of the census's apparent defects (§H13) turned out to be real. Each was
+checked when its file was ported:
+
+| # | defect | outcome |
+|---|---|---|
+| 1 | `Sqlite` reads `enableForeignKeySConstraints` | real, in unreleased code; not ported, not reported (§H16.3) |
+| 2 | `FileHandle.metadata`'s annotation | real; fixed, `docs/upstream/node-filehandle-metadata-annotation.md` |
+| 3 | response header values are strings | real; fixed, `docs/upstream/node-httpclient-header-values-are-strings.md` |
+| 4 | `makeTempDirectory` throws on failure | real; fixed, `docs/upstream/node-maketempdirectory-failure-throws.md` |
+| 5 | `Terminal.init`'s `undefined` | real and unobservable; fixed, not reported (§H16.1) |
+| 6 | `ChildProcess.run`'s `exitCode` | real; fixed, `docs/upstream/node-childprocess-exitcode-not-an-int.md` |
+
+The four reports wait for Gilbert's review.

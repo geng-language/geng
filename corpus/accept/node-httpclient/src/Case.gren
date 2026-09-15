@@ -1,0 +1,87 @@
+module Case exposing (run)
+
+{-| `HttpClient.send`, which is one `@extern` since `m1b-extern.md` §H8 step 5.
+
+Every request is to a `data:` URL, which node's `fetch` answers without a
+network or a server, so the case ends on its own and prints the same answer on
+any machine. That reaches every `Expect`: nothing, anything, a string, JSON
+that decodes, JSON that does not parse, JSON of the wrong shape, bytes and a
+stream. It also reaches a URL `fetch` refuses and a header name it refuses.
+
+The last row reads a response header. `Response`'s headers are a
+`Dict String (Array String)`, and stock's kernel put `fetch`'s string there
+instead of an array, so on stock that row crashes (`divergence.txt`).
+-}
+
+import Bytes
+import Dict
+import HttpClient
+import Init
+import Json.Decode as Decode
+import Stream
+import Task exposing (Task)
+
+
+describe : HttpClient.Error -> String
+describe error =
+    when error is
+        HttpClient.BadUrl url ->
+            "bad url " ++ url
+
+        HttpClient.BadHeaders ->
+            "bad headers"
+
+        HttpClient.BadStatus response ->
+            "bad status " ++ String.fromInt response.statusCode
+
+        HttpClient.UnexpectedResponseBody _ ->
+            "unexpected response body"
+
+        HttpClient.Timeout ->
+            "timeout"
+
+        HttpClient.UnknownError message ->
+            "unknown error: " ++ message
+
+
+run : (String -> Task Never {}) -> (Task Never {} -> Init.Task (Cmd a)) -> Init.Task (Cmd a)
+run write end =
+    Init.await HttpClient.initialize <| \http ->
+        let
+            row : String -> Task HttpClient.Error String -> Task Never {}
+            row name task =
+                task
+                    |> Task.onError (\error -> Task.succeed (describe error))
+                    |> Task.andThen (\answer -> write (name ++ ": " ++ answer))
+        in
+        end
+            (row "a string"
+                (HttpClient.get "data:text/plain,hello"
+                    |> HttpClient.expectString
+                    |> HttpClient.send http
+                    |> Task.map (\r -> String.fromInt r.statusCode ++ " " ++ r.statusText ++ " " ++ r.data)
+                )
+                |> Task.andThen (\_ -> row "json" (HttpClient.get "data:application/json,{\"a\":7}" |> HttpClient.expectJson (Decode.field "a" Decode.int) |> HttpClient.send http |> Task.map (\r -> String.fromInt r.data)))
+                |> Task.andThen (\_ -> row "json that does not parse" (HttpClient.get "data:application/json,nope" |> HttpClient.expectJson Decode.int |> HttpClient.send http |> Task.map (\_ -> "decoded")))
+                |> Task.andThen (\_ -> row "json of another shape" (HttpClient.get "data:application/json,{\"b\":7}" |> HttpClient.expectJson (Decode.field "a" Decode.int) |> HttpClient.send http |> Task.map (\_ -> "decoded")))
+                |> Task.andThen (\_ -> row "bytes" (HttpClient.get "data:application/octet-stream;base64,AAEC" |> HttpClient.expectBytes |> HttpClient.send http |> Task.map (\r -> String.fromInt (Bytes.length r.data) ++ " bytes")))
+                |> Task.andThen (\_ -> row "nothing, and nothing came" (HttpClient.get "data:," |> HttpClient.expectNothing |> HttpClient.send http |> Task.map (\r -> String.fromInt r.statusCode)))
+                |> Task.andThen (\_ -> row "nothing, and something came" (HttpClient.get "data:text/plain,x" |> HttpClient.expectNothing |> HttpClient.send http |> Task.map (\r -> String.fromInt r.statusCode)))
+                |> Task.andThen (\_ -> row "anything" (HttpClient.get "data:text/plain,x" |> HttpClient.expectAnything |> HttpClient.send http |> Task.map (\r -> String.fromInt r.statusCode)))
+                |> Task.andThen
+                    (\_ ->
+                        row "a stream"
+                            (HttpClient.get "data:text/plain,streamed"
+                                |> HttpClient.expectStream
+                                |> HttpClient.send http
+                                |> Task.andThen
+                                    (\r ->
+                                        Stream.readUntilClosed (\chunk acc -> Ok (acc ++ (Bytes.toString chunk |> Maybe.withDefault "?"))) "" r.data
+                                            |> Task.onError (\_ -> Task.succeed "<stream failed>")
+                                    )
+                            )
+                    )
+                |> Task.andThen (\_ -> row "not a url" (HttpClient.get "not a url" |> HttpClient.send http |> Task.map (\_ -> "sent")))
+                |> Task.andThen (\_ -> row "a bad header name" (HttpClient.get "data:," |> HttpClient.withHeader "bad name" "x" |> HttpClient.send http |> Task.map (\_ -> "sent")))
+                |> Task.andThen (\_ -> row "a header" (HttpClient.get "data:text/plain,x" |> HttpClient.send http |> Task.map (\r -> Dict.get "content-type" r.headers |> Maybe.map (String.join " | ") |> Maybe.withDefault "none")))
+            )

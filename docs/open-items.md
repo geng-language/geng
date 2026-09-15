@@ -3710,6 +3710,11 @@ referenced rather than repeated.
       *Step 4 done 2026-09-14 (§H15): a `js` extern builds and runs in dev and
       under `--optimize`, held by five `accept/ffi-*` cases and four new reject
       cases. Next is step 5, `node`'s effects as `@extern`.*
+      *Step 5 done 2026-09-15 (§H16): every in-scope `node` name but
+      `Sqlite`'s (D204) is an `@extern`, and `node`'s kernel is 964 lines of
+      2,165, left with its 20 subscription and effect-manager names. All six
+      census defects were real; five are fixed, and four upstream reports wait
+      for review. Next is step 6, `core`'s effects.*
 - [ ] **`Sqlite` still needs the kernel splicer** (D204, `m1b-extern.md`
       §H16.3). It was left out of §H8 step 5 because upstream has not released
       it and its API is still changing. Before item 4 deletes the splicer, either

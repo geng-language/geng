@@ -1,0 +1,22 @@
+# targets: stock-gren
+# why: stock's kernel puts each response header's value, a string from fetch,
+# where `Response`'s `Dict String (Array String)` says an array of strings. The
+# last row joins that "array", `String.join` throws on the string, and the throw
+# happens inside fetch's promise chain, whose `.catch` treats it as the
+# request's failure after the task has already succeeded. The row is never
+# printed, and the program exits 0 with nothing on stderr (m1b-extern.md §H16.5).
+#
+# Reported upstream: not yet filed —
+# docs/upstream/node-httpclient-header-values-are-strings.md
+# resolved-by: the report
+a string: 200 OK hello
+json: 7
+json that does not parse: unknown error: problem with request: Unexpected token 'o', "nope" is not valid JSON
+json of another shape: unexpected response body
+bytes: 3 bytes
+nothing, and nothing came: 200
+nothing, and something came: unexpected response body
+anything: 200
+a stream: streamed
+not a url: unknown error: problem with request: Failed to parse URL from not a url
+a bad header name: unknown error: problem with request: Headers.append: "bad name" is an invalid header name.
