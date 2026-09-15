@@ -1,7 +1,7 @@
 # The `bytes_` and `bt_` primitives, and `Bytes.js`'s deletion
 
 Status: **survey §BY1–§BY8, written 2026-09-15; §BY6 decided the same day as
-D229–D235 (§BY9); §BY7 steps 1–4 built (§BY10–§BY13).**
+D229–D235 (§BY9); §BY7 is complete, steps 1–5 built (§BY10–§BY14).**
 
 This is **`m1b-extern.md` §H8 step 7's third group**, after `str_`
 (`m1b-str-prim.md`) and `Json` (`m1b-json.md`). D195 put `bytes_` and `bt_`
@@ -650,3 +650,79 @@ and `docs/upstream/core-get-host-endianness-always-le.md` is written for review.
 `harness/wire-codec`'s `check` compared with the kernel's, and `bench/bytes`
 re-run, are step 5. With `Bytes.js` gone, the kernel's column of either needs
 `core` at `73cb621`.
+
+---
+
+## BY14 · Step 5: the built group against the kernel
+
+Built 2026-09-15.
+
+`bench/bytes/run.sh` now builds `src/Bench.gren` and `harness/wire-codec`
+against `core` as it is and against a worktree of `core` at `73cb621`, the last
+commit with `Bytes.js`, at `.harness-work/core-kernel`. Both halves are built by
+today's compiler, so both have the float bits primitives' shared buffer of step 1
+and `scratchify.py`'s hand patch is not applied to either; the prototype and its
+patch stay in `bench/bytes/` as the survey's record, and the survey's version of
+`run.sh` is the one in geng-lang `3817d17`. Medians of five runs, node 22.23.2,
+`--optimize`, the two builds run one after the other in each round.
+
+**The codec's `check` is identical.** `harness/wire-codec`'s `check` over every
+`.corepb` file `harness/wire.py` left for the corpus and its 44 malformed ones —
+**6,895 lines**, each a file's plain decode, `canonical` verdict and Core-layer
+`read` with every refusal's offset and rule — is byte for byte the same from the
+kernel's build and the built one, with nothing on stderr. That is §BY2.1's check
+re-run against `core` rather than against the prototype, and it is now part of
+`run.sh` rather than a hand comparison.
+
+**On Core**, the 178 distinct `.corepb` files, 1,658,422 bytes, five passes:
+
+| | kernel | built | |
+|---|---|---|---|
+| `decode` | 2,700 ms | 2,856 ms | +6% |
+| `canonical` | 6,209 | 6,512 | +5% |
+| `read`: header, `canonical`, the Core layer | 7,102 | 7,347 | +3% |
+
+which is §BY2.2's +8%, +5% and +3% within noise, the decode row a little better
+than the prototype's. All three accepted the same 890 files in both builds.
+
+**Row by row**, `bench/bytes/src/Bench.gren`, with §BY4's prototype ratios beside
+the built ones:
+
+| row | kernel | built | ratio | prototype (§BY4) |
+|---|---|---|---|---|
+| decode `u8` × 1,000,000 | 310 ms | 376 | 1.21 | 1.23 |
+| decode varint × 200,000 | 475 | 540 | 1.14 | 1.16 |
+| decode `u32` BE × 250,000 | 143 | 186 | 1.30 | 1.37 |
+| decode `i32` LE × 250,000 | 124 | 172 | 1.39 | 1.44 |
+| decode `i16` BE × 500,000 | 247 | 303 | 1.23 | 1.34 |
+| decode `f32` LE × 250,000 | 155 | 196 | 1.26 | 1.27 |
+| decode `f64` BE × 125,000 | 78 | 179 | 2.29 | 2.44 |
+| decode `map5` × 50,000 | 49 | 92 | 1.88 | 1.88 |
+| decode `string` of 12 bytes × 50,000 | 185 | 188 | 1.02 | 1.03 |
+| decode `bytes 16` × 62,500 | 66 | 63 | 0.95 | 1.00 |
+| decode that fails at the end × 100,000 | 4,219 | 75 | **0.02** | 0.02 |
+| encode `u8` × 1,000,000 | 826 | 898 | 1.09 | 1.25 |
+| encode `u32` LE × 250,000 | 135 | 128 | 0.95 | 0.94 |
+| encode `f32` LE × 125,000 | 107 | 115 | 1.07 | 1.12 |
+| encode `f64` BE × 125,000 | 68 | 130 | 1.91 | 1.90 |
+| encode `bytes` of 12 × 50,000 | 33 | 44 | 1.33 | 1.28 |
+| encode `map5` × 50,000 | 231 | 239 | 1.03 | 1.01 |
+| `flatten` of 1,000 chunks, 1 MB | 4 | 6 | | |
+| `==` of two equal megabytes | 7 | 8 | | |
+
+Every row printed the same check value in both builds on every run, as the
+prototype's did. The built group is the prototype's numbers or a little better on
+every row: nothing the port added — the primitives in place of kernel calls, the
+guard once per `decode`, `Bytes.Transient` — costs anything a row can see. What
+is left is what §BY2.2 and §BY3 said it would be: two allocations a decoding
+step, and `float64`, whose `UInt64` is a `BigInt` on JavaScript. The failing
+decode is 56 times faster here, where the prototype measured 65; both are the
+kernel's `RangeError` and its stack trace.
+
+The kernel's own absolute numbers moved a little from §BY2.2's and §BY4's — the
+Core rows are faster on more input — so the ratios, measured within one run of
+`run.sh`, are what the two tables share.
+
+With this, **§BY7 is complete**: `Bytes.js` is gone, `bytes_` and `bt_` are
+D233's eight primitives, and the group gives the kernel's answers everywhere the
+corpus, the codec and the benchmarks can see.

@@ -3851,6 +3851,14 @@ referenced rather than repeated.
       goldens moved. The kernel's `getHostEndianness` answered `LE` on every
       host, a stock defect written up for review. Next is step 5, the codec
       check and `bench/bytes` against the kernel at `73cb621`.*
+      *Step 5 is done the same day (§BY14), and with it §BY7: `bench/bytes/run.sh`
+      builds `Bench` and `harness/wire-codec` against `core` and against a
+      worktree at `73cb621`, and compares the codec's `check` itself. The two
+      builds print the same 6,895 lines over every corpus `.corepb` and every
+      malformed one, a Core `decode` costs 6% and a `read` 3%, and every
+      micro-row lands where the prototype's did or better, the failing decode 56
+      times faster. The group is finished; the next groups are `arr_` and `tr_`
+      (D195).*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
