@@ -3707,6 +3707,14 @@ referenced rather than repeated.
       structured value in JavaScript, which makes type variables cross; its six
       questions were decided as D198–D203 (§H14), and `ffi.md` F1 and F3
       amended. Next is step 4 itself, the JS backend.*
+      *Step 4 done 2026-09-14 (§H15): a `js` extern builds and runs in dev and
+      under `--optimize`, held by five `accept/ffi-*` cases and four new reject
+      cases. Next is step 5, `node`'s effects as `@extern`.*
+- [ ] **The `Ext` and `Gren.Kernel` module prefixes are reserved in fact and
+      not in any rule** (`m1b-extern.md` §H15). A package with `src/Ext/Time.gren`
+      and `src/Ext/Time.js` hands the backend two sources named `Ext.Time`, and
+      one replaces the other without a word. Refuse a Gren module under either
+      prefix, or key an implementation file by its path.
 - [ ] **`Source`, `main : Task Never {}`, and `core`'s shrink** (D71, D72,
       D35, D34). `Cmd`, `Sub`, `Platform.worker` and the three `effect module`s
       leave; `Console` arrives; `Crypto`, `Stream` and `Process` leave `core`.

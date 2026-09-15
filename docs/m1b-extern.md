@@ -601,7 +601,10 @@ crash is a thrown `Error` naming the extern and the violated rule, as
 `Debug.todo` throws; an extern's `js` module and name must be JavaScript
 identifiers, checked when it is canonicalized; the project's own `src/Ext`
 files are read with its sources, and a package's are carried in its dependency
-artifact beside the kernel chunks, which moves `cache.py`'s bytes once.
+artifact beside the kernel chunks, which moves `cache.py`'s bytes once. *The
+last two were amended as built (§H15): the module is a module name's part, not
+any identifier, and no artifact carries a file, since every source a build is
+handed already reaches the generator.*
 
 **Found by the census, not verified:** six apparent defects in `node`'s kernel
 (`Sqlite`'s `enableForeignKeySConstraints` misspelling, which ignores the
@@ -633,3 +636,143 @@ when its file is ported.
   mutates neither.
 - **D203** — item 6. `{}` is refused as an extern's argument and ignored as its
   result.
+
+## H15 · Step 4 · The JS backend emits externs — **DONE, 2026-09-14**
+
+A program that declares a `js` extern now builds and runs, in a development
+build and under `--optimize`, on all four fork targets. §H12's refusal is gone.
+
+**The pipeline, by layer:**
+
+| where | what |
+|---|---|
+| `core`'s `Extern` | `type Handle = Handle Never`, D199's handle: no constructor a user can reach, and one field, so it is the value itself on JavaScript |
+| `Core.Extern` (new) | `classify`, the one reading of a declared type as the boundary sees it: a `Signature` of arguments (a value, or a function with its own parameter and result values) and an outcome (pure, or a `Task`'s error and success). Values are the ten scalars, `Array`, `Handle`, a type variable, `{}` and `Never`, and each rule of D192 and D199–D203 is one `Problem` |
+| `Canonicalize.Module` | `checkJsExtern`, after §H11's checks: the module is a module name's part, the function is a JavaScript identifier, and the type classifies |
+| `Reporting.Error.Canonicalize` | three reports: `EXTERN MODULE NAME`, `EXTERN FUNCTION NAME`, `EXTERN TYPE DOES NOT CROSS` (one report, a sentence per `Problem`) |
+| `compiler-node`'s `Compiler.Outline` | `findSourceFiles` reads `Ext/*.js` under a source directory, as it reads `Gren/Kernel/*.js`, under the module name `Ext.<Module>` |
+| `Core.Program` | `LExtern`: an extern defines a name as a binding, a port or a kernel module does, so it is ordered with them, and `_progExterns` lists the reachable ones. `GENG_DUMP_LINK` prints an `externs` block only when there is one, so no summary moved |
+| `Generate` | `checkForExterns` is deleted. `externFiles` finds each reachable extern's file among the sources `Make` and `Repl` were handed, the project's and every dependency's, and refuses an extern with no `js` row or no file (`EXTERN HAS NO IMPLEMENTATION`). A `Task` extern has an edge to the kernel `Scheduler` |
+| `Generate.CoreJS.Extern` (new) | the helpers, the files and the wrappers, below |
+
+**No artifact changed.** §H13 expected a dependency's `src/Ext` files to be
+carried in its artifact beside the kernel chunks. They do not need to be. The
+front end already hands the backend every source of every package, and the
+generator reads the file from there. The file is in the package's fingerprint
+(D101) because it is one of those sources, so a changed implementation file is
+a changed package without a second mechanism.
+
+**What is emitted.** Once per program that has an extern, the boundary helpers:
+one inbound check per scalar row F3 keeps, `_Extern_Array`, the `Bytes` views,
+and `_Extern_arity`. Once per implementation file, its text inside a function:
+
+```js
+var $author$project$Ext$TaskShapes$$ = (function () {
+/* src/Ext/TaskShapes.js, unaltered */
+;return {block: typeof block === 'undefined' ? undefined : block, …};
+}());
+```
+
+It returns only the names the program's reachable externs use. Then, in link
+order, a wrapper per extern. `block : String -> Task String Int`:
+
+```js
+_Extern_arity('Case.block', 'src/Ext/TaskShapes.js', 'block', 3, $author$project$Ext$TaskShapes$$.block);
+var $author$project$Case$block = function (p0) {
+return _Scheduler_binding(function (callback) {
+  var settled = false;
+  var cancel = $author$project$Ext$TaskShapes$$.block(p0,
+    function (v) { if (settled) _Extern_twice('Case.block'); settled = true; callback(_Scheduler_succeed(_Extern_Int('Case.block', v))); },
+    function (v) { if (settled) _Extern_twice('Case.block'); settled = true; callback(_Scheduler_fail(_Extern_String('Case.block', v))); });
+  return typeof cancel === 'function' ? cancel : null;
+});
+};
+```
+
+An extern of two to nine arguments also gets the uncurried `name$` and an `F`n
+wrapper, and it joins `_arities`, so a saturated call goes straight to it as a
+top-level function's does. An argument-less extern is a value: a `Task` built
+once, or a pure answer computed when it is emitted. A function argument is
+adapted to n-ary (D194): its parameters are checked inbound, since JavaScript
+made them, and its result is converted outbound. `Bytes` out is
+`_Extern_bytesOut`, and an `Array` holding `Bytes` is mapped. Everything else
+goes out as it is.
+
+**A boundary crash** is a thrown `Error` whose message is pinned by
+`accept/ffi-normalization`:
+
+```
+extern Case.int: the implementation gave "7" where the type says Int
+```
+
+The value is `JSON.stringify`'s, a `BigInt` with its `n`, or `String`'s when
+neither applies. A second completion is `the implementation completed more than
+once`. A failure at a `Never` error is a crash too.
+
+**What holds it**, recorded for the fork's four targets with a new `extern`
+feature, and skipped on stock:
+
+| case | holds |
+|---|---|
+| `accept/ffi-roundtrip` | every crossing type out and back at its edges, `Bytes` as a `Uint8Array` seen from JavaScript, a handle, a type variable at a record, a function passed in |
+| `accept/ffi-constructed` | a custom type holding a record, built by functions passed in, and `Time.now` as `nowWith millisToPosix` |
+| `accept/ffi-normalization` | F3's rows: masking at `Int`, `UInt32`, `Int64`, `UInt64` and `Float32`, a `Buffer` as `Bytes`, and nine crashes. It is F8's `ffi-int64-boundary` as well, since D74's three cases are its `Int64` rows |
+| `accept/ffi-task-shapes` | a synchronous success, an argument-less `Task` run twice, a failure on a later turn, a loser under `Task.race` stopped through its cancel function, a `{}` result, a `Promise` adapted |
+| `accept/ffi-arity-mismatch` | the load-time check, as a crash |
+| `reject/extern-no-implementation` | was `extern-not-compiled-yet`: a `js` row with no file, and an extern with no `js` row |
+| `reject/extern-type-does-not-cross` | F1's first example, `now : Task x Time.Posix` |
+| `reject/extern-unit-argument` | D203 |
+| `reject/extern-function-returns-task` | D201 |
+| `reject/extern-js-module-name` | `"geng_time"` in a `js` row, and not in the `erlang` one beside it |
+
+`accept/ffi-normalization` shows several crashes in one program by catching
+them. `catching`, a second extern, calls back into Geng, which reaches the
+extern that crashes, and it returns the message it caught. `accept/ffi-arity-mismatch`
+cannot do that, because the check runs before anything is called. So
+`harness/run.py` gains an accept case whose specified outcome is a crash:
+`case.json`'s `stderr-first-line`, with `exit` beside it. The first line is
+`Error: extern Case.add: src/Ext/Arity.js declares add with 1 parameter, and the type needs 2`,
+and the exit code is 0, since the node sandwich prints a load-time error and
+returns. `reject/extern-names`'s recording moved by one example, which now reads
+`"GengTime"`.
+
+**All ten were run under `--optimize` by hand** on the four fork targets as well
+(`run.py --optimize -f ffi-`), since no gate compiles with it, and
+`ffi-constructed` is the one that would fail there if anything had named a field.
+
+**What this found:**
+
+- **A wrong parameter order is invisible to the arity check.** The first draft of
+  `ffi-constructed`'s JavaScript took the name first where the declaration passes
+  it last. Both have three parameters, so the check passed, and the program
+  threw a `TypeError` inside the implementation. Its output was empty and it
+  exited 0, because the sandwich catches and prints. That is the memory note's
+  "an empty-output FAIL with exit 0 is a crash", met again, and it is what F1's
+  check can and cannot say for JavaScript.
+- **The `Ext` module prefix is effectively reserved, and nothing says so.** A
+  package with both `src/Ext/Time.gren` and `src/Ext/Time.js` gives the front end
+  two sources named `Ext.Time`, and one silently replaces the other. Kernel code
+  has had the same shape since before the fork. Registered in `open-items.md`.
+- **The type in a refusal is Core's rendering**, `Platform.Task Basics.Never {  }`,
+  because the classifier reads Core types so that the check and the wrapper cannot
+  disagree. It is legible and not pretty.
+- **Two paths are built and not exercised by any case:** an extern used from the
+  REPL, and an `Html` main, whose program runs in a browser with no `require`.
+
+**The gates.** All eight pass, in 594 s. `run.py` has 575 case-runs, 45 more
+than §H11: nine new cases on each of its five targets. 487 pass, 19 diverge as
+recorded, and 69 skip, stock's ten among them. `core-golden.py` pins the five
+new cases' Core and links, and `deps.sha256` gains `core`'s `Extern` with no
+other module's hash moving. `wire.py`'s reports now count 155 modules, those
+five and `Extern` added to 149, and they now have `Extern` and `ExternImpl`
+messages to count. `cache.py` builds 80 cases twice to the same bytes. The
+fork's `cabal test` has 373 examples and no failures.
+
+Two harness changes came with it. The first is `stderr-first-line` in an accept
+case's `case.json`, above. The second is in `run_reject`: a refusal at generation
+follows a compile that succeeded, and the compiler reports "Success! Compiled 1
+module." or just "Success!" depending on whether the workspace had `Main`
+cached. The first gate run failed on exactly that, since an earlier run had
+compiled the case in the same workspace, so the count is dropped from both
+sides. `extern-not-compiled-yet` had the same exposure at §H12 and was never
+caught by it.

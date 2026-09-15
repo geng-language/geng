@@ -1,0 +1,98 @@
+module Case exposing (results)
+
+{-| F3's inbound rules at a `js` extern, one host value per row.
+
+What F3 masks comes back masked: an `Int` or a `UInt32` to its 32 bits, an
+`Int64` or a `UInt64` to its 64 whether JavaScript gave a `BigInt` or a safe
+integer, and a `Float32` rounded. `Bytes` takes any `Uint8Array`, so a node
+`Buffer` is one (D202). What no Geng value can be is a crash, and the crash names
+the extern, the value and what the type says instead.
+
+That covers `ffi.md` F8's `ffi-int64-boundary` too: D74's three cases are the
+`Int64` rows, a `BigInt`, a safe `number` and an unsafe one.
+
+A crash is a thrown `Error`, so the rows that crash are each run inside
+`catching`, a second extern that calls back into Geng and reports the message
+it caught. That lets one program show every row; it is not how a program is
+meant to meet one.
+-}
+
+import Bytes exposing (Bytes)
+
+
+@externPure(js, "Normalize", "give")
+int : String -> Int
+
+
+@externPure(js, "Normalize", "give")
+uint32 : String -> UInt32
+
+
+@externPure(js, "Normalize", "give")
+int64 : String -> Int64
+
+
+@externPure(js, "Normalize", "give")
+uint64 : String -> UInt64
+
+
+@externPure(js, "Normalize", "give")
+float : String -> Float
+
+
+@externPure(js, "Normalize", "give")
+float32 : String -> Float32
+
+
+@externPure(js, "Normalize", "give")
+bool : String -> Bool
+
+
+@externPure(js, "Normalize", "give")
+char : String -> Char
+
+
+@externPure(js, "Normalize", "give")
+string : String -> String
+
+
+@externPure(js, "Normalize", "give")
+bytes : String -> Bytes
+
+
+@externPure(js, "Normalize", "give")
+ints : String -> Array Int
+
+
+@externPure(js, "Normalize", "catching")
+catching : (String -> String) -> String
+
+
+@externPure(js, "Normalize", "callWith")
+callWith : (Int -> String) -> String
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int, 2^32 + 5", value = inspect (int "2^32 + 5") }
+    , { name = "Int, 1.5", value = inspect (int "1.5") }
+    , { name = "Int, a string", value = catching (\_ -> inspect (int "a string")) }
+    , { name = "UInt32, -1", value = inspect (uint32 "-1") }
+    , { name = "Int64, 2^63 as a BigInt", value = inspect (int64 "2^63 as a BigInt") }
+    , { name = "Int64, 42 as a number", value = inspect (int64 "42 as a number") }
+    , { name = "Int64, 2^53 as a number", value = catching (\_ -> inspect (int64 "2^53 as a number")) }
+    , { name = "UInt64, -1 as a BigInt", value = inspect (uint64 "-1 as a BigInt") }
+    , { name = "Float, a string", value = catching (\_ -> inspect (float "a string")) }
+    , { name = "Float32, 0.1", value = inspect (float32 "0.1") }
+    , { name = "Bool, 1", value = catching (\_ -> inspect (bool "1")) }
+    , { name = "Char, 65", value = inspect (char "65") }
+    , { name = "Char, 0xD800", value = catching (\_ -> inspect (char "0xD800")) }
+    , { name = "Char, 0x110000", value = catching (\_ -> inspect (char "0x110000")) }
+    , { name = "String, a lone surrogate", value = catching (\_ -> inspect (string "a lone surrogate")) }
+    , { name = "Bytes, a Buffer", value = inspect (bytes "a Buffer") }
+    , { name = "Bytes, a plain array", value = catching (\_ -> inspect (bytes "a plain array")) }
+    , { name = "Array Int, [2^32 + 1]", value = inspect (ints "[2^32 + 1]") }
+    , { name = "Array Int, [1, a string]", value = catching (\_ -> inspect (ints "[1, a string]")) }
+    , { name = "Array Int, not an array", value = catching (\_ -> inspect (ints "not an array")) }
+    , { name = "a parameter of a function passed in", value = catching (\_ -> callWith (\n -> inspect n)) }
+    ]

@@ -1,0 +1,75 @@
+module Case exposing (run)
+
+{-| D193: a `Task` extern's implementation takes its arguments, then `succeed`
+and `fail`, calls one of them once, and may return a function that cancels.
+
+The sections are the shapes that has to cover. A completion inside the call and
+one on a later turn both reach Geng as the Task's answer. An extern with no
+arguments is a `Task` value, and runs each time it is performed. A loser under
+`Task.race` is stopped through the function its implementation returned (D57,
+D109), and `cancelled` reads what that function left from the JavaScript side,
+after `race` has answered. A `{}` result ignores what `succeed` was handed
+(D203).
+
+Every ordering is a happens-before edge, as in `task-race`: the deadline fails
+on the next turn, after `block` has started, and `race` answers only once the
+loser has been cancelled.
+-}
+
+import Task exposing (Task)
+
+
+@extern(js, "TaskShapes", "now")
+now : Task x Int64
+
+
+@extern(js, "TaskShapes", "double")
+double : Int -> Task x Int
+
+
+@extern(js, "TaskShapes", "failLater")
+failLater : String -> Task String Int
+
+
+@extern(js, "TaskShapes", "block")
+block : String -> Task String Int
+
+
+@extern(js, "TaskShapes", "cancelled")
+cancelled : Task x (Array String)
+
+
+@extern(js, "TaskShapes", "ignored")
+ignored : Task x {}
+
+
+@extern(js, "TaskShapes", "viaPromise")
+viaPromise : String -> Task x String
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                |> Task.onError (\error -> say ("caught: " ++ error))
+                |> Task.onError never
+    in
+    section "completes inside the call" (double 21 |> Task.andThen (\n -> say (inspect n)))
+        |> Task.andThen (\_ -> section "no arguments, performed twice" (now |> Task.andThen (\t -> now |> Task.andThen (\u -> say (inspect [ t, u ])))))
+        |> Task.andThen (\_ -> section "fails on a later turn" (caught (failLater "late")))
+        |> Task.andThen (\_ -> section "cancelled by race" (caught (Task.race (block "the loser") [ failLater "the deadline" ])))
+        |> Task.andThen (\_ -> cancelled |> Task.andThen (\names -> say ("cancelled: " ++ inspect names)))
+        |> Task.andThen (\_ -> section "a {} result" (ignored |> Task.andThen (\unit -> say (inspect unit))))
+        |> Task.andThen (\_ -> section "a Promise adapted" (viaPromise "then" |> Task.andThen say))

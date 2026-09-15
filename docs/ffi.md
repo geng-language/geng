@@ -94,13 +94,15 @@ script**, not an ES module. The program the JS backend writes is one classic
 script, and an ES module's `export` is a syntax error inside it (measured on node
 22). The compiler places the file's text, unaltered, inside a function of its own
 that returns the declarations the rows name. A host module is `require`d on node
-and a global in a browser. The row's module string names the file, and both
-strings must be JavaScript identifiers.
+and a global in a browser. The row's module string names the file, so it is
+written as a Geng module name's part (`"GengTime"`, and `src/Ext/GengTime.js`),
+and the function string is a JavaScript identifier (§H15).
 
 *Amended by D192 and D203.* The example above cannot be written as it stands: a
 `{}` argument is refused and `Posix` does not cross. It becomes
+`@extern(js, "GengTime", "nowWith")` on
 `nowWith : (Int64 -> posix) -> Task x posix`, with `now = nowWith millisToPosix`
-in Geng.
+in Geng. `accept/ffi-constructed` holds that shape.
 
 ### How arity and types are checked — **DECIDED**
 

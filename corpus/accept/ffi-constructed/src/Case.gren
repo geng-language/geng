@@ -1,0 +1,59 @@
+module Case exposing (run)
+
+{-| D192: only JavaScript's own values cross an extern, and a structured value
+is built by a Geng function the declaration passes in.
+
+§H2 is why. Under `--optimize` a record's fields are renamed and a
+constructor's tag is its index, so an implementation file that built
+`{ name = …, size = … }` or `File …` itself would be right in a development
+build and wrong in the one that ships. Here the JavaScript calls the two
+functions it is handed, and the result is at a type variable (D200), which is
+what makes the declaration writable at all (§H13.2).
+
+`nowWith` is `Time.now` written this way: the kernel's `_Time_now` already
+took `millisToPosix` as an argument rather than naming it. The number crosses
+as a `number` and the builder's parameter normalizes it to an `Int64`, because a
+parameter of a function passed in is checked as a result is.
+
+The case holds under `harness/run.py --optimize` as well as without it, and
+that run is where the renaming this avoids happens.
+-}
+
+import Task exposing (Task)
+import Time
+
+
+type Entry
+    = File { name : String, size : Int64 }
+    | Missing String
+
+
+@externPure(js, "Constructed", "lookup")
+lookupWith : (String -> Int64 -> entry) -> (String -> entry) -> String -> entry
+
+
+@extern(js, "Constructed", "nowWith")
+nowWith : (Int64 -> posix) -> Task x posix
+
+
+lookup : String -> Entry
+lookup =
+    lookupWith (\name size -> File { name = name, size = size }) Missing
+
+
+describe : Entry -> String
+describe entry =
+    when entry is
+        File { name, size } ->
+            "a file named " ++ name ++ " of " ++ inspect size ++ " bytes"
+
+        Missing name ->
+            "nothing named " ++ name
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    write (describe (lookup "here"))
+        |> Task.andThen (\_ -> write (describe (lookup "gone")))
+        |> Task.andThen (\_ -> nowWith Time.millisToPosix)
+        |> Task.andThen (\posix -> write ("now: " ++ inspect (Time.posixToMillis posix)))

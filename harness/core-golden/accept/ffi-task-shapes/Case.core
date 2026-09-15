@@ -1,0 +1,228 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+extern block : (String.String -> Platform.Task String.String Basics.Int)
+  js "TaskShapes" "block"
+
+extern cancelled : Platform.Task x (Array.Array String.String)
+  js "TaskShapes" "cancelled"
+
+extern double : (Basics.Int -> Platform.Task x Basics.Int)
+  js "TaskShapes" "double"
+
+extern failLater : (String.String -> Platform.Task String.String Basics.Int)
+  js "TaskShapes" "failLater"
+
+extern ignored : Platform.Task x {  }
+  js "TaskShapes" "ignored"
+
+extern now : Platform.Task x Basics.Int64
+  js "TaskShapes" "now"
+
+extern viaPromise : (String.String -> Platform.Task x String.String)
+  js "TaskShapes" "viaPromise"
+
+
+run : ((String.String -> Platform.Task Basics.Never {  }) -> Platform.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      say =
+        \text ->
+          app
+            Basics.apR
+            app
+              write
+              text
+            app
+              Task.onError
+              Basics.never
+    in
+      let
+        caught =
+          \task ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  task
+                  app
+                    Task.map
+                    \$0 ->
+                      record
+                app
+                  Task.onError
+                  \error ->
+                    app
+                      say
+                      app
+                        String.$i$Appendable$String$append
+                        "caught: "
+                        error
+              app
+                Task.onError
+                Basics.never
+      in
+        let
+          section =
+            \name, task ->
+              app
+                Basics.apR
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "-- "
+                    name
+                app
+                  Task.andThen
+                  \$0 ->
+                    task
+        in
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        section
+                        "completes inside the call"
+                        app
+                          Basics.apR
+                          app
+                            Case.double
+                            21i32
+                          app
+                            Task.andThen
+                            \n ->
+                              app
+                                say
+                                app
+                                  Inspect.$i$Inspect$Int$inspect
+                                  n
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            section
+                            "no arguments, performed twice"
+                            app
+                              Basics.apR
+                              Case.now
+                              app
+                                Task.andThen
+                                \t ->
+                                  app
+                                    Basics.apR
+                                    Case.now
+                                    app
+                                      Task.andThen
+                                      \u ->
+                                        app
+                                          say
+                                          app
+                                            witapp
+                                              Inspect.$i$Inspect$Array$inspect
+                                              Inspect.$i$Inspect$Int64
+                                            array
+                                              t
+                                              u
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          section
+                          "fails on a later turn"
+                          app
+                            caught
+                            app
+                              Case.failLater
+                              "late"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        section
+                        "cancelled by race"
+                        app
+                          caught
+                          app
+                            Task.race
+                            app
+                              Case.block
+                              "the loser"
+                            array
+                              app
+                                Case.failLater
+                                "the deadline"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Basics.apR
+                      Case.cancelled
+                      app
+                        Task.andThen
+                        \names ->
+                          app
+                            say
+                            app
+                              String.$i$Appendable$String$append
+                              "cancelled: "
+                              app
+                                witapp
+                                  Inspect.$i$Inspect$Array$inspect
+                                  Inspect.$i$Inspect$String
+                                names
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    section
+                    "a {} result"
+                    app
+                      Basics.apR
+                      Case.ignored
+                      app
+                        Task.andThen
+                        \unit ->
+                          app
+                            say
+                            app
+                              access .inspect
+                                record
+                                  .inspect =
+                                    \$el ->
+                                      app
+                                        Inspect.record
+                                        array
+                              unit
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  section
+                  "a Promise adapted"
+                  app
+                    Basics.apR
+                    app
+                      Case.viaPromise
+                      "then"
+                    app
+                      Task.andThen
+                      say
+

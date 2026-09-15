@@ -1,0 +1,117 @@
+module Case exposing (results)
+
+{-| A value of every type D192 lets cross a `js` extern, out and back.
+
+`same` is the identity in `src/Ext/Roundtrip.js`, declared once per type, so
+each row is that type's outbound conversion followed by its inbound check, and
+both must leave the value as it was. The scalars are chosen at their edges: an
+`Int` at both ends of 32 bits, `UInt32` and `UInt64` at their tops, `Int64`
+past 2^53 where a `number` would round, a `Float32` that is not a `Float`, an
+astral `Char` and a `String` holding one. `Bytes` goes out as a `Uint8Array`
+over the same memory (D202), which `describeBytes` shows from the JavaScript
+side. A handle is a JavaScript object Geng cannot see into (D199), and a type
+variable is whatever the implementation gives back (D200).
+-}
+
+import Bytes exposing (Bytes)
+import Extern exposing (Handle)
+import Float32
+import Int64
+import UInt32
+import UInt64
+
+
+@externPure(js, "Roundtrip", "same")
+int : Int -> Int
+
+
+@externPure(js, "Roundtrip", "same")
+uint32 : UInt32 -> UInt32
+
+
+@externPure(js, "Roundtrip", "same")
+int64 : Int64 -> Int64
+
+
+@externPure(js, "Roundtrip", "same")
+uint64 : UInt64 -> UInt64
+
+
+@externPure(js, "Roundtrip", "same")
+float : Float -> Float
+
+
+@externPure(js, "Roundtrip", "same")
+float32 : Float32 -> Float32
+
+
+@externPure(js, "Roundtrip", "same")
+bool : Bool -> Bool
+
+
+@externPure(js, "Roundtrip", "same")
+char : Char -> Char
+
+
+@externPure(js, "Roundtrip", "same")
+string : String -> String
+
+
+@externPure(js, "Roundtrip", "same")
+bytes : Bytes -> Bytes
+
+
+@externPure(js, "Roundtrip", "same")
+ints : Array Int -> Array Int
+
+
+@externPure(js, "Roundtrip", "same")
+nested : Array (Array String) -> Array (Array String)
+
+
+@externPure(js, "Roundtrip", "same")
+bytesArray : Array Bytes -> Array Bytes
+
+
+@externPure(js, "Roundtrip", "same")
+anything : a -> a
+
+
+@externPure(js, "Roundtrip", "describeBytes")
+describeBytes : Bytes -> String
+
+
+@externPure(js, "Roundtrip", "makeHandle")
+makeHandle : String -> Handle
+
+
+@externPure(js, "Roundtrip", "handleLabel")
+handleLabel : Handle -> String
+
+
+@externPure(js, "Roundtrip", "applyTwo")
+applyTwo : (Int -> String -> String) -> Int -> String -> String
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int max", value = inspect (int 2147483647) }
+    , { name = "Int min", value = inspect (int -2147483648) }
+    , { name = "UInt32 max", value = inspect (uint32 UInt32.maxValue) }
+    , { name = "Int64 max", value = inspect (int64 Int64.maxValue) }
+    , { name = "Int64 min", value = inspect (int64 Int64.minValue) }
+    , { name = "UInt64 max", value = inspect (uint64 UInt64.maxValue) }
+    , { name = "Float", value = inspect (float 0.1) }
+    , { name = "Float32", value = inspect (float32 (Float32.fromFloat 0.1) == Float32.fromFloat 0.1) }
+    , { name = "Bool", value = inspect (bool False) }
+    , { name = "Char astral", value = inspect (char '😀') }
+    , { name = "String astral", value = inspect (string "a😀b") }
+    , { name = "Bytes", value = inspect (bytes (Bytes.fromString "hi") == Bytes.fromString "hi") }
+    , { name = "Bytes seen from JavaScript", value = describeBytes (Bytes.fromString "hi") }
+    , { name = "Array Int", value = inspect (ints [ 1, -2, 3 ]) }
+    , { name = "Array (Array String)", value = inspect (nested [ [ "a" ], [], [ "b", "c" ] ]) }
+    , { name = "Array Bytes", value = inspect (bytesArray [ Bytes.fromString "x", Bytes.empty ] == [ Bytes.fromString "x", Bytes.empty ]) }
+    , { name = "a type variable at a record", value = inspect (anything { x = 1, y = "two" }) }
+    , { name = "a handle", value = handleLabel (makeHandle "kept") }
+    , { name = "a function passed in", value = applyTwo (\n s -> String.repeat n s) 3 "ab" }
+    ]

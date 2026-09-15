@@ -1,0 +1,21 @@
+module Case exposing (results)
+
+{-| F1: a `js` extern's arity is checked when the program loads, against
+`fn.length`, since JavaScript has no earlier point to check it at.
+
+`add` is declared with two arguments and `src/Ext/Arity.js` declares it with
+one. The check runs where the extern's wrapper is emitted, before anything
+calls it, so the program stops without printing a result, and the message names
+the extern, the file, the function and both numbers. A function the file does
+not declare at all is the same check's other half.
+-}
+
+
+@externPure(js, "Arity", "add")
+add : Int -> Int -> Int
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "add 1 2", value = inspect (add 1 2) }
+    ]

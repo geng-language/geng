@@ -375,6 +375,7 @@ class GengHaskell(GrenJsTarget):
                 "constrained-binding-monomorphic",
                 "protobuf-runtime",
                 "bytes-decode-reason",
+                "extern",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
@@ -724,6 +725,10 @@ def run_case(ws: Workspace, case: Case, timeout: int) -> Result:
     return run_accept(ws, case, timeout)
 
 
+def drop_compiled_count(text: str) -> str:
+    return re.sub(r"^Success! Compiled \d+ modules?\.$", "Success!", text, flags=re.M)
+
+
 def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     try:
         proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout)
@@ -749,8 +754,13 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
 
     # A compiler report is split across both streams — the rendered error on
     # stderr, the "Detected problems in N modules." tally on stdout, after it.
-    got = normalize(proc.stderr + "\n" + proc.stdout)
-    want = normalize(case.expected())
+    # A refusal at generation comes after a compile that succeeded, and the
+    # compiler says so: "Success! Compiled 1 module." the first time and
+    # "Success!" once the workspace has the module cached. How many modules a
+    # workspace happened to have cached is not part of the refusal, so the
+    # count is left out of both sides (`reject/extern-no-implementation`).
+    got = drop_compiled_count(normalize(proc.stderr + "\n" + proc.stdout))
+    want = drop_compiled_count(normalize(case.expected()))
     if got == want:
         return Result(case, ws.target.name, PASS)
     return Result(
@@ -785,6 +795,41 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     got = normalize(run.stdout)
     want = normalize(case.expected())
     recorded = case.divergence(ws.target.name)
+
+    # A case whose specified outcome is a crash says so in `case.json`, with
+    # the crash message's first line, where a divergence records one it
+    # excuses. `accept/ffi-arity-mismatch` is the first: F1 puts a `js`
+    # extern's arity check at load, so the answer is the message.
+    want_crash = case.meta.get("stderr-first-line")
+    if want_crash is not None and recorded is None:
+        got_crash = normalize(run.stderr).splitlines()
+        got_crash = got_crash[0] if got_crash else ""
+        want_exit = int(case.meta.get("exit", 0))
+        if run.returncode != want_exit:
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                f"exited {run.returncode}, the case says {want_exit}",
+                normalize(run.stderr) + "\n",
+            )
+        if got != want:
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                "output does not match the spec",
+                diff_text(want + "\n", got + "\n", "expected.txt", "actual"),
+            )
+        if got_crash != want_crash:
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                "crash message does not match the spec",
+                diff_text(want_crash + "\n", got_crash + "\n", "case.json", "actual"),
+            )
+        return Result(case, ws.target.name, PASS)
 
     if run.returncode == 0 and got == want:
         if recorded is not None:
