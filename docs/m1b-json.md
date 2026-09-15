@@ -1122,7 +1122,8 @@ Geng everywhere else. Three shapes:
 - **D224** — §O16.5.3. The fast path gives up, leaving the answer to the Geng
   parser, on exactly three things: `JSON.parse` failing, an object whose first
   key is an array index, and its walk running out of stack. The walk stays
-  recursive.
+  recursive. *Amended by D228 (§O22.2): a fourth give-up, an object two of
+  whose keys are the same once made well formed.*
 - **D225** — §O16.5.4. A build setting has the JavaScript backend compile the
   body of every extern that has one, and the harness runs the whole corpus with
   it as a target of its own, `geng-hs-bodies`.
@@ -1333,3 +1334,125 @@ the same function in three programs, so about 3% is their noise.
 
 §O16.6 step 5: the differential over generated documents in `bench/json/fast`
 (D226), after which §O8 is complete.
+
+---
+
+## O22 · §O16.6 step 5: the differential over generated documents
+
+Built and run 2026-09-15, node 22.23.2.
+
+### O22.1 · What was built
+
+D226's run, in `bench/json/fast`:
+
+- **`src/Differential.gren`** reads documents from stdin, separated by U+0000,
+  and writes one line for each: `decodeString D.value`'s answer, spelled out. A
+  float's sign and infinity are named, which `encode` would write as `null`;
+  every object member is written in order, duplicates included; and the line is
+  ASCII, every other codepoint a decimal number, because stdout's UTF-8 would
+  turn a lone surrogate left in a string into the U+FFFD the Geng parser gives
+  (§O22.3 found that). Below 200 levels a value is written by `encode`, so a
+  `-0` or an infinity that deep is not told apart.
+- It is built twice: **`diff-fast`** as it is, and **`diff-geng`** under
+  `GENG_EXTERN_BODIES=1`, which never takes the fast path (D225). `diff-fast`'s
+  generated file holds `JSON.parse` and `diff-geng`'s does not.
+- **`differential.js SEED COUNT`** generates the documents from a seeded
+  generator, runs both programs over them, and compares the two outputs line by
+  line, printing the first documents that differ. It also loads `core`'s own
+  `src/Ext/Json.js` and asks it, for each document, whether the fast path took
+  it, so an agreeing run can be seen to have gone down both paths.
+
+Seven kinds of document, by weight:
+
+| kind | weight | what |
+|---|---|---|
+| values | 35 | random nesting up to 5 levels, with whitespace between tokens |
+| keys | 15 | objects whose keys come from a pool: index keys and near misses (`0`, `4294967294`, `4294967295`, `01`, `-1`), names on `Object.prototype`, one key by two spellings (`a`, `a`), lone surrogate escapes, pairs and reversed pairs, and U+FFFD raw and escaped, so that keys repeat |
+| numbers | 10 | D214's edges (`-0`, the largest double and just past it, `1e400`, the smallest subnormal and the halfway points, 2^53 + 1) and random spellings with fractions and exponents |
+| strings | 10 | every escape, `\u` of any unit, lone halves, pairs and reversed pairs, and raw codepoints across the planes, U+2028, U+FEFF and U+FFFF among them |
+| bad space | 5 | a valid document with one of `\f`, `\v`, U+00A0, U+FEFF, U+2028 or U+0085 inserted anywhere |
+| mutated | 23 | one of the first four with one to three edits: an insertion from a pool of JSON's and JavaScript's tokens, a deletion, a truncation, or a copied span |
+| deep | 2 | 500, about 1,000, 1,500, 2,000, 5,000, 10,000 or 50,000 levels of arrays and objects, sometimes with an index key, a collision (§O22.2) or an error at the bottom |
+
+### O22.2 · What it found
+
+**The fast path answered differently on an object with two keys that are the
+same once made well formed.** `{"\ud800":1,"\udc00":2}` gave two members, both
+keyed U+FFFD, where the Geng parser gives one, `U+FFFD: 2`. D209 makes each lone
+half U+FFFD and D213 then keeps the last value at the first position. The walk
+made each key well formed, but after `JSON.parse` had already told the two
+apart. A hand test of five documents, written while building the printer,
+showed it first; the generator's first run, 2,000 documents, found six on its
+own, five `keys` documents and one `mutated`.
+
+The walk cannot answer as the Geng parser does from `JSON.parse`'s object.
+`{"\ud800":1,"\udc00":2,"\ud800":3}` should give `U+FFFD: 3`, and
+`JSON.parse` hands back `\ud800: 3` and `\udc00: 2` in first-seen order, which
+has lost whether `\udc00`'s one value came before or after `\ud800`'s last. So
+it gives up:
+
+- **D228** — The fast path gives up on a fourth thing besides D224's three: an
+  object two of whose keys are the same once made well formed. It checks only an
+  object in which some key was not well formed, with a `Set` of the keys it
+  built. Keys that differ once made well formed differed as `JSON.parse` read
+  them, so no other object can have lost a duplicate. D224 is amended.
+
+`accept/json-kernel-edges` has four rows for it beside `keyValuePairs int
+duplicate`: two halves that become one, the same with the first repeated last,
+a half and an escaped U+FFFD with a key between them, and a half and a pair that
+stay two. With the `Set` check taken out, `geng-hs` fails on the first three
+and `geng-hs-bodies` passes. `stock-gren` keeps the halves (D209), recorded in
+the case's divergence.
+
+### O22.3 · Whether it would find a mistake
+
+With the fix in, `core`'s `src/Ext/Json.js` was broken one way at a time, both
+programs rebuilt, and seed 1's 20,000 documents run:
+
+| mistake | documents that differ |
+|---|---|
+| no index check | 962 |
+| string values not made well formed | 3,120 |
+| keys not made well formed | 1,513 |
+| no collision check (D228) | 85 |
+| an index is below 2^32 instead of 2^32 − 1 | 0 |
+
+The last is not a miss: it makes `4294967295` look like an index, and a give-up
+hands the text to the Geng parser, whose answer is the right one. **String
+values not made well formed agreed on every document until the printer wrote
+codepoints by number**; before, stdout's UTF-8 did the replacement for it.
+
+### O22.4 · The run
+
+Seeds 1 to 10, 20,000 documents each, after the fix: **every document agrees.**
+181 million UTF-16 units, both programs over each seed in 8.5 to 11 seconds.
+
+| kind | documents | fast path took | `JSON.parse` refused | gave back |
+|---|---|---|---|---|
+| values | 70,267 | 63,129 | 0 | 7,138 |
+| keys | 29,929 | 19,863 | 0 | 10,066 |
+| numbers | 19,868 | 19,868 | 0 | 0 |
+| strings | 19,664 | 19,664 | 0 | 0 |
+| bad space | 10,126 | 1,175 | 8,815 | 136 |
+| mutated | 46,051 | 7,303 | 38,162 | 586 |
+| deep | 4,095 | 524 | 196 | 3,375 |
+| **all** | **200,000** | **131,526** | **47,173** | **21,301** |
+
+"Gave back" is `JSON.parse` accepting and the walk giving up, on an index key, a
+collision, or its stack. A `bad space` document the fast path took is one whose
+character landed inside a string.
+
+It is run by hand whenever `src/Ext/Json.js` changes (`bench/json/README.md`).
+
+**The gates.** All eight pass, in 910 s. `run.py` has 792 case-runs: 689 pass,
+30 diverge as recorded, 73 skip. The only golden that moved is
+`json-kernel-edges`'s own, for its four rows, and `wire.py`'s reports count its
+larger module.
+
+### O22.5 · Next
+
+§O8 is complete: `Json` is Geng source on every backend, `Json.js` is deleted,
+and JavaScript's `decodeString` takes a fast path held to the Geng parser by the
+corpus on two targets and by this run. §H8 step 7 goes on with the next
+primitive groups in D195's order, `bytes_` and `bt_`, each with its own short
+design (`m1b-extern.md`).

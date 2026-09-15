@@ -12,7 +12,7 @@ primitive.
 | `intrinsic.js` | `JSON.parse` followed by a walk into the tree a Geng `Value` would be, which is what an intrinsic would cost | §O4 |
 | `depth/src/Depth.gren` | how deep an array nests before each reader or writer runs out of stack | §O6 |
 | `suite/` | JSONTestSuite through both, verdict and value | §O5 |
-| `fast/` | a prototype of JavaScript's fast path as an application extern: where it gives up, whether it agrees with the Geng parser, and what it costs | §O16 |
+| `fast/` | a prototype of JavaScript's fast path as an application extern: where it gives up, whether it agrees with the Geng parser, and what it costs; and the differential that holds `core`'s fast path to the Geng parser over generated documents | §O16, §O22 |
 | `built/` | the same rows against `Json` as built, beside `Json.js` and `JSON.parse` + tree, as medians of five runs; and `==`; since step 3 with the fast path, and `bodies` without it | §O15, §O21 |
 
 ## Setting it up
@@ -110,3 +110,22 @@ which the fast path gave up or disagreed, then each timing row's median of five:
 ```bash
 cd bench/json/fast && node $APP make Fast --optimize --output=opt && ./run.sh
 ```
+
+## The differential
+
+`fast/differential.js` is §O16.6 step 5 (`m1b-json.md` §O22, D226): generated
+documents through `decodeString` with `core`'s fast path and without it, compared
+line by line. **Run it by hand whenever `core`'s `src/Ext/Json.js` changes.** It
+is not a gate; a document that differs has to become a corpus row. With `PATH`,
+`GENG_BIN` and `APP` set as above:
+
+```bash
+cd bench/json/fast
+node $APP make Differential --optimize --output=diff-fast
+GENG_EXTERN_BODIES=1 node $APP make Differential --optimize --output=diff-geng
+for s in 1 2 3 4 5 6 7 8 9 10; do node differential.js --seed $s --count 20000; done
+```
+
+Rebuild `diff-fast` after every change to `Ext/Json.js`; `diff-geng` does not
+read it. `--show N` prints the first N documents that differ, and `--keep FILE`
+writes the documents out.

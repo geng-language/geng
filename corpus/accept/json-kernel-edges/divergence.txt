@@ -130,6 +130,10 @@ keyValuePairs int {} = Ok []
 keyValuePairs int order = Ok [<1>=3|<2>=2|<b>=1|<a>=4]
 keyValuePairs int index-like keys = Ok [<9>=7|<10>=6|<4294967294>=5|<z>=0|<01>=1|<-1>=2|<1.0>=3|<4294967295>=4]
 keyValuePairs int duplicate = Ok [<a>=3|<b>=2]
+keyValuePairs int lone surrogate keys that become one, codepoints = Ok [<55296>=1|<56320>=2]
+keyValuePairs int lone surrogate keys that become one, last in the source wins, codepoints = Ok [<55296>=3|<56320>=2]
+keyValuePairs int lone surrogate key and U+FFFD become one, at the first position, codepoints = Ok [<56320>=1|<97>=0|<65533>=2]
+keyValuePairs int lone surrogate keys that stay two, codepoints = Ok [<55296>=1|<65536>=2]
 keyValuePairs int __proto__ = Ok [<__proto__>=1]
 keyValuePairs int [1] = Err Problem with the given value:\n\n[\n        1\n    ]\n\nExpecting an OBJECT
 keyValuePairs int null = Err Problem with the given value:\n\nnull\n\nExpecting an OBJECT

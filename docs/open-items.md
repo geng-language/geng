@@ -3808,6 +3808,14 @@ referenced rather than repeated.
       `GENG_EXTERN_BODIES=1` build of the same source times where §O15 left it.
       `==` on a tree the fast path built is twice as fast on the records, not
       explained. Next is step 5, the generated-documents differential (D226).*
+      *Step 5 is done the same day (§O22), and with it §O8:
+      `bench/json/fast/differential.js` runs generated documents through both
+      builds. Its first run found the fast path keeping two keys that are one
+      once made well formed (`{"\ud800":1,"\udc00":2}`), which it now gives up
+      on (D228, amending D224), with four rows in `json-kernel-edges`; after
+      the fix 200,000 documents over ten seeds agree, and four of five
+      deliberate mistakes in `Ext/Json.js` are caught, the fifth changing no
+      answer. D228 is for Gilbert's review.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

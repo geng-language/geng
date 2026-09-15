@@ -1,0 +1,152 @@
+module Differential exposing (main)
+
+{-| D226's differential run (`docs/m1b-json.md` §O22). It reads documents from
+stdin, separated by U+0000, which no document holds, and writes one line for
+each: what `Json.Decode.decodeString Json.Decode.value` answered, spelled out.
+
+`differential.js` runs it built twice, once as it is, where `decodeString`
+takes JavaScript's fast path, and once under `GENG_EXTERN_BODIES=1`, where it
+never does, and compares the two outputs line by line.
+
+A line names every float's sign and infinity, which `Json.Encode.encode` would
+write as `null`, and every object member in order, duplicates included. It is
+ASCII: a string's other codepoints are written as decimal numbers, `&#65533;`,
+since stdout's UTF-8 would write a lone surrogate, which a fast path that forgot
+D209 would leave in a string, as the U+FFFD the Geng parser gives. Below
+`deepest` levels a value is written by `encode`, whose own stack goes deeper
+than this function's, so a `-0` or an infinity that deep is not told apart.
+-}
+
+import Bytes exposing (Bytes)
+import Json.Decode as D
+import Json.Encode as E
+import Node
+import Stream
+import Task exposing (Task)
+
+
+type Shape
+    = SNull
+    | SBool Bool
+    | SNum Float
+    | SStr String
+    | SArr (Array D.Value)
+    | SObj (Array { key : String, value : D.Value })
+
+
+shape : D.Decoder Shape
+shape =
+    D.oneOf
+        [ D.null SNull
+        , D.map SBool D.bool
+        , D.map SNum D.float
+        , D.map SStr D.string
+        , D.map SArr (D.array D.value)
+        , D.map SObj (D.keyValuePairs D.value)
+        ]
+
+
+deepest : Int
+deepest =
+    200
+
+
+show : Int -> D.Value -> String
+show depth v =
+    if depth > deepest then
+        "deep " ++ E.encode 0 v
+
+    else
+        when D.decodeValue shape v is
+            Ok SNull ->
+                "null"
+
+            Ok (SBool b) ->
+                if b then
+                    "true"
+
+                else
+                    "false"
+
+            Ok (SNum f) ->
+                showFloat f
+
+            Ok (SStr s) ->
+                showString s
+
+            Ok (SArr items) ->
+                "[" ++ String.join "," (Array.map (show (depth + 1)) items) ++ "]"
+
+            Ok (SObj members) ->
+                "{" ++ String.join "," (Array.map (\m -> showString m.key ++ ":" ++ show (depth + 1) m.value) members) ++ "}"
+
+            Err e ->
+                "unshaped " ++ showString (D.errorToString e)
+
+
+showString : String -> String
+showString s =
+    "\"" ++ String.foldl (\c acc -> acc ++ showChar (Char.toCode c)) "" s ++ "\""
+
+
+showChar : Int -> String
+showChar code =
+    if code >= 0x20 && code < 0x7F && code /= 0x22 && code /= 0x5C then
+        String.fromChar (Maybe.withDefault ' ' (Char.fromCode code))
+
+    else
+        "&#" ++ String.fromInt code ++ ";"
+
+
+showFloat : Float -> String
+showFloat f =
+    if isInfinite f then
+        if f > 0 then
+            "+inf"
+
+        else
+            "-inf"
+
+    else if isNaN f then
+        "nan"
+
+    else if f == 0 then
+        if 1 / f < 0 then
+            "-0"
+
+        else
+            "0"
+
+    else
+        String.fromFloat f
+
+
+answer : String -> String
+answer doc =
+    when D.decodeString D.value doc is
+        Ok v ->
+            "ok " ++ show 0 v
+
+        Err e ->
+            "error " ++ showString (D.errorToString e)
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (Stream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [] env.stdin
+                    |> Task.andThen
+                        (\chunks ->
+                            when Bytes.toString (Bytes.flatten chunks) is
+                                Just input ->
+                                    Stream.writeStringAsBytes (String.join "" (Array.map (\doc -> answer doc ++ "\n") (String.split "\u{0000}" input))) env.stdout
+
+                                Nothing ->
+                                    Stream.writeLineAsBytes "stdin is not UTF-8" env.stderr
+                        )
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )

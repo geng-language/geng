@@ -1609,6 +1609,110 @@ results =
         "{"a":1,"b":2,"a":3}"
     app
       Case.row
+      "keyValuePairs int lone surrogate keys that become one, codepoints"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          app
+            Array.map
+            \p ->
+              record
+                .key =
+                  app
+                    Case.codes
+                    access .key
+                      p
+                .value =
+                  access .value
+                    p
+          app
+            Json.Decode.keyValuePairs
+            Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"\ud800":1,"\udc00":2}"
+    app
+      Case.row
+      "keyValuePairs int lone surrogate keys that become one, last in the source wins, codepoints"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          app
+            Array.map
+            \p ->
+              record
+                .key =
+                  app
+                    Case.codes
+                    access .key
+                      p
+                .value =
+                  access .value
+                    p
+          app
+            Json.Decode.keyValuePairs
+            Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"\ud800":1,"\udc00":2,"\ud800":3}"
+    app
+      Case.row
+      "keyValuePairs int lone surrogate key and U+FFFD become one, at the first position, codepoints"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          app
+            Array.map
+            \p ->
+              record
+                .key =
+                  app
+                    Case.codes
+                    access .key
+                      p
+                .value =
+                  access .value
+                    p
+          app
+            Json.Decode.keyValuePairs
+            Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"\udc00":1,"a":0,"\ufffd":2}"
+    app
+      Case.row
+      "keyValuePairs int lone surrogate keys that stay two, codepoints"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          app
+            Array.map
+            \p ->
+              record
+                .key =
+                  app
+                    Case.codes
+                    access .key
+                      p
+                .value =
+                  access .value
+                    p
+          app
+            Json.Decode.keyValuePairs
+            Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"\ud800":1,"\ud800\udc00":2}"
+    app
+      Case.row
       "keyValuePairs int __proto__"
       app
         Case.str
