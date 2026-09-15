@@ -9,7 +9,8 @@ both. §O8 step 4 is done (§O14): JSONTestSuite is two corpus cases. §O8 step 
 is done (§O15): `bench/json` is re-run against `Json` as built. Step 6, the
 gates, has been run at every step. Step 7, JavaScript's fast path, is designed
 with a prototype (§O16) and decided as D222–D227 (§O17). §O16.6 step 1, an
-extern with a Geng body, is built (§O18).**
+extern with a Geng body, is built (§O18), and step 2, the `geng-hs-bodies`
+target (§O19).**
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -1188,3 +1189,39 @@ examples and no failures; the gates do not run it, so it was run by hand.
 
 §O16.6 step 2: `geng-hs-bodies` in `harness/run.py`, which records
 `accept/ffi-extern-body`'s `path` row as its one divergence.
+
+---
+
+## O19 · §O16.6 step 2: the `geng-hs-bodies` target
+
+Built 2026-09-15.
+
+`harness/run.py` has a sixth target, **`geng-hs-bodies`**: `geng-hs` with
+`GENG_EXTERN_BODIES=1`, so every extern with a Geng body is compiled as its body
+(D225). Everything else is `geng-hs`'s, all three passes and no wire round trip,
+so a case that differs only here is an implementation and its body disagreeing.
+
+- **The whole corpus runs on it**, 132 cases, in a development build and under
+  `--optimize`. Every case passes but `accept/ffi-extern-body`, whose `path` row
+  answers `geng`. That is recorded as its divergence, with `resolved-by: never`,
+  since the row is there to show the setting is on.
+- **`accept/json-deep` passes here**, where it diverges on `geng-hs-nopasses`
+  and `geng-hs-spec`, because the tail-call pass runs.
+- **`harness/repl.py`** runs every target too, and its five sessions name the
+  fork's targets in their divergence headers. Each gained `geng-hs-bodies`, and
+  the target's transcripts match what the other fork targets record.
+- `harness/README.md`'s target table has the row.
+
+**What it costs, measured.** §O16.5.4 estimated two minutes more. The `run`
+gate went from 711 s to 778 s, 67 s more, with 792 case-runs where it had 660
+(689 pass, 30 diverge as recorded, 73 skip), and `repl` from 370 s to 376 s.
+The gates run side by side, so the whole run went from 886 s to 875 s, which is
+within its noise. All eight pass.
+
+Until step 3 no `core` extern has a body, so the only program this target
+compiles differently is `accept/ffi-extern-body`.
+
+### O19.1 · Next
+
+§O16.6 step 3: `core`'s `src/Ext/Json.js`, and `Json.Value.parse` asking it
+first.

@@ -549,6 +549,34 @@ class GengWire(GengHaskell):
         return e
 
 
+class GengBodies(GengHaskell):
+    """The fork with every extern that has a Geng body compiled as its body.
+
+    D222 lets an `@extern` carry a Geng body, which a backend with no row in the
+    extern's language compiles, and D225 is why this target exists: an
+    implementation and its body have to answer the same, and on JavaScript the
+    implementation always wins, so without a setting the body would only ever run
+    on a backend nobody has written yet. `GENG_EXTERN_BODIES=1` makes
+    `Core.Program.chooseExterns` keep the body everywhere, so every case here runs
+    through the Geng code the other backends will run, beside `geng-hs` running
+    the same case through the host (`docs/m1b-json.md` §O17, §O19).
+
+    Everything else is `geng-hs`'s: all three passes, no wire round trip. A case
+    whose answer differs only here is an implementation and its body
+    disagreeing.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-bodies"
+        self.description = "the geng fork, externs compiled as their Geng bodies -> node"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_EXTERN_BODIES"] = "1"
+        return e
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
@@ -557,6 +585,7 @@ TARGETS: dict[str, Target] = {
         GengNoPasses(),
         GengSpecialize(),
         GengWire(),
+        GengBodies(),
     ]
 }
 

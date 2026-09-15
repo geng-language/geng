@@ -3794,6 +3794,10 @@ referenced rather than repeated.
       (§O18): an extern may have a Geng body, compiled wherever the backend has
       no row in its language and everywhere under `GENG_EXTERN_BODIES=1`.
       Next is step 2, the `geng-hs-bodies` target.*
+      *Step 2 is done the same day (§O19): `geng-hs-bodies` runs the whole
+      corpus with `GENG_EXTERN_BODIES=1`, clean but for `ffi-extern-body`'s
+      recorded `path` row, and adds 67 s to the `run` gate. Next is step 3,
+      `core`'s `Ext/Json.js`.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
