@@ -3710,6 +3710,12 @@ referenced rather than repeated.
       *Step 4 done 2026-09-14 (§H15): a `js` extern builds and runs in dev and
       under `--optimize`, held by five `accept/ffi-*` cases and four new reject
       cases. Next is step 5, `node`'s effects as `@extern`.*
+- [ ] **`Sqlite` still needs the kernel splicer** (D204, `m1b-extern.md`
+      §H16.3). It was left out of §H8 step 5 because upstream has not released
+      it and its API is still changing. Before item 4 deletes the splicer, either
+      port it against a released API, deciding then how a JSON value crosses an
+      extern, or remove `Sqlite`, `Sqlite.Decode` and `Sqlite.Encode` from the
+      fork's `node`.
 - [ ] **The `Ext` and `Gren.Kernel` module prefixes are reserved in fact and
       not in any rule** (`m1b-extern.md` §H15). A package with `src/Ext/Time.gren`
       and `src/Ext/Time.js` hands the backend two sources named `Ext.Time`, and

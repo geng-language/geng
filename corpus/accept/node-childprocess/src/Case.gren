@@ -1,0 +1,72 @@
+module Case exposing (run)
+
+{-| `ChildProcess.run`, which `node` implemented in kernel code and implements
+as one `@extern` since `m1b-extern.md` §H8 step 5.
+
+Every option crosses flattened and every outcome is built on the Geng side, so
+each row is one option or one outcome: a success, a program that exits
+non-zero, a program that is not there, a shell, a working directory, a merged
+and a replaced environment, and the two limits.
+
+The limits are where the port changed an answer. A program stopped by its run
+duration has no exit code, and one that writes past the output limit fails
+with an error whose code is a string. The kernel put `null` and that string
+into `exitCode : Int`; the extern's wrapper checks the type, so the port gives
+-1, which `spawn` already reports for a process with no exit code. Stock keeps
+the old answer, recorded in `divergence.txt`.
+-}
+
+import Bytes
+import ChildProcess exposing (FailedRun(..))
+import Dict
+import Init
+import Task exposing (Task)
+
+
+text : Bytes.Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+describe : Task FailedRun ChildProcess.SuccessfulRun -> Task Never String
+describe task =
+    task
+        |> Task.map (\ok -> "ok, stdout " ++ String.trim (text ok.stdout) ++ ", stderr " ++ String.trim (text ok.stderr))
+        |> Task.onError
+            (\failure ->
+                Task.succeed
+                    (when failure is
+                        ProgramError e ->
+                            "program error, exit " ++ String.fromInt e.exitCode ++ ", stdout " ++ String.trim (text e.stdout) ++ ", stderr " ++ String.trim (text e.stderr)
+
+                        InitError e ->
+                            "init error " ++ e.errorCode ++ ", program " ++ e.program
+            )
+            )
+
+
+run : (String -> Task Never {}) -> (Task Never {} -> Init.Task (Cmd a)) -> Init.Task (Cmd a)
+run write end =
+    Init.await ChildProcess.initialize <| \permission ->
+        let
+            noShell =
+                { defaultRunOptions | shell = ChildProcess.NoShell }
+
+            defaultRunOptions =
+                ChildProcess.defaultRunOptions
+
+            row name program arguments options =
+                describe (ChildProcess.run permission program arguments options)
+                    |> Task.andThen (\answer -> write (name ++ ": " ++ answer))
+        in
+        end
+            (row "success" "echo" [ "hi" ] noShell
+                |> Task.andThen (\_ -> row "exit 3" "sh" [ "-c", "echo out; echo err >&2; exit 3" ] noShell)
+                |> Task.andThen (\_ -> row "not there" "no-such-program-geng" [] noShell)
+                |> Task.andThen (\_ -> row "a shell" "echo" [ "a", "&&", "echo", "b" ] defaultRunOptions)
+                |> Task.andThen (\_ -> row "a working directory" "pwd" [] { noShell | workingDirectory = ChildProcess.SetWorkingDirectory "/" })
+                |> Task.andThen (\_ -> row "merged environment" "echo" [ "$GENG_CASE_A" ] { defaultRunOptions | environmentVariables = ChildProcess.MergeWithEnvironmentVariables (Dict.singleton "GENG_CASE_A" "merged") })
+                |> Task.andThen (\_ -> row "replaced environment" "echo" [ "$GENG_CASE_B-$HOME" ] { defaultRunOptions | environmentVariables = ChildProcess.ReplaceEnvironmentVariables (Dict.singleton "GENG_CASE_B" "replaced") })
+                |> Task.andThen (\_ -> row "run duration" "sleep" [ "5" ] { noShell | runDuration = ChildProcess.Milliseconds 100 })
+                |> Task.andThen (\_ -> row "output limit" "echo" [ "more than four bytes" ] { noShell | maximumBytesWrittenToStreams = 4 })
+            )

@@ -855,3 +855,98 @@ to.
 The gates pass on this checkpoint: `run.py` 585 case-runs (497 pass, 19 diverge,
 69 skip), `core-golden.py` 83 items, `cache.py` 82, and `wire.py`'s reports over
 the two new cases' modules too.
+
+### H16.2 · `ChildProcess` and `WebSocketServer`
+
+| module | externs | what crosses | kept in the kernel |
+|---|---|---|---|
+| `ChildProcess` | `run` | fourteen arguments: three builders, then the program, its arguments and every option flattened, with the environment's keys and values as two arrays | `spawn`, which its effect manager calls |
+| `WebSocketServer` | `createServer` | as `HttpServer`'s: a `Handle` or a builder's `ServerError`; `Server` is `Server Handle` | the connection and close listeners |
+| | `getConnectionId` (pure) | a connection at a type variable, an `Int` out | |
+| `WebSocketServer.Connection` | `getReadable` (pure), `send`, `sendBytes`, `close` | a connection at a type variable, and an error builder | |
+
+`ChildProcess.run` is the first extern with more than nine arguments, so its
+wrapper is the curried form §H15 emits past `F9`, and `node-childprocess`
+exercises that path.
+
+**A connection is still the kernel's.** The kernel's connection listener builds
+the object Gren receives as a `Connection`, and that listener is a subscription,
+so the object cannot become an `Extern.Handle` in this step: a `Handle` wrapped
+in a constructor is a tagged record in a development build, and the kernel would
+have to build the box. It crosses at a type variable instead (D200), and
+`Connection` keeps its dummy constructor until the listener becomes a `Source`.
+The kernel stored the connection's id, client and stream under `__$` fields,
+which `--optimize` renames and an implementation file cannot know. It now
+stores them under the plain keys `id`, `client` and `readable`, which only the
+kernel and `src/Ext/WebSocketServer.js` read.
+
+**`ChildProcess.run`'s `exitCode` is -1 when there is none.** This is the
+census's sixth defect, confirmed on stock. After `runDuration` stops a program,
+or a signal kills it, node's `err.code` is `null`. After the program writes past
+`maximumBytesWrittenToStreams`, it is the string
+`ERR_CHILD_PROCESS_STDIO_MAXBUFFER`. The kernel put either into
+`exitCode : Int`, and on stock `exitCode + 1` is `1` in the first case and
+`"ERR_CHILD_PROCESS_STDIO_MAXBUFFER1"` in the second. The extern's wrapper would
+crash on either, so the implementation gives -1, which `spawn` already reports
+for a process with no exit code. It is not reported upstream (checked against
+`gren-lang/node`'s issues), so `docs/upstream/node-childprocess-exitcode-not-an-int.md`
+waits for review, with a reproduction in `gren-bug-reports`
+(`2026-09-14-childprocess-exitcode`).
+
+**What holds it:**
+
+- `accept/node-childprocess`, a new `init`-shaped case: a success, an exit
+  code, a missing program, a shell, a working directory, merged and replaced
+  environments, and both limits. The fork's four targets pass. Stock matches
+  every row but the two limits, and its answer there is recorded in
+  `divergence.txt`.
+- `WebSocketServer` needs the `ws` package, which neither the harness nor the
+  front end has, and a server keeps node alive, so it was run by hand with `ws`
+  installed in a scratch workspace and node 22's built-in `WebSocket` as the
+  client. The run covered creating a server, a connection and its id, sending,
+  reading the client's message from the connection's stream, closing with a
+  code, a send after the close failing through the Geng builder, the close
+  event, and a second server failing with `EADDRINUSE`. The output was the same
+  in a development build and under `--optimize`.
+
+The gates pass on this checkpoint: `run.py` 590 case-runs (501 pass, 20
+diverge, 69 skip), `core-golden.py` 84 items, and `cache.py` 83, with
+`deps.sha256` moving for exactly `ChildProcess`, `WebSocketServer` and
+`WebSocketServer.Connection`.
+
+### H16.3 · `Sqlite` is not ported (D204)
+
+`Sqlite` is the one `node` module whose values are JSON. Its parameters are
+`Json.Encode.Value`s and each row is read with `Json.Decode.decodeValue`. A
+`Json.Encode.Value` is wrapped by `core`'s kernel in a development build and bare
+under `--optimize`, as a one-field constructor is, so an implementation file
+could neither build one nor read one. Three answers were put to Gilbert: JSON as
+text across the boundary, two unchecked host-value functions in `core`'s
+`Json`, or waiting for the Json primitive group.
+
+He asked first whether Gren's `Sqlite` was still in development. Checked
+2026-09-14, it is:
+
+- **No release has it.** `gren-lang/node` 6.1.3 (2026-04-29), the latest
+  release, exposes no `Sqlite` module, and no release tag contains the module's
+  first commit (`edd1900`, 2026-04-12, "Initial implementation of new Sqlite
+  module"). The fork has it only because its `node` follows upstream `main`.
+- **Its API is still changing on `main`.** Upstream is 13 commits past the fork's
+  base, and 10 of them touch `Sqlite`: row encoders and decoders moved to modules
+  of their own, new encoder and decoder APIs, and custom SQL and aggregate
+  functions (`gren-lang/node` PR #62).
+- **Three issues are open** (#48, bytes; #50, `setAuthorizer`; #51, nested
+  transactions), and the module still says
+  `-- TODO: Implement function, aggregate, backup, db encoder, db decoder`.
+
+- **D204** — `Sqlite` is not ported to `@extern` in this step. It keeps its
+  kernel code unchanged, and the fork does not track upstream's changes to it.
+  The JSON question is not answered here. No other `node` module passes a JSON
+  value across, since `HttpClient` can decode a response from its text.
+  Deleting the splicer at the end of item 4 needs `Sqlite` either ported
+  against a released API or removed from the fork's `node`, and that choice is
+  registered in `open-items.md` rather than made now.
+
+The census's first defect is still on upstream `main`: the kernel reads the
+option `enableForeignKeyConstraints` from the misspelled field
+`enableForeignKeySConstraints`, so setting it does nothing. It is in unreleased code, so no report is written.
