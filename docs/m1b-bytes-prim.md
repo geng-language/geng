@@ -1,7 +1,7 @@
 # The `bytes_` and `bt_` primitives, and `Bytes.js`'s deletion
 
 Status: **survey §BY1–§BY8, written 2026-09-15; §BY6 decided the same day as
-D229–D235 (§BY9); §BY7 steps 1–3 built (§BY10–§BY12).**
+D229–D235 (§BY9); §BY7 steps 1–4 built (§BY10–§BY13).**
 
 This is **`m1b-extern.md` §H8 step 7's third group**, after `str_`
 (`m1b-str-prim.md`) and `Json` (`m1b-json.md`). D195 put `bytes_` and `bt_`
@@ -569,3 +569,84 @@ what `str_slice` is, in `String` and `Json.Value`. The other way out, moving
 the `Bytes` type into the internal module and re-exporting it, changes where a
 public type is defined for the sake of two private declarations, and step 4
 does not take it.
+
+---
+
+## BY13 · Step 4: `Bytes`, `Bytes.Decode` and `Bytes.Encode` in Geng
+
+Built 2026-09-15 (D229–D234).
+
+**`Bytes.js` is deleted**, 234 lines, and `core`'s kernel is 9 files and
+1,964 lines. What replaced it:
+
+- **`Bytes.Decode`** is §BY2's prototype: a private `Res` with `Good` and `Bad`
+  constructors (D229), every read a bounds check over `i32_lt` and `i32_add`
+  and then `bytes_get_u8` per byte, the byte order and the float widths in
+  Geng (D232), running out of input answering the input's length (D230). The
+  documentation of `decodeWithReason` gives D230's reason in place of D187's.
+- **`Bytes.Encode`** writes into a transient, threaded linearly, with each
+  offset worked out from the widths before it.
+- **`Bytes`**: `length` and `==` are `bytes_length` and `bytes_eq`; `empty` is
+  `bt_to_bytes (bt_new 0)`; `flatten` is one `bt_new` and a `bt_set_bytes` a
+  piece; `toArray`, which only `Inspect` uses, is `Array.initialize` over
+  `bytes_get_u8`, so it does not recurse.
+- **`Bytes.Transient`**, a module `core` does not expose, holds the type,
+  `bt_new` and `bt_set_u8`; `bt_to_bytes` and `bt_set_bytes` are declared in
+  `Bytes` and `Bytes.Encode`, as §BY12.2 found they have to be.
+- **`src/Ext/Bytes.js`** holds the two externs. `Bytes.getHostEndianness` is
+  `hostEndianness LE BE`, an extern with no Geng body (D234) that is handed the
+  two answers, since a constructor does not cross (D192). `guard`, in
+  `Bytes.Decode`, is an `@externPure` with a Geng body (D231, D222).
+
+### BY13.1 · The guard, and `decode` too
+
+`decodeWithReason` and `decode` both run their decoder through
+`guard : (x -> r) -> x -> r -> r`, whose body is `run input`. On JavaScript it
+runs the decode inside a `try`, answers its third argument for a `RangeError`
+whose message says the call stack, and rethrows anything else. D231 named
+`decodeWithReason`; `decode` is guarded as well, because the kernel's `decode`
+caught the same `RangeError` and answered `Nothing`, and step 4 is held to the
+kernel's answers.
+
+§BY2.3's probe, `bench/bytes/depth`, built against the port with `--optimize`:
+
+| nesting | kernel (§BY2.3) | the port | the port, `GENG_EXTERN_BODIES=1` |
+|---|---|---|---|
+| 1,800 | `Ok 1800` | `Ok 1800` | |
+| 2,200 | `Err 0 "the stack was exhausted"` | `Err 0 "the stack was exhausted"` | crashes: `RangeError` |
+| 100,000 | `Err 0 "the stack was exhausted"` | `Err 0 "the stack was exhausted"` | |
+
+The last column is a backend with no row, which runs the body, as D231 says it
+does. No corpus case holds a depth, for §BY2.3's reason, so `geng-hs-bodies`
+passes.
+
+### BY13.2 · The kernel's `getHostEndianness` could not answer `BE`
+
+It computed `new Uint8Array(new Uint32Array([1]))[0] === 1`. A `Uint8Array`
+built from another typed array copies elements, not bytes, so the one element 1
+became the byte 1 on any host, and the answer was `LE` on a big-endian one too.
+`Ext/Bytes.js` reads the buffer: `new Uint8Array(new Uint32Array([1]).buffer)`.
+No little-endian host can tell the two apart, so no case moved, and none can
+hold it. It is stock Gren's too, and `elm/bytes`'s; no issue is open on either,
+and `docs/upstream/core-get-host-endianness-always-le.md` is written for review.
+
+### BY13.3 · What holds it
+
+- **`run.py`, every target:** 798 case-runs, 694 pass, 30 diverge as recorded,
+  74 skip, the same counts as before the port. `accept/bytes-widths`, recorded
+  against the kernel in step 2, passes on all five fork targets.
+- **`core-golden`:** 18 items moved, and only in what is linked: the eight
+  `bytes-*` cases, the three `protobuf-*`, `core-crypto`,
+  `core-crypto-unreleased`, `core-stream`, `ffi-normalization`, `ffi-roundtrip`
+  and `node-httpclient`, each of which reaches `Bytes`, and `deps.sha256`. No
+  case's own Core moved. In each link the `Bytes` kernel leaves, its names leave
+  `missing` (23 of them in `bytes-widths`, 55 to 32), and `Bytes.Decode.guard`
+  and `Bytes.hostEndianness` join the externs. `fmt` compares against the same
+  goldens and moved with them.
+- **`wire.py`:** passes, and its reports count 178 modules, one more, which is
+  `Bytes.Transient`.
+- The other gates pass unchanged.
+
+`harness/wire-codec`'s `check` compared with the kernel's, and `bench/bytes`
+re-run, are step 5. With `Bytes.js` gone, the kernel's column of either needs
+`core` at `73cb621`.

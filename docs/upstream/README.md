@@ -47,11 +47,13 @@ corpus entry changes colour on its own.
 | `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | not yet filed |
 | `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | not yet filed |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | not yet filed |
+| `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | not yet filed |
 
-All twenty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Twenty-one have been filed and five have not. Two
-were already recorded upstream, one was reviewed and judged not worth filing,
-and **two are waiting for review**:
+All thirty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+`gren-lang/node` 6.1.3, node 22. Twenty-one have been filed. Two were already
+recorded upstream, one was reviewed and judged not worth filing, and **twelve
+are waiting for review**, the rows above saying not yet filed. Of the first of
+them:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`

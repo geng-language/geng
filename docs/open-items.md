@@ -3843,6 +3843,14 @@ referenced rather than repeated.
       `_Bytes_slice`, now `_BytesPrim_*`, and that `Bytes.Transient` can hold
       only the type, `bt_new` and `bt_set_u8` without an import cycle. Next is
       step 4, the three modules in Geng and `Bytes.js` deleted.*
+      *Step 4 is done the same day (§BY13): `Bytes.js` is deleted and `Bytes`,
+      `Bytes.Decode` and `Bytes.Encode` are Geng over the primitives, with
+      `Ext/Bytes.js` holding `getHostEndianness` and the stack guard, which
+      answers `"the stack was exhausted"` past 2,000 levels as the kernel did.
+      `core`'s kernel is 9 files. Every case gives what it gave; 18 link
+      goldens moved. The kernel's `getHostEndianness` answered `LE` on every
+      host, a stock defect written up for review. Next is step 5, the codec
+      check and `bench/bytes` against the kernel at `73cb621`.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
