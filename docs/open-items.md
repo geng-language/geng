@@ -3718,7 +3718,7 @@ referenced rather than repeated.
       *Step 6 done 2026-09-15 (§H17): `Time`, `Process.sleep`, `Stream` and
       `Crypto` are 50 externs, still in `core` (the move is item 4's), and
       `core`'s kernel is 12 files and 2,941 lines of 15 and 4,174. D205, a JSON
-      Web Key crossing as its text, awaits review. Next is step 7, the
+      Web Key crossing as its text, accepted the same day. Next is step 7, the
       primitive groups, `str_` first (D195).*
       *Step 7's `str_` group is surveyed, 2026-09-15 (`docs/m1b-str-prim.md`
       §Z1–§Z8): C13's codepoint-indexed `str_slice` and `str_index_of` make a

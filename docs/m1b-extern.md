@@ -1191,7 +1191,7 @@ error.
 it was deferred with `Sqlite`. `Crypto` could not defer it, and JWK is defined
 as JSON text (RFC 7517), holds only strings, booleans and arrays of strings,
 and is small, so text loses nothing and costs nothing that matters. D205
-answers the question for JWK only, and **awaits Gilbert's review**. A general
+answers the question for JWK only, and **was accepted by Gilbert on 2026-09-15**. A general
 answer, for a large or number-heavy JSON value, is still `Sqlite`'s.
 
 **A defect the port fixed, already fixed upstream.** The kernel's
