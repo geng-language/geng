@@ -1009,6 +1009,22 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
+        # Rule 2's other half on the version (§Q19.2): 5, eight empty
+        # continuation groups, then a 1 at bit 70. A reader adding `byte << 70`
+        # into 64 bits adds nothing and reads version 5.
+        "version-eleven-bytes",
+        MAGIC + bytes([0x80 | SCHEMA_VERSION] + [0x80] * 9 + [0x01]) + MODULE_NAME_EMPTY,
+        "longer than ten bytes",
+        BOTH,
+    ),
+    (
+        # Ten bytes whose tenth holds a 2 at bit 63, which is bit 64.
+        "version-overflows",
+        MAGIC + bytes([0x80 | SCHEMA_VERSION] + [0x80] * 8 + [0x02]) + MODULE_NAME_EMPTY,
+        "overflows 64 bits",
+        BOTH,
+    ),
+    (
         # One Type entry with no member of its `oneof`.
         "oneof-no-member",
         MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x1A, 0x00]) + MODULE_NAME_EMPTY,
@@ -1172,6 +1188,8 @@ GENG_SAYS = {
     "unpacked-repeated-scalar": "re-encoding differs | { offset = 13, rule = NotCanonical (NotPacked 1) } | byte 13: NotCanonical (NotPacked 1)",
     "empty-packed-field": "re-encoding differs | { offset = 13, rule = NotCanonical (EmptyPacked 1) } | byte 13: NotCanonical (EmptyPacked 1)",
     "header-ended": "header | header: HeaderEnded",
+    "version-eleven-bytes": "header | header: VersionTooLong",
+    "version-overflows": "header | header: VersionTooLong",
     "oneof-no-member": f"{CANONICAL} | types[0].type: NoMember",
     "name-index-zero": f"{CANONICAL} | types[0].type.con.name: NoIndex Names",
     "missing-submessage": f"{CANONICAL} | files[0].name: Missing",

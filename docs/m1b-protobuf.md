@@ -491,7 +491,7 @@ the same day:
   name is the file's path below the proto path, as `protoc` names it, with the
   current directory as the default. A file outside the proto path is refused.
 
-And one for step 6, the same day (§Q19), awaiting Gilbert's review:
+And one for step 6, the same day (§Q19), accepted by Gilbert the same day:
 
 - **D191** — Core's Geng reader is a check over the generated types, in the
   package `geng/core-wire` with the checked-in `Geng.Core.V5`, and its
@@ -1527,6 +1527,9 @@ number.
 
 ## Q19 · Step 6 · Core's reader in Geng — **DONE, 2026-09-14 (D191)**
 
+*D191 reviewed and accepted by Gilbert on 2026-09-14. The review's question about
+the version's ten-byte limit found a defect in the Haskell reader, §Q19.2.*
+
 `Geng.Core.Wire.read : Bytes -> Result Error V5.Module` reads a `.corepb` the
 way the fork's `Core.Wire.read` does. It checks the header, runs `canonical`, and
 then checks every rule `Core.Wire.Decode` enforces that no `.proto` can state. On
@@ -1607,11 +1610,10 @@ path, as `body.node.crash` shows and as `oneof-no-member`'s own expectation
 said `types[0].type.con.name` and `types[0].type.fun.result`, and the
 expectations were corrected to that.
 
-Two `Rule`s and one `Header` are reached by no file. `NotAPosition` is reached
-for `span_start_row` only. `MapNotForKind` is reached for `cmd_map` only.
-`VersionTooLong` has no file because the Haskell reader has no ten-byte limit on
-the version's varint and reads any length. That one difference between the two
-readers is left, since a version varint that long is not a Core file either way.
+Two `Rule`s are reached by only one of their variants. `NotAPosition` is reached
+for `span_start_row` only, and `MapNotForKind` for `cmd_map` only. `VersionTooLong`
+had no file, because the Haskell reader had no ten-byte limit on the version.
+This section first called that difference harmless, and it was not (§Q19.2).
 
 **Cost.** The same 149 modules as §Q18.3, five passes, `--optimize`, three runs:
 
@@ -1648,3 +1650,32 @@ so there is no new report.
 `core-golden.py` checks 76 and no digest moved. `proto.py` checks 31, and
 `schema/geng/core/v5.proto`'s row now also compares the checked-in `V5.gren`.
 The Haskell code is unchanged, so the fork has no commit for this step.
+
+### Q19.2 · The Haskell reader took three encodings of one header
+
+§Q19 first said the Haskell reader "reads any length" of version varint and
+that it did not matter. Asked why the Geng reader stops at ten bytes, the
+answer was in `Core/Wire.hs`. `readVarint` computes `acc + byte * 2 ^ shift` in a
+`Word64`, and `2 ^ shift` is 0 from bit 64 on. Measured through `GENG_WIRE_READ`,
+each of these read as version 5 and was accepted:
+
+| version bytes | before | now |
+|---|---|---|
+| `05` | accepted | accepted |
+| `85 80 80 80 80 80 80 80 80 80 01`: a 1 at bit 70 | accepted, as version 5 | "the schema version's varint is longer than ten bytes" |
+| `85 80 80 80 80 80 80 80 80 02`: a 2 at bit 63 | accepted, as version 5 | "the schema version's varint overflows 64 bits" |
+
+That is three encodings of one header, which C10's profile exists to rule out.
+It is the fork's own code, so there is nothing to report upstream. The reader
+inside messages, `Core.Wire.Decode.varint`, always had both checks. The header's
+reader was written separately and missed them. Its comment says a hand-written
+second reader is where a rule gets forgotten, and it had already needed rule 2
+added once.
+
+**The fix** gives `readVarint` `Decode.varint`'s two checks, in its words, at the
+varint's first byte. **What holds it**: two files join `wire.py`'s table,
+`version-eleven-bytes` and `version-overflows`, marked `BOTH`. The Python reader
+refuses the first as too long. It refuses the second as version
+18,446,744,073,709,551,621, since Python's integers do not wrap: right to refuse,
+for its own reason. `Geng.Core.Wire.read` answers `VersionTooLong` to both, which
+is now reached. `wire.py`'s table has 37 files. All eight gates pass, in 649 s, and no golden moved.
