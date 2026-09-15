@@ -2,7 +2,8 @@
 
 Status: **survey §O1–§O9, written 2026-09-15; §O7 decided the same day as
 D212–D220 (§O10), with §O7.4 amended in review. §O8 step 1 is done (§O11):
-the kernel is recorded.** `Json` itself is not built.
+the kernel is recorded. §O8 step 2 is done (§O12): `Json` is Geng and `Json.js`
+is deleted, with D221 awaiting review.** Steps 3 to 7 are not started.
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -485,3 +486,201 @@ D213's rule. The last line of the table is not one of §O10's decisions. It is a
 defect in Geng code the port rewrites anyway, and fixing it there is what §Z10
 did with `split ""`, but it is named here so that it is seen before it lands
 rather than after.
+
+---
+
+## O12 · Step 2: `Json` is Geng, and `Json.js` is deleted
+
+Built 2026-09-15, with the path fix §O11.2 named, which Gilbert asked for in
+review.
+
+### O12.1 · What was built
+
+- **`Json.Value`**, a new `core` module that `gren.json` does not expose. It
+  holds `type Value` with its six constructors, the parser, the encoder, the
+  duplicate rule every object goes through, and `foldHost`, which rebuilds a
+  value bottom up from one builder per constructor. It is 1,422 lines, most of
+  them the parser's messages and the `Number::toString` layout.
+- **`Json.Encode`** builds a `Value` directly. `Value` is
+  `type alias Value = Json.Value.Value`, and `object` and `dict` go through
+  D213's rule.
+- **`Json.Decode`**'s `Decoder a` is `Decoder (Json.Value.Value -> Result Error a)`.
+  Every function that was a kernel name is Geng over the tree, `map3` to `map8`
+  are `andMap` over `map2`, and `errorToString` appends each step of the path
+  instead of prepending it, which is the fix §O11.2 named.
+- **`Json.js` is deleted.** `core`'s kernel is 10 files and 2,198 lines, from
+  11 and 2,522.
+- **`Platform.js`** walks a flag, an incoming port value, a task port's answer
+  and a task port's rejection into a `Value` by D220's rule, and walks an
+  outgoing value back through `foldHost`. It imports `Json.Decode` and
+  `Json.Value` in place of the kernel file.
+- **`node`'s `Sqlite.js`** takes the same two walks from `Platform.js`. It is
+  not ported (D204), and nothing runs it, but it still has to build.
+- **The compiler** learns where `Value` lives: `ModuleName.jsonValue`, the
+  payload and task-error checks in `Canonicalize.Effects`, and the `Value` type
+  `Core.Lower.Port` writes. The task-error check did not dealias, and now does.
+
+### O12.2 · D221: `Value` lives in an internal module
+
+D212 says `core` does not expose `Value`'s constructors. `Json.Decode` has to
+take a value apart, and one Gren module can only use what another exposes, so
+the constructors cannot live in `Json.Encode` with `Decode` reaching them. Three
+ways were open: expose them, which is what D212 refused; put every decoder in
+`Json.Encode` and re-export them, which puts them in `Json.Encode`'s public API;
+or define `Value` in a module no program can import. The third is taken.
+
+**D221** (awaiting review): `Json.Encode.Value` and `Json.Decode.Value` are
+aliases of `Json.Value.Value`, defined in a `core` module outside
+`exposed-modules`. The compiler's two checks that recognise the type by name,
+a port's payload and a task port's error, look for `Json.Value.Value` after
+dealiasing, and port lowering writes that type into Core. What a program sees
+does not change: it writes `Json.Encode.Value`, and the two messages that name
+the type still say `Json.Encode.Value`. A package's documentation shows the
+alias.
+
+### O12.3 · What moved in `accept/json-kernel-edges`
+
+**61 rows moved and 165 stayed**, against §O11.2's count of 62. The row that
+did not move is `oneOf [ field "length" int, map Array.length (array int) ]` on
+`[10,20,30]`. `field "length"` now fails, as D212 says, and the second decoder
+gives the same `Ok 3`, so the text does not move. §O11.2 counted the decoder,
+not its answer. Every other row moved as the table said.
+
+`index -1` now fails with `Expecting an index of 0 or more. Need index -1, which
+no array has`, which is new text: the kernel read `undefined` there, so there
+was no message to keep. A first build answered `Ok 8`, because `Array.get`
+counts a negative index from the end.
+
+The parse errors read as follows. Each names the reason and where it was found,
+and says what it found there. A control, format or line-separating character is
+named as `U+XXXX`, and anything else between quotes:
+
+| input | message after `This is not valid JSON! ` |
+|---|---|
+| `{"a" 1}` | `Expected ':' after an object key, but found '1' at line 1, column 6` |
+| `[1,]` | `Expected a JSON value, but found ']' at line 1, column 4` |
+| `01` | `Unexpected '1' after the JSON value at line 1, column 2` |
+| `tru` | `Expected 'true' at line 1, column 1` |
+| `"a⇥b"` | `Unescaped control character U+0009 in a string at line 1, column 3` |
+| U+FEFF `1` | `Expected a JSON value, but found U+FEFF at line 1, column 1` |
+| `[1,⏎2,⏎x]` | `Expected a JSON value, but found 'x' at line 3, column 1` |
+
+A line ends at a line feed, and a column counts codepoints from 1.
+
+**`accept/string-index-surrogate-half` moved**, as §O9 said it would. Its two
+halves came from `\uD834` and `\uDD1E`, which now decode to U+FFFD. No other
+source a program controls can produce one: a port's string is made well formed
+by the walk, and an extern refuses one. So on the fork the case now searches
+for U+FFFD, and it gained a row saying what the decode gave. It stays for
+stock, whose record is the defect it was written for. D160's guard is now
+reachable on the fork only through `node`'s remaining kernel code.
+
+### O12.4 · The boundary
+
+A new hand test drives D220's rule through a real flag, in a development build
+and under `--optimize` alike. `undefined`, a function and a symbol are absent
+from an object and `null` in an array, and so are `NaN` and `Infinity`. A
+`Date` is its `toJSON`, and a boxed number, string or boolean is its primitive.
+A lone surrogate is U+FFFD. A key named `__proto__` comes back out as an own
+member, with the object's prototype untouched. A BigInt is refused with
+`JSON.stringify`'s `TypeError`.
+
+**One departure from `JSON.stringify`'s text:** `-0` comes back out as `-0`.
+`JSON.stringify` writes `0`, but the walk hands over the number, not its text,
+and the port's `Value` held `-0`.
+
+`bench/ports` and `bench/flags`, pointed at the fork's `core`, print exactly the
+lines their READMEs record, in both builds.
+
+### O12.5 · Nesting
+
+`accept/json-deep` is new. It parses, encodes and re-parses arrays and objects
+nested 100,000 levels deep, encodes a value built 100,000 levels deep with
+`Encode`, and names where an unclosed one fails. A hand test went to 200,000
+levels. Stock crashes in `JSON.stringify` and prints nothing.
+
+**D216 rests on `Core.Pass.TailCall`.** The parser and the encoder are each one
+self-recursive function, and a self tail call becomes a loop only in that pass.
+`geng-hs-nopasses` and `geng-hs-spec` leave it out, so they crash on this case
+as stock does. That is recorded as their divergence, since those two targets
+are the harness's "without" half and not a build anything ships from (D169).
+
+### O12.6 · Tuning (D215)
+
+`bench/json/port/` builds the same `Bench.gren` against a copy of the ported
+`core`, so that its `kernel` rows are the port, and the `proto` rows still check
+it. Milliseconds for 20 rounds, `--optimize`, node 22.23.2, all the same afternoon.
+The first-build column is an earlier run than the other three, which were taken
+one after another. A row moves by about 10% between runs: the prototype's
+records parse was 877, 868, 753, 769, 794 and 763 ms across six.
+
+| input | row | `Json.js` | port, first build | port, tuned | `JSON.parse` + tree |
+|---|---|---|---|---|---|
+| **records** | parse | 160 | 1,013 | **738** | 380 |
+| | decode | 325 | 1,246 | **895** | |
+| | encode | 178 | 3,745 | **3,187** | |
+| **numbers** | parse | 181 | 1,167 | **696** | 329 |
+| | decode | 406 | 1,259 | **779** | |
+| | encode | 306 | 15,235 | **13,257** | |
+| **text** | parse | 20 | 215 | **122** | 29 |
+| | decode | 42 | 241 | **130** | |
+| | encode | 60 | 263 | **207** | |
+
+Three changes, each measured on a CPU profile of 40 parses of the records and
+200 of the text:
+
+1. **No frame per element.** The container being filled is `run`'s own
+   arguments, so a frame is allocated when an array or object opens rather
+   than each time an element is added. An object is checked for a duplicate key
+   only when two of its keys set the same bit of a 32-bit hash of their length
+   and first and last characters, so the check allocates nothing for the
+   five-field objects of the records input.
+2. **No record per string.** `stringEnd` answers the offset of the closing
+   quote, and the string is one slice. Only a string with an escape goes to the
+   decoding scanner, starting at its first backslash. The collector's share
+   went from 35% to 23%.
+3. **`Int` comparisons over `i32_lt`.** This one is not `Json`'s. Under the
+   default passes, `i >= end` at `Int` compiles to a call of `Basics.ge`'s
+   specialization, which calls `Ord Int`'s `compare`, which is
+   `A2(_Utils_compare, a, b)`, a kernel call answering an `Order` that is then
+   tested. `Json.Value` compares through four small functions over `i32_lt`
+   instead. That alone took parsing from 1,058 to 700 ms on the numbers, 191 to
+   121 on the text and 920 to 732 on the records, and took `stringEnd` from 19%
+   of the profile to 3%. **Every `Int` comparison in `core`'s Geng pays this.**
+   It is registered in `open-items.md` rather than fixed here.
+
+**Where the port stands.** Parsing is 3.8 to 6.1 times `JSON.parse`, where §O4's
+prototype was 5 to 8. It is 1.9 to 4.2 times the `JSON.parse` + tree path that
+step 7's fast path would take. Decoding over the tree adds 8 to 157 ms to parsing,
+against `Json.js`'s 22 to 225. Encoding is `String.fromFloat` (D219). The text input's
+encode is 3.5 times `JSON.stringify`, with no float in it, and nothing here was
+done about that.
+
+### O12.7 · What every program now links
+
+A program that only writes `hello` grew from 105,883 to 176,166 bytes under
+`--optimize`, and from 25,157 to 46,150 gzipped, against `core` at `997af27`.
+Grouping the bundle by module: `String.Ryu` and its tables are 42.7 KB,
+`Json.Value` 20.0 KB, and `Basics`, `Bitwise` and `Math` 12.2 KB more, most of
+that `UInt64`'s `BigInt` arithmetic. The kernel `Json` was 9.5 KB.
+
+The path is `Platform.js`'s import of `Json.Decode.errorToString`, which it
+calls only in a development build, to crash with a readable message when a
+program's flags do not decode. `errorToString` renders the failing value with
+`Json.Encode.encode`, and the encoder writes floats with Ryu. A kernel import
+cannot depend on the build mode, so every program links all of it.
+
+A first build was 194,154 bytes, because `escapeChar` lowercased two hex digits
+with `String.toLower`, which linked `Unicode`'s case tables. It writes the
+digits directly now.
+
+Nothing further is done here. D219's item, a primitive for the shortest digits
+that is `toExponential()` on JavaScript, would take Ryu out of every JavaScript
+bundle, and that item now carries this number too. Item 4 deletes
+`Platform.js`, and the import with it.
+
+### O12.8 · Next
+
+Step 3, the instances (D218), then step 4, JSONTestSuite as a corpus case. The
+`Ord Int` finding is the first thing to look at in any later speed work, since
+it affects `String` as much as `Json`.

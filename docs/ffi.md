@@ -500,7 +500,7 @@ is **deleted** by decisions already made:
 |---|---|---|
 | `Crypto.js` | 905 | leaves `core` for the `geng/crypto` package (P1) |
 | `Platform.js` | 615 | roughly two-thirds deleted with effect managers (P3); the rest is the JS runtime's private business |
-| `Json.js` | 431 | candidate to become ordinary portable Geng source |
+| `Json.js` | 431 | candidate to become ordinary portable Geng source. **Deleted 2026-09-15** (`m1b-json.md` §O12, D212–D221): `Json.Decode` and `Json.Encode` are Geng over `Json.Value`'s tree, and `Platform.js` walks host values into and out of it |
 | `Debug.js` | 318 | mostly deleted — the `toString` walker dies with D10 |
 | `Stream.js` | 290 | leaves `core` for the `geng/stream` package (P1) |
 | `String.js` | 275 | **becomes backend intrinsics** behind `core.md` C13's `str_*` primitives (D73), reduced by D8 dropping the `*Units` family |

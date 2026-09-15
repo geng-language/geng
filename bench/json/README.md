@@ -54,3 +54,21 @@ Each `Bench` row prints its name, a check value that has to agree between its
 `kernel` and `proto` rows, and the milliseconds for 20 rounds. The three
 "round trip agrees" lines say the prototype re-encodes each input to exactly
 the text `Json.Encode.encode 0` wrote, number layout included.
+
+## Against the port
+
+`port/` builds the same `src/Bench.gren` against a copy of `core` with `Json` as
+Geng (`m1b-json.md` §O12), so that its `kernel` rows time the port and its
+`proto` rows still check it. The copy is `vendor/gren-lang/core`'s working
+tree, not a worktree, with `Proto.gren` added the same way, and `PATH`,
+`GENG_BIN` and `APP` set as above:
+
+```bash
+rsync -a --delete --exclude .git --exclude gren_packages --exclude .gren --exclude tests \
+    vendor/gren-lang/core/ .harness-work/core-json-port/
+cp bench/json/Proto.gren .harness-work/core-json-port/src/Json/Proto.gren
+# list "Json.Proto" after "Json.Encode" in .harness-work/core-json-port/gren.json
+
+cd bench/json/port
+node $APP make Bench --optimize --output=opt && node opt
+```

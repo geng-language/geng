@@ -27,6 +27,16 @@ just not a scalar value — so a `String` holding one on its own is a `String` o
 length 1, and `firstIndexOf` finds it in *that*. That is the last row, and it is
 the reason the rule is about the match's alignment and not about the needle.
 
+**On the fork the halves no longer reach a `String`.** Since `Json` became Geng
+(`m1b-json.md` §O12), `Json.Decode.string` turns a lone surrogate escape into
+U+FFFD, as D209 decided, and that was the last way a program could build one
+from its own source: a port's string is made well formed at the boundary, and an
+extern that hands back a lone surrogate is refused. Only the kernel code still
+left in `node` can pass one in. So on the fork both "halves" are U+FFFD, the first row is `False`, and the
+searches look for a character `𝄞ab` does not hold. The row after it says what the
+decode gave. The case stays because stock still hands back the halves, and its
+record is the defect the rows were written for.
+
 -}
 
 import Json.Decode
@@ -87,6 +97,7 @@ results : Array { name : String, value : String }
 results =
     [ -- THE TWO HALVES ARE THE TWO HALVES OF THE CLEF
       { name = "the halves put together are the clef", value = showBool (leadHalf ++ trailHalf == "\u{1D11E}") }
+    , { name = "the lead half, as codepoints", value = String.join "," (String.foldl (\c acc -> Array.pushLast (String.fromInt (Char.toCode c)) acc) [] leadHalf) }
 
     -- AND NEITHER IS A SUBSTRING OF THE CHARACTER IT IS HALF OF
     , { name = "firstIndexOf the trail half", value = showIndex (String.firstIndexOf trailHalf clef) }

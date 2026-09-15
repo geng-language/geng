@@ -1,21 +1,28 @@
 # targets: stock-gren
-# why: two departures, each recorded elsewhere. Every row of m1b-json.md §O2
-# is the same on both, because both run the same Json.js; the rows that are
-# JavaScript's JSON rather than JSON are held in expected.txt, not here.
+# why: the rows `Json` moved when it became Geng (m1b-json.md §O12), each by a
+# decision, and two that were never Json's. expected.txt was recorded against
+# the fork's Json.js, which was stock 7.4.2's byte for byte, and moved with the
+# port; this is still what that Json.js answers.
 #
-# `int` past 32 bits and at an overflow answers the double, where the fork's
-# `Int` is D2's 32-bit integer: `2147483648` is `Ok 2147483648` on both, but a
-# `+ 1` wraps only on the fork, and `4294967296`, `1e400` and an infinity from
-# `Encode.float` come out as `0` or `-0` there. On stock `1e400` is
-# `Ok Infinity`, a stock defect reported for review in
-# docs/upstream/core-json-decode-int-accepts-infinity.md. The fork's answers are
-# its own defect, and D214 is what fixes both: `int` accepts an integral value in
-# D2's range and nothing else.
+# D209: a lone surrogate escape decodes to U+FFFD, where stock hands back the
+# half. D212: a Value is a tree, so `field` finds no `length`, `0`,
+# `constructor`, `toString`, `__proto__` or `hasOwnProperty` that the object
+# does not hold, `index -1` fails instead of reading `undefined`, and
+# `Encode.object` keeps a member named `__proto__` (stock drops it, reported for
+# review in docs/upstream/core-json-encode-object-drops-proto.md, and `field`'s
+# half in core-json-field-matches-array-and-inherited-properties.md). D213: an
+# object's members are in source order, where stock puts keys that look like
+# array indices first. D214: `int` refuses a number outside D2's range, where
+# stock answers the double (and `Infinity` for `1e400`, reported in
+# core-json-decode-int-accepts-infinity.md). D217: every parse error is Geng's
+# message with a line and a codepoint column, where stock's is V8's. And
+# `errorToString` writes the path from the root, which stock writes backwards
+# (core-json-errortostring-path-reversed.md).
 #
-# `float` rows print through stock's `String.fromFloat`, which writes `1` where
-# R5 writes `1.0`: the same record as `accept/float-string-round-trip`
-# (`m1b-ryu.md` §Y4). That one stays: it is R5's.
-# resolved-by: the `int` rows when core-json-decode-int-accepts-infinity is fixed and stock's Int is 32 bits, which is never; the `float` rows never
+# The two that are not Json's: stock's `Int` is a double, so a `+ 1` past 32
+# bits does not wrap there, and stock's `String.fromFloat` writes `1` where R5
+# writes `1.0` (the same record as accept/float-string-round-trip).
+# resolved-by: never for stock; each row is a decision the fork took
 string abc = Ok <abc>
 string empty = Ok <>
 string a😀, codepoints = Ok 97,128512

@@ -3747,6 +3747,18 @@ referenced rather than repeated.
       `decodeString` on every backend and is tuned in the port, and JavaScript
       gets a fast path held to it as a later step (D215). Next is §O8 step 1,
       `accept/json-kernel-edges` recorded against the kernel.*
+      *§O8 step 1 is done, 2026-09-15 (§O11): 226 rows recorded against
+      `Json.js`, and two more stock defects reported for review
+      (`errorToString` writes every path backwards; `Encode.object` drops a
+      member named `__proto__`).*
+      *§O8 step 2 is done the same day (§O12): `Json` is Geng over the `str_`
+      primitives and `Json.js` is deleted, leaving `core`'s kernel at 10 files
+      and 2,198 lines. `Value` lives in the unexposed `Json.Value`, with the
+      compiler's port checks following it (D221, awaiting review).
+      `Platform.js` walks host values by D220. 61 of the recorded rows moved,
+      one fewer than §O11.2 counted. The new `accept/json-deep` holds D216 at
+      100,000 levels, which needs `Core.Pass.TailCall`. Tuned, parsing is 3.8 to
+      6.1 times `JSON.parse`. Next is step 3, the instances (D218).*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
@@ -3777,6 +3789,28 @@ referenced rather than repeated.
       and R5 already allow. Cheaper `UInt64` on JavaScript is the other road,
       and would help `Int64` too. Wants its own short measurement and decision
       (D219 keeps it out of `Json`'s group).
+      *__And it is most of what `Json`'s port added to every bundle__
+      (`m1b-json.md` §O12.7, 2026-09-15). `Platform.js` imports
+      `errorToString` for its development-build flags crash, which reaches the
+      encoder and Ryu, so a program that writes `hello` went from 106 KB to
+      176 KB under `--optimize` (25 KB to 46 KB gzipped). `String.Ryu` and its
+      tables are 42.7 KB of that. A shortest-digits primitive would take them
+      out of every JavaScript bundle.*
+- [ ] **Every `Int` comparison is a kernel call** (`m1b-json.md` §O12.6,
+      2026-09-15). With the default passes, `a >= b` at `Int` compiles to
+      `Basics.ge`'s specialization, which calls `Ord Int`'s `compare`, which is
+      `A2(_Utils_compare, a, b)`: a curried kernel call that answers an `Order`,
+      which is then tested. D169's specializer removes the dictionary and leaves
+      the call. Writing `Json.Value`'s comparisons over `i32_lt` instead took
+      parsing from 1,058 to 700 ms on 3.3 MB of numbers, and a scanning loop's
+      share of the profile from 19% to 3%. `String`'s loops, `Dict` and every
+      program's own `Int` code pay the same. `Core.Prim` has `i32_lt` and
+      `i32_eq`, and `Ord Int64` and `Ord UInt32` already compare over their `lt`
+      primitives with `compareOver`, so the likely fixes are `Ord Int` over
+      `i32_lt` plus a way for `<` and its three siblings to reach the primitive
+      without building an `Order`: comparison methods in the class, or a pass
+      rewriting a specialized `lt` at `Int`. Wants its own measurement and
+      decision. `Json.Value`'s four helpers go when it is fixed.
 - [ ] **An extern's `String` check needs node 20**: `_Extern_String` calls
       `String.prototype.isWellFormed`, which node 18 does not have, so a
       program whose extern answers a `String` crashes on node 18 with

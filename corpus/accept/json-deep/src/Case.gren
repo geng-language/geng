@@ -1,0 +1,102 @@
+module Case exposing (results)
+
+{-| D216: neither `Json`'s parser nor its encoder recurses once per level of
+nesting, so how deep a value nests is not a limit a program can reach by
+accident (`m1b-json.md` §O6, §O12).
+
+The depth is JSONTestSuite's deepest, 100,000 levels, where `JSON.parse` was
+measured to succeed and `JSON.stringify` to run out of stack at about 4,150. Each
+value is parsed, decoded as a `Value`, encoded compactly and with indentation,
+and parsed again, and the rows are lengths and the ends of the text, since the
+text itself is too long to be a row.
+
+A decoder the program writes recurses as the program writes it, so decoding into
+Gren values past that depth is the program's business, and is not asked here.
+
+-}
+
+import Json.Decode as D
+import Json.Encode as E
+
+
+depth : Int
+depth =
+    100000
+
+
+arrays : String
+arrays =
+    String.repeat depth "[" ++ String.repeat depth "]"
+
+
+objects : String
+objects =
+    String.repeat depth "{\"a\":" ++ "null" ++ String.repeat depth "}"
+
+
+built : Int -> E.Value -> E.Value
+built n v =
+    if n <= 0 then
+        v
+
+    else
+        built (n - 1) (E.object [ { key = "k", value = E.array identity [ v ] } ])
+
+
+ends : String -> String
+ends text =
+    String.fromInt (String.count text) ++ " characters, " ++ String.takeFirst 12 text ++ " ... " ++ String.takeLast 12 text
+
+
+roundTrip : String -> String
+roundTrip text =
+    when D.decodeString D.value text is
+        Ok v ->
+            let
+                compact =
+                    E.encode 0 v
+            in
+            ends compact
+                ++ (if compact == text then
+                        ", the same text"
+
+                    else
+                        ", different text"
+                   )
+                ++ (when D.decodeString D.value compact is
+                        Ok again ->
+                            if E.encode 0 again == compact then
+                                ", and it parses back"
+
+                            else
+                                ", and parses back as something else"
+
+                        Err _ ->
+                            ", and does not parse back"
+                   )
+
+        Err e ->
+            "Err " ++ String.takeFirst 200 (D.errorToString e)
+
+
+unclosed : String
+unclosed =
+    when D.decodeString D.value (String.repeat depth "[") is
+        Ok _ ->
+            "Ok"
+
+        Err (D.Failure { message }) ->
+            message
+
+        Err _ ->
+            "another error"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "arrays, parsed and encoded", value = roundTrip arrays }
+    , { name = "objects, parsed and encoded", value = roundTrip objects }
+    , { name = "built with Encode, encoded", value = ends (E.encode 0 (built depth E.null)) }
+    , { name = "built with Encode, encoded with indent 1", value = String.fromInt (String.count (E.encode 1 (built 1000 E.null))) ++ " characters" }
+    , { name = "unclosed, the error's message", value = unclosed }
+    ]

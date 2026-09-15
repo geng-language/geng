@@ -1,0 +1,18 @@
+# targets: stock-gren, geng-hs-nopasses, geng-hs-spec
+# why: each runs out of stack, for two reasons.
+#
+# stock-gren: `Json.Encode.encode` is `JSON.stringify`, which recurses once per
+# level and gives up at about 4,150 levels (m1b-json.md §O6), so the program
+# crashes on the first row, after `JSON.parse` has read all 100,000 levels.
+#
+# geng-hs-nopasses and geng-hs-spec: `Json`'s parser and encoder are each one
+# self-recursive function (D216), and a self tail call becomes a loop only in
+# `Core.Pass.TailCall` (core.md, `Opt.TailCall`), which these two targets leave
+# out on purpose. Without it every level of the loop is a JavaScript frame. The
+# harness's two "without" targets are for differential testing, not for
+# shipping (D169), so D216 is a promise about the passes the fork runs.
+#
+# All three print nothing and exit 0 (compiler#385).
+# resolved-by: never for stock; never for the two targets, by what they are
+# exit: 0
+# stderr-first-line: RangeError: Maximum call stack size exceeded
