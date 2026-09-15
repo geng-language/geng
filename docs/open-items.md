@@ -3692,6 +3692,17 @@ referenced rather than repeated.
       without table entries (`str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_`,
       `source_`; registered under "Named risks") are the same work from the
       other side.
+      *Surveyed 2026-09-14 (`m1b-extern.md` §H1–§H9).* `core` has 15 kernel
+      files (4,174 lines) and `node` 9 (2,165), with 191 and 87 names called
+      from Gren. §H2 measures that F2's identity marshalling holds only in a
+      dev build: `--optimize` renames record fields and numbers constructor tags,
+      on stock too. §H6 finds the splicer's deletion is the end of item 4, not of
+      this item, since `Platform` and `Scheduler` go with `Cmd`/`Sub`. §H7's six
+      questions await Gilbert's answers (leanings: only JS-native types cross
+      and Geng builds the rest; the kernel's callback-and-cancel shape for a
+      `Task` extern; plain n-ary functions at the boundary; `str_` first among
+      the primitive groups; a Core `externs` table and `v6.proto`; `node` as
+      the first real customer).
 - [ ] **`Source`, `main : Task Never {}`, and `core`'s shrink** (D71, D72,
       D35, D34). `Cmd`, `Sub`, `Platform.worker` and the three `effect module`s
       leave; `Console` arrives; `Crypto`, `Stream` and `Process` leave `core`.

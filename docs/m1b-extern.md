@@ -1,0 +1,293 @@
+# `@extern`, and the kernel splicer's deletion
+
+Status: **survey §H1–§H9, written 2026-09-14.** Nothing is built. The questions
+that block the work are §H7, and the steps are §H8.
+
+This is the **third item of the M1b close-out** (`open-items.md`, "M1b
+close-out — before M2"). `ffi.md` decided the FFI in F1–F8, and F7 decided that
+`Gren/Kernel.hs` dies at M1b. `Source`, `main : Task Never {}` and `core`'s
+shrink come after this item. So does the manifest, because D50 derives a
+package's `target` from its `@extern` languages.
+
+Governing decisions: **F1** (`@extern(lang, …)` on an ordinary declaration, which
+must return a `Task`) and **D42**; **F2 / D43** (marshalling is the identity on JS
+and the BEAM); **F3** (compiler-generated inbound normalization); **D45 / F7** (the
+splicer dies at M1b, and so does the `gren`-organization restriction); **D60 /
+`syntax.md` S2** (`@externPure`, counted in the package interface); **D73** (`String`,
+`Array` and `Bytes` are `@prim`s, not externs); **D77** (an extern names a
+language, not a target); **D81 / C16** (kernel JavaScript is the build system's, not
+the IR's); **C13** (the `@prim` table).
+
+The survey was asked to measure the kernel as it stands and to check F1–F7
+against it before any of it is built. It found that **F2's central claim holds
+only in a development build** (§H2), and that **the splicer cannot be deleted by
+this item alone** (§H6).
+
+---
+
+## H1 · What is true today, measured
+
+**The kernel.** Two vendored packages still have kernel JavaScript. `core` has
+15 files and 4,174 lines, where F7 counted 3,942 and 17 files. `node` has 9
+files and 2,165 lines, which F7 did not count at all. Read from the sources:
+
+| package / file | lines | top-level definitions | called from Gren | `Task` bindings | cancel functions | Gren names it references | record fields it names |
+|---|---|---|---|---|---|---|---|
+| `core/Crypto` | 905 | 43 | 35 | 35 | 0 | 37 (34 constructors) | 10 |
+| `core/Platform` | 624 | 36 | 5 | 3 | 0 | 16 | 5 |
+| `core/Json` | 431 | 43 | 32 | 0 | 0 | 8 | 6 |
+| `core/Scheduler` | 430 | 26 | 10 | 5 | 1 | 0 | 0 |
+| `core/String` | 404 | 30 | 24 | 0 | 0 | 5 | 3 |
+| `core/Debug` | 349 | 18 | 2 | 0 | 0 | 2 | 5 |
+| `core/Stream` | 290 | 17 | 16 | 14 | 0 | 6 | 4 |
+| `core/Bytes` | 249 | 32 | 8 | 1 | 0 | 8 | 3 |
+| `core/Array` | 247 | 32 | 30 | 0 | 0 | 5 | 5 |
+| `core/Utils` | 79 | 8 | 2 | 0 | 0 | 3 | 0 |
+| `core/Time` | 48 | 4 | 4 | 4 | 1 | 5 | 0 |
+| `core/Math` | 44 | 19 | 15 | 0 | 0 | 0 | 0 |
+| `core/Basics` | 41 | 6 | 6 | 0 | 0 | 0 | 0 |
+| `core/Process` | 17 | 1 | 1 | 1 | 1 | 2 | 0 |
+| `core/Bitwise` | 16 | 1 | 1 | 0 | 0 | 0 | 0 |
+| `node/FileSystem` | 759 | 47 | 42 | 41 | 1 | 21 (14 constructors) | 20 |
+| `node/HttpClient` | 369 | 13 | 5 | 5 | 0 | 20 (11 constructors) | 15 |
+| `node/WebSocketServer` | 218 | 12 | 9 | 4 | 0 | 9 | 6 |
+| `node/ChildProcess` | 214 | 8 | 2 | 3 | 1 | 8 | 23 |
+| `node/Sqlite` | 193 | 10 | 8 | 7 | 0 | 15 | 10 |
+| `node/Node` | 168 | 13 | 9 | 9 | 3 | 8 | 9 |
+| `node/FilePath` | 98 | 9 | 5 | 0 | 0 | 0 | 4 |
+| `node/HttpServer` | 92 | 8 | 3 | 1 | 0 | 8 | 8 |
+| `node/Terminal` | 54 | 4 | 4 | 4 | 1 | 3 | 4 |
+
+"Called from Gren" counts distinct `Gren.Kernel.X.name` uses in the package's
+`.gren` sources: **191 in `core` and 87 in `node`**. "`Task` bindings" counts
+`_Scheduler_binding`. "Cancel functions" counts the bindings that hand back a
+function to stop the work, which is how `Task.race` and `bracket` cancel (D57).
+"Gren names it references" counts the splicer's `__Module_name`. "Record fields"
+counts its `__$field`, which `--optimize` renames. The counts are by regular
+expression, so they are close rather than exact; three names Gren calls
+(`Json.wrap`, `Json.unwrap`, `Debug.log`) are defined per mode and escape the
+definition count. The cancel functions were read one by one.
+
+**Much of it is the fork's.** Since the tags, the fork has changed `core`'s
+kernel by 802 lines added and 418 removed across 14 files, and `node`'s by 480
+added and 28 removed across 5. That work includes D179, D184, D187 and §Q15.
+Whatever replaces a kernel file has to keep those fixes, and the corpus cases
+that hold them are how that is checked.
+
+**Where the splicer sits.** `Gren/Kernel.hs` (293 lines) parses each file into
+`K.Chunk`s. `Generate.CoreJS` receives them beside the linked Core program, as
+C16 put it, and splices each kernel module where the linker's `LKernel` falls.
+`Core.Low` also keys on kernel names in three places. `Name.isKernel` has two
+callers outside its own module: `Canonicalize.Expression`, which enforces the
+`gren`-organization restriction, and `Gren.Kernel`. `Core.Low` has an `isKernel`
+of its own over Core names.
+
+**`@prim` is half built.** The attribute syntax exists (`Parse.Declaration`,
+`Attribute = Derive | Prim`, with a comment reserving the third constructor for
+`@extern`). `Canonicalize.Prim` checks a declared type against the table.
+`core` declares **106 of `Core.Prim`'s 158 primitives**, all of them integer,
+float and conversion ones. The `str_`, `bytes_`, `bt_`, `arr_`, `tr_`, `task_`,
+`source_` and `debug_log` groups, 52 primitives, have no declaration in `core` and no
+type in `Canonicalize.Prim`, which says why: each is a design question.
+
+**Core has no extern.** `v5.proto` has no message for one, and `core.md` only
+mentions externs in passing (C13, and the four mandatory effects at "The four
+mandatory effects"). A kernel-backed name reaches the linker today as a
+`gren/kernel:` reference that C16 keeps outside the IR. An `@extern` has a
+declared type and belongs to a package, so it has to be in Core. That means a
+schema version.
+
+## H2 · F2's identity marshalling holds only in a development build
+
+F2: "A Geng record *is* a JS object … a custom type *is* a tagged tuple. There is
+nothing to marshal." F3 then generates an inbound normalizer per declared type.
+
+**Measured**, on the fork and on stock 0.6.6, one program with a record inside a
+custom type:
+
+| | the fork, dev | the fork, `--optimize` | stock 0.6.6, `--optimize` |
+|---|---|---|---|
+| `Square { side = 2, label = "sq" }` | `{ $: 'Square', a: { label: 'sq', side: 2.0 } }` | `{ $: 1, a: { A: 'sq', V: 2.0 } }` | `Square({ bU: 'sq', ci: 2 })` |
+| `Just x` | `{ $: 'Just', a: x }` | `{ $: 0, a: x }` | — |
+| `env.stdout` | `env.stdout` | `env._` | `env.ck` |
+
+Under `--optimize`, **a constructor's tag is its index and every record field is
+renamed**, from a table the compiler builds for the whole program. The kernel
+survives that only because the splicer rewrites its `__Maybe_Just` and
+`__$stdout` at link time. It names 35 distinct fields and dozens of constructors
+in `core`, and 83 fields in `node`. An ordinary `.js` file, which is what F1
+promises an extern is, cannot know either table. So F2's "nothing to marshal"
+is true for scalars, strings, `Bytes` and arrays of those, and false for records
+and custom types in the build users ship. Functions are §H4's question.
+
+One kernel function already works the other way. `Time.now` takes
+`millisToPosix` as an argument (`_Time_now(millisToPosix)`) rather than naming
+it through the splicer. **The Geng side passes the constructor in, and the
+JavaScript calls it**, which needs neither table.
+
+## H3 · What a `Task` extern's JavaScript returns
+
+F1 says an `@extern` returns a `Task`. It does not say what the implementation
+file hands back, and the kernel's answer is private to `Scheduler.js`. Every
+effect in the table above is `_Scheduler_binding(function (callback) { … })`. It
+calls `callback` with `__Scheduler_succeed(v)` or `__Scheduler_fail(e)`, possibly
+synchronously, and optionally returns a function that stops the work.
+
+Three facts constrain the answer:
+
+- **Cancellation is load-bearing and rare.** 9 of the 137 bindings return a
+  function that cancels. Five are subscriptions that leave with item 4's
+  `Source`: `FileSystem`'s watcher, `Node`'s three listeners, and `Terminal`'s.
+  One is the scheduler's own scope (`Task.concurrent` and `race`). The three an
+  extern would carry are `Process.sleep`'s timer, `Time.setInterval`'s, and the
+  child process `ChildProcess.spawn` kills. `Task.race` and `bracket` depend on
+  them since D57 (`m1b-bracket.md`).
+- **Completion can be synchronous.** A `Promise` would make every extern
+  resolve on a later microtask, which changes the order of observable effects
+  against today's kernel. Whether any corpus case would see it is unmeasured.
+- **Node's APIs are callback-shaped**, and `FileSystem.js` alone has 41 bindings
+  that wrap them.
+
+## H4 · Calling Geng from JavaScript
+
+The kernel calls Gren functions in two ways, and an extern needs a way too. One
+is the curried helpers `A2`–`A9`: 52 calls, most in `Platform`, `Scheduler`,
+`Array` and `Sqlite`. The other is the names the splicer resolves. §H2 adds a
+third reason to call Geng from JS, because that is how an extern builds a
+structured value. A Geng function value in the generated JavaScript is
+dual-entry (C3), and nothing outside the compiler's own output is promised its
+calling convention.
+
+## H5 · What each file becomes
+
+F7 decided the fates. Here they are against the files as measured, with the
+amendments D73 and the classes work made since:
+
+| file | lines | becomes | depends on |
+|---|---|---|---|
+| `core/Crypto` | 905 | `@extern`s in a `geng/crypto` package (P1) | §H7.1, §H7.2, and D34's move |
+| `core/Platform` | 624 | deleted with `Cmd`, `Sub` and effect managers; the rest is the JS runtime's | item 4 (D35, D72, `Source`) |
+| `core/Json` | 431 | Geng source (C13, J7) | nothing but the work, over `str_` |
+| `core/Scheduler` | 430 | the JS runtime's `Task` interpreter, reached by `task_*` primitives | the `task_` group's types (C13), item 4's `Source` |
+| `core/String` | 404 | `str_*` primitives in the backend's runtime, plus Geng | the `str_` group's types (§H7.4) |
+| `core/Debug` | 349 | mostly deleted (D10); `debug_log` a primitive | Gren calls two names, `log` and `todo`; how much of the rest the REPL's printer still needs is unmeasured |
+| `core/Stream` | 290 | `@extern`s in a `geng/stream` package (P1) | §H7.1, §H7.2, D34 |
+| `core/Bytes` | 249 | `bytes_*` / `bt_*` primitives, plus Geng | the `bytes_` group's types |
+| `core/Array` | 247 | `arr_*` / `tr_*` primitives, plus Geng | the `arr_`/`tr_` groups' types and C7's transient |
+| `core/Utils` | 79 | deleted: `compare` and `identical` are what Gren still calls, after D142 took `eq` | `_Utils_cmp`'s callers moving to `Ord` |
+| `core/Time` | 48 | `@extern` (a mandatory effect) | §H7.1, §H7.2 |
+| `core/Math` | 44 | Geng source, the fdlibm port (A9) | A9 |
+| `core/Basics` | 41 | `pow` goes with A9; `toFloat` and the boolean operators become primitives or Geng | — |
+| `core/Process` | 17 | leaves `core` (P1), and `sleep` is a `task_` primitive or an extern | D34 |
+| `core/Bitwise` | 16 | `countLeadingZeros`: a primitive C13's rule admits and `Core.Prim` lacks | one table entry |
+| `node/*` (9 files) | 2,165 | `@extern`s in `node`, 87 of them | §H7.1–§H7.3, and `Source` for its subscriptions |
+
+**`node` is the first real customer**, not `core`. Every one of its 87 names is
+an effect on a host API, which is exactly what `@extern` is for. `core` is mostly
+primitives and Geng source, and C13 has left each of those primitive groups
+undecided on purpose.
+
+## H6 · The splicer cannot be deleted by this item alone
+
+F7's "the kernel splicer dies at M1b" is one sentence, and the files above make
+it three pieces of work with different dependencies:
+
+1. **The `@extern` mechanism**: parse, canonicalize, Core, the wire format, the
+   JS backend, and a value convention across the boundary. Nothing else is
+   needed first.
+2. **The primitive groups**: `str_`, `bytes_`, `bt_`, `arr_`, `tr_`, 52
+   primitives whose types C13 left open. They replace `String`, `Bytes` and
+   `Array`, and `Json` becomes Geng over them. Nothing needs `@extern` first,
+   either.
+3. **The runtime files**: `Platform` and `Scheduler` cannot go before item 4,
+   which removes `Cmd`, `Sub` and effect managers and adds `Source`. F7 already
+   calls what is left of them "the JS runtime's private business". That points
+   to a runtime the backend ships beside the program, which is not a splice, and
+   `task_*` primitives that reach it.
+
+So the splicer's deletion is the **last** step of item 4, not the end of item 3.
+Items 3 and 4 share the scheduler, and `open-items` should say so rather than
+list item 3 as "`@extern` and deleting the kernel splicer".
+
+## H7 · The questions that block the work
+
+1. **How a structured value crosses** (§H2). *Leaning: only JavaScript's own
+   types cross, and the Geng side builds everything else.* A JS extern takes and
+   returns `number`, `BigInt`, `string`, `boolean`, `Uint8Array`, JS arrays of
+   those, opaque handles, and functions. A record or a custom type is built by a
+   Geng function the declaration passes in, as `Time.now` already does. This
+   survives `--optimize` with no second name table, it is what C (handles, F2)
+   and Erlang (atoms rather than renamed keys) need anyway, and it shrinks F3's
+   normalizer to its scalar rows. The alternative, a generated converter per
+   type that renames fields and tags at every crossing, is what F2 and F3 would
+   literally require. It costs a walk of every structured value in both
+   directions, and it ties every extern's ABI to the optimizer's name table. It
+   amends F2's table and F3's record and custom-type rows either way.
+2. **What a `Task` extern returns** (§H3). *Leaning: the kernel's shape, made
+   public.* The implementation is `function (…args, succeed, fail)`, calls one
+   of the two once, possibly synchronously, and may return a function that
+   cancels. The compiler wraps it in the runtime's binding. It keeps the
+   cancellations and the synchronous completions exactly as they are, maps
+   directly onto node's callbacks, and a `Promise`-based library adapts to it in
+   two lines. A `Promise` return with an `AbortSignal` was the alternative. It
+   changes the timing of every effect, and whether the corpus sees that is
+   unmeasured.
+3. **How JavaScript calls a Geng function** (§H4). *Leaning: every function
+   crossing into an extern is a plain n-ary JS function.* The generated wrapper
+   adapts a Geng function value to one at the boundary, so no implementation
+   file ever sees `A2` or `F2`.
+4. **The order of the primitive groups**, since each is C13's open design
+   question. *Leaning: `str_` first*, because `Json` is Geng over it, and `Json`
+   and `String` are 835 of `core`'s kernel lines. Then `bytes_`/`bt_`, which
+   `geng/protobuf` stands on and whose semantics §Q4, §Q11 and §Q16 have just
+   pinned down in the corpus. Then `arr_`/`tr_`.
+5. **Core and the wire format.** *Leaning: a module-level `externs` table in
+   Core, and `v6.proto`.* Each entry is a binder, the language→(module, name)
+   pairs, and `pure`. A reference to an extern is an `EGlobal` as today, so no
+   expression node is added. It bumps the schema version, which moves every
+   golden, `wire.py`, and `geng/core-wire`, regenerated. Doing it early costs
+   the least.
+6. **Whether `node` moves to `@extern` in this item, or only proves the
+   mechanism.** *Leaning: in this item, all of `node` except its
+   subscriptions*, which wait for `Source` (item 4). Without a real customer
+   the value convention of question 1 is a guess, and `node`'s 74 `Task`
+   bindings exercise it.
+
+## H8 · The steps, in order
+
+1. **Settle §H7**, and amend F2, F3 and F7 with the answers.
+2. **`@extern` and `@externPure` in the front half**: the attribute, the
+   language table (D77), the `Task` rule, the declared type as the contract, and
+   lifting the `gren`-organization restriction for `@extern` only. A parse and
+   reject corpus.
+3. **Core and `v6.proto`** (§H7.5), with every golden, `wire.py`,
+   `geng/core-wire` regenerated, and C10's gate moved in one commit.
+4. **The JS backend**: an extern module is imported from `src/Ext/<Name>.js`,
+   wrapped per §H7.2 and §H7.3, and checked for arity at load (F1's table). Scalar
+   normalization per F3's rows that survive §H7.1. `corpus/accept/ffi-*` per F8.
+5. **`node`'s effects as `@extern`** (§H7.6), file by file, the fork's fixes
+   carried, the `node` kernel shrinking to its subscriptions.
+6. **`core`'s effects**: `Time`, and `Crypto` and `Stream` if D34's move
+   happens here rather than in item 4.
+7. **The primitive groups**, in §H7.4's order, each with its own short design and
+   corpus, deleting `String.js`, `Json.js`, `Bytes.js`, `Array.js`, `Utils.js`,
+   `Bitwise.js` and most of `Basics.js` and `Debug.js` as each lands.
+8. **Hand over to item 4**: what remains of the kernel is `Platform`,
+   `Scheduler`, `Process` and `node`'s subscriptions, and the splicer is deleted
+   when those are.
+
+## H9 · Corpus obligations
+
+F8's list stands, less the embedding rows, which are M3's:
+
+| case | what it holds |
+|---|---|
+| `accept/ffi-roundtrip` | every type §H7.1 lets cross goes out and comes back unchanged, in dev and under `--optimize` |
+| `accept/ffi-constructed` | a record and a custom type built by a Geng function the extern calls (§H7.1), under `--optimize` |
+| `accept/ffi-normalization` | one violating host return per F3 row that survives §H7.1 |
+| `accept/ffi-int64-boundary` | D74's three cases |
+| `accept/ffi-task-shapes` | synchronous success, asynchronous failure, and a cancelled extern under `Task.race` whose cancel function runs (§H7.2) |
+| `accept/ffi-arity-mismatch` | an implementation of the wrong arity, refused at load |
+| `reject/extern-not-task` | an `@extern` whose type is not a `Task` |
+| `reject/extern-unknown-language` | a language outside D77's table |
+| `reject/extern-target-gating` | F8's, which needs D50's manifest and so moves to D174 step 2 |
