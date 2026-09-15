@@ -3798,6 +3798,10 @@ referenced rather than repeated.
       corpus with `GENG_EXTERN_BODIES=1`, clean but for `ffi-extern-body`'s
       recorded `path` row, and adds 67 s to the `run` gate. Next is step 3,
       `core`'s `Ext/Json.js`.*
+      *Step 3 is done the same day (§O20): `decodeString` on JavaScript asks
+      `Json.Value.parseWith`, an extern with a Geng body, and every `json-*`
+      case is `expected.txt` with the fast path taken and not. Next is step 4,
+      `bench/json/built` against it.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

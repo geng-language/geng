@@ -9,8 +9,8 @@ both. §O8 step 4 is done (§O14): JSONTestSuite is two corpus cases. §O8 step 
 is done (§O15): `bench/json` is re-run against `Json` as built. Step 6, the
 gates, has been run at every step. Step 7, JavaScript's fast path, is designed
 with a prototype (§O16) and decided as D222–D227 (§O17). §O16.6 step 1, an
-extern with a Geng body, is built (§O18), and step 2, the `geng-hs-bodies`
-target (§O19).**
+extern with a Geng body, is built (§O18), step 2, the `geng-hs-bodies`
+target (§O19), and step 3, `core`'s fast path (§O20).**
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -1225,3 +1225,36 @@ compiles differently is `accept/ffi-extern-body`.
 
 §O16.6 step 3: `core`'s `src/Ext/Json.js`, and `Json.Value.parse` asking it
 first.
+
+---
+
+## O20 · §O16.6 step 3: `core`'s fast path
+
+Built 2026-09-15.
+
+- **`src/Ext/Json.js`** in `core` is the prototype's walk, as D223 and D224
+  settle it: builders at type variables, every string made well formed with
+  `toWellFormed`, and `notFound` on a failure, a first key that is an array
+  index, or a walk out of stack. The index check also refuses an empty key
+  first, which is the prototype's bug (§O16.2) fixed where it lands.
+- **`Json.Value.parseWith`** is its declaration, an `@externPure` with the Geng
+  body `notFound` (D222). **`Json.Value.parse`** asks it, with `Json.Value`'s
+  own constructors as the builders and a zip of keys and values into `Obj`'s
+  records, and runs the Geng parser, now `parseGeng`, on `Nothing`. Its only
+  caller is `decodeString` (D227).
+
+**What holds it.** Every `json-*` case is `expected.txt` on `geng-hs`, where
+the fast path is taken, and on `geng-hs-bodies`, where it is not: 226 rows of
+kernel edges, 84 of instances, 294 verdicts and 182 messages over JSONTestSuite,
+and 100,000 levels of nesting. The generated program for a `json-*` case holds
+`JSON.parse(text)` on `geng-hs` and does not on `geng-hs-bodies`, so the two
+targets ran the two paths. All eight gates pass.
+
+**What moved.** The eight corpus programs that call `decodeString` link one more
+extern, `Json.Value.parseWith`, and two more bindings, `parseGeng` and
+`object`. `deps.sha256` moves for `Json.Value`. No other program's link moved,
+so a program that never parses text carries none of it.
+
+### O20.1 · Next
+
+§O16.6 step 4: `bench/json/built` re-run with the fast path in the built column.
