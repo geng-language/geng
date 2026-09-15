@@ -554,6 +554,14 @@ one expression per primitive and has no way to say "and also link this file".
 So the allocation stands until a backend measures it as the cost of something,
 and Ryu calls `f64_bits` once per rendered float rather than once per digit.
 
+*Measured and replaced 2026-09-15 (`m1b-bytes-prim.md` §BY3, §BY10, D235).* A
+Geng `Bytes.Decode.float64` calls `f64_from_bits` once per value, and the
+allocation made it 6.9 times the kernel's read. D206 had meanwhile given
+primitives helpers emitted once per program, which is the "somewhere" this
+section said was missing, so the four primitives now call helpers over one
+shared buffer. `String.fromFloat` of 200,000 floats went from 13,299 to 12,267
+ms.
+
 `Generate.JavaScript.Builder` grew a `New` node for it, which is the first time
 the JavaScript backend has needed `new` for anything but a kernel's own code.
 

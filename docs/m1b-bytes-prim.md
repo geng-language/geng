@@ -1,7 +1,7 @@
 # The `bytes_` and `bt_` primitives, and `Bytes.js`'s deletion
 
-Status: **survey §BY1–§BY8, written 2026-09-15. Nothing is built.** §BY6's
-questions wait for review.
+Status: **survey §BY1–§BY8, written 2026-09-15; §BY6 decided the same day as
+D229–D235 (§BY9).**
 
 This is **`m1b-extern.md` §H8 step 7's third group**, after `str_`
 (`m1b-str-prim.md`) and `Json` (`m1b-json.md`). D195 put `bytes_` and `bt_`
@@ -377,3 +377,74 @@ and §BY6.4 says so.
 prototype as a diff against `core` at `73cb621`, `src/Bench.gren` the rows of
 §BY3 and §BY4, `depth/src/Depth.gren` §BY2.3's probe, `scratchify.py` §BY3's
 hand patch, and `run.sh` builds and times all of it.
+
+---
+
+## BY9 · The decisions, taken 2026-09-15
+
+§BY6's seven leanings were accepted by Gilbert as written.
+
+- **D229** — §BY6.1. A `Bytes.Decode.Decoder` answers its failure as a value, a
+  private type with a success and a failure constructor, each holding a record.
+  Nothing in `Bytes.Decode` throws.
+- **D230** — §BY6.2. Running out of input answers the input's length, as D187
+  said. The reason is restated: it is where the input ended, which the Haskell
+  reader, `Geng.Core.Wire` and the corpus all say. D187's "so that a decode that
+  succeeds pays for no bounds check" no longer holds, since every read checks.
+- **D231** — §BY6.3. `decodeWithReason` still answers `"the stack was
+  exhausted"` at offset 0 on JavaScript, through an extern with a Geng body
+  (D222) that runs the decode and catches a stack overflow once per call. A
+  backend with no row runs the body.
+- **D232** — §BY6.4. Widths and byte order are Geng over `bytes_get_u8` and
+  `bt_set_u8`, with no width primitive and no intrinsic, until a profile of M2's
+  backend says otherwise.
+- **D233** — §BY6.5. The group is eight primitives: `bytes_length`,
+  `bytes_get_u8`, `bytes_slice`, `bytes_eq`, `bt_new`, `bt_set_u8`,
+  `bt_set_bytes` and `bt_to_bytes`. `bt_set_bytes` is added to C13, and
+  `bytes_append`, `bytes_cmp`, `bytes_to_array` and `bytes_from_array` are
+  retired, keeping their codes. The transient's type lives in an internal module,
+  `Bytes.Transient`, and its linear use is not checked.
+- **D234** — §BY6.6. `Bytes.getHostEndianness` is an extern with no Geng body.
+- **D235** — §BY6.7. On JavaScript the float bits primitives share one scratch
+  buffer, emitted once per program that reaches any of them. It is §BY7's first
+  step.
+
+---
+
+## BY10 · Step 1: the float bits primitives share a buffer
+
+Built 2026-09-15 (D235).
+
+`Generate.CoreJS.Prim` emits `f64_bits`, `f64_from_bits`, `f32_bits` and
+`f32_from_bits` as calls to `_Float_bits64`, `_Float_fromBits64`,
+`_Float_bits32` and `_Float_fromBits32`. `Generate.CoreJS` emits the four
+helpers, over one `Float64Array` and one `Float32Array` each viewed as an
+integer array, once in a program whose reachable bindings hold any of the four,
+beside `str_`'s helpers. Each helper writes the buffer and reads it back within
+the call. `m1b-ryu.md` §Y11.2 said a scratch buffer had nowhere to live, and
+D206's helpers are that place.
+
+**Measured**, medians of five runs, node 22.23.2, `--optimize`, each program
+rebuilt by the compiler before and after the change and run one after another.
+`bench/json/built` is `core` as it is; the `Bytes` rows are §BY4's tuned
+prototype, which is where the primitives are called per value.
+
+| row | before | after | |
+|---|---|---|---|
+| `String.fromFloat` of 200,000 floats, 20 rounds | 13,299 ms | 12,267 | −8% |
+| `Json.Encode.encode` of the numbers input, 20 rounds | 12,878 | 11,511 | −11% |
+| `Json.Encode.encode` of the records input, 20 rounds | 3,050 | 2,866 | −6% |
+| prototype decode `float32` LE × 250,000 | 958 | 204 | −79% |
+| prototype decode `float64` BE × 125,000 | 581 | 185 | −68% |
+| prototype decode `map5` × 50,000 | 258 | 94 | −64% |
+| prototype encode `float32` LE × 125,000 | 452 | 136 | −70% |
+| prototype encode `float64` BE × 125,000 | 491 | 137 | −72% |
+| prototype encode `map5` × 50,000 | 398 | 256 | −36% |
+
+The prototype's rows land where §BY3's hand patch put them. `String.fromFloat`
+calls `f64_bits` once per float, so its 8% is about 0.26 µs of D219's 3.3 µs a float.
+
+**What holds it.** `accept/float-bits` and every other case that takes a float
+apart. All eight gates pass, in 905 s, with no golden moved: the change is in the
+JavaScript, not in Core. `run.py` has 792 case-runs, 689 pass, 30 diverge as
+recorded, 73 skip. `cabal test` has 381 examples and no failures.

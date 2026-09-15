@@ -3825,7 +3825,12 @@ referenced rather than repeated.
       JavaScript, which made float reads 5.7 to 6.9 times the kernel's; a shared
       buffer takes that to 1.3 to 2.4. A decode too deep for the stack crashes
       where the kernel answered `Err`. The table needs `bt_set_bytes` and not
-      four of C13's. §BY6's seven questions wait for review.*
+      four of C13's. §BY6's seven leanings were accepted the same day as
+      D229–D235 (§BY9).*
+      *Step 1 is done the same day (§BY10, D235): the float bits primitives
+      share one buffer on JavaScript. `String.fromFloat` is 8% faster and the
+      prototype's float reads and writes 68 to 79%. Next is step 2,
+      `accept/bytes-widths` recorded against the kernel.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
