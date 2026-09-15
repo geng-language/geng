@@ -1258,3 +1258,78 @@ so a program that never parses text carries none of it.
 ### O20.1 · Next
 
 §O16.6 step 4: `bench/json/built` re-run with the fast path in the built column.
+
+---
+
+## O21 · §O16.6 step 4: `bench/json/built` with the fast path
+
+Measured 2026-09-15, node 22.23.2, against `core` at `95886b9`.
+
+### O21.1 · How
+
+§O15.1's run, with one more program. `built/opt` and `built/dev` were rebuilt,
+and so hold the fast path. **`built/bodies`** is the same `Bench.gren` under
+`--optimize` with `GENG_EXTERN_BODIES=1`, so its `decodeString` is the Geng
+parser alone. Its generated file has no `JSON.parse`, and `built/opt` has it.
+`run.sh` runs `../opt` (`Json.js`), `opt`, `dev`, `bodies` and `intrinsic.js`
+one after another, five times over. No gate or other benchmark ran beside it.
+
+Every row printed the same check value on every run, and the check values agree
+across all five programs, but for `intrinsic.js`'s text encode, which counts
+UTF-16 units (§O15.1).
+
+### O21.2 · The table
+
+Medians of five runs, milliseconds for 20 rounds, `--optimize` but for the
+`dev` column. The decode rows are `decodeString` of a decoder over the text, so
+they include a parse.
+
+| input | row | `Json.js` | **fast path** | ratio | Geng parser (`bodies`) | `dev` | `JSON.parse` + tree | §O15 built |
+|---|---|---|---|---|---|---|---|---|
+| **records** | parse | 148 | **397** | 2.7 | 670 | 398 | 371 | 639 |
+| | decode | 316 | **616** | 1.9 | 956 | 657 | | 902 |
+| | encode | 174 | **3,026** | | 3,146 | 3,038 | 195 | 2,969 |
+| | `==` | | **117** | | 255 | 130 | | 239 |
+| **numbers** | parse | 179 | **340** | 1.9 | 703 | 328 | 329 | 669 |
+| | decode | 425 | **463** | 1.1 | 790 | 454 | | 756 |
+| | encode | 305 | **12,725** | | 12,944 | 12,834 | 367 | 12,470 |
+| | `==` | | **109** | | 126 | 112 | | 113 |
+| **text** | parse | 19 | **40** | 2.1 | 115 | 40 | 29 | 109 |
+| | decode | 29 | **59** | 2.0 | 125 | 55 | | 125 |
+| | encode | 62 | **184** | | 187 | 181 | 45 | 186 |
+| | `==` | | **14** | | 17 | 13 | | 14 |
+
+`JSON.parse` alone took 156, 183 and 20 ms. `String.fromFloat` of the 200,000
+floats alone took 13,141 ms in `../opt`, 13,548 in `opt` and 13,458 in `bodies`,
+the same function in three programs, so about 3% is their noise.
+
+### O21.3 · What it says
+
+- **Parsing is 1.9 to 2.7 times `Json.js`**, where §O15 had 3.9 to 6.1. It is
+  within 3% of `JSON.parse` + tree on the numbers and 7% on the records, and 1.4
+  times it on the text (40 against 29 ms). **The fast path is 1.7 to 2.9 times
+  the Geng parser in the same source**, which is §O16.3's 2.1 to 2.8 from the
+  prototype, and its own times, 397, 340 and 40, are the prototype's `loose`
+  column's 393, 337 and 44.
+- **The Geng parser, in `bodies`, is where §O15 left it**: 670, 703 and 115
+  against 639, 669 and 109, within 6%. Every backend but JavaScript, and a
+  refusal on JavaScript, still pays that.
+- **Decoding costs 1.1 to 2.0 times `Json.js`**, parse included, where §O15 had
+  1.8 to 4.5. The numbers row, 463 against 425, is the nearest `decodeString`
+  has come to the kernel.
+- **`==` on a tree the fast path built takes 117 ms on the records, and 255 on
+  one the Geng parser built**, every run: 115 to 129 against 238 to 267. The
+  numbers are 109 against 126 and the text 14 against 17. `==` is the same
+  code in both programs and the two trees are equal, so what differs is how the
+  objects were made. **This is measured, not explained**; no profile was taken.
+  The decode rows past their parse, by subtraction, do not show the same thing
+  (219 against 286 on the records, 123 against 87 on the numbers).
+- **Encoding did not move**, as D227 says it should not: the three columns are
+  within 4% on every input.
+- **The development build is within 7% of `--optimize`** on the parse and
+  decode rows, and 11% on the records' `==` (130 against 117).
+
+### O21.4 · Next
+
+§O16.6 step 5: the differential over generated documents in `bench/json/fast`
+(D226), after which §O8 is complete.

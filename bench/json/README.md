@@ -13,7 +13,7 @@ primitive.
 | `depth/src/Depth.gren` | how deep an array nests before each reader or writer runs out of stack | §O6 |
 | `suite/` | JSONTestSuite through both, verdict and value | §O5 |
 | `fast/` | a prototype of JavaScript's fast path as an application extern: where it gives up, whether it agrees with the Geng parser, and what it costs | §O16 |
-| `built/` | the same rows against `Json` as built, beside `Json.js` and `JSON.parse` + tree, as medians of five runs; and `==` | §O15 |
+| `built/` | the same rows against `Json` as built, beside `Json.js` and `JSON.parse` + tree, as medians of five runs; and `==`; since step 3 with the fast path, and `bodies` without it | §O15, §O21 |
 
 ## Setting it up
 
@@ -80,7 +80,7 @@ node $APP make Bench --optimize --output=opt && node opt
 `built/` is §O8 step 5 (`m1b-json.md` §O15). It needs no copy of `core`: its
 `Bench.gren` is `src/Bench.gren` without the prototype, built against
 `vendor/gren-lang/core` itself. `run.sh` runs this directory's `opt` (the
-`Json.js` rows), `built/opt`, `built/dev` and `intrinsic.js` one after another,
+`Json.js` rows), `built/opt`, `built/dev`, `built/bodies` and `intrinsic.js` one after another,
 five times over, and prints each row's median and whether every run printed the
 same check value. With `PATH`, `GENG_BIN` and `APP` set as above, and
 `.harness-work/core-json` set up as in "Setting it up":
@@ -88,8 +88,13 @@ same check value. With `PATH`, `GENG_BIN` and `APP` set as above, and
 ```bash
 cd bench/json && node $APP make Bench --optimize --output=opt
 cd built && node $APP make Bench --optimize --output=opt && node $APP make Bench --output=dev
+GENG_EXTERN_BODIES=1 node $APP make Bench --optimize --output=bodies
 ./run.sh
 ```
+
+`bodies` is `opt` with every extern that has a Geng body compiled as its body,
+so its `decodeString` never takes JavaScript's fast path (D225, §O21). `opt`
+and `dev` take it; built before §O20, they were the Geng parser.
 
 JSONTestSuite and the nesting depth are in the corpus now, as
 `accept/json-test-suite` and `accept/json-deep`, so `suite/` and `depth/` stay

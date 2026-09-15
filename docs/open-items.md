@@ -3802,6 +3802,12 @@ referenced rather than repeated.
       `Json.Value.parseWith`, an extern with a Geng body, and every `json-*`
       case is `expected.txt` with the fast path taken and not. Next is step 4,
       `bench/json/built` against it.*
+      *Step 4 is done the same day (§O21): parsing is 1.9 to 2.7 times
+      `Json.js` where it was 3.9 to 6.1, within 7% of `JSON.parse` + tree on the
+      records and numbers, and 1.7 to 2.9 times the Geng parser, which a
+      `GENG_EXTERN_BODIES=1` build of the same source times where §O15 left it.
+      `==` on a tree the fast path built is twice as fast on the records, not
+      explained. Next is step 5, the generated-documents differential (D226).*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
