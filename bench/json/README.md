@@ -12,6 +12,7 @@ primitive.
 | `intrinsic.js` | `JSON.parse` followed by a walk into the tree a Geng `Value` would be, which is what an intrinsic would cost | §O4 |
 | `depth/src/Depth.gren` | how deep an array nests before each reader or writer runs out of stack | §O6 |
 | `suite/` | JSONTestSuite through both, verdict and value | §O5 |
+| `built/` | the same rows against `Json` as built, beside `Json.js` and `JSON.parse` + tree, as medians of five runs; and `==` | §O15 |
 
 ## Setting it up
 
@@ -72,3 +73,23 @@ cp bench/json/Proto.gren .harness-work/core-json-port/src/Json/Proto.gren
 cd bench/json/port
 node $APP make Bench --optimize --output=opt && node opt
 ```
+
+## Against `Json` as built
+
+`built/` is §O8 step 5 (`m1b-json.md` §O15). It needs no copy of `core`: its
+`Bench.gren` is `src/Bench.gren` without the prototype, built against
+`vendor/gren-lang/core` itself. `run.sh` runs this directory's `opt` (the
+`Json.js` rows), `built/opt`, `built/dev` and `intrinsic.js` one after another,
+five times over, and prints each row's median and whether every run printed the
+same check value. With `PATH`, `GENG_BIN` and `APP` set as above, and
+`.harness-work/core-json` set up as in "Setting it up":
+
+```bash
+cd bench/json && node $APP make Bench --optimize --output=opt
+cd built && node $APP make Bench --optimize --output=opt && node $APP make Bench --output=dev
+./run.sh
+```
+
+JSONTestSuite and the nesting depth are in the corpus now, as
+`accept/json-test-suite` and `accept/json-deep`, so `suite/` and `depth/` stay
+as §O5's and §O6's record of the prototype.

@@ -3777,6 +3777,12 @@ referenced rather than repeated.
       showed a word joiner between quotes, so the parser now names every
       `Cc`, `Cf`, `Zs`, `Zl` and `Zp` character by number. Next is step 5,
       `bench/json` against the built `Json`.*
+      *§O8 step 5 is done the same day (§O15): medians of five runs put parsing
+      at 3.9 to 6.1 times `JSON.parse` and 1.8 to 3.8 times `JSON.parse` +
+      tree, decoding past the parse below `Json.js`'s cost on the numbers and
+      1.6 to 1.7 times it on the records and text, encoding at `String.fromFloat`'s cost (D219), and `==`
+      at a third of a parse or less. Next is step 6, the gates, then step 7,
+      JavaScript's fast path, as its own design.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

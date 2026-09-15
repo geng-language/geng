@@ -5,8 +5,9 @@ D212–D220 (§O10), with §O7.4 amended in review. §O8 step 1 is done (§O11):
 the kernel is recorded. §O8 step 2 is done (§O12): `Json` is Geng and `Json.js`
 is deleted, and D221, taken there, was accepted the same day. §O8 step 3 is
 done (§O13): `Value` has `Eq` and `Inspect`, and `Json.Decode.Error` derives
-both. §O8 step 4 is done (§O14): JSONTestSuite is two corpus cases.** Steps 5
-to 7 are not started.
+both. §O8 step 4 is done (§O14): JSONTestSuite is two corpus cases. §O8 step 5
+is done (§O15): `bench/json` is re-run against `Json` as built.** Steps 6 and 7
+are not started.
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -382,7 +383,7 @@ past 128 levels, Go's `encoding/json` past 10,000, and both return an error.
 | `accept/json-numbers` | `int` at D2's edges and past them, the overflows, `-0`, and `encode`'s layout at `Number::toString`'s thresholds (§O7.3) |
 | `accept/json-deep` | a value nested past `JSON.stringify`'s limit, parsed and encoded (§O7.5) |
 | `accept/string-index-surrogate-half` | moves: its halves are decoded from `\uD834` and `\uDD1E`, which become U+FFFD (D209), so the case has to build them another way or record that it cannot |
-| `bench/json` | §O4's table, so a parser that slows down is a number that moved |
+| `bench/json` | §O4's table, so a parser that slows down is a number that moved. **Re-run against the built `Json`** (§O15), as `bench/json/built` |
 
 ---
 
@@ -857,3 +858,80 @@ that parse JSON link one more binding, `invisible`, and nothing else moved.
 ### O14.4 · Next
 
 Step 5, `bench/json` re-run against the built `Json`.
+
+---
+
+## O15 · Step 5: `bench/json` against `Json` as built
+
+Measured 2026-09-15, node 22.23.2.
+
+### O15.1 · How
+
+`bench/json/built/` is §O4's `Bench.gren` with the prototype taken out and a
+row for `==` put in, built against `vendor/gren-lang/core` itself rather than a
+copy. `built/run.sh` runs four programs one after another, five times over:
+`bench/json/opt`, which is §O4's program built against `core` at `997af27` and
+so holds the `Json.js` rows and the prototype's, then the built `Json` under
+`--optimize`, the same in a development build, and `intrinsic.js`. It prints
+each row's median. No gate or other benchmark ran beside it.
+
+Every row printed the same check value on every run, and each built row's
+check matches its `Json.js` row's, so the two did the same work. The text input
+is 728,895 codepoints and 748,895 UTF-16 units, which is why `intrinsic.js`'s
+text encode prints the second.
+
+### O15.2 · The table
+
+Medians of five runs, milliseconds for 20 rounds, `--optimize`. §O4's table had
+the prototype where "built" is; its column from these runs is kept on the right
+for comparison.
+
+| input | row | `Json.js` | **built** | ratio | `JSON.parse` + tree | prototype |
+|---|---|---|---|---|---|---|
+| **records** | parse | 143 | **639** | 4.5 | 346 | 765 |
+| | decode | 298 | **902** | 3.0 | | 939 |
+| | encode | 169 | **2,969** | 18 | 192 | 2,569 |
+| | `==` | | **239** | | | |
+| **numbers** | parse | 173 | **669** | 3.9 | 323 | 923 |
+| | decode | 410 | **756** | 1.8 | | 997 |
+| | encode | 326 | **12,470** | 38 | 349 | 11,305 |
+| | `==` | | **113** | | | |
+| **text** | parse | 18 | **109** | 6.1 | 29 | 165 |
+| | decode | 28 | **125** | 4.5 | | 187 |
+| | encode | 59 | **186** | 3.2 | 47 | 218 |
+| | `==` | | **14** | | | |
+| `String.fromFloat` of the 200,000 floats, alone | | 12,618 | **13,038** | | | |
+
+The `JSON.parse` + tree encode column is the tree walked back into objects and
+given to `JSON.stringify`. `String.fromFloat` is the same function in both
+programs, so its two numbers are the noise between them, 3%.
+
+**The development build is within 5% of `--optimize` on every row**, faster on
+some. §O4 said 25% for the prototype.
+
+### O15.3 · What it says
+
+- **Parsing is 3.9 to 6.1 times `JSON.parse`**, and 1.8 to 3.8 times
+  `JSON.parse` + tree, which is what step 7's fast path would pay. §O12.6's
+  tuned build said 3.8 to 6.1 from single runs, and these medians agree. Against
+  the prototype, the built parser is 1.2 to 1.5 times faster.
+- **Decoding past the parse costs 263, 87 and 16 ms** on records, numbers and
+  text, against `Json.js`'s 155, 237 and 10. On the numbers the built decoders
+  are cheaper than the kernel's interpreter. On the records, whose decoder is
+  `map5` of five `field`s, they cost 1.7 times as much, and on the text 1.6
+  times, though 6 ms of that row is within its noise.
+- **Encoding is still `String.fromFloat`'s.** The numbers input's encode is
+  12,470 ms and `fromFloat` of the same floats alone is 13,038, which is 3.3 µs
+  a float. The records hold 20,000 fractional floats among their 40,000 numbers
+  (an integral one below 2^31 skips Ryu), which by that rate is about 1.3 s of
+  their 2,969 ms. That is arithmetic, not a profile. The text input has no
+  number and encodes at 3.2 times `JSON.stringify`, as §O12.6 found. D219's
+  item is where the float cost goes.
+- **`==` costs about a third of a parse** on the records, a sixth on the
+  numbers and an eighth on the text. The two values compared are equal and are
+  different objects, so every comparison walks both trees to the end.
+
+### O15.4 · Next
+
+Step 6, the gates, which every step so far has run at its own checkpoint, and
+then step 7, JavaScript's fast path, as its own short design.
