@@ -48,6 +48,16 @@ mail per checkpoint. Subject is the commit's subject line; the body is the
 message, plus which repository it landed in and whether anything is still
 unpushed.
 
+## Upstream drift
+
+**Before each close-out step, run `scripts/upstream-drift.sh`** over the
+checkouts the step touches (`--path` narrows it to their files). It lists the
+upstream commits past each fork's merge base that nobody has decided on yet,
+and marks each file the fork has rewritten, since a fix to one of those is a
+hand port. Decide on each commit (take it, carry it by hand, or not), and record
+the decision in `scripts/upstream-seen.tsv`, so the next run lists only what is
+new. It fetches over `https` and works from the sandbox.
+
 ## Upstream bugs
 
 When a defect in stock Gren turns up:
