@@ -1,7 +1,7 @@
 # The `bytes_` and `bt_` primitives, and `Bytes.js`'s deletion
 
 Status: **survey §BY1–§BY8, written 2026-09-15; §BY6 decided the same day as
-D229–D235 (§BY9).**
+D229–D235 (§BY9); §BY7 steps 1–3 built (§BY10–§BY12).**
 
 This is **`m1b-extern.md` §H8 step 7's third group**, after `str_`
 (`m1b-str-prim.md`) and `Json` (`m1b-json.md`). D195 put `bytes_` and `bt_`
@@ -491,3 +491,81 @@ host (the signalling-`NaN` open item, §Q16.4), so a row for one would pin V8.
 `harness/core-golden.py` pins the new case's Core and link. No other golden
 moved. All eight gates pass, in 920 s: `run.py` has 798 case-runs, 694 pass, 30
 diverge as recorded and 74 skip, and `wire.py`'s reports count the new module.
+
+---
+
+## BY12 · Step 3: the table and the types
+
+Built 2026-09-15 (D233).
+
+**`Core.Prim`** has `BtSetBytes` appended after `f64_from_decimal`, at code
+166, so the table is 167 primitives and still version 5. `bytes_append`,
+`bytes_cmp`, `bytes_to_array` and `bytes_from_array` keep codes 124 and 126 to
+128 and have no type, as D206 retired `str_to_codepoints`.
+
+**`Canonicalize.Prim`** has D233's eight types:
+
+| primitive | type |
+|---|---|
+| `bytes_length` | `Bytes -> Int` |
+| `bytes_get_u8` | `Bytes -> Int -> Int` |
+| `bytes_slice` | `Bytes -> Int -> Int -> Bytes` |
+| `bytes_eq` | `Bytes -> Bytes -> Bool` |
+| `bt_new` | `Int -> Transient` |
+| `bt_set_u8` | `Transient -> Int -> Int -> Transient` |
+| `bt_to_bytes` | `Transient -> Bytes` |
+| `bt_set_bytes` | `Transient -> Int -> Bytes -> Transient` |
+
+where `Transient` is `Bytes.Transient.Transient` (`ModuleName.bytesTransient`).
+
+**`Generate.CoreJS.Prim`** writes `bytes_length` as `.byteLength`,
+`bytes_get_u8` as `.getUint8(i)`, `bt_new` as
+`new DataView(new ArrayBuffer(n))` and `bt_to_bytes` as its argument. The four
+that would name an argument twice, `bytes_slice`, `bytes_eq`, `bt_set_u8` and
+`bt_set_bytes`, call helpers emitted once in a program that reaches any
+primitive of the group, beside `str_`'s and the float bits helpers.
+
+**Nothing in `core` declares any of them yet**, so no program's Core or
+JavaScript moved: the helpers are emitted only where one is reached.
+
+### BY12.1 · What checked it
+
+- **`cabal test`**: 386 examples, no failures. `Core.PrimSpec` pins
+  `bt_set_bytes` at 166 and the retired and neighbouring codes where they were;
+  `Canonicalize.PrimSpec` pins the transient's type, `bt_set_bytes`'s and
+  `bytes_slice`'s, and that the retired four have none.
+- **The prototype over the table.** A copy of §BY2's worktree
+  (`.harness-work/core-bytes-prim`, not committed) with every kernel call the
+  eight primitives replace turned into an `@prim` declaration passes **all 133
+  corpus case-runs on `geng-hs`**, `bytes-widths` and the three `protobuf-*`
+  cases among them. `empty`, `toArray` and `getHostEndianness` were still the
+  kernel's there; they are step 4's.
+- **The gates**, over the tree as committed. The first run failed `wire`, as
+  its `no-such-prim` file is written to: code 166 was one past the table and is
+  now `bt_set_bytes`, so the Haskell reader accepted it. The file now names 167,
+  and `Geng.Core.Wire`'s `primCount` is 167 with it. With that, all eight pass:
+  `run.py` has 798 case-runs, 694 pass, 30 diverge as recorded and 74 skip;
+  `core-golden` checks 99 items with none moved; `wire.py`'s reports did not
+  change.
+
+### BY12.2 · Two things step 4 inherits
+
+**The helpers are not `_Bytes_`.** The first run of the prototype over the
+table crashed on every row: the kernel `Bytes.js`, still in that worktree,
+declares `var _Bytes_slice = F3(…)`, which replaced a helper of the same name,
+so a slice came back as a curried function. Step 4 deletes `Bytes.js`, but a
+program holding both is exactly the state between one change and the next, so
+the helpers are `_BytesPrim_slice`, `_BytesPrim_eq`, `_BytesPrim_setU8` and
+`_BytesPrim_setBytes`.
+
+**`Bytes.Transient` cannot hold all four `bt_` bindings.** D233 put the type
+and the `bt_` bindings there. But `bt_to_bytes` and `bt_set_bytes` mention
+`Bytes`, which `Bytes` declares, and `Bytes.flatten` imports the transient's
+module, so declaring them in `Bytes.Transient` is an import cycle. As built in
+the prototype copy, `Bytes.Transient` holds the type, `bt_new` and `bt_set_u8`,
+and `Bytes` and `Bytes.Encode` each declare `bt_to_bytes` and `bt_set_bytes`
+privately where they use them. A primitive declared in two modules is already
+what `str_slice` is, in `String` and `Json.Value`. The other way out, moving
+the `Bytes` type into the internal module and re-exporting it, changes where a
+public type is defined for the sake of two private declarations, and step 4
+does not take it.

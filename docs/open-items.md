@@ -3836,6 +3836,13 @@ referenced rather than repeated.
       float classes, out-of-range writes, reads one byte short and the host's
       byte order; the kernel and the prototype both match it. Next is step 3,
       the table and the types.*
+      *Step 3 is done the same day (§BY12): D233's eight primitives have types
+      and JavaScript, `bt_set_bytes` is appended at code 166 and the retired
+      four keep theirs. The prototype, pointed at the table, passes all 133
+      corpus case-runs. It found the helpers colliding with the kernel's
+      `_Bytes_slice`, now `_BytesPrim_*`, and that `Bytes.Transient` can hold
+      only the type, `bt_new` and `bt_set_u8` without an import cycle. Next is
+      step 4, the three modules in Geng and `Bytes.js` deleted.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

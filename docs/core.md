@@ -691,8 +691,8 @@ types are `f64` and `f32`. About 150 primitives in total.
 | | `to_codepoints from_codepoints` | `String ↔ Array Char` |
 | | `index_of` | substring search from an index; `-1` when absent, wrapped to `Maybe` in Geng |
 | | `to_utf8 from_utf8 utf8_valid` | D8's one encoding leak; `from_utf8` has `utf8_valid` as precondition |
-| **`bytes_`** | `length get_u8 slice append eq cmp to_array from_array` | precondition: in-range index; `from_array` elements in `0..255`. Multi-byte and float accessors are Geng over `get_u8` and `*_from_bits`, with the intrinsics rule covering `DataView` |
-| | `bt_new bt_set_u8 bt_to_bytes` | a bytes transient for `Bytes.Encode`, same linear-use semantics as `tr_*` |
+| **`bytes_`** | `length get_u8 slice append eq cmp to_array from_array` | precondition: in-range index; `from_array` elements in `0..255`. Multi-byte and float accessors are Geng over `get_u8` and `*_from_bits`, with the intrinsics rule covering `DataView`. ***Amended by D232 and D233** (`m1b-bytes-prim.md` §BY9), 2026-09-15: every width and byte order is Geng with no intrinsic, and `append`, `cmp`, `to_array` and `from_array` are retired, keeping their codes with no type — `flatten` is `bt_set_bytes` a piece, `Bytes` has no `Ord`, and `toArray` is a Geng loop. The group has types and JavaScript as of §BY12.* |
+| | `bt_new bt_set_u8 bt_to_bytes` | a bytes transient for `Bytes.Encode`, same linear-use semantics as `tr_*`. ***`bt_set_bytes` is added by D233**, appended after every other code, and the transient's linear use is not checked. Its type is `Bytes.Transient.Transient`, in a module `core` does not expose.* |
 | **`arr_`** | `length get set slice append insert remove` | C7's contract; precondition: in-range index. `pushLast`, `pushFirst`, `map`, `foldl` and the rest are Geng, intrinsics permitted. Literals are `EArray` |
 | **`tr_`** | `new from_array push set get length to_array` | C7's transient, with the copy-on-non-linear-use rule and N7.1's owning-thread check |
 | **`task_`** | `succeed fail and_then on_error concurrent race bracket finally` | the reified `Task` tree the runtime steps; `map`, `sequence` and friends are Geng |
