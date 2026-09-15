@@ -1,0 +1,18 @@
+module Main exposing (main)
+
+-- `syntax.md` S2: purity is claimed with `@externPure`, and it is a property of
+-- the declaration, since one Geng function has to mean the same thing on every
+-- target. A pure `erlang` row under an effectful `js` row is refused at the
+-- row that disagrees.
+
+import Task exposing (Task)
+
+
+@extern(js, "geng_hash", "sha256")
+@externPure(erlang, "geng_hash", "sha256")
+sha256 : String -> Task x String
+
+
+main : String
+main =
+    "unreachable"

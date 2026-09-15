@@ -1,0 +1,28 @@
+module Main exposing (main)
+
+-- Every rule the front half checks holds here: three languages from D77's
+-- table with the names each takes, one attribute per language, one purity, and
+-- a type ending in `Task` (`ffi.md` F1). A second, pure declaration may end in
+-- anything. Core has no extern until `m1b-extern.md` §H8 step 3 and the JS
+-- backend emits none until step 4, so the program is refused as not compiled
+-- yet. The expectation changes when those steps land, and that is the point of
+-- recording it.
+
+import Task exposing (Task)
+import Time
+
+
+{-| Milliseconds since the Unix epoch. -}
+@extern(js, "geng_time", "now")
+@extern(erlang, "geng_time", "now")
+@extern(c, "geng_time_now")
+now : {} -> Task x Time.Posix
+
+
+@externPure(js, "geng_hash", "sha256")
+sha256 : String -> String
+
+
+main : String
+main =
+    "unreachable"

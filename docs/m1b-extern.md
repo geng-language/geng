@@ -319,3 +319,86 @@ F8's list stands, less the embedding rows, which are M3's:
 - **D197** — §H7.6. `node`'s effects move to `@extern` in this item, all but its
   subscriptions, which wait for `Source` (item 4). The splicer's deletion is the
   last step of item 4 (§H6).
+
+## H11 · Step 2 · `@extern` and `@externPure` in the front half — **DONE, 2026-09-14**
+
+Both parsers read an extern declaration, and canonicalization checks every rule
+F1, D77 and S2 state. A declaration that passes all of them is then refused as
+**not compiled yet**, because Core has no extern until step 3 and the JS
+backend emits none until step 4. That is the only thing a well-formed extern
+meets today, and the corpus records it so that step 3 has to change it.
+
+**The syntax** is F1's, and a declaration may carry several rows:
+
+```gren
+{-| Milliseconds since the Unix epoch. -}
+@extern(js, "geng_time", "now")
+@extern(erlang, "geng_time", "now")
+@extern(c, "geng_time_now")
+now : {} -> Task x Time.Posix
+```
+
+Each row is `@extern` or `@externPure`, a language written as a bare word, and
+its names as strings. The rows are followed by an annotation with no equation, as
+`@prim` is. The type is `Type.expression`, not an annotation, so an extern is
+never constrained: there is no witness a host function could be handed. Under
+an `@extern` row only another extern row may follow.
+
+**In the Haskell front half:**
+
+| where | what |
+|---|---|
+| `AST.Source` | `Extern [ExternImpl]`, `Prim`'s sibling, as the body of a `Value`; `ExternImpl` is purity, language and names |
+| `Parse.Declaration` | the `Extern` attribute, `chompExternArgs`, and `externDecl` reading further rows then the annotation; three syntax errors and two indentation errors |
+| `Canonicalize.Module` | `checkExtern`, run where the annotation and the body meet, and the `ExternNotCompiledYet` refusal after it |
+| `Reporting.Error.Canonicalize` | six reports |
+
+The parser takes any language and any number of names. The table is
+canonicalization's, so a wrong language is refused with a sentence about extern
+languages rather than as a malformed attribute. The checks, in the order an
+author would fix them:
+
+1. **The language is in D77's table**, `js`, `erlang` or `c`.
+2. **It has that language's names**: two for `js` and `erlang`, one for `c`.
+3. **One row per language.** The report points at both.
+4. **One purity** across the rows. S2 makes purity the declaration's, since one
+   Geng function means the same thing on every target.
+5. **An `@extern`'s type ends in a `Task`**, through its arguments and aliases
+   (`Task.Task` is an alias of `Platform.Task`). An `@externPure` may end in
+   anything.
+
+**In the second parser and the formatter** (D86): `compiler-common` gains
+`AST.Extern` and `AST.ExternImpl`, the same parse, and a module's `externs`.
+`gren-format-lib` lays an extern out as a primitive declaration with one
+attribute line per row, and normalizes the spacing inside a row. Its render step
+peeled only the first attribute leaf into a line of its own, which was enough
+for `@derive` and `@prim`. The first extern it formatted came out as
+`@extern(erlang, …) @extern(c, …) now : …` on one line, which its own re-parse
+refused. It now peels every leading attribute. A three-row extern and a pure one
+format to themselves on the second run.
+
+**The `gren`-organization restriction** is untouched, because it guards kernel
+imports and no `@extern` reaches it. F7's lifting of it is for any package
+declaring an extern, and nothing here asks who is declaring one.
+
+**What holds it**, seven reject cases recorded for `geng-hs`. Stock Gren refuses
+each at the `@`, and every other target is asked only to reject:
+
+| case | refused by |
+|---|---|
+| `reject/extern-not-task` | the `Task` rule |
+| `reject/extern-unknown-language` | D77's table, for `java` |
+| `reject/extern-names` | a `c` row with two names |
+| `reject/extern-duplicate-language` | two `js` rows |
+| `reject/extern-mixed-purity` | an `@externPure` row under an `@extern` |
+| `reject/extern-attribute-after-extern` | the parser, for `@derive` under `@extern`, so `"parses": false` |
+| `reject/extern-not-compiled-yet` | nothing but step 3: three well-formed languages and a pure extern |
+
+The syntax report's example block also named "the two attributes there are",
+which was ungrammatical and is now out of date. It shows all three shapes.
+
+**The gates.** All eight pass, in 579 s. `run.py` has 530 case-runs, 35 more:
+the seven new reject cases on each of its five targets. 452 pass, 19 diverge as
+recorded, 59 skip. `fmt.py` reads the six that parse, and records the seventh
+as refused by design. No golden moved, since no accepted program declares an
+extern.
