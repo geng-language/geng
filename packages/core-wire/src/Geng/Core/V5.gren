@@ -24,6 +24,9 @@ module Geng.Core.V5 exposing
     , EUpdate(..)
     , Expr(..)
     , Expr_Node(..)
+    , Extern(..)
+    , ExternImpl(..)
+    , ExternLanguage(..)
     , FieldExpr(..)
     , FieldPattern(..)
     , FieldType(..)
@@ -85,6 +88,9 @@ module Geng.Core.V5 exposing
     , decodeETyLam
     , decodeEUpdate
     , decodeExpr
+    , decodeExtern
+    , decodeExternImpl
+    , decodeExternLanguage
     , decodeFieldExpr
     , decodeFieldPattern
     , decodeFieldType
@@ -141,6 +147,8 @@ module Geng.Core.V5 exposing
     , defaultETyLam
     , defaultEUpdate
     , defaultExpr
+    , defaultExtern
+    , defaultExternImpl
     , defaultFieldExpr
     , defaultFieldPattern
     , defaultFieldType
@@ -193,6 +201,9 @@ module Geng.Core.V5 exposing
     , encodeETyLam
     , encodeEUpdate
     , encodeExpr
+    , encodeExtern
+    , encodeExternImpl
+    , encodeExternLanguage
     , encodeFieldExpr
     , encodeFieldPattern
     , encodeFieldType
@@ -446,6 +457,52 @@ encodeManagerKind =
                     2
 
                 ManagerKind_Unrecognized n ->
+                    n
+        )
+
+
+type ExternLanguage
+    = ExternLanguageJs
+    | ExternLanguageErlang
+    | ExternLanguageC
+    | ExternLanguage_Unrecognized Basics.Int
+
+
+decodeExternLanguage : Protobuf.Decode.Decoder ExternLanguage
+decodeExternLanguage =
+    Protobuf.Decode.enum
+        (\n ->
+            when n is
+                0 ->
+                    Maybe.Just ExternLanguageJs
+
+                1 ->
+                    Maybe.Just ExternLanguageErlang
+
+                2 ->
+                    Maybe.Just ExternLanguageC
+
+                _ ->
+                    Maybe.Nothing
+        )
+        ExternLanguage_Unrecognized
+
+
+encodeExternLanguage : Protobuf.Encode.Encoder ExternLanguage
+encodeExternLanguage =
+    Protobuf.Encode.enum
+        (\e ->
+            when e is
+                ExternLanguageJs ->
+                    0
+
+                ExternLanguageErlang ->
+                    1
+
+                ExternLanguageC ->
+                    2
+
+                ExternLanguage_Unrecognized n ->
                     n
         )
 
@@ -1453,6 +1510,7 @@ type Module
         , manager : Maybe.Maybe Manager
         , ports : Array.Array Port
         , main : Maybe.Maybe Main
+        , externs : Array.Array Extern
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1474,6 +1532,7 @@ defaultModule =
         , manager = Maybe.Nothing
         , ports = []
         , main = Maybe.Nothing
+        , externs = []
         , unknown_fields = []
         }
 
@@ -1527,6 +1586,9 @@ decodeModule =
                     14 ->
                         Maybe.Just (Protobuf.Decode.merge decodeMain (\(Module m) -> m.main) (\v (Module m) -> Module { m | main = Maybe.Just v }))
 
+                    15 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeExtern (\(Module m) -> m.externs) (\v (Module m) -> Module { m | externs = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Module m) -> Module { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1551,6 +1613,7 @@ encodeModule =
             , Protobuf.Encode.optional encodeManager 12 m.manager
             , Protobuf.Encode.repeated encodePort 13 m.ports
             , Protobuf.Encode.optional encodeMain 14 m.main
+            , Protobuf.Encode.repeated encodeExtern 15 m.externs
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )
@@ -1966,6 +2029,106 @@ encodeConverter =
         (\(Converter m) ->
             [ Protobuf.Encode.field Protobuf.Encode.bool 1 m.bytes
             , Protobuf.Encode.optional encodeExpr 2 m.code
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type Extern
+    = Extern
+        { binder : Maybe.Maybe Binder
+        , impls : Array.Array ExternImpl
+        , pure : Basics.Bool
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultExtern : Extern
+defaultExtern =
+    Extern
+        { binder = Maybe.Nothing
+        , impls = []
+        , pure = Basics.False
+        , unknown_fields = []
+        }
+
+
+decodeExtern : Protobuf.Decode.Decoder Extern
+decodeExtern =
+    Protobuf.Decode.message
+        { default = defaultExtern
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeBinder (\(Extern m) -> m.binder) (\v (Extern m) -> Extern { m | binder = Maybe.Just v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.repeated decodeExternImpl (\(Extern m) -> m.impls) (\v (Extern m) -> Extern { m | impls = v }))
+
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Extern m) -> Extern { m | pure = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (Extern m) -> Extern { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeExtern : Protobuf.Encode.Encoder Extern
+encodeExtern =
+    Protobuf.Encode.message
+        (\(Extern m) ->
+            [ Protobuf.Encode.optional encodeBinder 1 m.binder
+            , Protobuf.Encode.repeated encodeExternImpl 2 m.impls
+            , Protobuf.Encode.field Protobuf.Encode.bool 3 m.pure
+            , Protobuf.Encode.unknown m.unknown_fields
+            ]
+        )
+
+
+type ExternImpl
+    = ExternImpl
+        { language : ExternLanguage
+        , names : Array.Array Basics.UInt32
+        , unknown_fields : Array.Array Protobuf.Unknown.Field
+        }
+
+
+defaultExternImpl : ExternImpl
+defaultExternImpl =
+    ExternImpl
+        { language = ExternLanguageJs
+        , names = []
+        , unknown_fields = []
+        }
+
+
+decodeExternImpl : Protobuf.Decode.Decoder ExternImpl
+decodeExternImpl =
+    Protobuf.Decode.message
+        { default = defaultExternImpl
+        , field =
+            \number ->
+                when number is
+                    1 ->
+                        Maybe.Just (Protobuf.Decode.field decodeExternLanguage (\v (ExternImpl m) -> ExternImpl { m | language = v }))
+
+                    2 ->
+                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(ExternImpl m) -> m.names) (\v (ExternImpl m) -> ExternImpl { m | names = v }))
+
+                    _ ->
+                        Maybe.Nothing
+        , unknown = \u (ExternImpl m) -> ExternImpl { m | unknown_fields = Array.pushLast u m.unknown_fields }
+        }
+
+
+encodeExternImpl : Protobuf.Encode.Encoder ExternImpl
+encodeExternImpl =
+    Protobuf.Encode.message
+        (\(ExternImpl m) ->
+            [ Protobuf.Encode.field encodeExternLanguage 1 m.language
+            , Protobuf.Encode.repeated Protobuf.Encode.uint32 2 m.names
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

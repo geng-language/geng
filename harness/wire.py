@@ -708,6 +708,31 @@ def encode_file(schema: Schema, module: dict) -> bytes:
 # the executable form of §B7.
 
 
+# An extern's binder: name string 2 ("now"), type 1. Written absolutely, as a
+# top-level binder is, so no span field is present.
+EXTERN_BINDER = bytes([0x0A, 0x04, 0x08, 0x02, 0x10, 0x01])
+# ExternImpl, js (language 0, absent), names strings 1 and 2 packed.
+IMPL_JS = bytes([0x12, 0x04, 0x12, 0x02, 0x01, 0x02])
+# ExternImpl, c (language 2), one name: string 1.
+IMPL_C = bytes([0x12, 0x05, 0x08, 0x02, 0x12, 0x01, 0x01])
+# ExternImpl, c, with two names, which is the js shape.
+IMPL_C_TWO_NAMES = bytes([0x12, 0x06, 0x08, 0x02, 0x12, 0x02, 0x01, 0x02])
+
+
+def module_with_extern(extern: bytes) -> bytes:
+    """A module whose tables hold "geng_time" and "now" and one `TVar` type,
+    with one `Module.externs` (tag 15) entry (D196, m1b-extern.md §H12)."""
+    return (
+        MAGIC
+        + bytes([SCHEMA_VERSION])
+        + strings(b"geng_time", b"now")
+        + type_var(2)
+        + MODULE_NAME_EMPTY
+        + bytes([0x7A, len(extern)])
+        + extern
+    )
+
+
 def valid_minimum() -> bytes:
     """The smallest well-formed Core file: a module with an empty name and none
     of the three tables, which is legal — a table with no entries is an absent
@@ -721,6 +746,13 @@ def valid_minimum() -> bytes:
 
 
 MODULE_NAME_EMPTY = bytes([0x22, 0x00])  # Module.name = ModuleName{}
+
+
+def valid_files() -> list[tuple[str, bytes]]:
+    return [
+        ("valid", valid_minimum()),
+        ("valid-extern", module_with_extern(EXTERN_BINDER + IMPL_JS)),
+    ]
 
 # Module.name whose `author` is string index 1, which needs a table to resolve.
 MODULE_NAME_INDEX_1 = bytes([0x22, 0x02, 0x08, 0x01])
@@ -810,9 +842,11 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
+        # Field 16, whose tag takes two bytes. It was field 15 until D196 gave
+        # that tag to `Module.externs` (m1b-extern.md §H12).
         "unknown-field",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x7A, 0x00]),
-        "unknown field 15",
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x82, 0x01, 0x00]),
+        "unknown field 16",
         BOTH,
     ),
     (
@@ -1104,6 +1138,27 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
+        # D196: an extern with a binder and no implementation.
+        "extern-no-implementation",
+        module_with_extern(EXTERN_BINDER),
+        "an extern has no implementation",
+        HASKELL_ONLY,
+    ),
+    (
+        # D196: `c` before `js`, which is descending by language code.
+        "extern-languages-out-of-order",
+        module_with_extern(EXTERN_BINDER + IMPL_C + IMPL_JS),
+        "not in strictly ascending language order",
+        HASKELL_ONLY,
+    ),
+    (
+        # D77's table: `c` takes one name, and this has two.
+        "extern-names-for-language",
+        module_with_extern(EXTERN_BINDER + IMPL_C_TWO_NAMES),
+        "takes 1 names and this one has 2",
+        HASKELL_ONLY,
+    ),
+    (
         # C19 the other way: a String main (kind 0, absent) carrying a flags
         # converter, whose code is `Expr { type = 1, var = 1 }`.
         "flags-without-program",
@@ -1168,7 +1223,7 @@ GENG_SAYS = {
     "bad-magic": "header | header: NotCoreFile",
     "future-version": "header | header: SchemaVersion 6u64",
     "non-minimal-varint": "header | header: VersionNotMinimal",
-    "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 15, wireType = 2 } } | byte 11: UnknownField { number = 15, wireType = 2 }",
+    "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 16, wireType = 2 } } | byte 11: UnknownField { number = 16, wireType = 2 }",
     "out-of-order": "re-encoding differs | { offset = 13, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 13: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
     "repeated-singular": "re-encoding differs | { offset = 11, rule = NotCanonical (FieldRepeated 4) } | byte 11: NotCanonical (FieldRepeated 4)",
     "present-with-default": "re-encoding differs | { offset = 11, rule = NotCanonical (DefaultWritten 1) } | byte 11: NotCanonical (DefaultWritten 1)",
@@ -1202,7 +1257,14 @@ GENG_SAYS = {
     "type-index-zero": f"{CANONICAL} | instances[0].methods[0].body.type: NoIndex Types",
     "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim 158u32",
     "valid": ACCEPTED,
+    "valid-extern": ACCEPTED,
+    "extern-no-implementation": f"{CANONICAL} | externs[0]: NoImplementation",
+    "extern-languages-out-of-order": f"{CANONICAL} | externs[0].impls[1]: NotAscending",
+    "extern-names-for-language": f"{CANONICAL} | externs[0].impls[0]: ExternNames {{ got = 2, wanted = 1 }}",
 }
+
+
+VALID = valid_files()
 
 
 # --------------------------------------------------------------------------
@@ -1556,13 +1618,17 @@ def main() -> int:
     # check 3
     bad = WORK / "malformed"
     bad.mkdir(parents=True, exist_ok=True)
-    ok, _ = gren_reads_bytes(bad / "valid.corepb", valid_minimum())
-    if ok != 0:
-        failures.append("the minimal valid file was refused by the Haskell reader")
-    try:
-        decode_file(schema, valid_minimum(), Census())
-    except Invalid as exc:
-        failures.append(f"the minimal valid file was refused by this reader: {exc}")
+    # Files every reader must accept: the smallest Core file, and one holding an
+    # extern (D196), which no corpus program can declare until the JS backend
+    # emits one (m1b-extern.md §H8 step 4).
+    for name, data in VALID:
+        ok, said = gren_reads_bytes(bad / f"{name}.corepb", data)
+        if ok != 0:
+            failures.append(f"{name}: the Haskell reader refused it: {said}")
+        try:
+            decode_file(schema, data, Census())
+        except Invalid as exc:
+            failures.append(f"{name}: this reader refused it: {exc}")
 
     both = 0
     for name, data, expected, who in MALFORMED:
@@ -1594,7 +1660,7 @@ def main() -> int:
     # check 6
     try:
         app = build_codec(harness)
-        malformed = [bad / "valid.corepb"] + [bad / f"{name}.corepb" for name, _, _, _ in MALFORMED]
+        malformed = [bad / f"{name}.corepb" for name, _ in VALID] + [bad / f"{name}.corepb" for name, _, _, _ in MALFORMED]
         said = codec_says(harness, app, distinct + malformed)
         for path in distinct:
             got = said.get(str(path))

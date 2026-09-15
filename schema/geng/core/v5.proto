@@ -353,6 +353,9 @@ message Module {
   optional Manager manager = 12;
   repeated Port ports = 13;
   optional Main main = 14;
+  // The `@extern` declarations the module makes, sorted by binder name (D196).
+  // A pure addition at an unused tag, so still version 5 by this file's rule.
+  repeated Extern externs = 15;
 }
 
 message RecGroup {
@@ -434,6 +437,35 @@ message PortTask {
 message Converter {
   bool bytes = 1;
   Expr code = 2;
+}
+
+// EXTERNS
+
+// An `@extern` or `@externPure` declaration (`ffi.md` F1, D196). The binder is
+// the name every `EGlobal` to it uses and the declared type, which is the
+// extern's contract; its span is written absolutely, as a top-level binding's
+// is. Three rules the schema cannot state, which both readers enforce: at least
+// one implementation, implementations in strictly ascending `language` order
+// (so one per language), and each with the names D77's table gives its
+// language.
+message Extern {
+  Binder binder = 1;
+  repeated ExternImpl impls = 2;
+  bool pure = 3;
+}
+
+// One language's implementation. `names` are string indices: a module and a
+// function for `js` and `erlang`, one symbol for `c`.
+message ExternImpl {
+  ExternLanguage language = 1;
+  repeated uint32 names = 2;
+}
+
+// D77's extern languages.
+enum ExternLanguage {
+  EXTERN_LANGUAGE_JS = 0;
+  EXTERN_LANGUAGE_ERLANG = 1;
+  EXTERN_LANGUAGE_C = 2;
 }
 
 // EXPRESSIONS

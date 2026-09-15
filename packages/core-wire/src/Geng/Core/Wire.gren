@@ -113,6 +113,11 @@ type Table
     exactly when the kind is `CRASH_KIND_TODO`.
   - `NoSuchPrim`: an `EPrim.op` past `Core.Prim.allPrims`, which has 158
     entries.
+  - `NoImplementation`: an extern with no implementation (D196).
+  - `ExternNames`: an extern implementation without the names D77's table
+    gives its language, two for `js` and `erlang` and one for `c`. An extern's
+    implementations out of language order, or two in one language, are
+    `NotAscending`.
 
 -}
 type Rule
@@ -129,6 +134,8 @@ type Rule
     | TodoWithoutMessage
     | MessageWithoutTodo
     | NoSuchPrim UInt32
+    | NoImplementation
+    | ExternNames { wanted : Int, got : Int }
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -497,6 +504,7 @@ moduleCheck (V5.Module m) =
         , \_ -> optional "manager" manager withTypes m.manager
         , \_ -> each "ports" portDecl withTypes m.ports
         , \_ -> optional "main" mainDecl withTypes m.main
+        , \_ -> each "externs" externDecl withTypes m.externs
         ]
 
 
@@ -852,6 +860,61 @@ mainDecl ctx (V5.Main m) =
             else
                 ok
         ]
+
+
+{-| D196, in the Haskell reader's order: the binder, each implementation and its
+names, then that there is one, then their languages strictly ascending.
+-}
+externDecl : Ctx -> V5.Extern -> Check
+externDecl ctx (V5.Extern e) =
+    steps
+        [ \_ -> required "binder" binder ctx e.binder
+        , \_ -> each "impls" externImpl ctx e.impls
+        , \_ ->
+            if Array.isEmpty e.impls then
+                fail ctx NoImplementation
+
+            else
+                ok
+        , \_ -> ascending "impls" ctx compare (Array.map (\(V5.ExternImpl i) -> languageCode i.language) e.impls)
+        ]
+
+
+externImpl : Ctx -> V5.ExternImpl -> Check
+externImpl ctx (V5.ExternImpl i) =
+    let
+        wanted =
+            if i.language == V5.ExternLanguageC then
+                1
+
+            else
+                2
+    in
+    steps
+        [ \_ -> each "names" stringAt ctx i.names
+        , \_ ->
+            if Array.length i.names == wanted then
+                ok
+
+            else
+                fail ctx (ExternNames { wanted = wanted, got = Array.length i.names })
+        ]
+
+
+languageCode : V5.ExternLanguage -> Int
+languageCode language =
+    when language is
+        V5.ExternLanguageJs ->
+            0
+
+        V5.ExternLanguageErlang ->
+            1
+
+        V5.ExternLanguageC ->
+            2
+
+        V5.ExternLanguage_Unrecognized n ->
+            n
 
 
 -- EXPRESSIONS

@@ -315,7 +315,11 @@ F8's list stands, less the embedding rows, which are M3's:
   `bt_`, then `arr_` and `tr_`, each with its own short design.
 - **D196** — §H7.5. Core gains a module-level `externs` table, whose entries are
   a binder, the language → (module, name) pairs, and `pure`. A reference is an
-  `EGlobal`, and the wire format becomes `v6.proto`.
+  `EGlobal`, and the wire format becomes `v6.proto`. *Amended at §H12: it stays
+  version 5.* The schema's own rule is that the version is "bumped by hand for
+  any change that is not a pure addition at an unused tag", and a new table at
+  `Module` tag 15, with three new messages beside it, is exactly a pure
+  addition. The survey's "v6" was wrong and nothing else in D196 moves.
 - **D197** — §H7.6. `node`'s effects move to `@extern` in this item, all but its
   subscriptions, which wait for `Source` (item 4). The splicer's deletion is the
   last step of item 4 (§H6).
@@ -402,3 +406,81 @@ the seven new reject cases on each of its five targets. 452 pass, 19 diverge as
 recorded, 59 skip. `fmt.py` reads the six that parse, and records the seventh
 as refused by design. No golden moved, since no accepted program declares an
 extern.
+
+## H12 · Step 3 · Core carries externs — **DONE, 2026-09-14 (D196 amended)**
+
+An extern declaration now lowers to Core, crosses the wire format both ways, and
+is read by all three readers. A program that declares one gets as far as the
+JavaScript generator. The generator refuses it, and names each module and its
+externs, until step 4 emits them.
+
+**Still version 5.** D196 said `v6.proto`. The schema's header says the version
+is bumped "for any change that is not a pure addition at an unused tag", and
+this is one, so it is an amendment to D196 rather than a bump. What moved
+instead is `wire.py`'s `unknown-field` file. It wrote tag 15 as the unknown
+field, and tag 15 is `Module.externs` now, so it writes tag 16, a two-byte tag.
+
+**The pipeline, by layer:**
+
+| layer | what |
+|---|---|
+| `AST.Canonical` | `VarExtern name impls pure annotation`, the body of an ordinary `TypedDef`, and `ExternImpl` / `ExternLanguage` |
+| `Canonicalize.Module` | builds that definition after §H11's checks, implementations sorted by language |
+| `Type.Constrain` | the node is checked against the declaration's own annotation, `VarPrim`'s way; an extern's type is its contract (F1) |
+| `Core.AST` | `Extern { binder, impls, pure }`, `ExternImpl { language, names }`, and `Module._moduleExterns` sorted by name (C6) |
+| `Core.Lower.Module` | moves every extern definition out of the binds into the table |
+| `Core.Pretty` | `extern now : …` then a line per language |
+| `Core.Wire` | tag 15, with the three rules the schema cannot state, in both readers |
+| `Generate` | `checkForExterns`, after the Core dump and before linking |
+
+An extern is still a definition while it is type-checked. So a reference to it
+from its own module, or through an interface from another, is an ordinary top-level or
+foreign name, and lowers to an ordinary `EGlobal`. Nothing downstream of Core
+needed a new expression node, which is what D196's "a reference is an `EGlobal`"
+asked for.
+
+**The dumped Core** of `reject/extern-not-compiled-yet`, read back through the
+Haskell reader unchanged:
+
+```
+extern now : ({  } -> Platform.Task x Time.Posix)
+  js "geng_time" "now"
+  erlang "geng_time" "now"
+  c "geng_time_now"
+
+extern pure sha256 : (String.String -> String.String)
+  js "geng_hash" "sha256"
+```
+
+**The schema** gains `Extern`, `ExternImpl` and `ExternLanguage`, and
+`Module.externs = 15`. The three rules the schema cannot state are these: at
+least one implementation, languages strictly ascending (so one per language and
+one encoding of the set), and each implementation with its language's names.
+`Core.Wire.Decode` and `Geng.Core.Wire` both enforce them, each in the order the
+Haskell reader reads, with two new Geng rules, `NoImplementation` and
+`ExternNames`. `Geng.Core.V5` is regenerated, 3,936 lines to 4,099, and
+`proto.py` holds it to the generator.
+
+**What holds it:**
+
+- **`tests/Core/WireSpec.hs`** in the fork. It round-trips externs in all three
+  languages, pure and not, and has three modules the encoder writes and the
+  reader must refuse. The whole suite, `cabal test`, has 373 examples and no
+  failures. The gates do not run it, so it was run by hand.
+- **`wire.py`** gains a second file every reader must accept, `valid-extern`,
+  beside the valid minimum. It also gains three files both Haskell and Geng must
+  refuse: `extern-no-implementation`, `extern-languages-out-of-order` and
+  `extern-names-for-language`, all `HASKELL_ONLY` since the Python reader knows
+  none of D77's table. The expectations were worked from the bytes first, and
+  all matched on the first run. The table is now 2 valid and 39 malformed files.
+- **`reject/extern-not-compiled-yet`** is re-recorded. Its refusal moved from
+  canonicalization to the generator, and it now names both externs. The
+  recording keeps the front end's "Success! Compiled 1 module." after the
+  refusal, which is true: the compile succeeded and generation refused.
+
+`--output=/dev/null` skips generation, so a program with externs "compiles"
+that way. That is the generator's shape and not a rule, and it ends with step 4.
+
+**The gates.** All eight pass, in 597 s, and no golden or report moved: no
+corpus program declares an extern, so no dumped module's bytes changed, and
+`wire.py`'s reports count the same 149 modules.
