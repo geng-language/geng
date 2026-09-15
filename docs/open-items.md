@@ -2828,7 +2828,8 @@ from a run.
       regresses by waiting.
       *`m1b-json.md` §O3 (2026-09-15): once `Value` is a Geng tree its key
       order is the tree's, not a backend's, so the blocker goes with `Json.js`.
-      §O7.7 leans to `Inspect Value` as `encode 0`.*
+      D218 decides `Inspect Value` as `encode 0` and `Eq` derived, so this
+      closes when the port lands.*
 
 - [x] **Whether `Inspect.arg` parenthesizes a leading `-`** (§G44.3,
       2026-09-09). `arg` parenthesizes on a top-level space, and `-300` has
@@ -3741,8 +3742,11 @@ referenced rather than repeated.
       fork's (`int` past 32 bits). A Geng prototype parses at 5 to 8 times
       `JSON.parse`, decodes at the kernel's speed, and agrees with it on all
       290 JSONTestSuite files a `String` holds; it crashes past about 1,350
-      levels of nesting. §O7's nine questions wait for answers; build nothing
-      until then.*
+      levels of nesting. §O7's nine leanings were accepted the same day as
+      D212–D220 (§O10), §O7.4 amended in review: the Geng parser defines
+      `decodeString` on every backend and is tuned in the port, and JavaScript
+      gets a fast path held to it as a later step (D215). Next is §O8 step 1,
+      `accept/json-kernel-edges` recorded against the kernel.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
@@ -3771,7 +3775,8 @@ referenced rather than repeated.
       disagreement) at 85 ns, so a primitive for the shortest digits and
       exponent, with the Ryu port as the portable implementation, is what U5
       and R5 already allow. Cheaper `UInt64` on JavaScript is the other road,
-      and would help `Int64` too. Wants its own short measurement and decision.
+      and would help `Int64` too. Wants its own short measurement and decision
+      (D219 keeps it out of `Json`'s group).
 - [ ] **An extern's `String` check needs node 20**: `_Extern_String` calls
       `String.prototype.isWellFormed`, which node 18 does not have, so a
       program whose extern answers a `String` crashes on node 18 with

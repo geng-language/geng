@@ -1,7 +1,7 @@
 # `Json` as Geng source, and `Json.js`'s deletion
 
-Status: **survey §O1–§O9, written 2026-09-15.** Nothing is built. §O7's nine
-questions wait for answers.
+Status: **survey §O1–§O9, written 2026-09-15; §O7 decided the same day as
+D212–D220 (§O10), with §O7.4 amended in review.** Nothing is built.
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -288,11 +288,34 @@ past 128 levels, Go's `encoding/json` past 10,000, and both return an error.
    the prototype matched on 200,000 floats. Keeping a number's text, so that an
    `Int64` decoder could be exact past 2^53, would be an API addition, and is
    not asked here.
-4. **The parser is Geng, with no intrinsic.** *Leaning: yes*, under D208. §O4
-   measured 5 to 8 times `JSON.parse`, and an intrinsic could not keep §O7.2's
-   order, since `JSON.parse` has lost it before anything could walk the result.
-   What would change the answer is a real program for which the factor
-   matters.
+4. **The parser is Geng, and JavaScript gets a fast path later.** *Leaning, as
+   amended in review:* the Geng parser is the definition of what
+   `decodeString` answers and the implementation on every backend. None but
+   JavaScript has a host parser near §O7's rules. The 5 to 8 times §O4
+   measured is what D208 waits for, so on JavaScript a fast path is planned, as
+   its own step after the port, held to the Geng parser rather than defining
+   anything itself. The first draft leaned to no intrinsic, on the ground that
+   `JSON.parse` loses §O7.2's order. That is true of only part of the answer:
+
+   | §O7's rule | `JSON.parse`, then a walk into the tree |
+   |---|---|
+   | last value at its first key's position (§O7.2) | already what it does |
+   | a lone surrogate becomes U+FFFD (D209) | the walk fixes each string |
+   | source member order (§O7.2) | lost only in an object with a key that looks like an array index, which the walk can detect, handing the whole text to the Geng parser |
+   | Geng's parse error (§O7.6) | on failure, the Geng parser runs again for its message, so only the failing path pays |
+
+   §O4's `JSON.parse` + tree column puts that path at 2.3 times faster than the
+   prototype on the records and 5.4 times on the text. The index-key check is
+   not measured. Two things are open before it is built. **How a `core`
+   function gets a JavaScript body**: no intrinsic mechanism exists (D208), and
+   a primitive cannot build `Value`'s constructors (`m1b-str-prim.md` §Z10), so
+   the likely shape is D198's, JavaScript building the tree through Geng
+   builder functions, which leaves `ffi.md` to say whether an extern with no row
+   for a backend falls back to a Geng body. **And how much of the gap tuning the
+   Geng parser closes first**, which helps every backend: the text input's 8
+   times is a scan a character at a time where `str_find` could jump to the
+   next `"` or `\`, and every value allocates a result record. Neither is
+   measured.
 5. **Nesting.** *Leaning: the parser and the encoder keep their own stack*, so
    neither has a limit a program can reach by accident and the parser matches
    `JSON.parse`. The alternative is a depth limit with an error, as
@@ -330,7 +353,9 @@ past 128 levels, Go's `encoding/json` past 10,000, and both return an error.
 2. **`Value` and `Decoder` in Geng**, the parser and encoder over the `str_`
    primitives, `decodeString` and `decodeValue`. `Json.js` is deleted.
    `Platform.js` gets §O7.9's walk. The rows step 1 recorded move only where
-   §O7 said they would, and each one that moves is named in the commit.
+   §O7 said they would, and each one that moves is named in the commit. **The
+   parser is profiled and tuned here** (D215), `bench/json` numbers before and
+   after, since what tuning closes is what the fast path is left to close.
 3. **The instances** (§O7.7), and `Json.Decode.Error` derives.
 4. **JSONTestSuite as a corpus case**, generated as `bench/json/suite` does it,
    with every verdict and every re-encoded value, the files a `String` cannot
@@ -338,6 +363,9 @@ past 128 levels, Go's `encoding/json` past 10,000, and both return an error.
 5. **`bench/json` re-run against the built `Json`**, the prototype column
    replaced by the real one.
 6. **The gates.** Every program's link moves (§O1).
+7. **JavaScript's fast path** (D215), as its own short design once steps 1–6
+   stand: the mechanism, the index-key check measured, and every `json-*` case
+   and JSONTestSuite run through both paths, which must agree.
 
 ## O9 · Corpus obligations
 
@@ -350,3 +378,42 @@ past 128 levels, Go's `encoding/json` past 10,000, and both return an error.
 | `accept/json-deep` | a value nested past `JSON.stringify`'s limit, parsed and encoded (§O7.5) |
 | `accept/string-index-surrogate-half` | moves: its halves are decoded from `\uD834` and `\uDD1E`, which become U+FFFD (D209), so the case has to build them another way or record that it cannot |
 | `bench/json` | §O4's table, so a parser that slows down is a number that moved |
+
+---
+
+## O10 · The decisions, taken 2026-09-15
+
+§O7's leanings were accepted by Gilbert, §O7.4 after an amendment in review:
+his concern was the 5 to 8 times, and the answer was that the Geng parser is
+what every backend runs and what JavaScript's fast path is held to, not the
+last word on JavaScript's speed.
+
+- **D212** — §O7.1. `Json.Encode.Value` is a Geng type whose constructors
+  `core` does not expose, and `Json.Decode.Decoder` is a function from a
+  `Value`. `Json.js` is deleted.
+- **D213** — §O7.2. An object's members are in source order, and in
+  `Encode.object`'s and `Encode.dict`'s order. A duplicate key keeps its last
+  value at its first position, in `decodeString` and in `Encode.object` alike.
+  Stock's reordering of keys that look like array indices is a recorded
+  divergence.
+- **D214** — §O7.3. A JSON number is the correctly rounded `Float` (U5). `int`
+  accepts an integral value in D2's `Int` range and nothing else. `float`
+  accepts the infinity an overflow rounds to. `encode` writes `NaN` and the
+  infinities as `null` and a float in `Number::toString`'s layout.
+- **D215** — §O7.4, amended. The parser is Geng, and it defines what
+  `decodeString` answers on every backend. It is profiled and tuned in the
+  port. JavaScript gets a fast path afterwards, as its own step (§O8 step 7),
+  which has to give the Geng parser's answer on every input and falls back to
+  it for an object with an index-like key and for a failure's message.
+- **D216** — §O7.5. Neither the parser nor the encoder recurses per level of
+  nesting. A decoder recurses as the program's decoder does.
+- **D217** — §O7.6. A parse failure's message is Geng's own, naming the reason
+  and the position as a line and a codepoint column, and pinned by the corpus.
+- **D218** — §O7.7. `Eq Value` is derived, with member order significant, and
+  `Inspect Value` is `encode 0`. `Json.Decode.Error` derives both.
+- **D219** — §O7.8. `String.fromFloat`'s cost on JavaScript is its own item,
+  registered in `open-items.md`, and `Json` does not wait for it.
+- **D220** — §O7.9. `Platform.js` walks a JavaScript value into a `Value` by
+  what `JSON.stringify` would keep: `undefined`, a function and a symbol are
+  `Null` in an array and absent from an object, and `undefined` at the top is
+  `Null`. The rule lasts as long as `Platform.js` does.
