@@ -100,6 +100,26 @@ objects =
         Case.depth
         "}"
 
+reparsed : (Json.Value.Value -> Json.Value.Value)
+reparsed =
+  \v ->
+    case
+      app
+        Json.Decode.decodeString
+        Json.Decode.value
+        app
+          Json.Encode.encode
+          0i32
+          v
+    of
+      (Result.Ok#0 again) ->
+        again
+      (Result.Err#1 _) ->
+        app
+          Json.Encode.string
+          "did not parse"
+
+
 roundTrip : (String.String -> String.String)
 roundTrip =
   \text ->
@@ -169,6 +189,21 @@ roundTrip =
             app
               Json.Decode.errorToString
               e
+
+
+same : (Json.Value.Value, Json.Value.Value -> String.String)
+same =
+  \a, b ->
+    case
+      app
+        Json.Value.$i$Eq$Value$eq
+        a
+        b
+    of
+      Basics.True#0 ->
+        "equal"
+      Basics.False#1 ->
+        "not equal"
 
 
 unclosed : String.String
@@ -243,4 +278,53 @@ results =
         "unclosed, the error's message"
       .value =
         Case.unclosed
+    record
+      .name =
+        "built with Encode, against itself parsed back"
+      .value =
+        app
+          Case.same
+          app
+            Case.built
+            Case.depth
+            Json.Encode.null
+          app
+            Case.reparsed
+            app
+              Case.built
+              Case.depth
+              Json.Encode.null
+    record
+      .name =
+        "built with Encode, against one differing at the bottom"
+      .value =
+        app
+          Case.same
+          app
+            Case.built
+            Case.depth
+            Json.Encode.null
+          app
+            Case.built
+            Case.depth
+            app
+              Json.Encode.int
+              1i32
+    record
+      .name =
+        "built with Encode, against one a level shallower"
+      .value =
+        app
+          Case.same
+          app
+            Case.built
+            Case.depth
+            Json.Encode.null
+          app
+            Case.built
+            app
+              Basics.$i$Num$Int$sub
+              Case.depth
+              1i32
+            Json.Encode.null
 

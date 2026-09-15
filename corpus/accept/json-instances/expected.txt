@@ -1,0 +1,84 @@
+null == null = True
+null == false = False
+true == true = True
+true == false = False
+int 1 == float 1.0 = True
+1 == parsed 1e0 = True
+1 == 2 = False
+0.1 + 0.2 == 0.3 = False
+nan == nan = True
+-0 == 0 = True
+parsed -0 == parsed 0 = True
+infinity == parsed 1e400 = True
+1 == string 1 = False
+string a == parsed a = True
+string é == parsed \u00e9 = True
+string é == e and U+0301 = False
+parsed \uD834 == string U+FFFD = True
+empty string == null = False
+[] == [] = True
+[] == {} = False
+[1,2] == parsed [1, 2] = True
+[1,2] == [2,1] = False
+[1,2] == [1,2,3] = False
+[1,2,3] == [1,2] = False
+[[1],[2]] == [[1],[2]] = True
+[[1],[2]] == [[1],[3]] = False
+[null] == [false] = False
+{} == {} = True
+{a:1,b:2} == parsed = True
+{a:1,b:2} == {b:2,a:1} = False
+{a:1} == {b:1} = False
+{a:1} == {a:2} = False
+{a:1} == {a:1,b:2} = False
+{a:1,b:2} == {a:1} = False
+parsed {a:1,b:2,a:3} == {a:3,b:2} = True
+object [a 1, b 2, a 3] == parsed {a:1,b:2,a:3} = True
+dict {b,a} == parsed {a,b} = True
+{a:[1,{b:null}]} == parsed with spaces = True
+{a:[1,{b:null}]} == {a:[1,{b:false}]} = False
+/= on values = True
+Just value == Just value = True
+[value] == [value] = True
+record with a value = True
+record with a different value = False
+Ok value == decodeString value = True
+same Failure = True
+Failure, different value = False
+Failure, different message = False
+Field error == Field error = True
+Field error, other name = False
+Field error built by hand = True
+Index error == Index error = True
+OneOf == OneOf = True
+OneOf, reordered = False
+parse error == parse error = True
+parse error == other parse error = False
+inspect null = null
+inspect true = true
+inspect 1 = 1
+inspect 1.5 = 1.5
+inspect 1e21 = 1e+21
+inspect -0 = 0
+inspect nan = null
+inspect -infinity = null
+inspect string a b = "a b"
+inspect string with escapes = "q\"b\\n\n"
+inspect string é😀 = "é😀"
+inspect [] = []
+inspect {} = {}
+inspect parsed with spaces = {"b":[1,2.5],"a":{}}
+inspect object with duplicates = {"a":3,"b":2}
+inspect Just string a b = Just "a b"
+inspect Just array = Just [1,"x y"]
+inspect Just -1 = Just -1
+inspect array of values = [null, "a"]
+inspect record with a value = { body = {"a":[true]}, id = 1 }
+inspect Ok value = Ok {"k":null}
+inspect Failure = Failure { message = "Expecting an INT", value = true }
+inspect Field = Field { error = Failure { message = "Expecting an INT", value = "x y" }, name = "a" }
+inspect Index = Index { error = Failure { message = "Expecting an INT", value = true }, index = 1 }
+inspect OneOf = OneOf [Failure { message = "Expecting an INT", value = "s" }, Failure { message = "Expecting null", value = "s" }]
+inspect nested at = Field { error = Field { error = Failure { message = "Expecting an INT", value = [] }, name = "b" }, name = "a" }
+inspect parse error = Failure { message = "This is not valid JSON! Expected ':' after an object key, but found '1' at line 1, column 6", value = "{\"a\" 1}" }
+inspect Err from decodeString = Err (Failure { message = "Expecting a BOOL", value = null })

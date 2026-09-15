@@ -330,7 +330,7 @@ digits and not the single's. That row's oracle is exhaustiveness (§Y14.5).
 | constructor, with payload | `Just 1` |
 | nested constructor | parenthesized: `Just (Just 1)` |
 | `Array` | `[1, 2, 3]`, `[]` |
-| abstract type | whatever its module's instance produces (`classes.md` §2.5); `Dict` renders `Dict { "a" = 1 }` and `Set` renders `Set [1, 2]`, replacing the `Gren/Kernel/Debug.js:90-107` special case with an ordinary instance |
+| abstract type | whatever its module's instance produces (`classes.md` §2.5); `Dict` renders `Dict { "a" = 1 }` and `Set` renders `Set [1, 2]`, replacing the `Gren/Kernel/Debug.js:90-107` special case with an ordinary instance; `Json.Encode.Value` renders its compact JSON text, `{"a":[1,null]}` (D218, `m1b-json.md` §O13) |
 | function | **no instance** — `inspect` on a function is a compile error |
 
 **Built 2026-09-09** (`m1b-classes.md` §G43), and `corpus/accept/inspect-format`
@@ -377,9 +377,10 @@ is 48 rows of the two tables above. Four corrections the building made:
   byte-identical on all four backends. **Written 2026-09-09** as
   `corpus/accept/inspect-format` (§G43.4), 48 rows; one backend so far, because
   there is one. `corpus/accept/inspect-core-types` is its companion and is
-  about `core` rather than about the format: fifteen transparent types that
+  about `core` rather than about the format: sixteen transparent types that
   `core` itself declares, which derived nothing until §G44 gave their modules
-  the import.
+  the import, and the sixteenth, `Json.Decode.Error`, until `m1b-json.md` §O13
+  gave `Json.Encode.Value` its instances.
 - `corpus/accept/inspect-floats` — shortest round-trip over a vector set
   including subnormals, `1e21`, `1e-7`, `nan`, both infinities and `-0.0`.
   **Written 2026-09-09** (§Y10), 33 rows: the exponent thresholds either side

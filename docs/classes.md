@@ -568,8 +568,9 @@ building made, and both belong in the table above:
   *outside* `core`, because it names `String` and everything `String` imports
   is beneath it. So `core`'s own transparent types derived `Inspect` only where
   the module wrote `import Inspect` — eight modules had to be given the import,
-  and `Json.Decode.Error` still does not derive because it holds a
-  `Json.Encode.Value` (`m1b-classes.md` §G44). A package outside `core` is
+  and `Json.Decode.Error` did not derive because it holds a
+  `Json.Encode.Value` (`m1b-classes.md` §G44), until `Value` got its instances
+  (`m1b-json.md` §O13). A package outside `core` is
   unaffected: the class is in scope everywhere and the rule is unconditional.
 
 ### 2.2 Derived ordering semantics

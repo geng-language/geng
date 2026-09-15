@@ -3,8 +3,9 @@
 Status: **survey §O1–§O9, written 2026-09-15; §O7 decided the same day as
 D212–D220 (§O10), with §O7.4 amended in review. §O8 step 1 is done (§O11):
 the kernel is recorded. §O8 step 2 is done (§O12): `Json` is Geng and `Json.js`
-is deleted, and D221, taken there, was accepted the same day.** Steps 3 to 7 are
-not started.
+is deleted, and D221, taken there, was accepted the same day. §O8 step 3 is
+done (§O13): `Value` has `Eq` and `Inspect`, and `Json.Decode.Error` derives
+both.** Steps 4 to 7 are not started.
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -685,3 +686,97 @@ bundle, and that item now carries this number too. Item 4 deletes
 Step 3, the instances (D218), then step 4, JSONTestSuite as a corpus case. The
 `Ord Int` finding is the first thing to look at in any later speed work, since
 it affects `String` as much as `Json`.
+
+---
+
+## O13 · Step 3: the instances
+
+Built 2026-09-15.
+
+### O13.1 · What was built
+
+- **`instance Eq Value`** in `Json.Value`. Two values are equal when they are
+  the same tree: the same constructor, `Float`'s `==` at a number, so a NaN
+  equals a NaN and `-0` equals `0` (A2), `str_eq` at a string, and an array's
+  elements and an object's members compared in order, the keys as well as the
+  values. `{"a":1,"b":2}` and `{"b":2,"a":1}` are not equal, which is D218's
+  "member order significant".
+- **`instance Inspect Value`** is `encode 0`.
+- **`Json.Decode` imports `Inspect`**, and `Error` derives both, as §G44 left
+  it waiting to (`open-items.md`). Nothing in `Json.Decode.Error` is written by
+  hand.
+
+### O13.2 · `Eq` is written, not derived
+
+D218 says `Eq Value` is derived. **It cannot be**, and was not going to be:
+`Obj` holds an `Array` of records, and a record that is a type constructor's
+argument has no instance to hand `Eq (Array a)` as its witness
+(`classes.md` §2.1, `m1b-classes.md` §G37.4). A probe type
+`O (Array { key : String, value : V })` in a program gets `NO INSTANCE`, as
+`Value` did before this step. Changing `Obj`'s payload to a custom type would
+make it derive, and would change what the parser, the encoder, `foldHost` and
+every decoder build, for an instance.
+
+So the instance is written, and **it answers what a derived one would**: the
+same constructor order, the same `Eq Float`, the members in the array's order.
+It differs in one thing a derived instance could not do. **It keeps a stack of
+its own**, as the parser and encoder do, so that comparing two values
+100,000 levels deep does not run out of JavaScript's, and it stops at the first
+difference. That is D216's reasoning carried to `==`, not a new decision: a
+value the parser reads without a limit should compare without one. Like the
+parser, it relies on `Core.Pass.TailCall` (§O12.5).
+
+### O13.3 · What `inspect` writes
+
+`inspect` of a value is its compact JSON text, so the rows follow D214's layout
+rather than R5's scalars:
+
+| value | `inspect` |
+|---|---|
+| `Encode.float 1.5`, `1e21` | `1.5`, `1e+21` |
+| `Encode.float -0.0` | `0` |
+| NaN, `-infinity` | `null` |
+| `Encode.string "a b"` | `"a b"` |
+| `Just (Encode.string "a b")` | `Just "a b"` |
+| `{ id = 1, body = … }` | `{ body = {"a":[true]}, id = 1 }` |
+| a parse error | `Failure { message = "This is not valid JSON! Expected ':' after an object key, but found '1' at line 1, column 6", value = "{\"a\" 1}" }` |
+
+Two things follow that D218 did not spell out, and both are recorded rather
+than changed:
+
+- **`inspect` does not tell every unequal pair apart.** A number that is NaN or
+  an infinity renders as `null`, as JSON has no other way to write it, so
+  `Encode.float (0 / 0)` and `Encode.null` inspect alike and are not equal.
+  `-0` renders as `0`, and those two are equal. Every other value round-trips
+  through its rendering.
+- **`Inspect.arg` never parenthesizes a value.** JSON's compact text has a
+  space only inside a string, and `arg` skips strings, so `Just [1,"x y"]` is
+  bare, as R5 wants a record or an array to be.
+
+### O13.4 · Corpus
+
+- **`accept/json-instances` is new**, 84 rows: `==` at every constructor, at
+  arrays and objects that differ in length, in an element, in a key and in
+  order; a parsed value against the one `Encode` builds, with D213's duplicates
+  and `Encode.dict`; values inside `Maybe`, `Array`, a record and `Result`; and
+  `Json.Decode.Error` at each of its constructors. Then `inspect` at each
+  scalar, the non-finite numbers, escapes, a value inside other types, and every
+  `Error` constructor. It requires the `inspect` feature, so `stock-gren` skips
+  it. It is `expected.txt` on the four fork targets and under `--optimize`.
+- **`accept/json-deep`** gained three rows: a value built 100,000 levels deep
+  against itself parsed back (equal), against one differing at the bottom, and
+  against one a level shallower. Its divergence on `geng-hs-nopasses` and
+  `geng-hs-spec` already covers them.
+- **`accept/inspect-core-types`** gained its `Json.Decode.Error` row, which its
+  docstring had said was deliberately absent.
+
+**No other program's link moved.** The instances are linked only where a
+program uses them, so of the 88 link reports only the three cases above change,
+and a program that writes `hello` is the size §O12.7 measured. `deps.sha256`
+moves for `Json.Value`, `Json.Decode`, and `node`'s `Sqlite`, which imports
+`Json.Decode` and whose interface records the instances it sees. All eight
+gates pass.
+
+### O13.5 · Next
+
+Step 4, JSONTestSuite as a corpus case.

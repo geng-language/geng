@@ -2815,7 +2815,7 @@ from a run.
       `accept/float-string-round-trip` checks it, with stock's refusal recorded as a
       divergence. The `-0.0` half stays as §Y4 decided and the case pins it.*
 
-- [ ] **`Json.Encode.Value` has no `Inspect` instance, so
+- [x] **`Json.Encode.Value` has no `Inspect` instance, so
       `Json.Decode.Error` does not derive** (§G44.2, 2026-09-09). The obvious
       rendering is `Json.Encode.encode 0 value` — the compact JSON text, which
       round-trips and is what a person wants to see when a decoder fails. It is
@@ -2830,6 +2830,11 @@ from a run.
       order is the tree's, not a backend's, so the blocker goes with `Json.js`.
       D218 decides `Inspect Value` as `encode 0` and `Eq` derived, so this
       closes when the port lands.*
+      *__Done__ (`m1b-json.md` §O13, 2026-09-15). `Value` has both instances,
+      `Json.Decode` imports `Inspect`, and `Error` derives both.
+      `Eq` is written rather than derived, because `Obj`'s `Array` of records
+      has no witness (§G37.4), and it answers what a derived one would.
+      `accept/json-instances` pins them.*
 
 - [x] **Whether `Inspect.arg` parenthesizes a leading `-`** (§G44.3,
       2026-09-09). `arg` parenthesizes on a top-level space, and `-300` has
@@ -3759,6 +3764,11 @@ referenced rather than repeated.
       one fewer than §O11.2 counted. The new `accept/json-deep` holds D216 at
       100,000 levels, which needs `Core.Pass.TailCall`. Tuned, parsing is 3.8 to
       6.1 times `JSON.parse`. Next is step 3, the instances (D218).*
+      *§O8 step 3 is done the same day (§O13): `Eq Value`, written because a
+      record in an `Array` has no witness and keeping its own stack as the
+      parser does, and `Inspect Value` as `encode 0`; `Json.Decode.Error`
+      derives both. The new `accept/json-instances` has 84 rows. Next is step
+      4, JSONTestSuite as a corpus case.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

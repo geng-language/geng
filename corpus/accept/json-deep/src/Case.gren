@@ -92,6 +92,25 @@ unclosed =
             "another error"
 
 
+same : E.Value -> E.Value -> String
+same a b =
+    if a == b then
+        "equal"
+
+    else
+        "not equal"
+
+
+reparsed : E.Value -> E.Value
+reparsed v =
+    when D.decodeString D.value (E.encode 0 v) is
+        Ok again ->
+            again
+
+        Err _ ->
+            E.string "did not parse"
+
+
 results : Array { name : String, value : String }
 results =
     [ { name = "arrays, parsed and encoded", value = roundTrip arrays }
@@ -99,4 +118,7 @@ results =
     , { name = "built with Encode, encoded", value = ends (E.encode 0 (built depth E.null)) }
     , { name = "built with Encode, encoded with indent 1", value = String.fromInt (String.count (E.encode 1 (built 1000 E.null))) ++ " characters" }
     , { name = "unclosed, the error's message", value = unclosed }
+    , { name = "built with Encode, against itself parsed back", value = same (built depth E.null) (reparsed (built depth E.null)) }
+    , { name = "built with Encode, against one differing at the bottom", value = same (built depth E.null) (built depth (E.int 1)) }
+    , { name = "built with Encode, against one a level shallower", value = same (built depth E.null) (built (depth - 1) E.null) }
     ]

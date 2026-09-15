@@ -25,17 +25,20 @@ instances have a context, and the values below are annotated at a concrete
 instantiation because `inspect` at an unresolved variable is `UNCONSTRAINED
 TYPE VARIABLE` rather than a default (`classes.md` §0.1).
 
-`Json.Decode.Error` is the one transparent type in the group that does **not**
-derive, and it is deliberately absent: it holds a `Json.Encode.Value`, which is
-abstract and has no instance, so the greatest fixpoint strikes `Error` out with
-nobody to report to (§G37). `m1b-classes.md` §G44.3 registers what a `Value`
-would have to render as.
+`Json.Decode.Error` was the one transparent type in the group that did **not**
+derive, and was absent: it holds a `Json.Encode.Value`, which is abstract and had
+no instance, so the greatest fixpoint struck `Error` out with nobody to report to
+(§G37). Once `Json` was Geng, `Value` got its instances (D218, `m1b-json.md`
+§O13) and `Json.Decode` its import, so `Error` has a row like the rest.
+`accept/json-instances` is where both are pinned.
 
 -}
 
 import Bytes
 import Bytes.Decode
 import Crypto
+import Json.Decode
+import Json.Encode
 import Stream
 import String.Parser
 import String.Parser.Advanced
@@ -50,6 +53,7 @@ results =
     , { name = "Crypto.AesLength", value = inspect Crypto.AesLength192 }
     , { name = "Crypto.Extractable", value = inspect Crypto.CanBeExtracted }
     , { name = "Crypto.EcNamedCurve", value = inspect Crypto.P521 }
+    , { name = "Json.Decode.Error", value = inspect (Json.Decode.Index { index = 0, error = Json.Decode.Failure { message = "Expecting null", value = Json.Encode.int 1 } }) }
     , { name = "Stream.Error", value = inspect (Stream.Cancelled "closed early") }
     , { name = "Stream.CustomTransformationAction", value = inspect action }
     , { name = "String.Parser.Trailing", value = inspect String.Parser.Mandatory }

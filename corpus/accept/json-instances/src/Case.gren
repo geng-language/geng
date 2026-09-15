@@ -1,0 +1,162 @@
+module Case exposing (results)
+
+{-| D218: `Json.Encode.Value` has `Eq` and `Inspect`, and `Json.Decode.Error`,
+which holds one, derives both (`m1b-json.md` §O7.7, §O13).
+
+Two values are equal when they are the same tree. A number compares by `Float`'s
+`==`, so a NaN equals a NaN and `-0` equals `0` (A2), and an object's members
+compare in order, so the same members in another order are not equal. D213 has
+already put a parsed object in source order and folded its duplicate keys, so a
+parsed value and a built one compare by what D213 made of each.
+
+`inspect` of a value is `Json.Encode.encode 0` of it. JSON's compact text has no
+space outside a string, so a value inside a constructor is never parenthesized.
+
+How deep `==` goes is `accept/json-deep`'s business.
+
+-}
+
+import Dict
+import Json.Decode as D
+import Json.Encode as E
+
+
+parsed : String -> E.Value
+parsed text =
+    when D.decodeString D.value text is
+        Ok v ->
+            v
+
+        Err e ->
+            E.string ("did not parse: " ++ D.errorToString e)
+
+
+failure : D.Decoder a -> String -> D.Error
+failure decoder text =
+    when D.decodeString decoder text is
+        Ok _ ->
+            D.Failure { message = "decoded", value = E.null }
+
+        Err e ->
+            e
+
+
+pair : String -> E.Value -> { key : String, value : E.Value }
+pair key value =
+    { key = key, value = value }
+
+
+eqRow : String -> Bool -> { name : String, value : String }
+eqRow name answer =
+    { name = name
+    , value =
+        if answer then
+            "True"
+
+        else
+            "False"
+    }
+
+
+results : Array { name : String, value : String }
+results =
+    [ -- EQ, SCALARS
+      eqRow "null == null" (E.null == parsed "null")
+    , eqRow "null == false" (E.null == E.bool False)
+    , eqRow "true == true" (E.bool True == parsed "true")
+    , eqRow "true == false" (E.bool True == E.bool False)
+    , eqRow "int 1 == float 1.0" (E.int 1 == E.float 1.0)
+    , eqRow "1 == parsed 1e0" (E.int 1 == parsed "1e0")
+    , eqRow "1 == 2" (E.int 1 == E.int 2)
+    , eqRow "0.1 + 0.2 == 0.3" (E.float (0.1 + 0.2) == E.float 0.3)
+    , eqRow "nan == nan" (E.float (0 / 0) == E.float (0 / 0))
+    , eqRow "-0 == 0" (E.float -0.0 == E.int 0)
+    , eqRow "parsed -0 == parsed 0" (parsed "-0" == parsed "0")
+    , eqRow "infinity == parsed 1e400" (E.float (1 / 0) == parsed "1e400")
+    , eqRow "1 == string 1" (E.int 1 == E.string "1")
+    , eqRow "string a == parsed a" (E.string "a" == parsed "\"a\"")
+    , eqRow "string é == parsed \\u00e9" (E.string "é" == parsed "\"\\u00e9\"")
+    , eqRow "string é == e and U+0301" (E.string "é" == E.string "e\u{0301}")
+    , eqRow "parsed \\uD834 == string U+FFFD" (parsed "\"\\uD834\"" == E.string "\u{FFFD}")
+    , eqRow "empty string == null" (E.string "" == E.null)
+
+    -- EQ, ARRAYS
+    , eqRow "[] == []" (E.array identity [] == parsed "[]")
+    , eqRow "[] == {}" (E.array identity [] == E.object [])
+    , eqRow "[1,2] == parsed [1, 2]" (E.array E.int [ 1, 2 ] == parsed "[1, 2]")
+    , eqRow "[1,2] == [2,1]" (E.array E.int [ 1, 2 ] == E.array E.int [ 2, 1 ])
+    , eqRow "[1,2] == [1,2,3]" (E.array E.int [ 1, 2 ] == E.array E.int [ 1, 2, 3 ])
+    , eqRow "[1,2,3] == [1,2]" (E.array E.int [ 1, 2, 3 ] == E.array E.int [ 1, 2 ])
+    , eqRow "[[1],[2]] == [[1],[2]]" (parsed "[[1],[2]]" == E.array (E.array E.int) [ [ 1 ], [ 2 ] ])
+    , eqRow "[[1],[2]] == [[1],[3]]" (parsed "[[1],[2]]" == parsed "[[1],[3]]")
+    , eqRow "[null] == [false]" (parsed "[null]" == parsed "[false]")
+
+    -- EQ, OBJECTS
+    , eqRow "{} == {}" (E.object [] == parsed "{}")
+    , eqRow "{a:1,b:2} == parsed" (E.object [ pair "a" (E.int 1), pair "b" (E.int 2) ] == parsed "{\"a\":1,\"b\":2}")
+    , eqRow "{a:1,b:2} == {b:2,a:1}" (parsed "{\"a\":1,\"b\":2}" == parsed "{\"b\":2,\"a\":1}")
+    , eqRow "{a:1} == {b:1}" (parsed "{\"a\":1}" == parsed "{\"b\":1}")
+    , eqRow "{a:1} == {a:2}" (parsed "{\"a\":1}" == parsed "{\"a\":2}")
+    , eqRow "{a:1} == {a:1,b:2}" (parsed "{\"a\":1}" == parsed "{\"a\":1,\"b\":2}")
+    , eqRow "{a:1,b:2} == {a:1}" (parsed "{\"a\":1,\"b\":2}" == parsed "{\"a\":1}")
+    , eqRow "parsed {a:1,b:2,a:3} == {a:3,b:2}" (parsed "{\"a\":1,\"b\":2,\"a\":3}" == parsed "{\"a\":3,\"b\":2}")
+    , eqRow "object [a 1, b 2, a 3] == parsed {a:1,b:2,a:3}" (E.object [ pair "a" (E.int 1), pair "b" (E.int 2), pair "a" (E.int 3) ] == parsed "{\"a\":1,\"b\":2,\"a\":3}")
+    , eqRow "dict {b,a} == parsed {a,b}" (E.dict identity E.int (Dict.empty |> Dict.set "b" 2 |> Dict.set "a" 1) == parsed "{\"a\":1,\"b\":2}")
+    , eqRow "{a:[1,{b:null}]} == parsed with spaces" (parsed "{\"a\":[1,{\"b\":null}]}" == parsed " { \"a\" : [ 1 , { \"b\" : null } ] } ")
+    , eqRow "{a:[1,{b:null}]} == {a:[1,{b:false}]}" (parsed "{\"a\":[1,{\"b\":null}]}" == parsed "{\"a\":[1,{\"b\":false}]}")
+
+    -- EQ, THROUGH OTHER TYPES
+    , eqRow "/= on values" (E.int 1 /= E.int 2)
+    , eqRow "Just value == Just value" (Just (parsed "[1]") == Just (E.array E.int [ 1 ]))
+    , eqRow "[value] == [value]" ([ parsed "{}", E.null ] == [ E.object [], parsed "null" ])
+    , eqRow "record with a value" ({ id = 1, body = parsed "{\"a\":1}" } == { id = 1, body = E.object [ pair "a" (E.int 1) ] })
+    , eqRow "record with a different value" ({ id = 1, body = parsed "{\"a\":1}" } == { id = 1, body = E.object [ pair "a" (E.int 2) ] })
+    , eqRow "Ok value == decodeString value" (Ok (E.int 5) == D.decodeString D.value "5")
+
+    -- EQ, ERRORS
+    , eqRow "same Failure" (failure D.int "true" == failure D.int "true")
+    , eqRow "Failure, different value" (failure D.int "true" == failure D.int "false")
+    , eqRow "Failure, different message" (failure D.int "true" == failure D.string "true")
+    , eqRow "Field error == Field error" (failure (D.field "a" D.int) "{\"a\":null}" == failure (D.field "a" D.int) "{\"a\":null}")
+    , eqRow "Field error, other name" (failure (D.field "a" D.int) "{\"a\":null}" == D.Field { name = "b", error = failure D.int "null" })
+    , eqRow "Field error built by hand" (failure (D.field "a" D.int) "{\"a\":null}" == D.Field { name = "a", error = failure D.int "null" })
+    , eqRow "Index error == Index error" (failure (D.index 1 D.int) "[1,true]" == D.Index { index = 1, error = failure D.int "true" })
+    , eqRow "OneOf == OneOf" (failure (D.oneOf [ D.int, D.map String.count D.string ]) "null" == failure (D.oneOf [ D.int, D.map String.count D.string ]) "null")
+    , eqRow "OneOf, reordered" (failure (D.oneOf [ D.int, D.map String.count D.string ]) "null" == failure (D.oneOf [ D.map String.count D.string, D.int ]) "null")
+    , eqRow "parse error == parse error" (failure D.value "[1,]" == failure D.value "[1,]")
+    , eqRow "parse error == other parse error" (failure D.value "[1,]" == failure D.value "[1,,]")
+
+    -- INSPECT, VALUES
+    , { name = "inspect null", value = inspect E.null }
+    , { name = "inspect true", value = inspect (parsed "true") }
+    , { name = "inspect 1", value = inspect (E.int 1) }
+    , { name = "inspect 1.5", value = inspect (E.float 1.5) }
+    , { name = "inspect 1e21", value = inspect (E.float 1.0e21) }
+    , { name = "inspect -0", value = inspect (E.float -0.0) }
+    , { name = "inspect nan", value = inspect (E.float (0 / 0)) }
+    , { name = "inspect -infinity", value = inspect (E.float (-1 / 0)) }
+    , { name = "inspect string a b", value = inspect (E.string "a b") }
+    , { name = "inspect string with escapes", value = inspect (E.string "q\"b\\n\n") }
+    , { name = "inspect string é😀", value = inspect (parsed "\"\\u00e9\\ud83d\\ude00\"") }
+    , { name = "inspect []", value = inspect (E.array identity []) }
+    , { name = "inspect {}", value = inspect (E.object []) }
+    , { name = "inspect parsed with spaces", value = inspect (parsed " { \"b\" : [ 1 , 2.50 ] , \"a\" : { } } ") }
+    , { name = "inspect object with duplicates", value = inspect (E.object [ pair "a" (E.int 1), pair "b" (E.int 2), pair "a" (E.int 3) ]) }
+
+    -- INSPECT, THROUGH OTHER TYPES
+    , { name = "inspect Just string a b", value = inspect (Just (E.string "a b")) }
+    , { name = "inspect Just array", value = inspect (Just (parsed "[1, \"x y\"]")) }
+    , { name = "inspect Just -1", value = inspect (Just (E.int -1)) }
+    , { name = "inspect array of values", value = inspect [ E.null, E.string "a" ] }
+    , { name = "inspect record with a value", value = inspect { id = 1, body = parsed "{\"a\":[true]}" } }
+    , { name = "inspect Ok value", value = inspect (D.decodeString D.value "{\"k\":null}") }
+
+    -- INSPECT, ERRORS
+    , { name = "inspect Failure", value = inspect (failure D.int "true") }
+    , { name = "inspect Field", value = inspect (failure (D.field "a" D.int) "{\"a\":\"x y\"}") }
+    , { name = "inspect Index", value = inspect (failure (D.index 1 D.int) "[1,true]") }
+    , { name = "inspect OneOf", value = inspect (failure (D.oneOf [ D.int, D.null 0 ]) "\"s\"") }
+    , { name = "inspect nested at", value = inspect (failure (D.at [ "a", "b" ] D.int) "{\"a\":{\"b\":[]}}") }
+    , { name = "inspect parse error", value = inspect (failure D.value "{\"a\" 1}") }
+    , { name = "inspect Err from decodeString", value = inspect (D.decodeString D.bool "null") }
+    ]

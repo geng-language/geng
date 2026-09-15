@@ -1,0 +1,1308 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+eqRow : (String.String, Basics.Bool -> { name : String.String, value : String.String })
+eqRow =
+  \name, answer ->
+    record
+      .name =
+        name
+      .value =
+        case
+          answer
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
+
+
+failure : (Json.Decode.Decoder a, String.String -> Json.Decode.Error)
+failure =
+  \decoder, text ->
+    case
+      app
+        Json.Decode.decodeString
+        decoder
+        text
+    of
+      (Result.Ok#0 _) ->
+        Json.Decode.Failure#3
+          record
+            .message =
+              "decoded"
+            .value =
+              Json.Encode.null
+      (Result.Err#1 e) ->
+        e
+
+
+pair : (String.String, Json.Value.Value -> { key : String.String, value : Json.Value.Value })
+pair =
+  \key, value ->
+    record
+      .key =
+        key
+      .value =
+        value
+
+parsed : (String.String -> Json.Value.Value)
+parsed =
+  \text ->
+    case
+      app
+        Json.Decode.decodeString
+        Json.Decode.value
+        text
+    of
+      (Result.Ok#0 v) ->
+        v
+      (Result.Err#1 e) ->
+        app
+          Json.Encode.string
+          app
+            String.$i$Appendable$String$append
+            "did not parse: "
+            app
+              Json.Decode.errorToString
+              e
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.eqRow
+      "null == null"
+      app
+        Json.Value.$i$Eq$Value$eq
+        Json.Encode.null
+        app
+          Case.parsed
+          "null"
+    app
+      Case.eqRow
+      "null == false"
+      app
+        Json.Value.$i$Eq$Value$eq
+        Json.Encode.null
+        app
+          Json.Encode.bool
+          Basics.False#1
+    app
+      Case.eqRow
+      "true == true"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.bool
+          Basics.True#0
+        app
+          Case.parsed
+          "true"
+    app
+      Case.eqRow
+      "true == false"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.bool
+          Basics.True#0
+        app
+          Json.Encode.bool
+          Basics.False#1
+    app
+      Case.eqRow
+      "int 1 == float 1.0"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.int
+          1i32
+        app
+          Json.Encode.float
+          1.0f64
+    app
+      Case.eqRow
+      "1 == parsed 1e0"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.int
+          1i32
+        app
+          Case.parsed
+          "1e0"
+    app
+      Case.eqRow
+      "1 == 2"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.int
+          1i32
+        app
+          Json.Encode.int
+          2i32
+    app
+      Case.eqRow
+      "0.1 + 0.2 == 0.3"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Num$Float$add
+            0.1f64
+            0.2f64
+        app
+          Json.Encode.float
+          0.3f64
+    app
+      Case.eqRow
+      "nan == nan"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Fractional$Float$fdiv
+            0.0f64
+            0.0f64
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Fractional$Float$fdiv
+            0.0f64
+            0.0f64
+    app
+      Case.eqRow
+      "-0 == 0"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Num$Float$negate
+            0.0f64
+        app
+          Json.Encode.int
+          0i32
+    app
+      Case.eqRow
+      "parsed -0 == parsed 0"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "-0"
+        app
+          Case.parsed
+          "0"
+    app
+      Case.eqRow
+      "infinity == parsed 1e400"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Fractional$Float$fdiv
+            1.0f64
+            0.0f64
+        app
+          Case.parsed
+          "1e400"
+    app
+      Case.eqRow
+      "1 == string 1"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.int
+          1i32
+        app
+          Json.Encode.string
+          "1"
+    app
+      Case.eqRow
+      "string a == parsed a"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.string
+          "a"
+        app
+          Case.parsed
+          ""a""
+    app
+      Case.eqRow
+      "string é == parsed \u00e9"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.string
+          "é"
+        app
+          Case.parsed
+          ""\u00e9""
+    app
+      Case.eqRow
+      "string é == e and U+0301"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.string
+          "é"
+        app
+          Json.Encode.string
+          "é"
+    app
+      Case.eqRow
+      "parsed \uD834 == string U+FFFD"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          ""\uD834""
+        app
+          Json.Encode.string
+          "�"
+    app
+      Case.eqRow
+      "empty string == null"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.string
+          ""
+        Json.Encode.null
+    app
+      Case.eqRow
+      "[] == []"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.array
+          Basics.identity
+          array
+        app
+          Case.parsed
+          "[]"
+    app
+      Case.eqRow
+      "[] == {}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.array
+          Basics.identity
+          array
+        app
+          Json.Encode.object
+          array
+    app
+      Case.eqRow
+      "[1,2] == parsed [1, 2]"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+            1i32
+            2i32
+        app
+          Case.parsed
+          "[1, 2]"
+    app
+      Case.eqRow
+      "[1,2] == [2,1]"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+            1i32
+            2i32
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+            2i32
+            1i32
+    app
+      Case.eqRow
+      "[1,2] == [1,2,3]"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+            1i32
+            2i32
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+            1i32
+            2i32
+            3i32
+    app
+      Case.eqRow
+      "[1,2,3] == [1,2]"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+            1i32
+            2i32
+            3i32
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+            1i32
+            2i32
+    app
+      Case.eqRow
+      "[[1],[2]] == [[1],[2]]"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "[[1],[2]]"
+        app
+          Json.Encode.array
+          app
+            Json.Encode.array
+            Json.Encode.int
+          array
+            array
+              1i32
+            array
+              2i32
+    app
+      Case.eqRow
+      "[[1],[2]] == [[1],[3]]"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "[[1],[2]]"
+        app
+          Case.parsed
+          "[[1],[3]]"
+    app
+      Case.eqRow
+      "[null] == [false]"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "[null]"
+        app
+          Case.parsed
+          "[false]"
+    app
+      Case.eqRow
+      "{} == {}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.object
+          array
+        app
+          Case.parsed
+          "{}"
+    app
+      Case.eqRow
+      "{a:1,b:2} == parsed"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.object
+          array
+            app
+              Case.pair
+              "a"
+              app
+                Json.Encode.int
+                1i32
+            app
+              Case.pair
+              "b"
+              app
+                Json.Encode.int
+                2i32
+        app
+          Case.parsed
+          "{"a":1,"b":2}"
+    app
+      Case.eqRow
+      "{a:1,b:2} == {b:2,a:1}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "{"a":1,"b":2}"
+        app
+          Case.parsed
+          "{"b":2,"a":1}"
+    app
+      Case.eqRow
+      "{a:1} == {b:1}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "{"a":1}"
+        app
+          Case.parsed
+          "{"b":1}"
+    app
+      Case.eqRow
+      "{a:1} == {a:2}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "{"a":1}"
+        app
+          Case.parsed
+          "{"a":2}"
+    app
+      Case.eqRow
+      "{a:1} == {a:1,b:2}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "{"a":1}"
+        app
+          Case.parsed
+          "{"a":1,"b":2}"
+    app
+      Case.eqRow
+      "{a:1,b:2} == {a:1}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "{"a":1,"b":2}"
+        app
+          Case.parsed
+          "{"a":1}"
+    app
+      Case.eqRow
+      "parsed {a:1,b:2,a:3} == {a:3,b:2}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "{"a":1,"b":2,"a":3}"
+        app
+          Case.parsed
+          "{"a":3,"b":2}"
+    app
+      Case.eqRow
+      "object [a 1, b 2, a 3] == parsed {a:1,b:2,a:3}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.object
+          array
+            app
+              Case.pair
+              "a"
+              app
+                Json.Encode.int
+                1i32
+            app
+              Case.pair
+              "b"
+              app
+                Json.Encode.int
+                2i32
+            app
+              Case.pair
+              "a"
+              app
+                Json.Encode.int
+                3i32
+        app
+          Case.parsed
+          "{"a":1,"b":2,"a":3}"
+    app
+      Case.eqRow
+      "dict {b,a} == parsed {a,b}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Json.Encode.dict
+          Basics.identity
+          Json.Encode.int
+          app
+            Basics.apR
+            app
+              Basics.apR
+              Dict.empty
+              app
+                witapp
+                  Dict.set
+                  String.$i$Ord$String
+                "b"
+                2i32
+            app
+              witapp
+                Dict.set
+                String.$i$Ord$String
+              "a"
+              1i32
+        app
+          Case.parsed
+          "{"a":1,"b":2}"
+    app
+      Case.eqRow
+      "{a:[1,{b:null}]} == parsed with spaces"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "{"a":[1,{"b":null}]}"
+        app
+          Case.parsed
+          " { "a" : [ 1 , { "b" : null } ] } "
+    app
+      Case.eqRow
+      "{a:[1,{b:null}]} == {a:[1,{b:false}]}"
+      app
+        Json.Value.$i$Eq$Value$eq
+        app
+          Case.parsed
+          "{"a":[1,{"b":null}]}"
+        app
+          Case.parsed
+          "{"a":[1,{"b":false}]}"
+    app
+      Case.eqRow
+      "/= on values"
+      app
+        witapp
+          Basics.notEqual
+          Json.Value.$i$Eq$Value
+        app
+          Json.Encode.int
+          1i32
+        app
+          Json.Encode.int
+          2i32
+    app
+      Case.eqRow
+      "Just value == Just value"
+      app
+        witapp
+          Maybe.$i$Eq$Maybe$eq
+          Json.Value.$i$Eq$Value
+        Maybe.Just#0
+          app
+            Case.parsed
+            "[1]"
+        Maybe.Just#0
+          app
+            Json.Encode.array
+            Json.Encode.int
+            array
+              1i32
+    app
+      Case.eqRow
+      "[value] == [value]"
+      app
+        witapp
+          Array.$i$Eq$Array$eq
+          Json.Value.$i$Eq$Value
+        array
+          app
+            Case.parsed
+            "{}"
+          Json.Encode.null
+        array
+          app
+            Json.Encode.object
+            array
+          app
+            Case.parsed
+            "null"
+    app
+      Case.eqRow
+      "record with a value"
+      app
+        access .eq
+          record
+            .eq =
+              \$el, $er ->
+                case
+                  app
+                    access .eq
+                      Json.Value.$i$Eq$Value
+                    access .body
+                      $el
+                    access .body
+                      $er
+                of
+                  Basics.True#0 ->
+                    app
+                      access .eq
+                        Basics.$i$Eq$Int
+                      access .id
+                        $el
+                      access .id
+                        $er
+                  Basics.False#1 ->
+                    Basics.False#1
+
+        record
+          .body =
+            app
+              Case.parsed
+              "{"a":1}"
+          .id =
+            1i32
+        record
+          .body =
+            app
+              Json.Encode.object
+              array
+                app
+                  Case.pair
+                  "a"
+                  app
+                    Json.Encode.int
+                    1i32
+          .id =
+            1i32
+    app
+      Case.eqRow
+      "record with a different value"
+      app
+        access .eq
+          record
+            .eq =
+              \$el, $er ->
+                case
+                  app
+                    access .eq
+                      Json.Value.$i$Eq$Value
+                    access .body
+                      $el
+                    access .body
+                      $er
+                of
+                  Basics.True#0 ->
+                    app
+                      access .eq
+                        Basics.$i$Eq$Int
+                      access .id
+                        $el
+                      access .id
+                        $er
+                  Basics.False#1 ->
+                    Basics.False#1
+
+        record
+          .body =
+            app
+              Case.parsed
+              "{"a":1}"
+          .id =
+            1i32
+        record
+          .body =
+            app
+              Json.Encode.object
+              array
+                app
+                  Case.pair
+                  "a"
+                  app
+                    Json.Encode.int
+                    2i32
+          .id =
+            1i32
+    app
+      Case.eqRow
+      "Ok value == decodeString value"
+      app
+        witapp
+          Result.$i$Eq$Result$eq
+          Json.Decode.$i$Eq$Error
+          Json.Value.$i$Eq$Value
+        Result.Ok#0
+          app
+            Json.Encode.int
+            5i32
+        app
+          Json.Decode.decodeString
+          Json.Decode.value
+          "5"
+    app
+      Case.eqRow
+      "same Failure"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          Json.Decode.int
+          "true"
+        app
+          Case.failure
+          Json.Decode.int
+          "true"
+    app
+      Case.eqRow
+      "Failure, different value"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          Json.Decode.int
+          "true"
+        app
+          Case.failure
+          Json.Decode.int
+          "false"
+    app
+      Case.eqRow
+      "Failure, different message"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          Json.Decode.int
+          "true"
+        app
+          Case.failure
+          Json.Decode.string
+          "true"
+    app
+      Case.eqRow
+      "Field error == Field error"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          app
+            Json.Decode.field
+            "a"
+            Json.Decode.int
+          "{"a":null}"
+        app
+          Case.failure
+          app
+            Json.Decode.field
+            "a"
+            Json.Decode.int
+          "{"a":null}"
+    app
+      Case.eqRow
+      "Field error, other name"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          app
+            Json.Decode.field
+            "a"
+            Json.Decode.int
+          "{"a":null}"
+        Json.Decode.Field#0
+          record
+            .error =
+              app
+                Case.failure
+                Json.Decode.int
+                "null"
+            .name =
+              "b"
+    app
+      Case.eqRow
+      "Field error built by hand"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          app
+            Json.Decode.field
+            "a"
+            Json.Decode.int
+          "{"a":null}"
+        Json.Decode.Field#0
+          record
+            .error =
+              app
+                Case.failure
+                Json.Decode.int
+                "null"
+            .name =
+              "a"
+    app
+      Case.eqRow
+      "Index error == Index error"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          app
+            Json.Decode.index
+            1i32
+            Json.Decode.int
+          "[1,true]"
+        Json.Decode.Index#1
+          record
+            .error =
+              app
+                Case.failure
+                Json.Decode.int
+                "true"
+            .index =
+              1i32
+    app
+      Case.eqRow
+      "OneOf == OneOf"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          app
+            Json.Decode.oneOf
+            array
+              Json.Decode.int
+              app
+                Json.Decode.map
+                String.count
+                Json.Decode.string
+          "null"
+        app
+          Case.failure
+          app
+            Json.Decode.oneOf
+            array
+              Json.Decode.int
+              app
+                Json.Decode.map
+                String.count
+                Json.Decode.string
+          "null"
+    app
+      Case.eqRow
+      "OneOf, reordered"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          app
+            Json.Decode.oneOf
+            array
+              Json.Decode.int
+              app
+                Json.Decode.map
+                String.count
+                Json.Decode.string
+          "null"
+        app
+          Case.failure
+          app
+            Json.Decode.oneOf
+            array
+              app
+                Json.Decode.map
+                String.count
+                Json.Decode.string
+              Json.Decode.int
+          "null"
+    app
+      Case.eqRow
+      "parse error == parse error"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          Json.Decode.value
+          "[1,]"
+        app
+          Case.failure
+          Json.Decode.value
+          "[1,]"
+    app
+      Case.eqRow
+      "parse error == other parse error"
+      app
+        Json.Decode.$i$Eq$Error$eq
+        app
+          Case.failure
+          Json.Decode.value
+          "[1,]"
+        app
+          Case.failure
+          Json.Decode.value
+          "[1,,]"
+    record
+      .name =
+        "inspect null"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          Json.Encode.null
+    record
+      .name =
+        "inspect true"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Case.parsed
+            "true"
+    record
+      .name =
+        "inspect 1"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.int
+            1i32
+    record
+      .name =
+        "inspect 1.5"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.float
+            1.5f64
+    record
+      .name =
+        "inspect 1e21"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.float
+            1.0e21f64
+    record
+      .name =
+        "inspect -0"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Num$Float$negate
+              0.0f64
+    record
+      .name =
+        "inspect nan"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Fractional$Float$fdiv
+              0.0f64
+              0.0f64
+    record
+      .name =
+        "inspect -infinity"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Fractional$Float$fdiv
+              -1.0f64
+              0.0f64
+    record
+      .name =
+        "inspect string a b"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.string
+            "a b"
+    record
+      .name =
+        "inspect string with escapes"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.string
+            "q"b\n
+"
+    record
+      .name =
+        "inspect string é😀"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Case.parsed
+            ""\u00e9\ud83d\ude00""
+    record
+      .name =
+        "inspect []"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.array
+            Basics.identity
+            array
+    record
+      .name =
+        "inspect {}"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.object
+            array
+    record
+      .name =
+        "inspect parsed with spaces"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Case.parsed
+            " { "b" : [ 1 , 2.50 ] , "a" : { } } "
+    record
+      .name =
+        "inspect object with duplicates"
+      .value =
+        app
+          Json.Value.$i$Inspect$Value$inspect
+          app
+            Json.Encode.object
+            array
+              app
+                Case.pair
+                "a"
+                app
+                  Json.Encode.int
+                  1i32
+              app
+                Case.pair
+                "b"
+                app
+                  Json.Encode.int
+                  2i32
+              app
+                Case.pair
+                "a"
+                app
+                  Json.Encode.int
+                  3i32
+    record
+      .name =
+        "inspect Just string a b"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Json.Value.$i$Inspect$Value
+          Maybe.Just#0
+            app
+              Json.Encode.string
+              "a b"
+    record
+      .name =
+        "inspect Just array"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Json.Value.$i$Inspect$Value
+          Maybe.Just#0
+            app
+              Case.parsed
+              "[1, "x y"]"
+    record
+      .name =
+        "inspect Just -1"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Json.Value.$i$Inspect$Value
+          Maybe.Just#0
+            app
+              Json.Encode.int
+              -1i32
+    record
+      .name =
+        "inspect array of values"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Json.Value.$i$Inspect$Value
+          array
+            Json.Encode.null
+            app
+              Json.Encode.string
+              "a"
+    record
+      .name =
+        "inspect record with a value"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "body"
+                        .value =
+                          app
+                            access .inspect
+                              Json.Value.$i$Inspect$Value
+                            access .body
+                              $el
+                      record
+                        .name =
+                          "id"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .id
+                              $el
+          record
+            .body =
+              app
+                Case.parsed
+                "{"a":[true]}"
+            .id =
+              1i32
+    record
+      .name =
+        "inspect Ok value"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Result$inspect
+            Json.Decode.$i$Inspect$Error
+            Json.Value.$i$Inspect$Value
+          app
+            Json.Decode.decodeString
+            Json.Decode.value
+            "{"k":null}"
+    record
+      .name =
+        "inspect Failure"
+      .value =
+        app
+          Json.Decode.$i$Inspect$Error$inspect
+          app
+            Case.failure
+            Json.Decode.int
+            "true"
+    record
+      .name =
+        "inspect Field"
+      .value =
+        app
+          Json.Decode.$i$Inspect$Error$inspect
+          app
+            Case.failure
+            app
+              Json.Decode.field
+              "a"
+              Json.Decode.int
+            "{"a":"x y"}"
+    record
+      .name =
+        "inspect Index"
+      .value =
+        app
+          Json.Decode.$i$Inspect$Error$inspect
+          app
+            Case.failure
+            app
+              Json.Decode.index
+              1i32
+              Json.Decode.int
+            "[1,true]"
+    record
+      .name =
+        "inspect OneOf"
+      .value =
+        app
+          Json.Decode.$i$Inspect$Error$inspect
+          app
+            Case.failure
+            app
+              Json.Decode.oneOf
+              array
+                Json.Decode.int
+                app
+                  Json.Decode.null
+                  0i32
+            ""s""
+    record
+      .name =
+        "inspect nested at"
+      .value =
+        app
+          Json.Decode.$i$Inspect$Error$inspect
+          app
+            Case.failure
+            app
+              Json.Decode.at
+              array
+                "a"
+                "b"
+              Json.Decode.int
+            "{"a":{"b":[]}}"
+    record
+      .name =
+        "inspect parse error"
+      .value =
+        app
+          Json.Decode.$i$Inspect$Error$inspect
+          app
+            Case.failure
+            Json.Decode.value
+            "{"a" 1}"
+    record
+      .name =
+        "inspect Err from decodeString"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Result$inspect
+            Json.Decode.$i$Inspect$Error
+            Inspect.$i$Inspect$Bool
+          app
+            Json.Decode.decodeString
+            Json.Decode.bool
+            "null"
+
