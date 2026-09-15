@@ -1,0 +1,161 @@
+module Bench exposing (main)
+
+{-| Every `String` function that was `String.js`, timed on three kinds of
+string (`docs/m1b-str-prim.md` §Z7 step 2, §Z10). Built once against `core`
+with the kernel and once against `core` on D206's primitives, as this
+directory's `README.md` says.
+
+Each row runs the operation `rounds` times and prints the milliseconds, so a
+row's number is only comparable with the same row in the other build.
+-}
+
+import Bytes
+import Node
+import Stream
+import Task exposing (Task)
+import Time
+
+
+words : Int
+words =
+    10000
+
+
+kinds : Array { name : String, word : String }
+kinds =
+    [ { name = "ascii", word = "abcdefghi" }
+    , { name = "bmp", word = "abcdλfghi" }
+    , { name = "astral", word = "abcd😀fghi" }
+    ]
+
+
+operations : Array { name : String, rounds : Int, prepare : String -> String, run : String -> Int }
+operations =
+    [ { name = "split", rounds = 50, prepare = \s -> s, run = \s -> Array.length (String.split "," s) }
+    , { name = "join", rounds = 50, prepare = \s -> s, run = \s -> String.count (String.join ";" (String.split "," s)) }
+    , { name = "lines", rounds = 50, prepare = String.replace "," "\n", run = \s -> Array.length (String.lines s) }
+    , { name = "repeat", rounds = 200, prepare = String.slice 0 10, run = \s -> String.count (String.repeat 1000 s) }
+    , { name = "contains"
+      , rounds = 500
+      , prepare = \s -> s
+      , run =
+            \s ->
+                if String.contains "zz" s then
+                    1
+
+                else
+                    0
+      }
+    , { name = "firstIndexOf", rounds = 500, prepare = \s -> s, run = \s -> Maybe.withDefault -1 (String.firstIndexOf "zz" s) }
+    , { name = "indices", rounds = 20, prepare = \s -> s, run = \s -> Array.length (String.indices "," s) }
+    , { name = "slice", rounds = 500, prepare = \s -> s, run = \s -> String.count (String.slice 50000 50010 s) }
+    , { name = "count", rounds = 500, prepare = \s -> s, run = String.count }
+    , { name = "foldl", rounds = 20, prepare = \s -> s, run = \s -> String.foldl (\_ n -> n + 1) 0 s }
+    , { name = "any"
+      , rounds = 20
+      , prepare = \s -> s
+      , run =
+            \s ->
+                if String.any (\c -> c == 'z') s then
+                    1
+
+                else
+                    0
+      }
+    , { name = "popFirst"
+      , rounds = 200000
+      , prepare = String.slice 0 10
+      , run =
+            \s ->
+                when String.popFirst s is
+                    Just _ ->
+                        1
+
+                    Nothing ->
+                        0
+      }
+    , { name = "toInt", rounds = 200, prepare = \s -> s, run = \_ -> Array.foldl (\t acc -> acc + Maybe.withDefault 0 (String.toInt t)) 0 numbers }
+    , { name = "fromInt", rounds = 200, prepare = \s -> s, run = \_ -> Array.foldl (\n acc -> acc + String.count (String.fromInt n)) 0 (Array.range -500 500) }
+    , { name = "toFloat"
+      , rounds = 200
+      , prepare = \s -> s
+      , run =
+            \_ ->
+                Array.foldl
+                    (\t acc ->
+                        acc
+                            + (if String.toFloat t == Nothing then
+                                0
+
+                               else
+                                1
+                              )
+                    )
+                    0
+                    floats
+      }
+    , { name = "compare", rounds = 200, prepare = String.slice 0 5000, run = \s -> Array.length (Array.sort (String.split "," s)) }
+    , { name = "bytes", rounds = 50, prepare = \s -> s, run = \s -> String.count (Maybe.withDefault "" (Bytes.toString (Bytes.fromString s))) }
+    ]
+
+
+numbers : Array String
+numbers =
+    Array.map String.fromInt (Array.range -500 500)
+
+
+floats : Array String
+floats =
+    [ "1.5", "-0.25", "1e10", "3.14159", "not", "42", ".5", "Infinity" ]
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (Array.foldl
+                    (\op acc ->
+                        Array.foldl
+                            (\kind acc2 -> acc2 |> Task.andThen (\_ -> time env op kind))
+                            acc
+                            kinds
+                    )
+                    (Task.succeed {})
+                    operations
+                )
+        )
+
+
+time : Node.Environment -> { name : String, rounds : Int, prepare : String -> String, run : String -> Int } -> { name : String, word : String } -> Task Never {}
+time env op kind =
+    let
+        input =
+            op.prepare (String.join "," (Array.repeat words kind.word))
+    in
+    Time.now
+        |> Task.andThen
+            (\before ->
+                let
+                    check =
+                        loop op.run input op.rounds 0
+                in
+                Time.now
+                    |> Task.andThen
+                        (\after ->
+                            Stream.writeLineAsBytes
+                                (op.name ++ " " ++ kind.name ++ " " ++ String.fromInt check ++ " " ++ String.fromInt64 (Time.posixToMillis after - Time.posixToMillis before) ++ " ms")
+                                env.stdout
+                                |> Task.map (\_ -> {})
+                                |> Task.onError (\_ -> Task.succeed {})
+                        )
+            )
+
+
+loop : (String -> Int) -> String -> Int -> Int -> Int
+loop run input n acc =
+    if n == 0 then
+        acc
+
+    else
+        loop run input (n - 1) (run input)

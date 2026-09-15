@@ -3726,6 +3726,11 @@ referenced rather than repeated.
       against native's 3 ms), and primitives over an opaque offset run at
       native speed. §Z6's six leanings were accepted the same day as
       D206–D211 (§Z9).*
+      *`str_` built the same day (§Z10): 166 primitives, `String.gren` and
+      `Bytes`'s UTF-8 on them, `String.js` deleted, `core`'s kernel 11 files
+      and 2,522 lines. Two defects fixed (`split ""` cutting astral characters,
+      reported for review; `toInt` past 32 bits). Next is `Json`'s group,
+      starting with D209's lone surrogate in `Json.Decode.string`.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

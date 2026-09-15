@@ -1,0 +1,1209 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+codes : (String.String -> String.String)
+codes =
+  \s ->
+    app
+      String.join
+      ","
+      app
+        String.foldl
+        \c, acc ->
+          app
+            Array.pushLast
+            app
+              String.fromInt
+              app
+                Char.toCode
+                c
+            acc
+        array
+        s
+
+codesRight : (String.String -> String.String)
+codesRight =
+  \s ->
+    app
+      String.join
+      ","
+      app
+        String.foldr
+        \c, acc ->
+          app
+            Array.pushLast
+            app
+              String.fromInt
+              app
+                Char.toCode
+                c
+            acc
+        array
+        s
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, value ->
+    record
+      .name =
+        name
+      .value =
+        value
+
+show : (String.String -> String.String)
+show =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      "<"
+      app
+        String.$i$Appendable$String$append
+        s
+        ">"
+
+showAll : (Array.Array String.String -> String.String)
+showAll =
+  \ss ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          "|"
+          app
+            Array.map
+            Case.show
+            ss
+        "]"
+
+showBool : (Basics.Bool -> String.String)
+showBool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+showFloat : (Maybe.Maybe Basics.Float -> String.String)
+showFloat =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 f) ->
+        app
+          String.fromFloat
+          f
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+showIndex : (Maybe.Maybe Basics.Int -> String.String)
+showIndex =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 n) ->
+        app
+          String.fromInt
+          n
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+showInts : (Array.Array Basics.Int -> String.String)
+showInts =
+  \ns ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            ns
+        "]"
+
+showPopFirst : (String.String -> String.String)
+showPopFirst =
+  \s ->
+    case
+      app
+        String.popFirst
+        s
+    of
+      (Maybe.Just#0 { first = first, rest = rest }) ->
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            app
+              Char.toCode
+              first
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Case.show
+              rest
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+showPopLast : (String.String -> String.String)
+showPopLast =
+  \s ->
+    case
+      app
+        String.popLast
+        s
+    of
+      (Maybe.Just#0 { last = last, rest = rest }) ->
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            app
+              Char.toCode
+              last
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Case.show
+              rest
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "split , empty"
+      app
+        Case.showAll
+        app
+          String.split
+          ","
+          ""
+    app
+      Case.row
+      "split , a"
+      app
+        Case.showAll
+        app
+          String.split
+          ","
+          "a"
+    app
+      Case.row
+      "split , ,a,,b,"
+      app
+        Case.showAll
+        app
+          String.split
+          ","
+          ",a,,b,"
+    app
+      Case.row
+      "split ab abab"
+      app
+        Case.showAll
+        app
+          String.split
+          "ab"
+          "abab"
+    app
+      Case.row
+      "split aa aaa"
+      app
+        Case.showAll
+        app
+          String.split
+          "aa"
+          "aaa"
+    app
+      Case.row
+      "split 😀 x😀y😀"
+      app
+        Case.showAll
+        app
+          String.split
+          "😀"
+          "x😀y😀"
+    app
+      Case.row
+      "split λ xλy"
+      app
+        Case.showAll
+        app
+          String.split
+          "λ"
+          "xλy"
+    app
+      Case.row
+      "split empty abc"
+      app
+        Case.showAll
+        app
+          String.split
+          ""
+          "abc"
+    app
+      Case.row
+      "split empty empty"
+      app
+        Case.showAll
+        app
+          String.split
+          ""
+          ""
+    app
+      Case.row
+      "split empty a😀b, codepoints"
+      app
+        String.join
+        " / "
+        app
+          Array.map
+          Case.codes
+          app
+            String.split
+            ""
+            "a😀b"
+    app
+      Case.row
+      "join , []"
+      app
+        Case.show
+        app
+          String.join
+          ","
+          array
+    app
+      Case.row
+      "join , [empty]"
+      app
+        Case.show
+        app
+          String.join
+          ","
+          array
+            ""
+    app
+      Case.row
+      "join , [a]"
+      app
+        Case.show
+        app
+          String.join
+          ","
+          array
+            "a"
+    app
+      Case.row
+      "join 😀 [a,b,c]"
+      app
+        Case.show
+        app
+          String.join
+          "😀"
+          array
+            "a"
+            "b"
+            "c"
+    app
+      Case.row
+      "join empty [a,empty,b]"
+      app
+        Case.show
+        app
+          String.join
+          ""
+          array
+            "a"
+            ""
+            "b"
+    app
+      Case.row
+      "lines empty"
+      app
+        Case.showAll
+        app
+          String.lines
+          ""
+    app
+      Case.row
+      "lines a LF b"
+      app
+        Case.showAll
+        app
+          String.lines
+          "a
+b"
+    app
+      Case.row
+      "lines a CRLF b"
+      app
+        Case.showAll
+        app
+          String.lines
+          "a
+b"
+    app
+      Case.row
+      "lines a CR b"
+      app
+        Case.showAll
+        app
+          String.lines
+          "ab"
+    app
+      Case.row
+      "lines a LF"
+      app
+        Case.showAll
+        app
+          String.lines
+          "a
+"
+    app
+      Case.row
+      "lines LF LF"
+      app
+        Case.showAll
+        app
+          String.lines
+          "
+
+"
+    app
+      Case.row
+      "lines a CRLF CRLF b"
+      app
+        Case.showAll
+        app
+          String.lines
+          "a
+
+b"
+    app
+      Case.row
+      "lines a LF CR b"
+      app
+        Case.showAll
+        app
+          String.lines
+          "a
+b"
+    app
+      Case.row
+      "repeat 0 ab"
+      app
+        Case.show
+        app
+          String.repeat
+          0i32
+          "ab"
+    app
+      Case.row
+      "repeat -1 ab"
+      app
+        Case.show
+        app
+          String.repeat
+          -1i32
+          "ab"
+    app
+      Case.row
+      "repeat 3 ab"
+      app
+        Case.show
+        app
+          String.repeat
+          3i32
+          "ab"
+    app
+      Case.row
+      "repeat 2 empty"
+      app
+        Case.show
+        app
+          String.repeat
+          2i32
+          ""
+    app
+      Case.row
+      "repeat 5 😀"
+      app
+        Case.show
+        app
+          String.repeat
+          5i32
+          "😀"
+    app
+      Case.row
+      "slice 0 2 a😀b"
+      app
+        Case.show
+        app
+          String.slice
+          0i32
+          2i32
+          "a😀b"
+    app
+      Case.row
+      "slice 1 2 a😀b"
+      app
+        Case.show
+        app
+          String.slice
+          1i32
+          2i32
+          "a😀b"
+    app
+      Case.row
+      "slice -2 -1 a😀b"
+      app
+        Case.show
+        app
+          String.slice
+          -2i32
+          -1i32
+          "a😀b"
+    app
+      Case.row
+      "slice 1 100 a😀b"
+      app
+        Case.show
+        app
+          String.slice
+          1i32
+          100i32
+          "a😀b"
+    app
+      Case.row
+      "slice 3 1 a😀b"
+      app
+        Case.show
+        app
+          String.slice
+          3i32
+          1i32
+          "a😀b"
+    app
+      Case.row
+      "slice -100 1 a😀b"
+      app
+        Case.show
+        app
+          String.slice
+          -100i32
+          1i32
+          "a😀b"
+    app
+      Case.row
+      "slice 0 -100 a😀b"
+      app
+        Case.show
+        app
+          String.slice
+          0i32
+          -100i32
+          "a😀b"
+    app
+      Case.row
+      "slice 2 -0 abc"
+      app
+        Case.show
+        app
+          String.slice
+          2i32
+          0i32
+          "abc"
+    app
+      Case.row
+      "slice 1 3 λλλλ"
+      app
+        Case.show
+        app
+          String.slice
+          1i32
+          3i32
+          "λλλλ"
+    app
+      Case.row
+      "slice 0 0 empty"
+      app
+        Case.show
+        app
+          String.slice
+          0i32
+          0i32
+          ""
+    app
+      Case.row
+      "contains empty empty"
+      app
+        Case.showBool
+        app
+          String.contains
+          ""
+          ""
+    app
+      Case.row
+      "contains empty abc"
+      app
+        Case.showBool
+        app
+          String.contains
+          ""
+          "abc"
+    app
+      Case.row
+      "contains 😀 a😀"
+      app
+        Case.showBool
+        app
+          String.contains
+          "😀"
+          "a😀"
+    app
+      Case.row
+      "contains ba abc"
+      app
+        Case.showBool
+        app
+          String.contains
+          "ba"
+          "abc"
+    app
+      Case.row
+      "startsWith empty abc"
+      app
+        Case.showBool
+        app
+          String.startsWith
+          ""
+          "abc"
+    app
+      Case.row
+      "startsWith a😀 a😀b"
+      app
+        Case.showBool
+        app
+          String.startsWith
+          "a😀"
+          "a😀b"
+    app
+      Case.row
+      "startsWith abcd abc"
+      app
+        Case.showBool
+        app
+          String.startsWith
+          "abcd"
+          "abc"
+    app
+      Case.row
+      "endsWith empty abc"
+      app
+        Case.showBool
+        app
+          String.endsWith
+          ""
+          "abc"
+    app
+      Case.row
+      "endsWith 😀b a😀b"
+      app
+        Case.showBool
+        app
+          String.endsWith
+          "😀b"
+          "a😀b"
+    app
+      Case.row
+      "endsWith zabc abc"
+      app
+        Case.showBool
+        app
+          String.endsWith
+          "zabc"
+          "abc"
+    app
+      Case.row
+      "endsWith empty empty"
+      app
+        Case.showBool
+        app
+          String.endsWith
+          ""
+          ""
+    app
+      Case.row
+      "firstIndexOf empty abc"
+      app
+        Case.showIndex
+        app
+          String.firstIndexOf
+          ""
+          "abc"
+    app
+      Case.row
+      "firstIndexOf empty empty"
+      app
+        Case.showIndex
+        app
+          String.firstIndexOf
+          ""
+          ""
+    app
+      Case.row
+      "lastIndexOf empty abc"
+      app
+        Case.showIndex
+        app
+          String.lastIndexOf
+          ""
+          "abc"
+    app
+      Case.row
+      "lastIndexOf empty a😀"
+      app
+        Case.showIndex
+        app
+          String.lastIndexOf
+          ""
+          "a😀"
+    app
+      Case.row
+      "firstIndexOf b 😀λb"
+      app
+        Case.showIndex
+        app
+          String.firstIndexOf
+          "b"
+          "😀λb"
+    app
+      Case.row
+      "lastIndexOf a a😀a😀"
+      app
+        Case.showIndex
+        app
+          String.lastIndexOf
+          "a"
+          "a😀a😀"
+    app
+      Case.row
+      "lastIndexOf 😀 a😀a😀"
+      app
+        Case.showIndex
+        app
+          String.lastIndexOf
+          "😀"
+          "a😀a😀"
+    app
+      Case.row
+      "lastIndexOf x abc"
+      app
+        Case.showIndex
+        app
+          String.lastIndexOf
+          "x"
+          "abc"
+    app
+      Case.row
+      "indices empty abc"
+      app
+        Case.showInts
+        app
+          String.indices
+          ""
+          "abc"
+    app
+      Case.row
+      "indices aa aaaa"
+      app
+        Case.showInts
+        app
+          String.indices
+          "aa"
+          "aaaa"
+    app
+      Case.row
+      "indices aa aaa"
+      app
+        Case.showInts
+        app
+          String.indices
+          "aa"
+          "aaa"
+    app
+      Case.row
+      "indices 😀 😀λ😀"
+      app
+        Case.showInts
+        app
+          String.indices
+          "😀"
+          "😀λ😀"
+    app
+      Case.row
+      "pushFirst 😀 ab"
+      app
+        Case.show
+        app
+          String.pushFirst
+          char#128512
+          "ab"
+    app
+      Case.row
+      "pushLast 😀 empty"
+      app
+        Case.show
+        app
+          String.pushLast
+          char#128512
+          ""
+    app
+      Case.row
+      "popFirst empty"
+      app
+        Case.showPopFirst
+        ""
+    app
+      Case.row
+      "popFirst 😀a"
+      app
+        Case.showPopFirst
+        "😀a"
+    app
+      Case.row
+      "popFirst a"
+      app
+        Case.showPopFirst
+        "a"
+    app
+      Case.row
+      "popLast empty"
+      app
+        Case.showPopLast
+        ""
+    app
+      Case.row
+      "popLast a😀"
+      app
+        Case.showPopLast
+        "a😀"
+    app
+      Case.row
+      "popLast 😀"
+      app
+        Case.showPopLast
+        "😀"
+    app
+      Case.row
+      "popLast ab"
+      app
+        Case.showPopLast
+        "ab"
+    app
+      Case.row
+      "foldl a😀λ"
+      app
+        Case.codes
+        "a😀λ"
+    app
+      Case.row
+      "foldr a😀λ"
+      app
+        Case.codesRight
+        "a😀λ"
+    app
+      Case.row
+      "foldl empty"
+      app
+        Case.codes
+        ""
+    app
+      Case.row
+      "any is 😀, a😀"
+      app
+        Case.showBool
+        app
+          String.any
+          \c ->
+            app
+              Basics.$i$Eq$Int$eq
+              app
+                Char.toCode
+                c
+              128512i32
+          "a😀"
+    app
+      Case.row
+      "any, empty"
+      app
+        Case.showBool
+        app
+          String.any
+          \$0 ->
+            Basics.True#0
+          ""
+    app
+      Case.row
+      "fromArray []"
+      app
+        Case.show
+        app
+          String.fromArray
+          array
+    app
+      Case.row
+      "fromArray a 😀"
+      app
+        Case.show
+        app
+          String.fromArray
+          array
+            char#97
+            char#128512
+    app
+      Case.row
+      "toInt empty"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          ""
+    app
+      Case.row
+      "toInt +"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "+"
+    app
+      Case.row
+      "toInt -"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "-"
+    app
+      Case.row
+      "toInt 12"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "12"
+    app
+      Case.row
+      "toInt -12"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "-12"
+    app
+      Case.row
+      "toInt +12"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "+12"
+    app
+      Case.row
+      "toInt 007"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "007"
+    app
+      Case.row
+      "toInt 1a"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "1a"
+    app
+      Case.row
+      "toInt 1.0"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "1.0"
+    app
+      Case.row
+      "toInt 2147483647"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "2147483647"
+    app
+      Case.row
+      "toInt -2147483648"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "-2147483648"
+    app
+      Case.row
+      "toInt 2147483648"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "2147483648"
+    app
+      Case.row
+      "toInt -2147483649"
+      app
+        Case.showIndex
+        app
+          String.toInt
+          "-2147483649"
+    app
+      Case.row
+      "toInt 99999999999, plus one"
+      app
+        Case.showIndex
+        app
+          Maybe.map
+          \n ->
+            app
+              Basics.$i$Num$Int$add
+              n
+              1i32
+          app
+            String.toInt
+            "99999999999"
+    app
+      Case.row
+      "fromInt 0"
+      app
+        String.fromInt
+        0i32
+    app
+      Case.row
+      "fromInt -42"
+      app
+        String.fromInt
+        -42i32
+    app
+      Case.row
+      "fromInt 2147483647"
+      app
+        String.fromInt
+        2147483647i32
+    app
+      Case.row
+      "fromInt -2147483648"
+      app
+        String.fromInt
+        -2147483648i32
+    app
+      Case.row
+      "toFloat empty"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          ""
+    app
+      Case.row
+      "toFloat 1"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "1"
+    app
+      Case.row
+      "toFloat 1.5"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "1.5"
+    app
+      Case.row
+      "toFloat -0"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "-0"
+    app
+      Case.row
+      "toFloat 1e3"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "1e3"
+    app
+      Case.row
+      "toFloat 1E-3"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "1E-3"
+    app
+      Case.row
+      "toFloat .5"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          ".5"
+    app
+      Case.row
+      "toFloat 5."
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "5."
+    app
+      Case.row
+      "toFloat +1"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "+1"
+    app
+      Case.row
+      "toFloat 0x10"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "0x10"
+    app
+      Case.row
+      "toFloat space 1"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          " 1"
+    app
+      Case.row
+      "toFloat 1e"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "1e"
+    app
+      Case.row
+      "toFloat e5"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "e5"
+    app
+      Case.row
+      "toFloat Infinity"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "Infinity"
+    app
+      Case.row
+      "toFloat -Infinity"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "-Infinity"
+    app
+      Case.row
+      "toFloat NaN"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "NaN"
+    app
+      Case.row
+      "toFloat 0.1"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "0.1"
+    app
+      Case.row
+      "toFloat 9007199254740993"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "9007199254740993"
+    app
+      Case.row
+      "toFloat 2.2250738585072011e-308"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "2.2250738585072011e-308"
+    app
+      Case.row
+      "toFloat 1e400"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "1e400"
+    app
+      Case.row
+      "toFloat -"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "-"
+    app
+      Case.row
+      "toFloat 1_000"
+      app
+        Case.showFloat
+        app
+          String.toFloat
+          "1_000"
+

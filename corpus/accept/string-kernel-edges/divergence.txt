@@ -1,0 +1,138 @@
+# targets: stock-gren
+# why: four departures, each already recorded elsewhere or new here.
+#
+# `split ""` cuts U+1F600 into its two surrogates, because `_String_split` is
+# JavaScript's `split` and splits between code units. New: reported for review
+# in docs/upstream/core-split-empty-separator-cuts-characters.md.
+#
+# `firstIndexOf`, `lastIndexOf` and `indices` answer UTF-16 offsets, so every
+# index after an astral character is one too large: core#148, and the same
+# record as `accept/string-index-units`.
+#
+# `toInt` past 32 bits answers the number, because stock's `Int` is a double and
+# not D2's 32-bit integer. Not a stock defect: stock has no narrower `Int` to
+# overflow. The fork's kernel answered the number too, and a later `+ 1`
+# wrapped it; the fork answers `Nothing` since `m1b-str-prim.md` §Z10.
+#
+# `toFloat` prints through stock's `String.fromFloat`, which writes `1` where
+# R5 writes `1.0`, and stock's `toFloat` reads no `"NaN"`: the same record as
+# `accept/float-string-round-trip` (`m1b-ryu.md` §Y4). Those two stay: they
+# are D2's and R5's.
+# resolved-by: never for stock unless core#148 and the split report are fixed
+split , empty = [<>]
+split , a = [<a>]
+split , ,a,,b, = [<>|<a>|<>|<b>|<>]
+split ab abab = [<>|<>|<>]
+split aa aaa = [<>|<a>]
+split 😀 x😀y😀 = [<x>|<y>|<>]
+split λ xλy = [<x>|<y>]
+split empty abc = [<a>|<b>|<c>]
+split empty empty = []
+split empty a😀b, codepoints = 97 / 55357 / 56832 / 98
+join , [] = <>
+join , [empty] = <>
+join , [a] = <a>
+join 😀 [a,b,c] = <a😀b😀c>
+join empty [a,empty,b] = <ab>
+lines empty = [<>]
+lines a LF b = [<a>|<b>]
+lines a CRLF b = [<a>|<b>]
+lines a CR b = [<a>|<b>]
+lines a LF = [<a>|<>]
+lines LF LF = [<>|<>|<>]
+lines a CRLF CRLF b = [<a>|<>|<b>]
+lines a LF CR b = [<a>|<>|<b>]
+repeat 0 ab = <>
+repeat -1 ab = <>
+repeat 3 ab = <ababab>
+repeat 2 empty = <>
+repeat 5 😀 = <😀😀😀😀😀>
+slice 0 2 a😀b = <a😀>
+slice 1 2 a😀b = <😀>
+slice -2 -1 a😀b = <😀>
+slice 1 100 a😀b = <😀b>
+slice 3 1 a😀b = <>
+slice -100 1 a😀b = <a>
+slice 0 -100 a😀b = <>
+slice 2 -0 abc = <>
+slice 1 3 λλλλ = <λλ>
+slice 0 0 empty = <>
+contains empty empty = True
+contains empty abc = True
+contains 😀 a😀 = True
+contains ba abc = False
+startsWith empty abc = True
+startsWith a😀 a😀b = True
+startsWith abcd abc = False
+endsWith empty abc = True
+endsWith 😀b a😀b = True
+endsWith zabc abc = False
+endsWith empty empty = True
+firstIndexOf empty abc = 0
+firstIndexOf empty empty = 0
+lastIndexOf empty abc = 3
+lastIndexOf empty a😀 = 3
+firstIndexOf b 😀λb = 3
+lastIndexOf a a😀a😀 = 3
+lastIndexOf 😀 a😀a😀 = 4
+lastIndexOf x abc = Nothing
+indices empty abc = []
+indices aa aaaa = [0,2]
+indices aa aaa = [0]
+indices 😀 😀λ😀 = [0,3]
+pushFirst 😀 ab = <😀ab>
+pushLast 😀 empty = <😀>
+popFirst empty = Nothing
+popFirst 😀a = 128512 <a>
+popFirst a = 97 <>
+popLast empty = Nothing
+popLast a😀 = 128512 <a>
+popLast 😀 = 128512 <>
+popLast ab = 98 <a>
+foldl a😀λ = 97,128512,955
+foldr a😀λ = 955,128512,97
+foldl empty = 
+any is 😀, a😀 = True
+any, empty = False
+fromArray [] = <>
+fromArray a 😀 = <a😀>
+toInt empty = Nothing
+toInt + = Nothing
+toInt - = Nothing
+toInt 12 = 12
+toInt -12 = -12
+toInt +12 = 12
+toInt 007 = 7
+toInt 1a = Nothing
+toInt 1.0 = Nothing
+toInt 2147483647 = 2147483647
+toInt -2147483648 = -2147483648
+toInt 2147483648 = 2147483648
+toInt -2147483649 = -2147483649
+toInt 99999999999, plus one = 100000000000
+fromInt 0 = 0
+fromInt -42 = -42
+fromInt 2147483647 = 2147483647
+fromInt -2147483648 = -2147483648
+toFloat empty = Nothing
+toFloat 1 = 1
+toFloat 1.5 = 1.5
+toFloat -0 = 0
+toFloat 1e3 = 1000
+toFloat 1E-3 = 0.001
+toFloat .5 = 0.5
+toFloat 5. = 5
+toFloat +1 = 1
+toFloat 0x10 = Nothing
+toFloat space 1 = Nothing
+toFloat 1e = Nothing
+toFloat e5 = Nothing
+toFloat Infinity = Infinity
+toFloat -Infinity = -Infinity
+toFloat NaN = Nothing
+toFloat 0.1 = 0.1
+toFloat 9007199254740993 = 9007199254740992
+toFloat 2.2250738585072011e-308 = 2.225073858507201e-308
+toFloat 1e400 = Infinity
+toFloat - = Nothing
+toFloat 1_000 = Nothing

@@ -1,7 +1,8 @@
 # The `str_` primitives, and `String.js`'s deletion
 
 Status: **survey §Z1–§Z8, written 2026-09-15; §Z6 decided the same day as
-D206–D211 (§Z9).** Nothing is built yet.
+D206–D211 (§Z9); §Z7 steps 1–5 built the same day (§Z10).** `String.js` is
+deleted.
 
 This is **`m1b-extern.md` §H8 step 7's first group**. D195 put `str_` first,
 before `bytes_`/`bt_` and `arr_`/`tr_`, because `Json` becomes Geng over it and
@@ -281,3 +282,109 @@ behind `Char.fromCode`.
 - **D211** — §Z6.6. `str_to_utf8`, `str_from_utf8` and `str_utf8_valid` are
   built in this group, and `Bytes.fromString` and `Bytes.toString` move onto
   them.
+
+## Z10 · Steps 1–5 · `String` on the primitives, and `String.js` deleted — **DONE, 2026-09-15**
+
+§Z7's five steps landed together, because the primitives cannot be exercised
+until something declares them, and once `String.gren` declared them there was
+nothing left for the kernel file to do.
+
+**The compiler.** `Core.Prim` gains eight `str_` constructors (`end`, `find`,
+`find_last`, `offset_to_index`, `next`, `prev`, `char_at`) and `ConvOp
+F64FromDecimal`. They are appended to `allPrims` after `DebugLog`, so every
+existing wire code keeps its number and the schema stays version 5: 158
+primitives become 166, and `PrimSpec` pins the codes on either side of the
+boundary. `str_index_of` and `str_to_codepoints` keep their codes and have no
+type, so no `core` can name them. `Canonicalize.Prim` gives every other `str_`
+primitive a type, the folds being the table's first polymorphic entries.
+`Generate.CoreJS.Prim` writes `append`, `eq`, `slice`, `end` and `char_at` as
+expressions and the rest as calls to helpers that `Generate.CoreJS` emits once
+in a program that reaches a string primitive. `Geng.Core.Wire`'s `primCount`
+and `wire.py`'s `no-such-prim` file move with the table. The fork's `cabal test`
+has 379 examples and no failures.
+
+**Two amendments as built:**
+
+- **`str_prev` was added.** `popLast` has to find the codepoint before the end,
+  and with an offset that is a code unit on one backend and a byte on another,
+  nothing in §Z3's table could find it portably. It is `next`'s mirror.
+- **The table types an offset as `Int`, and `String.Offset` wraps it in Geng.**
+  A primitive's JavaScript is an expression, and a one-field constructor is a
+  tagged record in a development build (`m1b-extern.md` §H16.1), so a primitive
+  cannot build D206's type. `String.gren` declares the primitives with `Int`
+  offsets under names no other module sees, and carries `Offset` through its
+  loops. D206 asked what that box costs in a development build: nothing
+  measurable (below).
+
+**`core`.** `String.gren` declares 16 primitives and `Bytes.gren` three
+(`str_to_utf8`, `str_utf8_valid`, `str_from_utf8`, which `fromString` and
+`toString` now are, D211). Every one of `String.js`'s 24 names is Geng
+(D208): `split` and `indices` are loops over `find`; `join` a fold;
+`repeat` doubles; `lines` normalizes `\r\n` and `\r` to `\n` and splits;
+`slice` converts its codepoint indices only when the string has a pair in it;
+`toInt` and `fromInt` are digit loops; `toFloat` checks the grammar and calls
+`f64_from_decimal` (D210). `String.js` is deleted, and `Bytes.js` loses its two
+UTF-8 functions. `core`'s kernel is 11 files and 2,522 lines, from 12 and
+2,941.
+
+**Two rows moved, both defects:**
+
+- **`String.split ""` cut an astral character in two.** JavaScript's
+  `split("")` splits between code units, so `split "" "a😀b"` answered four
+  pieces, two of them lone surrogates. It answers codepoints now. Stock does
+  the same, the tracker has nothing for it, and the report waits for review:
+  `docs/upstream/core-split-empty-separator-cuts-characters.md`, reproduced in
+  `gren-bug-reports` `2026-09-15-split-empty-separator`.
+- **`String.toInt` answered numbers no `Int` holds.** The kernel's loop built a
+  JavaScript number, so `toInt "2147483648"` was 2147483648, an `Int` past D2's
+  32 bits that the next arithmetic wrapped (`99999999999 + 1` was 1215752192).
+  It is `Nothing` now. Stock is not wrong here, since its `Int` is a double.
+
+**What holds it.** `accept/string-kernel-edges` is new: 117 rows over the edges
+of all 24 functions on ASCII, BMP and astral strings, recorded against the
+kernel before the port. Only the two rows above moved. Stock diverges in four
+recorded ways. Every existing `string-*`, `char-*`, `bytes-*`, `graphemes`,
+`unicode-*`, `inspect-*`, `parser-*`, `protobuf-*` and `core-*` case passes on
+the fork's four targets and under `--optimize`.
+
+**What it costs, measured** with `bench/str-prims/src/Bench.gren` against
+`core` at the commit before the port, 10,000 words of nine characters. Each
+number is milliseconds for the row's rounds. Only the same row in the other
+column compares:
+
+| function | rounds | ASCII kernel → port | BMP kernel → port | astral kernel → port |
+|---|---|---|---|---|
+| `split` | 50 | 11 → 20 | 9 → 16 | 9 → 18 |
+| `join` | 50 | 84 → 27 | 74 → 36 | 74 → 51 |
+| `lines` | 50 | 13 → 13 | 12 → 14 | 15 → 15 |
+| `repeat` | 200 | 23 → 0 | 23 → 2 | 23 → 7 |
+| `indices` | 20 | 5 → 11 | 5 → 9 | 10 → 14 |
+| `slice` (100 KB) | 500 | 336 → 0 | 332 → 31 | 335 → 223 |
+| `count` (100 KB) | 500 | 367 → 0 | 372 → 32 | 377 → 142 |
+| `foldl` | 20 | 15 → 23 | 16 → 21 | 15 → 21 |
+| `any` | 20 | 13 → 13 | 7 → 8 | 7 → 9 |
+| `popFirst` | 200,000 | 4 → 5 | 3 → 3 | 2 → 4 |
+| `toInt` | 200 | 4 → 13 | 2 → 10 | 3 → 10 |
+| `fromInt` | 200 | 10 → 13 | 8 → 11 | 8 → 11 |
+| `compare` (sort) | 200 | 4 → 9 | 4 → 5 | 4 → 5 |
+| `Bytes` round trip | 50 | 39 → 3 | 51 → 32 | 59 → 50 |
+
+Under `--optimize`; the development build's numbers are the same to within a
+millisecond or two in every row, so `Offset`'s box costs nothing measurable.
+The port is slower at `split`, `indices` (about 2×), `foldl` (1.4×) and `toInt`
+(3×), and faster at `slice`, `count`, `join`, `repeat` and `Bytes`, where the
+kernel had walked the string with `Array.from` or a regex. Nothing is
+quadratic, and no row is bad enough to ask for an intrinsic (D208).
+
+**The gates pass**, all eight in 720 s: `run.py` 630 case-runs (536 pass, 23
+diverge, 71 skip), `core-golden.py` 92 items with `deps.sha256` moving for
+exactly `String` and `Bytes`, `cache.py` 91, and `wire.py`'s reports over the
+new primitives. Every program's link moved, since every program writes through
+`Bytes.fromString`: `append-class` loses the kernel `String` and `Bytes` modules
+(9 kernel modules to 7) and gains 19 bindings, the primitives themselves. The
+front end was rebuilt on this `core` and passed its bootstrap check.
+
+`Json` is the next group, and the first thing it has to do is D209's: a
+`Json.Decode.string` of a lone surrogate escape becomes U+FFFD, which moves
+`accept/string-index-surrogate-half`, since that case builds its halves that
+way.
