@@ -3754,7 +3754,7 @@ referenced rather than repeated.
       *§O8 step 2 is done the same day (§O12): `Json` is Geng over the `str_`
       primitives and `Json.js` is deleted, leaving `core`'s kernel at 10 files
       and 2,198 lines. `Value` lives in the unexposed `Json.Value`, with the
-      compiler's port checks following it (D221, awaiting review).
+      compiler's port checks following it (D221, accepted the same day).
       `Platform.js` walks host values by D220. 61 of the recorded rows moved,
       one fewer than §O11.2 counted. The new `accept/json-deep` holds D216 at
       100,000 levels, which needs `Core.Pass.TailCall`. Tuned, parsing is 3.8 to

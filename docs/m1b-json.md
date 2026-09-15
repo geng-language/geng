@@ -3,7 +3,8 @@
 Status: **survey §O1–§O9, written 2026-09-15; §O7 decided the same day as
 D212–D220 (§O10), with §O7.4 amended in review. §O8 step 1 is done (§O11):
 the kernel is recorded. §O8 step 2 is done (§O12): `Json` is Geng and `Json.js`
-is deleted, with D221 awaiting review.** Steps 3 to 7 are not started.
+is deleted, and D221, taken there, was accepted the same day.** Steps 3 to 7 are
+not started.
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -529,7 +530,7 @@ ways were open: expose them, which is what D212 refused; put every decoder in
 `Json.Encode` and re-export them, which puts them in `Json.Encode`'s public API;
 or define `Value` in a module no program can import. The third is taken.
 
-**D221** (awaiting review): `Json.Encode.Value` and `Json.Decode.Value` are
+**D221** (accepted by Gilbert, 2026-09-15): `Json.Encode.Value` and `Json.Decode.Value` are
 aliases of `Json.Value.Value`, defined in a `core` module outside
 `exposed-modules`. The compiler's two checks that recognise the type by name,
 a port's payload and a task port's error, look for `Json.Value.Value` after
