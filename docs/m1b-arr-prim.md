@@ -1,0 +1,455 @@
+# The `arr_` and `tr_` primitives, and `Array.js`'s deletion
+
+Status: **survey, written 2026-09-15. §AR8's questions are open; nothing is
+built in `core` or the compiler.**
+
+This is **`m1b-extern.md` §H8 step 7's fourth group**, after `str_`
+(`m1b-str-prim.md`), `Json` (`m1b-json.md`) and `bytes_`/`bt_`
+(`m1b-bytes-prim.md`). D195 put `arr_` and `tr_` last of the four, and they are
+the largest: `Array` is the collection every Geng program is written in, and the
+census below counts **1,522 calls** of it in the tree's own Geng source, against
+174 of `Array.Builder`.
+
+As with the groups before it, the measurement is a working prototype: `Array`,
+`Array.Builder` and a new internal `Array.Transient`, written as Geng over the
+primitives C13 names, built into a worktree of `core`, and run against the
+corpus and against three whole programs beside the kernel.
+
+Governing decisions: **C7** (`Array` is flat and dense, with a published
+complexity contract, and construction goes through a transient), **C13 / D73**
+(a primitive exists for an operation on a type whose representation the backend
+owns), **D143** (a primitive with no table entry is refused), **D144** (a
+saturated call to a primitive binding is the primitive), **D192** (a JS array of
+scalars crosses an extern boundary as itself), **D206–D211** (`str_`, whose
+shape this group follows), **D221** (an internal module of `core` that is not
+exposed), **D229–D235** (`bytes_`, and its transient).
+
+---
+
+## AR1 · What is true today, measured
+
+**`Gren/Kernel/Array.js` is 247 lines and declares 33 names**, of which
+`Array.gren` calls 26, `Array/Builder.gren` calls 5, `Debug.js` names one and
+`Platform.js` none.
+
+| module | kernel names | what they are |
+|---|---|---|
+| `Array` | `length initialize get set splice0 splice1 spliceN foldl foldr indexedFoldl indexedFoldr map indexedMap filter indexedFilter flat flatMap slice append reverse findFirst findLast map2 map3 sort sortBy sortWith` | a JS array, and mostly the JS method of the same name: `.at`, `.with`, `.toSpliced`, `.map`, `.filter`, `.flat`, `.slice`, `.concat`, `.toReversed`, `.toSorted` |
+| `Array.Builder` | `emptyBuilder toBuilder pushToBuilder appendToBuilder fromBuilder` | the transient: a `_Array_Builder` holding a real JS array, a live length and a `finalized` flag |
+| `Debug` | `_Array_Builder`, by `instanceof` | so that `Debug.toString` of a builder prints the elements it holds |
+
+**An `Array` is a dense JS array**, which is what C7's contract says on this
+backend and what D192 lets cross an extern boundary unchanged. Nothing in this
+group changes the representation.
+
+**In the compiler, `arr_` and `tr_` have constructors and nothing else.**
+`Core.Prim` has C13's seven `arr_` and six `tr_` names; `Canonicalize.Prim` has
+no type for any of them and `Generate.CoreJS.Prim` emits none. The C spike has
+no `Array`.
+
+### AR1.1 · What the tree's own Geng source calls
+
+Every `.gren` file in `core`, `node`, `compiler-common`, `compiler-node`,
+`gren-format-lib`, `packages/`, `corpus/` and `harness/` — 1,522 `Array.*`
+calls and 174 `Array.Builder.*` ones:
+
+| rank | name | calls | | rank | name | calls |
+|---|---|---|---|---|---|---|
+| 1 | `pushLast` | 290 | | 9 | `popLast` | 46 |
+| 2 | `map` | 148 | | 10 | `keepIf` | 21 |
+| 3 | `foldl` | 155 | | 11 | `dropFirst` | 30 |
+| 4 | `length` | 106 | | 12 | `mapAndKeepJust` | 23 |
+| 5 | `isEmpty` | 92 | | 13 | `first` | 27 |
+| 6 | `popFirst` | 93 | | 14 | `pushFirst` | 23 |
+| 7 | `get` | 64 | | 15 | `last` | 21 |
+| 8 | `any` | 46 | | 16 | `slice` | 20 |
+
+with `foldr` 18, `indexedMap` 10, `all` 16, `flatten` 10, `intersperse` 11,
+`takeFirst` 8, `sort` 8, `map2` 11, `reverse` 5, `sortBy` 3, `mapAndFlatten` 4,
+`findFirst` 5, `member` 4, `sortWith` 2, `range` 3, `minimum` 3, `repeat` 2,
+`initialize` 1, `map3` 1, `partition` 1 and `append`/`prepend` 3 below them.
+
+Three things fall out of that count:
+
+- **`pushLast` is the most-called name in the language**, 290 sites, and the
+  deque shape around it — `pushLast`, `popFirst`, `popLast`, `dropFirst`,
+  `first`, `last` — is about **530 sites**, more than `map` and `foldl`
+  together. Under C7 each of those is O(n).
+- **The whole in-place family is unused**: `set`, `insert`, `remove`, `splice`,
+  `setMany`, `insertMany`, `removeMany` and `update` have **zero call sites** in
+  the tree. C7 added `set` to the transient precisely because the `Array` one
+  is unusable, and nothing uses the `Array` one.
+- **Sorting is rare and cold**: 13 sites in all. Two are the formatter's symbol
+  ordering, one is `core`'s parser de-duplicating dead ends on a failure, and
+  the rest are corpus programs exercising `Ord`.
+
+`Array.Builder`'s surface is smaller still: **only `empty`, `pushLast`,
+`toArray` and `append` are ever called** (174 times, in 15 files — `core`'s
+`String`, `Dict`, `Json.Value` and `Json.Decode`, `node`'s `Sqlite`,
+`compiler-common`'s parser, `geng/protobuf`, and four of the formatter's
+modules). `fromArray` is called only by `core`'s own test suite.
+
+## AR2 · The primitives the prototype needed
+
+The prototype is `Array`, `Array.Builder` and `Array.Transient` in Geng over
+these, and nothing else. Every name is Geng but where the table says otherwise.
+
+| primitive | type | JavaScript | proposed | in C13 |
+|---|---|---|---|---|
+| `arr_length` | `Array a -> Int` | `.length` | yes | yes |
+| `arr_get` | `Array a -> Int -> a` | `a[i]`; precondition in range | yes | yes |
+| `arr_set` | `Array a -> Int -> a -> Array a` | `.with(i, v)`; precondition in range | yes | yes |
+| `arr_slice` | `Array a -> Int -> Int -> Array a` | `.slice(i, j)`; precondition `0 ≤ i ≤ j ≤ length` | yes | yes |
+| `arr_append` | `Array a -> Array a -> Array a` | `.concat` | yes | yes |
+| `arr_insert` | `Array a -> Int -> a -> Array a` | `.toSpliced(i, 0, v)`; precondition `0 ≤ i ≤ length` | yes | yes |
+| `arr_remove` | `Array a -> Int -> Array a` | `.toSpliced(i, 1)`; precondition in range | yes | yes |
+| `tr_new` | `Int -> Transient a` | a `_Array_Transient` over `new Array(capacity)` | yes | yes |
+| `tr_from_array` | `Array a -> Transient a` | the array, marked finalized | yes | yes |
+| `tr_push` | `Transient a -> a -> Transient a` | write at the live length, copying first if finalized | yes | yes |
+| `tr_set` | `Transient a -> Int -> a -> Transient a` | the same, at an index; precondition in range | yes | yes |
+| `tr_get` | `Transient a -> Int -> a` | a read; precondition in range | yes | yes |
+| `tr_length` | `Transient a -> Int` | the live length | yes | yes |
+| `tr_to_array` | `Transient a -> Array a` | the array, truncated to the live length | yes | yes |
+
+That is C13's list exactly: **seven `arr_` and six `tr_`, with nothing added and
+nothing retired**, unlike `str_` (which changed shape) and `bytes_` (which
+gained one and retired four). The `tr_` group needed all six: `get`, `set` and
+`length` are what C7 added to the builder, and the merge sort of §AR6 is the
+first caller of all three.
+
+Then the 33 kernel names:
+
+| kernel name | becomes |
+|---|---|
+| `length`, `get`, `set`, `slice`, `append` | the primitives, with the index rules of §AR3 in Geng around them |
+| `initialize` | a Geng loop into a transient |
+| `map`, `indexedMap`, `filter`, `indexedFilter`, `map2`, `map3`, `flat`, `flatMap`, `reverse` | Geng loops over `arr_get` into a transient |
+| `foldl`, `foldr`, `indexedFoldl`, `indexedFoldr`, `findFirst`, `findLast` | Geng loops over `arr_get`, no transient |
+| `splice0`, `splice1`, `spliceN` | Geng: `arr_insert` and `arr_remove` for the single-element cases, two `arr_slice`s and an `arr_append` otherwise; `pushLast` and `pushFirst` become one `arr_append` |
+| `sort`, `sortBy`, `sortWith` | a Geng merge sort over two transients (§AR6) |
+| `emptyBuilder`, `toBuilder`, `pushToBuilder`, `fromBuilder` | `tr_new`, `tr_from_array`, `tr_push`, `tr_to_array` |
+| `appendToBuilder` | a Geng loop of `tr_push` |
+
+## AR3 · The index rules are Geng, and they are not C13's
+
+C13 gives every `arr_` primitive the precondition "in-range index". The public
+API does not have one: `Array.get -1` reads the last element, `Array.set 10` of
+a three-element array answers the array unchanged, and `splice` clamps an index
+past either end and counts a negative one from the end. All of that is
+`.at()`, `.with()`, `.toSpliced()` and `.slice()` behaving as JavaScript
+specifies, and none of it is written down anywhere but in those methods.
+
+So the prototype writes the rules out in Geng — `spliceStart`, `sliceBound`, and
+the bounds checks in `get` and `set` — and the primitives keep C13's
+precondition. That is the same move `str_` made when `String.slice`'s
+clamping became Geng over `str_slice` (D207), and it is what makes the rules
+true on every backend rather than on the one whose methods they were.
+
+**It also means the rules are now testable**, which §AR9's step 2 does with a
+corpus case: today nothing in the corpus reads a negative index, sets one out of
+range, or splices past either end.
+
+## AR4 · The transient, and where its type lives
+
+C7 says the transient is "today's `Array.Builder` extended with `set`, `get` and
+`length`, and renamed accordingly, since it is no longer only a builder". The
+prototype does the extension but not the rename, and splits the module in two,
+as `bytes_` had to (§BY12.2):
+
+- **`Array.Transient`**, which `core` does not expose (D221's precedent), holds
+  the type and the five `tr_` operations that do not mention `Array`: `new`,
+  `push`, `set`, `get`, `length`. `Array` and `Array.Builder` both import it.
+- **`Array`** declares `tr_from_array` and `tr_to_array` privately, because they
+  mention `Array`, which `Array` itself declares. So does `Array.Builder`.
+- **`Array.Builder`** keeps its five exposed names and its documentation, and
+  its `Builder a` is a `type alias` for the transient rather than an opaque type
+  of its own.
+
+The copy-on-non-linear-use rule stays **inside the primitive**, where the kernel
+had it: `tr_push` and `tr_set` copy when the transient they are handed has
+already been finalized. Nothing in Geng checks linear use, exactly as nothing
+checks it for `Bytes.Transient` (D233) or for today's builder.
+
+**`Debug.js` loses its branch.** `_Debug_toAnsiString` tests
+`value instanceof _Array_Builder` to print a builder's elements; after the port
+the class is the primitive's, under whatever name the backend gives it. Nothing
+in the corpus inspects a builder, and the branch is guarded by a `typeof`, so
+the prototype simply drops it — but a `Inspect (Builder a)` that answers
+something is a question (§AR8.5).
+
+
+## AR5 · What the prototype found before it was timed
+
+### AR5.1 · It gives the kernel's answers
+
+**All 133 corpus case-runs pass on `geng-hs`** built against the prototype, on
+the first run, with no case's output moved. That is the same check the `bytes_`
+prototype passed (§BY2.1), and it covers every `Array` operation the corpus
+reaches — which, per §AR1.1, is most of the module but none of the in-place
+family.
+
+### AR5.2 · `==` on an array of 9,000 elements is a stack overflow
+
+Not the prototype's: **the fork's `core` as it ships**. `Eq (Array a)`'s
+`eqFrom` is
+
+```gren
+eq x y && eqFrom (index + 1) a b
+```
+
+and `&&` is an expression, so the call under it is not in tail position and the
+backend's tail-call pass does not see it. The emitted JavaScript is
+`eq(x, y) && eqFrom$(index + 1, a, b)`, one JS frame per element. Two equal
+arrays, `--optimize`, node 22:
+
+| elements | `==` | `compare` |
+|---|---|---|
+| 5,000 | `True` | `EQ` |
+| 9,000 | **`RangeError: Maximum call stack size exceeded`** | `EQ` |
+| 1,000,000 | crashes | `EQ` |
+
+`Ord (Array a)`'s `compareFrom` is fine to a million, because its recursive
+calls sit in `when` branches, which *are* tail positions. Writing `eqFrom`'s
+body the same way —
+
+```gren
+if eq x y then
+    eqFrom (index + 1) a b
+
+else
+    False
+```
+
+— makes `==` work on a million elements, and it is the only change needed. The
+prototype carries it.
+
+**This is a fork regression, not an upstream bug.** In stock Gren `==` on an
+array is `_Utils_cmp`, a loop in `Utils.js`; D2's instances replaced it with the
+Geng `eqFrom` (`m1b-classes.md`), and nothing since has compared two arrays that
+long. Nothing in the corpus does either, which is why no gate caught it. §AR9's
+step 2 adds the case.
+
+### AR5.3 · The crash arrived as the wrong error
+
+The first run of the benchmark did not report a `RangeError`. It reported
+
+```
+Error: extern Stream.writeWith: the implementation completed more than once
+```
+
+`Ext/Stream.js`'s `write` is
+
+```js
+writer.ready
+  .then(() => { … })
+  .then(() => { succeed(stream); })
+  .catch((err) => { fail(cancelled(…)); });
+```
+
+so anything the program throws *after* `succeed` — which is where the rest of
+the program runs, since `succeed` resumes the task — is caught by that `.catch`
+and turned into a second completion. D193's guard then reports the second
+completion, and the original error is gone. `closeWritable` has the same shape.
+
+The fix is to let `succeed` run outside the chain the `.catch` covers (a
+`.then(onFulfilled, onRejected)` pair, or a `.catch` before the success step).
+It is `core`'s, it is the fork's own (§H17 ported this file), and it is
+registered as an open item; a decode of what the program actually did wrong is
+worth more than a tidy rethrow.
+
+### AR5.4 · `Array.repeat -1` crashes, and that is upstream's
+
+`Array.initialize n offset fn` is `_Array_initialize`, whose first line is
+`new Array(size)`. With a negative `size` that throws
+`RangeError: Invalid array length`, so `Array.repeat -1 x` and
+`Array.initialize -1 0 fn` crash the program. `Array.gren` documents
+`initialize` as "an array of `n` elements" and puts no floor under `n`, and
+`repeat` passes its argument through untouched.
+
+The prototype answers `[]`, because its loop is `if lt len 1 then []`. Nothing
+in the corpus builds an array of negative length, which is why nothing caught it.
+
+**`Gren/Kernel/Array.js` is byte-identical to upstream's** — `git diff
+origin/main...geng` over that file is empty — so this is stock Gren's too.
+No issue is open on it (`gh issue list` over `gren-lang/core`, searched for
+`initialize`, `repeat` and the message), and
+`docs/upstream/core-array-initialize-negative-count-crashes.md` is written for
+review. §AR9's step 2 puts the rows in the corpus, where `stock-gren` runs them
+too.
+
+## AR6 · Sorting is where Geng loses
+
+`sort`, `sortBy` and `sortWith` are `.toSorted(comparator)` on the kernel, which
+is V8's TimSort: a merge sort that finds existing runs, switches to insertion
+sort on short ones, and does its comparisons in C++ with one JS call per
+comparison. The prototype's `sortWith` is a **stable bottom-up merge sort** over
+two transients — `tr_from_array` twice, then passes of width 1, 2, 4, … merging
+from one into the other with `tr_get` and `tr_set`. It is the first and only
+caller of `tr_get`, `tr_set` and `tr_length`, which is the reason C7 put them
+there.
+
+| row | kernel | prototype | |
+|---|---|---|---|
+| `sort` of 100,000 shuffled `Int` | 69 ms | 125 | 1.8× |
+| `sortWith` (flipped `compare`) of the same | 76 | 132 | 1.7× |
+| `sort` of 100,000 **already sorted** `Int` | 13 | 101 | **7.8×** |
+| `sortBy String.count` of 100,000 strings | 30 | 187 | **6.2×** |
+
+Two of those four are the same story: **TimSort sees order and the merge sort
+does not**. An already-sorted array is one linear scan for TimSort and the full
+log n passes for the prototype. `sortBy` is the same effect — the keys are
+string lengths, so long runs of equal keys are already in order — plus one extra
+closure per comparison, since `sortBy` is `sortWith (\x y -> compare (toKey x)
+(toKey y))` in both.
+
+A **natural merge sort** — start each pass by extending the run that is already
+there — would take the sorted row back to about one pass, at the cost of more
+Geng in `Array`. It is a change to `Array.gren`, not to the table, so it can
+happen whenever a profile asks for it. §AR8.3 asks whether to do it now.
+
+What makes this affordable is §AR1.1: **13 sort sites in the whole tree**, none
+of them in a loop. The formatter's two are per-module symbol ordering, and
+`core`'s one runs only when a parse has already failed.
+
+## AR7 · What the port costs, row by row and whole program
+
+`bench/arrays/run.sh`, medians of five runs, node 22.23.2, `--optimize`, the two
+builds run one after the other in each round. Every row printed the same check
+value in both builds on every run.
+
+| row | kernel | prototype | |
+|---|---|---|---|
+| `foldl` over 1,000,000 | 28 ms | 26 | **0.93** |
+| `get` in a loop × 1,000,000 | 100 | 96 | 0.96 |
+| `mapAndKeepJust` × 1,000,000 | 113 | 107 | 0.95 |
+| `flatten` of 1,000 × 1,000 | 123 | 109 | 0.89 |
+| `mapAndFlatten` × 100,000 | 26 | 25 | 0.96 |
+| `intersperse` of 100,000 | 56 | 28 | **0.50** |
+| `pushLast` in a loop × 10,000 | 103 | 96 | 0.93 |
+| `pushFirst` in a loop × 10,000 | 102 | 97 | 0.95 |
+| `popFirst` in a loop × 10,000 | 105 | 104 | 0.99 |
+| `Builder.pushLast` × 1,000,000 | 128 | 107 | **0.84** |
+| `set` in a loop × 20,000 | 40 | 39 | 0.97 |
+| `removeMany` × 5,000 | 28 | 29 | 1.04 |
+| `slice`, `prepend` of 1,000,000 | 16, 36 | 16, 36 | 1.00 |
+| `compare` of two equal 100,000 | 15 | 14 | 0.93 |
+| `==` of two equal 5,000 × 100 | 34 | 18 | **0.53** |
+| `keepIf` × 1,000,000 | 70 | 79 | 1.13 |
+| `indexedFoldl` × 1,000,000 | 29 | 33 | 1.14 |
+| `Builder.append`, 1,000 × 1,000 | 94 | 113 | 1.20 |
+| `partition` of 10,000 | 45 | 55 | 1.22 |
+| `map2` × 100,000 | 14 | 18 | 1.29 |
+| `any`, matching last, × 1,000,000 | 56 | 82 | 1.46 |
+| `indexedMap` × 1,000,000 | 86 | 136 | 1.58 |
+| `map` × 1,000,000 | 74 | 119 | 1.61 |
+| `initialize` × 1,000,000 | 42 | 70 | 1.67 |
+| `foldr` × 1,000,000 | 27 | 50 | 1.85 |
+| `findFirst`, matching last, × 1,000,000 | 42 | 87 | 2.07 |
+| `reverse` × 1,000,000 | 46 | 110 | 2.39 |
+| the four sort rows | | | 1.7–7.8× (§AR6) |
+
+The shape of it: **a Geng loop that only reads is as fast as the kernel or
+faster** — `foldl`, `get`, `popFirst`, `compare` — because the kernel's version
+calls the element function through `A2` and the Geng one calls it directly, and
+because `arr_get` is `a[i]`. **A Geng loop that builds pays 1.1 to 2.4×**, since
+`.map`, `.toReversed`, `.filter` and `new Array(n)` are a native copy and a
+transient push is a call. The transient itself is *faster* than the kernel's
+builder (0.84), and `intersperse` and `==` are faster for a reason of their own:
+`pushFirst` is one `concat` where the kernel spliced, and `eqFrom` is the
+tail-call shape of §AR5.2.
+
+### AR7.1 · Three whole programs
+
+The rows above are `Array` with nothing else in the program. These three are
+real ones, and they are where the answer is:
+
+| program | kernel | prototype | |
+|---|---|---|---|
+| `geng fmt --check` over `core`'s 43 modules | 2,374 ms | 2,448 | **+3%** |
+| `wire-codec` `read` of 178 `.corepb` files, 5 passes | 7,314 | 7,539 | +3% |
+| `wire-codec` `canonical` of the same | 6,474 | 6,498 | +0.4% |
+| `wire-codec` `decode` of the same | 2,839 | 2,837 | 0% |
+
+**The formatter is the array-heaviest program in the tree** — 937 `Array.*`
+call sites, more than everything else put together (§AR1.1) — and it costs 3%.
+It also printed **the same 43 lines** in both builds, so this is a differential
+as well as a timing.
+
+## AR8 · The questions
+
+1. **The table is C13's thirteen, unchanged**: `arr_length`, `arr_get`,
+   `arr_set`, `arr_slice`, `arr_append`, `arr_insert`, `arr_remove`, and
+   `tr_new`, `tr_from_array`, `tr_push`, `tr_set`, `tr_get`, `tr_to_array` with
+   `tr_length` (§AR2). *Leaning: yes*, with nothing added and nothing retired.
+   The prototype needed every one, which neither `str_` nor `bytes_` could say.
+2. **Every traversal and every constructor is a Geng loop** over `arr_get` into
+   a transient — no `map`, `fold` or `filter` primitive, and no intrinsic
+   (§AR7). *Leaning: yes.* A reading loop is at or below the kernel's time, a
+   building one is 1.1 to 2.4×, and the three whole programs are 0 to 3%.
+3. **Sorting is a Geng stable merge sort**, with no `arr_sort_with` primitive
+   (§AR6). *Leaning: yes*, and **without** natural-run detection for now: 1.7 to
+   1.8× on unsorted input is the honest number, 7.8× on sorted input is the
+   worst, and there are 13 cold sort sites in the tree. If a profile of the
+   formatter or of M2's backend puts a sort in its top rows, run detection is a
+   change to `Array.gren` alone.
+4. **The public index rules move into Geng** — negative indices, clamping,
+   crossed slice bounds — and the primitives keep C13's in-range precondition
+   (§AR3). *Leaning: yes*, pinned by a corpus case of the 321 lines the
+   prototype and the kernel already agree on.
+5. **The transient's home**: an internal `Array.Transient` (D221's precedent)
+   holding the type and the five operations that do not mention `Array`, with
+   `tr_from_array` and `tr_to_array` declared privately in `Array` and
+   `Array.Builder`, and `Array.Builder` keeping its name, its five exposed
+   functions and its documentation, with `Builder a` a `type alias` for the
+   transient. *Leaning: yes.* C7 also wants the public type renamed and given
+   `set`, `get` and `length`; that is a published API change, and the leaning is
+   to leave it to item 4's package shape rather than do it here.
+6. **`Eq (Array a)`'s stack overflow is fixed as part of this group** (§AR5.2),
+   by writing the recursion in tail position, with a corpus case that compares
+   two 100,000-element arrays. *Leaning: yes.* It is a fork regression against
+   stock's kernel loop, and `Array` is where it lives.
+7. **A negative count answers `[]`** rather than crashing (§AR5.4), for
+   `initialize` and `repeat`. *Leaning: yes*, with the rows in the same corpus
+   case and the upstream report left for review.
+8. **`Ext/Stream.js`'s `.catch` stops covering `succeed`** (§AR5.3), so that an
+   exception raised after a write is reported as itself. *Leaning: yes, in this
+   group*, because it cost an hour of this survey and it will cost the next one
+   the same. It is the fork's own file, and upstream's version of the same
+   defect is already filed as `core#142`.
+
+## AR9 · The steps, once §AR8 is settled
+
+1. **The two bug fixes first**, since neither depends on the table:
+   `Eq (Array a)`'s tail call (§AR5.2) and `Ext/Stream.js`'s `.catch`
+   (§AR5.3), each with the case that would have caught it.
+2. **A corpus case recorded against the kernel**, as every group before it did:
+   `accept/array-edges`, the 321 lines of §AR3's probe
+   (`bench/arrays/edges/src/Edges.gren`), plus the negative-count rows of
+   §AR5.4 and the large-array `==` and `compare` of §AR5.2. Recorded *before*
+   `Array.js` is deleted, so the kernel is the oracle.
+3. **The table and the types**: `Canonicalize.Prim` types for the thirteen,
+   `Generate.CoreJS.Prim`'s JavaScript, and the helpers a primitive that names
+   an argument twice needs — as `_ArrayPrim_*`, not `_Array_*`, since the kernel
+   file still defines those while both exist (§BY12.2's lesson).
+4. **`Array`, `Array.Builder` and `Array.Transient` in Geng**, from
+   `bench/arrays/prototype.patch` with the kernel calls replaced by the
+   primitives, `Array.js` deleted, and `Debug.js`'s `_Array_Builder` branch
+   deleted with it — nothing can reach it, because `Debug.log` needs an
+   `Inspect` witness (D158) and `Builder a` has no instance.
+5. **`bench/arrays/run.sh` re-run** against the built group, and the formatter's
+   and codec's output compared line for line, as §AR7.1 did.
+
+## AR10 · Corpus and benchmarks
+
+| | holds |
+|---|---|
+| `accept/array-edges` (new, step 2) | §AR3's 321 index-rule lines, §AR5.4's negative counts, §AR5.2's large `==` and `compare` |
+| the corpus as it stands | 133 case-runs, all passing against the prototype already |
+| `geng fmt --check` over `core` | the same 43 lines from both builds |
+| `harness/wire-codec` | the same answers, and §AR7.1's timings |
+| `bench/arrays/run.sh` | §AR6's and §AR7's tables, re-run against the built primitives |
+
+`bench/arrays/` holds this survey's measurements: `prototype.patch` is the
+prototype as a diff against `core` at `80a0c04`, `src/Bench.gren` the rows of
+§AR7, `edges/src/Edges.gren` the probe of §AR3, and `run.sh` builds and times
+all of it, including the front-end bundle.

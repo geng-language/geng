@@ -1,0 +1,120 @@
+module Edges exposing (main)
+
+{-| Every index rule `Array`'s public API has and C13's primitives do not
+(`m1b-arr-prim.md` §AR3): a negative index, an index past either end, a slice
+whose bounds cross, a splice that removes more than is there, and the sizes at
+which a build is empty. Run against the kernel and against the prototype; the
+two outputs must be identical, line for line.
+
+This is the shape `accept/array-edges` takes in §AR9's step 2.
+-}
+
+import Node
+import Stream
+import Task
+
+
+show : Array Int -> String
+show array =
+    "[" ++ String.join "," (Array.map String.fromInt array) ++ "]"
+
+
+maybe : Maybe Int -> String
+maybe m =
+    when m is
+        Just value ->
+            String.fromInt value
+
+        Nothing ->
+            "-"
+
+
+three : Array Int
+three =
+    [ 10, 20, 30 ]
+
+
+indices : Array Int
+indices =
+    [ -5, -4, -3, -1, 0, 1, 2, 3, 4 ]
+
+
+counts : Array Int
+counts =
+    [ -1, 0, 1, 2, 5 ]
+
+
+lines : Array String
+lines =
+    Array.mapAndFlatten (\index -> [ "get " ++ String.fromInt index ++ " = " ++ maybe (Array.get index three) ]) indices
+        ++ Array.mapAndFlatten (\index -> [ "set " ++ String.fromInt index ++ " = " ++ show (Array.set index 99 three) ]) indices
+        ++ Array.mapAndFlatten (\index -> [ "update " ++ String.fromInt index ++ " = " ++ show (Array.update index (\x -> x + 1) three) ]) indices
+        ++ Array.mapAndFlatten (\index -> [ "insert " ++ String.fromInt index ++ " = " ++ show (Array.insert index 99 three) ]) indices
+        ++ Array.mapAndFlatten (\index -> [ "remove " ++ String.fromInt index ++ " = " ++ show (Array.remove index three) ]) indices
+        ++ Array.mapAndFlatten
+            (\index ->
+                Array.map
+                    (\count -> "removeMany " ++ String.fromInt index ++ " " ++ String.fromInt count ++ " = " ++ show (Array.removeMany index count three))
+                    counts
+            )
+            indices
+        ++ Array.mapAndFlatten
+            (\index ->
+                Array.map
+                    (\count -> "splice " ++ String.fromInt index ++ " " ++ String.fromInt count ++ " [7,8] = " ++ show (Array.splice index count [ 7, 8 ] three))
+                    counts
+            )
+            indices
+        ++ Array.mapAndFlatten
+            (\index ->
+                Array.map
+                    (\count -> "splice " ++ String.fromInt index ++ " " ++ String.fromInt count ++ " [] = " ++ show (Array.splice index count [] three))
+                    counts
+            )
+            indices
+        ++ Array.mapAndFlatten
+            (\from ->
+                Array.map
+                    (\to -> "slice " ++ String.fromInt from ++ " " ++ String.fromInt to ++ " = " ++ show (Array.slice from to three))
+                    indices
+            )
+            indices
+        ++ Array.mapAndFlatten (\index -> [ "setMany " ++ String.fromInt index ++ " [7,8] = " ++ show (Array.setMany index [ 7, 8 ] three) ]) indices
+        ++ Array.mapAndFlatten (\index -> [ "insertMany " ++ String.fromInt index ++ " [7,8] = " ++ show (Array.insertMany index [ 7, 8 ] three) ]) indices
+        ++ Array.mapAndFlatten (\n -> [ "takeFirst " ++ String.fromInt n ++ " = " ++ show (Array.takeFirst n three), "takeLast " ++ String.fromInt n ++ " = " ++ show (Array.takeLast n three), "dropFirst " ++ String.fromInt n ++ " = " ++ show (Array.dropFirst n three), "dropLast " ++ String.fromInt n ++ " = " ++ show (Array.dropLast n three) ]) counts
+        -- `counts` without the -1: `Array.initialize -1` and `Array.repeat -1`
+        -- are `new Array(-1)` on the kernel, which throws (§AR5.4).
+        ++ Array.mapAndFlatten (\n -> [ "initialize " ++ String.fromInt n ++ " = " ++ show (Array.initialize n 5 identity), "repeat " ++ String.fromInt n ++ " = " ++ show (Array.repeat n 1) ]) [ 0, 1, 2, 5 ]
+        ++ [ "range 3 6 = " ++ show (Array.range 3 6)
+           , "range 3 3 = " ++ show (Array.range 3 3)
+           , "range 6 3 = " ++ show (Array.range 6 3)
+           , "empty get 0 = " ++ maybe (Array.get 0 [])
+           , "empty popFirst = " ++ (when Array.popFirst [] is
+                                        Just _ -> "something"
+                                        Nothing -> "-"
+                                    )
+           , "empty first/last = " ++ maybe (Array.first []) ++ "/" ++ maybe (Array.last [])
+           , "sortWith equal keys keeps order = " ++ show (Array.map (\r -> r.tag) (Array.sortWith (\a b -> compare a.key b.key) (Array.indexedMap (\i x -> { key = modBy 3 x, tag = i }) [ 5, 4, 3, 2, 1, 0, 8, 7, 6 ])))
+           , "sort of duplicates = " ++ show (Array.sort [ 3, 1, 3, 1, 2 ])
+           , "flatten of empties = " ++ show (Array.flatten [ [], [], [ 1 ], [] ])
+           , "intersperse of one = " ++ show (Array.intersperse 0 [ 1 ])
+           , "map2 of unequal = " ++ show (Array.map2 (+) [ 1, 2, 3 ] [ 10, 20 ])
+           , "map3 of unequal = " ++ show (Array.map3 (\a b c -> a + b + c) [ 1, 2, 3 ] [ 10, 20 ] [ 100, 200, 300, 400 ])
+           , "prepend/append = " ++ show (Array.prepend [ 1 ] [ 2 ]) ++ " " ++ show (Array.append [ 1 ] [ 2 ])
+           , "findFirst/findLast miss = " ++ (when Array.findFirst (\x -> x > 100) three is
+                                                Just _ -> "something"
+                                                Nothing -> "-"
+                                             )
+           ]
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (Stream.writeLineAsBytes (String.join "\n" lines) env.stdout
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )

@@ -3859,6 +3859,49 @@ referenced rather than repeated.
       micro-row lands where the prototype's did or better, the failing decode 56
       times faster. The group is finished; the next groups are `arr_` and `tr_`
       (D195).*
+      *`arr_` and `tr_` are surveyed, 2026-09-15 (`docs/m1b-arr-prim.md`
+      §AR1–§AR10), over a prototype of `Array`, `Array.Builder` and an internal
+      `Array.Transient` in Geng that passes all 133 corpus case-runs, agrees
+      with the kernel on 321 index-rule lines, and makes `geng fmt` — 937
+      `Array` call sites, the array-heaviest program in the tree — print the
+      same 43 lines 3% slower. The table is C13's thirteen with nothing added
+      or retired, the first group of which that is true. A reading loop in Geng
+      is at or below the kernel's time and a building one is 1.1 to 2.4×;
+      sorting is 1.7 to 1.8× unsorted and 7.8× on an already-sorted array,
+      because V8's TimSort finds runs and a plain merge sort does not. Two
+      defects turned up on the way: `==` on an array of 9,000 elements is a
+      stack overflow, since `eqFrom`'s recursion sits under `&&` and so is not
+      a tail call (a fork regression against stock's kernel loop, fixed by
+      writing it as an `if`), and `Array.repeat -1` crashes on `new Array(-1)`,
+      which is upstream's and is written up for review. §AR8's eight questions
+      await Gilbert; nothing is built.*
+- [ ] **`==` on two arrays of 9,000 elements is a stack overflow.**
+      `Eq (Array a)`'s `eqFrom` recurses under `&&` — `eq x y && eqFrom (index
+      + 1) a b` — and `&&` is an expression, so the call is not in tail
+      position and the backend's tail-call pass does not see it. The emitted
+      JavaScript is one frame per element, and two equal 9,000-element arrays
+      raise `RangeError: Maximum call stack size exceeded` under `--optimize`
+      on node 22. `Ord (Array a)`'s `compareFrom` is fine to a million, because
+      its recursive calls sit in `when` branches. Found 2026-09-15 by the
+      `arr_` survey (`m1b-arr-prim.md` §AR5.2), which carries the fix in its
+      prototype: writing the body as `if eq x y then eqFrom … else False`
+      makes `==` work on a million elements, and nothing else changes. **It is
+      a fork regression** — stock compares arrays with `_Utils_cmp`, a loop in
+      `Utils.js`, and D2's instances replaced it. No corpus case compares two
+      arrays that long, which is why no gate caught it. §AR9's step 1 fixes it
+      with the case.
+- [ ] **`Ext/Stream.js` reports an exception raised after a write as
+      "the implementation completed more than once".** `write`'s promise chain
+      is `.then(… succeed(stream) …).catch(err => fail(…))`, so anything the
+      program throws after `succeed` — which is where the rest of the program
+      runs — is caught by that `.catch` and turned into a second completion.
+      D193's guard then reports the second completion and the original error is
+      gone; `closeWritable` has the same shape. Found 2026-09-15 by the `arr_`
+      survey (§AR5.3), where it hid a `RangeError` for an hour. Upstream's
+      version of the same defect is filed as `core#142`
+      (`core-stream-write-swallows-exceptions.md`), but this file is the fork's
+      own, ported in §H17, so the fix is ours to make: let `succeed` run
+      outside what the `.catch` covers. §AR9's step 1.
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

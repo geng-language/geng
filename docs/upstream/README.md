@@ -48,6 +48,7 @@ corpus entry changes colour on its own.
 | `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | not yet filed |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | not yet filed |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | not yet filed |
+| `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | not yet filed |
 
 All thirty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Twenty-one have been filed. Two were already

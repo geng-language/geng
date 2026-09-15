@@ -1,0 +1,1218 @@
+diff --git a/src/Array.gren b/src/Array.gren
+index 3e70767..62964a6 100644
+--- a/src/Array.gren
++++ b/src/Array.gren
+@@ -51,6 +51,7 @@ functions to help you work with them.
+ 
+ import Basics exposing (..)
+ import Maybe exposing (Maybe(..))
++import Array.Transient as T exposing (Transient)
+ import Gren.Kernel.Array
+ 
+ 
+@@ -79,8 +80,12 @@ In the above example, we create an array containing 3 integers
+ starting at 5.
+ -}
+ initialize : Int -> Int -> (Int -> a) -> Array a
+-initialize =
+-    Gren.Kernel.Array.initialize
++initialize len offset fn =
++    if lt len 1 then
++        []
++
++    else
++        transientToArray (initializeHelp fn offset 0 len (T.new len))
+ 
+ 
+ {-| Create an array with `n` copies of a value:
+@@ -123,8 +128,12 @@ So `map func [ a, b, c ]` is the same as `[ func a, func b, func c ]`
+ 
+ -}
+ map : (a -> b) -> Array a -> Array b
+-map =
+-    Gren.Kernel.Array.map
++map fn array =
++    let
++        len =
++            unsafeLength array
++    in
++    transientToArray (mapHelp fn array 0 len (T.new len))
+ 
+ 
+ {-| Same as `map` but the function is also applied to the index of each element.
+@@ -133,8 +142,12 @@ map =
+ 
+ -}
+ indexedMap : (Int -> a -> b) -> Array a -> Array b
+-indexedMap =
+-    Gren.Kernel.Array.indexedMap
++indexedMap fn array =
++    let
++        len =
++            unsafeLength array
++    in
++    transientToArray (indexedMapHelp fn array 0 len (T.new len))
+ 
+ 
+ {-| Reduce the array from the left.
+@@ -149,16 +162,16 @@ So `foldl step state [ 1, 2, 3 ]` is like saying:
+         |> step 3
+ -}
+ foldl : (a -> b -> b) -> b -> Array a -> b
+-foldl =
+-    Gren.Kernel.Array.foldl
++foldl fn acc array =
++    foldlHelp fn acc array 0 (unsafeLength array)
+ 
+ 
+ {-| Reduce the array from the right. Same as `foldl` but
+ the execution order is reversed.
+ -}
+ foldr : (a -> b -> b) -> b -> Array a -> b
+-foldr =
+-    Gren.Kernel.Array.foldr
++foldr fn acc array =
++    foldrHelp fn acc array (add (unsafeLength array) -1)
+ 
+ 
+ {-| Reduce the array from the left. The reducing function is 
+@@ -168,8 +181,8 @@ passed the index of the current value.
+ 
+ -}
+ indexedFoldl : (Int -> a -> b -> b) -> b -> Array a -> b
+-indexedFoldl =
+-    Gren.Kernel.Array.indexedFoldl
++indexedFoldl fn acc array =
++    indexedFoldlHelp fn acc array 0 (unsafeLength array)
+ 
+ 
+ {-| Reduce the array from the right. The reducing function
+@@ -177,8 +190,8 @@ is passed the index of the current value. Same as `indexedFoldl`
+ but the execution order is reversed.
+ -}
+ indexedFoldr : (Int -> a -> b -> b) -> b -> Array a -> b
+-indexedFoldr =
+-    Gren.Kernel.Array.indexedFoldr
++indexedFoldr fn acc array =
++    indexedFoldrHelp fn acc array (add (unsafeLength array) -1)
+ 
+ 
+ {-| Keep values that pass the test.
+@@ -187,16 +200,24 @@ indexedFoldr =
+ 
+ -}
+ keepIf : (a -> Bool) -> Array a -> Array a
+-keepIf =
+-    Gren.Kernel.Array.filter
++keepIf fn array =
++    let
++        len =
++            unsafeLength array
++    in
++    transientToArray (keepIfHelp fn array 0 len (T.new len))
+ 
+ {-| Same as `keepIf` but the test is also applied to the index of each element.
+ 
+     indexedKeepIf (\idx val -> idx + val > 4) [ 1, 2, 3, 4 ] == [ 3, 4 ]
+ -}
+ indexedKeepIf : (Int -> a -> Bool) -> Array a -> Array a
+-indexedKeepIf =
+-    Gren.Kernel.Array.indexedFilter
++indexedKeepIf fn array =
++    let
++        len =
++            unsafeLength array
++    in
++    transientToArray (indexedKeepIfHelp fn array 0 len (T.new len))
+ 
+ 
+ {-| Remove unwanted results of a map operation.
+@@ -225,8 +246,12 @@ mapAndKeepJust mapper array =
+ 
+ -}
+ reverse : Array a -> Array a
+-reverse =
+-    Gren.Kernel.Array.reverse
++reverse array =
++    let
++        len =
++            unsafeLength array
++    in
++    transientToArray (reverseHelp array (add len -1) (T.new len))
+ 
+ 
+ -- QUERY
+@@ -253,6 +278,14 @@ length =
+     Gren.Kernel.Array.length
+ 
+ 
++{-| `arr_length`, which `length` is, under a name the helpers can call without
++going through the exposed one.
++-}
++unsafeLength : Array a -> Int
++unsafeLength =
++    Gren.Kernel.Array.length
++
++
+ {-| Retrieve the element at a given index, or `Nothing` if the index is out of bounds.
+ A negative index looks up an element in reverse from the end of the array.
+ 
+@@ -262,8 +295,23 @@ A negative index looks up an element in reverse from the end of the array.
+ 
+ -}
+ get : Int -> Array a -> Maybe a
+-get =
+-    Gren.Kernel.Array.get
++get index array =
++    let
++        len =
++            unsafeLength array
++
++        actual =
++            if lt index 0 then
++                add len index
++
++            else
++                index
++    in
++    if lt actual 0 || not (lt actual len) then
++        Nothing
++
++    else
++        Just (unsafeGet array actual)
+ 
+ 
+ {-| Find the first value that passes the test.
+@@ -272,8 +320,8 @@ get =
+ 
+ -}
+ findFirst : (a -> Bool) -> Array a -> Maybe { index : Int, value : a }
+-findFirst =
+-    Gren.Kernel.Array.findFirst
++findFirst fn array =
++    findFirstHelp fn array 0 (unsafeLength array)
+ 
+ 
+ {-| Find the last value that passes the test.
+@@ -282,8 +330,8 @@ findFirst =
+ 
+ -}
+ findLast : (a -> Bool) -> Array a -> Maybe { index : Int, value : a }
+-findLast =
+-    Gren.Kernel.Array.findLast
++findLast fn array =
++    findLastHelp fn array (add (unsafeLength array) -1)
+ 
+ 
+ {-| Figure out whether an array contains a value.
+@@ -400,8 +448,23 @@ Passing a negative index means you want to replace an element counting backwards
+ 
+ -}
+ set : Int -> a -> Array a -> Array a
+-set =
+-    Gren.Kernel.Array.set
++set index value array =
++    let
++        len =
++            unsafeLength array
++
++        actual =
++            if lt index 0 then
++                add len index
++
++            else
++                index
++    in
++    if lt actual 0 || not (lt actual len) then
++        array
++
++    else
++        Gren.Kernel.Array.set array actual value
+ 
+ 
+ {-| This function works just like [set](#set) except it takes in an array of values to set, allowing you
+@@ -447,7 +510,7 @@ end (positive index).
+ -}
+ insert : Int -> a -> Array a -> Array a
+ insert index value array =
+-    Gren.Kernel.Array.splice1 index 0 value array
++    Gren.Kernel.Array.insert array (spliceStart index (unsafeLength array)) value
+ 
+ 
+ {-| This function works just like [insert](#insert) but allows you to insert multiple
+@@ -484,8 +547,27 @@ to remove.
+ 
+ -}
+ removeMany : Int -> Int -> Array a -> Array a
+-removeMany =
+-    Gren.Kernel.Array.splice0
++removeMany index toRemove array =
++    let
++        len =
++            unsafeLength array
++
++        start =
++            spliceStart index len
++
++        count =
++            clamp 0 (subtract len start) toRemove
++    in
++    if count == 0 then
++        array
++
++    else if count == 1 then
++        Gren.Kernel.Array.remove array start
++
++    else
++        Gren.Kernel.Array.append
++            (Gren.Kernel.Array.slice array 0 start)
++            (Gren.Kernel.Array.slice array (add start count) len)
+ 
+ 
+ {-| Add a value to the start of the array.
+@@ -496,7 +578,7 @@ removeMany =
+ -}
+ pushFirst : a -> Array a -> Array a
+ pushFirst value array =
+-    Gren.Kernel.Array.splice1 0 0 value array
++    Gren.Kernel.Array.append [ value ] array
+ 
+ 
+ {-| Add a value to the end of the array.
+@@ -507,7 +589,7 @@ pushFirst value array =
+ -}
+ pushLast : a -> Array a -> Array a
+ pushLast value array =
+-    Gren.Kernel.Array.splice1 (length array) 0 value array
++    Gren.Kernel.Array.append array [ value ]
+ 
+ 
+ {-| Allows you to perform multiple modifications in a single operation. Splice takes an index
+@@ -528,8 +610,24 @@ beginning (negative index) or at the end (positive index).
+ 
+ -}
+ splice : Int -> Int -> Array a -> Array a -> Array a
+-splice =
+-    Gren.Kernel.Array.spliceN
++splice index toRemove values array =
++    let
++        len =
++            unsafeLength array
++
++        start =
++            spliceStart index len
++
++        count =
++            clamp 0 (subtract len start) toRemove
++    in
++    if unsafeLength values == 0 then
++        removeMany start count array
++
++    else
++        Gren.Kernel.Array.append
++            (Gren.Kernel.Array.append (Gren.Kernel.Array.slice array 0 start) values)
++            (Gren.Kernel.Array.slice array (add start count) len)
+ 
+ 
+ -- COMBINE
+@@ -566,8 +664,8 @@ append fst second =
+ 
+ -}
+ flatten : Array (Array a) -> Array a
+-flatten =
+-    Gren.Kernel.Array.flat
++flatten arrays =
++    transientToArray (flattenHelp arrays 0 (unsafeLength arrays) (T.new 0))
+ 
+ 
+ {-| Map a given function onto an array, then flatten the resulting array.
+@@ -576,8 +674,8 @@ flatten =
+ 
+ -}
+ mapAndFlatten : (a -> Array b) -> Array a -> Array b
+-mapAndFlatten =
+-    Gren.Kernel.Array.flatMap
++mapAndFlatten fn array =
++    transientToArray (mapAndFlattenHelp fn array 0 (unsafeLength array) (T.new 0))
+ 
+ 
+ {-| Places the given value between all members of the given array.
+@@ -601,8 +699,12 @@ If one array is longer, the extra elements are dropped.
+     map2 (\x y -> { x = x, y = y }) [ 1 ] [ 2 ] == [ { x = 1, y = 2 } ]
+ -}
+ map2 : (a -> b -> result) -> Array a -> Array b -> Array result
+-map2 =
+-    Gren.Kernel.Array.map2
++map2 fn xs ys =
++    let
++        len =
++            min (unsafeLength xs) (unsafeLength ys)
++    in
++    transientToArray (map2Help fn xs ys 0 len (T.new len))
+ 
+ 
+ {-| Combine three arrays, combining them with the given function.
+@@ -611,8 +713,12 @@ If one array is longer, the extra elements are dropped.
+     map3 (\x y z -> { x = x, y = y, z = z }) [ 1 ] [ 2 ] [ 3 ] == [ { x = 1, y = 2, z = 3 } ]
+ -}
+ map3 : (a -> b -> c -> result) -> Array a -> Array b -> Array c -> Array result
+-map3 =
+-    Gren.Kernel.Array.map3
++map3 fn xs ys zs =
++    let
++        len =
++            min (min (unsafeLength xs) (unsafeLength ys)) (unsafeLength zs)
++    in
++    transientToArray (map3Help fn xs ys zs 0 len (T.new len))
+ 
+ 
+ -- DECONSTRUCT
+@@ -653,8 +759,22 @@ In the case of an impossible slice, the empty array is returned.
+ 
+ -}
+ slice : Int -> Int -> Array a -> Array a
+-slice =
+-    Gren.Kernel.Array.slice
++slice from to array =
++    let
++        len =
++            unsafeLength array
++
++        start =
++            sliceBound from len
++
++        end =
++            sliceBound to len
++    in
++    if not (lt start end) then
++        []
++
++    else
++        Gren.Kernel.Array.slice array start end
+ 
+ 
+ {-| Remove the first `n` elements of the array.
+@@ -798,8 +918,16 @@ This is also the most general sort function, allowing you to define any other: `
+ 
+ -}
+ sortWith : (a -> a -> Order) -> Array a -> Array a
+-sortWith =
+-    Gren.Kernel.Array.sortWith
++sortWith fn array =
++    let
++        len =
++            unsafeLength array
++    in
++    if lt len 2 then
++        array
++
++    else
++        transientToArray (sortPasses fn (transientFromArray array) (transientFromArray array) 1 len)
+ 
+ 
+ 
+@@ -846,7 +974,14 @@ eqFrom index a b =
+                     False
+ 
+                 Just y ->
+-                    eq x y && eqFrom (index + 1) a b
++                    -- `eq x y && eqFrom …` reads better and is a stack overflow
++                    -- past about 9,000 elements: `&&` is an expression, so the
++                    -- call under it is not a tail call (§AR5.2).
++                    if eq x y then
++                        eqFrom (index + 1) a b
++
++                    else
++                        False
+ 
+ 
+ compareFrom : Ord a => Int -> Array a -> Array a -> Order
+@@ -872,3 +1007,322 @@ compareFrom index a b =
+ 
+                         order ->
+                             order
++
++
++-- THE PRIMITIVES, AND THE HELPERS OVER THEM
++--
++-- `unsafeGet` is `arr_get`: its index is in range, which every caller here has
++-- checked. `transientFromArray` and `transientToArray` are the two `tr_`
++-- operations that mention `Array`, so they cannot live in `Array.Transient`.
++-- `lt` and `add` are the `Int` primitives, since `<` and `+` on `Int` reach
++-- `Ord Int`'s `compare` (the open item on `Int` comparisons, §O12.6).
++
++
++unsafeGet : Array a -> Int -> a
++unsafeGet =
++    Gren.Kernel.Array.get
++
++
++transientFromArray : Array a -> Transient a
++transientFromArray =
++    Gren.Kernel.Array.trFromArray
++
++
++transientToArray : Transient a -> Array a
++transientToArray =
++    Gren.Kernel.Array.trToArray
++
++
++@prim("i32_lt")
++lt : Int -> Int -> Bool
++
++
++@prim("i32_add")
++add : Int -> Int -> Int
++
++
++@prim("i32_sub")
++subtract : Int -> Int -> Int
++
++
++{-| Where a splice starts: a negative index counts from the end, and an index
++past either end clamps, as `toSpliced` does.
++-}
++spliceStart : Int -> Int -> Int
++spliceStart index len =
++    if lt index 0 then
++        if lt (add len index) 0 then
++            0
++
++        else
++            add len index
++
++    else if lt len index then
++        len
++
++    else
++        index
++
++
++{-| One end of a slice, under `Array.prototype.slice`'s rules.
++-}
++sliceBound : Int -> Int -> Int
++sliceBound index len =
++    if lt index 0 then
++        if lt (add len index) 0 then
++            0
++
++        else
++            add len index
++
++    else if lt len index then
++        len
++
++    else
++        index
++
++
++initializeHelp : (Int -> a) -> Int -> Int -> Int -> Transient a -> Transient a
++initializeHelp fn offset index len acc =
++    if lt index len then
++        initializeHelp fn offset (add index 1) len (T.push acc (fn (add offset index)))
++
++    else
++        acc
++
++
++mapHelp : (a -> b) -> Array a -> Int -> Int -> Transient b -> Transient b
++mapHelp fn array index len acc =
++    if lt index len then
++        mapHelp fn array (add index 1) len (T.push acc (fn (unsafeGet array index)))
++
++    else
++        acc
++
++
++indexedMapHelp : (Int -> a -> b) -> Array a -> Int -> Int -> Transient b -> Transient b
++indexedMapHelp fn array index len acc =
++    if lt index len then
++        indexedMapHelp fn array (add index 1) len (T.push acc (fn index (unsafeGet array index)))
++
++    else
++        acc
++
++
++foldlHelp : (a -> b -> b) -> b -> Array a -> Int -> Int -> b
++foldlHelp fn acc array index len =
++    if lt index len then
++        foldlHelp fn (fn (unsafeGet array index) acc) array (add index 1) len
++
++    else
++        acc
++
++
++foldrHelp : (a -> b -> b) -> b -> Array a -> Int -> b
++foldrHelp fn acc array index =
++    if lt index 0 then
++        acc
++
++    else
++        foldrHelp fn (fn (unsafeGet array index) acc) array (add index -1)
++
++
++indexedFoldlHelp : (Int -> a -> b -> b) -> b -> Array a -> Int -> Int -> b
++indexedFoldlHelp fn acc array index len =
++    if lt index len then
++        indexedFoldlHelp fn (fn index (unsafeGet array index) acc) array (add index 1) len
++
++    else
++        acc
++
++
++indexedFoldrHelp : (Int -> a -> b -> b) -> b -> Array a -> Int -> b
++indexedFoldrHelp fn acc array index =
++    if lt index 0 then
++        acc
++
++    else
++        indexedFoldrHelp fn (fn index (unsafeGet array index) acc) array (add index -1)
++
++
++keepIfHelp : (a -> Bool) -> Array a -> Int -> Int -> Transient a -> Transient a
++keepIfHelp fn array index len acc =
++    if lt index len then
++        let
++            value =
++                unsafeGet array index
++        in
++        keepIfHelp fn array (add index 1) len
++            (if fn value then
++                T.push acc value
++
++             else
++                acc
++            )
++
++    else
++        acc
++
++
++indexedKeepIfHelp : (Int -> a -> Bool) -> Array a -> Int -> Int -> Transient a -> Transient a
++indexedKeepIfHelp fn array index len acc =
++    if lt index len then
++        let
++            value =
++                unsafeGet array index
++        in
++        indexedKeepIfHelp fn array (add index 1) len
++            (if fn index value then
++                T.push acc value
++
++             else
++                acc
++            )
++
++    else
++        acc
++
++
++reverseHelp : Array a -> Int -> Transient a -> Transient a
++reverseHelp array index acc =
++    if lt index 0 then
++        acc
++
++    else
++        reverseHelp array (add index -1) (T.push acc (unsafeGet array index))
++
++
++findFirstHelp : (a -> Bool) -> Array a -> Int -> Int -> Maybe { index : Int, value : a }
++findFirstHelp fn array index len =
++    if lt index len then
++        let
++            value =
++                unsafeGet array index
++        in
++        if fn value then
++            Just { index = index, value = value }
++
++        else
++            findFirstHelp fn array (add index 1) len
++
++    else
++        Nothing
++
++
++findLastHelp : (a -> Bool) -> Array a -> Int -> Maybe { index : Int, value : a }
++findLastHelp fn array index =
++    if lt index 0 then
++        Nothing
++
++    else
++        let
++            value =
++                unsafeGet array index
++        in
++        if fn value then
++            Just { index = index, value = value }
++
++        else
++            findLastHelp fn array (add index -1)
++
++
++flattenHelp : Array (Array a) -> Int -> Int -> Transient a -> Transient a
++flattenHelp arrays index len acc =
++    if lt index len then
++        flattenHelp arrays (add index 1) len (pushAll (unsafeGet arrays index) 0 acc)
++
++    else
++        acc
++
++
++mapAndFlattenHelp : (a -> Array b) -> Array a -> Int -> Int -> Transient b -> Transient b
++mapAndFlattenHelp fn array index len acc =
++    if lt index len then
++        mapAndFlattenHelp fn array (add index 1) len (pushAll (fn (unsafeGet array index)) 0 acc)
++
++    else
++        acc
++
++
++pushAll : Array a -> Int -> Transient a -> Transient a
++pushAll array index acc =
++    if lt index (unsafeLength array) then
++        pushAll array (add index 1) (T.push acc (unsafeGet array index))
++
++    else
++        acc
++
++
++map2Help : (a -> b -> result) -> Array a -> Array b -> Int -> Int -> Transient result -> Transient result
++map2Help fn xs ys index len acc =
++    if lt index len then
++        map2Help fn xs ys (add index 1) len (T.push acc (fn (unsafeGet xs index) (unsafeGet ys index)))
++
++    else
++        acc
++
++
++map3Help : (a -> b -> c -> result) -> Array a -> Array b -> Array c -> Int -> Int -> Transient result -> Transient result
++map3Help fn xs ys zs index len acc =
++    if lt index len then
++        map3Help fn xs ys zs (add index 1) len (T.push acc (fn (unsafeGet xs index) (unsafeGet ys index) (unsafeGet zs index)))
++
++    else
++        acc
++
++
++{-| A bottom-up merge sort: runs of `width` are merged from `src` into `dst`,
++then the two swap, until a run covers the array. Stable, because a merge takes
++from the left run when the two compare `EQ`.
++-}
++sortPasses : (a -> a -> Order) -> Transient a -> Transient a -> Int -> Int -> Transient a
++sortPasses fn src dst width len =
++    if not (lt width len) then
++        src
++
++    else
++        sortPasses fn (mergePass fn src dst 0 width len) src (add width width) len
++
++
++mergePass : (a -> a -> Order) -> Transient a -> Transient a -> Int -> Int -> Int -> Transient a
++mergePass fn src dst lo width len =
++    if not (lt lo len) then
++        dst
++
++    else
++        let
++            mid =
++                min (add lo width) len
++
++            hi =
++                min (add mid width) len
++        in
++        mergePass fn src (mergeRuns fn src dst lo mid mid hi lo) (add lo (add width width)) width len
++
++
++mergeRuns : (a -> a -> Order) -> Transient a -> Transient a -> Int -> Int -> Int -> Int -> Int -> Transient a
++mergeRuns fn src dst i mid j hi out =
++    if lt i mid then
++        if lt j hi then
++            let
++                left =
++                    T.get src i
++
++                right =
++                    T.get src j
++            in
++            when fn right left is
++                LT ->
++                    mergeRuns fn src (T.set dst out right) i mid (add j 1) hi (add out 1)
++
++                _ ->
++                    mergeRuns fn src (T.set dst out left) (add i 1) mid j hi (add out 1)
++
++        else
++            mergeRuns fn src (T.set dst out (T.get src i)) (add i 1) mid j hi (add out 1)
++
++    else if lt j hi then
++        mergeRuns fn src (T.set dst out (T.get src j)) i mid (add j 1) hi (add out 1)
++
++    else
++        dst
+diff --git a/src/Array/Builder.gren b/src/Array/Builder.gren
+index a81d919..204da59 100644
+--- a/src/Array/Builder.gren
++++ b/src/Array/Builder.gren
+@@ -9,64 +9,73 @@ module Array.Builder exposing
+ Unless you have a performance problem, it's recommended to stick with the functions
+ in the `Array` module.
+ 
++In this prototype (`m1b-arr-prim.md`) a `Builder` *is* the `tr_` transient, and
++this module is the public face of it. C7 wants it extended with `set`, `get` and
++`length` and renamed; the survey asks whether that happens here.
++
+ @docs Builder, empty, fromArray, pushLast, append, toArray
+ 
+ -}
+ 
+ import Array exposing (Array)
+-import Basics exposing (Int, clamp)
++import Array.Transient as T
++import Basics exposing (..)
+ import Gren.Kernel.Array
+ 
+ 
+-{-| A `Builder` represents an `Array` under construction. The functionality
+-of this type is intentionally limited. You can only create it, add elements to
+-it and convert it to an `Array`. Any other operation is out of scope. In return,
+-you get a faster way of building `Array`s.
++{-| An `Array` under construction.
+ -}
+-type Builder a =
+-    -- NOTE: Actual implementation in kernel code
+-    Builder
++type alias Builder a =
++    T.Transient a
+ 
+ 
+ {-| Creates a [Builder](#Builder) without any elements.
+ 
+ The `Int` argument lets you specify the amount of elements you expect
+-to end up in the final `Array`. Nothing bad happens if you pass a wrong
+-value, but being exact gives you a tiny bit more performance.
+-
+-In other words: it's ok to pass `0`.
++to end up in the final `Array`.
+ -}
+ empty : Int -> Builder a
+ empty capacity =
+-    -- The ceiling is `Random.maxInt`, written out: importing `Random` for one
+-    -- constant put `Task` and `Platform` above this module, and `String`, which
+-    -- is below both, needs a linear way to build an array.
+-    Gren.Kernel.Array.emptyBuilder (clamp 0 2147483647 capacity)
++    T.new (clamp 0 2147483647 capacity)
+ 
+ 
+ {-| Creates a [Builder](#Builder) based on an existing `Array`.
+ -}
+ fromArray : Array a -> Builder a
+ fromArray =
+-    Gren.Kernel.Array.toBuilder
++    Gren.Kernel.Array.trFromArray
+ 
+ 
+ {-| Add a single element to a [Builder](#Builder).
+ -}
+ pushLast : a -> Builder a -> Builder a
+-pushLast =
+-    Gren.Kernel.Array.pushToBuilder
++pushLast value builder =
++    T.push builder value
+ 
+ 
+ {-| Adds the elements of an `Array` to the end of a [Builder](#Builder).
+ -}
+ append : Array a -> Builder a -> Builder a
+-append =
+-    Gren.Kernel.Array.appendToBuilder
++append array builder =
++    appendHelp array 0 (Array.length array) builder
++
++
++appendHelp : Array a -> Int -> Int -> Builder a -> Builder a
++appendHelp array index len builder =
++    if index < len then
++        appendHelp array (index + 1) len (T.push builder (unsafeGet array index))
++
++    else
++        builder
++
++
++unsafeGet : Array a -> Int -> a
++unsafeGet =
++    Gren.Kernel.Array.get
+ 
+ 
+ {-| Converts a [Builder](#Builder) to an `Array`.
+ -}
+ toArray : Builder a -> Array a
+ toArray =
+-    Gren.Kernel.Array.fromBuilder
++    Gren.Kernel.Array.trToArray
+diff --git a/src/Array/Transient.gren b/src/Array/Transient.gren
+new file mode 100644
+index 0000000..10db374
+--- /dev/null
++++ b/src/Array/Transient.gren
+@@ -0,0 +1,51 @@
++module Array.Transient exposing
++    ( Transient
++    , new
++    , push
++    , set
++    , get
++    , length
++    )
++
++{-| The array transient the `arr_` group's survey proposes (C7's transient,
++`m1b-arr-prim.md`), as a prototype over kernel bindings rather than over
++primitives. It holds no name that mentions `Array`, so `Array` and
++`Array.Builder` can both import it, as `Bytes.Transient` does for the `bt_`
++group (§BY12.2).
++
++A transient is used linearly: each operation answers the transient it was
++given. A non-linear use is correct but copies.
++
++-}
++
++import Basics exposing (Int)
++import Gren.Kernel.Array
++
++
++type Transient a
++    = Transient
++
++
++new : Int -> Transient a
++new =
++    Gren.Kernel.Array.trNew
++
++
++push : Transient a -> a -> Transient a
++push =
++    Gren.Kernel.Array.trPush
++
++
++set : Transient a -> Int -> a -> Transient a
++set =
++    Gren.Kernel.Array.trSet
++
++
++get : Transient a -> Int -> a
++get =
++    Gren.Kernel.Array.trGet
++
++
++length : Transient a -> Int
++length =
++    Gren.Kernel.Array.trLength
+diff --git a/src/Gren/Kernel/Array.js b/src/Gren/Kernel/Array.js
+index f3b52f6..f222acb 100644
+--- a/src/Gren/Kernel/Array.js
++++ b/src/Gren/Kernel/Array.js
+@@ -1,117 +1,30 @@
+ /*
+ 
+-import Gren.Kernel.Utils exposing (cmp)
+-import Basics exposing (EQ, LT)
+ import Maybe exposing (Just, Nothing)
+ 
+ */
+ 
++// The `arr_` and `tr_` primitives as `docs/m1b-arr-prim.md` proposes them, and
++// nothing else. Every other name `Array.gren` had is Geng in this worktree.
++// Each of these is what the primitive's JavaScript would be, with its
++// precondition assumed: an index is in range, and a slice's bounds are ordered.
++
+ var _Array_length = function (array) {
+   return array.length;
+ };
+ 
+-var _Array_initialize = F3(function (size, offset, func) {
+-  var result = new Array(size);
+-
+-  for (var i = 0; i < size; i++) {
+-    result[i] = func(offset + i);
+-  }
+-
+-  return result;
+-});
+-
+-var _Array_get = F2(function (index, array) {
+-  var value = array.at(index);
+-
+-  if (typeof value === "undefined") {
+-    return __Maybe_Nothing;
+-  }
+-
+-  return __Maybe_Just(value);
+-});
+-
+-var _Array_set = F3(function (index, value, array) {
+-  try {
+-    return array.with(index, value);
+-  } catch (e) {
+-    // assuming RangeError
+-    return array;
+-  }
+-});
+-
+-var _Array_splice0 = F3(function (index, toRemove, array) {
+-  return array.toSpliced(index, toRemove);
+-});
+-
+-var _Array_splice1 = F4(function (index, toRemove, toAdd, array) {
+-  return array.toSpliced(index, toRemove, toAdd);
+-});
+-
+-var _Array_spliceN = F4(function (index, toRemove, toAdd, array) {
+-  return array.toSpliced(index, toRemove, ...toAdd);
+-});
+-
+-var _Array_foldl = F3(function (func, acc, array) {
+-  for (var i = 0; i < array.length; i++) {
+-    acc = A2(func, array[i], acc);
+-  }
+-
+-  return acc;
+-});
+-
+-var _Array_foldr = F3(function (func, acc, array) {
+-  for (var i = array.length - 1; i >= 0; i--) {
+-    acc = A2(func, array[i], acc);
+-  }
+-
+-  return acc;
+-});
+-
+-var _Array_indexedFoldl = F3(function (func, acc, array) {
+-  for (var i = 0; i < array.length; i++) {
+-    acc = A3(func, i, array[i], acc);
+-  }
+-
+-  return acc;
+-});
+-
+-var _Array_indexedFoldr = F3(function (func, acc, array) {
+-  for (var i = array.length - 1; i >= 0; i--) {
+-    acc = A3(func, i, array[i], acc);
+-  }
+-
+-  return acc;
+-});
+-
+-var _Array_map = F2(function (func, array) {
+-  return array.map(func);
+-});
+-
+-var _Array_indexedMap = F2(function (func, array) {
+-  return array.map(function (value, index) {
+-    return A2(func, index, value);
+-  });
++// Precondition: 0 <= index < length.
++var _Array_get = F2(function (array, index) {
++  return array[index];
+ });
+ 
+-var _Array_filter = F2(function (func, array) {
+-  return array.filter(func);
++// Precondition: 0 <= index < length.
++var _Array_set = F3(function (array, index, value) {
++  return array.with(index, value);
+ });
+ 
+-var _Array_indexedFilter = F2(function (func, array) {
+-  return array.filter(function (value, index) {
+-    return A2(func, index, value);
+-  });
+-});
+-
+-var _Array_flat = function (array) {
+-  return array.flat();
+-};
+-
+-var _Array_flatMap = F2(function (func, array) {
+-  return array.flatMap(func);
+-});
+-
+-var _Array_slice = F3(function (from, to, array) {
++// Precondition: 0 <= from <= to <= length.
++var _Array_slice = F3(function (array, from, to) {
+   return array.slice(from, to);
+ });
+ 
+@@ -119,76 +32,21 @@ var _Array_append = F2(function (left, right) {
+   return left.concat(right);
+ });
+ 
+-var _Array_reverse = function (array) {
+-  return array.toReversed();
+-};
+-
+-var _Array_findFirst = F2(function (pred, array) {
+-  for (var i = 0; i < array.length; i++) {
+-    var element = array[i];
+-
+-    if (pred(element)) {
+-      return __Maybe_Just({ __$index: i, __$value: element });
+-    }
+-  }
+-
+-  return __Maybe_Nothing;
+-});
+-
+-var _Array_findLast = F2(function (pred, array) {
+-  for (var i = array.length - 1; i >= 0; i--) {
+-    var element = array[i];
+-
+-    if (pred(element)) {
+-      return __Maybe_Just({ __$index: i, __$value: element });
+-    }
+-  }
+-
+-  return __Maybe_Nothing;
+-});
+-
+-var _Array_map2 = F3(function (fn, as, bs) {
+-  var result = [];
+-  var lowestLength = as.length < bs.length ? as.length : bs.length;
+-
+-  for (var i = 0; i < lowestLength; i++) {
+-    result.push(A2(fn, as[i], bs[i]));
+-  }
+-
+-  return result;
+-});
+-
+-var _Array_map3 = F4(function (fn, as, bs, cs) {
+-  var result = [];
+-  var lowestLength = [as.length, bs.length, cs.length].sort()[0];
+-
+-  for (var i = 0; i < lowestLength; i++) {
+-    result.push(A3(fn, as[i], bs[i], cs[i]));
+-  }
+-
+-  return result;
++// Precondition: 0 <= index <= length.
++var _Array_insert = F3(function (array, index, value) {
++  return array.toSpliced(index, 0, value);
+ });
+ 
+-var _Array_sort = function (array) {
+-  return array.toSorted(function (a, b) {
+-    return __Utils_cmp(a, b);
+-  });
+-};
+-
+-var _Array_sortBy = F2(function (fn, array) {
+-  return array.toSorted(function (a, b) {
+-    return __Utils_cmp(fn(a), fn(b));
+-  });
++// Precondition: 0 <= index < length.
++var _Array_remove = F2(function (array, index) {
++  return array.toSpliced(index, 1);
+ });
+ 
+-var _Array_sortWith = F2(function (fn, array) {
+-  return array.toSorted(function (a, b) {
+-    var ord = A2(fn, a, b);
+-    return ord === __Basics_EQ ? 0 : ord === __Basics_LT ? -1 : 1;
+-  });
+-});
++// The transient. `target` is how many elements are live, `finalized` says
++// whether the array has been handed out, which is what makes a non-linear use
++// copy rather than corrupt the value it was taken from (C7).
+ 
+-class _Array_Builder {
++class _Array_Transient {
+   constructor(target, finalized, array) {
+     this.__$target = target;
+     this.__$finalized = finalized;
+@@ -196,18 +54,22 @@ class _Array_Builder {
+   }
+ }
+ 
+-var _Array_emptyBuilder = function (capacity) {
+-  return new _Array_Builder(0, false, new Array(capacity));
++var _Array_trNew = function (capacity) {
++  return new _Array_Transient(0, false, new Array(capacity));
+ };
+ 
+-var _Array_pushToBuilder = F2(function (value, builder) {
+-  var array = builder.__$array;
+-  var target = builder.__$target;
++var _Array_trFromArray = function (array) {
++  return new _Array_Transient(array.length, true, array);
++};
+ 
+-  if (builder.__$finalized) {
++var _Array_trPush = F2(function (transient, value) {
++  var array = transient.__$array;
++  var target = transient.__$target;
++
++  if (transient.__$finalized) {
+     array = array.slice(0, target);
+   } else {
+-    builder.__$finalized = true;
++    transient.__$finalized = true;
+   }
+ 
+   if (target < array.length) {
+@@ -216,31 +78,42 @@ var _Array_pushToBuilder = F2(function (value, builder) {
+     array.push(value);
+   }
+ 
+-  return new _Array_Builder(target + 1, false, array);
++  return new _Array_Transient(target + 1, false, array);
+ });
+ 
+-var _Array_appendToBuilder = F2(function (array, builder) {
+-  var newArray = _Array_fromBuilder(builder);
++// Precondition: 0 <= index < length.
++var _Array_trSet = F3(function (transient, index, value) {
++  var array = transient.__$array;
++  var target = transient.__$target;
+ 
+-  for (var i = 0; i < array.length; i++) {
+-    newArray.push(array[i]);
++  if (transient.__$finalized) {
++    array = array.slice(0, target);
++  } else {
++    transient.__$finalized = true;
+   }
+ 
+-  return new _Array_Builder(newArray.length, false, newArray);
++  array[index] = value;
++
++  return new _Array_Transient(target, false, array);
++});
++
++// Precondition: 0 <= index < length.
++var _Array_trGet = F2(function (transient, index) {
++  return transient.__$array[index];
+ });
+ 
+-var _Array_toBuilder = function (array) {
+-  return new _Array_Builder(array.length, true, array);
++var _Array_trLength = function (transient) {
++  return transient.__$target;
+ };
+ 
+-var _Array_fromBuilder = function (builder) {
+-  var result = builder.__$array;
++var _Array_trToArray = function (transient) {
++  var result = transient.__$array;
+ 
+-  if (builder.__$finalized) {
+-    result = result.slice(0, builder.__$target);
++  if (transient.__$finalized) {
++    result = result.slice(0, transient.__$target);
+   } else {
+-    builder.__$finalized = true;
+-    result.length = builder.__$target;
++    transient.__$finalized = true;
++    result.length = transient.__$target;
+   }
+ 
+   return result;
