@@ -1,8 +1,8 @@
 # `@extern`, and the kernel splicer's deletion
 
 Status: **survey §H1–§H9, written 2026-09-14; §H7 decided the same day as
-D192–D197 (§H10).** Nothing is built. The steps are §H8, and step 1, settling
-§H7 and amending `ffi.md`, is done.
+D192–D197 (§H10).** The steps are §H8. Steps 1–3 are done (§H10–§H12), and
+step 4, the JS backend, had six questions, decided as D198–D203 (§H13, §H14).
 
 This is the **third item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"). `ffi.md` decided the FFI in F1–F8, and F7 decided that
@@ -484,3 +484,152 @@ that way. That is the generator's shape and not a rule, and it ends with step 4.
 **The gates.** All eight pass, in 597 s, and no golden or report moved: no
 corpus program declares an extern, so no dumped module's bytes changed, and
 `wire.py`'s reports count the same 149 modules.
+
+## H13 · Step 4 · The questions D192–D194 did not settle — **DECIDED, 2026-09-14 (D198–D203)**
+
+Step 4 starts from the declared type in Core (`Extern._externBinder` carries
+it) and writes, per extern, a wrapper the JavaScript is called through. Before
+any of it is written, three measurements show that D192–D194 leave six things
+open. Two of them amend a decided row of `ffi.md`.
+
+### H13.1 · What was measured
+
+**An ES module cannot enter the program the generator writes.** The output is
+one classic script, `(function(scope){ 'use strict'; … }(this))`, and the
+`app` sandwich runs it with `node`. Measured on node 22.22.3, the devbox node:
+
+| an implementation file `export function now(succeed, fail) { … }`, reached by | result |
+|---|---|
+| its text placed inside the script | `SyntaxError` at `export` |
+| `require("./ext.mjs")` from the script | loads, `now.length` is 2, since node 22 has `require(esm)` — but only as a file beside the program at run time, and never in a browser |
+| its text inside a function of its own, which returns the names the rows give, the `export` keyword absent | loads, `now.length` is 2 |
+
+F1's "an ES module exporting the named functions" therefore means one of three
+things: the output becomes ES modules with the implementation files shipped
+beside it, the compiler rewrites the file's `import`s and `export`s (a
+JavaScript lexer, and regular-expression literals make that a parser), or the
+file is not an ES module.
+
+**Node's kernel, name by name** (read from all nine files and every call site;
+there are 92 names, not §H1's 87 by regular expression):
+
+| | names |
+|---|---|
+| subscription or effect-manager machinery, which waits for `Source` (D197) | 20 |
+| in scope for step 5 | **72** |
+| … crossing only scalars, `String`, `Bytes`, arrays and handles | 8 |
+| … where JavaScript **builds** a record or custom type, in the result or the error | **60** |
+| … where JavaScript **reads** a record or custom type it is given | 38, 33 of them only a `Path` or a small record of scalars |
+| … taking a function argument | 2, both `Sqlite`'s and pure |
+| … calling back into Gren for a `Task` or `Cmd` | **0**; every such callback is in the 20 |
+| … returning a function | 0 |
+| … taking `{}` as an argument | 0; nine are argument-less `Task` values |
+| … whose error type `x` JavaScript never produces | 10 |
+
+JavaScript also calls Gren module functions nobody passes it (`Dict.foldl`,
+`Dict.fromStringPairs`, `Time.millisToPosix`, `Json.Decode.decodeValue`,
+`Result.isOk`, `Task.perform`) in eight names. Under D192 each becomes Geng
+code around the extern: a `Dict` is flattened to an array before the call, and a
+record is built after it.
+
+**Handles lie today.** `Sqlite.Database`, `FileHandle` and the rest are custom
+types with one dummy constructor (`type Database = Database`) whose runtime value
+is whatever JavaScript object the kernel returned. A `FileHandle` is a record,
+`{ path, fd }`, whose `path` the error paths read.
+
+**`Bytes` is a `DataView`**, not the `Uint8Array` D192 names, and the kernel
+hands a `Buffer`'s memory to Gren as a `DataView` over it without copying
+(`FileSystem.js` lines 109 and 525).
+
+### H13.2 · The consequence for D192
+
+Sixty of seventy-two names build a structured value, so D192's builder is the
+common case, and a builder's result is at a type the implementation cannot name.
+`Time.now`, written as an extern, is
+
+```gren
+@extern(js, "geng_time", "now")
+nowWith : (Int64 -> posix) -> Task x posix
+```
+
+and `Time.now = nowWith millisToPosix`. The extern is only writable if **a type
+variable crosses**, and a type variable is exactly where the wrapper has nothing
+to normalize against. That was not visible from the survey's single example.
+
+### H13.3 · The questions
+
+1. **The implementation file's form.** *Leaning: a script, not an ES module.*
+   `src/Ext/<module>.js` is ordinary JavaScript whose top-level declarations
+   include the names the rows give. The compiler places its text, unaltered,
+   inside a function of its own that returns those names, and checks each is a
+   function of the declared arity when the program loads (F1's table). A host
+   module is `require`d on node and a global in a browser, as the kernel does
+   now. No text is rewritten, which is the difference from the splicer; the
+   program stays one file. F1's convention table is amended. The alternative,
+   ES-module output with the files beside it (Gleam's model), changes every
+   program's shape, the `app` sandwich and an `Html` main, and is packaging's
+   question if it is ever asked.
+2. **How a handle is typed.** *Leaning: `core` gains one opaque type* (named
+   here `Extern.Handle`) with no constructor Geng can use, crossing as any
+   JavaScript value, unnormalized. A package gives it a nominal type by
+   wrapping it, `type Database = Database Handle`, which on JS is one-field and
+   so costs nothing. It replaces the dummy-constructor lie.
+3. **Type variables.** *Leaning: a type variable crosses both ways, unchecked,*
+   and that is stated as F3's second sharp edge: what JavaScript returns at a
+   type variable is believed. §H13.2 is why it cannot be refused. A type
+   variable in a `Task`'s error position that the implementation never produces
+   is the ordinary case (10 names), and `fail` there is its own contract.
+4. **Functions.** *Leaning: in argument position only*, their own parameters and
+   results being crossing types or type variables, adapted to n-ary per D194. No
+   function returns a `Task` into JavaScript and no extern returns a function,
+   until `Source` (item 4) needs one. The census has no in-scope name that
+   wants more. `Time.setInterval`, which takes a `Task` and runs it repeatedly,
+   is a subscription and goes with item 4.
+5. **`Bytes` across the boundary.** *Leaning: a view, not a copy, both ways*: out
+   as a `Uint8Array` over the `DataView`'s memory, in as a `DataView` over the
+   `Uint8Array`'s. The rule stated beside it is that an implementation mutates
+   neither what it is handed nor what it has returned. This is the kernel's
+   practice, and a copy would cost every file read its size again.
+6. **`{}`.** *Leaning: refused as an argument, ignored as a result.* A `Task` is
+   already lazy and an argument-less pure extern is a constant, so a `{}`
+   parameter only adds an argument the implementation must skip; a `{}` result
+   means `succeed()` with nothing, or with anything. F1's example is rewritten
+   (it also returned `Posix`, which D192 already ruled out).
+
+**Decided here, since each follows from a rule already taken:** a boundary
+crash is a thrown `Error` naming the extern and the violated rule, as
+`Debug.todo` throws; an extern's `js` module and name must be JavaScript
+identifiers, checked when it is canonicalized; the project's own `src/Ext`
+files are read with its sources, and a package's are carried in its dependency
+artifact beside the kernel chunks, which moves `cache.py`'s bytes once.
+
+**Found by the census, not verified:** six apparent defects in `node`'s kernel
+(`Sqlite`'s `enableForeignKeySConstraints` misspelling, which ignores the
+option; `FileHandle.metadata`'s annotation against its value; `HttpClient`
+header values that are strings where the type says arrays; `mkdtemp`'s error
+path throwing; `Terminal.init` putting `undefined` into `Bool` and `Int`; and
+`ChildProcess.run`'s `exitCode` taking `null` or a string). Step 5 rewrites each
+of those files, so each is checked, and taken to the tracker if it is real,
+when its file is ported.
+
+## H14 · The decisions, taken 2026-09-14
+
+§H13.3's six leanings were accepted as written by Gilbert.
+
+- **D198** — §H13.3 item 1. A `js` implementation file, `src/Ext/<module>.js`, is
+  a **plain script**, not an ES module. The compiler places its text unaltered
+  inside a function of its own that returns the declarations the rows name, and
+  checks at load that each is a function of the declared arity. The program
+  stays one file. F1's convention table is amended.
+- **D199** — item 2. `core` gains one opaque handle type, crossing as any
+  JavaScript value, unnormalized. A package names a handle by wrapping it.
+- **D200** — item 3. A type variable crosses both ways unchecked; what the
+  implementation returns there is believed. F3 states it as a second sharp edge.
+- **D201** — item 4. Functions cross in argument position only, their own
+  parameters and results being crossing types or type variables. No `Task`
+  callback and no function result until `Source` needs one.
+- **D202** — item 5. `Bytes` crosses as a view, not a copy: out as a
+  `Uint8Array`, in as a `DataView`, over the same memory. An implementation
+  mutates neither.
+- **D203** — item 6. `{}` is refused as an extern's argument and ignored as its
+  result.

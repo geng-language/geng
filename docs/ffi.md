@@ -89,6 +89,19 @@ Nothing resembling the kernel splicer: these are ordinary files in their own
 languages, compiled by their own compilers, with no preprocessing and no magic
 comment header.
 
+*Amended by D198 (`m1b-extern.md` §H13.1, §H14).* The `js` file is a **plain
+script**, not an ES module. The program the JS backend writes is one classic
+script, and an ES module's `export` is a syntax error inside it (measured on node
+22). The compiler places the file's text, unaltered, inside a function of its own
+that returns the declarations the rows name. A host module is `require`d on node
+and a global in a browser. The row's module string names the file, and both
+strings must be JavaScript identifiers.
+
+*Amended by D192 and D203.* The example above cannot be written as it stands: a
+`{}` argument is refused and `Posix` does not cross. It becomes
+`nowWith : (Int64 -> posix) -> Task x posix`, with `now = nowWith millisToPosix`
+in Geng.
+
 ### How arity and types are checked — **DECIDED**
 
 **Each target's own toolchain does the checking; the compiler generates the
@@ -183,6 +196,16 @@ possible.
 extern boundary, because neither crosses one (F2's amendment). What the
 generated wrapper normalizes is the scalar, `String`, `Char`, `Bytes` and
 `Array` rows. A value the Geng side builds from those needs no second check.
+
+*Amended by D199–D203 (`m1b-extern.md` §H14).* Four more rows hold at an extern
+boundary on JS. **A type variable crosses unchecked** in both directions, and
+this is the second sharp edge: D192's builder has its result at a type variable
+(60 of `node`'s 72 in-scope kernel names build a structured value), so what the
+implementation returns there is believed. **A handle** is `core`'s one opaque
+handle type, any JavaScript value, unnormalized. **`Bytes`** crosses as a view
+over the same memory, a `Uint8Array` out and a `DataView` in, and the
+implementation mutates neither. **`{}`** is refused as an argument and ignored as
+a result. Functions cross in argument position only (D201).
 And **a `Task` extern's shape is D193's**: `function (…args, succeed, fail)`,
 completing once, possibly synchronously, and optionally returning a function
 that cancels, which is the kernel's `_Scheduler_binding` made public rather

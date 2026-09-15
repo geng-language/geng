@@ -3701,6 +3701,12 @@ referenced rather than repeated.
       questions were decided the same day as D192–D197, the leanings accepted
       (§H10), and `ffi.md` F2, F3 and F7 amended. Next is §H8 step 2,
       `@extern` and `@externPure` in the front half.
+      *Steps 2 and 3 done 2026-09-14 (§H11, §H12): both front ends parse and
+      check externs, and Core carries them at `Module` tag 15, still version 5.
+      Step 4's census of `node` (§H13) found 60 of its 72 in-scope names build a
+      structured value in JavaScript, which makes type variables cross; its six
+      questions were decided as D198–D203 (§H14), and `ffi.md` F1 and F3
+      amended. Next is step 4 itself, the JS backend.*
 - [ ] **`Source`, `main : Task Never {}`, and `core`'s shrink** (D71, D72,
       D35, D34). `Cmd`, `Sub`, `Platform.worker` and the three `effect module`s
       leave; `Console` arrives; `Crypto`, `Stream` and `Process` leave `core`.
