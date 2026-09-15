@@ -3815,7 +3815,7 @@ referenced rather than repeated.
       on (D228, amending D224), with four rows in `json-kernel-edges`; after
       the fix 200,000 documents over ten seeds agree, and four of five
       deliberate mistakes in `Ext/Json.js` are caught, the fifth changing no
-      answer. D228 is for Gilbert's review.*
+      answer. D228 was accepted by Gilbert the same day.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

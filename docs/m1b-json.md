@@ -1395,7 +1395,8 @@ it gives up:
   object two of whose keys are the same once made well formed. It checks only an
   object in which some key was not well formed, with a `Set` of the keys it
   built. Keys that differ once made well formed differed as `JSON.parse` read
-  them, so no other object can have lost a duplicate. D224 is amended.
+  them, so no other object can have lost a duplicate. D224 is amended. *Accepted
+  by Gilbert 2026-09-15.*
 
 `accept/json-kernel-edges` has four rows for it beside `keyValuePairs int
 duplicate`: two halves that become one, the same with the first repeated last,
