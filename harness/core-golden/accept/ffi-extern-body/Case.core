@@ -1,0 +1,188 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+extern pure double : (Basics.Int -> Basics.Int)
+  js "Body" "double"
+  body
+
+extern later : (String.String -> Platform.Task x String.String)
+  js "Body" "later"
+  body
+
+extern pure path : (Basics.Int -> String.String)
+  js "Body" "path"
+  body
+
+extern pure sumTo : (Basics.Int -> Basics.Int)
+  c "geng_sum_to"
+  body
+
+extern pure triple : (Basics.Int -> Basics.Int)
+  erlang "body" "triple"
+  body
+
+extern pure twice : (Basics.Int -> Basics.Int)
+  js "Body" "twice"
+  body
+
+
+double : (Basics.Int -> Basics.Int)
+double =
+  \n ->
+    app
+      Basics.$i$Num$Int$mul
+      n
+      2i32
+
+later : (String.String -> Platform.Task x String.String)
+later =
+  \s ->
+    app
+      Task.succeed
+      s
+
+path : (Basics.Int -> String.String)
+path =
+  \$0 ->
+    "geng"
+
+triple : (Basics.Int -> Basics.Int)
+triple =
+  \n ->
+    app
+      Basics.$i$Num$Int$mul
+      n
+      3i32
+
+sumTo : (Basics.Int -> Basics.Int)
+sumTo =
+  \n ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        0i32
+      Basics.False#1 ->
+        app
+          Basics.$i$Num$Int$add
+          app
+            Case.triple
+            n
+          app
+            Case.sumTo
+            app
+              Basics.$i$Num$Int$sub
+              n
+              1i32
+
+
+twice : (Basics.Int -> Basics.Int)
+twice =
+  \n ->
+    app
+      Case.double
+      app
+        Case.double
+        n
+
+run : ((String.String -> Platform.Task Basics.Never {  }) -> Platform.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "double 21 = "
+                    app
+                      String.fromInt
+                      app
+                        Case.double
+                        21i32
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      write
+                      app
+                        String.$i$Appendable$String$append
+                        "triple 5 = "
+                        app
+                          String.fromInt
+                          app
+                            Case.triple
+                            5i32
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    write
+                    app
+                      String.$i$Appendable$String$append
+                      "sumTo 4 = "
+                      app
+                        String.fromInt
+                        app
+                          Case.sumTo
+                          4i32
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "twice 5 = "
+                    app
+                      String.fromInt
+                      app
+                        Case.twice
+                        5i32
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Case.later
+                "done"
+        app
+          Task.andThen
+          \s ->
+            app
+              write
+              app
+                String.$i$Appendable$String$append
+                "later = "
+                s
+      app
+        Task.andThen
+        \$0 ->
+          app
+            write
+            app
+              String.$i$Appendable$String$append
+              "path = "
+              app
+                Case.path
+                0i32
+

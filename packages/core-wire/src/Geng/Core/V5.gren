@@ -2039,6 +2039,7 @@ type Extern
         { binder : Maybe.Maybe Binder
         , impls : Array.Array ExternImpl
         , pure : Basics.Bool
+        , hasBody : Basics.Bool
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -2049,6 +2050,7 @@ defaultExtern =
         { binder = Maybe.Nothing
         , impls = []
         , pure = Basics.False
+        , hasBody = Basics.False
         , unknown_fields = []
         }
 
@@ -2069,6 +2071,9 @@ decodeExtern =
                     3 ->
                         Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Extern m) -> Extern { m | pure = v }))
 
+                    4 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Extern m) -> Extern { m | hasBody = v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Extern m) -> Extern { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -2082,6 +2087,7 @@ encodeExtern =
             [ Protobuf.Encode.optional encodeBinder 1 m.binder
             , Protobuf.Encode.repeated encodeExternImpl 2 m.impls
             , Protobuf.Encode.field Protobuf.Encode.bool 3 m.pure
+            , Protobuf.Encode.field Protobuf.Encode.bool 4 m.hasBody
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

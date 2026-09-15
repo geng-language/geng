@@ -8,7 +8,8 @@ done (§O13): `Value` has `Eq` and `Inspect`, and `Json.Decode.Error` derives
 both. §O8 step 4 is done (§O14): JSONTestSuite is two corpus cases. §O8 step 5
 is done (§O15): `bench/json` is re-run against `Json` as built. Step 6, the
 gates, has been run at every step. Step 7, JavaScript's fast path, is designed
-with a prototype (§O16), and its six questions wait for review.**
+with a prototype (§O16) and decided as D222–D227 (§O17). §O16.6 step 1, an
+extern with a Geng body, is built (§O18).**
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -941,8 +942,8 @@ then step 7, JavaScript's fast path, as its own short design.
 
 ## O16 · Step 7: JavaScript's fast path, designed
 
-Written 2026-09-15. **Nothing in `core` or the compiler is built.** §O16.5's six
-questions wait for Gilbert.
+Written 2026-09-15. §O16.5's six leanings were accepted the same day as
+D222–D227 (§O17).
 
 D215 put the Geng parser in charge of what `decodeString` answers on every
 backend, and gave JavaScript a fast path that must give the same answer on every
@@ -1103,3 +1104,87 @@ Geng everywhere else. Three shapes:
    `json-*` case must be `expected.txt` on both `geng-hs` and `geng-hs-bodies`.
 4. **`bench/json/built` re-run**, with the fast path in the built column.
 5. **§O16.5.5's generated documents.**
+
+---
+
+## O17 · The decisions, taken 2026-09-15
+
+§O16.5's six leanings were accepted by Gilbert as written.
+
+- **D222** — §O16.5.1. An `@extern` or `@externPure` declaration may have a
+  Geng body. A backend with a row for its language calls the implementation, and
+  every other backend compiles the body. Such a declaration serves every target
+  in F1's gating table. `ffi.md` F1 is amended.
+- **D223** — §O16.5.2. `Json`'s fast path declares its builders' parameters at
+  type variables, which cross unchecked (D200), and its implementation makes
+  every string well formed itself.
+- **D224** — §O16.5.3. The fast path gives up, leaving the answer to the Geng
+  parser, on exactly three things: `JSON.parse` failing, an object whose first
+  key is an array index, and its walk running out of stack. The walk stays
+  recursive.
+- **D225** — §O16.5.4. A build setting has the JavaScript backend compile the
+  body of every extern that has one, and the harness runs the whole corpus with
+  it as a target of its own, `geng-hs-bodies`.
+- **D226** — §O16.5.5. `bench/json/fast` grows a differential run over generated
+  documents, run by hand whenever `Json`'s implementation file changes. It is
+  not a gate.
+- **D227** — §O16.5.6. The fast path is `decodeString`'s and nothing else's.
+
+---
+
+## O18 · §O16.6 step 1: an extern with a Geng body
+
+Built 2026-09-15.
+
+### O18.1 · What was built
+
+| where | what |
+|---|---|
+| `AST.Source` | `Extern [ExternImpl] (Maybe Expr)`: the rows, and the body when there is one; the body's arguments are the `Value`'s own |
+| `Parse.Declaration` | after an extern's type, a definition of the same name on a fresh line is read as the body. The name is read under `lookAhead`, so a following declaration with another name is left whole |
+| `Canonicalize.Module` | an extern with a body is held to every rule a bodiless one is, and is then an ordinary typed definition of its body; `Can.Module._externBodies` records its rows by name |
+| `Core.AST` | `Extern._externHasBody`. The body is the module binding of the same name |
+| `Core.Lower.Module` | an extern entry beside the binding, its type the declaration's |
+| `Core.Wire`, `v5.proto` | `Extern.has_body = 4`, a pure addition, so still version 5. A fourth rule both readers enforce: `has_body` is set exactly when a binding has the extern's name |
+| `Core.Pretty` | a last line `body` under the rows |
+| `Core.Program.chooseExterns` | before linking, each extern with a body keeps one of its two definitions: the implementation when the backend's language has a row and `GENG_EXTERN_BODIES` is not `1`, the binding otherwise. `Generate` calls it for a build, `--optimize`, the REPL, the link dump and the C spike |
+| `compiler-common` | `Extern.definition`, read by `Parse.Declaration.externDefinitionParser` with the name backtrackable, over `Expression.defArgsAndBodyParser` |
+| `gren-format-lib` | an extern with a body is `StExternSignature`: laid out as `StPrim`, and followed by its equation with no blank line, as a signature is. `Compare` and the JSON dump carry the definition |
+| `geng/core-wire` | `Geng.Core.V5` regenerated, and the rules `BodyWithoutBinding` and `BindingWithoutBody` |
+
+**Nothing downstream of the link had to change.** After `chooseExterns` a name
+is an extern or a binding and never both, which is what the linker, the passes
+and the JavaScript backend already expected. Core passes see the body as the
+ordinary binding it is.
+
+### O18.2 · What holds it
+
+- **`accept/ffi-extern-body`** is new. `double`, `twice` and `later` have a
+  `js` row and a body that agree. `triple` has only an `erlang` row and `sumTo`
+  only a `c` row, so JavaScript compiles both bodies, and `sumTo`'s recurses and
+  calls `triple`'s. `path` answers `js` from its implementation and `geng` from
+  its body. The case is `expected.txt` on all four fork targets, in both builds.
+  With `GENG_EXTERN_BODIES=1` it differs in exactly the `path` row, in both
+  builds, which is the setting working. `stock-gren` skips it (`extern`).
+- **The parsers agree on the shapes that matter.** By hand: a blank line
+  between the annotation and the body, a bodiless extern followed by an
+  unrelated annotated declaration, and a two-row `@extern` with a comment in the
+  body all compile, and `geng fmt` lays each out with the body directly under
+  its annotation and a bodiless extern kept apart from what follows. `--check`
+  agrees on the result.
+- **`wire.py`** has a third valid file, `valid-extern-body`, and two malformed
+  ones, `extern-body-without-binding` and `extern-binding-without-body`, which
+  the Haskell reader and `Geng.Core.Wire` both refuse. The Python reader cannot
+  know the rule, so they are `HASKELL_ONLY`, as the other extern files are.
+- **`tests/Core/WireSpec.hs`** round-trips an extern with a body beside its
+  binding and refuses both mismatches.
+
+**The gates.** All eight pass, in 886 s. `run.py` has 660 case-runs: 558 pass,
+29 diverge as recorded, 73 skip. The only golden that moved is the new case's
+own, and `wire.py`'s reports count one more module. `cabal test` has 381
+examples and no failures; the gates do not run it, so it was run by hand.
+
+### O18.3 · Next
+
+§O16.6 step 2: `geng-hs-bodies` in `harness/run.py`, which records
+`accept/ffi-extern-body`'s `path` row as its one divergence.

@@ -49,6 +49,24 @@ position); a sibling-file convention with no target named in source (gating
 becomes implicit in which files happen to exist, and a misspelled name is a
 link failure rather than a compile error).
 
+*Amended by D222 (`m1b-json.md` §O17, §O18).* **A declaration may also have a
+Geng body**, an equation of its own name directly under the annotation:
+
+```gren
+@externPure(js, "Json", "parseWith")
+parseWith : v -> (Bool -> v) -> … -> (v -> r) -> r -> String -> r
+parseWith null bool number string array object found notFound text =
+    notFound
+```
+
+A backend with a row in its language calls the implementation and every other
+backend compiles the body. Every rule above still holds of the rows, and the
+body is type-checked against the annotation as any definition is. What the body
+is for is a declaration that has to build everywhere and is faster, or only
+possible, through one host: `Json`'s `decodeString` on JavaScript is the first.
+The build setting `GENG_EXTERN_BODIES=1` compiles every body even where a row
+exists, which is how the harness holds the two to the same answers (D225).
+
 ### Gating — **DECIDED, amended by D77**
 
 **An `@extern` names an implementation *language*, not a codegen target, and
@@ -65,7 +83,8 @@ constraint** through that table. A module with only `@extern(js, …)` is
 compatible with `js` and `wasm` builds; a BEAM build that imports it fails at
 dependency resolution with a message naming the module and the missing
 language. There is no separate field to keep in sync, so the two cannot
-drift. A declaration with attributes for every language is `target = "any"`.
+drift. A declaration with attributes for every language is `target = "any"`,
+and so is a declaration with a Geng body, whatever its rows (D222).
 
 *Why there is no `wasm` extern language (O12, D77).* The first draft named
 targets in the attribute, which left D46's WasmGC backend needing either its

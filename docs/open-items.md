@@ -3790,6 +3790,10 @@ referenced rather than repeated.
       walk, and parses 2.1 to 2.8 times faster in the same program. `core`
       needs a new mechanism, an extern with a Geng body. Six questions wait
       for Gilbert (§O16.5).*
+      *Accepted the same day as D222–D227 (§O17), and §O16.6 step 1 is built
+      (§O18): an extern may have a Geng body, compiled wherever the backend has
+      no row in its language and everywhere under `GENG_EXTERN_BODIES=1`.
+      Next is step 2, the `geng-hs-bodies` target.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

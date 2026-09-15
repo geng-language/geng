@@ -1,0 +1,70 @@
+module Case exposing (run)
+
+{-| D222: an extern may have a Geng body. A backend with a row in its language
+calls the implementation, and every other backend compiles the body, which is
+what a declaration with no row for the program's language needs in order to
+build at all.
+
+`double` and `later` have a `js` row and a body that answers the same, so every
+target prints the same thing whichever of the two it ran. `triple` and `sumTo`
+have no `js` row, so JavaScript compiles their bodies, one of them recursive and
+calling another extern's body. `twice` is an extern with a body that calls
+`double`.
+
+`path` is the one row that says which ran: its implementation answers `js` and
+its body `geng`. It is `js` on a JavaScript target, and `geng` under D225's
+setting, where every extern with a body is compiled as its body.
+-}
+
+import Task exposing (Task)
+
+
+@externPure(js, "Body", "double")
+double : Int -> Int
+double n =
+    n * 2
+
+
+@externPure(erlang, "body", "triple")
+triple : Int -> Int
+triple n =
+    n * 3
+
+
+@externPure(c, "geng_sum_to")
+sumTo : Int -> Int
+sumTo n =
+    if n <= 0 then
+        0
+
+    else
+        triple n + sumTo (n - 1)
+
+
+@externPure(js, "Body", "twice")
+twice : Int -> Int
+twice n =
+    double (double n)
+
+
+@extern(js, "Body", "later")
+later : String -> Task x String
+later s =
+    Task.succeed s
+
+
+@externPure(js, "Body", "path")
+path : Int -> String
+path _ =
+    "geng"
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    write ("double 21 = " ++ String.fromInt (double 21))
+        |> Task.andThen (\_ -> write ("triple 5 = " ++ String.fromInt (triple 5)))
+        |> Task.andThen (\_ -> write ("sumTo 4 = " ++ String.fromInt (sumTo 4)))
+        |> Task.andThen (\_ -> write ("twice 5 = " ++ String.fromInt (twice 5)))
+        |> Task.andThen (\_ -> later "done")
+        |> Task.andThen (\s -> write ("later = " ++ s))
+        |> Task.andThen (\_ -> write ("path = " ++ path 0))

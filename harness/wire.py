@@ -719,15 +719,24 @@ IMPL_C = bytes([0x12, 0x05, 0x08, 0x02, 0x12, 0x01, 0x01])
 IMPL_C_TWO_NAMES = bytes([0x12, 0x06, 0x08, 0x02, 0x12, 0x02, 0x01, 0x02])
 
 
-def module_with_extern(extern: bytes) -> bytes:
+# Extern.has_body = true (tag 4), D222.
+HAS_BODY = bytes([0x20, 0x01])
+# One Module.defs (tag 9) entry: a binding with the extern binder's name, "now",
+# whose value is `Expr { type = 1, lit = Literal { i32 = 0 } }`.
+BIND_NOW = bytes([0x4A, 0x0E]) + EXTERN_BINDER + bytes([0x12, 0x06, 0x08, 0x01, 0x4A, 0x02, 0x08, 0x00])
+
+
+def module_with_extern(extern: bytes, defs: bytes = b"") -> bytes:
     """A module whose tables hold "geng_time" and "now" and one `TVar` type,
-    with one `Module.externs` (tag 15) entry (D196, m1b-extern.md §H12)."""
+    with one `Module.externs` (tag 15) entry (D196, m1b-extern.md §H12), and
+    `defs` before it, already framed (D222)."""
     return (
         MAGIC
         + bytes([SCHEMA_VERSION])
         + strings(b"geng_time", b"now")
         + type_var(2)
         + MODULE_NAME_EMPTY
+        + defs
         + bytes([0x7A, len(extern)])
         + extern
     )
@@ -752,6 +761,8 @@ def valid_files() -> list[tuple[str, bytes]]:
     return [
         ("valid", valid_minimum()),
         ("valid-extern", module_with_extern(EXTERN_BINDER + IMPL_JS)),
+        # D222: an extern with a Geng body, beside its binding.
+        ("valid-extern-body", module_with_extern(EXTERN_BINDER + IMPL_JS + HAS_BODY, BIND_NOW)),
     ]
 
 # Module.name whose `author` is string index 1, which needs a table to resolve.
@@ -1159,6 +1170,20 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
+        # D222: `has_body` set, and no binding named `now`.
+        "extern-body-without-binding",
+        module_with_extern(EXTERN_BINDER + IMPL_JS + HAS_BODY),
+        "the extern now has a body and no binding of its name",
+        HASKELL_ONLY,
+    ),
+    (
+        # D222 the other way: a binding named `now`, and `has_body` not set.
+        "extern-binding-without-body",
+        module_with_extern(EXTERN_BINDER + IMPL_JS, BIND_NOW),
+        "the extern now has no body and a binding of its name",
+        HASKELL_ONLY,
+    ),
+    (
         # C19 the other way: a String main (kind 0, absent) carrying a flags
         # converter, whose code is `Expr { type = 1, var = 1 }`.
         "flags-without-program",
@@ -1261,6 +1286,9 @@ GENG_SAYS = {
     "extern-no-implementation": f"{CANONICAL} | externs[0]: NoImplementation",
     "extern-languages-out-of-order": f"{CANONICAL} | externs[0].impls[1]: NotAscending",
     "extern-names-for-language": f"{CANONICAL} | externs[0].impls[0]: ExternNames {{ got = 2, wanted = 1 }}",
+    "valid-extern-body": ACCEPTED,
+    "extern-body-without-binding": f"{CANONICAL} | externs[0]: BodyWithoutBinding",
+    "extern-binding-without-body": f"{CANONICAL} | externs[0]: BindingWithoutBody",
 }
 
 
@@ -1618,9 +1646,9 @@ def main() -> int:
     # check 3
     bad = WORK / "malformed"
     bad.mkdir(parents=True, exist_ok=True)
-    # Files every reader must accept: the smallest Core file, and one holding an
-    # extern (D196), which no corpus program can declare until the JS backend
-    # emits one (m1b-extern.md §H8 step 4).
+    # Files every reader must accept: the smallest Core file, one holding an
+    # extern (D196), and one holding an extern with a Geng body beside its
+    # binding (D222).
     for name, data in VALID:
         ok, said = gren_reads_bytes(bad / f"{name}.corepb", data)
         if ok != 0:

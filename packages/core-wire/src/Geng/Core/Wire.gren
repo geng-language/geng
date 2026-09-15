@@ -118,6 +118,8 @@ type Table
     gives its language, two for `js` and `erlang` and one for `c`. An extern's
     implementations out of language order, or two in one language, are
     `NotAscending`.
+  - `BodyWithoutBinding`, `BindingWithoutBody`: an extern's `has_body` is set
+    exactly when a binding in `defs` has the extern's name (D222).
 
 -}
 type Rule
@@ -136,6 +138,8 @@ type Rule
     | NoSuchPrim UInt32
     | NoImplementation
     | ExternNames { wanted : Int, got : Int }
+    | BodyWithoutBinding
+    | BindingWithoutBody
 
 
 {-| A module, or the first thing wrong with the file. -}
@@ -505,6 +509,7 @@ moduleCheck (V5.Module m) =
         , \_ -> each "ports" portDecl withTypes m.ports
         , \_ -> optional "main" mainDecl withTypes m.main
         , \_ -> each "externs" externDecl withTypes m.externs
+        , \_ -> each "externs" (externBody (Array.mapAndKeepJust bindName m.defs)) withTypes m.externs
         ]
 
 
@@ -860,6 +865,38 @@ mainDecl ctx (V5.Main m) =
             else
                 ok
         ]
+
+
+{-| D222: an extern has a body exactly when a binding has its name. The names
+are string indices into one table, so comparing them compares the names.
+-}
+externBody : Array UInt32 -> Ctx -> V5.Extern -> Check
+externBody bound ctx (V5.Extern e) =
+    let
+        named =
+            e.binder
+                |> Maybe.andThen binderName
+                |> Maybe.map (\n -> Array.member n bound)
+                |> Maybe.withDefault False
+    in
+    if e.hasBody && not named then
+        fail ctx BodyWithoutBinding
+
+    else if named && not e.hasBody then
+        fail ctx BindingWithoutBody
+
+    else
+        ok
+
+
+bindName : V5.Bind -> Maybe UInt32
+bindName (V5.Bind b) =
+    Maybe.andThen binderName b.binder
+
+
+binderName : V5.Binder -> Maybe UInt32
+binderName (V5.Binder b) =
+    Maybe.Just b.name
 
 
 {-| D196, in the Haskell reader's order: the binder, each implementation and its
