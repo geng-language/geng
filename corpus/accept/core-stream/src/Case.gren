@@ -1,0 +1,154 @@
+module Case exposing (run)
+
+{-| `core`'s `Stream`, whose kernel code became externs (`m1b-extern.md` §H17).
+
+A stream crosses at a type variable (D200) and its errors are built by the
+constructors each extern is handed (D192), so each row reaches one extern and,
+where it has one, one of its failures. `write` needs no row: every task case's
+runner writes its lines through it. Stock's `core`, whose kernel code is
+unchanged, is the oracle.
+
+A custom transformation's step answers a record its implementation reads
+through functions it is handed, and the `step` row reaches all four of its
+actions. Compressed bytes depend on the host's zlib, so the compression rows
+print only what comes back out.
+-}
+
+import Bytes exposing (Bytes)
+import Stream exposing (Readable)
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ row "fromArray, then readUntilClosed" (sumOf (Stream.fromArray [ 1, 2, 3 ]))
+    , row "a custom transformation's four actions"
+        (Stream.fromArray [ 1, 2, 3, 0, 5 ]
+            |> Task.andThen (Stream.awaitAndPipeThrough (Stream.customTransformation step 0))
+            |> Task.andThen (Stream.readUntilClosed (\n acc -> Ok (acc ++ String.fromInt n ++ " ")) "")
+        )
+    , row "a transformation that cancels"
+        (Stream.fromArray [ 4, -1 ]
+            |> Task.andThen (Stream.awaitAndPipeThrough (Stream.customTransformation step 0))
+            |> Task.andThen (Stream.readUntilClosed (\_ acc -> Ok acc) "")
+        )
+    , row "reading a piped stream"
+        (Stream.identityTransformation
+            |> Task.andThen
+                (\t ->
+                    Stream.identityTransformation
+                        |> Task.andThen (\other -> Stream.pipeThrough other (Stream.readable t))
+                        |> Task.andThen (\_ -> Stream.read (Stream.readable t))
+                        |> Task.map String.fromInt
+                )
+        )
+    , row "write, write, close, read"
+        (Stream.identityTransformationWithOptions { readCapacity = 2, writeCapacity = 2 }
+            |> Task.andThen
+                (\t ->
+                    Stream.writeStringAsBytes "ab" (Stream.writable t)
+                        |> Task.andThen (Stream.writeStringAsBytes "cd")
+                        |> Task.andThen Stream.closeWritable
+                        |> Task.andThen (\_ -> readText (Stream.readable t))
+                )
+        )
+    , row "a read after cancelReadable"
+        (Stream.identityTransformation
+            |> Task.andThen
+                (\t ->
+                    Stream.cancelReadable "stop" (Stream.readable t)
+                        |> Task.andThen (\_ -> Stream.read (Stream.readable t))
+                        |> Task.map String.fromInt
+                )
+        )
+    , row "a write after cancelWritable"
+        (Stream.identityTransformation
+            |> Task.andThen
+                (\t ->
+                    Stream.cancelWritable "stop" (Stream.writable t)
+                        |> Task.andThen (\_ -> Stream.write 1 (Stream.writable t))
+                        |> Task.map (\_ -> "written")
+                )
+        )
+    , row "pipeTo, then read"
+        (Stream.identityTransformationWithOptions { readCapacity = 10, writeCapacity = 10 }
+            |> Task.andThen
+                (\t ->
+                    Stream.fromArray [ 7, 8, 9 ]
+                        |> Task.andThen (Stream.pipeTo (Stream.writable t))
+                        |> Task.andThen (\_ -> sumOf (Task.succeed (Stream.readable t)))
+                )
+        )
+    , row "textEncoder, then textDecoder"
+        (Stream.fromArray [ "h\u{00E9}llo ", "w\u{00F6}rld \u{1F600}" ]
+            |> Task.andThen (Stream.awaitAndPipeThrough Stream.textEncoder)
+            |> Task.andThen (Stream.awaitAndPipeThrough Stream.textDecoder)
+            |> Task.andThen (Stream.readUntilClosed (\s acc -> Ok (acc ++ s)) "")
+        )
+    , roundTrip "gzip" Stream.gzipCompression Stream.gzipDecompression
+    , roundTrip "deflate" Stream.deflateCompression Stream.deflateDecompression
+    , roundTrip "deflate-raw" Stream.deflateRawCompression Stream.deflateRawDecompression
+    , row "nullTransformation"
+        (Stream.fromArray [ 1, 2 ]
+            |> Task.andThen (Stream.awaitAndPipeThrough (Stream.nullTransformation 0))
+            |> Task.andThen (Stream.readUntilClosed (\n acc -> Ok (acc + n)) 0)
+            |> Task.map String.fromInt
+        )
+    ]
+        |> Array.foldl
+            (\task acc -> acc |> Task.andThen (\_ -> task |> Task.andThen write))
+            (Task.succeed {})
+
+
+row : String -> Task Stream.Error String -> Task Never String
+row name task =
+    task
+        |> Task.map (\answer -> name ++ ": " ++ answer)
+        |> Task.onError (\err -> Task.succeed (name ++ ": fails, " ++ Stream.errorToString err))
+
+
+step : Int -> Int -> Stream.CustomTransformationAction Int Int
+step state n =
+    if n == 0 then
+        Stream.Close [ state ]
+
+    else if n < 0 then
+        Stream.Cancel "negative"
+
+    else if n == 1 then
+        Stream.UpdateState (state + 1)
+
+    else
+        Stream.Send { state = state + n, send = [ n, n ] }
+
+
+sumOf : Task Stream.Error (Readable Int) -> Task Stream.Error String
+sumOf stream =
+    stream
+        |> Task.andThen (Stream.readUntilClosed (\n acc -> Ok (acc + n)) 0)
+        |> Task.map String.fromInt
+
+
+readText : Readable Bytes -> Task Stream.Error String
+readText stream =
+    stream
+        |> Stream.readUntilClosed (\b acc -> Ok (Array.pushLast b acc)) []
+        |> Task.map
+            (\chunks ->
+                when Bytes.toString (Bytes.flatten chunks) is
+                    Just s ->
+                        s
+
+                    Nothing ->
+                        "not UTF-8"
+            )
+
+
+roundTrip : String -> Task Stream.Error (Stream.Transformation Bytes Bytes) -> Task Stream.Error (Stream.Transformation Bytes Bytes) -> Task Never String
+roundTrip name compress decompress =
+    row (name ++ " there and back")
+        (Stream.fromArray [ Bytes.fromString "to be or not to be, ", Bytes.fromString "that is the question" ]
+            |> Task.andThen (Stream.awaitAndPipeThrough compress)
+            |> Task.andThen (Stream.awaitAndPipeThrough decompress)
+            |> Task.andThen readText
+        )

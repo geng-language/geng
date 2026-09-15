@@ -1,0 +1,69 @@
+module Case exposing (run)
+
+{-| `Time.now`, `Time.here`, `Time.getZoneName` and `Process.sleep`, which were
+`core`'s kernel code and are externs now (`m1b-extern.md` §H17).
+
+What they answer depends on the machine and the moment, so each row asks a
+question whose answer does not: the clock is past the day this case was written,
+a zone's offset is a whole number of quarter hours,
+node has `Intl` and so names its zone, and a sleep of 20 milliseconds lets at
+least 15 pass on the wall clock, which is coarser than the timer. Stock's
+`core`, whose kernel code is unchanged, is the oracle.
+-}
+
+import Process
+import Task exposing (Task)
+import Time
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    Time.now
+        |> Task.andThen
+            (\before ->
+                write ("the clock is past 2026-09-15: " ++ yesNo (Time.posixToMillis before > 1789430400000))
+                    |> Task.andThen (\_ -> Process.sleep 20)
+                    |> Task.andThen (\_ -> Time.now)
+                    |> Task.andThen
+                        (\after ->
+                            write
+                                ("a sleep of 20 ms lets 15 pass: "
+                                    ++ yesNo (Time.posixToMillis after - Time.posixToMillis before >= 15)
+                                )
+                        )
+            )
+        |> Task.andThen (\_ -> Time.here)
+        |> Task.andThen
+            (\zone ->
+                let
+                    -- A zone from `here` has no eras, so its offset at any
+                    -- moment is its default offset.
+                    offset =
+                        Time.toHour zone (Time.millisToPosix 0) * 60
+                            + Time.toMinute zone (Time.millisToPosix 0)
+                in
+                write ("here's offset is whole quarter hours: " ++ yesNo ((offset // 15) * 15 == offset))
+            )
+        |> Task.andThen (\_ -> Time.getZoneName)
+        |> Task.andThen
+            (\name ->
+                write
+                    ("the zone is named: "
+                        ++ (when name is
+                                Time.Name n ->
+                                    yesNo (not (String.isEmpty n))
+
+                                Time.Offset _ ->
+                                    "no, an offset"
+                           )
+                    )
+            )
+
+
+yesNo : Bool -> String
+yesNo b =
+    if b then
+        "yes"
+
+    else
+        "no"

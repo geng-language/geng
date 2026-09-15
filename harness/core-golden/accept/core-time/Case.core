@@ -1,0 +1,162 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+yesNo : (Basics.Bool -> String.String)
+yesNo =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "yes"
+      Basics.False#1 ->
+        "no"
+
+
+run : ((String.String -> Platform.Task Basics.Never {  }) -> Platform.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              Time.now
+              app
+                Task.andThen
+                \before ->
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          write
+                          app
+                            String.$i$Appendable$String$append
+                            "the clock is past 2026-09-15: "
+                            app
+                              Case.yesNo
+                              app
+                                witapp
+                                  Basics.gt
+                                  Basics.$i$Ord$Int64
+                                app
+                                  Time.posixToMillis
+                                  before
+                                1789430400000i64
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Process.sleep
+                              20.0f64
+                      app
+                        Task.andThen
+                        \$0 ->
+                          Time.now
+                    app
+                      Task.andThen
+                      \after ->
+                        app
+                          write
+                          app
+                            String.$i$Appendable$String$append
+                            "a sleep of 20 ms lets 15 pass: "
+                            app
+                              Case.yesNo
+                              app
+                                witapp
+                                  Basics.ge
+                                  Basics.$i$Ord$Int64
+                                app
+                                  Basics.$i$Num$Int64$sub
+                                  app
+                                    Time.posixToMillis
+                                    after
+                                  app
+                                    Time.posixToMillis
+                                    before
+                                15i64
+            app
+              Task.andThen
+              \$0 ->
+                Time.here
+          app
+            Task.andThen
+            \zone ->
+              let
+                offset =
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      app
+                        Time.toHour
+                        zone
+                        app
+                          Time.millisToPosix
+                          0i64
+                      60i32
+                    app
+                      Time.toMinute
+                      zone
+                      app
+                        Time.millisToPosix
+                        0i64
+              in
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "here's offset is whole quarter hours: "
+                    app
+                      Case.yesNo
+                      app
+                        Basics.$i$Eq$Int$eq
+                        app
+                          Basics.$i$Num$Int$mul
+                          app
+                            Basics.$i$Integral$Int$idiv
+                            offset
+                            15i32
+                          15i32
+                        offset
+        app
+          Task.andThen
+          \$0 ->
+            Time.getZoneName
+      app
+        Task.andThen
+        \name ->
+          app
+            write
+            app
+              String.$i$Appendable$String$append
+              "the zone is named: "
+              case
+                name
+              of
+                (Time.Name#0 n) ->
+                  app
+                    Case.yesNo
+                    app
+                      Basics.not
+                      app
+                        String.isEmpty
+                        n
+                (Time.Offset#1 _) ->
+                  "no, an offset"
+
+

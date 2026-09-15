@@ -4,6 +4,7 @@ Status: **survey §H1–§H9, written 2026-09-14; §H7 decided the same day as
 D192–D197 (§H10).** The steps are §H8. Steps 1–3 are done (§H10–§H12), and
 step 4, the JS backend, had six questions, decided as D198–D203 (§H13, §H14),
 and was built at §H15. Step 5 moved `node`'s effects, all but `Sqlite` (§H16).
+Step 6 moved `core`'s: `Time`, `Process.sleep`, `Stream` and `Crypto` (§H17).
 
 This is the **third item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"). `ffi.md` decided the FFI in F1–F8, and F7 decided that
@@ -1109,3 +1110,132 @@ checked when its file was ported:
 | 6 | `ChildProcess.run`'s `exitCode` | real; fixed, `docs/upstream/node-childprocess-exitcode-not-an-int.md` |
 
 The four reports wait for Gilbert's review.
+
+## H17 · Step 6 · `core`'s effects as `@extern` — **DONE, 2026-09-15 (D205)**
+
+Step 6 moves the kernel code behind `core`'s effects to `@extern`: `Time`,
+`Process.sleep`, `Stream` and `Crypto`, 50 externs in all. As in §H16, each
+module keeps its public API, a `src/Ext/<Module>.js` implements the externs,
+and stock's `core` 7.4.2, whose kernel code is unchanged, is the oracle.
+
+**The files stay in `core`.** §H8 made `Crypto` and `Stream` conditional on
+D34's move happening here. It does not: `open-items.md` puts "`Crypto`, `Stream`
+and `Process` leave `core`" in item 4, and a package to move them to needs an
+identity, which D174 step 2 gives. An implementation file is the same file in
+whichever package holds it, so the move is a file move when it comes.
+
+| module | externs | what crosses | kept in the kernel |
+|---|---|---|---|
+| `Time` | `now`, `here`, `getZoneName` | a builder each: `millisToPosix`, `customZone` with no eras, and `Name` and `Offset` | `setInterval`, which runs a task on a timer and is a subscription |
+| `Process` | `sleep` | a `Float` in, and the timer's cancel function back (D193) | `spawn` and `kill`, which are the scheduler's |
+| `Stream` | all 16 kernel names | a stream at a type variable (D200); each error as the constructor it will be, handed in; `Bytes` inside a stream converted by the implementation, as the kernel did | nothing: `Stream.js` is deleted |
+| `Crypto` | 30 declarations for the kernel's 35 names | a `CryptoKey` at a type variable, described as scalars to a Geng builder; errors handed in; optional arguments as a flag or a zero; a JSON Web Key as its text (D205) | nothing: `Crypto.js` is deleted |
+
+`Process.js` is deleted too. `Platform.js` called `__Process_sleep(0)` for a
+port's effect manager, and now builds that binding itself.
+
+`core`'s kernel goes from 15 files and 4,174 lines to 12 and 2,941, and the
+kernel names its Gren source calls from 214 to 158. The implementation files
+are 644 lines.
+
+### H17.1 · `Stream`
+
+A `Readable`, `Writable` or `Transformation` is a web stream, and node's
+kernel, node's implementation files and `core` all make and hand them over. It
+cannot become an `Extern.Handle` in a wrapper for the reason `Connection` could
+not in §H16.2: the wrapper is a tagged record in a development build, and every
+producer would have to build the box. So a stream crosses at a type variable,
+and the three types keep their dummy constructors.
+
+`customTransformation` is the one extern that calls back into Geng for every
+chunk. Its step function answers `CustomTransformationAction`, which the kernel
+read through the splicer's `__$ctor`, `__$state`, `__$send` and
+`__$cancelReason`. The implementation is handed the step and four field
+readers, `.ctor`, `.state`, `.send` and `.cancelReason`, and calls them. That
+is D201's function argument in the shape D192 asks for, and it makes this
+extern ten arguments long, so its wrapper is the curried form.
+
+### H17.2 · `Crypto`
+
+`Crypto.js` built a `Key` record itself, naming its fields and the
+constructors of `AesLength`, `EcNamedCurve`, `DigestAlgorithm` and
+`Extractable`. The port reads a `CryptoKey` in one place, the implementation's
+`describe`, which hands the key and five scalars (modulus length, hash name,
+named curve, length, extractability) to a Geng function per kind of key:
+`rsaKeyFromHost`, `aesKeyFromHost`, `ecKeyFromHost`, `hmacKeyFromHost` and
+`plainKeyFromHost`. Generating and importing then need only four externs,
+`generateKey`, `generateKeyPair`, `importKey` and `importJwk`, plus
+`generateEd25519KeyPair`, which fails where the rest throw. Encryption,
+signing, verification, derivation and digests keep one extern each, as the
+kernel had one function each.
+
+**Sentinels became types.** The kernel was handed `""` for a missing RSA-OAEP
+label, AES-GCM additional data, AES-GCM tag length and HMAC length, and tested
+`label == ""` against a `DataView`. The Geng side now hands a flag and
+`Bytes.empty` for the two `Bytes`, and `0` for the two lengths, which no valid
+tag or HMAC length is. The kernel's `tagLength != ""` already treated `0` as
+missing, since `0 == ""` in JavaScript.
+
+**Failures keep their shape.** The kernel threw a string from inside a
+promise's `catch` in fifteen places where it thought failure impossible: four
+key generations, RSA-OAEP encryption, four signatures, five verifications and
+digests. The implementation throws the same strings from the same places.
+A verification that does not match fails with `{}`, which D203 allows as an
+error.
+
+**D205 — a JSON Web Key crosses an extern as its text.** Import encodes the
+`Json.Encode.Value` with `Json.Encode.encode 0` and the implementation
+`JSON.parse`s it. Export `JSON.stringify`s the key and Geng decodes it with
+`Json.Decode.value`. §H16.3 put the JSON question to Gilbert for `Sqlite` and
+it was deferred with `Sqlite`. `Crypto` could not defer it, and JWK is defined
+as JSON text (RFC 7517), holds only strings, booleans and arrays of strings,
+and is small, so text loses nothing and costs nothing that matters. D205
+answers the question for JWK only, and **awaits Gilbert's review**. A general
+answer, for a large or number-heavy JSON value, is still `Sqlite`'s.
+
+**A defect the port fixed, already fixed upstream.** The kernel's
+`_Crypto_constructAesKey` and `_Crypto_constructEcKey` had `switch`es with no
+`break`, so every AES key recorded `AesLength256` and every EC key `P521`.
+Confirmed on stock 7.4.2 with `Debug.toString`: a 128-bit AES-GCM key prints
+`length = AesLength256`, and a P-256 key `namedCurve = P521`. `Key` is opaque,
+so only `Debug.toString` and `inspect` can see it. Upstream fixed it on `main`
+on 2026-09-10 (`gren-lang/core` 53f295e, "Fix switch statements for bit length
+and curve name"), after the fork's base and in no release, so no report is
+written. The port's `aesLengthFromInt` and `ecNamedCurveFromString` are
+correct.
+
+**Two things stock's released `core` does not have.** Ed25519 and PBKDF2 are on
+upstream `main` (2026-05-02 and 2026-05-19) and in the fork, and in no release,
+like `Sqlite` in `node`. Unlike `Sqlite`, neither passes JSON and neither is
+still changing, so they are ported with the rest. Their case has no stock
+oracle, so it was also run against the fork's `core` before the port, where it
+passes.
+
+### H17.3 · What holds it
+
+| case | holds |
+|---|---|
+| `accept/core-time` | the clock is past this date, a 20 ms sleep lets 15 pass, `here`'s offset is whole quarter hours, and node names its zone. All five targets pass |
+| `accept/core-stream` | `fromArray` and `readUntilClosed`, a custom transformation's four actions, a cancelling one, `Locked`, write and close, a read after `cancelReadable` (`Closed`), a write after `cancelWritable` (`Cancelled`), `pipeTo`, the text encoder and decoder over a non-BMP character, the three compressions there and back, and `nullTransformation`. All five targets pass |
+| `accept/core-crypto` | 19 rows: random lengths and their clamps, a UUID's shape, SHA-256 and SHA-512, HMAC signed, verified and refused, a JWK exported, printed and imported, generated HMAC and AES keys, `HmacLengthNotDivisibleByEight`, AES-CBC, -CTR and -GCM ciphertexts under fixed keys, `AesCbcDecryptionError`, `KeyNotExportable`, ECDSA P-384 through a raw public key, RSA-OAEP with and without a label, through a public JWK, RSA-PSS's salt refusal, and a PKCS1 signature refused. The expected output is stock's. All five targets pass |
+| `accept/core-crypto-unreleased` | RFC 8032's first Ed25519 vector signed and verified, `ImportEd25519KeyError`, and a PBKDF2 hash checked against node's `crypto.pbkdf2Sync`, behind a new `crypto-unreleased` feature. The fork's four targets pass |
+
+`Stream.write` needs no case of its own: every `task` and `init` case's runner
+writes its lines through it, and `node`'s `FileSystem` and `HttpClient` cases
+read streams its implementation files make. All four cases, the `node-*`
+cases, the `ffi-*` cases, `task-race` and `concurrent-cancel-waits` pass under
+`--optimize` too.
+
+**Every program's link moved.** Every program writes through `Stream.write`,
+so `core-golden.py`'s link summaries moved for all 83 accept cases with one:
+the kernel `Process` and `Stream` modules leave, `Stream.writeWith` joins the
+externs, and `fields` falls by the four record fields the kernel `Stream`
+named. `append-class` went from 11 kernel modules to 9
+and from 54 fields to 50. No case module's Core moved, and `deps.sha256` moved
+for exactly `Crypto`, `Process`, `Stream` and `Time`. The front end was rebuilt
+on this `core` and passed its bootstrap check.
+
+**The gates pass on this checkpoint**, all eight in 704 s: `run.py` 625
+case-runs (532 pass, 22 diverge, 71 skip), `core-golden.py` 91 items once the
+four new cases were pinned, `cache.py` 90, and `wire.py`'s reports over the new
+cases' modules.

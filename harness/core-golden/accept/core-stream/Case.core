@@ -1,0 +1,560 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+readText : (Stream.Readable Bytes.Bytes -> Platform.Task Stream.Error String.String)
+readText =
+  \stream ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        stream
+        app
+          Stream.readUntilClosed
+          \b, acc ->
+            Result.Ok#0
+              app
+                Array.pushLast
+                b
+                acc
+          array
+      app
+        Task.map
+        \chunks ->
+          case
+            app
+              Bytes.toString
+              app
+                Bytes.flatten
+                chunks
+          of
+            (Maybe.Just#0 s) ->
+              s
+            Maybe.Nothing#1 ->
+              "not UTF-8"
+
+
+row : (String.String, Platform.Task Stream.Error String.String -> Platform.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        task
+        app
+          Task.map
+          \answer ->
+            app
+              String.$i$Appendable$String$append
+              name
+              app
+                String.$i$Appendable$String$append
+                ": "
+                answer
+      app
+        Task.onError
+        \err ->
+          app
+            Task.succeed
+            app
+              String.$i$Appendable$String$append
+              name
+              app
+                String.$i$Appendable$String$append
+                ": fails, "
+                app
+                  Stream.errorToString
+                  err
+
+roundTrip : (String.String, Platform.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes), Platform.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes) -> Platform.Task Basics.Never String.String)
+roundTrip =
+  \name, compress, decompress ->
+    app
+      Case.row
+      app
+        String.$i$Appendable$String$append
+        name
+        " there and back"
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Stream.fromArray
+              array
+                app
+                  Bytes.fromString
+                  "to be or not to be, "
+                app
+                  Bytes.fromString
+                  "that is the question"
+            app
+              Task.andThen
+              app
+                Stream.awaitAndPipeThrough
+                compress
+          app
+            Task.andThen
+            app
+              Stream.awaitAndPipeThrough
+              decompress
+        app
+          Task.andThen
+          Case.readText
+
+step : (Basics.Int, Basics.Int -> Stream.CustomTransformationAction Basics.Int Basics.Int)
+step =
+  \state, n ->
+    case
+      app
+        Basics.$i$Eq$Int$eq
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        Stream.Close#2
+          array
+            state
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.lt
+              Basics.$i$Ord$Int
+            n
+            0i32
+        of
+          Basics.True#0 ->
+            Stream.Cancel#3
+              "negative"
+          Basics.False#1 ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                n
+                1i32
+            of
+              Basics.True#0 ->
+                Stream.UpdateState#0
+                  app
+                    Basics.$i$Num$Int$add
+                    state
+                    1i32
+              Basics.False#1 ->
+                Stream.Send#1
+                  record
+                    .send =
+                      array
+                        n
+                        n
+                    .state =
+                      app
+                        Basics.$i$Num$Int$add
+                        state
+                        n
+
+
+
+
+sumOf : (Platform.Task Stream.Error (Stream.Readable Basics.Int) -> Platform.Task Stream.Error String.String)
+sumOf =
+  \stream ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        stream
+        app
+          Task.andThen
+          app
+            Stream.readUntilClosed
+            \n, acc ->
+              Result.Ok#0
+                app
+                  Basics.$i$Num$Int$add
+                  acc
+                  n
+            0i32
+      app
+        Task.map
+        String.fromInt
+
+run : ((String.String -> Platform.Task Basics.Never {  }) -> Platform.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      array
+        app
+          Case.row
+          "fromArray, then readUntilClosed"
+          app
+            Case.sumOf
+            app
+              Stream.fromArray
+              array
+                1i32
+                2i32
+                3i32
+        app
+          Case.row
+          "a custom transformation's four actions"
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Stream.fromArray
+                array
+                  1i32
+                  2i32
+                  3i32
+                  0i32
+                  5i32
+              app
+                Task.andThen
+                app
+                  Stream.awaitAndPipeThrough
+                  app
+                    Stream.customTransformation
+                    Case.step
+                    0i32
+            app
+              Task.andThen
+              app
+                Stream.readUntilClosed
+                \n, acc ->
+                  Result.Ok#0
+                    app
+                      String.$i$Appendable$String$append
+                      acc
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromInt
+                          n
+                        " "
+                ""
+        app
+          Case.row
+          "a transformation that cancels"
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Stream.fromArray
+                array
+                  4i32
+                  -1i32
+              app
+                Task.andThen
+                app
+                  Stream.awaitAndPipeThrough
+                  app
+                    Stream.customTransformation
+                    Case.step
+                    0i32
+            app
+              Task.andThen
+              app
+                Stream.readUntilClosed
+                \$0, acc ->
+                  Result.Ok#0
+                    acc
+                ""
+        app
+          Case.row
+          "reading a piped stream"
+          app
+            Basics.apR
+            Stream.identityTransformation
+            app
+              Task.andThen
+              \t ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      Stream.identityTransformation
+                      app
+                        Task.andThen
+                        \other ->
+                          app
+                            Stream.pipeThrough
+                            other
+                            app
+                              Stream.readable
+                              t
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Stream.read
+                          app
+                            Stream.readable
+                            t
+                  app
+                    Task.map
+                    String.fromInt
+        app
+          Case.row
+          "write, write, close, read"
+          app
+            Basics.apR
+            app
+              Stream.identityTransformationWithOptions
+              record
+                .readCapacity =
+                  2i32
+                .writeCapacity =
+                  2i32
+            app
+              Task.andThen
+              \t ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Stream.writeStringAsBytes
+                        "ab"
+                        app
+                          Stream.writable
+                          t
+                      app
+                        Task.andThen
+                        app
+                          Stream.writeStringAsBytes
+                          "cd"
+                    app
+                      Task.andThen
+                      Stream.closeWritable
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Case.readText
+                        app
+                          Stream.readable
+                          t
+        app
+          Case.row
+          "a read after cancelReadable"
+          app
+            Basics.apR
+            Stream.identityTransformation
+            app
+              Task.andThen
+              \t ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Stream.cancelReadable
+                      "stop"
+                      app
+                        Stream.readable
+                        t
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Stream.read
+                          app
+                            Stream.readable
+                            t
+                  app
+                    Task.map
+                    String.fromInt
+        app
+          Case.row
+          "a write after cancelWritable"
+          app
+            Basics.apR
+            Stream.identityTransformation
+            app
+              Task.andThen
+              \t ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Stream.cancelWritable
+                      "stop"
+                      app
+                        Stream.writable
+                        t
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Stream.write
+                          1i32
+                          app
+                            Stream.writable
+                            t
+                  app
+                    Task.map
+                    \$0 ->
+                      "written"
+        app
+          Case.row
+          "pipeTo, then read"
+          app
+            Basics.apR
+            app
+              Stream.identityTransformationWithOptions
+              record
+                .readCapacity =
+                  10i32
+                .writeCapacity =
+                  10i32
+            app
+              Task.andThen
+              \t ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Stream.fromArray
+                      array
+                        7i32
+                        8i32
+                        9i32
+                    app
+                      Task.andThen
+                      app
+                        Stream.pipeTo
+                        app
+                          Stream.writable
+                          t
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Case.sumOf
+                        app
+                          Task.succeed
+                          app
+                            Stream.readable
+                            t
+        app
+          Case.row
+          "textEncoder, then textDecoder"
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Stream.fromArray
+                  array
+                    "héllo "
+                    "wörld 😀"
+                app
+                  Task.andThen
+                  app
+                    Stream.awaitAndPipeThrough
+                    Stream.textEncoder
+              app
+                Task.andThen
+                app
+                  Stream.awaitAndPipeThrough
+                  Stream.textDecoder
+            app
+              Task.andThen
+              app
+                Stream.readUntilClosed
+                \s, acc ->
+                  Result.Ok#0
+                    app
+                      String.$i$Appendable$String$append
+                      acc
+                      s
+                ""
+        app
+          Case.roundTrip
+          "gzip"
+          Stream.gzipCompression
+          Stream.gzipDecompression
+        app
+          Case.roundTrip
+          "deflate"
+          Stream.deflateCompression
+          Stream.deflateDecompression
+        app
+          Case.roundTrip
+          "deflate-raw"
+          Stream.deflateRawCompression
+          Stream.deflateRawDecompression
+        app
+          Case.row
+          "nullTransformation"
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Stream.fromArray
+                  array
+                    1i32
+                    2i32
+                app
+                  Task.andThen
+                  app
+                    Stream.awaitAndPipeThrough
+                    app
+                      Stream.nullTransformation
+                      0i32
+              app
+                Task.andThen
+                app
+                  Stream.readUntilClosed
+                  \n, acc ->
+                    Result.Ok#0
+                      app
+                        Basics.$i$Num$Int$add
+                        acc
+                        n
+                  0i32
+            app
+              Task.map
+              String.fromInt
+      app
+        Array.foldl
+        \task, acc ->
+          app
+            Basics.apR
+            acc
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Basics.apR
+                  task
+                  app
+                    Task.andThen
+                    write
+        app
+          Task.succeed
+          record
+

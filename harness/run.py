@@ -407,6 +407,7 @@ class GengHaskell(GrenJsTarget):
                 "bytes-decode-reason",
                 "extern",
                 "filehandle-metadata",
+                "crypto-unreleased",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

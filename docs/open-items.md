@@ -3715,6 +3715,11 @@ referenced rather than repeated.
       2,165, left with its 20 subscription and effect-manager names. All six
       census defects were real; five are fixed, and four upstream reports wait
       for review. Next is step 6, `core`'s effects.*
+      *Step 6 done 2026-09-15 (§H17): `Time`, `Process.sleep`, `Stream` and
+      `Crypto` are 50 externs, still in `core` (the move is item 4's), and
+      `core`'s kernel is 12 files and 2,941 lines of 15 and 4,174. D205, a JSON
+      Web Key crossing as its text, awaits review. Next is step 7, the
+      primitive groups, `str_` first (D195).*
 - [ ] **`Sqlite` still needs the kernel splicer** (D204, `m1b-extern.md`
       §H16.3). It was left out of §H8 step 5 because upstream has not released
       it and its API is still changing. Before item 4 deletes the splicer, either

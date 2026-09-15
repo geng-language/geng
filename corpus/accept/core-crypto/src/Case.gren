@@ -1,0 +1,439 @@
+module Case exposing (run)
+
+{-| `core`'s `Crypto`, whose kernel code became externs (`m1b-extern.md` §H17).
+
+Every row reaches Web Crypto through one or more of them, and prints what does
+not depend on randomness: a digest, a MAC, a ciphertext under a fixed key and
+IV, the lengths of random and generated values, a round trip where the value
+itself is random, and each failure the Geng side builds from a constructor it
+hands in. A JSON Web Key crosses as its text now, so the HMAC row exports one,
+prints it, and imports it again.
+
+Stock's `core`, whose kernel code is unchanged, is the oracle. Ed25519 and
+PBKDF2 are not in stock's released `core`, so they are
+`accept/core-crypto-unreleased`'s.
+-}
+
+import Bytes exposing (Bytes)
+import Bytes.Decode
+import Crypto
+import Json.Encode
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    Crypto.getSecureContext
+        |> Task.andThen (\context -> Task.succeed (rows context))
+        |> Task.onError (\{} -> Task.succeed [ Task.succeed "no secure context" ])
+        |> Task.andThen
+            (\tasks ->
+                Array.foldl
+                    (\task acc -> acc |> Task.andThen (\_ -> task |> Task.andThen write))
+                    (Task.succeed {})
+                    tasks
+            )
+
+
+rows : Crypto.SecureContext -> Array (Task Never String)
+rows context =
+    [ row "random value lengths" (randomLengths context)
+    , row "a v4 UUID's shape" (uuidShape context)
+    , row "SHA-256 of abc" (Crypto.digest context Crypto.Sha256 (Bytes.fromString "abc") |> Task.map hex)
+    , row "SHA-512 of nothing, its length" (Crypto.digest context Crypto.Sha512 Bytes.empty |> Task.map length)
+    , row "HMAC-SHA-256" (hmac context)
+    , row "HMAC, exported as a JWK and imported again" (hmacJwk context)
+    , row "a generated HMAC-SHA-384 key" (generatedHmac context)
+    , row "an HMAC length that is not whole bytes" (hmacBadLength context)
+    , row "AES-CBC" (aesCbc context)
+    , row "AES-CBC, garbage decrypted" (aesCbcGarbage context)
+    , row "AES-CTR" (aesCtr context)
+    , row "AES-GCM" (aesGcm context)
+    , row "a generated AES-192 key, exported" (generatedAes context)
+    , row "an AES key that cannot be extracted, exported" (unextractableAes context)
+    , row "ECDSA P-384" (ecdsa context)
+    , row "RSA-OAEP" (rsaOaep context)
+    , row "RSA-OAEP, its public JWK imported again" (rsaOaepJwk context)
+    , row "RSA-PSS" (rsaPss context)
+    , row "RSASSA-PKCS1-v1_5, a signature of another message" (rsaPkcs1 context)
+    ]
+
+
+row : String -> Task String String -> Task Never String
+row name task =
+    task
+        |> Task.map (\answer -> name ++ ": " ++ answer)
+        |> Task.onError (\err -> Task.succeed (name ++ ": fails, " ++ err))
+
+
+failsWith : String -> Task x a -> Task String a
+failsWith what =
+    Task.mapError (\_ -> what)
+
+
+{-| A verification that fails fails with `{}`. -}
+verified : Task {} Bytes -> Task String String
+verified task =
+    task
+        |> Task.map (\_ -> "verifies")
+        |> Task.onError (\{} -> Task.succeed "does not verify")
+
+
+randomLengths : Crypto.SecureContext -> Task String String
+randomLengths _ =
+    [ Crypto.getRandomInt8Values 3
+    , Crypto.getRandomUInt8Values 70000
+    , Crypto.getRandomInt16Values 3
+    , Crypto.getRandomUInt16Values 40000
+    , Crypto.getRandomInt32Values 3
+    , Crypto.getRandomUInt32Values -1
+    ]
+        |> Task.sequence
+        |> Task.map (\all -> String.join " " (Array.map length all))
+
+
+uuidShape : Crypto.SecureContext -> Task String String
+uuidShape context =
+    Crypto.randomUuidV4 context
+        |> Task.map
+            (\uuid ->
+                String.join "-" (Array.map (\part -> String.fromInt (Array.length (String.toArray part))) (String.split "-" uuid))
+                    ++ ", version "
+                    ++ String.slice 14 15 uuid
+            )
+
+
+hmacKey : Crypto.SecureContext -> Task String (Crypto.Key Crypto.HmacKey Crypto.HmacKeyParams)
+hmacKey context =
+    Crypto.importHmacKeyFromRaw context Crypto.CanBeExtracted Crypto.Sha256 Nothing (Bytes.fromString "key")
+        |> failsWith "import"
+
+
+hmac : Crypto.SecureContext -> Task String String
+hmac context =
+    hmacKey context
+        |> Task.andThen
+            (\key ->
+                Crypto.signWithHmac key message
+                    |> Task.andThen
+                        (\signature ->
+                            verified (Crypto.verifyWithHmac key signature message)
+                                |> Task.andThen
+                                    (\same ->
+                                        verified (Crypto.verifyWithHmac key signature (Bytes.fromString "other"))
+                                            |> Task.map (\other -> hex signature ++ ", " ++ same ++ ", another message " ++ other)
+                                    )
+                        )
+            )
+
+
+hmacJwk : Crypto.SecureContext -> Task String String
+hmacJwk context =
+    hmacKey context
+        |> Task.andThen
+            (\key ->
+                Crypto.exportHmacKeyAsJwk key
+                    |> failsWith "export"
+                    |> Task.andThen
+                        (\jwk ->
+                            Crypto.importHmacKeyFromJwk context Crypto.CanBeExtracted Crypto.Sha256 Nothing jwk
+                                |> failsWith "import the JWK"
+                                |> Task.andThen (\again -> Crypto.signWithHmac again message)
+                                |> Task.map (\signature -> Json.Encode.encode 0 jwk ++ ", signs " ++ hex signature)
+                        )
+            )
+
+
+generatedHmac : Crypto.SecureContext -> Task String String
+generatedHmac context =
+    Crypto.generateHmacKey context { hash = Crypto.Sha384, length = Nothing, extractable = Crypto.CanBeExtracted }
+        |> failsWith "generate"
+        |> Task.andThen
+            (\key ->
+                Crypto.signWithHmac key message
+                    |> Task.andThen
+                        (\signature ->
+                            Crypto.exportHmacKeyAsRaw key
+                                |> failsWith "export"
+                                |> Task.map (\raw -> "a " ++ length signature ++ "-byte MAC, a " ++ length raw ++ "-byte key")
+                        )
+            )
+
+
+hmacBadLength : Crypto.SecureContext -> Task String String
+hmacBadLength context =
+    Crypto.generateHmacKey context { hash = Crypto.Sha256, length = Just 12, extractable = Crypto.CanBeExtracted }
+        |> Task.map (\_ -> "generated")
+        |> Task.onError (\Crypto.HmacLengthNotDivisibleByEight -> Task.succeed "HmacLengthNotDivisibleByEight")
+
+
+aesCbc : Crypto.SecureContext -> Task String String
+aesCbc context =
+    Crypto.importAesCbcKeyFromRaw context Crypto.CanBeExtracted sixteen
+        |> failsWith "import"
+        |> Task.andThen
+            (\key ->
+                Crypto.encryptWithAesCbc { iv = sixteen } key message
+                    |> failsWith "encrypt"
+                    |> Task.andThen
+                        (\cipher ->
+                            Crypto.decryptWithAesCbc { iv = sixteen } key cipher
+                                |> failsWith "decrypt"
+                                |> Task.map (\plain -> hex cipher ++ ", back: " ++ text plain)
+                        )
+            )
+
+
+aesCbcGarbage : Crypto.SecureContext -> Task String String
+aesCbcGarbage context =
+    Crypto.importAesCbcKeyFromRaw context Crypto.CanBeExtracted sixteen
+        |> failsWith "import"
+        |> Task.andThen
+            (\key ->
+                Crypto.decryptWithAesCbc { iv = sixteen } key sixteen
+                    |> Task.map (\_ -> "decrypted")
+                    |> Task.onError
+                        (\e ->
+                            Task.succeed
+                                (when e is
+                                    Crypto.AesCbcDecryptionError ->
+                                        "AesCbcDecryptionError"
+
+                                    Crypto.AesCtrDecryptionErrorIvTooLong ->
+                                        "AesCtrDecryptionErrorIvTooLong"
+                                )
+                        )
+            )
+
+
+aesCtr : Crypto.SecureContext -> Task String String
+aesCtr context =
+    Crypto.importAesCtrKeyFromRaw context Crypto.CanBeExtracted sixteen
+        |> failsWith "import"
+        |> Task.andThen
+            (\key ->
+                Crypto.encryptWithAesCtr { counter = sixteen, length = 64 } key message
+                    |> failsWith "encrypt"
+                    |> Task.andThen
+                        (\cipher ->
+                            Crypto.decryptWithAesCtr { counter = sixteen, length = 64 } key cipher
+                                |> failsWith "decrypt"
+                                |> Task.map (\plain -> hex cipher ++ ", back: " ++ text plain)
+                        )
+            )
+
+
+aesGcm : Crypto.SecureContext -> Task String String
+aesGcm context =
+    let
+        params =
+            { iv = twelve, additionalData = Just (Bytes.fromString "ad"), tagLength = Just Crypto.AesGcmTagLength112 }
+
+        defaults =
+            { iv = twelve, additionalData = Nothing, tagLength = Nothing }
+    in
+    Crypto.importAesGcmKeyFromRaw context Crypto.CanBeExtracted sixteen
+        |> failsWith "import"
+        |> Task.andThen
+            (\key ->
+                Crypto.encryptWithAesGcm params key message
+                    |> failsWith "encrypt"
+                    |> Task.andThen
+                        (\cipher ->
+                            Crypto.decryptWithAesGcm params key cipher
+                                |> failsWith "decrypt"
+                                |> Task.andThen
+                                    (\plain ->
+                                        Crypto.decryptWithAesGcm defaults key cipher
+                                            |> Task.map (\_ -> "decrypts")
+                                            |> Task.onError (\_ -> Task.succeed "fails")
+                                            |> Task.andThen
+                                                (\withoutAd ->
+                                                    Crypto.encryptWithAesGcm defaults key message
+                                                        |> failsWith "encrypt with the defaults"
+                                                        |> Task.map
+                                                            (\defaultCipher ->
+                                                                hex cipher
+                                                                    ++ ", back: "
+                                                                    ++ text plain
+                                                                    ++ ", without the additional data it "
+                                                                    ++ withoutAd
+                                                                    ++ ", with the defaults: "
+                                                                    ++ hex defaultCipher
+                                                            )
+                                                )
+                                    )
+                        )
+            )
+
+
+generatedAes : Crypto.SecureContext -> Task String String
+generatedAes context =
+    Crypto.generateAesCtrKey context { length = Crypto.AesLength192, extractable = Crypto.CanBeExtracted }
+        |> Task.andThen Crypto.exportAesCtrKeyAsRaw
+        |> failsWith "export"
+        |> Task.map (\raw -> length raw ++ " bytes")
+
+
+unextractableAes : Crypto.SecureContext -> Task String String
+unextractableAes context =
+    Crypto.generateAesGcmKey context { length = Crypto.AesLength128, extractable = Crypto.CannotBeExtracted }
+        |> Task.andThen Crypto.exportAesGcmKeyAsRaw
+        |> Task.map (\_ -> "exported")
+        |> Task.onError (\Crypto.KeyNotExportable -> Task.succeed "KeyNotExportable")
+
+
+ecdsa : Crypto.SecureContext -> Task String String
+ecdsa context =
+    Crypto.generateEcdsaKeyPair context { namedCurve = Crypto.P384, extractable = Crypto.CanBeExtracted }
+        |> Task.andThen
+            (\pair ->
+                Crypto.signWithEcdsa Crypto.Sha384 pair.privateKey message
+                    |> Task.andThen
+                        (\signature ->
+                            Crypto.exportEcdsaPublicKeyAsRaw pair.publicKey
+                                |> failsWith "export"
+                                |> Task.andThen
+                                    (\raw ->
+                                        Crypto.importEcdsaPublicKeyFromRaw context Crypto.P384 raw
+                                            |> failsWith "import"
+                                            |> Task.andThen (\public -> verified (Crypto.verifyWithEcdsa Crypto.Sha384 public signature message))
+                                            |> Task.map (\v -> "a " ++ length signature ++ "-byte signature, a " ++ length raw ++ "-byte raw public key, imported it " ++ v)
+                                    )
+                        )
+            )
+
+
+rsaParams : Crypto.RsaKeyParams
+rsaParams =
+    { modulusLength = 2048, hash = Crypto.Sha256, extractable = Crypto.CanBeExtracted }
+
+
+rsaOaep : Crypto.SecureContext -> Task String String
+rsaOaep context =
+    Crypto.generateRsaOaepKeyPair context rsaParams
+        |> failsWith "generate"
+        |> Task.andThen
+            (\pair ->
+                Crypto.encryptWithRsaOaep { label = Just (Bytes.fromString "label") } pair.publicKey message
+                    |> Task.andThen
+                        (\cipher ->
+                            Crypto.decryptWithRsaOaep { label = Just (Bytes.fromString "label") } pair.privateKey cipher
+                                |> failsWith "decrypt"
+                                |> Task.andThen
+                                    (\plain ->
+                                        Crypto.decryptWithRsaOaep { label = Nothing } pair.privateKey cipher
+                                            |> Task.map (\_ -> "decrypts")
+                                            |> Task.onError (\Crypto.RsaOaepDecryptionError -> Task.succeed "RsaOaepDecryptionError")
+                                            |> Task.map (\withoutLabel -> "a " ++ length cipher ++ "-byte ciphertext, back: " ++ text plain ++ ", without the label: " ++ withoutLabel)
+                                    )
+                        )
+            )
+
+
+rsaOaepJwk : Crypto.SecureContext -> Task String String
+rsaOaepJwk context =
+    Crypto.generateRsaOaepKeyPair context rsaParams
+        |> failsWith "generate"
+        |> Task.andThen
+            (\pair ->
+                Crypto.exportRsaOaepPublicKeyAsJwk pair.publicKey
+                    |> failsWith "export"
+                    |> Task.andThen (\jwk -> Crypto.importRsaOaepPublicKeyFromJwk context { hash = Crypto.Sha256 } jwk |> failsWith "import")
+                    |> Task.andThen (\public -> Crypto.encryptWithRsaOaep { label = Nothing } public message)
+                    |> Task.andThen (\cipher -> Crypto.decryptWithRsaOaep { label = Nothing } pair.privateKey cipher |> failsWith "decrypt")
+                    |> Task.map (\plain -> "encrypts for the private key, back: " ++ text plain)
+            )
+
+
+rsaPss : Crypto.SecureContext -> Task String String
+rsaPss context =
+    Crypto.generateRsaPssKeyPair context { rsaParams | extractable = Crypto.CannotBeExtracted }
+        |> failsWith "generate"
+        |> Task.andThen
+            (\pair ->
+                Crypto.signWithRsaPss { salt = 33 } pair.privateKey message
+                    |> Task.map (\_ -> "signed")
+                    |> Task.onError
+                        (\e ->
+                            Task.succeed
+                                (when e is
+                                    Crypto.RsaPssSigningErrorInvalidSalt ->
+                                        "RsaPssSigningErrorInvalidSalt"
+
+                                    Crypto.RsaPssSigningError ->
+                                        "RsaPssSigningError"
+                                )
+                        )
+                    |> Task.andThen
+                        (\badSalt ->
+                            Crypto.signWithRsaPss { salt = 32 } pair.privateKey message
+                                |> failsWith "sign"
+                                |> Task.andThen (\signature -> verified (Crypto.verifyWithRsaPss { salt = 32 } pair.publicKey signature message))
+                                |> Task.andThen
+                                    (\v ->
+                                        Crypto.exportRsaPssPrivateKeyAsPkcs8 pair.privateKey
+                                            |> Task.map (\_ -> "exported")
+                                            |> Task.onError (\Crypto.KeyNotExportable -> Task.succeed "KeyNotExportable")
+                                            |> Task.map (\exported -> "salt 33: " ++ badSalt ++ ", salt 32 " ++ v ++ ", the private key exported: " ++ exported)
+                                    )
+                        )
+            )
+
+
+rsaPkcs1 : Crypto.SecureContext -> Task String String
+rsaPkcs1 context =
+    Crypto.generateRsaSsaPkcs1V1_5KeyPair context rsaParams
+        |> failsWith "generate"
+        |> Task.andThen
+            (\pair ->
+                Crypto.signWithRsaSsaPkcs1V1_5 pair.privateKey message
+                    |> Task.andThen (\signature -> verified (Crypto.verifyWithRsaSsaPkcs1V1_5 pair.publicKey signature (Bytes.fromString "other")))
+            )
+
+
+message : Bytes
+message =
+    Bytes.fromString "The quick brown fox jumps over the lazy dog"
+
+
+sixteen : Bytes
+sixteen =
+    Bytes.fromString "0123456789abcdef"
+
+
+twelve : Bytes
+twelve =
+    Bytes.fromString "0123456789ab"
+
+
+length : Bytes -> String
+length bytes =
+    String.fromInt (Bytes.length bytes)
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "not UTF-8"
+
+
+hex : Bytes -> String
+hex bytes =
+    Bytes.Decode.decode
+        (Bytes.Decode.loop { left = Bytes.length bytes, acc = "" }
+            (\{ left, acc } ->
+                if left == 0 then
+                    Bytes.Decode.succeed (Bytes.Decode.Done acc)
+
+                else
+                    Bytes.Decode.unsignedInt8
+                        |> Bytes.Decode.map (\n -> Bytes.Decode.Loop { left = left - 1, acc = acc ++ hexDigit (n // 16) ++ hexDigit (n - (n // 16) * 16) })
+            )
+        )
+        bytes
+        |> Maybe.withDefault "?"
+
+
+hexDigit : Int -> String
+hexDigit n =
+    String.slice n (n + 1) "0123456789abcdef"
