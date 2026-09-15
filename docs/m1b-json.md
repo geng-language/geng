@@ -6,8 +6,9 @@ the kernel is recorded. §O8 step 2 is done (§O12): `Json` is Geng and `Json.js
 is deleted, and D221, taken there, was accepted the same day. §O8 step 3 is
 done (§O13): `Value` has `Eq` and `Inspect`, and `Json.Decode.Error` derives
 both. §O8 step 4 is done (§O14): JSONTestSuite is two corpus cases. §O8 step 5
-is done (§O15): `bench/json` is re-run against `Json` as built.** Steps 6 and 7
-are not started.
+is done (§O15): `bench/json` is re-run against `Json` as built. Step 6, the
+gates, has been run at every step. Step 7, JavaScript's fast path, is designed
+with a prototype (§O16), and its six questions wait for review.**
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -935,3 +936,170 @@ some. §O4 said 25% for the prototype.
 
 Step 6, the gates, which every step so far has run at its own checkpoint, and
 then step 7, JavaScript's fast path, as its own short design.
+
+---
+
+## O16 · Step 7: JavaScript's fast path, designed
+
+Written 2026-09-15. **Nothing in `core` or the compiler is built.** §O16.5's six
+questions wait for Gilbert.
+
+D215 put the Geng parser in charge of what `decodeString` answers on every
+backend, and gave JavaScript a fast path that must give the same answer on every
+input, falling back to the Geng parser where it cannot. §O7.4 left two things
+open, how a `core` function gets a JavaScript body and how much tuning the Geng
+parser closes first. §O12.6 and §O15 answered the second: parsing is 1.8 to 3.8
+times `JSON.parse` + tree. This section is the first, with a prototype.
+
+### O16.1 · The prototype
+
+`bench/json/fast/` is an application, not `core`, because only `core` can build
+a `Json.Value`. It declares its own copy of the tree, `V`, with the same six
+constructors and `Obj`'s `Array` of records, and two `@externPure`s in
+`src/Ext/FastJson.js`:
+
+- **The walk.** `JSON.parse`, then a recursive walk that hands each value to
+  the Geng builder for its constructor, six functions passed in as D192 has it,
+  and returns `found tree` or `notFound`. An object's keys and values reach the
+  Geng side as two arrays, which the builder zips into records.
+- **Where it gives up**, leaving the answer to the Geng parser:
+  - **`JSON.parse` fails.** The message has to be the Geng parser's (D217).
+  - **An object's first key is an array index.** JavaScript orders an object's
+    own keys with every array index first, ascending, and then the rest in
+    creation order, so only the first key needs looking at: if it is not an
+    index, none is. An index is a canonical decimal below 2^32 − 1.
+  - **The walk runs out of stack.** It gives up somewhere between 1,000 and
+    10,000 levels, where `JSON.parse` itself read 100,000.
+- **What it does not give up on**, because `JSON.parse` already answers as §O7
+  does: a duplicate key keeps its last value at its first position (D213); a
+  number is the correctly rounded double, with `-0` and the overflows (D214);
+  `__proto__` is an own member. A lone surrogate, in a key or a value, is made
+  well formed with `toWellFormed` (D209).
+- **The same walk is declared twice.** `checked` declares the builders'
+  parameters at their own types, `Bool`, `Float`, `String` and `Array v`, so the
+  generated wrapper checks each call as F3 says, a `String` for well-formedness
+  and an `Array` copied element by element. `loose` declares them at type
+  variables, which cross unchecked (D200).
+
+### O16.2 · Does it give the Geng parser's answer?
+
+`Fast.gren` runs every JSONTestSuite file in `accept/json-test-suite` and 22
+inputs of its own through both paths, and compares the fast path's tree, turned
+into a `Json.Encode.Value`, with `decodeString`'s by step 3's `==`.
+
+- **No input gave a different value, and none that the Geng parser refuses was
+  accepted.** 307 of the 313 agreed or were refused alike, `checked` and
+  `loose` both. The other six gave up and were the Geng parser's: four with an
+  index key (first, later, nested, and `4294967294`), and 10,000 and 100,000
+  levels deep. `4294967295`, `01` and `-1` are not indices and did not give up.
+- **The first run had a bug the suite found.** `y_object_empty_key`, `{"":0}`,
+  gave up, because the index check read the empty key as `0`. A give-up is
+  safe, so the answer was still right, but it was a fallback for nothing. The
+  check now refuses an empty key first.
+
+### O16.3 · What it costs
+
+Medians of five runs of `bench/json/fast/run.sh`, milliseconds for 20 rounds,
+`--optimize`, node 22.23.2. All five rows of an input are in one program, so
+they are comparable with each other. They are not comparable with §O15's table:
+**the same Geng parser takes 830 ms on the records in this program and 639 in
+§O15's**, and on the numbers its runs split between about 680 and 940.
+
+| input | Geng parser | `checked` | `loose` | `loose`, no index check | `JSON.parse` alone | `JSON.parse` + tree (§O15) |
+|---|---|---|---|---|---|---|
+| records | 830 | 475 | **393** | 390 | 147 | 346 |
+| numbers | 931 | 365 | **337** | 331 | 176 | 323 |
+| text | 118 | 47 | **44** | 42 | 18 | 29 |
+
+- **The fast path parses 2.1 to 2.8 times faster than the Geng parser in the
+  same program**, and against §O15's faster Geng numbers, 1.6 to 2.5 times.
+- **Handing values to Geng builders costs little.** `loose` is within 14% of
+  `intrinsic.js`'s walk on the records and numbers, which built the tree's
+  objects directly and which D192 forbids. The text row is 44 against 29.
+- **The index check costs nothing measurable**, since it reads one key an
+  object.
+- **The wrapper's checks cost 21% on the records** and 8% and 7% on the others.
+  The records hold the most arrays and strings per value.
+- **A refusal pays both.** `JSON.parse` fails, and then the Geng parser runs for
+  its message. Where `JSON.parse` stops is where the text is wrong, so the
+  wasted work is up to that point. Not measured.
+
+### O16.4 · The mechanism
+
+`core` cannot use the prototype as it stands. `@extern(js, …)` alone gives a
+module a `js`-only target (F1's gating), and `core` has to build on every
+backend. What is missing is a declaration that is an extern on JavaScript and
+Geng everywhere else. Three shapes:
+
+1. **An extern with a Geng body.** F1's attribute on a declaration that also
+   has a definition. A backend with a row for the language calls the
+   implementation. Every other backend compiles the body, and the declaration
+   counts as `any` in the gating table. For `Json` the extern is the walk, and
+   its body is the answer "not taken":
+
+   ```gren
+   @externPure(js, "Json", "parseWith")
+   parseWith : v -> (Bool -> v) -> … -> (v -> r) -> r -> String -> r
+   parseWith null bool number string array object found notFound text =
+       notFound
+   ```
+
+   `Json.Value.parse` asks `parseWith` first and runs the Geng parser on
+   `Nothing`. On a backend with no row, and in a build told to ignore rows that
+   have a body, the fast path is never taken and the program is what it is today.
+2. **A JavaScript backend table keyed on a global's name**, the backend
+   substituting a helper for `Json.Value.parse`. Nothing in the source says so,
+   which is the kernel splicer's shape, and F7 is deleting that.
+3. **A primitive.** C13 makes a primitive every backend's obligation, and this
+   one builds a structured value, which `m1b-str-prim.md` §Z10 found a
+   primitive cannot.
+
+### O16.5 · The questions
+
+1. **The mechanism is an extern with a Geng body** (§O16.4 shape 1). *Leaning:
+   yes.* It keeps the fast path in a named file beside `core`'s other externs,
+   it is general enough for an Erlang or C fast path later, and the body is the
+   same Geng code every other backend runs. It is a language change: F1 gains a
+   row, the front half accepts a definition under an attribute (today one is a
+   signature alone), Core's extern entry refers to a definition, and gating counts
+   such a declaration as `any`.
+2. **The builders cross at type variables** (`loose`). *Leaning: yes.*
+   D200 already lets a type variable cross
+   unchecked. The walk makes each string well formed itself, and it is `core`'s
+   own file, held to the Geng parser by the corpus. The checks cost 7 to 21%.
+3. **What the fast path gives up on is §O16.1's three**: a failure, a first key
+   that is an array index, and a walk out of stack. *Leaning: yes, with the
+   recursive walk kept.* An iterative walk would take the depth to
+   `JSON.parse`'s own limit, and a document past 1,000 levels is rare enough
+   that paying `JSON.parse` twice for it is fine. `accept/json-deep` holds
+   that case either way.
+4. **Both paths run in the gate as a new target.** A build option, which the
+   harness sets for a target `geng-hs-bodies`, has the JavaScript backend compile
+   the body of every extern that has one. *Leaning: yes, running the whole
+   corpus*, so that every `json-*` case and both JSONTestSuite cases go through
+   the Geng parser on JavaScript as well as through the fast path, and a later
+   extern with a body is covered with no new work. The alternatives are to fold
+   it into `geng-hs-nopasses`, which already means "without" (D169) but would
+   then mean two things, or to run only the `json-*` cases. From the run gate's
+   five targets in about 676 s, a sixth would add about two minutes. That is an
+   estimate, not a measurement.
+5. **A differential run beyond the corpus.** *Leaning: yes, in
+   `bench/json/fast`,* extended to generated documents (random nesting, keys that
+   are and are not indices, duplicates, escapes, lone surrogates, numbers at
+   D214's edges), run by hand whenever `Ext/Json.js` changes. It is not a gate,
+   since a random input that fails has to become a corpus row anyway.
+6. **Where the fast path applies: `decodeString`, and nothing else.** *Leaning:
+   yes.* `decodeValue` takes a tree already built, and `Platform.js` walks host
+   values without parsing (D220). The encoder is `String.fromFloat`'s cost
+   (D219), which a fast path for `encode` would not reach.
+
+### O16.6 · The steps, once §O16.5 is settled
+
+1. **The language change**: `ffi.md` F1 amended; the front half, Core's extern
+   entry and gating; a corpus case with an extern that has a body, run with and
+   without the build option; and `wire.py` and `core-golden.py` following.
+2. **`geng-hs-bodies`** in `harness/run.py`, and the gates.
+3. **`core`'s `src/Ext/Json.js`** and `Json.Value.parse` asking it first. Every
+   `json-*` case must be `expected.txt` on both `geng-hs` and `geng-hs-bodies`.
+4. **`bench/json/built` re-run**, with the fast path in the built column.
+5. **§O16.5.5's generated documents.**

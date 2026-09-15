@@ -3783,6 +3783,13 @@ referenced rather than repeated.
       1.6 to 1.7 times it on the records and text, encoding at `String.fromFloat`'s cost (D219), and `==`
       at a third of a parse or less. Next is step 6, the gates, then step 7,
       JavaScript's fast path, as its own design.*
+      *§O8 step 7 is designed the same day (§O16), nothing built: a prototype
+      extern (`bench/json/fast`) walking `JSON.parse`'s answer into Geng
+      builders agrees with the Geng parser on all 291 JSONTestSuite files and 22
+      edge inputs, giving up on an index-like first key, a failure and a deep
+      walk, and parses 2.1 to 2.8 times faster in the same program. `core`
+      needs a new mechanism, an extern with a Geng body. Six questions wait
+      for Gilbert (§O16.5).*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

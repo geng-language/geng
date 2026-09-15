@@ -12,6 +12,7 @@ primitive.
 | `intrinsic.js` | `JSON.parse` followed by a walk into the tree a Geng `Value` would be, which is what an intrinsic would cost | §O4 |
 | `depth/src/Depth.gren` | how deep an array nests before each reader or writer runs out of stack | §O6 |
 | `suite/` | JSONTestSuite through both, verdict and value | §O5 |
+| `fast/` | a prototype of JavaScript's fast path as an application extern: where it gives up, whether it agrees with the Geng parser, and what it costs | §O16 |
 | `built/` | the same rows against `Json` as built, beside `Json.js` and `JSON.parse` + tree, as medians of five runs; and `==` | §O15 |
 
 ## Setting it up
@@ -93,3 +94,14 @@ cd built && node $APP make Bench --optimize --output=opt && node $APP make Bench
 JSONTestSuite and the nesting depth are in the corpus now, as
 `accept/json-test-suite` and `accept/json-deep`, so `suite/` and `depth/` stay
 as §O5's and §O6's record of the prototype.
+
+## The fast path's prototype
+
+`fast/` is §O8 step 7's prototype (`m1b-json.md` §O16), built against
+`vendor/gren-lang/core` like `built/`. `src/Suite.gren` is a copy of
+`corpus/accept/json-test-suite/src/Suite.gren`. `run.sh` prints the inputs on
+which the fast path gave up or disagreed, then each timing row's median of five:
+
+```bash
+cd bench/json/fast && node $APP make Fast --optimize --output=opt && ./run.sh
+```
