@@ -1,0 +1,212 @@
+module Bench exposing (main)
+
+{-| `Bytes`, `Bytes.Decode` and `Bytes.Encode` row by row, built against the
+kernel and against the prototype (geng-lang docs/m1b-bytes-prim.md). Each row
+prints its name, a check value both builds must agree on, and milliseconds. -}
+
+import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Decode as D
+import Bytes.Encode as E
+import Node
+import Stream
+import Task exposing (Task)
+import Math
+import Time
+import UInt32
+
+
+-- INPUTS
+
+
+pseudo : Int -> Int
+pseudo i =
+    modBy 251 (i * 7919 + 13)
+
+
+u8s : Int -> Bytes
+u8s n =
+    E.encode (E.sequence (Array.map (\i -> E.unsignedInt8 (pseudo i)) (Array.range 0 (n - 1))))
+
+
+million : Bytes
+million =
+    u8s 1000000
+
+
+other : Bytes
+other =
+    u8s 1000000
+
+
+varints : Bytes
+varints =
+    E.encode (E.sequence (Array.map (\i -> varint (modBy 2000000000 (i * 104729))) (Array.range 0 199999)))
+
+
+varint : Int -> E.Encoder
+varint n =
+    if n < 128 then
+        E.unsignedInt8 n
+
+    else
+        E.sequence [ E.unsignedInt8 (128 + modBy 128 n), varint (n // 128) ]
+
+
+strings : Bytes
+strings =
+    E.encode (E.sequence (Array.map (\i -> E.sequence [ E.unsignedInt8 12, E.bytes (Bytes.fromString ("string " ++ String.padLeft 5 '0' (String.fromInt i))) ]) (Array.range 0 49999)))
+
+
+records : Bytes
+records =
+    E.encode (E.sequence (Array.map record (Array.range 0 49999)))
+
+
+record : Int -> E.Encoder
+record i =
+    E.sequence [ E.unsignedInt8 (modBy 256 i), E.unsignedInt16 BE (modBy 65536 (i * 3)), E.signedInt32 LE (i * -7), E.float32 LE (toFloat i / 4), E.signedInt8 (modBy 128 i) ]
+
+
+chunks : Array Bytes
+chunks =
+    Array.map (\i -> u8s (1000 + modBy 7 i)) (Array.range 0 999)
+
+
+floats : Array Float
+floats =
+    Array.map (\i -> toFloat i / 7) (Array.range 0 124999)
+
+
+ints : Array Int
+ints =
+    Array.map (\i -> i * 104729) (Array.range 0 249999)
+
+
+pieces : Array Bytes
+pieces =
+    Array.map (\i -> Bytes.fromString ("string " ++ String.padLeft 5 '0' (String.fromInt i))) (Array.range 0 49999)
+
+
+-- DECODERS
+
+
+sumOf : Int -> D.Decoder Int -> D.Decoder Int
+sumOf times decoder =
+    D.loop { left = times, sum = 0 }
+        (\s ->
+            if s.left == 0 then
+                D.succeed (D.Done s.sum)
+
+            else
+                D.map (\x -> D.Loop { left = s.left - 1, sum = s.sum + x }) decoder
+        )
+
+
+varintD : D.Decoder Int
+varintD =
+    D.loop { shift = 1, acc = 0 }
+        (\s ->
+            D.unsignedInt8
+                |> D.map
+                    (\b ->
+                        if b < 128 then
+                            D.Done (s.acc + b * s.shift)
+
+                        else
+                            D.Loop { shift = s.shift * 128, acc = s.acc + (b - 128) * s.shift }
+                    )
+        )
+
+
+recordD : D.Decoder Int
+recordD =
+    D.map5 (\a b c d e -> a + b + c + Math.truncate d + e) D.unsignedInt8 (D.unsignedInt16 BE) (D.signedInt32 LE) (D.float32 LE) D.signedInt8
+
+
+abc : Bytes
+abc =
+    Bytes.fromString "abc"
+
+
+failedAt : Result { offset : Int, reason : String } a -> Int
+failedAt r =
+    when r is
+        Err e ->
+            e.offset
+
+        Ok _ ->
+            0
+
+
+count : Maybe Int -> Int
+count m =
+    Maybe.withDefault -1 m
+
+
+-- ROWS
+
+
+rows : Array { name : String, rounds : Int, run : {} -> Int }
+rows =
+    [ { name = "decode u8 x1M", rounds = 10, run = \_ -> count (D.decode (sumOf 1000000 D.unsignedInt8) million) }
+    , { name = "decode varint x200k", rounds = 10, run = \_ -> count (D.decode (sumOf 200000 varintD) varints) }
+    , { name = "decode u32 BE x250k", rounds = 10, run = \_ -> count (D.decode (sumOf 250000 (D.map (\u -> UInt32.toIntWrap u) (D.unsignedInt32 BE))) million) }
+    , { name = "decode i32 LE x250k", rounds = 10, run = \_ -> count (D.decode (sumOf 250000 (D.signedInt32 LE)) million) }
+    , { name = "decode i16 BE x500k", rounds = 10, run = \_ -> count (D.decode (sumOf 500000 (D.signedInt16 BE)) million) }
+    , { name = "decode f32 LE x250k", rounds = 10, run = \_ -> count (D.decode (sumOf 250000 (D.map Math.truncate (D.float32 LE))) million) }
+    , { name = "decode f64 BE x125k", rounds = 10, run = \_ -> count (D.decode (sumOf 125000 (D.map (\f -> if isNaN f || isInfinite f then 1 else 0) (D.float64 BE))) million) }
+    , { name = "decode string x50k", rounds = 10, run = \_ -> count (D.decode (sumOf 50000 (D.unsignedInt8 |> D.andThen D.string |> D.map String.count)) strings) }
+    , { name = "decode bytes 16 x62k", rounds = 10, run = \_ -> count (D.decode (sumOf 62500 (D.map Bytes.length (D.bytes 16))) million) }
+    , { name = "decode map5 record x50k", rounds = 10, run = \_ -> count (D.decode (sumOf 50000 recordD) records) }
+    , { name = "decode fails at the end x100k", rounds = 10, run = \_ -> Array.foldl (\_ n -> n + failedAt (D.decodeWithReason (D.unsignedInt32 BE) abc)) 0 (Array.range 1 100000) }
+    , { name = "encode u8 x1M", rounds = 10, run = \_ -> Bytes.length (E.encode (E.sequence (Array.map (\i -> E.unsignedInt8 (modBy 256 i)) (Array.range 0 999999)))) }
+    , { name = "encode u32 LE x250k", rounds = 10, run = \_ -> Bytes.length (E.encode (E.sequence (Array.map (\i -> E.unsignedInt32 LE (UInt32.fromIntWrap i)) ints))) }
+    , { name = "encode f64 BE x125k", rounds = 10, run = \_ -> Bytes.length (E.encode (E.sequence (Array.map (E.float64 BE) floats))) }
+    , { name = "encode f32 LE x125k", rounds = 10, run = \_ -> Bytes.length (E.encode (E.sequence (Array.map (E.float32 LE) floats))) }
+    , { name = "encode bytes x50k", rounds = 10, run = \_ -> Bytes.length (E.encode (E.sequence (Array.map E.bytes pieces))) }
+    , { name = "encode map5 record x50k", rounds = 10, run = \_ -> Bytes.length (E.encode (E.sequence (Array.map record (Array.range 0 49999)))) }
+    , { name = "flatten 1000 chunks", rounds = 10, run = \_ -> Bytes.length (Bytes.flatten chunks) }
+    , { name = "eq 1M equal", rounds = 10, run = \_ -> if million == other then 1 else 0 }
+    ]
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (Array.foldl (\row acc -> acc |> Task.andThen (\_ -> time env row)) (Task.succeed {}) rows)
+        )
+
+
+say : Node.Environment -> String -> Task Never {}
+say env line =
+    Stream.writeLineAsBytes line env.stdout
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+time : Node.Environment -> { name : String, rounds : Int, run : {} -> Int } -> Task Never {}
+time env row =
+    Time.now
+        |> Task.andThen
+            (\before ->
+                let
+                    check =
+                        loop row.run row.rounds 0
+                in
+                Time.now
+                    |> Task.andThen
+                        (\after ->
+                            say env (row.name ++ " " ++ String.fromInt check ++ " " ++ String.fromInt64 (Time.posixToMillis after - Time.posixToMillis before) ++ " ms")
+                        )
+            )
+
+
+loop : ({} -> Int) -> Int -> Int -> Int
+loop run n acc =
+    if n == 0 then
+        acc
+
+    else
+        loop run (n - 1) (run {})

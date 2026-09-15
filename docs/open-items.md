@@ -3816,6 +3816,16 @@ referenced rather than repeated.
       the fix 200,000 documents over ten seeds agree, and four of five
       deliberate mistakes in `Ext/Json.js` are caught, the fifth changing no
       answer. D228 was accepted by Gilbert the same day.*
+      *`bytes_` and `bt_` are surveyed, 2026-09-15 (`docs/m1b-bytes-prim.md`
+      §BY1–§BY8), over a prototype of `Bytes`, `Bytes.Decode` and
+      `Bytes.Encode` in Geng that gives the kernel's output on all 6,729
+      `wire-codec` checks and passes the corpus. A decode cannot throw, so it
+      answers failure as a value: +8% on a Core decode, and a failing decode 65
+      times faster. The float bits primitives allocate three objects per call on
+      JavaScript, which made float reads 5.7 to 6.9 times the kernel's; a shared
+      buffer takes that to 1.3 to 2.4. A decode too deep for the stack crashes
+      where the kernel answered `Err`. The table needs `bt_set_bytes` and not
+      four of C13's. §BY6's seven questions wait for review.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

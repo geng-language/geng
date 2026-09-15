@@ -1,0 +1,912 @@
+diff --git a/src/Bytes.gren b/src/Bytes.gren
+index 639cabc..abf1887 100644
+--- a/src/Bytes.gren
++++ b/src/Bytes.gren
+@@ -229,8 +229,17 @@ toString bytes =
+ {-| Flatten all `Bytes` in an `Array` into a single `Bytes`.
+ -}
+ flatten : Array Bytes -> Bytes
+-flatten =
+-  Gren.Kernel.Bytes.flatten
++flatten arrayOfBytes =
++  let
++    total =
++      Array.foldl (\b sum -> sum + length b) 0 arrayOfBytes
++  in
++  Array.foldl
++    (\b acc -> { t = Gren.Kernel.Bytes.btSetBytes acc.t acc.offset b, offset = acc.offset + length b })
++    { t = Gren.Kernel.Bytes.btNew total, offset = 0 }
++    arrayOfBytes
++    |> .t
++    |> Gren.Kernel.Bytes.btToBytes
+ 
+ 
+ -- PRIMITIVES
+diff --git a/src/Bytes/Decode.gren b/src/Bytes/Decode.gren
+index 51cd22e..b6854fb 100644
+--- a/src/Bytes/Decode.gren
++++ b/src/Bytes/Decode.gren
+@@ -40,6 +40,7 @@ module Bytes.Decode exposing
+ 
+ 
+ import Basics exposing (..)
++import Gren.Kernel.Bytes
+ import Bytes exposing (Bytes, Endianness(..))
+ import Inspect
+ import Maybe exposing (Maybe(..))
+@@ -54,7 +55,96 @@ import String exposing (String)
+ {-| Describes how to turn a sequence of bytes into a nice Gren value.
+ -}
+ type Decoder a =
+-  Decoder (Bytes -> Int -> {offset : Int, value : a})
++  Decoder (Bytes -> Int -> Res a)
++
++
++{-| PROTOTYPE (geng-lang docs/m1b-bytes-prim.md): a step answers its failure
++rather than throwing it, since Geng has no exceptions. -}
++type Res a
++  = Good { offset : Int, value : a }
++  | Bad { offset : Int, reason : String }
++
++
++@prim("i32_lt")
++lt : Int -> Int -> Bool
++
++
++@prim("i32_add")
++add : Int -> Int -> Int
++
++
++@prim("i32_shl")
++shl : Int -> Int -> Int
++
++
++@prim("i32_shr")
++shr : Int -> Int -> Int
++
++
++@prim("i32_or")
++bor : Int -> Int -> Int
++
++
++@prim("i32_as_u32")
++asU32 : Int -> UInt32
++
++
++@prim("u32_to_u64")
++u32ToU64 : UInt32 -> UInt64
++
++
++@prim("u64_shl")
++shl64 : UInt64 -> Int -> UInt64
++
++
++@prim("u64_or")
++or64 : UInt64 -> UInt64 -> UInt64
++
++
++@prim("f32_from_bits")
++f32FromBits : UInt32 -> Float32
++
++
++@prim("f32_to_f64")
++f32ToF64 : Float32 -> Float
++
++
++@prim("f64_from_bits")
++f64FromBits : UInt64 -> Float
++
++
++byte : Bytes -> Int -> Int
++byte =
++  Gren.Kernel.Bytes.getU8
++
++
++ended : Bytes -> Res a
++ended bites =
++  Bad { offset = Gren.Kernel.Bytes.length bites, reason = "the input ended" }
++
++
++word32 : Bool -> Bytes -> Int -> Int
++word32 isLE bites o =
++  if isLE then
++    bor (bor (bor (byte bites o) (shl (byte bites (add o 1)) 8)) (shl (byte bites (add o 2)) 16)) (shl (byte bites (add o 3)) 24)
++  else
++    bor (bor (bor (shl (byte bites o) 24) (shl (byte bites (add o 1)) 16)) (shl (byte bites (add o 2)) 8)) (byte bites (add o 3))
++
++
++word16 : Bool -> Bytes -> Int -> Int
++word16 isLE bites o =
++  if isLE then
++    bor (byte bites o) (shl (byte bites (add o 1)) 8)
++  else
++    bor (shl (byte bites o) 8) (byte bites (add o 1))
++
++
++sized : Int -> (Bytes -> Int -> a) -> Bytes -> Int -> Res a
++sized width read bites offset =
++  if lt (Gren.Kernel.Bytes.length bites) (add offset width) then
++    ended bites
++  else
++    Good { offset = add offset width, value = read bites offset }
+ 
+ 
+ {-| Turn a sequence of bytes into a nice Gren value.
+@@ -70,7 +160,12 @@ show a case where there are not enough bytes.
+ -}
+ decode : Decoder a -> Bytes -> Maybe a
+ decode (Decoder decoder) bs =
+-  Gren.Kernel.Bytes.decode decoder bs
++  when decoder bs 0 is
++    Good g ->
++      Just g.value
++
++    Bad _ ->
++      Nothing
+ 
+ 
+ {-| Like [`decode`](#decode), but a failure says where and why.
+@@ -94,7 +189,12 @@ This and `failWith` are the fork's, and not in `gren-lang/core` (D187).
+ -}
+ decodeWithReason : Decoder a -> Bytes -> Result { offset : Int, reason : String } a
+ decodeWithReason (Decoder decoder) bs =
+-  Gren.Kernel.Bytes.decodeWithReason decoder bs
++  when decoder bs 0 is
++    Good g ->
++      Ok g.value
++
++    Bad e ->
++      Err e
+ 
+ 
+ 
+@@ -105,21 +205,21 @@ decodeWithReason (Decoder decoder) bs =
+ -}
+ signedInt8 : Decoder Int
+ signedInt8 =
+-  Decoder Gren.Kernel.Bytes.read_i8
++  Decoder (sized 1 (\b o -> shr (shl (byte b o) 24) 24))
+ 
+ 
+ {-| Decode two bytes into an integer from `-32768` to `32767`.
+ -}
+ signedInt16 : Endianness -> Decoder Int
+ signedInt16 endianness =
+-  Decoder (Gren.Kernel.Bytes.read_i16 (endianness == LE))
++  Decoder (sized 2 (\b o -> shr (shl (word16 (endianness == LE) b o) 16) 16))
+ 
+ 
+ {-| Decode four bytes into an integer from `-2147483648` to `2147483647`.
+ -}
+ signedInt32 : Endianness -> Decoder Int
+ signedInt32 endianness =
+-  Decoder (Gren.Kernel.Bytes.read_i32 (endianness == LE))
++  Decoder (sized 4 (word32 (endianness == LE)))
+ 
+ 
+ 
+@@ -130,14 +230,20 @@ signedInt32 endianness =
+ -}
+ unsignedInt8 : Decoder Int
+ unsignedInt8 =
+-  Decoder Gren.Kernel.Bytes.read_u8
++  Decoder
++    (\bites offset ->
++      if lt offset (Gren.Kernel.Bytes.length bites) then
++        Good { offset = add offset 1, value = byte bites offset }
++      else
++        ended bites
++    )
+ 
+ 
+ {-| Decode two bytes into an integer from `0` to `65535`.
+ -}
+ unsignedInt16 : Endianness -> Decoder Int
+ unsignedInt16 endianness =
+-  Decoder (Gren.Kernel.Bytes.read_u16 (endianness == LE))
++  Decoder (sized 2 (word16 (endianness == LE)))
+ 
+ 
+ {-| Decode four bytes into a `UInt32`.
+@@ -149,7 +255,7 @@ anything (`m1b-protobuf.md` §Q13).
+ -}
+ unsignedInt32 : Endianness -> Decoder UInt32
+ unsignedInt32 endianness =
+-  Decoder (Gren.Kernel.Bytes.read_u32 (endianness == LE))
++  Decoder (sized 4 (\b o -> asU32 (word32 (endianness == LE) b o)))
+ 
+ 
+ 
+@@ -160,14 +266,26 @@ unsignedInt32 endianness =
+ -}
+ float32 : Endianness -> Decoder Float
+ float32 endianness =
+-  Decoder (Gren.Kernel.Bytes.read_f32 (endianness == LE))
++  Decoder (sized 4 (\b o -> f32ToF64 (f32FromBits (asU32 (word32 (endianness == LE) b o)))))
+ 
+ 
+ {-| Decode eight bytes into a floating point number.
+ -}
+ float64 : Endianness -> Decoder Float
+ float64 endianness =
+-  Decoder (Gren.Kernel.Bytes.read_f64 (endianness == LE))
++  Decoder (sized 8 (float64At (endianness == LE)))
++
++
++float64At : Bool -> Bytes -> Int -> Float
++float64At isLE b o =
++  let
++    first = u32ToU64 (asU32 (word32 isLE b o))
++    second = u32ToU64 (asU32 (word32 isLE b (add o 4)))
++  in
++  if isLE then
++    f64FromBits (or64 (shl64 second 32) first)
++  else
++    f64FromBits (or64 (shl64 first 32) second)
+ 
+ 
+ 
+@@ -178,7 +296,16 @@ float64 endianness =
+ -}
+ bytes : Int -> Decoder Bytes
+ bytes n =
+-  Decoder (Gren.Kernel.Bytes.read_bytes n)
++  Decoder <|
++    \bites offset ->
++      if lt n 0 then
++        Bad { offset = offset, reason = "a negative length" }
++
++      else if lt (Gren.Kernel.Bytes.length bites) (add offset n) then
++        ended bites
++
++      else
++        Good { offset = add offset n, value = Gren.Kernel.Bytes.slice bites offset (add offset n) }
+ 
+ 
+ 
+@@ -212,15 +339,17 @@ string n =
+   in
+   Decoder <|
+     \bites offset ->
+-      let
+-        read = readBytes bites offset
+-      in
+-      when Bytes.toString read.value is
+-        Just str ->
+-          { offset = read.offset, value = str }
++      when readBytes bites offset is
++        Good read ->
++          when Bytes.toString read.value is
++            Just str ->
++              Good { offset = read.offset, value = str }
+ 
+-        Nothing ->
+-          Gren.Kernel.Bytes.decodeFailure "not UTF-8" bites offset
++            Nothing ->
++              Bad { offset = offset, reason = "not UTF-8" }
++
++        Bad e ->
++          Bad e
+ 
+ 
+ 
+@@ -243,10 +372,12 @@ map : (a -> b) -> Decoder a -> Decoder b
+ map func (Decoder decodeA) =
+   Decoder <|
+     \bites offset ->
+-      let
+-        a = decodeA bites offset
+-      in
+-      { offset = a.offset, value = func a.value }
++      when decodeA bites offset is
++        Good a ->
++          Good { offset = a.offset, value = func a.value }
++
++        Bad e ->
++          Bad e
+ 
+ 
+ {-| Combine two decoders.
+@@ -273,11 +404,17 @@ map2 : (a -> b -> result) -> Decoder a -> Decoder b -> Decoder result
+ map2 func (Decoder decodeA) (Decoder decodeB) =
+   Decoder <|
+     \bites offset ->
+-      let
+-        a = decodeA bites offset
+-        b = decodeB bites a.offset
+-      in
+-      { offset = b.offset, value = func a.value b.value }
++      when decodeA bites offset is
++        Bad x ->
++          Bad x
++
++        Good a ->
++          when decodeB bites a.offset is
++            Bad x ->
++              Bad x
++
++            Good b ->
++              Good { offset = b.offset, value = func a.value b.value }
+ 
+ 
+ {-| Combine three decoders.
+@@ -286,12 +423,22 @@ map3 : (a -> b -> c -> result) -> Decoder a -> Decoder b -> Decoder c -> Decoder
+ map3 func (Decoder decodeA) (Decoder decodeB) (Decoder decodeC) =
+   Decoder <|
+     \bites offset ->
+-      let
+-        a = decodeA bites offset
+-        b = decodeB bites a.offset
+-        c = decodeC bites b.offset
+-      in
+-      { offset = c.offset, value = func a.value b.value c.value }
++      when decodeA bites offset is
++        Bad x ->
++          Bad x
++
++        Good a ->
++          when decodeB bites a.offset is
++            Bad x ->
++              Bad x
++
++            Good b ->
++              when decodeC bites b.offset is
++                Bad x ->
++                  Bad x
++
++                Good c ->
++                  Good { offset = c.offset, value = func a.value b.value c.value }
+ 
+ 
+ {-| Combine four decoders.
+@@ -300,13 +447,27 @@ map4 : (a -> b -> c -> d -> result) -> Decoder a -> Decoder b -> Decoder c -> De
+ map4 func (Decoder decodeA) (Decoder decodeB) (Decoder decodeC) (Decoder decodeD) =
+   Decoder <|
+     \bites offset ->
+-      let
+-        a = decodeA bites offset
+-        b = decodeB bites a.offset
+-        c = decodeC bites b.offset
+-        d = decodeD bites c.offset
+-      in
+-      { offset = d.offset, value = func a.value b.value c.value d.value }
++      when decodeA bites offset is
++        Bad x ->
++          Bad x
++
++        Good a ->
++          when decodeB bites a.offset is
++            Bad x ->
++              Bad x
++
++            Good b ->
++              when decodeC bites b.offset is
++                Bad x ->
++                  Bad x
++
++                Good c ->
++                  when decodeD bites c.offset is
++                    Bad x ->
++                      Bad x
++
++                    Good d ->
++                      Good { offset = d.offset, value = func a.value b.value c.value d.value }
+ 
+ 
+ {-| Combine five decoders. If you need to combine more things, it is possible
+@@ -316,14 +477,32 @@ map5 : (a -> b -> c -> d -> e -> result) -> Decoder a -> Decoder b -> Decoder c
+ map5 func (Decoder decodeA) (Decoder decodeB) (Decoder decodeC) (Decoder decodeD) (Decoder decodeE) =
+   Decoder <|
+     \bites offset ->
+-      let
+-        a = decodeA bites offset
+-        b = decodeB bites a.offset
+-        c = decodeC bites b.offset
+-        d = decodeD bites c.offset
+-        e = decodeE bites d.offset
+-      in
+-      { offset = e.offset, value = func a.value b.value c.value d.value e.value }
++      when decodeA bites offset is
++        Bad x ->
++          Bad x
++
++        Good a ->
++          when decodeB bites a.offset is
++            Bad x ->
++              Bad x
++
++            Good b ->
++              when decodeC bites b.offset is
++                Bad x ->
++                  Bad x
++
++                Good c ->
++                  when decodeD bites c.offset is
++                    Bad x ->
++                      Bad x
++
++                    Good d ->
++                      when decodeE bites d.offset is
++                        Bad x ->
++                          Bad x
++
++                        Good e ->
++                          Good { offset = e.offset, value = func a.value b.value c.value d.value e.value }
+ 
+ 
+ 
+@@ -349,11 +528,15 @@ andThen : (a -> Decoder b) -> Decoder a -> Decoder b
+ andThen callback (Decoder decodeA) =
+   Decoder <|
+     \bites offset ->
+-      let
+-        new = decodeA bites offset
+-        (Decoder decodeB) = callback new.value
+-      in
+-      decodeB bites new.offset
++      when decodeA bites offset is
++        Good new ->
++          let
++            (Decoder decodeB) = callback new.value
++          in
++          decodeB bites new.offset
++
++        Bad e ->
++          Bad e
+ 
+ 
+ {-| A decoder that always succeeds with a certain value. Maybe we are making
+@@ -378,7 +561,7 @@ decoding the value and put it in a `Just`.
+ -}
+ succeed : a -> Decoder a
+ succeed a =
+-  Decoder (\_ offset -> { offset = offset, value = a })
++  Decoder (\_ offset -> Good { offset = offset, value = a })
+ 
+ 
+ {-| A decoder that always fails. This can be useful when using `andThen` to
+@@ -434,7 +617,7 @@ tag byte.
+ -}
+ failWith : String -> Decoder a
+ failWith reason =
+-  Decoder (Gren.Kernel.Bytes.decodeFailure reason)
++  Decoder (\_ offset -> Bad { offset = offset, reason = reason })
+ 
+ 
+ 
+@@ -487,15 +670,19 @@ loop state callback =
+   Decoder (loopHelp state callback)
+ 
+ 
+-loopHelp : state -> (state -> Decoder (Step state a)) -> Bytes -> Int -> { offset : Int, value : a }
++loopHelp : state -> (state -> Decoder (Step state a)) -> Bytes -> Int -> Res a
+ loopHelp state callback bites offset =
+   let
+     (Decoder decoder) = callback state
+-    new = decoder bites offset
+   in
+-  when new.value is
+-    Loop newState ->
+-      loopHelp newState callback bites new.offset
++  when decoder bites offset is
++    Good new ->
++      when new.value is
++        Loop newState ->
++          loopHelp newState callback bites new.offset
++
++        Done result ->
++          Good { offset = new.offset, value = result }
+ 
+-    Done result ->
+-      { offset = new.offset, value = result }
++    Bad e ->
++      Bad e
+diff --git a/src/Bytes/Encode.gren b/src/Bytes/Encode.gren
+index 88b68b0..10b1dcc 100644
+--- a/src/Bytes/Encode.gren
++++ b/src/Bytes/Encode.gren
+@@ -27,6 +27,7 @@ module Bytes.Encode exposing
+ 
+ import Array exposing (Array)
+ import Basics exposing (..)
++import Gren.Kernel.Bytes
+ import Bytes exposing (Bytes, Endianness(..))
+ import Maybe exposing (Maybe(..))
+ import String exposing (String)
+@@ -96,8 +97,8 @@ people to serialize? And when some have Japanese and Norwegian names? Having
+ this intermediate `Encoder` can help reduce allocation quite a lot!
+ -}
+ encode : Encoder -> Bytes
+-encode =
+-  Gren.Kernel.Bytes.encode
++encode encoder =
++  Gren.Kernel.Bytes.btToBytes (write encoder (Gren.Kernel.Bytes.btNew (getLength encoder)) 0)
+ 
+ 
+ 
+@@ -224,29 +225,98 @@ sequence builders =
+ -- WRITE
+ 
+ 
+-write : Encoder -> Bytes -> Int -> Int
++{-| PROTOTYPE (geng-lang docs/m1b-bytes-prim.md): the transient is threaded
++linearly, and an offset is worked out from the widths rather than returned. -}
++type Transient
++  = Transient
++
++
++set : Transient -> Int -> Int -> Transient
++set =
++  Gren.Kernel.Bytes.btSetU8
++
++
++@prim("i32_and")
++band : Int -> Int -> Int
++
++
++@prim("i32_ushr")
++ushr : Int -> Int -> Int
++
++
++@prim("u32_as_i32")
++u32AsI32 : UInt32 -> Int
++
++
++@prim("u64_to_u32")
++u64ToU32 : UInt64 -> UInt32
++
++
++@prim("u64_ushr")
++ushr64 : UInt64 -> Int -> UInt64
++
++
++@prim("f64_bits")
++f64Bits : Float -> UInt64
++
++
++@prim("f64_to_f32")
++f64ToF32 : Float -> Float32
++
++
++@prim("f32_bits")
++f32Bits : Float32 -> UInt32
++
++
++setWord16 : Bool -> Transient -> Int -> Int -> Transient
++setWord16 isLE t o n =
++  if isLE then
++    set (set t o (band n 255)) (o + 1) (band (ushr n 8) 255)
++  else
++    set (set t o (band (ushr n 8) 255)) (o + 1) (band n 255)
++
++
++setWord32 : Bool -> Transient -> Int -> Int -> Transient
++setWord32 isLE t o n =
++  if isLE then
++    set (set (set (set t o (band n 255)) (o + 1) (band (ushr n 8) 255)) (o + 2) (band (ushr n 16) 255)) (o + 3) (ushr n 24)
++  else
++    set (set (set (set t o (ushr n 24)) (o + 1) (band (ushr n 16) 255)) (o + 2) (band (ushr n 8) 255)) (o + 3) (band n 255)
++
++
++write : Encoder -> Transient -> Int -> Transient
+ write builder mb offset =
+   when builder is
+-    I8    n -> Gren.Kernel.Bytes.write_i8  mb offset n
+-    I16 { endian = e, number = n } -> Gren.Kernel.Bytes.write_i16 mb offset n (e == LE)
+-    I32 { endian = e, number = n } -> Gren.Kernel.Bytes.write_i32 mb offset n (e == LE)
+-    U8    n -> Gren.Kernel.Bytes.write_u8  mb offset n
+-    U16 { endian = e, number = n } -> Gren.Kernel.Bytes.write_u16 mb offset n (e == LE)
+-    U32 { endian = e, number = n } -> Gren.Kernel.Bytes.write_u32 mb offset n (e == LE)
+-    F32 { endian = e, number = n } -> Gren.Kernel.Bytes.write_f32 mb offset n (e == LE)
+-    F64 { endian = e, number = n } -> Gren.Kernel.Bytes.write_f64 mb offset n (e == LE)
++    I8    n -> set mb offset (band n 255)
++    I16 { endian = e, number = n } -> setWord16 (e == LE) mb offset n
++    I32 { endian = e, number = n } -> setWord32 (e == LE) mb offset n
++    U8    n -> set mb offset (band n 255)
++    U16 { endian = e, number = n } -> setWord16 (e == LE) mb offset n
++    U32 { endian = e, number = n } -> setWord32 (e == LE) mb offset (u32AsI32 n)
++    F32 { endian = e, number = n } -> setWord32 (e == LE) mb offset (u32AsI32 (f32Bits (f64ToF32 n)))
++    F64 { endian = e, number = n } ->
++      let
++        bits = f64Bits n
++        high = u32AsI32 (u64ToU32 (ushr64 bits 32))
++        low = u32AsI32 (u64ToU32 bits)
++      in
++      if e == LE then
++        setWord32 True (setWord32 True mb offset low) (offset + 4) high
++      else
++        setWord32 False (setWord32 False mb offset high) (offset + 4) low
+     Seq { items = bs } -> writeSequence bs mb offset
+-    Bytes bs -> Gren.Kernel.Bytes.write_bytes mb offset bs
++    Bytes bs -> Gren.Kernel.Bytes.btSetBytes mb offset bs
+ 
+ 
+-writeSequence : Array Encoder -> Bytes -> Int -> Int
++writeSequence : Array Encoder -> Transient -> Int -> Transient
+ writeSequence builders mb offset =
+   Array.foldl
+-    (\builder currentOffset ->
+-      write builder mb currentOffset
++    (\builder acc ->
++      { t = write builder acc.t acc.offset, offset = acc.offset + getLength builder }
+     )
+-    offset
++    { t = mb, offset = offset }
+     builders
++    |> .t
+ 
+ 
+ -- LENGTHS
+diff --git a/src/Gren/Kernel/Bytes.js b/src/Gren/Kernel/Bytes.js
+index 967d56a..7fc90c8 100644
+--- a/src/Gren/Kernel/Bytes.js
++++ b/src/Gren/Kernel/Bytes.js
+@@ -1,22 +1,33 @@
+ /*
+ 
+-import Bytes.Encode as Encode exposing (getLength, write)
+ import Gren.Kernel.Scheduler exposing (binding, succeed)
+-import Maybe exposing (Just, Nothing)
+-import Result exposing (Ok, Err)
+ 
+ */
+ 
+-// BYTES
++// PROTOTYPE (geng-lang docs/m1b-bytes-prim.md): the `bytes_` and `bt_`
++// primitives C13 names, as kernel functions, so that `Bytes`, `Bytes.Decode`
++// and `Bytes.Encode` can be Geng over them before the compiler has an entry for
++// any. A `Bytes` is a DataView, as today (D202). `bt_*` is a mutable DataView
++// used linearly; nothing checks the linearity.
+ 
+ var _Bytes_empty = new DataView(new ArrayBuffer(0));
+ 
++// bytes_length
+ function _Bytes_length(bytes) {
+   return bytes.byteLength;
+ }
+ 
+-// Content, not identity: two views of different buffers, or of one buffer at
+-// different offsets, are equal when their bytes are.
++// bytes_get_u8. Precondition: 0 <= i < length.
++var _Bytes_getU8 = F2(function (bytes, i) {
++  return bytes.getUint8(i);
++});
++
++// bytes_slice. Precondition: 0 <= i <= j <= length. A view, O(1).
++var _Bytes_slice = F3(function (bytes, i, j) {
++  return new DataView(bytes.buffer, bytes.byteOffset + i, j - i);
++});
++
++// bytes_eq
+ var _Bytes_eq = F2(function (a, b) {
+   var len = a.byteLength;
+   if (len !== b.byteLength) {
+@@ -30,6 +41,7 @@ var _Bytes_eq = F2(function (a, b) {
+   return true;
+ });
+ 
++// bytes_to_array
+ function _Bytes_toArray(bytes) {
+   var len = bytes.byteLength;
+   var result = new Array(len);
+@@ -39,196 +51,36 @@ function _Bytes_toArray(bytes) {
+   return result;
+ }
+ 
+-var _Bytes_getHostEndianness = F2(function (le, be) {
+-  return __Scheduler_binding(function (callback) {
+-    callback(
+-      __Scheduler_succeed(
+-        new Uint8Array(new Uint32Array([1]))[0] === 1 ? le : be,
+-      ),
+-    );
+-  });
+-});
+-
+-// `_Bytes_fromString` and `_Bytes_toString` were here, and are the `str_to_utf8`,
+-// `str_from_utf8` and `str_utf8_valid` primitives now (D211,
+-// `docs/m1b-str-prim.md` §Z9).
+-
+-function _Bytes_flatten(arrayOfBytes) {
+-  var requiredSize = 0;
+-  for (var i = 0; i < arrayOfBytes.length; i++) {
+-    requiredSize += arrayOfBytes[i].byteLength;
+-  }
+-
+-  var offset = 0;
+-  var result = new Uint8Array(requiredSize);
+-
+-  // A `Bytes` is a view, and a slice out of `Bytes.Decode.bytes` shares its
+-  // parent's buffer at a non-zero `byteOffset` (core#137).
+-  for (var i = 0; i < arrayOfBytes.length; i++) {
+-    var current = arrayOfBytes[i];
+-    result.set(
+-      new Uint8Array(current.buffer, current.byteOffset, current.byteLength),
+-      offset,
+-    );
+-    offset += current.byteLength;
+-  }
+-
+-  return new DataView(result.buffer);
+-}
+-
+-// ENCODERS
+-
+-function _Bytes_encode(encoder) {
+-  var mutableBytes = new DataView(new ArrayBuffer(__Encode_getLength(encoder)));
+-  A3(__Encode_write, encoder, mutableBytes, 0);
+-  return mutableBytes;
++// bt_new
++function _Bytes_btNew(n) {
++  return new DataView(new ArrayBuffer(n));
+ }
+ 
+-// SIGNED INTEGERS
+-
+-var _Bytes_write_i8 = F3(function (mb, i, n) {
+-  mb.setInt8(i, n);
+-  return i + 1;
+-});
+-var _Bytes_write_i16 = F4(function (mb, i, n, isLE) {
+-  mb.setInt16(i, n, isLE);
+-  return i + 2;
+-});
+-var _Bytes_write_i32 = F4(function (mb, i, n, isLE) {
+-  mb.setInt32(i, n, isLE);
+-  return i + 4;
+-});
+-
+-// UNSIGNED INTEGERS
+-
+-var _Bytes_write_u8 = F3(function (mb, i, n) {
+-  mb.setUint8(i, n);
+-  return i + 1;
+-});
+-var _Bytes_write_u16 = F4(function (mb, i, n, isLE) {
+-  mb.setUint16(i, n, isLE);
+-  return i + 2;
+-});
+-var _Bytes_write_u32 = F4(function (mb, i, n, isLE) {
+-  mb.setUint32(i, n, isLE);
+-  return i + 4;
++// bt_set_u8. Precondition: 0 <= i < length, 0 <= v < 256.
++var _Bytes_btSetU8 = F3(function (t, i, v) {
++  t.setUint8(i, v);
++  return t;
+ });
+ 
+-// FLOATS
+-
+-var _Bytes_write_f32 = F4(function (mb, i, n, isLE) {
+-  mb.setFloat32(i, n, isLE);
+-  return i + 4;
+-});
+-var _Bytes_write_f64 = F4(function (mb, i, n, isLE) {
+-  mb.setFloat64(i, n, isLE);
+-  return i + 8;
++// bt_set_bytes, which C13 does not have: copy a `Bytes` in at an offset.
++var _Bytes_btSetBytes = F3(function (t, i, b) {
++  new Uint8Array(t.buffer, t.byteOffset + i, b.byteLength).set(
++    new Uint8Array(b.buffer, b.byteOffset, b.byteLength),
++  );
++  return t;
+ });
+ 
+-// BYTES
+-
+-var _Bytes_write_bytes = F3(function (mb, offset, bytes) {
+-  for (var i = 0, len = bytes.byteLength, limit = len - 4; i <= limit; i += 4) {
+-    mb.setUint32(offset + i, bytes.getUint32(i));
+-  }
+-  for (; i < len; i++) {
+-    mb.setUint8(offset + i, bytes.getUint8(i));
+-  }
+-  return offset + len;
+-});
+-
+-// DECODER
+-
+-var _Bytes_decode = F2(function (decoder, bytes) {
+-  try {
+-    return __Maybe_Just(A2(decoder, bytes, 0).__$value);
+-  } catch (e) {
+-    if (e instanceof RangeError || e instanceof _Bytes_DecodeFailure) {
+-      return __Maybe_Nothing;
+-    } else {
+-      throw e;
+-    }
+-  }
+-});
+-
+-// `Bytes.Decode.decodeWithReason` (D187). A `failWith` carries its own offset
+-// and reason. A read past the end is a `RangeError` from `DataView`, or from
+-// `_Bytes_read_bytes`, and answers the input's length: the offset is where the
+-// input ended, not where the read that ran off it began, so that no read pays
+-// for a bounds check. V8 reports an exhausted stack as a `RangeError` too, and
+-// that is not the input ending (`m1b-protobuf.md` §Q14.2), so it says so. Where
+-// the stack ran out is not known, and the offset is 0.
+-var _Bytes_decodeWithReason = F2(function (decoder, bytes) {
+-  try {
+-    return __Result_Ok(A2(decoder, bytes, 0).__$value);
+-  } catch (e) {
+-    if (e instanceof _Bytes_DecodeFailure) {
+-      return __Result_Err({ __$offset: e.offset, __$reason: e.reason });
+-    } else if (e instanceof RangeError) {
+-      return __Result_Err(
+-        _Bytes_isStackOverflow(e)
+-          ? { __$offset: 0, __$reason: "the stack was exhausted" }
+-          : { __$offset: bytes.byteLength, __$reason: "the input ended" },
+-      );
+-    } else {
+-      throw e;
+-    }
+-  }
+-});
+-
+-function _Bytes_isStackOverflow(e) {
+-  return /call stack/i.test(e.message);
++// bt_to_bytes
++function _Bytes_btToBytes(t) {
++  return t;
+ }
+ 
+-var _Bytes_read_i8 = F2(function (bytes, offset) {
+-  return { __$offset: offset + 1, __$value: bytes.getInt8(offset) };
+-});
+-var _Bytes_read_i16 = F3(function (isLE, bytes, offset) {
+-  return { __$offset: offset + 2, __$value: bytes.getInt16(offset, isLE) };
+-});
+-var _Bytes_read_i32 = F3(function (isLE, bytes, offset) {
+-  return { __$offset: offset + 4, __$value: bytes.getInt32(offset, isLE) };
+-});
+-var _Bytes_read_u8 = F2(function (bytes, offset) {
+-  return { __$offset: offset + 1, __$value: bytes.getUint8(offset) };
+-});
+-var _Bytes_read_u16 = F3(function (isLE, bytes, offset) {
+-  return { __$offset: offset + 2, __$value: bytes.getUint16(offset, isLE) };
+-});
+-var _Bytes_read_u32 = F3(function (isLE, bytes, offset) {
+-  return { __$offset: offset + 4, __$value: bytes.getUint32(offset, isLE) };
+-});
+-var _Bytes_read_f32 = F3(function (isLE, bytes, offset) {
+-  return { __$offset: offset + 4, __$value: bytes.getFloat32(offset, isLE) };
+-});
+-var _Bytes_read_f64 = F3(function (isLE, bytes, offset) {
+-  return { __$offset: offset + 8, __$value: bytes.getFloat64(offset, isLE) };
+-});
+-
+-var _Bytes_read_bytes = F3(function (len, bytes, offset) {
+-  // The `DataView` constructor checks only against the whole `ArrayBuffer`, so
+-  // without this a slice could be read past its own end into its parent's bytes.
+-  if (len < 0) {
+-    throw new _Bytes_DecodeFailure(offset, "a negative length");
+-  }
+-  if (offset + len > bytes.byteLength) {
+-    throw new RangeError("Bytes.Decode.bytes: past the end of the input");
+-  }
+-  return {
+-    __$offset: offset + len,
+-    __$value: new DataView(bytes.buffer, bytes.byteOffset + offset, len),
+-  };
+-});
+-
+-// `Bytes.Decode.failWith`. `_Bytes_decode` answers `Nothing` for this and for a
+-// `RangeError` (reading past the end), and rethrows anything else, which is what
+-// core#47 asked for; `_Bytes_decodeWithReason` answers the offset and reason.
+-// `fail` threw a bare `0` before D179, which `_Bytes_decode` rethrew.
+-function _Bytes_DecodeFailure(offset, reason) {
+-  this.offset = offset;
+-  this.reason = reason;
+-}
+-
+-var _Bytes_decodeFailure = F3(function (reason, bytes, offset) {
+-  throw new _Bytes_DecodeFailure(offset, reason);
++var _Bytes_getHostEndianness = F2(function (le, be) {
++  return __Scheduler_binding(function (callback) {
++    callback(
++      __Scheduler_succeed(
++        new Uint8Array(new Uint32Array([1]))[0] === 1 ? le : be,
++      ),
++    );
++  });
+ });
