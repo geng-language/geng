@@ -1,7 +1,8 @@
 # `@extern`, and the kernel splicer's deletion
 
-Status: **survey §H1–§H9, written 2026-09-14.** Nothing is built. The questions
-that block the work are §H7, and the steps are §H8.
+Status: **survey §H1–§H9, written 2026-09-14; §H7 decided the same day as
+D192–D197 (§H10).** Nothing is built. The steps are §H8, and step 1, settling
+§H7 and amending `ffi.md`, is done.
 
 This is the **third item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"). `ffi.md` decided the FFI in F1–F8, and F7 decided that
@@ -291,3 +292,30 @@ F8's list stands, less the embedding rows, which are M3's:
 | `reject/extern-not-task` | an `@extern` whose type is not a `Task` |
 | `reject/extern-unknown-language` | a language outside D77's table |
 | `reject/extern-target-gating` | F8's, which needs D50's manifest and so moves to D174 step 2 |
+
+---
+
+## H10 · The decisions, taken 2026-09-14
+
+§H7's six leanings were accepted as written by Gilbert.
+
+- **D192** — §H7.1. Only JavaScript's own types cross an extern boundary:
+  `number`, `BigInt`, `string`, `boolean`, `Uint8Array`, JS arrays of those,
+  opaque handles and functions. A record or a custom type is built by a Geng
+  function the declaration passes in, never by the implementation file. F2's
+  table and F3's record and custom-type rows are amended.
+- **D193** — §H7.2. A `Task` extern's implementation is
+  `function (…args, succeed, fail)`. It calls one of the two once, possibly
+  synchronously, and may return a function that cancels. The compiler wraps it
+  in the runtime's binding.
+- **D194** — §H7.3. A Geng function crossing into an extern arrives as a plain
+  n-ary JS function, adapted by the generated wrapper. No implementation file
+  sees `A2` or `F2`.
+- **D195** — §H7.4. The primitive groups land `str_` first, then `bytes_` and
+  `bt_`, then `arr_` and `tr_`, each with its own short design.
+- **D196** — §H7.5. Core gains a module-level `externs` table, whose entries are
+  a binder, the language → (module, name) pairs, and `pure`. A reference is an
+  `EGlobal`, and the wire format becomes `v6.proto`.
+- **D197** — §H7.6. `node`'s effects move to `@extern` in this item, all but its
+  subscriptions, which wait for `Source` (item 4). The splicer's deletion is the
+  last step of item 4 (§H6).

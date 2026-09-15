@@ -131,6 +131,18 @@ This is not a new design; it falls out of `representation.md` R2. A Geng record
 | `Maybe`, `Result` | tagged object | `{just, X}` / `nothing` | handle, or a generated status shape |
 | closure | function (dual-entry, C3) | `fun/N` (dual-entry) | handle + `geng_call` |
 
+*Amended by D192 (`m1b-extern.md` §H2, §H10).* The record and custom type rows
+are true of the development build and false under `--optimize`, which renames
+every record field and numbers every constructor tag from a table the compiler
+builds for the whole program. Measured on the fork and on stock 0.6.6. An
+implementation file cannot know that table. So on JS **only JavaScript's own
+types cross an extern**: the scalars, `String`, `Bytes`, arrays of those,
+opaque handles and functions (the last as plain n-ary functions, D194). A
+record or a custom type is built on the Geng side, by a function the
+declaration passes to the extern, as the kernel's `Time.now` already takes
+`millisToPosix`. The rows above still describe the representation; they no
+longer promise an extern may read or build it.
+
 Rejected: narrow on every host (one rule everywhere, but it throws away the free
 identity marshalling R2 hands us, so every DOM call and every OTP interop call
 would encode and decode structures already in the host's native shape); wide on
@@ -166,6 +178,15 @@ from the declared type, never hand-written, precisely so that "forgetting" is no
 possible.
 
 `corpus/accept/ffi-normalization` covers one violating return per row.
+
+*Amended by D192.* The record and custom type rows no longer apply at an
+extern boundary, because neither crosses one (F2's amendment). What the
+generated wrapper normalizes is the scalar, `String`, `Char`, `Bytes` and
+`Array` rows. A value the Geng side builds from those needs no second check.
+And **a `Task` extern's shape is D193's**: `function (…args, succeed, fail)`,
+completing once, possibly synchronously, and optionally returning a function
+that cancels, which is the kernel's `_Scheduler_binding` made public rather
+than a `Promise`.
 
 ## F4 · Ownership and lifetime — **DECIDED**
 
@@ -471,6 +492,14 @@ is **deleted** by decisions already made:
 | `Char.js` | 13 | deleted — a codepoint is an `Int32` (C8) |
 
 Roughly two thousand lines are gone before anyone writes an `extern`.
+
+*Amended 2026-09-14 (`m1b-extern.md` §H1, §H6, D195–D197).* Measured again: `core`
+has 15 kernel files and 4,174 lines, and `node`, which this table did not count,
+has 9 and 2,165. The splicer's deletion is not one step. `node`'s effects move
+to `@extern` first (D197), the primitive groups replace `String`, `Bytes` and
+`Array` in D195's order, and `Platform` and `Scheduler` go with `Cmd`, `Sub` and
+effect managers in item 4. The splicer is deleted when those do. Core records
+externs in a module-level table, and the wire format becomes `v6.proto` (D196).
 
 *Amended by D73.* The first draft had `String`, `Array` and `Bytes` "surviving
 as FFI", which under D60 would have meant on the order of 1,500 lines of

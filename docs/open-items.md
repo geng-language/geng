@@ -3698,11 +3698,9 @@ referenced rather than repeated.
       dev build: `--optimize` renames record fields and numbers constructor tags,
       on stock too. §H6 finds the splicer's deletion is the end of item 4, not of
       this item, since `Platform` and `Scheduler` go with `Cmd`/`Sub`. §H7's six
-      questions await Gilbert's answers (leanings: only JS-native types cross
-      and Geng builds the rest; the kernel's callback-and-cancel shape for a
-      `Task` extern; plain n-ary functions at the boundary; `str_` first among
-      the primitive groups; a Core `externs` table and `v6.proto`; `node` as
-      the first real customer).
+      questions were decided the same day as D192–D197, the leanings accepted
+      (§H10), and `ffi.md` F2, F3 and F7 amended. Next is §H8 step 2,
+      `@extern` and `@externPure` in the front half.
 - [ ] **`Source`, `main : Task Never {}`, and `core`'s shrink** (D71, D72,
       D35, D34). `Cmd`, `Sub`, `Platform.worker` and the three `effect module`s
       leave; `Console` arrives; `Crypto`, `Stream` and `Process` leave `core`.
