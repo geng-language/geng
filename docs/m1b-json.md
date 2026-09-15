@@ -1,7 +1,8 @@
 # `Json` as Geng source, and `Json.js`'s deletion
 
 Status: **survey §O1–§O9, written 2026-09-15; §O7 decided the same day as
-D212–D220 (§O10), with §O7.4 amended in review.** Nothing is built.
+D212–D220 (§O10), with §O7.4 amended in review. §O8 step 1 is done (§O11):
+the kernel is recorded.** `Json` itself is not built.
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -417,3 +418,70 @@ last word on JavaScript's speed.
   what `JSON.stringify` would keep: `undefined`, a function and a symbol are
   `Null` in an array and absent from an object, and `undefined` at the top is
   `Null`. The rule lasts as long as `Platform.js` does.
+
+---
+
+## O11 · Step 1: the kernel, recorded
+
+`accept/json-kernel-edges` is new: **226 rows** over every function
+`Json.Decode` and `Json.Encode` expose and every row of §O2, recorded on
+`geng-hs` against `Json.js` before the port. The fork's `Json.js` and
+`Json/*.gren` are byte for byte stock 7.4.2's, so `stock-gren` answers the same
+on every row but two kinds, both recorded in `divergence.txt`: `int` past 32
+bits (stock's `Int` is a double) and `String.fromFloat`'s layout (R5). The four
+other fork targets and `--optimize` give `expected.txt` exactly.
+
+A decoder's answer is written as `Ok` and the value, or `Err` and
+`errorToString`'s text, with each newline written `\n` and every control,
+line-separating or invisible character as `\u{XX}`. That last rule was found
+the hard way: V8's message for a form feed quotes the form feed, and the
+harness split the row in two.
+
+### O11.1 · What the recording found beyond §O2
+
+- **`errorToString` writes every path backwards.** `at [ "a", "b" ] int` on
+  `{"a":{"b":true}}` says `json.b.a`, and a failure at `[1][1][0]` says
+  `[0][1][1]`. `elm/json` builds the path by consing and reverses it before
+  joining; the Gren port kept the prepend and dropped the reverse. The code is
+  Geng in `Json/Decode.gren`, not `Json.js`, and upstream `main` still has it.
+  **New; reported for review** in
+  `docs/upstream/core-json-errortostring-path-reversed.md`
+  (`gren-bug-reports` `2026-09-15-json-error-path-reversed`).
+- **`Encode.object` drops a member named `__proto__`**, and when its value is
+  an object, makes it the prototype, where `field` then finds its fields.
+  `JSON.parse` defines the property, so decoding keeps it, and a decode followed
+  by an encode loses it. **New; reported for review** in
+  `docs/upstream/core-json-encode-object-drops-proto.md`
+  (`2026-09-15-json-encode-object-proto`).
+- **The fork's `int` is worse than §O2's row said.** It is not only that a
+  later `+ 1` wraps: `4294967296` and `9007199254740993` decode as `Ok 0`,
+  `1e400` as `Ok 0`, `-1e400` as an `Int` that `String.fromInt` writes as `-0`,
+  and `Encode.float` of an infinity through `decodeValue int` as `Ok 0`.
+- **`index -1` succeeds into `undefined`.** `index -1 int` fails with a value
+  `encode` writes as `undefined`, and `index -1 value` answers `Ok` with it
+  (`core#45`, already open). The same `undefined` comes from `field
+  "hasOwnProperty"` on `{}`.
+- **`oneOf`'s message** puts four newlines between its parts and indents blank
+  lines with four spaces. It is recorded as it is. Nothing in §O7 asks for it
+  to change.
+
+### O11.2 · What step 2 is expected to move
+
+Counted from `expected.txt`, so that step 2's commit can be checked against a
+number rather than against memory:
+
+| decision | rows | which |
+|---|---|---|
+| D209 | 4 | the three lone-surrogate `string` rows and `value` of `"\uD834"` re-encoded |
+| D212 | 12 | `field "length"` and `field "0"` on an array and the `oneOf` built on it; `constructor`, `toString`, `__proto__` and `hasOwnProperty` on `{}`; both `index -1` rows; both `Encode.object` `__proto__` rows |
+| D213 | 5 | `keyValuePairs` of the index-like keys, twice; `value` of an object re-encoded; `Encode.object`'s order and index-like keys |
+| D214 | 9 | `int` of `2147483648` (twice), `-2147483649`, `4294967296`, `9007199254740993`, `±1e400`; `decodeValue int` of `2147483648.0` and of an infinity |
+| D217 | 29 | every parse error, including `succeed 42` of text that is not JSON |
+| the path defect | 3 | `at [a,b]`, `field 1a`, and the `lazy` tree |
+
+**62 rows move and 164 stay.** The duplicate-key rows are among those that
+stay: `JSON.parse` already keeps the last value at the first position, which is
+D213's rule. The last line of the table is not one of §O10's decisions. It is a
+defect in Geng code the port rewrites anyway, and fixing it there is what §Z10
+did with `split ""`, but it is named here so that it is seen before it lands
+rather than after.

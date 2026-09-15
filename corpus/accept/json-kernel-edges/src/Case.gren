@@ -1,0 +1,390 @@
+module Case exposing (results)
+
+{-| Every function `Json.Decode` and `Json.Encode` expose, at its edges, and
+every row of `m1b-json.md` §O2. The case was recorded against `Json.js` before
+`Json` became Geng (§O8 step 1), so that the port is held to what the kernel
+did, and every row that moves says why in the commit that moves it (§O10).
+
+A decoder's answer is `Ok` and the value, or `Err` and `errorToString`'s text.
+A `String` is shown between brackets. Inside a shown value a newline is written
+as `\n`, and any other character below U+0020, DEL, U+0085, U+00A0, U+2028,
+U+2029 or U+FEFF as `\u{XX}`, so that every row is one line and nothing in it is
+invisible. V8's parse errors quote the character they refused.
+
+-}
+
+import Dict
+import Json.Decode as D
+import Json.Encode as E
+import Set
+
+
+hex : Int -> String
+hex n =
+    let
+        digit d =
+            String.slice d (d + 1) "0123456789ABCDEF"
+    in
+    if n < 16 then
+        digit n
+
+    else
+        hex (n // 16) ++ digit (n - (n // 16) * 16)
+
+
+flat : String -> String
+flat s =
+    String.foldl
+        (\c acc ->
+            let
+                code =
+                    Char.toCode c
+            in
+            if code == 10 then
+                acc ++ "\\n"
+
+            else if code < 32 || code == 127 || code == 0x85 || code == 0xA0 || code == 0x2028 || code == 0x2029 || code == 0xFEFF then
+                acc ++ "\\u{" ++ hex code ++ "}"
+
+            else
+                String.pushLast c acc
+        )
+        ""
+        s
+
+
+show : String -> String
+show s =
+    "<" ++ flat s ++ ">"
+
+
+codes : String -> String
+codes s =
+    String.join "," (String.foldl (\c acc -> Array.pushLast (String.fromInt (Char.toCode c)) acc) [] s)
+
+
+answer : (a -> String) -> Result D.Error a -> String
+answer toText result =
+    when result is
+        Ok v ->
+            "Ok " ++ toText v
+
+        Err e ->
+            "Err " ++ flat (D.errorToString e)
+
+
+str : D.Decoder a -> (a -> String) -> String -> String
+str decoder toText text =
+    answer toText (D.decodeString decoder text)
+
+
+json : E.Value -> String
+json v =
+    flat (E.encode 0 v)
+
+
+showBool : Bool -> String
+showBool b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+showMaybe : (a -> String) -> Maybe a -> String
+showMaybe toText m =
+    when m is
+        Just v ->
+            "Just " ++ toText v
+
+        Nothing ->
+            "Nothing"
+
+
+showInts : Array Int -> String
+showInts ns =
+    "[" ++ String.join "," (Array.map String.fromInt ns) ++ "]"
+
+
+showPairs : (a -> String) -> Array { key : String, value : a } -> String
+showPairs toText pairs =
+    "[" ++ String.join "|" (Array.map (\p -> show p.key ++ "=" ++ toText p.value) pairs) ++ "]"
+
+
+showDict : (a -> String) -> Dict.Dict String a -> String
+showDict toText d =
+    "[" ++ String.join "|" (Dict.foldl (\k v acc -> Array.pushLast (show k ++ "=" ++ toText v) acc) [] d) ++ "]"
+
+
+type Tree
+    = Node (Array Tree)
+
+
+treeDecoder : D.Decoder Tree
+treeDecoder =
+    D.map Node (D.array (D.lazy (\_ -> treeDecoder)))
+
+
+treeSize : Tree -> Int
+treeSize (Node children) =
+    Array.foldl (\child n -> n + treeSize child) 1 children
+
+
+row : String -> String -> { name : String, value : String }
+row name value =
+    { name = name, value = value }
+
+
+results : Array { name : String, value : String }
+results =
+    [ -- PRIMITIVE DECODERS
+      row "string abc" (str D.string show "\"abc\"")
+    , row "string empty" (str D.string show "\"\"")
+    , row "string a😀, codepoints" (str D.string codes "\"a😀\"")
+    , row "string escapes, codepoints" (str D.string codes "\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00e9\\u00E9\"")
+    , row "string surrogate pair escape, codepoints" (str D.string codes "\"\\uD83D\\uDE00\"")
+    , row "string lone high surrogate escape, codepoints" (str D.string codes "\"\\uD834\"")
+    , row "string lone low surrogate escape, codepoints" (str D.string codes "\"a\\uDD1Eb\"")
+    , row "string reversed pair escape, codepoints" (str D.string codes "\"\\uDE00\\uD83D\"")
+    , row "string u0000 escape, codepoints" (str D.string codes "\"\\u0000\"")
+    , row "string of 1" (str D.string show "1")
+    , row "string of null" (str D.string show "null")
+    , row "bool true" (str D.bool showBool "true")
+    , row "bool false" (str D.bool showBool "false")
+    , row "bool of 1" (str D.bool showBool "1")
+    , row "bool of string true" (str D.bool showBool "\"true\"")
+    , row "int 42" (str D.int String.fromInt "42")
+    , row "int -0" (str D.int String.fromInt "-0")
+    , row "int 1.0" (str D.int String.fromInt "1.0")
+    , row "int 1e2" (str D.int String.fromInt "1e2")
+    , row "int 1.5" (str D.int String.fromInt "1.5")
+    , row "int 1e-400" (str D.int String.fromInt "1e-400")
+    , row "int 2147483647" (str D.int String.fromInt "2147483647")
+    , row "int -2147483648" (str D.int String.fromInt "-2147483648")
+    , row "int 2147483648" (str D.int String.fromInt "2147483648")
+    , row "int 2147483648, plus one" (str D.int (\n -> String.fromInt (n + 1)) "2147483648")
+    , row "int -2147483649" (str D.int String.fromInt "-2147483649")
+    , row "int 4294967296" (str D.int String.fromInt "4294967296")
+    , row "int 9007199254740993" (str D.int String.fromInt "9007199254740993")
+    , row "int 1e400" (str D.int String.fromInt "1e400")
+    , row "int -1e400" (str D.int String.fromInt "-1e400")
+    , row "int of string 1" (str D.int String.fromInt "\"1\"")
+    , row "int of null" (str D.int String.fromInt "null")
+    , row "float 1" (str D.float String.fromFloat "1")
+    , row "float 1.5" (str D.float String.fromFloat "1.5")
+    , row "float -0" (str D.float String.fromFloat "-0")
+    , row "float -0, is negative zero" (str D.float (\f -> showBool (1 / f < 0)) "-0")
+    , row "float 0.1" (str D.float String.fromFloat "0.1")
+    , row "float 1E+2" (str D.float String.fromFloat "1E+2")
+    , row "float 1e400" (str D.float String.fromFloat "1e400")
+    , row "float -1e400" (str D.float String.fromFloat "-1e400")
+    , row "float 1e-400" (str D.float String.fromFloat "1e-400")
+    , row "float 5e-324" (str D.float String.fromFloat "5e-324")
+    , row "float 9007199254740993" (str D.float String.fromFloat "9007199254740993")
+    , row "float 2.2250738585072011e-308" (str D.float String.fromFloat "2.2250738585072011e-308")
+    , row "float of string 1" (str D.float String.fromFloat "\"1\"")
+    , row "null 0 of null" (str (D.null 0) String.fromInt "null")
+    , row "null 0 of 0" (str (D.null 0) String.fromInt "0")
+    , row "null 0 of false" (str (D.null 0) String.fromInt "false")
+    , row "nullable int of null" (str (D.nullable D.int) (showMaybe String.fromInt) "null")
+    , row "nullable int of 3" (str (D.nullable D.int) (showMaybe String.fromInt) "3")
+    , row "nullable int of true" (str (D.nullable D.int) (showMaybe String.fromInt) "true")
+    , row "value, re-encoded" (str D.value json " { \"a\" : [ 1 , 2.50 , true , null , \"x\" ] } ")
+    , row "value of a lone surrogate, re-encoded" (str D.value json "\"\\uD834\"")
+
+    -- DECODEVALUE AT VALUES JSON TEXT CANNOT WRITE
+    , row "decodeValue int of float 1.5" (answer String.fromInt (D.decodeValue D.int (E.float 1.5)))
+    , row "decodeValue int of float 3.0" (answer String.fromInt (D.decodeValue D.int (E.float 3.0)))
+    , row "decodeValue int of float 2147483648" (answer String.fromInt (D.decodeValue D.int (E.float 2147483648.0)))
+    , row "decodeValue int of float infinity" (answer String.fromInt (D.decodeValue D.int (E.float (1 / 0))))
+    , row "decodeValue int of float nan" (answer String.fromInt (D.decodeValue D.int (E.float (0 / 0))))
+    , row "decodeValue float of float nan, is nan" (answer (\f -> showBool (isNaN f)) (D.decodeValue D.float (E.float (0 / 0))))
+    , row "decodeValue float of float infinity" (answer String.fromFloat (D.decodeValue D.float (E.float (1 / 0))))
+    , row "decodeValue float of int 3" (answer String.fromFloat (D.decodeValue D.float (E.int 3)))
+    , row "decodeValue string of null" (answer show (D.decodeValue D.string E.null))
+    , row "decodeValue value, re-encoded" (answer json (D.decodeValue D.value (E.array E.int [ 1, 2 ])))
+
+    -- ARRAYS
+    , row "array int []" (str (D.array D.int) showInts "[]")
+    , row "array int [1,2,3]" (str (D.array D.int) showInts "[1,2,3]")
+    , row "array int [1,x]" (str (D.array D.int) showInts "[1,\"x\"]")
+    , row "array int {}" (str (D.array D.int) showInts "{}")
+    , row "array int of a string" (str (D.array D.int) showInts "\"ab\"")
+    , row "array int {0:1,length:1}" (str (D.array D.int) showInts "{\"0\":1,\"length\":1}")
+    , row "array (array int) inner failure" (str (D.array (D.array D.int)) (\_ -> "") "[[1],[2,true]]")
+    , row "index 0 [7,8]" (str (D.index 0 D.int) String.fromInt "[7,8]")
+    , row "index 1 [7,8]" (str (D.index 1 D.int) String.fromInt "[7,8]")
+    , row "index 2 [7,8]" (str (D.index 2 D.int) String.fromInt "[7,8]")
+    , row "index -1 [7,8]" (str (D.index -1 D.int) String.fromInt "[7,8]")
+    , row "index -1 [7,8], value" (str (D.index -1 D.value) json "[7,8]")
+    , row "index 0 {0:7}" (str (D.index 0 D.int) String.fromInt "{\"0\":7}")
+    , row "index 0 [true]" (str (D.index 0 D.int) String.fromInt "[true]")
+    , row "oneOrMore []" (str (D.oneOrMore (\x xs -> String.fromInt x ++ " " ++ showInts xs) D.int) identity "[]")
+    , row "oneOrMore [1]" (str (D.oneOrMore (\x xs -> String.fromInt x ++ " " ++ showInts xs) D.int) identity "[1]")
+    , row "oneOrMore [1,2,3]" (str (D.oneOrMore (\x xs -> String.fromInt x ++ " " ++ showInts xs) D.int) identity "[1,2,3]")
+
+    -- FIELDS
+    , row "field a {a:1}" (str (D.field "a" D.int) String.fromInt "{\"a\":1}")
+    , row "field a {b:1}" (str (D.field "a" D.int) String.fromInt "{\"b\":1}")
+    , row "field a {a:true}" (str (D.field "a" D.int) String.fromInt "{\"a\":true}")
+    , row "field a null" (str (D.field "a" D.int) String.fromInt "null")
+    , row "field a [1]" (str (D.field "a" D.int) String.fromInt "[1]")
+    , row "field empty {empty:1}" (str (D.field "" D.int) String.fromInt "{\"\":1}")
+    , row "field a {a:1,a:2}" (str (D.field "a" D.int) String.fromInt "{\"a\":1,\"a\":2}")
+    , row "field length [10,20,30]" (str (D.field "length" D.int) String.fromInt "[10,20,30]")
+    , row "field 0 [10,20,30]" (str (D.field "0" D.int) String.fromInt "[10,20,30]")
+    , row "oneOf field length, array length, of [10,20,30]" (str (D.oneOf [ D.field "length" D.int, D.map Array.length (D.array D.int) ]) String.fromInt "[10,20,30]")
+    , row "field length of a string" (str (D.field "length" D.int) String.fromInt "\"abc\"")
+    , row "field constructor {}, succeeds" (str (D.field "constructor" D.value) (\_ -> "a value") "{}")
+    , row "field constructor {}, re-encoded" (str (D.field "constructor" D.value) json "{}")
+    , row "field toString {}, re-encoded" (str (D.field "toString" D.value) json "{}")
+    , row "field __proto__ {}, re-encoded" (str (D.field "__proto__" D.value) json "{}")
+    , row "field __proto__ {__proto__:1}" (str (D.field "__proto__" D.int) String.fromInt "{\"__proto__\":1}")
+    , row "field hasOwnProperty {}, int" (str (D.field "hasOwnProperty" D.int) String.fromInt "{}")
+    , row "at [a,b] {a:{b:1}}" (str (D.at [ "a", "b" ] D.int) String.fromInt "{\"a\":{\"b\":1}}")
+    , row "at [a,b] {a:{c:1}}" (str (D.at [ "a", "b" ] D.int) String.fromInt "{\"a\":{\"c\":1}}")
+    , row "at [a,b] {a:{b:true}}" (str (D.at [ "a", "b" ] D.int) String.fromInt "{\"a\":{\"b\":true}}")
+    , row "at [] 5" (str (D.at [] D.int) String.fromInt "5")
+    , row "field with a space, error path" (str (D.field "a b" D.int) String.fromInt "{\"a b\":null}")
+    , row "field 1a, error path" (str (D.field "1a" (D.index 0 D.int)) String.fromInt "{\"1a\":[null]}")
+
+    -- OBJECTS AS A WHOLE
+    , row "keyValuePairs int {}" (str (D.keyValuePairs D.int) (showPairs String.fromInt) "{}")
+    , row "keyValuePairs int order" (str (D.keyValuePairs D.int) (showPairs String.fromInt) "{\"b\":1,\"2\":2,\"1\":3,\"a\":4}")
+    , row "keyValuePairs int index-like keys" (str (D.keyValuePairs D.int) (showPairs String.fromInt) "{\"z\":0,\"01\":1,\"-1\":2,\"1.0\":3,\"4294967295\":4,\"4294967294\":5,\"10\":6,\"9\":7}")
+    , row "keyValuePairs int duplicate" (str (D.keyValuePairs D.int) (showPairs String.fromInt) "{\"a\":1,\"b\":2,\"a\":3}")
+    , row "keyValuePairs int __proto__" (str (D.keyValuePairs D.int) (showPairs String.fromInt) "{\"__proto__\":1}")
+    , row "keyValuePairs int [1]" (str (D.keyValuePairs D.int) (showPairs String.fromInt) "[1]")
+    , row "keyValuePairs int null" (str (D.keyValuePairs D.int) (showPairs String.fromInt) "null")
+    , row "keyValuePairs int {a:1,b:x}" (str (D.keyValuePairs D.int) (showPairs String.fromInt) "{\"a\":1,\"b\":\"x\"}")
+    , row "value of an object, re-encoded" (str D.value json "{\"b\":1,\"2\":2,\"a\":3,\"b\":4}")
+    , row "dict int order" (str (D.dict D.int) (showDict String.fromInt) "{\"b\":1,\"2\":2,\"1\":3,\"a\":4}")
+    , row "dict int duplicate" (str (D.dict D.int) (showDict String.fromInt) "{\"a\":1,\"a\":3}")
+    , row "dict int [1]" (str (D.dict D.int) (showDict String.fromInt) "[1]")
+
+    -- COMBINATORS
+    , row "succeed 42 of true" (str (D.succeed 42) String.fromInt "true")
+    , row "succeed 42 of text that is not JSON" (str (D.succeed 42) String.fromInt "hello")
+    , row "fail boom of 1" (str (D.fail "boom") String.fromInt "1")
+    , row "fail empty of [1]" (str (D.fail "") String.fromInt "[1]")
+    , row "map" (str (D.map (\n -> n * 2) D.int) String.fromInt "21")
+    , row "map2 x y" (str (D.map2 (\x y -> x - y) (D.field "x" D.int) (D.field "y" D.int)) String.fromInt "{\"x\":5,\"y\":3}")
+    , row "map2, both fail, first reported" (str (D.map2 (\x y -> x - y) (D.field "x" D.int) (D.field "y" D.int)) String.fromInt "{}")
+    , row "map8" (str (D.map8 (\a b c d e f g h -> a + b + c + d + e + f + g + h) (D.index 0 D.int) (D.index 1 D.int) (D.index 2 D.int) (D.index 3 D.int) (D.index 4 D.int) (D.index 5 D.int) (D.index 6 D.int) (D.index 7 D.int)) String.fromInt "[1,2,3,4,5,6,7,8]")
+    , row "map8, the last fails" (str (D.map8 (\a b c d e f g h -> a + b + c + d + e + f + g + h) (D.index 0 D.int) (D.index 1 D.int) (D.index 2 D.int) (D.index 3 D.int) (D.index 4 D.int) (D.index 5 D.int) (D.index 6 D.int) (D.index 7 D.int)) String.fromInt "[1,2,3,4,5,6,7]")
+    , row "andThen" (str (D.field "kind" D.string |> D.andThen (\k -> if k == "n" then D.field "v" D.int else D.fail ("unknown kind " ++ k))) String.fromInt "{\"kind\":\"n\",\"v\":7}")
+    , row "andThen, the callback fails" (str (D.field "kind" D.string |> D.andThen (\k -> if k == "n" then D.field "v" D.int else D.fail ("unknown kind " ++ k))) String.fromInt "{\"kind\":\"s\",\"v\":7}")
+    , row "andMap" (str (D.succeed (\x y -> x - y) |> D.andMap (D.field "x" D.int) |> D.andMap (D.field "y" D.int)) String.fromInt "{\"x\":5,\"y\":3}")
+    , row "oneOf []" (str (D.oneOf []) String.fromInt "1")
+    , row "oneOf [] at a field" (str (D.field "a" (D.oneOf [])) String.fromInt "{\"a\":1}")
+    , row "oneOf [int] of true" (str (D.oneOf [ D.int ]) String.fromInt "true")
+    , row "oneOf [int, null 0] of true" (str (D.oneOf [ D.int, D.null 0 ]) String.fromInt "true")
+    , row "oneOf [int, null 0] of true, at a field" (str (D.field "a" (D.oneOf [ D.int, D.null 0 ])) String.fromInt "{\"a\":true}")
+    , row "oneOf, the first success wins" (str (D.oneOf [ D.map (\_ -> 1) D.int, D.map (\_ -> 2) D.float ]) String.fromInt "3")
+    , row "maybe field x, missing" (str (D.maybe (D.field "x" D.int)) (showMaybe String.fromInt) "{}")
+    , row "maybe field x, wrong type" (str (D.maybe (D.field "x" D.int)) (showMaybe String.fromInt) "{\"x\":true}")
+    , row "field x maybe, missing" (str (D.field "x" (D.maybe D.int)) (showMaybe String.fromInt) "{}")
+    , row "lazy, a tree" (str treeDecoder (\t -> String.fromInt (treeSize t)) "[[],[[],[[]]],[]]")
+    , row "lazy, a tree with a leaf that is not an array" (str treeDecoder (\t -> String.fromInt (treeSize t)) "[[],[[],[1]]]")
+
+    -- WHAT THE PARSER ACCEPTS
+    , row "parse whitespace around" (str D.int String.fromInt " \t\u{000D}\n1 \n")
+    , row "parse 1E+2 as int" (str D.int String.fromInt "1E+2")
+    , row "parse 1e-2" (str D.float String.fromFloat "1e-2")
+    , row "parse escaped solidus, codepoints" (str D.string codes "\"\\/\"")
+    , row "parse DEL and U+2028 unescaped, codepoints" (str D.string codes "\"\u{007F}\u{2028}\"")
+    , row "parse nested empties" (str D.value json "[[],{},[{}],{\"a\":[]}]")
+
+    -- WHAT THE PARSER REFUSES, AND ITS MESSAGE
+    , row "parse empty" (str D.value json "")
+    , row "parse only whitespace" (str D.value json "  ")
+    , row "parse {a 1}" (str D.value json "{\"a\" 1}")
+    , row "parse [1,]" (str D.value json "[1,]")
+    , row "parse {a:1,}" (str D.value json "{\"a\":1,}")
+    , row "parse [" (str D.value json "[")
+    , row "parse 01" (str D.value json "01")
+    , row "parse 1." (str D.value json "1.")
+    , row "parse .5" (str D.value json ".5")
+    , row "parse +1" (str D.value json "+1")
+    , row "parse -" (str D.value json "-")
+    , row "parse 1e" (str D.value json "1e")
+    , row "parse NaN" (str D.value json "NaN")
+    , row "parse Infinity" (str D.value json "Infinity")
+    , row "parse tru" (str D.value json "tru")
+    , row "parse 1 2" (str D.value json "1 2")
+    , row "parse single quotes" (str D.value json "'a'")
+    , row "parse unknown escape" (str D.value json "\"\\x\"")
+    , row "parse short u escape" (str D.value json "\"\\u12\"")
+    , row "parse unescaped tab in a string" (str D.value json "\"a\tb\"")
+    , row "parse unescaped newline in a string" (str D.value json "\"a\nb\"")
+    , row "parse unterminated string" (str D.value json "\"abc")
+    , row "parse unquoted key" (str D.value json "{a:1}")
+    , row "parse leading BOM" (str D.value json "\u{FEFF}1")
+    , row "parse form feed as whitespace" (str D.value json "\u{000C}1")
+    , row "parse no-break space as whitespace" (str D.value json "\u{00A0}1")
+    , row "parse error after an astral character" (str D.value json "[\"😀\",x]")
+    , row "parse error on the second line" (str D.value json "[1,\n2,\nx]")
+
+    -- ENCODING SCALARS
+    , row "encode string escapes" (show (E.encode 0 (E.string "\"\\/\u{0008}\u{000C}\n\u{000D}\t")))
+    , row "encode string control characters" (show (E.encode 0 (E.string "\u{0000}\u{0001}\u{001F}\u{007F}")))
+    , row "encode string U+2028 U+2029, codepoints" (codes (E.encode 0 (E.string "\u{2028}\u{2029}")))
+    , row "encode string a😀é" (show (E.encode 0 (E.string "a😀é")))
+    , row "encode string empty" (show (E.encode 0 (E.string "")))
+    , row "encode int 0" (json (E.int 0))
+    , row "encode int -2147483648" (json (E.int -2147483648))
+    , row "encode int 2147483647" (json (E.int 2147483647))
+    , row "encode float 100" (json (E.float 100))
+    , row "encode float 1.5" (json (E.float 1.5))
+    , row "encode float -0" (json (E.float -0.0))
+    , row "encode float 0.1 + 0.2" (json (E.float (0.1 + 0.2)))
+    , row "encode float 1e21" (json (E.float 1.0e21))
+    , row "encode float 1e20" (json (E.float 1.0e20))
+    , row "encode float 123456789012345680000" (json (E.float 1.2345678901234568e20))
+    , row "encode float 1e-6" (json (E.float 1.0e-6))
+    , row "encode float 1e-7" (json (E.float 1.0e-7))
+    , row "encode float 1.5e300" (json (E.float 1.5e300))
+    , row "encode float 5e-324" (json (E.float 5.0e-324))
+    , row "encode float max" (json (E.float 1.7976931348623157e308))
+    , row "encode float nan" (json (E.float (0 / 0)))
+    , row "encode float infinity" (json (E.float (1 / 0)))
+    , row "encode float -infinity" (json (E.float (-1 / 0)))
+    , row "encode bool" (json (E.array E.bool [ True, False ]))
+    , row "encode null" (json E.null)
+
+    -- ENCODING STRUCTURE
+    , row "encode array []" (json (E.array E.int []))
+    , row "encode array [1,2]" (json (E.array E.int [ 1, 2 ]))
+    , row "encode array of floats" (json (E.array E.float [ 1.0e21, 1.0e-7, 0.1 + 0.2, 100, -0.0, 0 / 0, 1 / 0 ]))
+    , row "encode set" (json (E.set E.int (Set.fromArray [ 3, 1, 2, 1 ])))
+    , row "encode object []" (json (E.object []))
+    , row "encode object order" (json (E.object [ { key = "b", value = E.int 1 }, { key = "1", value = E.int 2 }, { key = "a", value = E.int 3 } ]))
+    , row "encode object index-like keys" (json (E.object [ { key = "z", value = E.int 0 }, { key = "10", value = E.int 1 }, { key = "01", value = E.int 2 }, { key = "9", value = E.int 3 }, { key = "4294967295", value = E.int 4 }, { key = "4294967294", value = E.int 5 } ]))
+    , row "encode object duplicate" (json (E.object [ { key = "a", value = E.int 1 }, { key = "b", value = E.int 2 }, { key = "a", value = E.int 3 } ]))
+    , row "encode object empty key" (json (E.object [ { key = "", value = E.null } ]))
+    , row "encode object key needing escapes" (json (E.object [ { key = "a\"b\n", value = E.null } ]))
+    , row "encode object __proto__ int" (json (E.object [ { key = "__proto__", value = E.int 1 } ]))
+    , row "encode object __proto__ object" (json (E.object [ { key = "__proto__", value = E.object [ { key = "x", value = E.int 1 } ] } ]))
+    , row "encode object toJSON string" (json (E.object [ { key = "toJSON", value = E.string "x" } ]))
+    , row "encode object constructor" (json (E.object [ { key = "constructor", value = E.int 1 } ]))
+    , row "encode dict" (json (E.dict identity E.int (Dict.empty |> Dict.set "b" 1 |> Dict.set "2" 2 |> Dict.set "a" 3)))
+    , row "encode dict, keys colliding" (json (E.dict (\k -> if k < 3 then "low" else "high") E.int (Dict.empty |> Dict.set 1 10 |> Dict.set 5 50 |> Dict.set 2 20)))
+
+    -- INDENTATION
+    , row "encode 4 nested" (show (E.encode 4 (E.object [ { key = "a", value = E.array E.int [ 1, 2 ] }, { key = "b", value = E.object [] }, { key = "c", value = E.array E.int [] } ])))
+    , row "encode 1 nested" (show (E.encode 1 (E.array identity [ E.int 1, E.array E.int [ 2 ] ])))
+    , row "encode 12 clamps" (show (E.encode 12 (E.array E.int [ 1 ])))
+    , row "encode 10" (show (E.encode 10 (E.array E.int [ 1 ])))
+    , row "encode -1" (show (E.encode -1 (E.array E.int [ 1, 2 ])))
+    , row "encode 4 scalar" (show (E.encode 4 (E.string "a")))
+    , row "encode 4 empty array" (show (E.encode 4 (E.array E.int [])))
+    , row "encode 4 empty object" (show (E.encode 4 (E.object [])))
+
+    -- ROUND TRIPS
+    , row "decode an encoded string with every escape, codepoints" (str D.string codes (E.encode 0 (E.string "\"\\\u{0000}\u{001F}\n😀")))
+    , row "decode an encoded -2147483648" (str D.int String.fromInt (E.encode 0 (E.int -2147483648)))
+    , row "decode an encoded 0.1 + 0.2, equal" (str D.float (\f -> showBool (f == 0.1 + 0.2)) (E.encode 0 (E.float (0.1 + 0.2))))
+    , row "decode an encoded nan" (str D.float String.fromFloat (E.encode 0 (E.float (0 / 0))))
+    , row "errorToString of a failure holding an object" (str (D.field "a" (D.fail "no")) String.fromInt "{\"a\":{\"b\":[1,{}]}}")
+    ]

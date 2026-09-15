@@ -137,6 +137,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/bytes-eq-inspect` | D184; `classes.md` §2.5; `representation.md` R5; `m1b-protobuf.md` §Q13 | skipped on stock, which has no classes; green on the fork. `Bytes` compares by content, a slice equal to a copy, and `inspect` is `Bytes [10, 20, 30]` |
 | `accept/protobuf-wire` | D181; D183; `packaging.md` K5; `m1b-protobuf.md` §Q13 | skipped on stock, which cannot build `geng/protobuf`; green on the fork. 57 rows: every proto3 scalar at its edges, and the lone values a reader refuses |
 | `accept/protobuf-messages` | D175–D177; D180–D183; `packaging.md` K5; `m1b-protobuf.md` §Q2, §Q13 | skipped on stock, likewise. 54 rows over a module written by hand in K5's generated shape: proto3's decoding rules, unknown fields kept and written back, malformed input refused, and `canonical` against §Q2's table |
+| `accept/json-kernel-edges` | D212–D218; `m1b-json.md` §O2, §O11 | diverges only where stock's `Int` is a double and in `String.fromFloat`'s layout; green on the fork. 226 rows over every `Json` function and the ways `Json.js` is JavaScript's JSON, recorded against the kernel before the port, two of them new stock defects reported for review |
 
 *Recounted 2026-09-13 with `ls`, when the four rows above were added: **69**
 accept cases, **27** rejections and **18** divergence records. None of the four
