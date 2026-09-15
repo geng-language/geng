@@ -388,3 +388,5 @@ front end was rebuilt on this `core` and passed its bootstrap check.
 `Json.Decode.string` of a lone surrogate escape becomes U+FFFD, which moves
 `accept/string-index-surrogate-half`, since that case builds its halves that
 way.
+
+*`Json`'s group is surveyed in `docs/m1b-json.md` (2026-09-15).*

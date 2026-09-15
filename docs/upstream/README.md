@@ -38,6 +38,8 @@ corpus entry changes colour on its own.
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154) |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |
 | `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | [core#153](https://github.com/gren-lang/core/issues/153) |
+| `core-json-field-matches-array-and-inherited-properties.md` | `gren-lang/core` | — | not yet filed |
+| `core-json-decode-int-accepts-infinity.md` | `gren-lang/core` | — | not yet filed |
 | `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | not yet filed |
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | not yet filed |
 | `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | not yet filed |

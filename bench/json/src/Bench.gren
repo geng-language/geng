@@ -1,0 +1,213 @@
+module Bench exposing (main)
+
+{-| `Json.js` against a Geng prototype of `Json` over D206's primitives
+(`docs/m1b-json.md`). Built against a `core` worktree holding `Proto.gren` as
+`Json.Proto`, as this directory's `README.md` says.
+
+Each row runs the operation `rounds` times and prints the milliseconds; the
+check value has to agree between a `kernel` row and its `proto` row.
+-}
+
+import Json.Decode as D
+import Json.Encode as E
+import Json.Proto as P
+import Node
+import Stream
+import Task exposing (Task)
+import Time
+
+
+type alias Record =
+    { id : Int, name : String, score : Float, active : Bool, tags : Array String }
+
+
+record : Int -> String -> Float -> Bool -> Array String -> Record
+record id name score active tags =
+    { id = id, name = name, score = score, active = active, tags = tags }
+
+
+{-| 20,000 objects of five fields: the shape of an API response. -}
+records : String
+records =
+    E.encode 0
+        (E.array
+            (\i ->
+                E.object
+                    [ { key = "id", value = E.int i }
+                    , { key = "name", value = E.string ("user number " ++ String.fromInt i) }
+                    , { key = "score", value = E.float (toFloat i * 1.37) }
+                    , { key = "active", value = E.bool (i // 3 * 3 == i) }
+                    , { key = "tags", value = E.array E.string [ "alpha", "beta", "gamma" ] }
+                    ]
+            )
+            (Array.range 1 20000)
+        )
+
+
+{-| 200,000 numbers, most with a fraction. -}
+numbers : String
+numbers =
+    E.encode 0 (E.array (\i -> E.float (toFloat i / 7)) (Array.range 1 200000))
+
+
+{-| 20,000 strings with BMP and astral characters and escapes. -}
+text : String
+text =
+    E.encode 0 (E.array (\i -> E.string ("Καλημέρα κόσμε 😀 \"quoted\"\n" ++ String.fromInt i)) (Array.range 1 20000))
+
+
+kernelRecord : D.Decoder Record
+kernelRecord =
+    D.map5 record
+        (D.field "id" D.int)
+        (D.field "name" D.string)
+        (D.field "score" D.float)
+        (D.field "active" D.bool)
+        (D.field "tags" (D.array D.string))
+
+
+protoRecord : P.Decoder Record
+protoRecord =
+    P.map5 record
+        (P.field "id" P.int)
+        (P.field "name" P.string)
+        (P.field "score" P.float)
+        (P.field "active" P.bool)
+        (P.field "tags" (P.array P.string))
+
+
+okLength : Result e (Array a) -> Int
+okLength r =
+    when r is
+        Ok a ->
+            Array.length a
+
+        Err _ ->
+            -1
+
+
+okOne : Result e a -> Int
+okOne r =
+    when r is
+        Ok _ ->
+            1
+
+        Err _ ->
+            0
+
+
+kernelValue : String -> D.Value
+kernelValue s =
+    Result.withDefault E.null (D.decodeString D.value s)
+
+
+protoValue : String -> P.Value
+protoValue s =
+    Result.withDefault P.Null (P.parse s)
+
+
+rows : Array { name : String, rounds : Int, run : {} -> Int }
+rows =
+    let
+        kRecords =
+            kernelValue records
+
+        pRecords =
+            protoValue records
+
+        kNumbers =
+            kernelValue numbers
+
+        pNumbers =
+            protoValue numbers
+
+        kText =
+            kernelValue text
+
+        pText =
+            protoValue text
+    in
+    [ { name = "parse records kernel", rounds = 20, run = \_ -> okOne (D.decodeString D.value records) }
+    , { name = "parse records proto", rounds = 20, run = \_ -> okOne (P.parse records) }
+    , { name = "decode records kernel", rounds = 20, run = \_ -> okLength (D.decodeString (D.array kernelRecord) records) }
+    , { name = "decode records proto", rounds = 20, run = \_ -> okLength (P.decodeString (P.array protoRecord) records) }
+    , { name = "encode records kernel", rounds = 20, run = \_ -> String.count (E.encode 0 kRecords) }
+    , { name = "encode records proto", rounds = 20, run = \_ -> String.count (P.encode pRecords) }
+    , { name = "parse numbers kernel", rounds = 20, run = \_ -> okOne (D.decodeString D.value numbers) }
+    , { name = "parse numbers proto", rounds = 20, run = \_ -> okOne (P.parse numbers) }
+    , { name = "decode numbers kernel", rounds = 20, run = \_ -> okLength (D.decodeString (D.array D.float) numbers) }
+    , { name = "decode numbers proto", rounds = 20, run = \_ -> okLength (P.decodeString (P.array P.float) numbers) }
+    , { name = "encode numbers kernel", rounds = 20, run = \_ -> String.count (E.encode 0 kNumbers) }
+    , { name = "encode numbers proto", rounds = 20, run = \_ -> String.count (P.encode pNumbers) }
+    , { name = "fromFloat numbers", rounds = 20, run = \_ -> Array.foldl (\i n -> n + String.count (String.fromFloat (toFloat i / 7))) 0 (Array.range 1 200000) }
+    , { name = "parse text kernel", rounds = 20, run = \_ -> okOne (D.decodeString D.value text) }
+    , { name = "parse text proto", rounds = 20, run = \_ -> okOne (P.parse text) }
+    , { name = "decode text kernel", rounds = 20, run = \_ -> okLength (D.decodeString (D.array D.string) text) }
+    , { name = "decode text proto", rounds = 20, run = \_ -> okLength (P.decodeString (P.array P.string) text) }
+    , { name = "encode text kernel", rounds = 20, run = \_ -> String.count (E.encode 0 kText) }
+    , { name = "encode text proto", rounds = 20, run = \_ -> String.count (P.encode pText) }
+    ]
+
+
+agreements : Array String
+agreements =
+    [ "sizes records=" ++ String.fromInt (String.count records) ++ " numbers=" ++ String.fromInt (String.count numbers) ++ " text=" ++ String.fromInt (String.count text)
+    , "records round trip agrees: " ++ same (P.encode (protoValue records)) records
+    , "numbers round trip agrees: " ++ same (P.encode (protoValue numbers)) numbers
+    , "text round trip agrees: " ++ same (P.encode (protoValue text)) text
+    ]
+
+
+same : String -> String -> String
+same a b =
+    if a == b then
+        "yes"
+
+    else
+        "NO"
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (Array.foldl
+                    (\row acc -> acc |> Task.andThen (\_ -> time env row))
+                    (Array.foldl (\line acc -> acc |> Task.andThen (\_ -> say env line)) (Task.succeed {}) agreements)
+                    rows
+                )
+        )
+
+
+say : Node.Environment -> String -> Task Never {}
+say env line =
+    Stream.writeLineAsBytes line env.stdout
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+time : Node.Environment -> { name : String, rounds : Int, run : {} -> Int } -> Task Never {}
+time env row =
+    Time.now
+        |> Task.andThen
+            (\before ->
+                let
+                    check =
+                        loop row.run row.rounds 0
+                in
+                Time.now
+                    |> Task.andThen
+                        (\after ->
+                            say env (row.name ++ " " ++ String.fromInt check ++ " " ++ String.fromInt64 (Time.posixToMillis after - Time.posixToMillis before) ++ " ms")
+                        )
+            )
+
+
+loop : ({} -> Int) -> Int -> Int -> Int
+loop run n acc =
+    if n == 0 then
+        acc
+
+    else
+        loop run (n - 1) (run {})

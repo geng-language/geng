@@ -2826,6 +2826,9 @@ from a run.
       instance means pinning a key order in R5 first.
       `Json.Decode.errorToString` is the tool for this today, so nothing
       regresses by waiting.
+      *`m1b-json.md` §O3 (2026-09-15): once `Value` is a Geng tree its key
+      order is the tree's, not a backend's, so the blocker goes with `Json.js`.
+      §O7.7 leans to `Inspect Value` as `encode 0`.*
 
 - [x] **Whether `Inspect.arg` parenthesizes a leading `-`** (§G44.3,
       2026-09-09). `arg` parenthesizes on a top-level space, and `-300` has
@@ -3731,6 +3734,15 @@ referenced rather than repeated.
       and 2,522 lines. Two defects fixed (`split ""` cutting astral characters,
       reported for review; `toInt` past 32 bits). Next is `Json`'s group,
       starting with D209's lone surrogate in `Json.Decode.string`.*
+      *`Json`'s group is surveyed, 2026-09-15 (`docs/m1b-json.md` §O1–§O9).
+      `Json.js` behaves as JavaScript's `JSON` in twelve recorded ways, two of
+      them stock defects reported for review (`field` finding array and
+      inherited properties; `int` accepting `1e400` as `Infinity`) and one the
+      fork's (`int` past 32 bits). A Geng prototype parses at 5 to 8 times
+      `JSON.parse`, decodes at the kernel's speed, and agrees with it on all
+      290 JSONTestSuite files a `String` holds; it crashes past about 1,350
+      levels of nesting. §O7's nine questions wait for answers; build nothing
+      until then.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
@@ -3748,6 +3760,18 @@ referenced rather than repeated.
       proposed fix (`gilramir/gren-compiler-common` d72f04f, not on `geng`)
       changes only that call site, so it would not fix this one. #11 would
       benefit from this twelve-line example, which is for Gilbert to post.
+- [ ] **`String.fromFloat` is about 40 times slower than `Number::toString`
+      on JavaScript** (`m1b-json.md` §O4, 2026-09-15). 3.2 µs a float against
+      75 ns, measured over 4 million floats in `bench/json`. The time is in
+      `String.Ryu`'s `UInt64` arithmetic, which is `BigInt` on JavaScript
+      (`representation.md` R2): shifts, `and`, `umul128` and
+      `String.fromUInt64`. Every `inspect` of a float and every
+      `Json.Encode.float` pays it. `Number.prototype.toExponential()` with no
+      argument gives the same shortest digits (1,999,031 random doubles, no
+      disagreement) at 85 ns, so a primitive for the shortest digits and
+      exponent, with the Ryu port as the portable implementation, is what U5
+      and R5 already allow. Cheaper `UInt64` on JavaScript is the other road,
+      and would help `Int64` too. Wants its own short measurement and decision.
 - [ ] **An extern's `String` check needs node 20**: `_Extern_String` calls
       `String.prototype.isWellFormed`, which node 18 does not have, so a
       program whose extern answers a `String` crashes on node 18 with

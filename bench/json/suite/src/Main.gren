@@ -1,0 +1,66 @@
+module Main exposing (main)
+
+{-| JSONTestSuite through `Json.js` and through the prototype
+(`docs/m1b-json.md` §O5): for each file, whether each accepts it, and when both
+do, whether the two re-encode it to the same text.
+-}
+
+import Json.Decode as D
+import Json.Encode as E
+import Json.Proto as P
+import Node
+import Stream
+import Suite
+import Task
+
+
+verdict : Result e a -> String
+verdict r =
+    when r is
+        Ok _ ->
+            "accepts"
+
+        Err _ ->
+            "refuses"
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            Node.endSimpleProgram
+                (Stream.writeLineAsBytes
+                    (String.join "\n"
+                        (Array.map
+                            (\c ->
+                                c.name ++ " kernel=" ++ verdict (D.decodeString D.value c.text) ++ " proto=" ++ verdict (P.parse c.text) ++ " " ++ same c.text
+                            )
+                            Suite.cases
+                        )
+                    )
+                    env.stdout
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )
+
+
+same : String -> String
+same text =
+    when { k = D.decodeString D.value text, p = P.parse text } is
+        { k = Ok kv, p = Ok pv } ->
+            let
+                ke =
+                    E.encode 0 kv
+
+                pe =
+                    P.encode pv
+            in
+            if ke == pe then
+                "same"
+
+            else
+                "DIFFERENT kernel=" ++ ke ++ " proto=" ++ pe
+
+        _ ->
+            ""

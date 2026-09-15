@@ -1,0 +1,352 @@
+# `Json` as Geng source, and `Json.js`'s deletion
+
+Status: **survey §O1–§O9, written 2026-09-15.** Nothing is built. §O7's nine
+questions wait for answers.
+
+This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
+because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
+§Z10). C13 and `m1a-js-on-core.md` §J7 already say what `Json` becomes:
+"Geng source, all of it", with no primitive of its own. So this survey is not
+about a primitive table. It asks what `Json` means once it stops being
+JavaScript's `JSON` object, what that costs, and where it breaks.
+
+It found four things worth knowing before any code:
+
+- **§O2 lists twelve things `Json.js` does that are JavaScript's or its own
+  rather than JSON's**, and two of them are defects in stock Gren, now reported
+  for review. Porting the file line by line would copy them onto every backend.
+- **A Geng parser is 5 to 8 times slower than `JSON.parse`, and decoding costs
+  nothing extra** (§O4). The encoder's cost is somewhere else: **`String.fromFloat`
+  is about 40 times slower than JavaScript's `Number::toString`**, because
+  the Ryu port does its arithmetic in `UInt64`, which is a `BigInt` on
+  JavaScript. That is a finding about `String.fromFloat` and `inspect`
+  everywhere, not only about `Json`.
+- **The prototype and `JSON.parse` agree on every JSONTestSuite file a `String`
+  can hold**, 290 of 318, accepting and refusing the same ones (§O5).
+- **A recursive parser in Geng crashes at about 1,350 levels of nesting**, where
+  `JSON.parse` reads 100,000 (§O6).
+
+Governing decisions: **C13 / D73** (a primitive only for a representation the
+backend owns; everything else in `core` is Geng), **D2** (`Int` is 32 bits),
+**D8**, **D164** (a public index counts codepoints), **D206** (the `str_`
+primitives take an opaque offset), **D208** (no intrinsic until a benchmark
+asks for one), **D209** (a `String` holds no lone surrogate, and
+`Json.Decode.string` is where that is applied), **U5** (decimal to float is
+correctly rounded, and a host may be substituted where hosts agree), **R5** (one
+digit generator for `inspect` and `String.fromFloat`), **A2** (`nan == nan`),
+**D204** (`Sqlite` is not ported), **D205** (a JSON Web Key crosses an extern as
+text).
+
+---
+
+## O1 · What is true today, measured
+
+**`Json.js` is 431 lines.** `Json/Decode.gren` and `Json/Encode.gren` call 31
+names from it. Two other kernel files import it:
+
+- **`Platform.js`** imports `run`, `wrap`, `unwrap` and `errorToString`, for a
+  program's flags, for incoming ports, and for both halves of a task port.
+- **`node`'s `Sqlite.js`** imports `wrap` and `unwrap`. `Sqlite` is not ported
+  (D204), so this import goes when that decision is taken.
+
+`_Json_equality`, the structural equality on decoders, has no caller. D142
+deleted `_Utils_eq`, which was the only thing that reached it.
+
+**A `Value` is the host's value.** `Json.Encode.Value` is whatever `JSON.parse`
+built, or what `Json.Encode` assembled as a JavaScript object or array. In a
+development build it is wrapped as `{ $: JSON, a: value }`, and under
+`--optimize` it is the bare value. **A `Decoder` is data**, a tree of tagged
+objects that `_Json_runHelp` interprets.
+
+**Every program links the kernel `Json`.** All 88 link reports under
+`harness/core-golden/link/` list it, because `Platform.js` imports it and the
+harness's program has a flags decoder. The port moves every program's link and
+`deps.sha256`, as `str_` did.
+
+**The corpus hardly holds `Json`.** Four cases import it (`core-crypto`,
+`node-httpclient`, `string-index-surrogate-half`, and `inspect-core-types` in a
+comment), and none is about `Json`'s own behaviour. `bench/ports` and
+`bench/flags` run the `Platform.js` boundary. Nothing pins what §O2 lists.
+
+**Who uses it.** The front end reads `gren.json` and package metadata and
+writes `--report=json`, a few kilobytes a run. `node`'s `HttpClient` and
+`HttpServer` decode bodies. `Crypto`'s JWK functions encode and parse text
+(D205).
+
+## O2 · What `Json.js` does that is JavaScript's rather than JSON's
+
+Run on node 22 as a corpus case against `stock-gren` and `geng-hs`. The two
+agree on every row but the ones marked. RFC 8259 leaves the first two rows to
+the implementation, and the rest are JavaScript showing through.
+
+| behaviour | today | why |
+|---|---|---|
+| **object member order** | `keyValuePairs` of `{"b":1,"2":2,"1":3,"a":4}` is `1, 2, b, a`. `Encode.object [ b, "1" ]` writes `{"1":2,"b":1}`, not the order it was given | a JavaScript object puts keys that look like array indices first, ascending |
+| **duplicate keys** | `{"a":1,"b":2,"a":3}` decodes as `a=3, b=2`, and `Encode.object` with `a` twice writes `{"a":3,"b":2}` | the last value, at the first key's position |
+| **`field` on an array** | `field "length" int` on `[1,2]` is `Ok 2`, and `field "0"` reads the first element | `field in value` on a JavaScript array. **A defect, reported** (below) |
+| **`field` on an inherited name** | `field "constructor" value` on `{}` succeeds, holding a function, which `encode` writes as `undefined` | `in` follows the prototype chain. Same report |
+| **a lone surrogate escape** | `"\uD834"` decodes to a `String` holding 0xD834, which encodes back as `"\ud834"` | `JSON.parse` hands on what a `\u` escape names. D209 decided it becomes U+FFFD |
+| **`int` past 32 bits** | `int` of `2147483648` is `Ok 2147483648`; **on `geng-hs`** that `Int` plus 1 is `-2147483647` | the decoder checks for an integer, not for D2's range. The fork's defect, the same one `String.toInt` had (`m1b-str-prim.md` §Z10) |
+| **`int` of an overflow** | `int` of `1e400` is `Ok Infinity` on stock and **`Ok 0` on `geng-hs`** | `Math.trunc(Infinity) === Infinity`. **A defect in stock, reported** (below) |
+| **numbers** | `float` of `1e400` is `Infinity`; `9007199254740993` is `9007199254740992` | a JSON number is read as the nearest double, which every host does |
+| **encoding a float** | `[1e+21,1e-7,0.30000000000000004,100,0,null,null]` for `1e21`, `1e-7`, `0.1+0.2`, `100`, `-0`, `NaN`, `Infinity` | `Number::toString`'s layout; `NaN` and the infinities are `null` |
+| **encoding a string** | only `"`, `\` and characters below U+0020 are escaped, as `\b \f \n \r \t` or `\u00XX` in lower case; U+2028, DEL and `/` are written as they are | `JSON.stringify` |
+| **indentation** | `encode 12` indents 10 spaces, `encode -1` is compact, an empty array or object is `[]` or `{}` | `JSON.stringify` clamps its argument to 0–10 |
+| **a parse error's message** | `This is not valid JSON! ` followed by V8's message. For `{"a" 1}`, node 22 says `Expected ':' after property name in JSON at position 5 (line 1 column 6)` and node 18 says `Unexpected number in JSON at position 5` | the text is the JavaScript engine's, and the position counts UTF-16 code units |
+
+Two more rows are the same on both and are what JSON says: a leading U+FEFF is
+refused, and so is any whitespace but space, tab, CR and LF.
+
+**The two reports.** Neither `gren-lang/core` nor `elm/json` has an issue for
+either. Both wait for review:
+
+- `docs/upstream/core-json-field-matches-array-and-inherited-properties.md`,
+  reproduced in `gren-bug-reports` `2026-09-15-json-field-on-arrays`. The
+  broken composition is `oneOf [ field "length" int, array int ]`, which
+  decodes `[10, 20, 30]` as a length of 3.
+- `docs/upstream/core-json-decode-int-accepts-infinity.md`, reproduced in
+  `2026-09-15-json-int-infinity`. An `Int` that `String.toInt (String.fromInt n)`
+  does not read back.
+
+`core#45` (`index` with a negative index) and `core#116` (`hasOwnProperty`) are
+already open and were not reported again.
+
+## O3 · What a `Value` becomes
+
+On a backend that is not JavaScript there is no host JSON value to hold, so
+`Json.Encode.Value` becomes a Geng type. The prototype's is the obvious one,
+with the constructors not exposed:
+
+```gren
+type Value
+    = Null
+    | Bool Bool
+    | Number Float
+    | Str String
+    | Arr (Array Value)
+    | Obj (Array { key : String, value : Value })
+```
+
+Four things follow from that, whatever §O7 decides about the details:
+
+- **A `Decoder` can be a function**, `Value -> Result Error a`. The kernel's
+  decoders are data only so that `_Json_equality` could compare them, and that
+  has no caller (§O1). `decodeValue` is applying the function, and
+  `decodeString` is parsing and then applying it.
+- **Every row of §O2 becomes a decision** instead of an accident, because
+  nothing JavaScript does reaches the tree.
+- **`Inspect` and `Eq` become writable.** The open item "`Json.Encode.Value`
+  has no `Inspect` instance" was held back only because a JSON object's key
+  order was the backend's. A tree has an order, and it is whatever the parser
+  and `Encode.object` put there. Once `Value` has an instance,
+  `Json.Decode.Error` derives.
+- **`Platform.js`'s boundary needs a walk in each direction.** A flag, an
+  incoming port value or a task port's answer is a JavaScript value, and
+  becomes a tree. An outgoing port value is a tree, and becomes a JavaScript
+  value. While `Platform.js` is kernel code (item 4 deletes it), that walk can
+  build the constructors through the splicer, as the kernel builds
+  `Json.Decode.Failure` today, so nothing about `--optimize`'s constructor
+  numbering leaks (`m1b-extern.md` §H2). A JavaScript value JSON cannot say (`undefined`, a
+  function, a `DataView`) needs a rule. `undefined` flags are the case every
+  `Node.SimpleProgram` has, and its decoder is `succeed {}`.
+
+`Crypto` is not at this boundary, since D205 moved JWK to text. No `@extern`
+declares a `Json.Encode.Value`.
+
+## O4 · What it costs, measured
+
+`bench/json/Proto.gren` is a prototype of `Json` over the `str_` primitives. It
+is a recursive-descent parser stepping with `str_next` and reading with
+`str_char_at`, a string scan that slices once when there is no escape,
+`f64_from_decimal` for a number, an encoder writing `Number::toString`'s layout
+over `String.Ryu`'s digits, and decoders as functions. It re-encodes all three
+inputs below to exactly the text `Json.Encode.encode 0` wrote.
+
+`bench/json/src/Bench.gren` builds it into a `core` worktree at `997af27` and
+times it against `Json.js`, on node 22.23.2. Each number is milliseconds for 20
+rounds. "decode" is parsing plus decoding into Gren values (a five-field
+record, an `Array Float`, an `Array String`). The **`JSON.parse` + tree**
+column is `bench/json/intrinsic.js`, which parses with `JSON.parse` and walks
+the result into the tree a Geng `Value` would be, in JavaScript: it is what an
+intrinsic for `decodeString` would cost.
+
+| input | row | `Json.js` | prototype | ratio | `JSON.parse` + tree |
+|---|---|---|---|---|---|
+| **records**, 20,000 objects, 2.1 MB | parse | 143 | 786 | 5.5 | 340 |
+| | decode | 295 | 901 | 3.1 | |
+| | encode | 169 | 2,437 | 14 | |
+| **numbers**, 200,000 floats, 3.3 MB | parse | 178 | 907 | 5.1 | 324 |
+| | decode | 415 | 1,004 | 2.4 | |
+| | encode | 293 | 11,443 | 39 | |
+| **text**, 20,000 Greek strings with an emoji and escapes, 0.73 MB | parse | 20 | 162 | 8.1 | 30 |
+| | decode | 27 | 188 | 7.0 | |
+| | encode | 58 | 192 | 3.3 | |
+| `String.fromFloat` of the numbers' 200,000 floats, alone | | | 12,783 | | |
+
+Under `--optimize`. The development build is within 25% on every row.
+
+**What the table says:**
+
+- **Decoders over a tree cost what the kernel's interpreter costs, or less.**
+  Taking parse from decode leaves the decoders' share: 152 ms against 115 for
+  the records, 237 against 97 for the numbers. So the design question in
+  `Decoder` is free.
+- **Parsing is 5 to 8 times `JSON.parse`.** The text input is the worst, since
+  V8's scanner is native and the prototype takes a `str_next` per character. An
+  intrinsic parse followed by a walk into the tree would be 2 to 5 times faster
+  than the prototype. But it would also start from an object `JSON.parse` has
+  already reordered and de-duplicated, which is §O7.2's business.
+- **`str_next` costs nothing.** An earlier version of the prototype stepped
+  past ASCII with `+ 1`, which is true on UTF-16 and on UTF-8 but is no promise
+  D206 makes. Replacing it with `str_next` in every loop moved no row by more
+  than 1%. V8 inlines the helper. D206's contract needs no amendment for `Json`.
+- **Encoding a float is the whole of the encoder's cost, and it is not
+  `Json`'s.** `String.fromFloat` alone takes 12.8 s for 4 million floats, **3.2
+  µs each**, where `String(x)` takes 75 ns: about 43 times slower. A CPU profile
+  of the run puts it in the `UInt64` arithmetic `String.Ryu` is written in.
+  Across the whole run, `UInt64`'s `shiftRightZfBy` has 12.5% of the self time,
+  `String.fromUInt64` 8.2%, `Ryu.decimal` 7.2%, `UInt64.and` 5.1%, `shiftLeftBy`
+  4.6% and `umul128` 3.9%, with the garbage collector at 13%. `UInt64` is a
+  `BigInt` on JavaScript (`representation.md` R2). Every `inspect` of a float
+  pays this today. `m1b-ryu.md` measured the port's digits and never its speed.
+- **The host has what Ryu computes.** `Number.prototype.toExponential()` with
+  no argument writes the shortest digits that round-trip. On 1,999,031 random
+  finite doubles, its digits and `Number::toString`'s agreed on every one, at
+  85 ns a call. U5 and R5 already allow a host to be substituted where hosts
+  agree. §O7.8 asks whether this is that case.
+
+**What a real program pays is unmeasured.** The front end's JSON is a few
+kilobytes a run. A server decoding request bodies is where parsing's 5 to 8
+times would show, and nothing in this repository is that program.
+
+## O5 · The grammar, against JSONTestSuite
+
+`bench/json/suite` runs JSONTestSuite's `test_parsing` directory (commit
+`1ef36fa`, 318 files) through `Json.js` and through the prototype. **290 files
+can be held in a `String`.** 25 of the 28 left out are not UTF-8, so no
+`String` holds them and `Bytes.toString` refuses them before a parser could.
+Two are 100,000 levels deep, which crash the prototype (§O6). One holds a
+literal U+FFFF, which `compiler#384` would corrupt when written as a Gren
+escape.
+
+| files | expected | `Json.js` | prototype |
+|---|---|---|---|
+| `y_`, 94 | accept | accepts all | accepts all |
+| `n_`, 174 | refuse | refuses all | refuses all |
+| `i_`, 22 | either | accepts 21, refuses the UTF-8 BOM | the same |
+
+**Every verdict agrees.** Where both accept, the re-encoded text differs in 12
+files: 10 lone surrogates, which the prototype turns into U+FFFD as D209 says,
+and the two duplicate-key files, where the prototype keeps both members and
+`Json.js` keeps the last. The suite has no key that looks like an array index,
+so it never sees the order row of §O2.
+
+## O6 · How deep it nests
+
+`bench/json/depth` nests arrays `N` deep, in a development build, node 22:
+
+| reader or writer | deepest that works |
+|---|---|
+| `Json.js` parsing (`JSON.parse`) | past 100,000 |
+| `Json.js` encoding (`JSON.stringify`) | about 4,150 |
+| prototype parsing | about 1,350 |
+| prototype encoding | at least 1,350, the depth it can parse |
+
+Past the limit, each fails with `RangeError: Maximum call stack size exceeded`.
+The program crashes. It does not get an `Err` back. `geng/protobuf`
+registered the same kind of cliff (`m1b-protobuf.md` §Q14: decoding at about 700). It is lower than
+`JSON.stringify`'s because each level of the prototype is three calls deep:
+`parseValue`, `parseArray` and `parseElements`. Other libraries pick a limit: `serde_json` refuses
+past 128 levels, Go's `encoding/json` past 10,000, and both return an error.
+§O7.5 asks which way `Json` goes.
+
+## O7 · The questions
+
+1. **`Value` is a Geng tree and `Decoder` a function** (§O3). *Leaning: yes*,
+   the constructors not exposed. It is the only design a non-JS backend has,
+   and §O4 measured that the decoding half costs nothing. The alternative, a
+   host value per backend behind an intrinsic parser, makes every row of §O2 a
+   fact about each backend.
+2. **Member order and duplicate keys.** *Leaning: source order, and last value
+   wins at its first key's position*, in `decodeString` and in `Encode.object`
+   alike. Source order is what every non-JS backend has without trying, and
+   what a program writing `Encode.object [ b, a ]` meant. Last-wins at the first
+   position is what JavaScript and Python do with a duplicate, so a Geng program
+   and a peer in either see the same members, which is what matters when two
+   parsers disagree about a duplicate. It diverges from stock on keys that look
+   like array indices, recorded against `stock-gren`. The cost is a lookup per
+   member while parsing, linear for the small objects that are most JSON and
+   quadratic on a wide one unless the parser switches to a `Dict` past some
+   width. Neither is measured. The alternative is to keep every member, which
+   is cheaper and faithful to the text, and has `keyValuePairs` answering a
+   duplicate that nothing else does.
+3. **Numbers.** *Leaning:* a `Number` holds a `Float`, the correctly rounded
+   double (U5). `int` accepts only an integral value in D2's `Int` range, which
+   fixes the fork's wrap and both infinities. `float` accepts the infinity an
+   overflow rounds to, as `JSON.parse` and Python do. `encode` writes `NaN` and
+   the infinities as `null`, and floats in `Number::toString`'s layout, which
+   the prototype matched on 200,000 floats. Keeping a number's text, so that an
+   `Int64` decoder could be exact past 2^53, would be an API addition, and is
+   not asked here.
+4. **The parser is Geng, with no intrinsic.** *Leaning: yes*, under D208. §O4
+   measured 5 to 8 times `JSON.parse`, and an intrinsic could not keep §O7.2's
+   order, since `JSON.parse` has lost it before anything could walk the result.
+   What would change the answer is a real program for which the factor
+   matters.
+5. **Nesting.** *Leaning: the parser and the encoder keep their own stack*, so
+   neither has a limit a program can reach by accident and the parser matches
+   `JSON.parse`. The alternative is a depth limit with an error, as
+   `serde_json` has. Either way, a crash is not an answer (§O6). A decoder
+   recurses as the user's decoder does, and `lazy` is that, so decoding is not
+   part of this.
+6. **A parse error's message.** *Leaning: Geng's own, naming the reason and the
+   position as a line and a codepoint column*, pinned by the corpus. The
+   message is `Failure`'s `message`, a `String` in a public type, so this is the
+   only place the reason and the position can go. Stock diverges on every
+   parse-error row, and already disagrees with itself between node 18 and 22.
+7. **Instances.** *Leaning: `Eq Value` derived, with member order significant,
+   and `Inspect Value` as `encode 0`*, which closes the open item and lets
+   `Json.Decode.Error` derive.
+8. **`String.fromFloat` on JavaScript** (§O4). *Leaning: it is its own item,
+   registered now and decided with its own short measurement.* It is not
+   `Json`'s to decide, and `Json` does not wait for it. `Json.Encode.float` gets
+   whatever `String.fromFloat` gets. The candidate is a primitive answering the
+   shortest digits and exponent, written on JavaScript as `toExponential()`
+   and on other backends as the Ryu port or the host's shortest printer, which
+   R5 and U5 allow where hosts agree. The alternative is making `UInt64`
+   arithmetic cheaper on JavaScript, which would help `Int64` too.
+9. **The `Platform.js` walk for a value JSON cannot say** (§O3). *Leaning:
+   what `JSON.stringify` would keep*: `undefined`, a function and a symbol are
+   `Null` in an array and absent in an object, and `undefined` at the top is
+   `Null`. A port then sees exactly what JSON could carry. Item 4 replaces the
+   boundary, and this rule is only for as long as `Platform.js` lives.
+
+## O8 · The steps, once §O7 is settled
+
+1. **Record the kernel first.** A new `accept/json-kernel-edges`, the rows of
+   §O2 and the edges of every exposed function, recorded against `Json.js`
+   before the port, with `stock-gren`'s divergence written down. It is what
+   `m1b-str-prim.md` §Z10's `string-kernel-edges` was for `String`.
+2. **`Value` and `Decoder` in Geng**, the parser and encoder over the `str_`
+   primitives, `decodeString` and `decodeValue`. `Json.js` is deleted.
+   `Platform.js` gets §O7.9's walk. The rows step 1 recorded move only where
+   §O7 said they would, and each one that moves is named in the commit.
+3. **The instances** (§O7.7), and `Json.Decode.Error` derives.
+4. **JSONTestSuite as a corpus case**, generated as `bench/json/suite` does it,
+   with every verdict and every re-encoded value, the files a `String` cannot
+   hold left out and named.
+5. **`bench/json` re-run against the built `Json`**, the prototype column
+   replaced by the real one.
+6. **The gates.** Every program's link moves (§O1).
+
+## O9 · Corpus obligations
+
+| case | holds |
+|---|---|
+| `accept/json-kernel-edges` | §O2's rows and every function's edges, recorded against the kernel before the port |
+| `accept/json-test-suite` | JSONTestSuite's 290 files: verdicts, and re-encoded values where they are accepted |
+| `accept/json-object-order` | source order through `decodeString`, `keyValuePairs`, `Encode.object` and `Encode.dict`, with keys that look like array indices and duplicates (§O7.2) |
+| `accept/json-numbers` | `int` at D2's edges and past them, the overflows, `-0`, and `encode`'s layout at `Number::toString`'s thresholds (§O7.3) |
+| `accept/json-deep` | a value nested past `JSON.stringify`'s limit, parsed and encoded (§O7.5) |
+| `accept/string-index-surrogate-half` | moves: its halves are decoded from `\uD834` and `\uDD1E`, which become U+FFFD (D209), so the case has to build them another way or record that it cannot |
+| `bench/json` | §O4's table, so a parser that slows down is a number that moved |

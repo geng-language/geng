@@ -1,0 +1,58 @@
+module Depth exposing (main)
+
+{-| How deep an array can nest before each way of reading or writing it runs out
+of stack (`docs/m1b-json.md` §O6). `node depth N WHICH`, WHICH one of
+`kernel-parse`, `kernel-encode`, `proto-parse`, `proto-encode`; a crash is
+`RangeError: Maximum call stack size exceeded`, and not an answer.
+-}
+
+import Json.Decode as D
+import Json.Encode as E
+import Json.Proto as P
+import Node
+import Stream
+import Task
+
+
+main : Node.SimpleProgram a
+main =
+    Node.defineSimpleProgram
+        (\env ->
+            let
+                n =
+                    Maybe.withDefault 0 (Maybe.andThen String.toInt (Array.get 2 env.args))
+
+                which =
+                    Maybe.withDefault "" (Array.get 3 env.args)
+
+                src =
+                    String.repeat n "[" ++ String.repeat n "]"
+
+                answer =
+                    when which is
+                        "proto-parse" ->
+                            when P.parse src is
+                                Ok _ -> "ok"
+                                Err e -> e.reason
+
+                        "proto-encode" ->
+                            when P.parse src is
+                                Ok v -> String.fromInt (String.count (P.encode v))
+                                Err e -> e.reason
+
+                        "kernel-parse" ->
+                            when D.decodeString D.value src is
+                                Ok _ -> "ok"
+                                Err _ -> "err"
+
+                        _ ->
+                            when D.decodeString D.value src is
+                                Ok v -> String.fromInt (String.count (E.encode 0 v))
+                                Err _ -> "err"
+            in
+            Node.endSimpleProgram
+                (Stream.writeLineAsBytes (which ++ " " ++ String.fromInt n ++ " " ++ answer) env.stdout
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+                )
+        )

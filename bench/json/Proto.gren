@@ -1,0 +1,863 @@
+module Json.Proto exposing
+    ( Value(..)
+    , parse
+    , encode
+    , Decoder
+    , decodeString
+    , int
+    , float
+    , string
+    , bool
+    , field
+    , array
+    , map2
+    , map5
+    )
+
+{-| A prototype of `Json` as Geng source over D206's `str_` primitives, for
+`docs/m1b-json.md`'s measurements. It is not `core`'s code and not a design: it
+is the obvious recursive descent a port would start from, written to be timed
+against `Json.js`.
+
+It is copied into a worktree of `core` as `src/Json/Proto.gren` and listed in
+that worktree's `gren.json`, because only `core` may declare a primitive
+(`bench/json/README.md`).
+
+It steps through the text with `str_next` only, as D206 promises nothing else
+about an offset. Past a delimiter it has just matched (`[`, `"`, `\u` and its
+four digits) it adds the delimiter's width, which is one offset per ASCII
+character on UTF-16 and on UTF-8 alike; §O4 measured replacing every `+ 1` in a
+loop with `str_next` and found no difference.
+
+An object is an `Array` of its members in source order, duplicates kept, and
+`field` searches it from the end. It recurses once per level of nesting, which
+§O6 measured.
+
+-}
+
+import Array exposing (Array)
+import Array.Builder as Builder exposing (Builder)
+import Basics exposing (..)
+import Char exposing (Char)
+import Math
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import String exposing (String)
+import String.Ryu as Ryu
+
+
+type Value
+    = Null
+    | Bool Bool
+    | Number Float
+    | Str String
+    | Arr (Array Value)
+    | Obj (Array { key : String, value : Value })
+
+
+@prim("str_end")
+primEnd : String -> Int
+
+
+@prim("str_slice")
+primSlice : String -> Int -> Int -> String
+
+
+@prim("str_char_at")
+primCharAt : String -> Int -> Char
+
+
+@prim("str_next")
+primNext : String -> Int -> Int
+
+
+@prim("str_append")
+primAppend : String -> String -> String
+
+
+@prim("f64_from_decimal")
+primFromDecimal : String -> Float
+
+
+
+-- PARSE
+
+
+type Step
+    = Good { value : Value, next : Int }
+    | Bad { offset : Int, reason : String }
+
+
+type StrStep
+    = StrGood { str : String, next : Int }
+    | StrBad { offset : Int, reason : String }
+
+
+parse : String -> Result { offset : Int, reason : String } Value
+parse s =
+    let
+        end =
+            primEnd s
+    in
+    when parseValue s end (skipWs s end 0) is
+        Good { value = v, next } ->
+            let
+                after =
+                    skipWs s end next
+            in
+            if after == end then
+                Ok v
+
+            else
+                Err { offset = after, reason = "unexpected text after the value" }
+
+        Bad { offset, reason } ->
+            Err { offset = offset, reason = reason }
+
+
+codeAt : String -> Int -> Int
+codeAt s i =
+    Char.toCode (primCharAt s i)
+
+
+skipWs : String -> Int -> Int -> Int
+skipWs s end i =
+    if i < end then
+        let
+            c =
+                codeAt s i
+        in
+        if c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 then
+            skipWs s end (primNext s i)
+
+        else
+            i
+
+    else
+        i
+
+
+parseValue : String -> Int -> Int -> Step
+parseValue s end i =
+    if i >= end then
+        Bad { offset = i, reason = "unexpected end of input" }
+
+    else
+        let
+            c =
+                codeAt s i
+        in
+        if c == 0x7B then
+            parseObject s end (skipWs s end (i + 1)) (Builder.empty 0)
+
+        else if c == 0x5B then
+            parseArray s end (skipWs s end (i + 1)) (Builder.empty 0)
+
+        else if c == 0x22 then
+            when scanString s end "" (i + 1) (i + 1) is
+                StrGood { str, next } ->
+                    Good { value = Str str, next = next }
+
+                StrBad { offset, reason } ->
+                    Bad { offset = offset, reason = reason }
+
+        else if c == 0x74 then
+            literal s end i "true" (Bool True)
+
+        else if c == 0x66 then
+            literal s end i "false" (Bool False)
+
+        else if c == 0x6E then
+            literal s end i "null" Null
+
+        else if c == 0x2D || (c >= 0x30 && c <= 0x39) then
+            parseNumber s end i
+
+        else
+            Bad { offset = i, reason = "unexpected character" }
+
+
+literal : String -> Int -> Int -> String -> Value -> Step
+literal s end i word v =
+    let
+        stop =
+            i + primEnd word
+    in
+    if stop <= end && primSlice s i stop == word then
+        Good { value = v, next = stop }
+
+    else
+        Bad { offset = i, reason = "unexpected character" }
+
+
+parseArray : String -> Int -> Int -> Builder Value -> Step
+parseArray s end i acc =
+    if i < end && codeAt s i == 0x5D then
+        Good { value = Arr (Builder.toArray acc), next = i + 1 }
+
+    else
+        parseElements s end i acc
+
+
+parseElements : String -> Int -> Int -> Builder Value -> Step
+parseElements s end i acc =
+    when parseValue s end i is
+        Good { value = v, next } ->
+            let
+                j =
+                    skipWs s end next
+
+                more =
+                    Builder.pushLast v acc
+            in
+            if j >= end then
+                Bad { offset = j, reason = "unexpected end of input" }
+
+            else
+                let
+                    c =
+                        codeAt s j
+                in
+                if c == 0x2C then
+                    parseElements s end (skipWs s end (j + 1)) more
+
+                else if c == 0x5D then
+                    Good { value = Arr (Builder.toArray more), next = j + 1 }
+
+                else
+                    Bad { offset = j, reason = "expected , or ]" }
+
+        Bad { offset, reason } ->
+            Bad { offset = offset, reason = reason }
+
+
+parseObject : String -> Int -> Int -> Builder { key : String, value : Value } -> Step
+parseObject s end i acc =
+    if i < end && codeAt s i == 0x7D then
+        Good { value = Obj (Builder.toArray acc), next = i + 1 }
+
+    else
+        parseMembers s end i acc
+
+
+parseMembers : String -> Int -> Int -> Builder { key : String, value : Value } -> Step
+parseMembers s end i acc =
+    if i < end && codeAt s i == 0x22 then
+        when scanString s end "" (i + 1) (i + 1) is
+            StrBad { offset, reason } ->
+                Bad { offset = offset, reason = reason }
+
+            StrGood { str = key, next = afterKey } ->
+                let
+                    colon =
+                        skipWs s end afterKey
+                in
+                if colon < end && codeAt s colon == 0x3A then
+                    when parseValue s end (skipWs s end (colon + 1)) is
+                        Bad { offset, reason } ->
+                            Bad { offset = offset, reason = reason }
+
+                        Good { value = v, next } ->
+                            let
+                                j =
+                                    skipWs s end next
+
+                                more =
+                                    Builder.pushLast { key = key, value = v } acc
+                            in
+                            if j >= end then
+                                Bad { offset = j, reason = "unexpected end of input" }
+
+                            else
+                                let
+                                    c =
+                                        codeAt s j
+                                in
+                                if c == 0x2C then
+                                    parseMembers s end (skipWs s end (j + 1)) more
+
+                                else if c == 0x7D then
+                                    Good { value = Obj (Builder.toArray more), next = j + 1 }
+
+                                else
+                                    Bad { offset = j, reason = "expected , or }" }
+
+                else
+                    Bad { offset = colon, reason = "expected :" }
+
+    else
+        Bad { offset = i, reason = "expected a string key" }
+
+
+{-| `acc` is the string so far, and `start` where the run since the last escape
+began. With no escape, `acc` stays empty and the string is one slice.
+-}
+scanString : String -> Int -> String -> Int -> Int -> StrStep
+scanString s end acc start i =
+    if i >= end then
+        StrBad { offset = i, reason = "unterminated string" }
+
+    else
+        let
+            c =
+                codeAt s i
+        in
+        if c == 0x22 then
+            StrGood { str = primAppend acc (primSlice s start i), next = i + 1 }
+
+        else if c == 0x5C then
+            escape s end (primAppend acc (primSlice s start i)) i
+
+        else if c < 0x20 then
+            StrBad { offset = i, reason = "control character in a string" }
+
+        else
+            scanString s end acc start (primNext s i)
+
+
+escape : String -> Int -> String -> Int -> StrStep
+escape s end acc i =
+    if i + 1 >= end then
+        StrBad { offset = i, reason = "unterminated string" }
+
+    else
+        let
+            e =
+                codeAt s (i + 1)
+
+            simple piece =
+                scanString s end (primAppend acc piece) (i + 2) (i + 2)
+        in
+        if e == 0x75 then
+            unicodeEscape s end acc i
+
+        else if e == 0x22 then
+            simple "\""
+
+        else if e == 0x5C then
+            simple "\\"
+
+        else if e == 0x2F then
+            simple "/"
+
+        else if e == 0x6E then
+            simple "\n"
+
+        else if e == 0x74 then
+            simple "\t"
+
+        else if e == 0x72 then
+            simple "\r"
+
+        else if e == 0x62 then
+            simple "\u{0008}"
+
+        else if e == 0x66 then
+            simple "\u{000C}"
+
+        else
+            StrBad { offset = i, reason = "unknown escape" }
+
+
+{-| D209: a lone surrogate escape becomes U+FFFD. -}
+unicodeEscape : String -> Int -> String -> Int -> StrStep
+unicodeEscape s end acc i =
+    let
+        push cp next =
+            scanString s end (primAppend acc (String.fromChar (Maybe.withDefault '\u{FFFD}' (Char.fromCode cp)))) next next
+    in
+    when hex4 s end (i + 2) is
+        Nothing ->
+            StrBad { offset = i, reason = "bad \\u escape" }
+
+        Just u ->
+            if u >= 0xD800 && u <= 0xDBFF then
+                if i + 11 < end && codeAt s (i + 6) == 0x5C && codeAt s (i + 7) == 0x75 then
+                    when hex4 s end (i + 8) is
+                        Just lo ->
+                            if lo >= 0xDC00 && lo <= 0xDFFF then
+                                push (0x10000 + (u - 0xD800) * 0x0400 + (lo - 0xDC00)) (i + 12)
+
+                            else
+                                push 0xFFFD (i + 6)
+
+                        Nothing ->
+                            push 0xFFFD (i + 6)
+
+                else
+                    push 0xFFFD (i + 6)
+
+            else if u >= 0xDC00 && u <= 0xDFFF then
+                push 0xFFFD (i + 6)
+
+            else
+                push u (i + 6)
+
+
+hex4 : String -> Int -> Int -> Maybe Int
+hex4 s end i =
+    if i + 4 > end then
+        Nothing
+
+    else
+        let
+            a =
+                hexDigit (codeAt s i)
+
+            b =
+                hexDigit (codeAt s (i + 1))
+
+            c =
+                hexDigit (codeAt s (i + 2))
+
+            d =
+                hexDigit (codeAt s (i + 3))
+        in
+        if a < 0 || b < 0 || c < 0 || d < 0 then
+            Nothing
+
+        else
+            Just (((a * 16 + b) * 16 + c) * 16 + d)
+
+
+hexDigit : Int -> Int
+hexDigit c =
+    if c >= 0x30 && c <= 0x39 then
+        c - 0x30
+
+    else if c >= 0x61 && c <= 0x66 then
+        c - 0x57
+
+    else if c >= 0x41 && c <= 0x46 then
+        c - 0x37
+
+    else
+        -1
+
+
+parseNumber : String -> Int -> Int -> Step
+parseNumber s end i =
+    let
+        afterSign =
+            if codeAt s i == 0x2D then
+                i + 1
+
+            else
+                i
+
+        afterInt =
+            if afterSign < end && codeAt s afterSign == 0x30 then
+                afterSign + 1
+
+            else
+                digits s end afterSign
+    in
+    if afterInt == afterSign then
+        Bad { offset = afterSign, reason = "expected a digit" }
+
+    else
+        let
+            afterFrac =
+                if afterInt < end && codeAt s afterInt == 0x2E then
+                    digits s end (afterInt + 1)
+
+                else
+                    afterInt
+        in
+        if afterFrac == afterInt + 1 then
+            Bad { offset = afterFrac, reason = "expected a digit" }
+
+        else
+            let
+                afterExp =
+                    exponent s end afterFrac
+            in
+            if afterExp < 0 then
+                Bad { offset = afterFrac, reason = "expected a digit" }
+
+            else
+                Good { value = Number (primFromDecimal (primSlice s i afterExp)), next = afterExp }
+
+
+digits : String -> Int -> Int -> Int
+digits s end i =
+    if i < end then
+        let
+            c =
+                codeAt s i
+        in
+        if c >= 0x30 && c <= 0x39 then
+            digits s end (primNext s i)
+
+        else
+            i
+
+    else
+        i
+
+
+exponent : String -> Int -> Int -> Int
+exponent s end i =
+    if i < end && (codeAt s i == 0x65 || codeAt s i == 0x45) then
+        let
+            j =
+                if i + 1 < end && (codeAt s (i + 1) == 0x2B || codeAt s (i + 1) == 0x2D) then
+                    i + 2
+
+                else
+                    i + 1
+
+            k =
+                digits s end j
+        in
+        if k == j then
+            -1
+
+        else
+            k
+
+    else
+        i
+
+
+
+-- ENCODE
+
+
+encode : Value -> String
+encode v =
+    encodeHelp v ""
+
+
+encodeHelp : Value -> String -> String
+encodeHelp v acc =
+    when v is
+        Null ->
+            primAppend acc "null"
+
+        Bool b ->
+            if b then
+                primAppend acc "true"
+
+            else
+                primAppend acc "false"
+
+        Number f ->
+            primAppend acc (number f)
+
+        Str str ->
+            escapeString str acc
+
+        Arr items ->
+            when Array.popFirst items is
+                Nothing ->
+                    primAppend acc "[]"
+
+                Just { first, rest } ->
+                    primAppend
+                        (Array.foldl (\item out -> encodeHelp item (primAppend out ",")) (encodeHelp first (primAppend acc "[")) rest)
+                        "]"
+
+        Obj members ->
+            when Array.popFirst members is
+                Nothing ->
+                    primAppend acc "{}"
+
+                Just { first, rest } ->
+                    primAppend
+                        (Array.foldl (\m out -> member m (primAppend out ",")) (member first (primAppend acc "{")) rest)
+                        "}"
+
+
+member : { key : String, value : Value } -> String -> String
+member m acc =
+    encodeHelp m.value (primAppend (escapeString m.key acc) ":")
+
+
+escapeString : String -> String -> String
+escapeString str acc =
+    primAppend (escapeRun str (primEnd str) (primAppend acc "\"") 0 0) "\""
+
+
+escapeRun : String -> Int -> String -> Int -> Int -> String
+escapeRun str end acc start i =
+    if i >= end then
+        primAppend acc (primSlice str start i)
+
+    else
+        let
+            c =
+                codeAt str i
+        in
+        if c == 0x22 || c == 0x5C || c < 0x20 then
+            escapeRun str end (primAppend (primAppend acc (primSlice str start i)) (escapeChar c)) (i + 1) (i + 1)
+
+        else
+            escapeRun str end acc start (primNext str i)
+
+
+escapeChar : Int -> String
+escapeChar c =
+    if c == 0x22 then
+        "\\\""
+
+    else if c == 0x5C then
+        "\\\\"
+
+    else if c == 0x0A then
+        "\\n"
+
+    else if c == 0x0D then
+        "\\r"
+
+    else if c == 0x09 then
+        "\\t"
+
+    else if c == 0x08 then
+        "\\b"
+
+    else if c == 0x0C then
+        "\\f"
+
+    else
+        "\\u00" ++ hexChar (c // 16) ++ hexChar (c - (c // 16) * 16)
+
+
+hexChar : Int -> String
+hexChar n =
+    primSlice "0123456789abcdef" n (n + 1)
+
+
+{-| ECMAScript's `Number::toString` layout over Ryu's digits, which is what
+`JSON.stringify` writes: `100`, `1.5`, `1e+21`, `1e-7`.
+-}
+number : Float -> String
+number f =
+    if isNaN f || isInfinite f then
+        "null"
+
+    else if f == 0 then
+        "0"
+
+    else if f == toFloat (Math.truncate f) && Math.abs f < 2147483648 then
+        String.fromInt (Math.truncate f)
+
+    else
+        let
+            sign =
+                if f < 0 then
+                    "-"
+
+                else
+                    ""
+
+            { mantissa, exponent = e10 } =
+                Ryu.decimal (Math.abs f)
+
+            ds =
+                String.fromUInt64 mantissa
+
+            k =
+                primEnd ds
+
+            n =
+                e10 + k
+        in
+        if k <= n && n <= 21 then
+            sign ++ ds ++ String.repeat (n - k) "0"
+
+        else if 0 < n && n <= 21 then
+            sign ++ primSlice ds 0 n ++ "." ++ primSlice ds n k
+
+        else if -6 < n && n <= 0 then
+            sign ++ "0." ++ String.repeat (0 - n) "0" ++ ds
+
+        else
+            let
+                expo =
+                    if n - 1 < 0 then
+                        "-" ++ String.fromInt (1 - n)
+
+                    else
+                        "+" ++ String.fromInt (n - 1)
+            in
+            if k == 1 then
+                sign ++ ds ++ "e" ++ expo
+
+            else
+                sign ++ primSlice ds 0 1 ++ "." ++ primSlice ds 1 k ++ "e" ++ expo
+
+
+
+-- DECODE
+
+
+type Decoder a
+    = Decoder (Value -> Result String a)
+
+
+decodeString : Decoder a -> String -> Result String a
+decodeString (Decoder run) s =
+    when parse s is
+        Ok v ->
+            run v
+
+        Err { offset, reason } ->
+            Err (reason ++ " at offset " ++ String.fromInt offset)
+
+
+int : Decoder Int
+int =
+    Decoder
+        (\v ->
+            when v is
+                Number f ->
+                    if f == toFloat (Math.truncate f) && f >= -2147483648 && f <= 2147483647 then
+                        Ok (Math.truncate f)
+
+                    else
+                        Err "Expecting an INT"
+
+                _ ->
+                    Err "Expecting an INT"
+        )
+
+
+float : Decoder Float
+float =
+    Decoder
+        (\v ->
+            when v is
+                Number f ->
+                    Ok f
+
+                _ ->
+                    Err "Expecting a FLOAT"
+        )
+
+
+string : Decoder String
+string =
+    Decoder
+        (\v ->
+            when v is
+                Str s ->
+                    Ok s
+
+                _ ->
+                    Err "Expecting a STRING"
+        )
+
+
+bool : Decoder Bool
+bool =
+    Decoder
+        (\v ->
+            when v is
+                Bool b ->
+                    Ok b
+
+                _ ->
+                    Err "Expecting a BOOL"
+        )
+
+
+field : String -> Decoder a -> Decoder a
+field name (Decoder run) =
+    Decoder
+        (\v ->
+            when v is
+                Obj members ->
+                    when Array.findLast (\m -> m.key == name) members is
+                        Just { value } ->
+                            run value.value
+
+                        Nothing ->
+                            Err ("Expecting an OBJECT with a field named `" ++ name ++ "`")
+
+                _ ->
+                    Err ("Expecting an OBJECT with a field named `" ++ name ++ "`")
+        )
+
+
+array : Decoder a -> Decoder (Array a)
+array (Decoder run) =
+    Decoder
+        (\v ->
+            when v is
+                Arr items ->
+                    arrayHelp run items 0 (Array.length items) (Builder.empty (Array.length items))
+
+                _ ->
+                    Err "Expecting an ARRAY"
+        )
+
+
+arrayHelp : (Value -> Result String a) -> Array Value -> Int -> Int -> Builder a -> Result String (Array a)
+arrayHelp run items i len acc =
+    if i >= len then
+        Ok (Builder.toArray acc)
+
+    else
+        when Array.get i items is
+            Just item ->
+                when run item is
+                    Ok x ->
+                        arrayHelp run items (i + 1) len (Builder.pushLast x acc)
+
+                    Err e ->
+                        Err e
+
+            Nothing ->
+                Ok (Builder.toArray acc)
+
+
+map2 : (a -> b -> c) -> Decoder a -> Decoder b -> Decoder c
+map2 f (Decoder da) (Decoder db) =
+    Decoder
+        (\v ->
+            when da v is
+                Err e ->
+                    Err e
+
+                Ok a ->
+                    when db v is
+                        Err e ->
+                            Err e
+
+                        Ok b ->
+                            Ok (f a b)
+        )
+
+
+map5 : (a -> b -> c -> d -> e -> r) -> Decoder a -> Decoder b -> Decoder c -> Decoder d -> Decoder e -> Decoder r
+map5 f (Decoder da) (Decoder db) (Decoder dc) (Decoder dd) (Decoder de) =
+    Decoder
+        (\v ->
+            when da v is
+                Err x ->
+                    Err x
+
+                Ok a ->
+                    when db v is
+                        Err x ->
+                            Err x
+
+                        Ok b ->
+                            when dc v is
+                                Err x ->
+                                    Err x
+
+                                Ok c ->
+                                    when dd v is
+                                        Err x ->
+                                            Err x
+
+                                        Ok d ->
+                                            when de v is
+                                                Err x ->
+                                                    Err x
+
+                                                Ok e ->
+                                                    Ok (f a b c d e)
+        )
