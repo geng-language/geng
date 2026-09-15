@@ -776,3 +776,82 @@ cached. The first gate run failed on exactly that, since an earlier run had
 compiled the case in the same workspace, so the count is dropped from both
 sides. `extern-not-compiled-yet` had the same exposure at §H12 and was never
 caught by it.
+
+## H16 · Step 5 · `node`'s effects as `@extern` — **IN PROGRESS, 2026-09-14**
+
+Step 5 moves `node`'s 72 in-scope kernel names (§H13.1) to `@extern`, file by
+file. Each file's Gren module keeps its public API, a `src/Ext/<File>.js`
+implements the externs, and the kernel file loses what moved. The front end is
+a `node` program itself, so every gate compiles through it. Where the corpus can
+reach a module, a `node-*` case with no `requires` runs on stock as well, and
+stock's `node` 6.1.3, whose kernel is unchanged, is the oracle the port is held
+to.
+
+### H16.1 · `FilePath`, `Terminal`, `Node`, `HttpServer`
+
+| module | externs | what crosses | kept in the kernel |
+|---|---|---|---|
+| `FileSystem.Path` | `fromPosix`, `fromWin32` (pure) | a string in, the four parts out to a Geng builder | `fromString` and `toString`, which `FileSystem.js` and a watcher still call |
+| | `toPosix`, `toWin32` (pure) | the record's four fields, flattened | |
+| `Terminal` | `init`, `setStdInRawMode`, `setProcessTitle` | a builder for the configuration | `attachListener`, a subscription |
+| `Node` | `init` | a seven-parameter builder: the application path, platform and architecture as strings, the arguments, and the three streams at type variables | `log`, and the three listeners |
+| | `getPlatform`, `getCpuArchitecture` | a string | |
+| | `getEnvironmentVariables` | keys and values as two arrays, paired into a `Dict` in Geng | |
+| | `setExitCode`; `exitWithCode` at `Task x a`, performed with `never` | an `Int` | |
+| `HttpServer` | `createServer` | host and port in, a `Handle` or a builder's `ServerError` out | listening and responding, the effect manager's |
+
+**What changed besides the move:**
+
+- **`Server` is `Server Handle`** (D199), where it was `type Server = Server`,
+  a constructor that was never the value.
+- **A one-field constructor is its field only under `--optimize`.** §H13.3 said
+  a package's `type Database = Database Handle` "on JS is one-field and so costs
+  nothing", and that was wrong for a development build, where it is a tagged
+  record (`Generate.CoreJS.Expression`, `Unbox` in `Mode.Prod` only). It was
+  found by running a server: the kernel's `addListener`, handed the `Server`,
+  called `.on` on the box. `HttpServer.gren` now takes the handle out
+  (`serverHandle`) before the kernel sees it. For a pure Geng value the box is
+  only a cost. It matters wherever kernel code, or a later extern, is handed a
+  wrapper and expects the handle.
+- **`Terminal.init` gives what its types say.** The kernel's `isTTY` was
+  `process.stdout.isTTY && process.stdin.isTTY`, which is `undefined` rather
+  than `False` when stdout is not a terminal, and `columns` and `rows` were
+  `undefined` there too. That was invisible, since only `isTTY`'s truthiness was
+  read. The wrapper checks types now, so the implementation says `Boolean(…)`
+  and `?? 0`. This is the census's fifth defect, confirmed and not reportable:
+  no program could observe it.
+- **`Node.init`'s application path** was parsed by the kernel with node's own
+  `path`, which is `win32`'s on Windows and `posix`'s elsewhere. It is now a
+  string, read by `fromWin32String` or `fromPosixString` on the same condition.
+
+**What holds it:**
+
+- `accept/node-filepath`: twelve rows through the four conversions and their
+  edges. It passes on all five targets.
+- `accept/node-process`: platform, architecture, environment and exit code. It
+  passes on all five targets. `Node.init` itself runs in every program the
+  corpus has, since the runner starts from the environment.
+- `Terminal.initialize` is called by the front end's `Main` on every build.
+- `HttpServer.createServer` cannot be held by a case: a listening server keeps
+  node running, and `node` has no way to close one. It was run by hand instead,
+  in a development build and under `--optimize`. One program answered a request
+  (`hello GET http://127.0.0.1:38471/path?q=1`), and a second on the same port
+  failed with `EADDRINUSE` through the Geng builder.
+- The front end was rebuilt on this `node`, and its bootstrap check passed: the
+  new bundle builds itself to the same bytes.
+- **Every program's link moved, as it should.** `core-golden.py`'s link
+  summaries changed for all 77 accept cases that had one, and no case module's
+  Core moved. The kernel `FilePath` and `Node` modules leave a program that
+  starts from the environment: `append-class` went from 13 kernel modules to 11
+  and from 119 bindings to 112, and gained `externs 3` (`fromPosixWith`,
+  `fromWin32With`, `Node.initWith`). `deps.sha256` moved for exactly the four
+  ported modules, `FileSystem.Path`, `HttpServer`, `Node` and `Terminal`.
+- **`harness/run.py` gains an `init` shape**, for `ChildProcess` and the rest of
+  `node` behind a `Permission`. A `Permission` comes only from an `Init.Task`, and
+  `Init` cannot lift a plain value into one, so such a case is handed
+  `Node.endSimpleProgram` beside the writer and ends the program itself.
+  Nothing uses the shape yet.
+
+The gates pass on this checkpoint: `run.py` 585 case-runs (497 pass, 19 diverge,
+69 skip), `core-golden.py` 83 items, `cache.py` 82, and `wire.py`'s reports over
+the two new cases' modules too.

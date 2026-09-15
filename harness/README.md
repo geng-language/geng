@@ -441,7 +441,7 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `backs` | The decision or table row this case is evidence for (`A3`, `D9`, …). |
 | `spec` | Where that decision is written down. |
 | `requires` | Language features the case needs; see below. |
-| `shape` | accept only: `pure` (default) — a `results` value — or `task`, an effect that writes lines. |
+| `shape` | accept only: `pure` (default) — a `results` value — or `task`, an effect that writes lines, or `init`, a `task` started from inside an `Init.Task`, for a case that needs a `node` permission (`Case.run : (String -> Task Never {}) -> (Task Never {} -> Init.Task (Cmd a)) -> Init.Task (Cmd a)`, the second argument being `Node.endSimpleProgram`). |
 | `root-module` | Default `Case` for accept, `Main` for reject. |
 | `stderr-first-line` | accept only: the program's specified outcome is a crash with this first line of stderr, after the output `expected.txt` holds, and with the exit code `exit` gives (default `0`, which is what the node sandwich exits with after printing a load-time error). `accept/ffi-arity-mismatch` is the first, since F1 checks a `js` extern's arity when the program loads. |
 | `error-recorded-for` | reject only: targets whose error text `expected.txt` records. |

@@ -1,0 +1,69 @@
+module Case exposing (run)
+
+{-| `Node`'s tasks other than the environment every program starts from, which
+the harness's runner already goes through.
+
+What they answer depends on the machine, so each row asks a question whose
+answer does not: the platform and the architecture are ones `Node` names, the
+environment has variables, and its `PATH`, which every process the harness
+starts has, holds a directory. The keys and the values cross as two arrays
+(`m1b-extern.md` §H16), and that row catches the two being dropped or empty,
+though not every way of pairing them wrongly. Stock's `node`, whose kernel code
+is unchanged, is the oracle.
+-}
+
+import Dict
+import Node
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    Node.getPlatform
+        |> Task.andThen
+            (\platform ->
+                write
+                    ("platform is named: "
+                        ++ (when platform is
+                                Node.UnknownPlatform _ ->
+                                    "False"
+
+                                _ ->
+                                    "True"
+                           )
+                    )
+            )
+        |> Task.andThen (\_ -> Node.getCpuArchitecture)
+        |> Task.andThen
+            (\arch ->
+                write
+                    ("architecture is named: "
+                        ++ (when arch is
+                                Node.UnknownArchitecture _ ->
+                                    "False"
+
+                                _ ->
+                                    "True"
+                           )
+                    )
+            )
+        |> Task.andThen (\_ -> Node.getEnvironmentVariables)
+        |> Task.andThen
+            (\env ->
+                write ("environment is empty: " ++ (if Dict.isEmpty env then "True" else "False"))
+                    |> Task.andThen
+                        (\_ ->
+                            write
+                                ("PATH holds a directory: "
+                                    ++ (when Dict.get "PATH" env is
+                                            Just path ->
+                                                if String.contains "/" path then "True" else "False"
+
+                                            Nothing ->
+                                                "no PATH"
+                                       )
+                                )
+                        )
+            )
+        |> Task.andThen (\_ -> Node.setExitCode 0)
+        |> Task.andThen (\_ -> write "exit code set")
