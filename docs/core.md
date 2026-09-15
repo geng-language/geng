@@ -686,7 +686,7 @@ types are `f64` and `f32`. About 150 primitives in total.
 | | `f32_to_f64 f64_to_f32` | exact; `fround` |
 | | `f64_bits f64_from_bits f32_bits f32_from_bits` | A9's requirement |
 | | `char_to_i32 i32_to_char` | identity; precondition: a scalar value, guarded by `Char.fromCode`. **Live since `m1b-str.md` §T12** (2026-09-12): `Char.toCode` *is* `char_to_i32` — the exposed declaration, not a wrapper around it — and `Char.fromCode` is the `Maybe` guard over `i32_to_char`. The first two primitives `core` produces that are not arithmetic or bitwise |
-| **`str_`** | `length append slice eq cmp` | codepoint length and indices (D8); `cmp` is codepoint order. Precondition on `slice`: `0 ≤ i ≤ j ≤ length` |
+| **`str_`** | `length append slice eq cmp` | codepoint length and indices (D8); `cmp` is codepoint order. Precondition on `slice`: `0 ≤ i ≤ j ≤ length`. ***Amended by D206–D211** (`m1b-str-prim.md` §Z9), 2026-09-15: a codepoint index made every Geng search O(n) per call on JavaScript and on UTF-8 (§Z2 measured a minute for 500 KB of Greek), so `slice`, `index_of` (now `find`, with `find_last`) take an opaque `String.Offset`, `offset_to_index`, `end`, `next` and `char_at` are added, `to_codepoints` is dropped, `cmp` answers an `Int`, and `f64_from_decimal` is added for `toFloat`. §Z3 is the table this row now defers to.* |
 | | `foldl foldr` | codepoint iteration; the only higher-order primitives, and what keeps every traversal O(n) on UTF-8 |
 | | `to_codepoints from_codepoints` | `String ↔ Array Char` |
 | | `index_of` | substring search from an index; `-1` when absent, wrapped to `Maybe` in Geng |

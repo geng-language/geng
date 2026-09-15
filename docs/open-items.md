@@ -3724,7 +3724,8 @@ referenced rather than repeated.
       §Z1–§Z8): C13's codepoint-indexed `str_slice` and `str_index_of` make a
       Geng `split` quadratic on any text above U+00FF (500 KB of Greek: 63 s
       against native's 3 ms), and primitives over an opaque offset run at
-      native speed. §Z6's six questions wait for Gilbert; nothing is built.*
+      native speed. §Z6's six leanings were accepted the same day as
+      D206–D211 (§Z9).*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
@@ -3732,8 +3733,16 @@ referenced rather than repeated.
       `compiler-common`'s `src/SemanticVersionRange.gren` (line 189), and
       reproduced in a twelve-line module. The formatter's parser disagrees with
       the compiler's, which D86 says it may not; `harness/fmt.py` did not catch
-      it because no corpus source is laid out that way. The formatter is the
-      fork's own, so no upstream report.
+      it because no corpus source is laid out that way. **It is
+      `gren-lang/compiler-common#11`** ("Gren parser is more strict with
+      indentation in when..is expressions", open, no example), so no new
+      report: `whenParser` scopes the whole `when` to its line's start with
+      `Space.scopeIndentToLineStart`, and every branch after the first must pass
+      `checkIndent`'s `col > indent`, so a branch at the `when`'s own column
+      fails. #14 is the same strictness at a function call's arguments, and its
+      proposed fix (`gilramir/gren-compiler-common` d72f04f, not on `geng`)
+      changes only that call site, so it would not fix this one. #11 would
+      benefit from this twelve-line example, which is for Gilbert to post.
 - [ ] **An extern's `String` check needs node 20**: `_Extern_String` calls
       `String.prototype.isWellFormed`, which node 18 does not have, so a
       program whose extern answers a `String` crashes on node 18 with

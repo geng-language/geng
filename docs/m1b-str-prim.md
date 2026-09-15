@@ -1,7 +1,7 @@
 # The `str_` primitives, and `String.js`'s deletion
 
-Status: **survey §Z1–§Z8, written 2026-09-15.** Nothing is built. §Z6's
-questions wait for Gilbert.
+Status: **survey §Z1–§Z8, written 2026-09-15; §Z6 decided the same day as
+D206–D211 (§Z9).** Nothing is built yet.
 
 This is **`m1b-extern.md` §H8 step 7's first group**. D195 put `str_` first,
 before `bytes_`/`bt_` and `arr_`/`tr_`, because `Json` becomes Geng over it and
@@ -255,3 +255,29 @@ behind `Char.fromCode`.
 | `accept/string-split-join-edges` | empty separator, empty string, separator at both ends, a separator that is half a surrogate pair in a string that holds the whole pair (D160) |
 | `accept/string-tofloat-rounding` | decimal strings at the correct-rounding hard cases, and R5's grammar edges |
 | `bench/str-prims` | the §Z2 table, re-run against the built primitives, so a quadratic that comes back is a number that moved |
+
+---
+
+## Z9 · The decisions, taken 2026-09-15
+
+§Z6's six leanings were accepted as written by Gilbert.
+
+- **D206** — §Z6.1. C13 is amended: the `str_` primitives that search and slice
+  take and give an opaque offset, a code unit offset on JavaScript and a byte
+  offset on a UTF-8 backend, and a codepoint index exists only at D8's public
+  API, converted once by `str_offset_to_index`. The offset's type is
+  `String.Offset`, declared in `core` and not exposed. §Z3's table is the set.
+- **D207** — §Z6.2. `str_cmp` answers an `Int`, -1, 0 or 1, and Geng makes the
+  `Order`.
+- **D208** — §Z6.3. Every one of `String.js`'s 24 names becomes Geng over the
+  primitives. No intrinsic mechanism is built until a benchmark of a function
+  shows it is needed.
+- **D209** — §Z6.4. A `String` holds no lone surrogate on any backend. A
+  JavaScript door that could admit one replaces it with U+FFFD. Applied to
+  `Json.Decode.string` in `Json`'s group, and to `node`'s subscriptions when
+  they become `Source`s.
+- **D210** — §Z6.5. `String.toFloat` is Geng checking R5's grammar, then
+  `f64_from_decimal`, whose contract is correct rounding.
+- **D211** — §Z6.6. `str_to_utf8`, `str_from_utf8` and `str_utf8_valid` are
+  built in this group, and `Bytes.fromString` and `Bytes.toString` move onto
+  them.
