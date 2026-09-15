@@ -206,23 +206,21 @@ same =
         "not equal"
 
 
-unclosed : String.String
+unclosed : (String.String -> String.String)
 unclosed =
-  case
-    app
-      Json.Decode.decodeString
-      Json.Decode.value
+  \text ->
+    case
       app
-        String.repeat
-        Case.depth
-        "["
-  of
-    (Result.Ok#0 _) ->
-      "Ok"
-    (Result.Err#1 (Json.Decode.Failure#3 { message = message })) ->
-      message
-    (Result.Err#1 _) ->
-      "another error"
+        Json.Decode.decodeString
+        Json.Decode.value
+        text
+    of
+      (Result.Ok#0 _) ->
+        "Ok"
+      (Result.Err#1 (Json.Decode.Failure#3 { message = message })) ->
+        message
+      (Result.Err#1 _) ->
+        "another error"
 
 
 results : Array.Array { name : String.String, value : String.String }
@@ -277,7 +275,29 @@ results =
       .name =
         "unclosed, the error's message"
       .value =
-        Case.unclosed
+        app
+          Case.unclosed
+          app
+            String.repeat
+            Case.depth
+            "["
+    record
+      .name =
+        "unclosed arrays holding objects, the error's message"
+      .value =
+        app
+          Case.unclosed
+          app
+            String.$i$Appendable$String$append
+            app
+              String.repeat
+              app
+                Basics.$i$Integral$Int$idiv
+                Case.depth
+                2i32
+              "[{"":"
+            "
+"
     record
       .name =
         "built with Encode, against itself parsed back"

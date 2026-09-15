@@ -1,0 +1,86 @@
+module Case exposing (results)
+
+{-| What `Json.Decode.decodeString` says when it refuses a JSONTestSuite file
+(`m1b-json.md` §O14, D217): one row per file it refuses, holding the whole
+message, which names the reason and the position as a line and a codepoint
+column. An accepted file has no row; `accept/json-test-suite` holds verdicts.
+
+The last rows are not the suite's. They are characters it does not have, one
+from each kind a message names by number rather than between quotes: a format
+character, a space that is not U+0020, and one outside the Basic Multilingual
+Plane, with a visible character beside them for contrast (§O14).
+
+`src/Suite.gren` is the same generated module as that case's, written by
+`scripts/json-test-suite.py`.
+
+Inside a message a newline is written as `\n`, and any other character below
+U+0020, DEL, U+0085, U+00A0, U+2028, U+2029 or U+FEFF as `\u{XX}`.
+
+-}
+
+import Json.Decode as D
+import Suite
+
+
+hex : Int -> String
+hex n =
+    let
+        digit d =
+            String.slice d (d + 1) "0123456789ABCDEF"
+    in
+    if n < 16 then
+        digit n
+
+    else
+        hex (n // 16) ++ digit (n - (n // 16) * 16)
+
+
+flat : String -> String
+flat s =
+    String.foldl
+        (\c acc ->
+            let
+                code =
+                    Char.toCode c
+            in
+            if code == 10 then
+                acc ++ "\\n"
+
+            else if code < 32 || code == 127 || code == 0x85 || code == 0xA0 || code == 0x2028 || code == 0x2029 || code == 0xFEFF then
+                acc ++ "\\u{" ++ hex code ++ "}"
+
+            else
+                String.pushLast c acc
+        )
+        ""
+        s
+
+
+message : String -> Maybe String
+message text =
+    when D.decodeString D.value text is
+        Ok _ ->
+            Nothing
+
+        Err (D.Failure f) ->
+            Just (flat f.message)
+
+        Err e ->
+            Just ("another error: " ++ flat (D.errorToString e))
+
+
+results : Array { name : String, value : String }
+results =
+    Array.mapAndKeepJust (\c -> message c.text |> Maybe.map (\m -> { name = c.name, value = m })) (Suite.cases ++ extra)
+
+
+extra : Array { name : String, text : String }
+extra =
+    [ { name = "zero width space before a value", text = "\u{200B}1" }
+    , { name = "soft hyphen after a value", text = "1\u{00AD}" }
+    , { name = "em space in an array", text = "[1,\u{2003}2]" }
+    , { name = "ideographic space before a key", text = "{\u{3000}\"a\":1}" }
+    , { name = "language tag before a value", text = "\u{E0001}1" }
+    , { name = "right-to-left mark after a key", text = "{\"a\"\u{200F}:1}" }
+    , { name = "e acute before a value", text = "\u{00E9}1" }
+    ]

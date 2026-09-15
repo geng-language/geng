@@ -10,6 +10,10 @@ value is parsed, decoded as a `Value`, encoded compactly and with indentation,
 and parsed again, and the rows are lengths and the ends of the text, since the
 text itself is too long to be a row.
 
+The two unclosed rows are JSONTestSuite's `n_structure_100000_opening_arrays`
+and `n_structure_open_array_object`, which `accept/json-test-suite` leaves out
+so that a target without the tail-call pass loses only this case (§O14).
+
 A decoder the program writes recurses as the program writes it, so decoding into
 Gren values past that depth is the program's business, and is not asked here.
 
@@ -79,9 +83,9 @@ roundTrip text =
             "Err " ++ String.takeFirst 200 (D.errorToString e)
 
 
-unclosed : String
-unclosed =
-    when D.decodeString D.value (String.repeat depth "[") is
+unclosed : String -> String
+unclosed text =
+    when D.decodeString D.value text is
         Ok _ ->
             "Ok"
 
@@ -117,7 +121,8 @@ results =
     , { name = "objects, parsed and encoded", value = roundTrip objects }
     , { name = "built with Encode, encoded", value = ends (E.encode 0 (built depth E.null)) }
     , { name = "built with Encode, encoded with indent 1", value = String.fromInt (String.count (E.encode 1 (built 1000 E.null))) ++ " characters" }
-    , { name = "unclosed, the error's message", value = unclosed }
+    , { name = "unclosed, the error's message", value = unclosed (String.repeat depth "[") }
+    , { name = "unclosed arrays holding objects, the error's message", value = unclosed (String.repeat (depth // 2) "[{\"\":" ++ "\n") }
     , { name = "built with Encode, against itself parsed back", value = same (built depth E.null) (reparsed (built depth E.null)) }
     , { name = "built with Encode, against one differing at the bottom", value = same (built depth E.null) (built depth (E.int 1)) }
     , { name = "built with Encode, against one a level shallower", value = same (built depth E.null) (built (depth - 1) E.null) }

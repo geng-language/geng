@@ -3769,6 +3769,14 @@ referenced rather than repeated.
       parser does, and `Inspect Value` as `encode 0`; `Json.Decode.Error`
       derives both. The new `accept/json-instances` has 84 rows. Next is step
       4, JSONTestSuite as a corpus case.*
+      *§O8 step 4 is done the same day (§O14): `scripts/json-test-suite.py`
+      writes 291 of the suite's 318 files into `accept/json-test-suite`
+      (every verdict as its prefix asks; 111 of 116 accepted values parse back
+      equal, the other five being overflows D214 writes as `null`) and
+      `accept/json-test-suite-messages` (D217 over 175 refusals). A message
+      showed a word joiner between quotes, so the parser now names every
+      `Cc`, `Cf`, `Zs`, `Zl` and `Zp` character by number. Next is step 5,
+      `bench/json` against the built `Json`.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

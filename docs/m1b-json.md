@@ -5,7 +5,8 @@ D212–D220 (§O10), with §O7.4 amended in review. §O8 step 1 is done (§O11):
 the kernel is recorded. §O8 step 2 is done (§O12): `Json` is Geng and `Json.js`
 is deleted, and D221, taken there, was accepted the same day. §O8 step 3 is
 done (§O13): `Value` has `Eq` and `Inspect`, and `Json.Decode.Error` derives
-both.** Steps 4 to 7 are not started.
+both. §O8 step 4 is done (§O14): JSONTestSuite is two corpus cases.** Steps 5
+to 7 are not started.
 
 This is **`m1b-extern.md` §H8 step 7's second group**. D195 put `str_` first
 because `Json` becomes Geng over it, and `str_` is built (`m1b-str-prim.md`
@@ -376,7 +377,7 @@ past 128 levels, Go's `encoding/json` past 10,000, and both return an error.
 | case | holds |
 |---|---|
 | `accept/json-kernel-edges` | §O2's rows and every function's edges, recorded against the kernel before the port |
-| `accept/json-test-suite` | JSONTestSuite's 290 files: verdicts, and re-encoded values where they are accepted |
+| `accept/json-test-suite` | JSONTestSuite's 290 files: verdicts, and re-encoded values where they are accepted. **Written** (§O14), with 291 files, and `accept/json-test-suite-messages` beside it |
 | `accept/json-object-order` | source order through `decodeString`, `keyValuePairs`, `Encode.object` and `Encode.dict`, with keys that look like array indices and duplicates (§O7.2) |
 | `accept/json-numbers` | `int` at D2's edges and past them, the overflows, `-0`, and `encode`'s layout at `Number::toString`'s thresholds (§O7.3) |
 | `accept/json-deep` | a value nested past `JSON.stringify`'s limit, parsed and encoded (§O7.5) |
@@ -555,7 +556,8 @@ counts a negative index from the end.
 
 The parse errors read as follows. Each names the reason and where it was found,
 and says what it found there. A control, format or line-separating character is
-named as `U+XXXX`, and anything else between quotes:
+named as `U+XXXX`, and anything else between quotes (§O14.3 found the first
+build naming too few of them, and widened the rule):
 
 | input | message after `This is not valid JSON! ` |
 |---|---|
@@ -780,3 +782,78 @@ gates pass.
 ### O13.5 · Next
 
 Step 4, JSONTestSuite as a corpus case.
+
+---
+
+## O14 · Step 4: JSONTestSuite in the corpus
+
+Built 2026-09-15.
+
+### O14.1 · What was built
+
+- **`scripts/json-test-suite.py`** fetches JSONTestSuite into
+  `vendor/JSONTestSuite` at `1ef36fa`, refuses any other commit, and writes
+  `test_parsing` as `src/Suite.gren`, the same module into each of the two
+  cases below. The module's header names every file left out and carries the
+  suite's MIT licence. `bench/json/suite/gen.py` was the model, and stays as
+  §O5's bench.
+- **`accept/json-test-suite`**, 294 rows. Three count the verdicts against
+  what each prefix asks for. Each of the other 291 is one file: `refuses`, or
+  `accepts`, the value re-encoded with `encode 0`, and whether that text parses
+  back to an equal value, which is step 3's `Eq`.
+- **`accept/json-test-suite-messages`**, 182 rows: the whole message for each
+  of the 175 files the parser refuses, which pins D217 across the grammar
+  rather than at §O12.3's seven inputs, and seven rows of characters the suite
+  does not have (§O14.3).
+
+**291 files are in and 27 are out**, where §O5 held 290. The literal U+FFFF
+file is in, since the fork writes a `\u{FFFF}` escape correctly and only stock
+does not (`compiler#384`). The 25 files that are not UTF-8 are out, as no
+`String` holds them. The two nested 100,000 deep are out too, though the
+parser now refuses both correctly. On the two harness targets without
+`Core.Pass.TailCall` they crash, and a crash would lose all 291 rows there.
+`accept/json-deep` already diverges on those targets for that reason, so it
+holds both files instead, byte for byte: `n_structure_100000_opening_arrays`
+was already its unclosed row, and `n_structure_open_array_object` is a new one.
+
+### O14.2 · What it found
+
+- **Every verdict is what its prefix asks for.** All 95 `y_` files are
+  accepted, all 174 `n_` refused, and 21 of 22 `i_` accepted. The one `i_` file
+  refused is `i_structure_UTF-8_BOM_empty_object`, as §O2 records.
+- **111 of the 116 accepted values parse back equal.** The other five are the
+  `i_number` files whose number overflows to an infinity (`1.5e999` and its
+  kin): D214 reads the infinity and `encode` writes it as `null`, so the text
+  parses back as `[null]`. That is D214 as decided and is recorded as it is.
+  The two underflows read as `0` and round-trip.
+- **The duplicate-key files agree with stock now.** §O5 found the prototype
+  keeping both members. The port applies D213, which is `JSON.parse`'s rule, so
+  `y_object_duplicated_key` is `{"a":"c"}` on both.
+- **Stock diverges on 11 rows of the verdict case, and every verdict agrees.**
+  The ten lone-surrogate `i_` files are U+FFFD on the fork (D209), and the
+  U+FFFF file is `compiler#384`. On the messages case stock diverges on every
+  row (D217) and refuses exactly the same files.
+
+### O14.3 · A message showed an invisible character
+
+`n_structure_U+2060_word_joined` said `Expected a JSON value, but found '⁠'`,
+with a word joiner between the quotes, which is nothing a reader can see.
+§O12.3 says a control, format or line-separating character is named as
+`U+XXXX`, but the parser named only C0, DEL, U+0080 to U+00A0, U+2028, U+2029
+and U+FEFF. U+FEFF was the one format character it had.
+
+**Fixed in `Json.Value.describeChar`.** A character is named by number when
+its general category in Unicode 17.0.0 (U3) is `Cc`, `Cf`, `Zs`, `Zl` or `Zp`,
+other than U+0020. That is 253 codepoints in 25 ranges, taken from
+`vendor/unicode/17.0.0/UnicodeData.txt` and written as comparisons, since
+linking `Unicode`'s tables into every parse would cost what `String.toLower`
+did in §O12.7. The rule adds the spaces that look like U+0020 (U+2003,
+U+3000) to what §O12.3 listed, because between quotes they mislead in the same
+way. Both U+2060 rows moved, and the messages case gained seven rows:
+U+200B, U+00AD, U+2003, U+3000, U+E0001 and U+200F, which are each named, and
+`é`, which is quoted. No row of `json-kernel-edges` moved. The six existing programs
+that parse JSON link one more binding, `invisible`, and nothing else moved.
+
+### O14.4 · Next
+
+Step 5, `bench/json` re-run against the built `Json`.
