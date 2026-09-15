@@ -5,6 +5,7 @@ D192–D197 (§H10).** The steps are §H8. Steps 1–3 are done (§H10–§H12),
 step 4, the JS backend, had six questions, decided as D198–D203 (§H13, §H14),
 and was built at §H15. Step 5 moved `node`'s effects, all but `Sqlite` (§H16).
 Step 6 moved `core`'s: `Time`, `Process.sleep`, `Stream` and `Crypto` (§H17).
+Step 7's first group, `str_`, is surveyed in `docs/m1b-str-prim.md`.
 
 This is the **third item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"). `ffi.md` decided the FFI in F1–F8, and F7 decided that

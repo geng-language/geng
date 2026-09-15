@@ -3720,6 +3720,27 @@ referenced rather than repeated.
       `core`'s kernel is 12 files and 2,941 lines of 15 and 4,174. D205, a JSON
       Web Key crossing as its text, awaits review. Next is step 7, the
       primitive groups, `str_` first (D195).*
+      *Step 7's `str_` group is surveyed, 2026-09-15 (`docs/m1b-str-prim.md`
+      §Z1–§Z8): C13's codepoint-indexed `str_slice` and `str_index_of` make a
+      Geng `split` quadratic on any text above U+00FF (500 KB of Greek: 63 s
+      against native's 3 ms), and primitives over an opaque offset run at
+      native speed. §Z6's six questions wait for Gilbert; nothing is built.*
+- [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
+      column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
+      patterns at the column of `when`, and the second pattern `_ ->` is
+      "Invalid character in variable name". Found 2026-09-15 formatting
+      `compiler-common`'s `src/SemanticVersionRange.gren` (line 189), and
+      reproduced in a twelve-line module. The formatter's parser disagrees with
+      the compiler's, which D86 says it may not; `harness/fmt.py` did not catch
+      it because no corpus source is laid out that way. The formatter is the
+      fork's own, so no upstream report.
+- [ ] **An extern's `String` check needs node 20**: `_Extern_String` calls
+      `String.prototype.isWellFormed`, which node 18 does not have, so a
+      program whose extern answers a `String` crashes on node 18 with
+      `v.isWellFormed is not a function` (seen 2026-09-15 running the front end
+      with the system node, 18.19.1). Every program reaches one, since
+      `FileSystem.Path` is an extern. Either state node 20 as the floor in
+      packaging, or check well-formedness without it.
 - [ ] **`Sqlite` still needs the kernel splicer** (D204, `m1b-extern.md`
       §H16.3). It was left out of §H8 step 5 because upstream has not released
       it and its API is still changing. Before item 4 deletes the splicer, either
