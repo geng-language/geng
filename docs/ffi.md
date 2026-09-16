@@ -334,7 +334,7 @@ Per runtime:
 
 | runtime | `Source` is |
 |---|---|
-| JS | a queue owned by `Scheduler.js`, read with its existing `RECEIVE` node; `emit` enqueues and wakes the reader |
+| JS | a queue owned by `Scheduler.js`, read with its existing `RECEIVE` node; `emit` enqueues and wakes the reader. A task `main` left waiting when node's event loop empties has nothing that could wake it, and is reported and exits 1 (D263, `m1b-source.md` §SO15.2) |
 | BEAM | a `make_ref()`; `next` is `receive {geng, Ref, X} -> X end` — the selective receive P3 already describes, and `emit` is `!` |
 | `os` | a queue in the one-process scheduler (P7). At M3 no host thread can emit, so `next` on an empty source with nothing pending is reported as a Geng-shaped crash, "no event source can deliver", rather than a hang |
 | `host` | never executed (D15) |

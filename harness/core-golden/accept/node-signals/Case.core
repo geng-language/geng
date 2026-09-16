@@ -1,0 +1,333 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+extern listeners : (String.String -> Task.Internal.Task x Basics.Int)
+  js "Signal" "listeners"
+
+extern raise : (String.String -> Task.Internal.Task x {  })
+  js "Signal" "raise"
+
+
+describe : (Maybe.Maybe String.String -> String.String)
+describe =
+  \msg ->
+    app
+      Maybe.withDefault
+      "Nothing"
+      msg
+
+row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Task.map
+      \value ->
+        app
+          String.$i$Appendable$String$append
+          name
+          app
+            String.$i$Appendable$String$append
+            " = "
+            value
+      task
+
+withSource : ((Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
+withSource =
+  \use ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \source ->
+          app
+            Task.finally
+            app
+              Source.close
+              source
+            app
+              use
+              source
+
+both : Task.Internal.Task Basics.Never String.String
+both =
+  app
+    Case.withSource
+    \events ->
+      app
+        Basics.apR
+        app
+          Node.onSignalInterrupt
+          events
+          "int"
+        app
+          Task.andThen
+          \interrupt ->
+            app
+              Basics.apR
+              app
+                Node.onSignalTerminate
+                events
+                "term"
+              app
+                Task.andThen
+                \terminate ->
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Case.raise
+                            "SIGINT"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Case.raise
+                                "SIGTERM"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Source.next
+                              events
+                      app
+                        Task.andThen
+                        \first ->
+                          app
+                            Basics.apR
+                            app
+                              Source.next
+                              events
+                            app
+                              Task.map
+                              \second ->
+                                array
+                                  app
+                                    Case.describe
+                                    first
+                                  app
+                                    Case.describe
+                                    second
+                    app
+                      Task.andThen
+                      \seen ->
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Node.removeListener
+                              interrupt
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  Node.removeListener
+                                  terminate
+                          app
+                            Task.map
+                            \$0 ->
+                              app
+                                String.join
+                                ","
+                                app
+                                  witapp
+                                    Array.sort
+                                    String.$i$Ord$String
+                                  seen
+
+counts : Task.Internal.Task Basics.Never String.String
+counts =
+  app
+    Case.withSource
+    \events ->
+      app
+        Basics.apR
+        app
+          Case.listeners
+          "SIGINT"
+        app
+          Task.andThen
+          \before ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Node.onSignalInterrupt
+                  events
+                  "a"
+                app
+                  Task.andThen
+                  \a ->
+                    app
+                      Basics.apR
+                      app
+                        Node.onSignalInterrupt
+                        events
+                        "b"
+                      app
+                        Task.andThen
+                        \b ->
+                          app
+                            Basics.apR
+                            array
+                              app
+                                Case.listeners
+                                "SIGINT"
+                              app
+                                Basics.apR
+                                app
+                                  Node.removeListener
+                                  a
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Case.listeners
+                                      "SIGINT"
+                              app
+                                Basics.apR
+                                app
+                                  Node.removeListener
+                                  a
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Case.listeners
+                                      "SIGINT"
+                              app
+                                Basics.apR
+                                app
+                                  Node.removeListener
+                                  b
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Case.listeners
+                                      "SIGINT"
+                            Task.sequence
+              app
+                Task.map
+                \after ->
+                  app
+                    Basics.apR
+                    app
+                      Array.map
+                      \n ->
+                        app
+                          String.fromInt
+                          app
+                            Basics.$i$Num$Int$sub
+                            n
+                            before
+                      app
+                        Array.pushFirst
+                        before
+                        after
+                    app
+                      String.join
+                      " "
+
+one : ((Source.Source String.String, String.String -> Task.Internal.Task Basics.Never Node.Listener), String.String -> Task.Internal.Task Basics.Never String.String)
+one =
+  \listen, signal ->
+    app
+      Case.withSource
+      \events ->
+        app
+          Basics.apR
+          app
+            listen
+            events
+            signal
+          app
+            Task.andThen
+            \listener ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Case.raise
+                    signal
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Source.next
+                        events
+                app
+                  Task.andThen
+                  \msg ->
+                    app
+                      Basics.apR
+                      app
+                        Node.removeListener
+                        listener
+                      app
+                        Task.map
+                        \$0 ->
+                          app
+                            Case.describe
+                            msg
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          array
+            app
+              Case.row
+              "SIGINT is delivered"
+              app
+                Case.one
+                Node.onSignalInterrupt
+                "SIGINT"
+            app
+              Case.row
+              "SIGTERM is delivered"
+              app
+                Case.one
+                Node.onSignalTerminate
+                "SIGTERM"
+            app
+              Case.row
+              "both fan in to one reader"
+              Case.both
+            app
+              Case.row
+              "listener counts: before, two added, one removed, removed again, both removed"
+              Case.counts
+          Task.sequence
+        app
+          Task.andThen
+          \lines ->
+            app
+              Task.sequence
+              app
+                Array.map
+                write
+                lines
+      app
+        Task.map
+        \$0 ->
+          record
+

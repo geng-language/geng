@@ -1,0 +1,25 @@
+module Main exposing (main)
+
+{-| A `main` that can never complete is not one that did (D263).
+
+It writes a line, then waits on a source nothing emits into. Nothing else is
+running, so node's event loop empties with `main` still parked, and node would
+end the process with status 0 — which is how a completed `main` ends. The line
+is the case's `expected.txt`: what was written before is not lost.
+
+This is how a listener that does not keep the process alive looks, which a
+signal listener does not: `accept/node-signals` has to hold a timer open while
+it waits for its own signal.
+-}
+
+import Console
+import Source
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Console.write "before the wait\n"
+        |> Task.andThen (\_ -> Source.new)
+        |> Task.andThen Source.next
+        |> Task.map (\_ -> {})

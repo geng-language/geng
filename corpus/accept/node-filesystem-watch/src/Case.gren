@@ -1,0 +1,236 @@
+module Case exposing (run)
+
+{-| `FileSystem.watch`, which was a subscription and is a task that delivers
+into a `Source` since `m1b-source.md` §SO15.
+
+Which kind of event a write produces, and how many, is the operating system's
+business rather than the program's, so no row prints a kind or a count: a row
+reads events until one names the file it wrote, and says so. Everything happens
+in a fresh temporary directory, which is removed at the end.
+-}
+
+import Bytes
+import FileSystem exposing (WatchEvent(..))
+import FileSystem.Path as Path exposing (Path)
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type Event
+    = Top WatchEvent
+    | Deep WatchEvent
+
+
+run : (String -> Task Never {}) -> FileSystem.Permission -> Task Never {}
+run write fs =
+    FileSystem.makeTempDirectory fs "geng-watch"
+        |> Task.andThen
+            (\dir ->
+                [ row "a write is delivered" (delivered fs dir)
+                , row "a recursive watch sees a subdirectory" (recursive fs dir)
+                , row "nothing is delivered after unwatch" (afterUnwatch fs dir)
+                , row "two watchers fan in to one reader" (fanIn fs dir)
+                , row "unwatch twice is not an error" (unwatchTwice fs dir)
+                , row "a missing path" (missing fs dir)
+                ]
+                    |> Task.sequence
+                    |> Task.andThen (\lines -> Task.sequence (Array.map write lines))
+                    |> Task.andThen
+                        (\_ ->
+                            FileSystem.remove fs { recursive = True } dir
+                                |> Task.map (\_ -> {})
+                                |> Task.onError (\error -> write ("clean up " ++ failure error))
+                        )
+                    |> Task.mapError never
+            )
+        |> Task.onError (\error -> write ("setup " ++ failure error))
+
+
+row : String -> Task FileSystem.Error String -> Task Never String
+row name task =
+    task
+        |> Task.onError (\error -> Task.succeed (failure error))
+        |> Task.map (\value -> name ++ ": " ++ value)
+
+
+failure : FileSystem.Error -> String
+failure error =
+    "failed " ++ FileSystem.errorCode error ++ " at " ++ Path.filenameWithExtension (FileSystem.errorPath error)
+
+
+at : Path -> String -> Path
+at dir name =
+    Path.append (Path.fromPosixString name) dir
+
+
+eventName : WatchEvent -> String
+eventName event =
+    let
+        name =
+            when event is
+                Changed n ->
+                    n
+
+                Moved n ->
+                    n
+    in
+    name
+        |> Maybe.map Path.filenameWithExtension
+        |> Maybe.withDefault ""
+
+
+delivered : FileSystem.Permission -> Path -> Task FileSystem.Error String
+delivered fs dir =
+    FileSystem.makeDirectory fs { recursive = False } (at dir "one")
+        |> Task.andThen
+            (\sub ->
+                withSource
+                    (\events ->
+                        FileSystem.watch fs events identity sub
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "x") (at sub "a.txt"))
+                            |> Task.andThen (\_ -> untilNamed "a.txt" eventName 50 events)
+                    )
+            )
+
+
+recursive : FileSystem.Permission -> Path -> Task FileSystem.Error String
+recursive fs dir =
+    FileSystem.makeDirectory fs { recursive = True } (at dir "two/deeper")
+        |> Task.andThen
+            (\_ ->
+                withSource
+                    (\events ->
+                        FileSystem.watchRecursive fs events identity (at dir "two")
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "x") (at dir "two/deeper/b.txt"))
+                            |> Task.andThen (\_ -> untilNamed "b.txt" eventName 50 events)
+                    )
+            )
+
+
+{-| An event from before `unwatch` may still be in the source, so the row asks
+only that nothing names the file written after it. -}
+afterUnwatch : FileSystem.Permission -> Path -> Task FileSystem.Error String
+afterUnwatch fs dir =
+    FileSystem.makeDirectory fs { recursive = False } (at dir "three")
+        |> Task.andThen
+            (\sub ->
+                withSource
+                    (\events ->
+                        FileSystem.watch fs events identity sub
+                            |> Task.andThen FileSystem.unwatch
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "x") (at sub "c.txt"))
+                            |> Task.andThen (\_ -> Process.sleep 50)
+                            |> Task.andThen (\_ -> Source.close events)
+                            |> Task.andThen (\_ -> drain events)
+                            |> Task.map
+                                (\rest ->
+                                    if Array.any (\e -> eventName e == "c.txt") rest then
+                                        "an event named c.txt"
+
+                                    else
+                                        "none"
+                                )
+                    )
+            )
+
+
+fanIn : FileSystem.Permission -> Path -> Task FileSystem.Error String
+fanIn fs dir =
+    FileSystem.makeDirectory fs { recursive = True } (at dir "four/inner")
+        |> Task.andThen
+            (\_ ->
+                withSource
+                    (\events ->
+                        FileSystem.watch fs events Top (at dir "four")
+                            |> Task.andThen (\_ -> FileSystem.watch fs events Deep (at dir "four/inner"))
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "x") (at dir "four/top.txt"))
+                            |> Task.andThen (\_ -> FileSystem.writeFile fs (Bytes.fromString "x") (at dir "four/inner/deep.txt"))
+                            |> Task.andThen (\_ -> untilBoth False False 50 events)
+                    )
+            )
+
+
+untilBoth : Bool -> Bool -> Int -> Source Event -> Task x String
+untilBoth sawTop sawDeep remaining events =
+    if sawTop && sawDeep then
+        Task.succeed "top.txt from one, deep.txt from the other"
+
+    else if remaining <= 0 then
+        Task.succeed "gave up"
+
+    else
+        Source.next events
+            |> Task.andThen
+                (\event ->
+                    when event is
+                        Just (Top e) ->
+                            untilBoth (sawTop || eventName e == "top.txt") sawDeep (remaining - 1) events
+
+                        Just (Deep e) ->
+                            untilBoth sawTop (sawDeep || eventName e == "deep.txt") (remaining - 1) events
+
+                        Nothing ->
+                            Task.succeed "closed"
+                )
+
+
+unwatchTwice : FileSystem.Permission -> Path -> Task FileSystem.Error String
+unwatchTwice fs dir =
+    withSource
+        (\events ->
+            FileSystem.watch fs events identity dir
+                |> Task.andThen (\watcher -> FileSystem.unwatch watcher |> Task.andThen (\_ -> FileSystem.unwatch watcher))
+                |> Task.map (\_ -> "ok")
+        )
+
+
+missing : FileSystem.Permission -> Path -> Task FileSystem.Error String
+missing fs dir =
+    withSource
+        (\events ->
+            FileSystem.watch fs events identity (at dir "missing")
+                |> Task.map (\_ -> "watched")
+        )
+
+
+withSource : (Source a -> Task x String) -> Task x String
+withSource use =
+    Source.new
+        |> Task.andThen (\source -> Task.finally (Source.close source) (use source))
+
+
+untilNamed : String -> (a -> String) -> Int -> Source a -> Task x String
+untilNamed wanted nameOf remaining events =
+    if remaining <= 0 then
+        Task.succeed ("no event named " ++ wanted)
+
+    else
+        Source.next events
+            |> Task.andThen
+                (\event ->
+                    when event is
+                        Just e ->
+                            if nameOf e == wanted then
+                                Task.succeed ("an event named " ++ wanted)
+
+                            else
+                                untilNamed wanted nameOf (remaining - 1) events
+
+                        Nothing ->
+                            Task.succeed "closed"
+                )
+
+
+drain : Source a -> Task x (Array a)
+drain source =
+    Source.next source
+        |> Task.andThen
+            (\event ->
+                when event is
+                    Nothing ->
+                        Task.succeed []
+
+                    Just value ->
+                        drain source |> Task.map (Array.pushFirst value)
+            )

@@ -1,0 +1,762 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+data Case.Event
+  | 0 Case.Top FileSystem.WatchEvent
+  | 1 Case.Deep FileSystem.WatchEvent
+
+
+at : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String }, String.String -> { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String })
+at =
+  \dir, name ->
+    app
+      FileSystem.Path.append
+      app
+        FileSystem.Path.fromPosixString
+        name
+      dir
+
+drain : (Source.Source a -> Task.Internal.Task x (Array.Array a))
+drain =
+  \source ->
+    app
+      Basics.apR
+      app
+        Source.next
+        source
+      app
+        Task.andThen
+        \event ->
+          case
+            event
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                array
+            (Maybe.Just#0 value) ->
+              app
+                Basics.apR
+                app
+                  Case.drain
+                  source
+                app
+                  Task.map
+                  app
+                    Array.pushFirst
+                    value
+
+
+eventName : (FileSystem.WatchEvent -> String.String)
+eventName =
+  \event ->
+    let
+      name =
+        case
+          event
+        of
+          (FileSystem.Changed#0 n) ->
+            n
+          (FileSystem.Moved#1 n) ->
+            n
+
+    in
+      app
+        Basics.apR
+        app
+          Basics.apR
+          name
+          app
+            Maybe.map
+            FileSystem.Path.filenameWithExtension
+        app
+          Maybe.withDefault
+          ""
+
+failure : (FileSystem.Error -> String.String)
+failure =
+  \error ->
+    app
+      String.$i$Appendable$String$append
+      "failed "
+      app
+        String.$i$Appendable$String$append
+        app
+          FileSystem.errorCode
+          error
+        app
+          String.$i$Appendable$String$append
+          " at "
+          app
+            FileSystem.Path.filenameWithExtension
+            app
+              FileSystem.errorPath
+              error
+
+row : (String.String, Task.Internal.Task FileSystem.Error String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        task
+        app
+          Task.onError
+          \error ->
+            app
+              Task.succeed
+              app
+                Case.failure
+                error
+      app
+        Task.map
+        \value ->
+          app
+            String.$i$Appendable$String$append
+            name
+            app
+              String.$i$Appendable$String$append
+              ": "
+              value
+
+untilBoth : (Basics.Bool, Basics.Bool, Basics.Int, Source.Source Case.Event -> Task.Internal.Task x String.String)
+untilBoth =
+  \sawTop, sawDeep, remaining, events ->
+    case
+      app
+        Basics.and
+        sawTop
+        sawDeep
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          "top.txt from one, deep.txt from the other"
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.le
+              Basics.$i$Ord$Int
+            remaining
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Task.succeed
+              "gave up"
+          Basics.False#1 ->
+            app
+              Basics.apR
+              app
+                Source.next
+                events
+              app
+                Task.andThen
+                \event ->
+                  case
+                    event
+                  of
+                    (Maybe.Just#0 (Case.Top#0 e)) ->
+                      app
+                        Case.untilBoth
+                        app
+                          Basics.or
+                          sawTop
+                          app
+                            String.$i$Eq$String$eq
+                            app
+                              Case.eventName
+                              e
+                            "top.txt"
+                        sawDeep
+                        app
+                          Basics.$i$Num$Int$sub
+                          remaining
+                          1i32
+                        events
+                    (Maybe.Just#0 (Case.Deep#1 e)) ->
+                      app
+                        Case.untilBoth
+                        sawTop
+                        app
+                          Basics.or
+                          sawDeep
+                          app
+                            String.$i$Eq$String$eq
+                            app
+                              Case.eventName
+                              e
+                            "deep.txt"
+                        app
+                          Basics.$i$Num$Int$sub
+                          remaining
+                          1i32
+                        events
+                    Maybe.Nothing#1 ->
+                      app
+                        Task.succeed
+                        "closed"
+
+
+
+
+untilNamed : (String.String, (a -> String.String), Basics.Int, Source.Source a -> Task.Internal.Task x String.String)
+untilNamed =
+  \wanted, nameOf, remaining, events ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        remaining
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          app
+            String.$i$Appendable$String$append
+            "no event named "
+            wanted
+      Basics.False#1 ->
+        app
+          Basics.apR
+          app
+            Source.next
+            events
+          app
+            Task.andThen
+            \event ->
+              case
+                event
+              of
+                (Maybe.Just#0 e) ->
+                  case
+                    app
+                      String.$i$Eq$String$eq
+                      app
+                        nameOf
+                        e
+                      wanted
+                  of
+                    Basics.True#0 ->
+                      app
+                        Task.succeed
+                        app
+                          String.$i$Appendable$String$append
+                          "an event named "
+                          wanted
+                    Basics.False#1 ->
+                      app
+                        Case.untilNamed
+                        wanted
+                        nameOf
+                        app
+                          Basics.$i$Num$Int$sub
+                          remaining
+                          1i32
+                        events
+
+                Maybe.Nothing#1 ->
+                  app
+                    Task.succeed
+                    "closed"
+
+
+
+withSource : ((Source.Source a -> Task.Internal.Task x String.String) -> Task.Internal.Task x String.String)
+withSource =
+  \use ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \source ->
+          app
+            Task.finally
+            app
+              Source.close
+              source
+            app
+              use
+              source
+
+afterUnwatch : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+afterUnwatch =
+  \fs, dir ->
+    app
+      Basics.apR
+      app
+        FileSystem.makeDirectory
+        fs
+        record
+          .recursive =
+            Basics.False#1
+        app
+          Case.at
+          dir
+          "three"
+      app
+        Task.andThen
+        \sub ->
+          app
+            Case.withSource
+            \events ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            FileSystem.watch
+                            fs
+                            events
+                            Basics.identity
+                            sub
+                          app
+                            Task.andThen
+                            FileSystem.unwatch
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              FileSystem.writeFile
+                              fs
+                              app
+                                Bytes.fromString
+                                "x"
+                              app
+                                Case.at
+                                sub
+                                "c.txt"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            Process.sleep
+                            50.0f64
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Source.close
+                          events
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Case.drain
+                        events
+                app
+                  Task.map
+                  \rest ->
+                    case
+                      app
+                        Array.any
+                        \e ->
+                          app
+                            String.$i$Eq$String$eq
+                            app
+                              Case.eventName
+                              e
+                            "c.txt"
+                        rest
+                    of
+                      Basics.True#0 ->
+                        "an event named c.txt"
+                      Basics.False#1 ->
+                        "none"
+
+
+delivered : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+delivered =
+  \fs, dir ->
+    app
+      Basics.apR
+      app
+        FileSystem.makeDirectory
+        fs
+        record
+          .recursive =
+            Basics.False#1
+        app
+          Case.at
+          dir
+          "one"
+      app
+        Task.andThen
+        \sub ->
+          app
+            Case.withSource
+            \events ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    FileSystem.watch
+                    fs
+                    events
+                    Basics.identity
+                    sub
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        FileSystem.writeFile
+                        fs
+                        app
+                          Bytes.fromString
+                          "x"
+                        app
+                          Case.at
+                          sub
+                          "a.txt"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Case.untilNamed
+                      "a.txt"
+                      Case.eventName
+                      50i32
+                      events
+
+fanIn : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+fanIn =
+  \fs, dir ->
+    app
+      Basics.apR
+      app
+        FileSystem.makeDirectory
+        fs
+        record
+          .recursive =
+            Basics.True#0
+        app
+          Case.at
+          dir
+          "four/inner"
+      app
+        Task.andThen
+        \$0 ->
+          app
+            Case.withSource
+            \events ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        FileSystem.watch
+                        fs
+                        events
+                        \$0 ->
+                          Case.Top#0
+                            $0
+                        app
+                          Case.at
+                          dir
+                          "four"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            FileSystem.watch
+                            fs
+                            events
+                            \$0 ->
+                              Case.Deep#1
+                                $0
+                            app
+                              Case.at
+                              dir
+                              "four/inner"
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          FileSystem.writeFile
+                          fs
+                          app
+                            Bytes.fromString
+                            "x"
+                          app
+                            Case.at
+                            dir
+                            "four/top.txt"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        FileSystem.writeFile
+                        fs
+                        app
+                          Bytes.fromString
+                          "x"
+                        app
+                          Case.at
+                          dir
+                          "four/inner/deep.txt"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Case.untilBoth
+                      Basics.False#1
+                      Basics.False#1
+                      50i32
+                      events
+
+missing : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+missing =
+  \fs, dir ->
+    app
+      Case.withSource
+      \events ->
+        app
+          Basics.apR
+          app
+            FileSystem.watch
+            fs
+            events
+            Basics.identity
+            app
+              Case.at
+              dir
+              "missing"
+          app
+            Task.map
+            \$0 ->
+              "watched"
+
+recursive : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+recursive =
+  \fs, dir ->
+    app
+      Basics.apR
+      app
+        FileSystem.makeDirectory
+        fs
+        record
+          .recursive =
+            Basics.True#0
+        app
+          Case.at
+          dir
+          "two/deeper"
+      app
+        Task.andThen
+        \$0 ->
+          app
+            Case.withSource
+            \events ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    FileSystem.watchRecursive
+                    fs
+                    events
+                    Basics.identity
+                    app
+                      Case.at
+                      dir
+                      "two"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        FileSystem.writeFile
+                        fs
+                        app
+                          Bytes.fromString
+                          "x"
+                        app
+                          Case.at
+                          dir
+                          "two/deeper/b.txt"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Case.untilNamed
+                      "b.txt"
+                      Case.eventName
+                      50i32
+                      events
+
+unwatchTwice : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
+unwatchTwice =
+  \fs, dir ->
+    app
+      Case.withSource
+      \events ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              FileSystem.watch
+              fs
+              events
+              Basics.identity
+              dir
+            app
+              Task.andThen
+              \watcher ->
+                app
+                  Basics.apR
+                  app
+                    FileSystem.unwatch
+                    watcher
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        FileSystem.unwatch
+                        watcher
+          app
+            Task.map
+            \$0 ->
+              "ok"
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), FileSystem.Permission -> Task.Internal.Task Basics.Never {  })
+run =
+  \write, fs ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          FileSystem.makeTempDirectory
+          fs
+          "geng-watch"
+        app
+          Task.andThen
+          \dir ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    array
+                      app
+                        Case.row
+                        "a write is delivered"
+                        app
+                          Case.delivered
+                          fs
+                          dir
+                      app
+                        Case.row
+                        "a recursive watch sees a subdirectory"
+                        app
+                          Case.recursive
+                          fs
+                          dir
+                      app
+                        Case.row
+                        "nothing is delivered after unwatch"
+                        app
+                          Case.afterUnwatch
+                          fs
+                          dir
+                      app
+                        Case.row
+                        "two watchers fan in to one reader"
+                        app
+                          Case.fanIn
+                          fs
+                          dir
+                      app
+                        Case.row
+                        "unwatch twice is not an error"
+                        app
+                          Case.unwatchTwice
+                          fs
+                          dir
+                      app
+                        Case.row
+                        "a missing path"
+                        app
+                          Case.missing
+                          fs
+                          dir
+                    Task.sequence
+                  app
+                    Task.andThen
+                    \lines ->
+                      app
+                        Task.sequence
+                        app
+                          Array.map
+                          write
+                          lines
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          FileSystem.remove
+                          fs
+                          record
+                            .recursive =
+                              Basics.True#0
+                          dir
+                        app
+                          Task.map
+                          \$0 ->
+                            record
+                      app
+                        Task.onError
+                        \error ->
+                          app
+                            write
+                            app
+                              String.$i$Appendable$String$append
+                              "clean up "
+                              app
+                                Case.failure
+                                error
+              app
+                Task.mapError
+                Basics.never
+      app
+        Task.onError
+        \error ->
+          app
+            write
+            app
+              String.$i$Appendable$String$append
+              "setup "
+              app
+                Case.failure
+                error
+

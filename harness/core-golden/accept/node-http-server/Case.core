@@ -1,0 +1,395 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+data Case.Msg
+  | 0 Case.Got { request : { body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } }, response : Internal.Response.Response }
+
+
+extern finish : (Extern.Handle -> Task.Internal.Task x (Array.Array String.String))
+  js "Client" "finish"
+
+extern start : (String.String, Basics.Int, String.String, String.String, Basics.Int -> Task.Internal.Task x Extern.Handle)
+  js "Client" "start"
+
+
+afterRemove : (Basics.Int, Source.Source Case.Msg, HttpServer.Listener -> Task.Internal.Task x String.String)
+afterRemove =
+  \port_, requests, listener ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              HttpServer.removeListener
+              listener
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  HttpServer.removeListener
+                  listener
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Case.start
+                "GET"
+                port_
+                "/unheard"
+                ""
+                300i32
+        app
+          Task.andThen
+          Case.finish
+      app
+        Task.andThen
+        \client ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Source.close
+                requests
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Source.next
+                    requests
+            app
+              Task.map
+              \msg ->
+                app
+                  String.$i$Appendable$String$append
+                  case
+                    msg
+                  of
+                    (Maybe.Just#0 _) ->
+                      "delivered"
+                    Maybe.Nothing#1 ->
+                      "nothing delivered"
+
+                  app
+                    String.$i$Appendable$String$append
+                    ", client "
+                    app
+                      String.join
+                      " "
+                      client
+
+describe : ({ body : Bytes.Bytes, headers : Dict.Dict String.String String.String, method : HttpServer.Method, url : { fragment : Maybe.Maybe String.String, host : String.String, path : String.String, port_ : Maybe.Maybe Basics.Int, protocol : Url.Protocol, query : Maybe.Maybe String.String } } -> String.String)
+describe =
+  \request ->
+    app
+      String.$i$Appendable$String$append
+      app
+        HttpServer.methodToString
+        access .method
+          request
+      app
+        String.$i$Appendable$String$append
+        " "
+        app
+          String.$i$Appendable$String$append
+          access .path
+            access .url
+              request
+          app
+            String.$i$Appendable$String$append
+            app
+              Basics.apR
+              app
+                Basics.apR
+                access .query
+                  access .url
+                    request
+                app
+                  Maybe.map
+                  \q ->
+                    app
+                      String.$i$Appendable$String$append
+                      "?"
+                      q
+              app
+                Maybe.withDefault
+                ""
+            app
+              String.$i$Appendable$String$append
+              " body="
+              app
+                String.$i$Appendable$String$append
+                app
+                  Basics.apR
+                  app
+                    HttpServer.bodyAsString
+                    request
+                  app
+                    Maybe.withDefault
+                    "<not UTF-8>"
+                app
+                  String.$i$Appendable$String$append
+                  " x-geng="
+                  app
+                    Basics.apR
+                    app
+                      witapp
+                        Dict.get
+                        String.$i$Ord$String
+                      "x-geng"
+                      access .headers
+                        request
+                    app
+                      Maybe.withDefault
+                      "<none>"
+
+exchange : (Basics.Int, Source.Source Case.Msg, String.String, String.String, String.String, (Internal.Response.Response -> Internal.Response.Response) -> Task.Internal.Task x String.String)
+exchange =
+  \port_, requests, method, path, body, respond ->
+    app
+      Basics.apR
+      app
+        Case.start
+        method
+        port_
+        path
+        body
+        5000i32
+      app
+        Task.andThen
+        \answer ->
+          app
+            Basics.apR
+            app
+              Source.next
+              requests
+            app
+              Task.andThen
+              \msg ->
+                case
+                  msg
+                of
+                  (Maybe.Just#0 (Case.Got#0 { request = request, response = response })) ->
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          HttpServer.Response.send
+                          app
+                            respond
+                            response
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Case.finish
+                              answer
+                      app
+                        Task.map
+                        \client ->
+                          app
+                            String.$i$Appendable$String$append
+                            app
+                              Case.describe
+                              request
+                            app
+                              String.$i$Appendable$String$append
+                              " -> "
+                              app
+                                String.join
+                                " "
+                                client
+                  Maybe.Nothing#1 ->
+                    app
+                      Task.succeed
+                      "closed"
+
+
+listen : (HttpServer.Permission, Basics.Int -> Task.Internal.Task HttpServer.ServerError { port_ : Basics.Int, server : HttpServer.Server })
+listen =
+  \http, port_ ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          HttpServer.createServer
+          http
+          record
+            .host =
+              "127.0.0.1"
+            .port_ =
+              port_
+        app
+          Task.map
+          \server ->
+            record
+              .port_ =
+                port_
+              .server =
+                server
+      app
+        Task.onError
+        \$0 ->
+          case
+            $0
+          of
+            (HttpServer.ServerError#0 e) ->
+              case
+                app
+                  Basics.and
+                  app
+                    String.$i$Eq$String$eq
+                    access .code
+                      e
+                    "EADDRINUSE"
+                  app
+                    witapp
+                      Basics.lt
+                      Basics.$i$Ord$Int
+                    port_
+                    39199i32
+              of
+                Basics.True#0 ->
+                  app
+                    Case.listen
+                    http
+                    app
+                      Basics.$i$Num$Int$add
+                      port_
+                      1i32
+                Basics.False#1 ->
+                  app
+                    Task.fail
+                    HttpServer.ServerError#0
+                      e
+
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), HttpServer.Permission -> Task.Internal.Task Basics.Never {  })
+run =
+  \write, http ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Case.listen
+              http
+              39100i32
+            app
+              Task.andThen
+              \$0 ->
+                case
+                  $0
+                of
+                  { port_ = port_, server = server } ->
+                    app
+                      Basics.apR
+                      Source.new
+                      app
+                        Task.andThen
+                        \requests ->
+                          app
+                            Basics.apR
+                            app
+                              HttpServer.onRequest
+                              server
+                              requests
+                              \request, response ->
+                                Case.Got#0
+                                  record
+                                    .request =
+                                      request
+                                    .response =
+                                      response
+                            app
+                              Task.andThen
+                              \listener ->
+                                app
+                                  Basics.apR
+                                  array
+                                    app
+                                      Case.exchange
+                                      port_
+                                      requests
+                                      "POST"
+                                      "/echo?q=1"
+                                      "hello"
+                                      app
+                                        Basics.composeR
+                                        app
+                                          HttpServer.Response.setStatus
+                                          201i32
+                                        app
+                                          Basics.composeR
+                                          app
+                                            HttpServer.Response.setHeader
+                                            "content-type"
+                                            "text/plain"
+                                          app
+                                            HttpServer.Response.setBody
+                                            "hi"
+                                    app
+                                      Case.exchange
+                                      port_
+                                      requests
+                                      "GET"
+                                      "/bytes"
+                                      ""
+                                      app
+                                        HttpServer.Response.setBodyAsBytes
+                                        app
+                                          Bytes.fromString
+                                          "as bytes"
+                                    app
+                                      Case.afterRemove
+                                      port_
+                                      requests
+                                      listener
+                                  Task.sequence
+
+          app
+            Task.onError
+            \$0 ->
+              case
+                $0
+              of
+                (HttpServer.ServerError#0 e) ->
+                  app
+                    Task.succeed
+                    array
+                      app
+                        String.$i$Appendable$String$append
+                        "no server: "
+                        access .code
+                          e
+
+        app
+          Task.andThen
+          \lines ->
+            app
+              Task.sequence
+              app
+                Array.map
+                write
+                lines
+      app
+        Task.map
+        \$0 ->
+          record
+

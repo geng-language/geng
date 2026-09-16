@@ -1,0 +1,115 @@
+module Case exposing (run)
+
+{-| `Node`'s signal listeners, which were subscriptions and are tasks that
+deliver into a `Source` since `m1b-source.md` §SO15. `onEmptyEventLoop` is gone
+rather than ported (D249), so it has no row.
+
+The case signals its own process. Each row installs its listeners before it
+raises anything, and removes them before it ends, so a signal never reaches
+node's default handling, which would end the program.
+-}
+
+import Node
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+@extern(js, "Signal", "raise")
+raise : String -> Task x {}
+
+
+@extern(js, "Signal", "listeners")
+listeners : String -> Task x Int
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ row "SIGINT is delivered" (one Node.onSignalInterrupt "SIGINT")
+    , row "SIGTERM is delivered" (one Node.onSignalTerminate "SIGTERM")
+    , row "both fan in to one reader" both
+    , row "listener counts: before, two added, one removed, removed again, both removed" counts
+    ]
+        |> Task.sequence
+        |> Task.andThen (\lines -> Task.sequence (Array.map write lines))
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Never String -> Task Never String
+row name task =
+    Task.map (\value -> name ++ " = " ++ value) task
+
+
+one : (Source String -> String -> Task Never Node.Listener) -> String -> Task Never String
+one listen signal =
+    withSource
+        (\events ->
+            listen events signal
+                |> Task.andThen
+                    (\listener ->
+                        raise signal
+                            |> Task.andThen (\_ -> Source.next events)
+                            |> Task.andThen (\msg -> Node.removeListener listener |> Task.map (\_ -> describe msg))
+                    )
+        )
+
+
+both : Task Never String
+both =
+    withSource
+        (\events ->
+            Node.onSignalInterrupt events "int"
+                |> Task.andThen
+                    (\interrupt ->
+                        Node.onSignalTerminate events "term"
+                            |> Task.andThen
+                                (\terminate ->
+                                    raise "SIGINT"
+                                        |> Task.andThen (\_ -> raise "SIGTERM")
+                                        |> Task.andThen (\_ -> Source.next events)
+                                        |> Task.andThen (\first -> Source.next events |> Task.map (\second -> [ describe first, describe second ]))
+                                        |> Task.andThen
+                                            (\seen ->
+                                                Node.removeListener interrupt
+                                                    |> Task.andThen (\_ -> Node.removeListener terminate)
+                                                    |> Task.map (\_ -> String.join "," (Array.sort seen))
+                                            )
+                                )
+                    )
+        )
+
+
+counts : Task Never String
+counts =
+    withSource
+        (\events ->
+            listeners "SIGINT"
+                |> Task.andThen
+                    (\before ->
+                        Node.onSignalInterrupt events "a"
+                            |> Task.andThen
+                                (\a ->
+                                    Node.onSignalInterrupt events "b"
+                                        |> Task.andThen
+                                            (\b ->
+                                                [ listeners "SIGINT"
+                                                , Node.removeListener a |> Task.andThen (\_ -> listeners "SIGINT")
+                                                , Node.removeListener a |> Task.andThen (\_ -> listeners "SIGINT")
+                                                , Node.removeListener b |> Task.andThen (\_ -> listeners "SIGINT")
+                                                ]
+                                                    |> Task.sequence
+                                            )
+                                )
+                            |> Task.map (\after -> Array.map (\n -> String.fromInt (n - before)) (Array.pushFirst before after) |> String.join " ")
+                    )
+        )
+
+
+withSource : (Source String -> Task Never String) -> Task Never String
+withSource use =
+    Source.new
+        |> Task.andThen (\source -> Task.finally (Source.close source) (use source))
+
+
+describe : Maybe String -> String
+describe msg =
+    Maybe.withDefault "Nothing" msg

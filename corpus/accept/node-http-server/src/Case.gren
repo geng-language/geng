@@ -1,0 +1,129 @@
+module Case exposing (run)
+
+{-| `HttpServer.onRequest` and `HttpServer.Response.send`, which were a
+subscription and a command and are tasks over a `Source` since
+`m1b-source.md` §SO15.
+
+The server listens on the loopback interface, on the first free port from
+39100, since the harness runs a case on several targets at once; no row prints
+the port. The client is node's `fetch`, in this case's own extern, started
+before the server's loop reads the request and awaited after the response is
+sent.
+-}
+
+import Bytes
+import Dict
+import Extern exposing (Handle)
+import HttpServer exposing (Request, ServerError(..))
+import HttpServer.Response as Response exposing (Response)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+@extern(js, "Client", "start")
+start : String -> Int -> String -> String -> Int -> Task x Handle
+
+
+@extern(js, "Client", "finish")
+finish : Handle -> Task x (Array String)
+
+
+type Msg
+    = Got { request : Request, response : Response }
+
+
+run : (String -> Task Never {}) -> HttpServer.Permission -> Task Never {}
+run write http =
+    listen http 39100
+        |> Task.andThen
+            (\{ server, port_ } ->
+                Source.new
+                    |> Task.andThen
+                        (\requests ->
+                            HttpServer.onRequest server requests (\request response -> Got { request = request, response = response })
+                                |> Task.andThen
+                                    (\listener ->
+                                        [ exchange port_ requests "POST" "/echo?q=1" "hello" (Response.setStatus 201 >> Response.setHeader "content-type" "text/plain" >> Response.setBody "hi")
+                                        , exchange port_ requests "GET" "/bytes" "" (Response.setBodyAsBytes (Bytes.fromString "as bytes"))
+                                        , afterRemove port_ requests listener
+                                        ]
+                                            |> Task.sequence
+                                    )
+                        )
+            )
+        |> Task.onError (\(ServerError e) -> Task.succeed [ "no server: " ++ e.code ])
+        |> Task.andThen (\lines -> Task.sequence (Array.map write lines))
+        |> Task.map (\_ -> {})
+
+
+listen : HttpServer.Permission -> Int -> Task ServerError { server : HttpServer.Server, port_ : Int }
+listen http port_ =
+    HttpServer.createServer http { host = "127.0.0.1", port_ = port_ }
+        |> Task.map (\server -> { server = server, port_ = port_ })
+        |> Task.onError
+            (\(ServerError e) ->
+                if e.code == "EADDRINUSE" && port_ < 39199 then
+                    listen http (port_ + 1)
+
+                else
+                    Task.fail (ServerError e)
+            )
+
+
+exchange : Int -> Source Msg -> String -> String -> String -> (Response -> Response) -> Task x String
+exchange port_ requests method path body respond =
+    start method port_ path body 5000
+        |> Task.andThen
+            (\answer ->
+                Source.next requests
+                    |> Task.andThen
+                        (\msg ->
+                            when msg is
+                                Just (Got { request, response }) ->
+                                    Response.send (respond response)
+                                        |> Task.andThen (\_ -> finish answer)
+                                        |> Task.map (\client -> describe request ++ " -> " ++ String.join " " client)
+
+                                Nothing ->
+                                    Task.succeed "closed"
+                        )
+            )
+
+
+describe : Request -> String
+describe request =
+    HttpServer.methodToString request.method
+        ++ " "
+        ++ request.url.path
+        ++ (request.url.query |> Maybe.map (\q -> "?" ++ q) |> Maybe.withDefault "")
+        ++ " body="
+        ++ (HttpServer.bodyAsString request |> Maybe.withDefault "<not UTF-8>")
+        ++ " x-geng="
+        ++ (Dict.get "x-geng" request.headers |> Maybe.withDefault "<none>")
+
+
+{-| With the listener removed nothing answers the request, so the client gives
+up; the source is closed then, and must hold nothing. -}
+afterRemove : Int -> Source Msg -> HttpServer.Listener -> Task x String
+afterRemove port_ requests listener =
+    HttpServer.removeListener listener
+        |> Task.andThen (\_ -> HttpServer.removeListener listener)
+        |> Task.andThen (\_ -> start "GET" port_ "/unheard" "" 300)
+        |> Task.andThen finish
+        |> Task.andThen
+            (\client ->
+                Source.close requests
+                    |> Task.andThen (\_ -> Source.next requests)
+                    |> Task.map
+                        (\msg ->
+                            (when msg is
+                                Just _ ->
+                                    "delivered"
+
+                                Nothing ->
+                                    "nothing delivered"
+                            )
+                                ++ ", client "
+                                ++ String.join " " client
+                        )
+            )

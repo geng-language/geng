@@ -1,10 +1,11 @@
 # `Source`, `main : Task Never {}`, and `core`'s shrink
 
 Status: **survey §SO1–§SO9, written 2026-09-15; §SO8 decided 2026-09-16 as
-D244–D253 (§SO10). Steps 1 to 3 are built: `Source` (§SO11), `main : Task Never
-{}` (§SO12), `Console` (§SO13), and application-only capabilities with `Init`'s
-removal (§SO14, D258). Step 1 was reviewed 2026-09-16 and steps 4 to 8 follow
-without a further review.**
+D244–D253 (§SO10). Steps 1 to 4 are built: `Source` (§SO11), `main : Task Never
+{}` (§SO12), `Console` (§SO13), application-only capabilities with `Init`'s
+removal (§SO14, D258), and the six subscription managers as listeners over a
+`Source` (§SO15, D260–D263). Step 1 was reviewed 2026-09-16 and steps 4 to 8
+follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"), and the largest. It is the item that takes `Cmd`, `Sub`,
@@ -298,8 +299,10 @@ A9 and on §H18.3's four unowned names.
    §SO13.*
 4. **`node`'s six subscription managers become externs over a `Source`**, the
    four emitter-shaped ones first, then `Terminal`, then `Node`'s signals.
+   *Built, §SO15. The six are five in `node` and `core`'s `Time`.*
 5. **The five command managers lose their routing**, and `Task.perform`,
    `attempt`, `execute` and `executeCmd` are deleted with `Cmd`.
+   *`HttpServer.Response`'s manager went in step 4 (D262), so four are left.*
 6. **`Platform`, `Platform.Cmd`, `Platform.Sub` and `effect module` are
    deleted** — the modules, the syntax in `compiler-common`'s parser, the
    formatter's handling and its 33 header fixtures, and `Platform.js`.
@@ -622,6 +625,8 @@ decision the survey did not see.
   error on standard error, status 1, and the process ends. Both end it even if
   a host resource the program opened is still open, because nothing can be
   listening to that resource once `main` is done.
+  *Amended by D263 (§SO15.2). There was a third way, a `main` that can no
+  longer complete, and it now fails with status 1.*
 
 Three measurements decided the details.
 
@@ -817,3 +822,161 @@ the published `node`, not the fork's, and are untouched.
   kernel rows go with `Platform.worker`'s and `Task`'s manager machinery. The
   only `Case.core` goldens that moved are the four `init` cases', whose source
   changed; no probe moved. Three cases and their links are new.
+
+## SO15 · Step 4: subscriptions are listeners over a `Source`
+
+Built 2026-09-16 (D71, D249, D260–D263; core and node).
+
+All six subscription managers are gone: `node`'s five and `core`'s `Time`.
+`FileSystem`, `HttpServer`, `Node`, `Terminal`, `WebSocketServer` and `Time`
+are ordinary modules. Each subscription is now a task that installs a listener,
+and the listener's events go into a `Source` the caller owns. Four kernel files
+in `node` are deleted (`FileSystem.js`, `HttpServer.js`, `Terminal.js` and
+`WebSocketServer.js`), and so is `core`'s `Time.js`. `Node.js` keeps only
+`log`. `node`'s kernel goes from 9 files and 964 lines to 5 and 636, and
+`core`'s from 8 files and 1,772 lines to 7 and 1,767. `Scheduler.js` grew by
+D263. This step also took `HttpServer.Response`'s command manager from step 5
+(D262), so four `effect module`s remain: `Random`, `Task`, `ChildProcess` and
+`HttpClient`.
+
+### SO15.1 · The shape
+
+- **D260** — **a subscription becomes a listener.**
+  `f : … -> (event -> msg) -> Sub msg` becomes
+  `f : … -> Source msg -> (event -> msg) -> Task x Listener`, with the source
+  immediately before the function that makes a `msg`. Each module has a handle
+  type and one way to stop it, and stopping twice is not an error:
+
+  | old | new | stop |
+  |---|---|---|
+  | `FileSystem.watch`, `watchRecursive` | `… -> Source msg -> (WatchEvent -> msg) -> Path -> Task Error Watcher` | `unwatch` |
+  | `HttpServer.onRequest` | `Server -> Source msg -> (Request -> Response -> msg) -> Task x Listener` | `removeListener` |
+  | `Terminal.onResize` | `Permission -> Source msg -> (Size -> msg) -> Task x Listener` | `removeListener` |
+  | `WebSocketServer.onConnection`, `onClose` | `Server -> Source msg -> (Connection … -> msg) -> Task x Listener` | `removeListener` |
+  | `Node.onSignalInterrupt`, `onSignalTerminate` | `Source msg -> msg -> Task x Listener` | `removeListener` |
+  | `Node.onEmptyEventLoop` | deleted (D249) | |
+  | `Time.every` | `Float -> Source msg -> (Posix -> msg) -> Task x Timer` | `cancel` |
+
+  This is `ffi.md` F4's `onEvent`/`removeListener` sketch applied six times.
+  Three things in it were decided in the building:
+
+  - **A listener never closes the source.** The source belongs to the caller,
+    and with fan-in another listener may still be delivering into it. §SO11.2's
+    example closed the source when the watcher closed. No implementation does
+    that now, and `Source`'s own module example, which called a `watch` with no
+    `msg` function, now uses `Time.every` and cancels its timer.
+  - **The `msg` function is a Geng function the implementation calls**, and the
+    event reaches it as scalars and handles that Geng then builds into the
+    event: a `WatchEvent` from a `Bool` and an array of zero or one names, a
+    `Request` from five values, a `Posix` from an `Int64`. D254's rule applies
+    to implementation files for the same reason it applies to emitted helpers:
+    a file that names `Changed` or `TextMessage` is naming a constructor it has
+    no way to reach. The kernel files named them through imports.
+  - **The managers' diffing is gone**, not ported. A manager kept a set of
+    subscriptions and a set of listener processes, and reconciled the two
+    whenever `subscriptions` was called again. Once the program holds the
+    listener handle, it removes the listener itself, so there is nothing left to
+    reconcile. So `Process.spawn` and `Process.kill` no longer have a caller in
+    `node` or in `Time`. D248 keeps them anyway.
+
+- **D261** — **`FileSystem.watch` fails when there is nothing to watch.** The
+  kernel caught `fs.watch`'s exception and ignored it, so a watch on a missing
+  path delivered nothing and said nothing. The task now fails with the
+  `FileSystem.Error` every other `FileSystem` task gives: the path and node's
+  code. An error from a watcher that is already running closes it, because
+  there is no longer a task that could fail. Before, that error was unhandled
+  and crashed the program.
+
+- **D262** — **`HttpServer.Response.send : Response -> Task x {}`, in this
+  step rather than step 5.** A program with a task `main` that received a
+  request would have had no way to answer it, since `send` was a `Cmd`. The
+  task completes when node reports the response finished or unable to finish
+  (`stream.finished`), so a client that has gone away does not leave it
+  pending. `Response`'s type lives in an unexposed `Internal.Response`, because
+  `HttpServer` has to build one from the node response its listener is given,
+  and `HttpServer.Response` has it as an alias. `WebSocketServer`'s `Connection`
+  got the same treatment. It had been `type Connection = Connection`, a
+  constructor that never was the value, with the kernel's object crossing at a
+  type variable. It is now `Connection Handle` in `Internal.Connection`, which
+  §H16 had said would happen when the listener became a `Source`.
+  `WebSocketServer.createServer` is handed `Message`'s two constructors,
+  because a connection's stream of messages is created when the connection
+  arrives, whether or not anything is listening yet.
+
+### SO15.2 · What a listener does not do: keep the program alive
+
+Node does not keep its event loop running for a signal listener. A program
+whose only pending work is waiting for `SIGINT` does not receive it: the loop
+empties, `beforeExit` fires and the process exits. Measured with a plain script
+that installs a listener and signals itself: the handler never ran, and the
+status was 0.
+
+That exposed a hole in D257. A task `main` parked on `Source.next` with nothing
+left that could wake it also ended with status 0, the same status a completed
+`main` ends with. So D257's "exactly two ways" was three.
+
+- **D263** — **a task `main` that can no longer complete is a failure.** When
+  node's event loop empties while `main` is still running, `_Scheduler_runMain`
+  writes
+  `main cannot complete: it is waiting for an event that nothing still running can deliver`
+  to standard error and ends the process with status 1, after output has been
+  written through, just as a crash does. This is `ffi.md` F4's rule for the
+  `os` runtime ("no event source can deliver", reported rather than hung),
+  applied on JavaScript, where the symptom was a silent exit instead of a hang.
+  A completed `main` never reaches it, because `process.exit` does not emit
+  `beforeExit`. `accept/main-stalled-exit-status` holds it.
+
+Nothing else needed to change. A timer, a watcher and a listening server each
+keep the loop alive.
+
+### SO15.3 · What checked it
+
+- **`accept/time-every`**: three ticks in order and no earlier than the start;
+  no tick later than the moment `cancel` completed, over 40 ms; two timers
+  tagging into one reader; `cancel` twice.
+- **`accept/node-filesystem-watch`** (`init`, `FileSystem`): a write delivered;
+  a recursive watch seeing a file two directories down; nothing about a file
+  written after `unwatch`; two watchers fanning in; `unwatch` twice; a missing
+  path failing `ENOENT` at its name. No row prints an event's kind or count,
+  since those belong to the operating system.
+- **`accept/node-http-server`** (`init`, `HttpServer`): a `POST` delivered
+  with its path, query, body and a header, then answered with a status, a
+  header and a string body, which the client receives; a bytes body; and after
+  `removeListener`, twice, a request that is never delivered while the client
+  times out. The server takes the first free port from 39100, because the
+  harness runs one case on five targets at once.
+- **`accept/node-signals`**: each signal delivered, both fanning in, and
+  `removeListener` removing exactly the listener it is given, counted with
+  node's `listenerCount`. The case's `raise` keeps a timer open until the
+  signal has been handled (§SO15.2).
+- **`accept/main-stalled-exit-status`**: a line, then a wait on a source
+  nothing emits into; status 1, with the message as the first line of standard
+  error.
+- **By hand**, because the harness has neither a terminal nor the `ws`
+  package, as §H16.2 found: `Terminal.onResize` under `script`, with the size
+  changed by `stty` after a second, delivered `101x41`; `removeListener` twice
+  was fine; and on a pipe `initialize` answered `Nothing`. `WebSocketServer`, with node 22's
+  `WebSocket` as the client, went through a connection and its id, a text
+  message and a binary one read from the connection's stream, a close with a
+  code, a send after the close failing through the Geng builder, the close
+  event, and a second server failing with `EADDRINUSE`. Both programs gave the
+  same output in a development build and under `--optimize`.
+- **`geng-hs-spec` found the registered specializer gap in `node`.**
+  `HttpServer.dictFromPairs` has an unannotated local `mapper` that calls
+  `Dict.set`. It generalizes over `Dict.set`'s constraint and keeps its witness
+  lambda, which `GENG_SPECIALIZE_STRICT` refuses. A pure program with the same
+  eleven lines fails the same way. `HttpServer` used to reach it only from
+  kernel code, and now reaches it from Geng. The local function has a
+  monomorphic annotation. The specializer is untouched, and the open-items
+  entry has the measurement.
+- **The gates**, 8 of 8. `run.py` ran 888 case-runs: 769 pass, 33 diverge and
+  86 skip. The five new cases pass on all five fork targets and are skipped on
+  `stock-gren`. **No golden moved.** Before this step, no corpus program linked
+  a subscription manager, and `init` programs that link `Node` did not link its
+  manager either. `deps.sha256` moved for exactly the modules this step
+  rewrote: `core`'s `Time`, and `node`'s `FileSystem`,
+  `HttpServer`, `HttpServer.Response`, `Node`, `Terminal`, `WebSocketServer`
+  and `WebSocketServer.Connection`, plus the two new `Internal` modules.
+  `Source`'s hash did not move, since only its documentation changed. The
+  five new cases added their own goldens. `wire.py`'s coverage and size reports
+  now count 197 modules.

@@ -1,0 +1,516 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+data Case.Tick
+  | 0 Case.A Time.Posix
+  | 1 Case.B Time.Posix
+
+
+drain : (Source.Source a -> Task.Internal.Task x (Array.Array a))
+drain =
+  \source ->
+    app
+      Basics.apR
+      app
+        Source.next
+        source
+      app
+        Task.andThen
+        \event ->
+          case
+            event
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                array
+            (Maybe.Just#0 value) ->
+              app
+                Basics.apR
+                app
+                  Case.drain
+                  source
+                app
+                  Task.map
+                  app
+                    Array.pushFirst
+                    value
+
+
+millis : (Time.Posix -> Basics.Int64)
+millis =
+  Time.posixToMillis
+
+row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Task.map
+      \value ->
+        app
+          String.$i$Appendable$String$append
+          name
+          app
+            String.$i$Appendable$String$append
+            " = "
+            value
+      task
+
+takeHelp : (Basics.Int, Source.Source a, Array.Array a -> Task.Internal.Task x (Array.Array a))
+takeHelp =
+  \count, source, acc ->
+    case
+      app
+        witapp
+          Basics.le
+          Basics.$i$Ord$Int
+        count
+        0i32
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          acc
+      Basics.False#1 ->
+        app
+          Basics.apR
+          app
+            Source.next
+            source
+          app
+            Task.andThen
+            \event ->
+              case
+                event
+              of
+                Maybe.Nothing#1 ->
+                  app
+                    Task.succeed
+                    acc
+                (Maybe.Just#0 value) ->
+                  app
+                    Case.takeHelp
+                    app
+                      Basics.$i$Num$Int$sub
+                      count
+                      1i32
+                    source
+                    app
+                      Array.pushLast
+                      value
+                      acc
+
+
+
+take : (Basics.Int, Source.Source a -> Task.Internal.Task x (Array.Array a))
+take =
+  \count, source ->
+    app
+      Case.takeHelp
+      count
+      source
+      array
+
+untilBoth : (Basics.Bool, Basics.Bool, Basics.Int, Source.Source Case.Tick -> Task.Internal.Task x String.String)
+untilBoth =
+  \sawA, sawB, remaining, ticks ->
+    case
+      app
+        Basics.and
+        sawA
+        sawB
+    of
+      Basics.True#0 ->
+        app
+          Task.succeed
+          "both tags seen"
+      Basics.False#1 ->
+        case
+          app
+            witapp
+              Basics.le
+              Basics.$i$Ord$Int
+            remaining
+            0i32
+        of
+          Basics.True#0 ->
+            app
+              Task.succeed
+              "gave up"
+          Basics.False#1 ->
+            app
+              Basics.apR
+              app
+                Source.next
+                ticks
+              app
+                Task.andThen
+                \tick ->
+                  case
+                    tick
+                  of
+                    (Maybe.Just#0 (Case.A#0 _)) ->
+                      app
+                        Case.untilBoth
+                        Basics.True#0
+                        sawB
+                        app
+                          Basics.$i$Num$Int$sub
+                          remaining
+                          1i32
+                        ticks
+                    (Maybe.Just#0 (Case.B#1 _)) ->
+                      app
+                        Case.untilBoth
+                        sawA
+                        Basics.True#0
+                        app
+                          Basics.$i$Num$Int$sub
+                          remaining
+                          1i32
+                        ticks
+                    Maybe.Nothing#1 ->
+                      app
+                        Task.succeed
+                        "closed"
+
+
+
+
+withSource : ((Source.Source a -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
+withSource =
+  \use ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \source ->
+          app
+            Task.finally
+            app
+              Source.close
+              source
+            app
+              use
+              source
+
+cancelTwice : Task.Internal.Task Basics.Never String.String
+cancelTwice =
+  app
+    Case.withSource
+    \ticks ->
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Time.every
+            1000.0f64
+            ticks
+            Basics.identity
+          app
+            Task.andThen
+            \timer ->
+              app
+                Basics.apR
+                app
+                  Time.cancel
+                  timer
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Time.cancel
+                      timer
+        app
+          Task.map
+          \$0 ->
+            "ok"
+
+fanIn : Task.Internal.Task Basics.Never String.String
+fanIn =
+  app
+    Case.withSource
+    \ticks ->
+      app
+        Basics.apR
+        app
+          Time.every
+          3.0f64
+          ticks
+          \$0 ->
+            Case.A#0
+              $0
+        app
+          Task.andThen
+          \a ->
+            app
+              Basics.apR
+              app
+                Time.every
+                4.0f64
+                ticks
+                \$0 ->
+                  Case.B#1
+                    $0
+              app
+                Task.andThen
+                \b ->
+                  app
+                    Basics.apR
+                    app
+                      Case.untilBoth
+                      Basics.False#1
+                      Basics.False#1
+                      50i32
+                      ticks
+                    app
+                      Task.andThen
+                      \answer ->
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Time.cancel
+                              a
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  Time.cancel
+                                  b
+                          app
+                            Task.map
+                            \$0 ->
+                              answer
+
+inOrder : Task.Internal.Task Basics.Never String.String
+inOrder =
+  app
+    Case.withSource
+    \ticks ->
+      app
+        Basics.apR
+        Time.now
+        app
+          Task.andThen
+          \start ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Time.every
+                  5.0f64
+                  ticks
+                  Basics.identity
+                app
+                  Task.andThen
+                  \timer ->
+                    app
+                      Basics.apR
+                      app
+                        Case.take
+                        3i32
+                        ticks
+                      app
+                        Task.andThen
+                        \seen ->
+                          app
+                            Basics.apR
+                            app
+                              Time.cancel
+                              timer
+                            app
+                              Task.map
+                              \$0 ->
+                                seen
+              app
+                Task.map
+                \seen ->
+                  let
+                    times =
+                      app
+                        Array.map
+                        Case.millis
+                        app
+                          Array.pushFirst
+                          start
+                          seen
+                  in
+                    let
+                      ordered =
+                        app
+                          Basics.apR
+                          app
+                            Array.map2
+                            \a, b ->
+                              app
+                                witapp
+                                  Basics.le
+                                  Basics.$i$Ord$Int64
+                                a
+                                b
+                            times
+                            app
+                              Array.dropFirst
+                              1i32
+                              times
+                          app
+                            Array.all
+                            Basics.identity
+                    in
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          String.fromInt
+                          app
+                            Array.length
+                            seen
+                        app
+                          String.$i$Appendable$String$append
+                          " ticks, "
+                          case
+                            ordered
+                          of
+                            Basics.True#0 ->
+                              "in order"
+                            Basics.False#1 ->
+                              "out of order"
+
+
+noneAfterCancel : Task.Internal.Task Basics.Never String.String
+noneAfterCancel =
+  app
+    Case.withSource
+    \ticks ->
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Time.every
+              2.0f64
+              ticks
+              Basics.identity
+            app
+              Task.andThen
+              \timer ->
+                app
+                  Basics.apR
+                  app
+                    Case.take
+                    1i32
+                    ticks
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Time.cancel
+                        timer
+          app
+            Task.andThen
+            \$0 ->
+              Time.now
+        app
+          Task.andThen
+          \cancelled ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Process.sleep
+                    40.0f64
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Source.close
+                        ticks
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Case.drain
+                      ticks
+              app
+                Task.map
+                \rest ->
+                  case
+                    app
+                      Array.any
+                      \t ->
+                        app
+                          witapp
+                            Basics.gt
+                            Basics.$i$Ord$Int64
+                          app
+                            Case.millis
+                            t
+                          app
+                            Case.millis
+                            cancelled
+                      rest
+                  of
+                    Basics.True#0 ->
+                      "a tick after cancel"
+                    Basics.False#1 ->
+                      "none"
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          array
+            app
+              Case.row
+              "three ticks, none earlier than the start or the one before"
+              Case.inOrder
+            app
+              Case.row
+              "no tick arrives after cancel"
+              Case.noneAfterCancel
+            app
+              Case.row
+              "two timers fan in to one reader"
+              Case.fanIn
+            app
+              Case.row
+              "cancel twice is not an error"
+              Case.cancelTwice
+          Task.sequence
+        app
+          Task.andThen
+          \lines ->
+            app
+              Task.sequence
+              app
+                Array.map
+                \line ->
+                  app
+                    write
+                    line
+                lines
+      app
+        Task.map
+        \$0 ->
+          record
+

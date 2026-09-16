@@ -1,0 +1,191 @@
+module Case exposing (run)
+
+{-| `Time.every`, which was `core`'s one subscription manager and is a task
+that delivers into a `Source` since `m1b-source.md` §SO15.
+
+Nothing printed depends on the clock: a row says whether ticks came in order,
+whether one was later than the moment the timer started, whether any arrived
+after `cancel`, and whether a reader saw both of two timers' tags.
+-}
+
+import Process
+import Source exposing (Source)
+import Task exposing (Task)
+import Time
+
+
+type Tick
+    = A Time.Posix
+    | B Time.Posix
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ row "three ticks, none earlier than the start or the one before" inOrder
+    , row "no tick arrives after cancel" noneAfterCancel
+    , row "two timers fan in to one reader" fanIn
+    , row "cancel twice is not an error" cancelTwice
+    ]
+        |> Task.sequence
+        |> Task.andThen (\lines -> Task.sequence (Array.map (\line -> write line) lines))
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Never String -> Task Never String
+row name task =
+    Task.map (\value -> name ++ " = " ++ value) task
+
+
+millis : Time.Posix -> Int64
+millis =
+    Time.posixToMillis
+
+
+inOrder : Task Never String
+inOrder =
+    withSource
+        (\ticks ->
+            Time.now
+                |> Task.andThen
+                    (\start ->
+                        Time.every 5 ticks identity
+                            |> Task.andThen
+                                (\timer ->
+                                    take 3 ticks
+                                        |> Task.andThen (\seen -> Time.cancel timer |> Task.map (\_ -> seen))
+                                )
+                            |> Task.map
+                                (\seen ->
+                                    let
+                                        times =
+                                            Array.map millis (Array.pushFirst start seen)
+
+                                        ordered =
+                                            Array.map2 (\a b -> a <= b) times (Array.dropFirst 1 times)
+                                                |> Array.all identity
+                                    in
+                                    String.fromInt (Array.length seen) ++ " ticks, " ++ (if ordered then "in order" else "out of order")
+                                )
+                    )
+        )
+
+
+{-| A tick emitted before `cancel` may still be waiting in the source, so the
+row does not ask that none is read afterwards: it asks that none read
+afterwards is later than the moment `cancel` completed. -}
+noneAfterCancel : Task Never String
+noneAfterCancel =
+    withSource
+        (\ticks ->
+            Time.every 2 ticks identity
+                |> Task.andThen (\timer -> take 1 ticks |> Task.andThen (\_ -> Time.cancel timer))
+                |> Task.andThen (\_ -> Time.now)
+                |> Task.andThen
+                    (\cancelled ->
+                        Process.sleep 40
+                            |> Task.andThen (\_ -> Source.close ticks)
+                            |> Task.andThen (\_ -> drain ticks)
+                            |> Task.map
+                                (\rest ->
+                                    if Array.any (\t -> millis t > millis cancelled) rest then
+                                        "a tick after cancel"
+
+                                    else
+                                        "none"
+                                )
+                    )
+        )
+
+
+fanIn : Task Never String
+fanIn =
+    withSource
+        (\ticks ->
+            Time.every 3 ticks A
+                |> Task.andThen
+                    (\a ->
+                        Time.every 4 ticks B
+                            |> Task.andThen
+                                (\b ->
+                                    untilBoth False False 50 ticks
+                                        |> Task.andThen (\answer -> Time.cancel a |> Task.andThen (\_ -> Time.cancel b) |> Task.map (\_ -> answer))
+                                )
+                    )
+        )
+
+
+untilBoth : Bool -> Bool -> Int -> Source Tick -> Task x String
+untilBoth sawA sawB remaining ticks =
+    if sawA && sawB then
+        Task.succeed "both tags seen"
+
+    else if remaining <= 0 then
+        Task.succeed "gave up"
+
+    else
+        Source.next ticks
+            |> Task.andThen
+                (\tick ->
+                    when tick is
+                        Just (A _) ->
+                            untilBoth True sawB (remaining - 1) ticks
+
+                        Just (B _) ->
+                            untilBoth sawA True (remaining - 1) ticks
+
+                        Nothing ->
+                            Task.succeed "closed"
+                )
+
+
+cancelTwice : Task Never String
+cancelTwice =
+    withSource
+        (\ticks ->
+            Time.every 1000 ticks identity
+                |> Task.andThen (\timer -> Time.cancel timer |> Task.andThen (\_ -> Time.cancel timer))
+                |> Task.map (\_ -> "ok")
+        )
+
+
+withSource : (Source a -> Task Never String) -> Task Never String
+withSource use =
+    Source.new
+        |> Task.andThen (\source -> Task.finally (Source.close source) (use source))
+
+
+take : Int -> Source a -> Task x (Array a)
+take count source =
+    takeHelp count source []
+
+
+takeHelp : Int -> Source a -> Array a -> Task x (Array a)
+takeHelp count source acc =
+    if count <= 0 then
+        Task.succeed acc
+
+    else
+        Source.next source
+            |> Task.andThen
+                (\event ->
+                    when event is
+                        Nothing ->
+                            Task.succeed acc
+
+                        Just value ->
+                            takeHelp (count - 1) source (Array.pushLast value acc)
+                )
+
+
+drain : Source a -> Task x (Array a)
+drain source =
+    Source.next source
+        |> Task.andThen
+            (\event ->
+                when event is
+                    Nothing ->
+                        Task.succeed []
+
+                    Just value ->
+                        drain source |> Task.map (Array.pushFirst value)
+            )

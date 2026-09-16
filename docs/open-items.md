@@ -3073,6 +3073,17 @@ from a run.
       refuses one, and it refuses the same program with `y + y` in place of the
       literal.*
 
+      *__The corpus reached one in `node`__ (`m1b-source.md` §SO15.3,
+      2026-09-16). `HttpServer.dictFromPairs` has an unannotated local `mapper`
+      that calls `Dict.set`, so it generalizes over the constraint. Its only
+      caller used to be kernel code. Once `onRequest` became Geng,
+      `accept/node-http-server` failed on `geng-hs-spec` alone, naming
+      `Dict.setHelp`, `Dict.set` and `dictFromPairs`. A pure program with the
+      same eleven lines fails the same way. The helper now has a monomorphic
+      annotation, and the gap itself is untouched. **What will reach it next is
+      unannotated helpers like this one**, in package code written for stock
+      Gren, not the annotated definitions this entry was written about.*
+
 - [ ] **Type-level monomorphization has no producer to erase** (D126, §G27.1,
       2026-09-08). `ETyLam` and `ETyApp` are in C2, in the wire format and in
       `tests/Core/WireSpec.hs`, and nothing builds one. Turning R1's knob to its
@@ -4092,8 +4103,10 @@ referenced rather than repeated.
       `Source` (§SO11), `main : Task Never {}` beside the older mains
       (§SO12, D255–D257), `Console` (§SO13, D259), and application-only
       capabilities with `Init`'s removal (§SO14, D258), which P8's premise had
-      hidden. Next: §SO7's step 4, `node`'s subscription managers over a
-      `Source`.*
+      hidden, and the six subscription managers as listeners over a `Source`
+      (§SO15, D260–D263). That step took `HttpServer.Response` from step 5,
+      and found that a task `main` nothing could wake ended with status 0.
+      Next: §SO7's step 5, the four command managers that are left.*
 - [ ] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two
