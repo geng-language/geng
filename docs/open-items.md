@@ -3889,7 +3889,18 @@ referenced rather than repeated.
       the same shape and the seven `tr_` ones as `_ArrayPrim_` helpers. The
       group is fourteen, not the thirteen §AR8.1 said as written — the list was
       right and the numeral was wrong. Nothing in `core` declares them yet, so
-      no golden moved. Next is step 4, the port itself.*
+      no golden moved.*
+      *Step 4 is done, 2026-09-15 (§AR15, core b874bd4): `Array`,
+      `Array.Builder` and `Array.Transient` are Geng over the fourteen, and
+      `src/Gren/Kernel/Array.js` is deleted — `core`'s kernel is 8 files and
+      1,710 lines, from 9 and 1,964 — with `Debug.js`'s `_Array_Builder` branch
+      deleted beside it, since `Debug.log` carries `Inspect a =>` and a builder
+      has no instance. The corpus is unchanged to the number: 816 case-runs,
+      709 pass, 33 diverge, 74 skip, the same three §AR13 printed with the
+      kernel in place, and `accept/array-edges` passes on every target. 99 of
+      102 golden items moved, all the same way — the `Array` kernel leaves the
+      link and its 13 `missing` entries with it. Next is step 5, the benchmark
+      re-run.*
 - [x] **`==` on two arrays of 9,000 elements was a stack overflow.** *Fixed
       2026-09-15 as D241 (core 0dc32f7, `m1b-arr-prim.md` §AR12), with
       `accept/array-eq-large` comparing two 100,000-element arrays; the two

@@ -293,8 +293,10 @@ are surface syntax.
 | `slice` | O(n) — copies |
 
 Gren publishes no complexity contract at all today (`Array.gren` has none), so
-this is a free choice rather than a break. The implementation it describes is
-Gren's existing one: `Gren/Kernel/Array.js` uses `.with()` and `.toSpliced()`.
+this is a free choice rather than a break. The implementation it describes was
+Gren's existing one — `Gren/Kernel/Array.js` used `.with()` and `.toSpliced()` —
+and is now the `arr_` primitives' own JavaScript, which uses the same two
+methods (§AR14).
 
 ### The transient
 
@@ -305,9 +307,20 @@ Efficient construction is a **separate transient type** — today's
 Gren's existing mechanism is already a transient and a good one: a `Builder`
 holds a real mutable array plus a `finalized` flag, mutates in place on first
 use and copies on any later use of the same value
-(`Gren/Kernel/Array.js:199-247`). Linear use is O(1) amortized; non-linear use
-stays correct; nothing observable is impure. It is Clojure's transient idiom
-arrived at independently, done dynamically rather than with uniqueness types.
+(`Gren/Kernel/Array.js:199-247`, until §AR15 deleted that file). Linear use is
+O(1) amortized; non-linear use stays correct; nothing observable is impure. It
+is Clojure's transient idiom arrived at independently, done dynamically rather
+than with uniqueness types.
+
+***As built** (D240, `m1b-arr-prim.md` §AR11), 2026-09-15: the extension
+happened and the rename did not. The type and the five operations that do not
+mention `Array` are `Array.Transient`, which `core` does not expose, and every
+loop in `Array` builds into one. `Array.Builder` keeps its name, its five
+exposed functions and its documentation, with `Builder a` a `type alias` for the
+transient — so the `set`, `get` and `length` this section asks for are reachable
+inside `core` and not yet published. Renaming the public type is a published API
+change, and it waits for close-out item 4's package shape. The copy-on-non-linear-use
+rule stayed inside the primitive, where the kernel had it.*
 
 Extending it with `set` closes the one real gap: `Array.set` in a loop is
 O(n²) today with no escape hatch anywhere in the language, which is every
@@ -693,8 +706,8 @@ types are `f64` and `f32`. About 150 primitives in total.
 | | `to_utf8 from_utf8 utf8_valid` | D8's one encoding leak; `from_utf8` has `utf8_valid` as precondition |
 | **`bytes_`** | `length get_u8 slice append eq cmp to_array from_array` | precondition: in-range index; `from_array` elements in `0..255`. Multi-byte and float accessors are Geng over `get_u8` and `*_from_bits`, with the intrinsics rule covering `DataView`. ***Amended by D232 and D233** (`m1b-bytes-prim.md` §BY9), 2026-09-15: every width and byte order is Geng with no intrinsic, and `append`, `cmp`, `to_array` and `from_array` are retired, keeping their codes with no type — `flatten` is `bt_set_bytes` a piece, `Bytes` has no `Ord`, and `toArray` is a Geng loop. The group has types and JavaScript as of §BY12.* |
 | | `bt_new bt_set_u8 bt_to_bytes` | a bytes transient for `Bytes.Encode`, same linear-use semantics as `tr_*`. ***`bt_set_bytes` is added by D233**, appended after every other code, and the transient's linear use is not checked. Its type is `Bytes.Transient.Transient`, in a module `core` does not expose.* |
-| **`arr_`** | `length get set slice append insert remove` | C7's contract; precondition: in-range index. `pushLast`, `pushFirst`, `map`, `foldl` and the rest are Geng, intrinsics permitted. Literals are `EArray` |
-| **`tr_`** | `new from_array push set get length to_array` | C7's transient, with the copy-on-non-linear-use rule and N7.1's owning-thread check |
+| **`arr_`** | `length get set slice append insert remove` | C7's contract; precondition: in-range index. `pushLast`, `pushFirst`, `map`, `foldl` and the rest are Geng, intrinsics permitted. Literals are `EArray`. ***Confirmed by D236–D239** (`m1b-arr-prim.md` §AR11), 2026-09-15: the seven are exactly what the port needed — nothing added and nothing retired, the first group of which that is true — and no traversal, constructor or sort is a primitive or an intrinsic. The public index rules (a negative index, an index past either end, crossed slice bounds) are Geng around the precondition, pinned by `accept/array-edges`. Built as of §AR15* |
+| **`tr_`** | `new from_array push set get length to_array` | C7's transient, with the copy-on-non-linear-use rule and N7.1's owning-thread check. ***Its type is `Array.Transient.Transient`** (D240), parameterized by the element and in a module `core` does not expose, with `from_array` and `to_array` declared privately where they are used, as `bt_`'s are* |
 | **`task_`** | `succeed fail and_then on_error concurrent race bracket finally` | the reified `Task` tree the runtime steps; `map`, `sequence` and friends are Geng |
 | | `source_new source_next source_close` | D71's mailbox (`ffi.md` F4) |
 | **`debug_log`** | | the barrier; dev builds only (S8). **Its first argument is the finished line** — `Debug.log` carries `Inspect a =>` and renders with `inspect` in Gren (D158, `m1b-classes.md` §G46), so implementing this is a write and never a walk. Nothing produces it yet: `Debug.log` still reaches `core`'s kernel binding, as every primitive here outside the numeric and `char_` groups does |
@@ -806,9 +819,10 @@ worth more than the author's sequence in a list a backend re-sorts.
 says "codepoint order of their names", which is a tie-break and not a rule,
 because inside a cycle every member refers to every other. For a backend that
 evaluates a definition when it emits it, the choice is not free: `Array.length`
-*is* the kernel `_Array_length` and nothing else, it is in a cycle with the
-kernel module that defines that name, and emitted first its right-hand side
-reads an undefined.
+*was* the kernel `_Array_length` and nothing else, it was in a cycle with the
+kernel module that defined that name, and emitted first its right-hand side read
+an undefined. That is the case that found the rule; the rule outlived it, since
+§AR15 made `Array.length` a primitive and deleted the kernel module.
 
 So a group's own order is the same algorithm run again over the **strict**
 relation: the globals an expression names *outside any lambda*. The two

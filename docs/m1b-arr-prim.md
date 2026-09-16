@@ -637,3 +637,71 @@ and a program holding both would have the kernel's `var` replace the helper.
   corpus passes against it.
 - **Nothing in `core` declares any of them yet**, so no program's Core or
   JavaScript moved and no golden with it.
+
+---
+
+## AR15 · Step 4: the port, and the kernel file's deletion
+
+Built 2026-09-15 (D236–D240, D242).
+
+`Array`, `Array.Builder` and `Array.Transient` are Geng over the fourteen
+primitives, and `src/Gren/Kernel/Array.js` is deleted. `core`'s kernel is **8
+files and 1,710 lines**, down from 9 and 1,964; `Array.gren` is 890 lines of
+Geng calling 26 kernel names and is now 1,348 lines of Geng calling seven
+primitives.
+
+**What moved, and what did not.** The port is §AR7's prototype with every
+private kernel binding replaced by the `@prim` declaration §AR14 gave a type,
+so nothing about the algorithms is new here — they were measured, and the
+corpus and the 320-row edge case were recorded against the kernel before they
+were written. The three files are:
+
+| file | before | after |
+|---|---|---|
+| `Array.gren` | 890 lines, 26 kernel names | 1,348 lines, `arr_get`, `arr_set`, `arr_slice`, `arr_append`, `arr_insert`, `arr_remove`, `arr_length`, `tr_from_array`, `tr_to_array` |
+| `Array/Builder.gren` | 72 lines, 5 kernel names | 76 lines, `Builder a` a `type alias` for the transient |
+| `Array/Transient.gren` | — | 50 lines: the type and `new`, `push`, `set`, `get`, `length` |
+| `Gren/Kernel/Array.js` | 247 lines | deleted |
+| `Gren/Kernel/Debug.js` | the `_Array_Builder` branch | deleted with it (§AR4) |
+
+`Array.Transient` is **not** in `gren.json`'s `exposed-modules`, as D240 says
+and as `Bytes.Transient` and `Json.Value` are not.
+
+**`Debug.js`'s branch is gone and nothing replaces it.** `Debug.log` carries
+`Inspect a =>` (D158) and `Builder a` has no instance, so no program can reach
+it. The branch was already unreachable from Gren before the port — §G40.2 found
+the same thing about the walker's `DataView` and `Dict`/`Set` cases — and
+deleting it announces nothing.
+
+**Two clamps with the same body, kept apart.** `spliceStart` and `sliceBound`
+are term for term identical, because `toSpliced`'s index rule and `slice`'s
+bound rule agree. They are two rules that agree rather than one rule used
+twice, and a comment now says so, so that the next reader does not collapse
+them and make a change to one method a change to both.
+
+### AR15.1 · What checked it
+
+- **The corpus is unchanged, to the number**: 816 case-runs, 709 pass, 33
+  diverge, 74 skip — the same three numbers §AR13's run printed with the kernel
+  in place. `accept/array-edges` passes on **every** target, `stock-gren`
+  included, which is the 320 index rules answering the same on Geng as they did
+  on `.at()`, `.with()`, `.toSpliced()` and `.slice()`. `accept/array-eq-large`
+  and `accept/array-empty-build` diverge exactly where §AR12 recorded they
+  would, and nowhere else.
+- **The wire reports moved by one module**: 181 → 182, `Array.Transient` being
+  the new one, and 1,706,989 → 1,725,603 encoded bytes — 1.1% more Core in the
+  whole corpus for 1,348 lines of Geng where 247 lines of JavaScript had been.
+- **99 of 102 golden items moved, and every one moved the same way.** Read as
+  one diff, the 99 files contain no added line that is not a count or the new
+  module's hash: `kernels` loses `Array` in all 98 programs that had it, the
+  `missing` rows naming a `gren-lang/kernel:Array.*` name go with it — 13 in
+  almost every program, up to 21 where `initialize`, `sortWith`, `findFirst`,
+  `filter`, `flat` or `set` is reached — `bindings` rises by 15 to 34, by how
+  much of `Array` the program touches, and `fields` falls by **exactly two in
+  every one of the 98**: the builder record's `__$array` and `__$target`, the
+  last program-visible trace of the kernel's transient. A link that lost a
+  kernel and gained nothing else is the port and only the port.
+- **All eight gates pass** once the goldens are regenerated — `core-golden` and
+  `fmt` over the new ones, and `cache` among the rest, so the port is
+  deterministic: every case builds twice to the same bytes, and formatting the
+  sources still changes no Core.
