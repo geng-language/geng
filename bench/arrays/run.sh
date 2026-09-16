@@ -1,18 +1,25 @@
 #!/usr/bin/env bash
-# What `Array` costs as Geng source (docs/m1b-arr-prim.md): `src/Bench.gren`,
-# `harness/wire-codec` and the front-end bundle itself, each built against
-# `core` as it is (the kernel's `Array.js`) and against the prototype, which is
-# `prototype.patch` applied to a worktree of `core` at `.harness-work/core-arr`.
-# Each timing is ROUNDS runs, one build after the other, printed as medians.
+# `Array` as built against `Array` as the kernel was (docs/m1b-arr-prim.md
+# §AR16): `src/Bench.gren`, `harness/wire-codec` and the front-end bundle
+# itself, each built against `core` as it is and against a worktree of `core` at
+# 0dc32f7, the last commit with `Gren/Kernel/Array.js`, at
+# `.harness-work/core-arr-kernel`. That commit already carries §AR12's three
+# fixes, so what the two columns differ by is the port and nothing else. Both
+# builds use today's compiler. Each timing is ROUNDS runs, one build after the
+# other, printed as medians; then the formatter's and the codec's output are
+# compared line for line between the two builds.
 #
-#   bench/arrays/run.sh          build everything and time it
+#   bench/arrays/run.sh          build everything, time it, compare the output
 #   ROUNDS=3 bench/arrays/run.sh fewer rounds
 #   PARTS="micro fmt" bench/arrays/run.sh   only those parts (micro, wire, fmt)
+#
+# The survey's run, the kernel against `prototype.patch` in a worktree at
+# `.harness-work/core-arr` (§AR7), is this file as of geng-lang 0890c37.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 work="$repo/.harness-work/arr-bench"
-proto="$repo/.harness-work/core-arr"
+kernel="$repo/.harness-work/core-arr-kernel"
 rounds="${ROUNDS:-5}"
 parts="${PARTS:-micro wire fmt}"
 export PATH="$repo/.devbox/nix/profile/default/bin:$PATH"
@@ -20,9 +27,8 @@ export GENG_BIN="$repo/vendor/gren-lang/compiler/geng"
 export GENG_DEP_ERRORS=1
 app="$repo/vendor/gren-lang/compiler/app"
 
-if [ ! -d "$proto" ]; then
-    git -C "$repo/vendor/gren-lang/core" worktree add --detach "$proto" HEAD
-    git -C "$proto" apply "$here/prototype.patch"
+if [ ! -d "$kernel" ]; then
+    git -C "$repo/vendor/gren-lang/core" worktree add --detach "$kernel" 0dc32f7
 fi
 
 project() { # DIR CORE EXTRA-DEPS-JSON
@@ -44,10 +50,13 @@ build() { # DIR MODULE
 }
 
 out="$work/runs" && rm -rf "$out" && mkdir -p "$out"
+# The differentials are written beside the timings, not into them: median.py
+# reads every file in `$out` as a run.
+diff="$work/diff" && rm -rf "$diff" && mkdir -p "$diff"
 wire='{"geng/protobuf": "local:'"$repo"'/packages/protobuf", "geng/core-wire": "local:'"$repo"'/packages/core-wire"}'
 
-for v in kernel proto; do
-    core="$repo/vendor/gren-lang/core"; [ $v = proto ] && core="$proto"
+for v in kernel built; do
+    core="$repo/vendor/gren-lang/core"; [ $v = kernel ] && core="$kernel"
 
     if [[ " $parts " == *" micro "* ]]; then
         rm -rf "$work/micro-$v"
@@ -108,8 +117,51 @@ print(len(seen), "distinct .corepb files")
 EOF
 fi
 
+# The two differentials, before the timings: the formatter over `core`'s own
+# sources and the codec's `check` over every `.corepb` the wire gate left, each
+# read line for line out of both builds. A timing that moves is a cost; a line
+# that moves is a defect.
+if [[ " $parts " == *" fmt "* ]]; then
+    for v in kernel built; do
+        (cd "$work/fmt-$v" && GENG_BIN="$GENG_BIN" node app fmt --check "${sources[@]}") \
+            > "$diff/fmt.$v" 2>&1 || true
+    done
+    echo "fmt --check: kernel $(wc -l < "$diff/fmt.kernel") lines, built $(wc -l < "$diff/fmt.built") lines"
+    if cmp -s "$diff/fmt.kernel" "$diff/fmt.built"
+    then echo "fmt --check: identical"
+    else echo "fmt --check: DIFFER"; diff "$diff/fmt.kernel" "$diff/fmt.built" | head -20; fi
+
+    # `--check` only names the files that would change, so each build also
+    # formats its own copy of those sources for real and the two trees are
+    # compared. That is the formatter's whole output, not its verdict.
+    # The whole `src` tree is copied, not the flat list: `Bytes/Decode.gren` and
+    # `Json/Decode.gren` share a basename, and a directory is what `fmt`
+    # recurses into.
+    for v in kernel built; do
+        rm -rf "$diff/fmt-out-$v"
+        cp -r "$repo/vendor/gren-lang/core/src" "$diff/fmt-out-$v"
+        (cd "$work/fmt-$v" && GENG_BIN="$GENG_BIN" node app fmt "$diff/fmt-out-$v") \
+            > "$diff/fmt-write.$v" 2>&1 || true
+    done
+    echo "fmt output: $(find "$diff/fmt-out-built" -name '*.gren' | xargs cat | wc -l) lines over $(find "$diff/fmt-out-built" -name '*.gren' | wc -l) modules"
+    if diff -r "$diff/fmt-out-kernel" "$diff/fmt-out-built" > "$diff/fmt-out.diff" 2>&1
+    then echo "fmt output: identical"
+    else echo "fmt output: DIFFER"; head -20 "$diff/fmt-out.diff"; fi
+fi
+
+if [[ " $parts " == *" wire "* ]]; then
+    for v in kernel built; do
+        (cd "$work/wire-$v" && node app check /tmp/geng-wire/dump/*/*.corepb /tmp/geng-wire/malformed/*.corepb) \
+            > "$diff/check.$v" 2> "$diff/check.$v.err"
+    done
+    echo "check: kernel $(wc -l < "$diff/check.kernel") lines, built $(wc -l < "$diff/check.built") lines, stderr $(cat "$diff/check."*.err | wc -c) bytes"
+    if cmp -s "$diff/check.kernel" "$diff/check.built"
+    then echo "check: identical"
+    else echo "check: DIFFER"; diff "$diff/check.kernel" "$diff/check.built" | head -20; fi
+fi
+
 for r in $(seq 1 "$rounds"); do
-    for v in kernel proto; do
+    for v in kernel built; do
         if [[ " $parts " == *" micro "* ]]; then
             (cd "$work/micro-$v" && node app) >> "$out/$v.$r"
         fi

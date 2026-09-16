@@ -1,8 +1,10 @@
 # The `arr_` and `tr_` primitives, and `Array.js`'s deletion
 
-Status: **survey §AR1–§AR10, written 2026-09-15; §AR8 accepted the same day as
-D236–D243 (§AR11), and §AR9 steps 1 to 3 are built (§AR12–§AR14). The port
-itself is steps 4 and 5, and nothing of it is built.**
+Status: **complete.** Survey §AR1–§AR10, written 2026-09-15; §AR8 accepted the
+same day as D236–D243 (§AR11); all five of §AR9's steps are built
+(§AR12–§AR16). `Gren/Kernel/Array.js` is deleted, the formatter and the codec
+print the same output as they did over the kernel, and the whole cost is 1.6%
+on the array-heaviest program in the tree.
 
 This is **`m1b-extern.md` §H8 step 7's fourth group**, after `str_`
 (`m1b-str-prim.md`), `Json` (`m1b-json.md`) and `bytes_`/`bt_`
@@ -444,16 +446,24 @@ as well as a timing.
 
 | | holds |
 |---|---|
-| `accept/array-edges` (new, step 2) | §AR3's 321 index-rule lines, §AR5.4's negative counts, §AR5.2's large `==` and `compare` |
+| `accept/array-edges` (new, step 2) | §AR3's index-rule lines, §AR5.4's negative counts, §AR5.2's large `==` and `compare` |
 | the corpus as it stands | 133 case-runs, all passing against the prototype already |
-| `geng fmt --check` over `core` | the same 43 lines from both builds |
+| `geng fmt --check` over `core` | the same lines from both builds |
 | `harness/wire-codec` | the same answers, and §AR7.1's timings |
 | `bench/arrays/run.sh` | §AR6's and §AR7's tables, re-run against the built primitives |
 
-`bench/arrays/` holds this survey's measurements: `prototype.patch` is the
+*As built (§AR16): `accept/array-edges` is 320 rows and every target passes it;
+the corpus is 816 case-runs and unchanged by the port; the formatter's whole
+output over `core`'s 44 modules — 34,781 lines, not just `--check`'s verdict —
+and the codec's 7,209 `check` lines are identical between the two builds.*
+
+`bench/arrays/` holds the measurements: `prototype.patch` is the survey's
 prototype as a diff against `core` at `80a0c04`, `src/Bench.gren` the rows of
-§AR7, `edges/src/Edges.gren` the probe of §AR3, and `run.sh` builds and times
-all of it, including the front-end bundle.
+§AR7 and §AR16.2, `edges/src/Edges.gren` the probe of §AR3, and `run.sh` builds
+and times all of it, including the front-end bundle. `run.sh` now compares
+`core` as built against a worktree at `0dc32f7`, the last commit with
+`Gren/Kernel/Array.js`; the survey's form of it, kernel against the patch, is
+the file as of geng-lang 0890c37.
 
 
 ---
@@ -705,3 +715,110 @@ them and make a change to one method a change to both.
   `fmt` over the new ones, and `cache` among the rest, so the port is
   deterministic: every case builds twice to the same bytes, and formatting the
   sources still changes no Core.
+
+---
+
+## AR16 · Step 5: what the port actually costs
+
+Measured 2026-09-15 (D237, D238). `bench/arrays/run.sh`, medians of five runs,
+node 22.23.2, `--optimize`, the two builds run one after the other in each
+round. The **kernel** column is a worktree of `core` at `0dc32f7`, the last
+commit that had `Gren/Kernel/Array.js`; it already carries §AR12's three fixes,
+so the two columns differ by the port and by nothing else. Both use today's
+compiler.
+
+### AR16.1 · The two differentials come first
+
+A timing that moves is a cost. A line that moves is a defect.
+
+| differential | result |
+|---|---|
+| `geng fmt` over `core`'s own 44 modules | **34,781 lines identical** |
+| `geng fmt --check` over the same | 44 lines identical |
+| the codec's `check` over 7,165 corpus `.corepb` files and 44 malformed ones | **7,209 lines identical**, 734,739 bytes, no stderr |
+
+§AR7.1 compared `--check`'s verdict, which only names the files that would
+change. This compares what the formatter *writes*: each build formats its own
+copy of `core/src` and the two trees are diffed. 34,781 lines of printed Gren,
+produced by the program with 937 `Array` call sites, agree byte for byte.
+
+### AR16.2 · The rows, against the kernel and against the prototype
+
+| row | kernel | built | | prototype (§AR7) |
+|---|---|---|---|---|
+| `intersperse` of 100,000 | 56 ms | 28 | **0.50** | 0.50 |
+| `indexedFoldl` × 1,000,000 | 29 | 17 | **0.59** | 1.14 |
+| `keepIf` × 1,000,000 | 68 | 48 | **0.71** | 1.13 |
+| `mapAndKeepJust` × 1,000,000 | 113 | 87 | 0.77 | 0.95 |
+| `map2` × 100,000 | 14 | 11 | 0.79 | 1.29 |
+| `==` of two equal 5,000 × 100 | 22 | 18 | 0.82 | 0.53 |
+| `builder pushLast` × 1,000,000 | 126 | 107 | 0.85 | 0.84 |
+| `compare` of two equal 100,000 | 15 | 13 | 0.87 | 0.93 |
+| `mapAndFlatten` × 100,000 | 26 | 23 | 0.88 | 0.96 |
+| `flatten` of 1,000 × 1,000 | 119 | 108 | 0.91 | 0.89 |
+| `pushLast` in a loop × 10,000 | 102 | 95 | 0.93 | 0.93 |
+| `get` in a loop × 1,000,000 | 101 | 95 | 0.94 | 0.96 |
+| `pushFirst` in a loop × 10,000 | 101 | 96 | 0.95 | 0.95 |
+| `slice`, `prepend` of 1,000,000 | 16, 36 | 16, 36 | 1.00 | 1.00 |
+| `popFirst` in a loop × 10,000 | 104 | 104 | 1.00 | 0.99 |
+| `foldr` × 1,000,000 | 27 | 27 | **1.00** | 1.85 |
+| `foldl` × 1,000,000 | 28 | 29 | 1.04 | 0.93 |
+| `removeMany` × 5,000 | 28 | 29 | 1.04 | 1.04 |
+| `set` in a loop × 20,000 | 39 | 42 | 1.08 | 0.97 |
+| `indexedMap` × 1,000,000 | 86 | 97 | **1.13** | 1.58 |
+| `map` × 1,000,000 | 74 | 86 | **1.16** | 1.61 |
+| `partition` of 10,000 | 45 | 55 | 1.22 | 1.22 |
+| `builder append`, 1,000 × 1,000 | 90 | 112 | 1.24 | 1.20 |
+| `any`, matching last, × 1,000,000 | 56 | 71 | 1.27 | 1.46 |
+| `sort` of 100,000 ints | 69 | 99 | 1.43 | 1.7–1.8 |
+| `reverse` × 1,000,000 | 47 | 68 | **1.45** | 2.39 |
+| `sortWith` flipped, 100,000 | 76 | 112 | 1.47 | — |
+| `findFirst`, matching last, × 1,000,000 | 42 | 66 | **1.57** | 2.07 |
+| `initialize` × 1,000,000 | 41 | 65 | 1.59 | 1.67 |
+| `sort` of 100,000 already sorted | 13 | 76 | **5.85** | 7.8 |
+| `sortBy String.length`, 100,000 | 31 | 201 | **6.48** | 6.2 |
+
+**The port is faster than the prototype the survey measured, and that is the
+table earning its keep.** The prototype reached the kernel's private bindings as
+*functions* — every element read was a call through `A2`. The built group
+reaches primitives that `Generate.CoreJS.Prim` writes as `a[i]`, `.length`,
+`.with` and the rest, each naming its argument once, so `inlines` holds (§AR14)
+and the call disappears. That is worth between nothing and a factor of two
+depending on how much of the row is element access: `foldr` went 1.85 → 1.00,
+`indexedFoldl` 1.14 → 0.59, `map` 1.61 → 1.16, `reverse` 2.39 → 1.45.
+**Seventeen of the thirty-one rows are now at or below the kernel's time.**
+
+Two rows moved the other way and both have the same explanation: the kernel
+column got faster. `==` was 0.53 against a kernel whose `eqFrom` recursed under
+`&&`; against 0dc32f7's fixed one it is 0.82, which is the honest number. `foldl`
+and `set` are within a millisecond either way.
+
+**Sorting is still where Geng loses**, exactly as D238 said it would: 1.43×
+unsorted, 5.85× on an already-sorted array and 6.48× on `sortBy`, because V8's
+TimSort finds natural runs and a plain bottom-up merge sort does not. D238 took
+that deliberately and said run detection is a change to `Array.gren` alone if a
+profile ever asks for it. Nothing in §AR16.3 asks.
+
+### AR16.3 · The whole programs, which are the answer
+
+| program | kernel | built | |
+|---|---|---|---|
+| `geng fmt --check` over `core`'s 44 modules | 2,384 ms | 2,422 | **+1.6%** |
+| `wire-codec` `read` of 890 `.corepb`, 5 passes | 7,310 | 7,497 | +2.6% |
+| `wire-codec` `canonical` of the same | 6,493 | 6,457 | **−0.6%** |
+| `wire-codec` `decode` of the same | 2,871 | 2,881 | +0.3% |
+
+The formatter is the array-heaviest program in the tree and it costs **1.6%**,
+where the prototype cost 3%. `canonical` is inside the noise on the fast side
+and `decode` on the slow side. Deleting 247 lines of kernel JavaScript in
+exchange for 1.6% on the one program that would notice is the whole trade, and
+it is smaller than the survey predicted.
+
+### AR16.4 · The group is complete
+
+The `arr_` and `tr_` group is built, and with it the last of the primitive
+groups §H8 step 7 set out to fill. `Gren/Kernel/Array.js`, `String.js`,
+`Json.js` and `Bytes.js` are all gone; what is left of `core`'s kernel is eight
+files and 1,710 lines — `Basics.js`, `Bitwise.js`, `Debug.js`, `Math.js`,
+`Platform.js`, `Scheduler.js`, `Time.js` and `Utils.js` — and those belong to
+§H8 step 8 and to close-out item 4, not here.

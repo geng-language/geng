@@ -3899,8 +3899,23 @@ referenced rather than repeated.
       709 pass, 33 diverge, 74 skip, the same three §AR13 printed with the
       kernel in place, and `accept/array-edges` passes on every target. 99 of
       102 golden items moved, all the same way — the `Array` kernel leaves the
-      link and its 13 `missing` entries with it. Next is step 5, the benchmark
-      re-run.*
+      link and its 13 `missing` entries with it.*
+      *Step 5 is done and **the group is complete**, 2026-09-15 (§AR16):
+      `bench/arrays/run.sh` now builds against `core` and against a worktree at
+      `0dc32f7`, the last commit with `Array.js` and one that already carries
+      §AR12's fixes, so the columns differ by the port alone. Both differentials
+      are identical — the formatter's whole output over `core`'s 44 modules,
+      34,781 lines of printed Gren rather than `--check`'s verdict, and the
+      codec's 7,209 `check` lines over every corpus and malformed `.corepb`.
+      The formatter costs **1.6%**, where the survey's prototype cost 3%, and
+      seventeen of the thirty-one micro rows are at or below the kernel's time,
+      because the prototype reached kernel bindings as functions and the built
+      group reaches primitives that inline (`foldr` 1.85 → 1.00, `map`
+      1.61 → 1.16, `reverse` 2.39 → 1.45). Sorting is still 1.4× unsorted and
+      5.9× on an already-sorted array, which is what D238 took deliberately.
+      With this, §H8 step 7's four primitive groups are all built and `core`'s
+      kernel is eight files; what is left belongs to step 8 and close-out
+      item 4.*
 - [x] **`==` on two arrays of 9,000 elements was a stack overflow.** *Fixed
       2026-09-15 as D241 (core 0dc32f7, `m1b-arr-prim.md` §AR12), with
       `accept/array-eq-large` comparing two 100,000-element arrays; the two
