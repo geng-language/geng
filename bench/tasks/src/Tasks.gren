@@ -1,0 +1,56 @@
+module Tasks exposing (main)
+
+{-| What `Task`'s combinators cost, measured inside the program so node's
+start-up is not in the numbers. Each shape prints its answer, which has to agree
+between every build, and the milliseconds it took (`m1b-source.md` §SO22.4).
+-}
+
+import Console
+import Int64
+import Task exposing (Task)
+import Time
+
+
+chain : Int -> Task x Int
+chain n =
+    if n == 0 then
+        Task.succeed 0
+
+    else
+        Task.succeed n
+            |> Task.andThen (\m -> chain (m - 1))
+
+
+timed : String -> Task x Int -> Task x {}
+timed label task =
+    Time.now
+        |> Task.andThen
+            (\t0 ->
+                task
+                    |> Task.andThen
+                        (\answer ->
+                            Time.now
+                                |> Task.andThen
+                                    (\t1 ->
+                                        Console.write
+                                            (String.padRight 34 ' ' label
+                                                ++ String.padLeft 12 ' ' (String.fromInt answer)
+                                                ++ String.padLeft 8 ' ' (String.fromInt (Int64.toInt (Time.posixToMillis t1 - Time.posixToMillis t0)))
+                                                ++ " ms\n"
+                                            )
+                                    )
+                        )
+            )
+
+
+sum : Array Int -> Int
+sum =
+    Array.foldl (+) 0
+
+
+main : Task Never {}
+main =
+    timed "andThen chain, 3,000,000" (chain 3000000)
+        |> Task.andThen (\_ -> timed "concurrent, 100,000" (Task.concurrent (Array.initialize 100000 0 Task.succeed) |> Task.map sum))
+        |> Task.andThen (\_ -> timed "map2 left fold, 300,000" (Array.foldl (\i acc -> Task.map2 (+) acc (Task.succeed i)) (Task.succeed 0) (Array.range 1 300000)))
+        |> Task.andThen (\_ -> timed "sequence, 100,000" (Task.sequence (Array.initialize 100000 0 Task.succeed) |> Task.map sum))

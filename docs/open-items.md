@@ -4132,7 +4132,10 @@ referenced rather than repeated.
       with no cancel function finishes, which is stock's and written up, that a
       zero-argument task extern breaks D252's rule, and that `Task.sequence`
       is quadratic, which is stock's and written up. Six questions, two of them
-      choices.*
+      choices, taken as their leanings (D282–D287). 8a is built (§SO23): a
+      wait is the process's (D286), `sequence` splits in halves (D287), and
+      `accept/task-combinators`, `accept/task-cancel-stops` and `bench/tasks`
+      hold them. Next: 8b.*
 - [ ] **`node`'s `port_` fields can be `port`** (D279, `m1b-source.md` §SO20).
       `HttpServer.createServer` and `WebSocketServer.createServer` take
       `{ host, port_ }` because `port` was reserved, and it is not any more.

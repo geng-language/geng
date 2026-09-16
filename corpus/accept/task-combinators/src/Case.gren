@@ -1,0 +1,133 @@
+module Case exposing (run)
+
+{-| The combinators step 8 rewrites that no other case called (§SO22.1).
+
+`map2` and `map3` run their tasks concurrently, so each row asserts on the
+*answer*, never on the order two running tasks write in (P7). The only writers
+are `sequence`'s tasks, which run one at a time, and the spawned process, which
+writes before `main` is woken by a `yield`.
+
+`sequence` is split in halves by D287, so its rows are the ones a split could
+break: an odd length, a failure deep in the second half, and the tasks before
+that failure having run in order.
+
+Two fences, as in `concurrent-cancel-waits`: `Process.sleep 0` fires on a later
+turn of the event loop than anything already queued, and five seconds is "blocked
+until cancelled".
+-}
+
+import Process
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        answer : Task String String -> Task Never {}
+        answer task =
+            task
+                |> Task.andThen (\text -> say ("answer: " ++ text))
+                |> Task.onError (\error -> say ("caught: " ++ error))
+
+        yield : Task x {}
+        yield =
+            Process.sleep 0 |> Task.onError never
+
+        later : a -> Task x a
+        later value =
+            yield |> Task.map (\_ -> value)
+
+        blocked : Task x {}
+        blocked =
+            Process.sleep 5000 |> Task.onError never
+
+        joined : Array String -> String
+        joined parts =
+            String.join "," parts
+
+        map2 : Task Never {}
+        map2 =
+            answer (Task.map2 (\a b -> a ++ b) (Task.succeed "a") (Task.succeed "b"))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> joined [ a, b ]) (later "slow") (Task.succeed "fast")))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> a ++ b) (Task.succeed "a") (Task.fail "the second failed")))
+                |> Task.andThen (\_ -> answer (Task.map2 (\a b -> a ++ b) (later "x" |> Task.andThen Task.fail) (Task.fail "the earlier failure")))
+
+        map3 : Task Never {}
+        map3 =
+            answer (Task.map3 (\a b c -> joined [ a, b, c ]) (later "1") (Task.succeed "2") (later "3"))
+                |> Task.andThen (\_ -> answer (Task.map3 (\a b c -> joined [ a, b, c ]) (later "1") blockedString (later "3" |> Task.andThen Task.fail)))
+
+        blockedString : Task x String
+        blockedString =
+            blocked |> Task.map (\_ -> "never")
+
+        andMap : Task Never {}
+        andMap =
+            answer
+                (Task.succeed (\a b c d -> joined [ a, b, c, d ])
+                    |> Task.andMap (later "a")
+                    |> Task.andMap (Task.succeed "b")
+                    |> Task.andMap (later "c")
+                    |> Task.andMap (Task.succeed "d")
+                )
+
+        numbered : Int -> Task String Int
+        numbered i =
+            if i == 777 then
+                Task.fail ("task " ++ String.fromInt i)
+
+            else if i >= 770 then
+                say ("ran " ++ String.fromInt i) |> Task.map (\_ -> i)
+
+            else
+                Task.succeed i
+
+        sequence : Task Never {}
+        sequence =
+            answer (Task.sequence [] |> Task.map (\xs -> "[" ++ joined xs ++ "]"))
+                |> Task.andThen (\_ -> answer (Task.sequence [ say "one" |> Task.map (\_ -> "1"), later "2", say "three" |> Task.map (\_ -> "3") ] |> Task.map joined))
+                |> Task.andThen
+                    (\_ ->
+                        answer
+                            (Task.sequence (Array.initialize 1001 0 Task.succeed)
+                                |> Task.map
+                                    (\xs ->
+                                        joined
+                                            [ String.fromInt (Array.length xs)
+                                            , String.fromInt (Array.foldl (+) 0 xs)
+                                            , String.fromInt (Maybe.withDefault -1 (Array.get 0 xs))
+                                            , String.fromInt (Maybe.withDefault -1 (Array.get 1000 xs))
+                                            , if xs == Array.initialize 1001 0 identity then "in order" else "out of order"
+                                            ]
+                                    )
+                            )
+                    )
+                |> Task.andThen (\_ -> answer (Task.sequence (Array.initialize 1001 0 numbered) |> Task.map (\xs -> String.fromInt (Array.length xs))))
+
+        spawn : Task Never {}
+        spawn =
+            Process.spawn (say "the spawned process ran")
+                |> Task.andThen (\_ -> yield)
+                |> Task.andThen (\_ -> say "main was woken")
+
+        kill : Task Never {}
+        kill =
+            Process.spawn (blocked |> Task.andThen (\_ -> say "the killed process ran on"))
+                |> Task.andThen (\id -> yield |> Task.andThen (\_ -> Process.kill id))
+                |> Task.andThen (\_ -> say "kill answered")
+    in
+    section "map2" map2
+        |> Task.andThen (\_ -> section "map3" map3)
+        |> Task.andThen (\_ -> section "andMap" andMap)
+        |> Task.andThen (\_ -> section "sequence" sequence)
+        |> Task.andThen (\_ -> section "spawn" spawn)
+        |> Task.andThen (\_ -> section "kill" kill)

@@ -1,0 +1,116 @@
+module Case exposing (run)
+
+{-| D286: a process's wait is the process's, not the scheduler node's.
+
+Before it, cancelling a task stopped it only if the operation it waited on had a
+cancel function, since the operation's callback set the process's task again
+and queued it. And a node shared by two processes, which is what an extern with
+no arguments is, held one cancel function for both, so killing one process
+cancelled the other's wait (`m1b-source.md` §SO22.3).
+
+Every wait here ends when `wake` calls it back, never on a timer. `wake` is
+performed after the cancellation has answered, and a `yield` after it lets
+whatever it woke run, so a line a cancelled task writes would land before
+"woke". `Process.sleep 0` fires on a later turn than anything `wake` queues.
+-}
+
+import Process
+import Task exposing (Task)
+
+
+@extern(js, "CancelStops", "park")
+park : String -> Task x {}
+
+
+@extern(js, "CancelStops", "parkShared")
+parkShared : Task x {}
+
+
+@extern(js, "CancelStops", "wake")
+wake : Task x Int
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        say : String -> Task x {}
+        say text =
+            write text |> Task.onError never
+
+        section : String -> Task Never {} -> Task Never {}
+        section name task =
+            write ("-- " ++ name)
+                |> Task.andThen (\_ -> task)
+
+        yield : Task x {}
+        yield =
+            Process.sleep 0 |> Task.onError never
+
+        caught : Task String a -> Task Never {}
+        caught task =
+            task
+                |> Task.map (\_ -> {})
+                |> Task.onError (\error -> say ("caught: " ++ error))
+
+        -- Nothing is written between `wake` and the `yield`, so a line from a
+        -- process `wake` resumed is before "woke" by a happens-before edge
+        -- rather than by the order two processes were queued in.
+        wakeAll : Task Never {}
+        wakeAll =
+            wake
+                |> Task.andThen (\n -> yield |> Task.andThen (\_ -> say ("woke " ++ String.fromInt n)))
+
+        killed : Task Never {}
+        killed =
+            Process.spawn (park "killed" |> Task.andThen (\_ -> say "the killed process ran on"))
+                |> Task.andThen (\id -> yield |> Task.andThen (\_ -> Process.kill id))
+                |> Task.andThen (\_ -> say "kill answered")
+                |> Task.andThen (\_ -> wakeAll)
+
+        sibling : Task Never {}
+        sibling =
+            caught
+                (Task.concurrent
+                    [ park "sibling" |> Task.andThen (\_ -> say "the cancelled sibling ran on")
+                    , yield |> Task.andThen (\_ -> Task.fail "the other task failed")
+                    ]
+                )
+                |> Task.andThen (\_ -> wakeAll)
+
+        loser : Task Never {}
+        loser =
+            caught
+                (Task.race
+                    (park "loser" |> Task.andThen (\_ -> say "the losing task ran on"))
+                    [ yield |> Task.andThen (\_ -> Task.fail "the deadline") ]
+                )
+                |> Task.andThen (\_ -> wakeAll)
+
+        shared : Task Never {}
+        shared =
+            Process.spawn (parkShared |> Task.andThen (\_ -> say "the killed process ran on"))
+                |> Task.andThen
+                    (\first ->
+                        Process.spawn (parkShared |> Task.andThen (\_ -> say "the other process finished"))
+                            |> Task.andThen (\_ -> yield)
+                            |> Task.andThen (\_ -> Process.kill first)
+                    )
+                |> Task.andThen (\_ -> say "kill answered")
+                |> Task.andThen (\_ -> wakeAll)
+
+        released : Task Never {}
+        released =
+            Process.spawn
+                (Task.bracket (Task.succeed {})
+                    (\_ -> say "released")
+                    (\_ -> park "held")
+                )
+                |> Task.andThen (\id -> yield |> Task.andThen (\_ -> Process.kill id))
+                |> Task.andThen (\_ -> say "kill answered")
+                |> Task.andThen (\_ -> wakeAll)
+    in
+    section "killed" killed
+        |> Task.andThen (\_ -> section "a sibling failed" sibling)
+        |> Task.andThen (\_ -> section "lost a race" loser)
+        |> Task.andThen (\_ -> section "two processes on one node" shared)
+        |> Task.andThen (\_ -> section "killed inside a bracket" released)

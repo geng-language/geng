@@ -15,7 +15,9 @@ ports and every `main` but a task. 6c is built (§SO20, D279–D280): the `port 
 is an ordinary name. Step 7 is built (§SO21, D281): `Stream`, `Stream.Log` and
 `Crypto` are the packages `geng/stream` and `geng/crypto`. Step 8 is surveyed
 in §SO22: two checkpoints, 8a and 8b, two scheduler defects and a quadratic
-`Task.sequence` found on the way, and six questions. Step 1 was reviewed 2026-09-16 and steps 4 to 8
+`Task.sequence` found on the way, and six questions, taken as their leanings
+(D282–D287). 8a is built (§SO23, D286–D287): a wait is the process's,
+and `sequence` splits in halves. Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -454,6 +456,10 @@ transcribed, and **nothing anywhere says of what**. D71 writes
   `source_next`, which does park, takes the source and so builds a fresh node
   per call. The rule this leaves for whoever adds the next `task_` primitive:
   **a shared binding node is safe only when it never parks.**
+  *Retired by D286 (§SO22.9): a wait and its cancel function are the process's
+  since step 8a, and a binding node is safe to share whether or not it parks.
+  The rule was never enforced, and a zero-argument task extern broke it
+  (§SO22.3).*
 - **D253** — the type is `Source.Source`, parameterized, in a module `core`
   **does** expose, unlike the two transients: `portable-core.md` P2 lists
   `Source` among the modules that stay in `core`, and its whole purpose is to be
@@ -2113,3 +2119,151 @@ leanings to be objected to. Questions 1 and 3 are choices.
   and the other still finishes. It needs `extern`, so it is skipped on stock.
 - `accept/task-concurrent-order` (§SO9) is still not written. `task-combinators`
   holds the order of results, which is what it asks for.
+
+### SO22.9 · The decisions, taken 2026-09-16
+
+Gilbert took §SO22.7's six leanings as written.
+
+- **D282** — §SO22.7.1. **`map2` is a primitive, `task_map2 : (a -> b -> c) ->
+  Task x a -> Task x b -> Task x c`**, appended to `Core.Prim.allPrims` after
+  every other code. With it stand the two shapes §SO22.2 read off the table:
+  `task_race` takes `Task x a -> Array (Task x a) -> Task x a`, and
+  `task_finally` is retired, keeping its code with no type, since `finally` is
+  Geng over `bracket` (D103). Built in 8b.
+- **D283** — §SO22.7.2. **`task_spawn : Task x a -> Task y Process.Id` and
+  `task_kill : Process.Id -> Task x {}`** are appended after `task_map2`, and
+  retired, keeping their codes, when D56's package replaces `Process`. Built in
+  8b.
+- **D284** — §SO22.7.3. **`Sqlite`, `Sqlite.Decode`, `Sqlite.Encode` and their
+  integration test leave the fork's `node`** in 8b, and porting `Sqlite` is
+  registered for when upstream releases it. This is D204's second option, taken
+  because `Scheduler.js`'s deletion needs the choice made and nothing in the
+  tree uses the module.
+- **D285** — §SO22.7.4. **`_Platform_export` becomes a helper the backend
+  emits, and `Platform.js` is deleted**, in 8b. It amends §SO17.4.5, whose
+  reason, that a rename would move every golden's kernel row, 8b spends anyway.
+- **D286** — §SO22.7.5. **A wait belongs to the process, not to the binding
+  node.** Each time a process waits it takes a fresh token and records the
+  wait's cancel function on itself. The operation's callback does nothing unless
+  that token is still the process's, and a kill clears the token and calls the
+  cancel function. A cancelled task therefore stops whether or not what it waited
+  on can be cancelled, and a node may be shared by any number of processes.
+  **D252's rule, that a shared binding node is safe only if it never waits, is
+  retired.** Built in 8a, in the kernel, so that 8b carries it over unchanged.
+- **D287** — §SO22.7.6. **`Task.sequence` runs the first half, then the second,
+  and appends**, which is O(n log n). Built in 8a.
+
+---
+
+## SO23 · Step 8a: a wait is the process's, and `sequence` splits in halves
+
+Built 2026-09-16 (D286, D287): `core`'s kernel scheduler and `Task`, two corpus
+cases, `bench/tasks`, and a comment in the compiler. The scheduler is still
+`Scheduler.js`. Moving it is 8b.
+
+### SO23.1 · The cases came first, and found a third symptom
+
+`accept/task-combinators` and `accept/task-cancel-stops` were written against
+the kernel as it was, before either change.
+
+**`task-combinators`** holds what §SO22.1 found no case calling: `map2`, `map3`
+and `andMap` answering in argument order and failing with the earlier failure,
+`sequence` over nothing, over three tasks that write, over 1,001 tasks in order,
+and stopping at a failure at index 777 after 770 to 776 have run; a spawned
+process running before `main` is woken; and `Process.kill` stopping a process
+blocked on a sleep. It uses nothing stock lacks, so stock runs it, and **stock
+and the fork printed the same 29 lines** before and after 8a.
+
+**`task-cancel-stops`** has an implementation file whose waits end only when an
+extern `wake` calls them back, so no row depends on a timer. Its rows are a task
+cancelled by `Process.kill`, by a failing sibling in `Task.concurrent`, and by
+losing a `Task.race`, while waiting on an operation with no cancel function; a
+process killed while it and another wait on one zero-argument extern; and a
+process killed inside a `Task.bracket`. Against the old kernel the first four
+rows each printed the line a cancelled task should never write, the fourth
+without the other process finishing, and **the fifth crashed the program**:
+
+```
+TypeError: frame.e is not a function
+    at _Scheduler_releasing
+```
+
+The killed process was resumed by its operation's callback, unwound, and
+reached the release frame whose handler its kill had already taken and set to
+`null`. Stock cannot reach this, since it has no `bracket`, so it is the fork's
+alone and went into neither upstream report.
+
+The first version of the case wrote "woke" in the same turn as the processes
+`wake` resumed, which asserted on the order two processes were queued in, and
+P7 forbids that. Moving the line after a `yield` makes each line from a resumed
+process a happens-before edge.
+
+### SO23.2 · The kernel
+
+`_Scheduler_binding` no longer has a `__kill` field. A process has `__wait` and
+`__cancel`. The binding step makes a fresh `{}` token, records it, runs the
+callback, and keeps the returned cancel function only if the wait is still
+current. A callback that answered before returning has already ended the wait.
+The resume callback does nothing unless the process's token is still its own.
+`_Scheduler_rawKill` clears the token, then calls the cancel function if there
+is one, and the rest of it is unchanged: release frames taken as found,
+`concurrent`'s pending cancellation sequenced first, `__root` cleared last.
+
+Checked against both directions: `task-cancel-stops` passes on every fork
+target with the new kernel, and restoring the old `Scheduler.js` makes it fail
+again.
+
+D252's rule is retired, and the comment in `Generate/CoreJS/Prim.hs` that stated
+it now says why sharing `_SourcePrim_new`'s node is safe. That comment is the
+compiler's only change, and no emitted byte moved.
+
+### SO23.3 · `sequence`
+
+The fold became a split: no tasks, one task, or the first half then the second,
+joined with `Array.prepend`. The first version joined with `Array.append`, whose
+arguments are the other way round for piping, and `task-combinators` caught it at
+once: `answer: 3,2,1` and `out of order`. `Task` imports `(//)` from `Basics`,
+since `core`'s modules have no default imports.
+
+### SO23.4 · `bench/tasks`
+
+Four shapes timed inside one program, with each answer printed so that builds
+can be compared (`bench/tasks/README.md`). Three runs of each build,
+alternating, `--optimize`:
+
+| shape | before 8a, ms | 8a, ms |
+|---|---|---|
+| `andThen` chain, 3,000,000 | 80, 80, 82 | 79, 79, 80 |
+| `concurrent`, 100,000 | 42, 43, 44 | 44, 45, 47 |
+| `map2` left fold, 300,000 | 453, 470, 473 | 444, 446, 448 |
+| `sequence`, 100,000 | 19,877, 20,329, 20,368 | 36, 38, 39 |
+
+A token per wait costs nothing these shapes can see. These are the numbers 8b's
+emitted scheduler is compared with.
+
+### SO23.5 · What checked it
+
+- **The two new cases, on every target.** `task-combinators` passes on all six,
+  stock included. `task-cancel-stops` passes on the five fork targets and is
+  skipped on stock, which cannot build an extern.
+- **The bootstrap.** The old `app` built the CLI on the new kernel, and the new
+  `app` built itself byte for byte.
+- **The gates**, 8 of 8. `run.py`: 930 case-runs, 805 pass, 33 diverge, 92
+  skip, which is §SO21's count with the two new cases, one of them skipped on
+  stock. The first run of `core-golden` and `fmt` failed on the goldens 8a
+  moves, and both passed after `--update`:
+  - `deps.sha256`: `Task`'s row, and no other module's.
+  - Eight link goldens whose programs reach `sequence` link `Array.slice`,
+    `Array.prepend` and what they call: `console-write` 53 → 62 bindings,
+    `node-filesystem-watch` 116 → 122, `node-childprocess-spawn` 119 → 123,
+    `source-fan-in` 78 → 81, `node-http-server` 143 → 145, and `node-signals`,
+    `random-generate` and `time-every` one each. `console-write`'s list of
+    missing kernel names gains `Basics.not` and `Basics.or`, which 98 other
+    goldens already list: they are link edges from saturated calls, which the
+    backend writes as `!` and `||`.
+  - The two new cases' goldens.
+  `wire.py`'s reports cover 200 modules instead of 198.
+
+What is left of item 4 is 8b: the `task_` group's types and JavaScript, the
+scheduler, `runMain` and `export` as emitted helpers, `Scheduler.js`,
+`Platform.js` and `Sqlite` deleted (D282–D285).

@@ -132,14 +132,18 @@ callback of an operation with no cancel function sets it again. `Process.kill`
 and `Task.concurrent` both show it on stock with `FileSystem.readFile`. The
 tracker's scheduler issues are `core#136`, a binding re-entered through an
 effect manager's mailbox, and `core#35`, `kill` called twice, and neither is
-this. It has no corpus entry, because what it reports is an effect that happens
-after cancellation.
+this. Stock has no corpus entry for it, because a case that shows it needs an
+extern stock cannot build. The fork carries the fix (D286), and
+`accept/task-cancel-stops` holds it there, together with a crash stock cannot
+reach: a killed process inside a `Task.bracket` resumed into the release frame
+its kill had emptied.
 
 The `Task.sequence` report came from the same survey, which timed the
 combinators to have a number for the scheduler's replacement to meet. 80,000
 tasks take over ten seconds in `sequence` and 25 ms in `concurrent`. The tracker
 has no issue about `sequence`. It has no corpus entry, because a corpus case
-compares what a program computes, not how long it takes.
+compares what a program computes, not how long it takes. The fork carries the
+fix (D287), and `bench/tasks` holds the timing.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a
