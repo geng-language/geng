@@ -4074,6 +4074,9 @@ referenced rather than repeated.
       `Float`, `Bool` and `Char` — its `_Utils_compare` is the one genuine
       curried kernel call left in `core` — and a home for `_Utils_update`, which
       the backend emits for record update and which no Geng source names.
+      *Record update has one since `m1b-source.md` §SO24 (D288): it is
+      `_Record_update`, a helper the backend emits, because deleting
+      `Scheduler.js` showed that nothing had linked `Utils.js` on its account.*
       `Bitwise.js` needs an `i32_clz`, its `countLeadingZeros` being the only
       name D145 left behind. `Basics.js`'s `not`, `and`, `or`, `xor` and
       `toFloat` are reached only as *unsaturated values*, every saturated call
@@ -4083,12 +4086,32 @@ referenced rather than repeated.
       `Generate.CoreJS.printForRepl` — so whether `geng repl` should print
       through a value walker at all, now that D158 made `inspect` the way values
       become text, is a question nobody has asked.
-- [ ] **`Sqlite` still needs the kernel splicer** (D204, `m1b-extern.md`
-      §H16.3). It was left out of §H8 step 5 because upstream has not released
-      it and its API is still changing. Before item 4 deletes the splicer, either
-      port it against a released API, deciding then how a JSON value crosses an
-      extern, or remove `Sqlite`, `Sqlite.Decode` and `Sqlite.Encode` from the
-      fork's `node`.
+- [x] ~~**`Sqlite` still needs the kernel splicer**~~ (D204, `m1b-extern.md`
+      §H16.3). *Removed from the fork's `node` by D284 (`m1b-source.md`
+      §SO24), with its kernel file, `FilePath.js`, which only it used, and its
+      integration test.*
+- [ ] **Port `Sqlite` when upstream releases it** (D284). The fork's `node`
+      has no `Sqlite` since `m1b-source.md` §SO24. Upstream's module was
+      unreleased and still changing when D204 checked (2026-09-14). A port
+      against a released API decides then how a JSON value crosses an extern,
+      which `Crypto`'s JWK answered for small values (D205) and nothing has
+      answered for a large one.
+- [ ] **The backend still emits two kernel names, and one is undefined**
+      (`m1b-source.md` §SO24.3). `Generate.CoreJS.Expression` writes
+      `_Utils_cmp` for its `lt`/`gt`/`le`/`ge` rows and `_Utils_ap` for a run of
+      `++` with no literal in it. §H18.4 found the comparison rows unreachable,
+      since a class-constrained `lt` is an `EWitApp`, and the `append` row
+      fires on `EGlobal Basics.append`, which is the same shape. `Utils.js` no
+      longer defines `_Utils_ap`, and neither name has a link edge, which is
+      how D288's `_Utils_update` failed once its accidental import chain went.
+      Delete the rows, or make them helpers.
+- [ ] **A fold of 300,000 `Task.map2`s is a fifth slower since the scheduler
+      moved into the backend** (`m1b-source.md` §SO24.5, `bench/tasks`). The
+      call site and the helper's body match the kernel's, property names are
+      not the cause, and with a 64 MB young generation the two builds take the
+      same time, so it is how this shape's allocation meets V8's collector.
+      No program in the tree nests scopes like this. Worth another look if a
+      real program does.
 - [ ] **The `Ext` and `Gren.Kernel` module prefixes are reserved in fact and
       not in any rule** (`m1b-extern.md` §H15). A package with `src/Ext/Time.gren`
       and `src/Ext/Time.js` hands the backend two sources named `Ext.Time`, and
@@ -4135,7 +4158,11 @@ referenced rather than repeated.
       choices, taken as their leanings (D282–D287). 8a is built (§SO23): a
       wait is the process's (D286), `sequence` splits in halves (D287), and
       `accept/task-combinators`, `accept/task-cancel-stops` and `bench/tasks`
-      hold them. Next: 8b.*
+      hold them. 8b is built (§SO24, D288): `Task` and `Process` are Geng over
+      the `task_` primitives, the scheduler, `runMain`, the export and record
+      update are helpers the backend emits, and `Scheduler.js`, `Platform.js`,
+      `Sqlite` and `node`'s last kernel files are gone. **Item 4 is built.**
+      Over the link goldens, bindings fall from 15,593 to 13,620.*
 - [ ] **`node`'s `port_` fields can be `port`** (D279, `m1b-source.md` §SO20).
       `HttpServer.createServer` and `WebSocketServer.createServer` take
       `{ host, port_ }` because `port` was reserved, and it is not any more.

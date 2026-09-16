@@ -17,7 +17,9 @@ is an ordinary name. Step 7 is built (§SO21, D281): `Stream`, `Stream.Log` and
 in §SO22: two checkpoints, 8a and 8b, two scheduler defects and a quadratic
 `Task.sequence` found on the way, and six questions, taken as their leanings
 (D282–D287). 8a is built (§SO23, D286–D287): a wait is the process's,
-and `sequence` splits in halves. Step 1 was reviewed 2026-09-16 and steps 4 to 8
+and `sequence` splits in halves. 8b is built (§SO24, D288): the scheduler is the
+backend's, and `Scheduler.js`, `Platform.js` and `Sqlite` are gone. **Item 4 is
+built.** Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -2264,6 +2266,162 @@ emitted scheduler is compared with.
   - The two new cases' goldens.
   `wire.py`'s reports cover 200 modules instead of 198.
 
-What is left of item 4 is 8b: the `task_` group's types and JavaScript, the
+What was left of item 4 was 8b: the `task_` group's types and JavaScript, the
 scheduler, `runMain` and `export` as emitted helpers, `Scheduler.js`,
-`Platform.js` and `Sqlite` deleted (D282–D285).
+`Platform.js` and `Sqlite` deleted (D282–D285). It is built in §SO24.
+
+---
+
+## SO24 · Step 8b: the scheduler is the backend's
+
+Built 2026-09-16 (D246, D282–D285, D288): the compiler, `core`, `node`,
+`packages/core-wire` and the harness. `Task` and `Process` are Geng over the
+`task_` primitives, and `Scheduler.js`, `Platform.js`, `Sqlite` and its kernel
+files are gone. With them the last item-4 step is built.
+
+### SO24.1 · The table
+
+`Core.Prim` appends `task_map2`, `task_spawn` and `task_kill` after every code
+that existed, at 167 to 169. `allPrims` had taken the whole `TaskPrim` type with
+`[minBound .. maxBound]`, so it now stops at `SourceClose` and the three new
+constructors come last. `task_race` takes two arguments, and `task_finally`
+keeps code 153 with no type. `Canonicalize.Prim` gives the other ten the
+signatures `Task` and `Process` expose, so `core` declares the exposed function
+as the primitive:
+
+| `core` | primitive | type |
+|---|---|---|
+| `Task.succeed` | `task_succeed` | `a -> Task x a` |
+| `Task.fail` | `task_fail` | `x -> Task x a` |
+| `Task.andThen` | `task_and_then` | `(a -> Task x b) -> Task x a -> Task x b` |
+| `Task.onError` | `task_on_error` | `(x -> Task y a) -> Task x a -> Task y a` |
+| `Task.concurrent` | `task_concurrent` | `Array (Task x a) -> Task x (Array a)` |
+| `Task.race` | `task_race` | `Task x a -> Array (Task x a) -> Task x a` |
+| `Task.bracket` | `task_bracket` | `Task x r -> (r -> Task Never {}) -> (r -> Task x a) -> Task x a` |
+| `Task.map2` | `task_map2` | `(a -> b -> c) -> Task x a -> Task x b -> Task x c` |
+| `Process.spawn` | `task_spawn` | `Task x a -> Task y Process.Id` |
+| `Process.kill` | `task_kill` | `Process.Id -> Task x {}` |
+
+`await`, `map`, `map3`, `andMap`, `mapError`, `sequence` and `finally` were
+Geng already, and `await` stops naming the kernel's `andThen`.
+
+### SO24.2 · The runtime
+
+`Generate/CoreJS/Prim.hs` holds the scheduler as `taskHelpers`: `Scheduler.js`
+as 8a left it, carried over mechanically and then read through. The prefix is
+`_TaskPrim_`, the field names are spelled out, and the tags are fixed numbers
+listed at the top of the text. They stay numbers because the REPL's printer
+shows an object with a numeric `$` as `<internals>`, and
+`harness/repl/effects` records `Task.succeed 5` that way. Its curried
+definitions became plain functions, since only the helpers call them. The
+curried Geng functions a task carries are still called the way the kernel
+called them.
+
+`Generate.CoreJS` emits the scheduler first, ahead of every other helper and
+binding, in a program that has a `main`, reaches a `task_` or `source_`
+primitive, or links a task extern. The `source_` helpers and a zero-argument
+extern build a binding node when the program loads, so the helper has to be
+defined before them. The extern wrapper and the `source_` helpers call
+`_TaskPrim_binding`, `succeed` and `fail`, and `main` is handed to
+`_TaskPrim_runMain`.
+
+- **D285, built.** `_Platform_export` is `_Program_export`, emitted in every
+  program. Its duplicate-`init` error was `_Debug_crash(6)`, and the helper
+  throws the same message itself, since it cannot reach a kernel file.
+  `builder/Generate.hs` loses `runtimeEdges`. A `main` and a task extern needed
+  an edge into `Scheduler` and `Platform` only because the runtime was kernel
+  code, and the REPL's edge to `Debug` is the one left.
+
+### SO24.3 · What deleting the files found
+
+**Record update was reaching `Utils.js` by accident.** The first corpus run had
+two failures, `node-filepath` and `node-filehandle-metadata`, with
+`ReferenceError: _Utils_update is not defined`. The backend writes
+`_Utils_update(...)` for every `{ r | f = v }`, and no link edge made `Utils.js`
+reachable for it. A program got the file because `Scheduler.js` imported
+`Platform.js`, which imported `Debug.js`, which imports `Dict` and `Set`, whose
+Geng code reaches `Utils` through `Basics`' `Ord` and `Eq` instances. A program
+that used no such instance itself had no other way to it.
+`m1b-extern.md` §H18.3 had registered that record update needed a home.
+
+- **D288** — **Record update is `_Record_update`, a helper the backend emits in
+  every program**, and `Utils.js` loses `_Utils_update`. It is 12 lines. An edge
+  from every binding that updates a record would have needed a walk of Core
+  for a function that has nothing to do with the kernel.
+
+The backend emits two other kernel names, `_Utils_cmp` and `_Utils_ap`, and
+both sit behind the rows §H18.4 found unreachable. `Utils.js` no longer
+defines `_Utils_ap` at all, so either row would fail at run time if reached.
+That is registered with §H18.4's dead rows rather than fixed here.
+
+**Programs link less again.** The same import chain put `Dict` and `Set`, which
+`Debug.js` imports, into every program. Over the 112 link goldens, linked
+bindings fall from 15,593 to 13,620: `bracket-nested` from 56 to 27, with its
+kernels from `Scheduler`, `Utils`, `Debug` and `Platform` to `Utils` alone.
+
+**`node` has no kernel code.** D284 removed `Sqlite`, `Sqlite.Decode`,
+`Sqlite.Encode`, `Sqlite.js` and the integration test. `FilePath.js`, 90 lines,
+went with them, since `Sqlite.js` was the only file that imported it.
+`core`'s kernel is now `Basics.js`, `Bitwise.js`, `Debug.js`, `Math.js` and
+`Utils.js`, 487 lines, which are §H18's A9 and its four leftovers.
+
+| | removed |
+|---|---|
+| `core` | `Scheduler.js` 517 lines, `Platform.js` 159, `_Utils_update` 15; `Task.gren`, `Process.gren` and `Task.Internal` lose 29 lines and gain 16 |
+| `node` | 974 lines: `Sqlite` 690 lines of Geng, `Sqlite.js` 193, `FilePath.js` 90 |
+| compiler | `runtimeEdges`, and `taskHelpers` (501 lines of JavaScript), `exportHelpers` and `recordHelpers` are added |
+
+### SO24.4 · What checked it
+
+- **`cabal test`**: 385 examples, no failures. `Core.PrimSpec` pins 170
+  primitives and the three appended codes, 167 to 169, and
+  `Canonicalize.PrimSpec` pins the ten types and `task_finally`'s absence.
+- **The bootstrap.** The old `app` built the CLI through the new backend, and
+  the new `app` built itself byte for byte, twice: once more after `node`'s
+  `Ext/Node.js` comment, which still named `_Scheduler_mainEnd`, was
+  corrected.
+- **`compiler-node`'s integration tests**, built by the fork: 10 of 10. They
+  hold `FileSystem.Lock.withLock`, which is `Task.race` inside `Task.bracket`.
+- **The gates**, 8 of 8. The first run passed `run.py` (930 case-runs, 805
+  pass, 33 diverge, 92 skip, the same as 8a), `repl.py` with its recordings
+  unchanged, `cache.py`, `spike.py` and `proto.py`. It failed three for
+  reasons 8b expected, and each passed on a re-run once they were dealt with:
+  - `wire.py` held the out-of-range primitive at 167 in a second place, the
+    generated codec's expected message. `core-wire`'s documentation still said
+    166 entries, which had been stale since D233.
+  - `core-golden` and `fmt` failed on 113 goldens, which were updated.
+    `deps.sha256` moves `Task` and `Process` and loses the three `Sqlite` rows,
+    and no other module's Core moved. All 112 link goldens lose `Scheduler`,
+    `Platform` and `Debug`, and those whose programs do not use `Dict` or `Set`
+    themselves lose the bindings `Debug.js` had imported. `Utils` stays in 105
+    of them and `Basics` in 101.
+  `wire.py` reads 197 modules, three fewer.
+- **Before that, the corpus found D288.** The first build failed two `node`
+  cases on `_Utils_update`, as §SO24.3 says, and both pass with the helper.
+
+### SO24.5 · `bench/tasks`
+
+`bench/tasks` built by 8a's compiler and sources and by 8b's, five runs of
+each, alternating, `--optimize`. Medians, with the range:
+
+| shape | 8a, ms | 8b, ms |
+|---|---|---|
+| `andThen` chain, 3,000,000 | 81 (79–84) | 80 (79–85) |
+| `concurrent`, 100,000 | 45 (43–50) | 45 (43–48) |
+| `map2` left fold, 300,000 | 451 (438–509) | 561 (520–586) |
+| `sequence`, 100,000 | 41 (37–43) | 38 (38–41) |
+
+**`map2` is about a fifth slower, and the cause is not found.** The emitted call
+site is a direct `_TaskPrim_map2(add, acc, _TaskPrim_succeed(i))`, and the
+helper's body is the kernel's. Three things were measured:
+
+- Patching 8b's output back to the kernel's shortened property names (`a`, `b`,
+  `c` for `value`, `callback`, `task`) changed nothing: 495–555 ms.
+- With a 64 MB young generation (`--max-semi-space-size=64`), both builds took
+  873–990 ms and the gap closed.
+- Under `--cpu-prof`, the whole program took 798 ms on 8a and 826 on 8b. The
+  collector's share was 480 and 364 ms, and anonymous closures' 127 and 246 ms.
+
+So the difference is in how this shape's allocation meets the collector, and not
+in the step. The shape builds 300,000 nested two-child scopes, which no program
+in the tree does. It is registered rather than chased further.

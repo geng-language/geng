@@ -951,7 +951,9 @@ He asked first whether Gren's `Sqlite` was still in development. Checked
   value across, since `HttpClient` can decode a response from its text.
   Deleting the splicer at the end of item 4 needs `Sqlite` either ported
   against a released API or removed from the fork's `node`, and that choice is
-  registered in `open-items.md` rather than made now.
+  registered in `open-items.md` rather than made now. *Made by D284
+  (`m1b-source.md` §SO22.9): removed at §SO24, with `FilePath.js`, which only
+  `Sqlite.js` used, and porting it waits for an upstream release.*
 
 The census's first defect is still on upstream `main`: the kernel reads the
 option `enableForeignKeyConstraints` from the misspelled field
@@ -1265,8 +1267,8 @@ delete**:
 
 | file | lines | what is in it | whose |
 |---|---|---|---|
-| `Platform.js` | 739 | the effect-manager runtime, ports, `worker`, `export` | **item 4** |
-| `Scheduler.js` | 430 | the `Task` scheduler and process table | **item 4** |
+| `Platform.js` | 739 | the effect-manager runtime, ports, `worker`, `export` | **item 4** — *deleted at `m1b-source.md` §SO24 (D285): `export` is emitted by the backend* |
+| `Scheduler.js` | 430 | the `Task` scheduler and process table | **item 4** — *deleted at §SO24 (D246): the scheduler is emitted by the backend* |
 | `Debug.js` | 342 | `_Debug_log`, and the `inspect`-shaped walker the REPL prints with | see §H18.3 |
 | `Utils.js` | 79 | `_Utils_compare`, `_Utils_update`, `_Utils_identical` | see §H18.3 |
 | `Math.js` | 44 | π, e, the float bounds and the transcendentals | **A9**, the fdlibm port |

@@ -518,13 +518,13 @@ is **deleted** by decisions already made:
 | file | lines | fate |
 |---|---|---|
 | `Crypto.js` | 905 | leaves `core` for the `geng/crypto` package (P1) |
-| `Platform.js` | 615 | roughly two-thirds deleted with effect managers (P3); the rest is the JS runtime's private business |
+| `Platform.js` | 615 | roughly two-thirds deleted with effect managers (P3); the rest is the JS runtime's private business. **Deleted 2026-09-16** (`m1b-source.md` §SO24, D285): the export is a helper the backend emits |
 | `Json.js` | 431 | candidate to become ordinary portable Geng source. **Deleted 2026-09-15** (`m1b-json.md` §O12, D212–D221): `Json.Decode` and `Json.Encode` are Geng over `Json.Value`'s tree, and `Platform.js` walks host values into and out of it |
 | `Debug.js` | 318 | mostly deleted — the `toString` walker dies with D10 |
 | `Stream.js` | 290 | leaves `core` for the `geng/stream` package (P1) |
 | `String.js` | 275 | **becomes backend intrinsics** behind `core.md` C13's `str_*` primitives (D73), reduced by D8 dropping the `*Units` family |
 | `Array.js` | 247 | **becomes backend intrinsics** — the `arr_*` and `tr_*` primitives for `Array` and the C7 transient |
-| `Scheduler.js` | 212 | the JS runtime's `Task` interpreter; private, not a language contract. Its mailbox and `RECEIVE` node are what implement `Source` (F4) |
+| `Scheduler.js` | 212 | the JS runtime's `Task` interpreter; private, not a language contract. Its mailbox and `RECEIVE` node are what implement `Source` (F4). **Deleted 2026-09-16** (`m1b-source.md` §SO24, D246): the interpreter is helpers the JS backend emits, behind the `task_` primitives |
 | `Utils.js` | 182 | deleted — `_Utils_eq` and `cmp` die with the runtime type walk (D10). **Half done**: `_Utils_eq` is gone (D142, `m1b-classes.md` §G40), `_Utils_cmp` is not |
 | `Bytes.js` | 175 | **becomes backend intrinsics** behind the `bytes_*` primitives |
 | `Regex.js` | 88 | leaves `core` for the `geng/regex` package (P1). **Deleted 2026-09-13** (`m1b-str.md` §T23, D165); the package is not written |
