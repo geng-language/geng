@@ -22,8 +22,8 @@ top of it, in three layers:
     no `.proto` can state. A required submessage is present, a `oneof` has a
     member, the three tables hold D92–D94's order and every index into them
     points at an entry, the file table is in key order (rule 4), a span's
-    deltas resolve to positions (D95), and `Main`, `Manager`, `Crash` and
-    `EPrim` hold C19's, C17's, C12's and C13's rules.
+    deltas resolve to positions (D95), and `Main`, `Crash` and `EPrim` hold
+    C19's, C12's and C13's rules.
 
 The value `read` gives back is the generated one, with every index still an
 index: what Core becomes as a Geng value is M2's to decide, and this only
@@ -105,10 +105,10 @@ type Table
     strictly after the one before it in its table's order.
   - `NotAPosition`: a span coordinate whose delta resolves outside 0 to
     2^32 - 1.
-  - `ProgramWithoutFlags`, `FlagsWithoutProgram`: `Main.flags` is present
-    exactly when the kind is `MAIN_KIND_PROGRAM` (C19).
-  - `MapNotForKind`: `Manager.cmd_map` is present exactly for a CMD or FX
-    manager, and `sub_map` for SUB or FX (C17). The path says which.
+  - `NoSuchMainKind`: a `Main` whose kind is not `MAIN_KIND_TASK`, the one
+    kind left (C19, `m1b-source.md` §SO19). A value the schema does not name
+    is `canonical`'s refusal, so what reaches this is 0, which proto3 will not
+    let the schema reserve.
   - `TodoWithoutMessage`, `MessageWithoutTodo`: `Crash.todo` is present
     exactly when the kind is `CRASH_KIND_TODO`.
   - `NoSuchPrim`: an `EPrim.op` past `Core.Prim.allPrims`, which has 166
@@ -130,9 +130,7 @@ type Rule
     | EmptyString
     | NotAscending
     | NotAPosition Int64
-    | ProgramWithoutFlags
-    | FlagsWithoutProgram
-    | MapNotForKind
+    | NoSuchMainKind Int
     | TodoWithoutMessage
     | MessageWithoutTodo
     | NoSuchPrim UInt32
@@ -505,8 +503,6 @@ moduleCheck (V5.Module m) =
         , \_ -> each "defs" bind withTypes m.defs
         , \_ -> each "defs_rec" (\c (V5.RecGroup r) -> each "names" nameAt c r.names) withTypes m.defsRec
         , \_ -> each "exports" nameAt withTypes m.exports
-        , \_ -> optional "manager" manager withTypes m.manager
-        , \_ -> each "ports" portDecl withTypes m.ports
         , \_ -> optional "main" mainDecl withTypes m.main
         , \_ -> each "externs" externDecl withTypes m.externs
         , \_ -> each "externs" (externBody (Array.mapAndKeepJust bindName m.defs)) withTypes m.externs
@@ -783,88 +779,18 @@ instanceDecl ctx (V5.InstanceDecl d) =
         ]
 
 
-{-| C17. The indices first, as the Haskell reader reads them, then the rule. -}
-manager : Ctx -> V5.Manager -> Check
-manager ctx (V5.Manager g) =
-    let
-        wantsCmd =
-            g.kind /= V5.ManagerKindSub
-
-        wantsSub =
-            g.kind /= V5.ManagerKindCmd
-
-        present field =
-            field /= Nothing
-    in
-    steps
-        [ \_ -> each "entries" nameAt ctx g.entries
-        , \_ -> name_ "init" ctx g.init
-        , \_ -> name_ "on_effects" ctx g.onEffects
-        , \_ -> name_ "on_self_msg" ctx g.onSelfMsg
-        , \_ -> optional "cmd_map" nameAt ctx g.cmdMap
-        , \_ -> optional "sub_map" nameAt ctx g.subMap
-        , \_ ->
-            if wantsCmd /= present g.cmdMap then
-                fail (at "cmd_map" ctx) MapNotForKind
-
-            else if wantsSub /= present g.subMap then
-                fail (at "sub_map" ctx) MapNotForKind
-
-            else
-                ok
-        ]
-
-
-portDecl : Ctx -> V5.Port -> Check
-portDecl ctx (V5.Port p) =
-    steps
-        [ \_ -> required "binder" binder ctx p.binder
-        , \_ ->
-            required "flow"
-                (\c (V5.PortFlow f) ->
-                    oneof "flow"
-                        (\m member ->
-                            when member is
-                                V5.PortFlow_Outgoing converter_ ->
-                                    converter (at "outgoing" m) converter_
-
-                                V5.PortFlow_Incoming converter_ ->
-                                    converter (at "incoming" m) converter_
-
-                                V5.PortFlow_Task (V5.PortTask t) ->
-                                    steps
-                                        [ \_ -> optional "task.input" converter m t.input
-                                        , \_ -> required "task.payload" converter m t.payload
-                                        ]
-                        )
-                        c
-                        f.flow
-                )
-                ctx
-                p.flow
-        ]
-
-
-converter : Ctx -> V5.Converter -> Check
-converter ctx (V5.Converter c) =
-    required "code" expr ctx c.code
-
-
-{-| C19. The converter first, as the Haskell reader reads it, then the rule. -}
+{-| C19. -}
 mainDecl : Ctx -> V5.Main -> Check
 mainDecl ctx (V5.Main m) =
-    steps
-        [ \_ -> optional "flags" converter ctx m.flags
-        , \_ ->
-            if m.kind == V5.MainKindProgram && m.flags == Nothing then
-                fail ctx ProgramWithoutFlags
+    when m.kind is
+        V5.MainKindTask ->
+            ok
 
-            else if m.kind /= V5.MainKindProgram && m.flags /= Nothing then
-                fail ctx FlagsWithoutProgram
+        V5.MainKindUnspecified ->
+            fail ctx (NoSuchMainKind 0)
 
-            else
-                ok
-        ]
+        V5.MainKind_Unrecognized n ->
+            fail ctx (NoSuchMainKind n)
 
 
 {-| D222: an extern has a body exactly when a binding has its name. The names

@@ -502,6 +502,10 @@ class GengHaskell(GrenJsTarget):
                 # §SO16): `Random.generate` and `seedFromEntropy`, and
                 # `ChildProcess.spawn` answering a `Child`. Stock's are `Cmd`s.
                 "commands-as-tasks",
+                # `Platform`, `Cmd` and `Sub` are gone, and with them effect
+                # managers, ports and every `main` but a task (m1b-source.md
+                # §SO19). Stock has all of them.
+                "no-platform",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

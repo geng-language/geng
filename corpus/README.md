@@ -54,7 +54,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 |---|---|---|
 | `reject/polymorphic-recursion` | D9 | rejected, error text recorded |
 | `reject/main-bad-type` | C19, D85 | rejected, error text recorded |
-| `reject/main-bad-flags` | C19, D85 | rejected, error text recorded |
+| `reject/platform-worker` | D271, D273, D278 | stock compiles it, so it needs `no-platform` and stock skips it |
 | `reject/main-in-a-cycle` | C19, D85 | rejected, error text recorded |
 | `reject/class-third-party` | `classes.md` §8.3, §8.4 | rejected — but as a parse error, since `class` is an ordinary identifier there |
 | `reject/higher-kinded-class` | `classes.md` §5, §8.3 | rejected — likewise |

@@ -4115,7 +4115,20 @@ referenced rather than repeated.
       `defineProgram` line. 6a is built (§SO18, D268–D270): the CLI, the
       harness's codec and 32 benchmark programs are task mains, `Node.exit`
       is a task, and `FileSystem.Lock` is `withLock`, which found a stock
-      defect in the old `Lock`. Next: 6b, once §SO17.4 is answered.*
+      defect in the old `Lock`. §SO17.4 was answered as its leanings (D271–D277),
+      and 6b is built (§SO19): `Platform`, `Cmd` and `Sub` are gone, and with
+      them `Task`'s manager, `Node`'s program API, managers, ports and every
+      `main` but a task, through the compiler, the schema and both readers.
+      Next: 6c, the syntax.*
+- [ ] **Upstream's own test runners are `Program`s on published packages**
+      (D276, `m1b-source.md` §SO19). `core/integration_tests`,
+      `node/integration-tests/*`, `compiler-common/tests`, `compiler-node/tests`,
+      `gilramir/gren-format`'s tests and `gren-format-lib/tests` are built by
+      stock against published `core` 7.4.x and `test-runner-node`, and none of
+      them could have been built by the fork since D131; after §SO19 they also
+      name `Platform`, which the fork has no more. No gate runs any of them.
+      Answered when the packages are extracted (D174 step 2), together with the
+      two suite items above and the port of `gren-lang/test`.
 - [ ] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two
@@ -4134,6 +4147,13 @@ referenced rather than repeated.
 
 Allowed to run beside M2 rather than before it: the three package ports (D23),
 fdlibm (A9), and `geng/regex`'s survey.
+
+Registered and not scheduled: **TEA as a library, with the browser package**
+(D271, `m1b-source.md` §SO19). `Node.defineProgram` was deleted rather than
+rebuilt on tasks, since nothing on node used the architecture; `Browser.sandbox`
+and its siblings are where it is the point, and `state-of-geng.md` §5.3
+sketches it over `Source`. It needs a command type of its own, which is a design
+to check against a browser program, not a node one.
 
 ### M2 — the BEAM survey
 

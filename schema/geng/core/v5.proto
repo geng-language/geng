@@ -348,10 +348,13 @@ message Module {
   // backend that needs to emit them together can.
   repeated RecGroup defs_rec = 10;
   repeated uint32 exports = 11;
-  // The `effect module` manager this module declares, if it declares one.
-  // Absent once `portable-core.md` P3 lands.
-  optional Manager manager = 12;
-  repeated Port ports = 13;
+  // Tags 12 and 13 were `manager` and `ports`, C17's and C18's declarations of
+  // an `effect module`'s manager and a module's `port`s. Both left with
+  // `Platform`, `Cmd` and `Sub` (`m1b-source.md` §SO19, D274), and the tags are
+  // reserved rather than the schema renumbered, as tag 9 of `Literal` was: the
+  // only readers and writers are this tree's, so the version stays 5.
+  reserved 12, 13;
+  reserved "manager", "ports";
   optional Main main = 14;
   // The `@extern` declarations the module makes, sorted by binder name (D196).
   // A pure addition at an unused tag, so still version 5 by this file's rule.
@@ -366,78 +369,26 @@ message RecGroup {
 //
 // `main` is an ordinary binding and stays one; what is *not* a value is what a
 // runtime does with it, which depends on the binding's type and not its body.
-// `flags` is present exactly when `kind` is `MAIN_KIND_PROGRAM` — the decoder
-// enforces it — and is the same converter a port's payload gets.
+// D72 makes a `main` a `Task Never {}` on every executing runtime, and the
+// other three kinds left with `Platform` (§SO19, D273), so `kind` has one value
+// a reader accepts. Tag 2 was `flags`, the converter a `Program` main's flags
+// were decoded with.
 message Main {
   MainKind kind = 1;
-  optional Converter flags = 2;
+  reserved 2;
+  reserved "flags";
 }
 
 enum MainKind {
-  MAIN_KIND_STRING = 0;   // main : String, on the node platform
-  MAIN_KIND_HTML = 1;     // main : Html msg, on the browser platform
-  MAIN_KIND_PROGRAM = 2;  // main : Program flags model msg
+  // Was MAIN_KIND_STRING, `main : String`. Proto3 requires an enum's first value
+  // to be zero, so this one cannot be reserved; no main has it, and a reader
+  // refuses it.
+  MAIN_KIND_UNSPECIFIED = 0;
+  // 1 was MAIN_KIND_HTML, `main : Html msg`, and 2 was MAIN_KIND_PROGRAM,
+  // `main : Program flags model msg`.
+  reserved 1, 2;
+  reserved "MAIN_KIND_HTML", "MAIN_KIND_PROGRAM";
   MAIN_KIND_TASK = 3;     // main : Task Never {}, on the node platform (D72)
-}
-
-// What an `effect module` declares (C17, D83). Registering a manager is a
-// load-time effect on a runtime's own dictionary, which is not a value any Gren
-// expression computes — so Core names the five functions and the kind, and each
-// backend assembles what its runtime wants. `portable-core.md` P3 deletes the
-// whole construct at M1b.
-//
-// `cmd_map` is present for CMD and FX; `sub_map` for SUB and FX. The decoder
-// enforces both.
-message Manager {
-  ManagerKind kind = 1;
-  repeated uint32 entries = 2;
-  uint32 init = 3;
-  uint32 on_effects = 4;
-  uint32 on_self_msg = 5;
-  optional uint32 cmd_map = 6;
-  optional uint32 sub_map = 7;
-}
-
-enum ManagerKind {
-  MANAGER_KIND_CMD = 0;
-  MANAGER_KIND_SUB = 1;
-  MANAGER_KIND_FX = 2;
-}
-
-// A `port`, as a declaration (C18, D84). The binder's name is also the wire
-// name the runtime registers the port under; they are the same name in the
-// source and there is no second one to carry.
-message Port {
-  Binder binder = 1;
-  PortFlow flow = 2;
-}
-
-message PortFlow {
-  oneof flow {
-    // port foo : Payload -> Cmd msg. The converter encodes.
-    Converter outgoing = 1;
-    // port foo : (Payload -> msg) -> Sub msg. The converter decodes.
-    Converter incoming = 2;
-    PortTask task = 3;
-  }
-}
-
-// port foo : Input -> Task x Payload, or `port foo : Task x Payload` with no
-// input at all. The absent `input` is that distinction, and it is the one place
-// a runtime's own spelling of "absent" would otherwise have had to enter Core —
-// the JS runtime's is a `null` in the argument position, which is not a Gren
-// value.
-message PortTask {
-  optional Converter input = 1;
-  Converter payload = 2;
-}
-
-// How one payload crosses the boundary. `code` is `Basics.identity` when
-// `bytes`, which is what "no conversion" is as an expression — and not dead
-// weight, since a `Bytes` outgoing port really does apply it.
-message Converter {
-  bool bytes = 1;
-  Expr code = 2;
 }
 
 // EXTERNS

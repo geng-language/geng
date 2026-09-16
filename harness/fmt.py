@@ -49,8 +49,10 @@ compiler's error report, which quotes source lines *by number*, so its
 expectation is coupled to its layout — formatting one and demanding the same
 report back would be testing the recording, not the formatter.
 
-Benches get 1 to 3 as well: they have no goldens, but they are the only
-programs here with ports, effect managers and a real flags decoder in them.
+Benches get 1 to 3 as well: they have no goldens. They were also the only
+programs here with ports, effect managers and a real flags decoder in them,
+until those three left with `Platform` and the benchmarks that measured them
+went too (`m1b-source.md` §SO19).
 
 So does `core`'s own source (`m1b-str.md` §T24). §8.3's gate makes every
 corpus case third-party, so no corpus source may declare a class or an

@@ -7,7 +7,6 @@ module Geng.Core.V5 exposing
     , Binds(..)
     , ClassDecl(..)
     , Constraint(..)
-    , Converter(..)
     , Crash(..)
     , CrashKind(..)
     , Ctor(..)
@@ -36,8 +35,6 @@ module Geng.Core.V5 exposing
     , Literal_Literal(..)
     , Main(..)
     , MainKind(..)
-    , Manager(..)
-    , ManagerKind(..)
     , MethodImpl(..)
     , MethodSig(..)
     , Module(..)
@@ -50,10 +47,6 @@ module Geng.Core.V5 exposing
     , PRecord(..)
     , Pattern(..)
     , Pattern_Pattern(..)
-    , Port(..)
-    , PortFlow(..)
-    , PortFlow_Flow(..)
-    , PortTask(..)
     , QualName(..)
     , RecGroup(..)
     , TCon(..)
@@ -72,7 +65,6 @@ module Geng.Core.V5 exposing
     , decodeBinds
     , decodeClassDecl
     , decodeConstraint
-    , decodeConverter
     , decodeCrash
     , decodeCrashKind
     , decodeCtor
@@ -99,8 +91,6 @@ module Geng.Core.V5 exposing
     , decodeLiteral
     , decodeMain
     , decodeMainKind
-    , decodeManager
-    , decodeManagerKind
     , decodeMethodImpl
     , decodeMethodSig
     , decodeModule
@@ -112,9 +102,6 @@ module Geng.Core.V5 exposing
     , decodePCtor
     , decodePRecord
     , decodePattern
-    , decodePort
-    , decodePortFlow
-    , decodePortTask
     , decodeQualName
     , decodeRecGroup
     , decodeTCon
@@ -132,7 +119,6 @@ module Geng.Core.V5 exposing
     , defaultBinds
     , defaultClassDecl
     , defaultConstraint
-    , defaultConverter
     , defaultCrash
     , defaultCtor
     , defaultDataDecl
@@ -156,7 +142,6 @@ module Geng.Core.V5 exposing
     , defaultInstanceDecl
     , defaultLiteral
     , defaultMain
-    , defaultManager
     , defaultMethodImpl
     , defaultMethodSig
     , defaultModule
@@ -166,9 +151,6 @@ module Geng.Core.V5 exposing
     , defaultPCtor
     , defaultPRecord
     , defaultPattern
-    , defaultPort
-    , defaultPortFlow
-    , defaultPortTask
     , defaultQualName
     , defaultRecGroup
     , defaultTCon
@@ -185,7 +167,6 @@ module Geng.Core.V5 exposing
     , encodeBinds
     , encodeClassDecl
     , encodeConstraint
-    , encodeConverter
     , encodeCrash
     , encodeCrashKind
     , encodeCtor
@@ -212,8 +193,6 @@ module Geng.Core.V5 exposing
     , encodeLiteral
     , encodeMain
     , encodeMainKind
-    , encodeManager
-    , encodeManagerKind
     , encodeMethodImpl
     , encodeMethodSig
     , encodeModule
@@ -225,9 +204,6 @@ module Geng.Core.V5 exposing
     , encodePCtor
     , encodePRecord
     , encodePattern
-    , encodePort
-    , encodePortFlow
-    , encodePortTask
     , encodeQualName
     , encodeRecGroup
     , encodeTCon
@@ -370,9 +346,7 @@ encodeOrigin =
 
 
 type MainKind
-    = MainKindString
-    | MainKindHtml
-    | MainKindProgram
+    = MainKindUnspecified
     | MainKindTask
     | MainKind_Unrecognized Basics.Int
 
@@ -383,13 +357,7 @@ decodeMainKind =
         (\n ->
             when n is
                 0 ->
-                    Maybe.Just MainKindString
-
-                1 ->
-                    Maybe.Just MainKindHtml
-
-                2 ->
-                    Maybe.Just MainKindProgram
+                    Maybe.Just MainKindUnspecified
 
                 3 ->
                     Maybe.Just MainKindTask
@@ -405,65 +373,13 @@ encodeMainKind =
     Protobuf.Encode.enum
         (\e ->
             when e is
-                MainKindString ->
+                MainKindUnspecified ->
                     0
-
-                MainKindHtml ->
-                    1
-
-                MainKindProgram ->
-                    2
 
                 MainKindTask ->
                     3
 
                 MainKind_Unrecognized n ->
-                    n
-        )
-
-
-type ManagerKind
-    = ManagerKindCmd
-    | ManagerKindSub
-    | ManagerKindFx
-    | ManagerKind_Unrecognized Basics.Int
-
-
-decodeManagerKind : Protobuf.Decode.Decoder ManagerKind
-decodeManagerKind =
-    Protobuf.Decode.enum
-        (\n ->
-            when n is
-                0 ->
-                    Maybe.Just ManagerKindCmd
-
-                1 ->
-                    Maybe.Just ManagerKindSub
-
-                2 ->
-                    Maybe.Just ManagerKindFx
-
-                _ ->
-                    Maybe.Nothing
-        )
-        ManagerKind_Unrecognized
-
-
-encodeManagerKind : Protobuf.Encode.Encoder ManagerKind
-encodeManagerKind =
-    Protobuf.Encode.enum
-        (\e ->
-            when e is
-                ManagerKindCmd ->
-                    0
-
-                ManagerKindSub ->
-                    1
-
-                ManagerKindFx ->
-                    2
-
-                ManagerKind_Unrecognized n ->
                     n
         )
 
@@ -1514,8 +1430,6 @@ type Module
         , defs : Array.Array Bind
         , defsRec : Array.Array RecGroup
         , exports : Array.Array Basics.UInt32
-        , manager : Maybe.Maybe Manager
-        , ports : Array.Array Port
         , main : Maybe.Maybe Main
         , externs : Array.Array Extern
         , unknown_fields : Array.Array Protobuf.Unknown.Field
@@ -1536,8 +1450,6 @@ defaultModule =
         , defs = []
         , defsRec = []
         , exports = []
-        , manager = Maybe.Nothing
-        , ports = []
         , main = Maybe.Nothing
         , externs = []
         , unknown_fields = []
@@ -1584,12 +1496,6 @@ decodeModule =
                     11 ->
                         Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Module m) -> m.exports) (\v (Module m) -> Module { m | exports = v }))
 
-                    12 ->
-                        Maybe.Just (Protobuf.Decode.merge decodeManager (\(Module m) -> m.manager) (\v (Module m) -> Module { m | manager = Maybe.Just v }))
-
-                    13 ->
-                        Maybe.Just (Protobuf.Decode.repeated decodePort (\(Module m) -> m.ports) (\v (Module m) -> Module { m | ports = v }))
-
                     14 ->
                         Maybe.Just (Protobuf.Decode.merge decodeMain (\(Module m) -> m.main) (\v (Module m) -> Module { m | main = Maybe.Just v }))
 
@@ -1617,8 +1523,6 @@ encodeModule =
             , Protobuf.Encode.repeated encodeBind 9 m.defs
             , Protobuf.Encode.repeated encodeRecGroup 10 m.defsRec
             , Protobuf.Encode.repeated Protobuf.Encode.uint32 11 m.exports
-            , Protobuf.Encode.optional encodeManager 12 m.manager
-            , Protobuf.Encode.repeated encodePort 13 m.ports
             , Protobuf.Encode.optional encodeMain 14 m.main
             , Protobuf.Encode.repeated encodeExtern 15 m.externs
             , Protobuf.Encode.unknown m.unknown_fields
@@ -1670,7 +1574,6 @@ encodeRecGroup =
 type Main
     = Main
         { kind : MainKind
-        , flags : Maybe.Maybe Converter
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -1678,8 +1581,7 @@ type Main
 defaultMain : Main
 defaultMain =
     Main
-        { kind = MainKindString
-        , flags = Maybe.Nothing
+        { kind = MainKindUnspecified
         , unknown_fields = []
         }
 
@@ -1694,9 +1596,6 @@ decodeMain =
                     1 ->
                         Maybe.Just (Protobuf.Decode.field decodeMainKind (\v (Main m) -> Main { m | kind = v }))
 
-                    2 ->
-                        Maybe.Just (Protobuf.Decode.merge decodeConverter (\(Main m) -> m.flags) (\v (Main m) -> Main { m | flags = Maybe.Just v }))
-
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Main m) -> Main { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -1708,334 +1607,6 @@ encodeMain =
     Protobuf.Encode.message
         (\(Main m) ->
             [ Protobuf.Encode.field encodeMainKind 1 m.kind
-            , Protobuf.Encode.optional encodeConverter 2 m.flags
-            , Protobuf.Encode.unknown m.unknown_fields
-            ]
-        )
-
-
-type Manager
-    = Manager
-        { kind : ManagerKind
-        , entries : Array.Array Basics.UInt32
-        , init : Basics.UInt32
-        , onEffects : Basics.UInt32
-        , onSelfMsg : Basics.UInt32
-        , cmdMap : Maybe.Maybe Basics.UInt32
-        , subMap : Maybe.Maybe Basics.UInt32
-        , unknown_fields : Array.Array Protobuf.Unknown.Field
-        }
-
-
-defaultManager : Manager
-defaultManager =
-    Manager
-        { kind = ManagerKindCmd
-        , entries = []
-        , init = 0
-        , onEffects = 0
-        , onSelfMsg = 0
-        , cmdMap = Maybe.Nothing
-        , subMap = Maybe.Nothing
-        , unknown_fields = []
-        }
-
-
-decodeManager : Protobuf.Decode.Decoder Manager
-decodeManager =
-    Protobuf.Decode.message
-        { default = defaultManager
-        , field =
-            \number ->
-                when number is
-                    1 ->
-                        Maybe.Just (Protobuf.Decode.field decodeManagerKind (\v (Manager m) -> Manager { m | kind = v }))
-
-                    2 ->
-                        Maybe.Just (Protobuf.Decode.repeated Protobuf.Decode.uint32 (\(Manager m) -> m.entries) (\v (Manager m) -> Manager { m | entries = v }))
-
-                    3 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Manager m) -> Manager { m | init = v }))
-
-                    4 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Manager m) -> Manager { m | onEffects = v }))
-
-                    5 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (Manager m) -> Manager { m | onSelfMsg = v }))
-
-                    6 ->
-                        Maybe.Just (Protobuf.Decode.optional Protobuf.Decode.uint32 (\v (Manager m) -> Manager { m | cmdMap = Maybe.Just v }))
-
-                    7 ->
-                        Maybe.Just (Protobuf.Decode.optional Protobuf.Decode.uint32 (\v (Manager m) -> Manager { m | subMap = Maybe.Just v }))
-
-                    _ ->
-                        Maybe.Nothing
-        , unknown = \u (Manager m) -> Manager { m | unknown_fields = Array.pushLast u m.unknown_fields }
-        }
-
-
-encodeManager : Protobuf.Encode.Encoder Manager
-encodeManager =
-    Protobuf.Encode.message
-        (\(Manager m) ->
-            [ Protobuf.Encode.field encodeManagerKind 1 m.kind
-            , Protobuf.Encode.repeated Protobuf.Encode.uint32 2 m.entries
-            , Protobuf.Encode.field Protobuf.Encode.uint32 3 m.init
-            , Protobuf.Encode.field Protobuf.Encode.uint32 4 m.onEffects
-            , Protobuf.Encode.field Protobuf.Encode.uint32 5 m.onSelfMsg
-            , Protobuf.Encode.optional Protobuf.Encode.uint32 6 m.cmdMap
-            , Protobuf.Encode.optional Protobuf.Encode.uint32 7 m.subMap
-            , Protobuf.Encode.unknown m.unknown_fields
-            ]
-        )
-
-
-type Port
-    = Port
-        { binder : Maybe.Maybe Binder
-        , flow : Maybe.Maybe PortFlow
-        , unknown_fields : Array.Array Protobuf.Unknown.Field
-        }
-
-
-defaultPort : Port
-defaultPort =
-    Port
-        { binder = Maybe.Nothing
-        , flow = Maybe.Nothing
-        , unknown_fields = []
-        }
-
-
-decodePort : Protobuf.Decode.Decoder Port
-decodePort =
-    Protobuf.Decode.message
-        { default = defaultPort
-        , field =
-            \number ->
-                when number is
-                    1 ->
-                        Maybe.Just (Protobuf.Decode.merge decodeBinder (\(Port m) -> m.binder) (\v (Port m) -> Port { m | binder = Maybe.Just v }))
-
-                    2 ->
-                        Maybe.Just (Protobuf.Decode.merge decodePortFlow (\(Port m) -> m.flow) (\v (Port m) -> Port { m | flow = Maybe.Just v }))
-
-                    _ ->
-                        Maybe.Nothing
-        , unknown = \u (Port m) -> Port { m | unknown_fields = Array.pushLast u m.unknown_fields }
-        }
-
-
-encodePort : Protobuf.Encode.Encoder Port
-encodePort =
-    Protobuf.Encode.message
-        (\(Port m) ->
-            [ Protobuf.Encode.optional encodeBinder 1 m.binder
-            , Protobuf.Encode.optional encodePortFlow 2 m.flow
-            , Protobuf.Encode.unknown m.unknown_fields
-            ]
-        )
-
-
-type PortFlow
-    = PortFlow
-        { flow : Maybe.Maybe PortFlow_Flow
-        , unknown_fields : Array.Array Protobuf.Unknown.Field
-        }
-
-
-type PortFlow_Flow
-    = PortFlow_Outgoing Converter
-    | PortFlow_Incoming Converter
-    | PortFlow_Task PortTask
-
-
-defaultPortFlow : PortFlow
-defaultPortFlow =
-    PortFlow
-        { flow = Maybe.Nothing
-        , unknown_fields = []
-        }
-
-
-decodePortFlow : Protobuf.Decode.Decoder PortFlow
-decodePortFlow =
-    Protobuf.Decode.message
-        { default = defaultPortFlow
-        , field =
-            \number ->
-                when number is
-                    1 ->
-                        Maybe.Just
-                            (Protobuf.Decode.oneof 0
-                                (Protobuf.Decode.merge decodeConverter
-                                    (\(PortFlow m) ->
-                                        when m.flow is
-                                            Maybe.Just (PortFlow_Outgoing v) ->
-                                                Maybe.Just v
-
-                                            _ ->
-                                                Maybe.Nothing
-                                    )
-                                    (\v (PortFlow m) -> PortFlow { m | flow = Maybe.Just (PortFlow_Outgoing v) })
-                                )
-                            )
-
-                    2 ->
-                        Maybe.Just
-                            (Protobuf.Decode.oneof 0
-                                (Protobuf.Decode.merge decodeConverter
-                                    (\(PortFlow m) ->
-                                        when m.flow is
-                                            Maybe.Just (PortFlow_Incoming v) ->
-                                                Maybe.Just v
-
-                                            _ ->
-                                                Maybe.Nothing
-                                    )
-                                    (\v (PortFlow m) -> PortFlow { m | flow = Maybe.Just (PortFlow_Incoming v) })
-                                )
-                            )
-
-                    3 ->
-                        Maybe.Just
-                            (Protobuf.Decode.oneof 0
-                                (Protobuf.Decode.merge decodePortTask
-                                    (\(PortFlow m) ->
-                                        when m.flow is
-                                            Maybe.Just (PortFlow_Task v) ->
-                                                Maybe.Just v
-
-                                            _ ->
-                                                Maybe.Nothing
-                                    )
-                                    (\v (PortFlow m) -> PortFlow { m | flow = Maybe.Just (PortFlow_Task v) })
-                                )
-                            )
-
-                    _ ->
-                        Maybe.Nothing
-        , unknown = \u (PortFlow m) -> PortFlow { m | unknown_fields = Array.pushLast u m.unknown_fields }
-        }
-
-
-encodePortFlow : Protobuf.Encode.Encoder PortFlow
-encodePortFlow =
-    Protobuf.Encode.message
-        (\(PortFlow m) ->
-            [ when m.flow is
-                Maybe.Just (PortFlow_Outgoing v) ->
-                    Protobuf.Encode.always encodeConverter 1 v
-
-                _ ->
-                    Protobuf.Encode.none
-            , when m.flow is
-                Maybe.Just (PortFlow_Incoming v) ->
-                    Protobuf.Encode.always encodeConverter 2 v
-
-                _ ->
-                    Protobuf.Encode.none
-            , when m.flow is
-                Maybe.Just (PortFlow_Task v) ->
-                    Protobuf.Encode.always encodePortTask 3 v
-
-                _ ->
-                    Protobuf.Encode.none
-            , Protobuf.Encode.unknown m.unknown_fields
-            ]
-        )
-
-
-type PortTask
-    = PortTask
-        { input : Maybe.Maybe Converter
-        , payload : Maybe.Maybe Converter
-        , unknown_fields : Array.Array Protobuf.Unknown.Field
-        }
-
-
-defaultPortTask : PortTask
-defaultPortTask =
-    PortTask
-        { input = Maybe.Nothing
-        , payload = Maybe.Nothing
-        , unknown_fields = []
-        }
-
-
-decodePortTask : Protobuf.Decode.Decoder PortTask
-decodePortTask =
-    Protobuf.Decode.message
-        { default = defaultPortTask
-        , field =
-            \number ->
-                when number is
-                    1 ->
-                        Maybe.Just (Protobuf.Decode.merge decodeConverter (\(PortTask m) -> m.input) (\v (PortTask m) -> PortTask { m | input = Maybe.Just v }))
-
-                    2 ->
-                        Maybe.Just (Protobuf.Decode.merge decodeConverter (\(PortTask m) -> m.payload) (\v (PortTask m) -> PortTask { m | payload = Maybe.Just v }))
-
-                    _ ->
-                        Maybe.Nothing
-        , unknown = \u (PortTask m) -> PortTask { m | unknown_fields = Array.pushLast u m.unknown_fields }
-        }
-
-
-encodePortTask : Protobuf.Encode.Encoder PortTask
-encodePortTask =
-    Protobuf.Encode.message
-        (\(PortTask m) ->
-            [ Protobuf.Encode.optional encodeConverter 1 m.input
-            , Protobuf.Encode.optional encodeConverter 2 m.payload
-            , Protobuf.Encode.unknown m.unknown_fields
-            ]
-        )
-
-
-type Converter
-    = Converter
-        { bytes : Basics.Bool
-        , code : Maybe.Maybe Expr
-        , unknown_fields : Array.Array Protobuf.Unknown.Field
-        }
-
-
-defaultConverter : Converter
-defaultConverter =
-    Converter
-        { bytes = Basics.False
-        , code = Maybe.Nothing
-        , unknown_fields = []
-        }
-
-
-decodeConverter : Protobuf.Decode.Decoder Converter
-decodeConverter =
-    Protobuf.Decode.message
-        { default = defaultConverter
-        , field =
-            \number ->
-                when number is
-                    1 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.bool (\v (Converter m) -> Converter { m | bytes = v }))
-
-                    2 ->
-                        Maybe.Just (Protobuf.Decode.merge decodeExpr (\(Converter m) -> m.code) (\v (Converter m) -> Converter { m | code = Maybe.Just v }))
-
-                    _ ->
-                        Maybe.Nothing
-        , unknown = \u (Converter m) -> Converter { m | unknown_fields = Array.pushLast u m.unknown_fields }
-        }
-
-
-encodeConverter : Protobuf.Encode.Encoder Converter
-encodeConverter =
-    Protobuf.Encode.message
-        (\(Converter m) ->
-            [ Protobuf.Encode.field Protobuf.Encode.bool 1 m.bytes
-            , Protobuf.Encode.optional encodeExpr 2 m.code
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

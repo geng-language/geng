@@ -139,6 +139,13 @@ node's `defineProgram` keep the full Elm Architecture, built on `Task` plus a
 runtime-supplied event loop, and produce a `Task x {}` that never completes.
 Native and `.so` builds use the Task main directly and never see `Cmd` or `Sub`.
 
+*Amended by D271* (`m1b-source.md` §SO19), 2026-09-16: node keeps no TEA.
+`Node.defineProgram` and `defineSimpleProgram` were deleted with `Platform`,
+because the only TEA program in the tree was the CLI, a task program in
+costume, and a library TEA without `Cmd` needs a command type of its own that
+nothing on node could check. TEA as a library is registered with the browser
+package, where the architecture is the point.
+
 ### What this costs, concretely
 
 `gren-beam/docs/concurrency.md` §2 counts **eleven `effect module`
@@ -350,7 +357,7 @@ forbid).
 | runtime | `main` | notes |
 |---|---|---|
 | `browser` | `Task Never {}`, produced by `Browser.element`/`document`/`application` | full TEA in the browser package; never completes |
-| `node` | `Task Never {}`; TEA available via the node package's `defineProgram` | capability tokens acquired in the Task, replacing today's `Init.Task` (`node/src/Init.gren`) |
+| `node` | `Task Never {}`. *Amended by D271:* no TEA; `defineProgram` was deleted in §SO19 | capability tokens acquired in the Task, replacing today's `Init.Task` (`node/src/Init.gren`) |
 | `beam` | `Task Never {}` run inside a `gen_server` under a supervisor in an OTP `application` | OTP shapes reachable through the FFI |
 | `os` | `Task Never {}`, interpreted synchronously (P7) | |
 | `host` | **no `main`** | D15: exported pure functions only; no scheduler, no `Task` executed |

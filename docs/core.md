@@ -958,6 +958,10 @@ the linker's job because that is a fact about Core.
 
 ## C17 · An effect manager is a declaration, not an expression — **DECIDED (D83)**
 
+> **Retired 2026-09-16** (`m1b-source.md` §SO19, D274). Effect managers left with
+> `Platform`, `Cmd` and `Sub`. `Core.Manager` is deleted, and `Module.manager`'s
+> tag 12 is reserved. What follows is the record of what it was.
+
 An `effect module` is the one construct M1a met that Core could not represent as
 code, and it is the reason a linked program had ten dangling names
 (`m1a-js-on-core.md` §J7 counts them, §J11 closes them).
@@ -1008,6 +1012,11 @@ here because M1a's gate is a *linked* program and today's `core` cannot produce
 one without it.
 
 ## C18 · A port is a declaration; its converter is Core — **DECIDED (D84)**
+
+> **Retired 2026-09-16** (`m1b-source.md` §SO19, D272, D274). Ports left with effect
+> managers, and `Core.Port`, `PortFlow` and `Converter` with them. `Module.ports`'
+> tag 13 is reserved. `compiler#387`'s ordering property is held for an
+> argument-less extern now.
 
 A `port` was the last thing M1a's Core could not express. C17 left it
 deliberately — nothing declared one, and P3 deletes the construct at M1b — and
@@ -1092,6 +1101,11 @@ the language and `Core.Lower.Port` goes with them. It is here because M1a's gate
 is a linked program and a linked program with a port in it did not exist.
 
 ## C19 · A module's `main` is a declaration — **DECIDED (D85)**
+
+> **Amended 2026-09-16** (`m1b-source.md` §SO19, D273, D274). One kind is left,
+> `MainTask`. `String`, `Html` and `Program` mains left with `Platform`, and with
+> them the flags converter. The enum's values 1 and 2 and `Main.flags` are
+> reserved, and 0 is `MAIN_KIND_UNSPECIFIED`, which a reader refuses.
 
 The last thing a module could say that Core could not carry, and the smallest.
 

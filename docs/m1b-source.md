@@ -8,7 +8,9 @@ removal (§SO14, D258), the six subscription managers as listeners over a
 D264–D267), all but `Task`'s own, which goes in step 6. Step 6 is surveyed in
 §SO17: three checkpoints, 6a to 6c, and seven questions, one of which reopens
 P8. 6a is built (§SO18, D268–D270): every program the fork builds is a task
-`main`, the CLI included. Step 1 was reviewed 2026-09-16 and steps 4 to 8
+`main`, the CLI included. §SO17.4 was answered as its leanings, and 6b is built (§SO19,
+D271–D278): `Platform`, `Cmd` and `Sub` are gone, and so are effect managers,
+ports and every `main` but a task. Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -1427,3 +1429,163 @@ among the stale documents §SO17 left to 6b.
   by 110 encoded bytes and `COVERAGE.txt` by two `global` nodes and one `app`,
   which is `Node`'s two exits. The first run caught
   `wire-codec` shadowing a name after its conversion.
+
+## SO19 · Step 6b: `Platform`, `Cmd` and `Sub` leave
+
+Built 2026-09-16 (D271–D278; `core`, `node`, the compiler, the schema, the Geng
+reader and the harness).
+
+Gilbert answered §SO17.4 in session the same day, and took all seven leanings,
+the first included. They are D271 to D277. D278 was taken in the building.
+
+### SO19.1 · The decisions
+
+- **D271** (Q1) — **Node keeps no TEA.** `Node.defineProgram`,
+  `defineSimpleProgram`, `startProgram`, `endSimpleProgram`,
+  `endSimpleProgramWithCmd` and the `Program`, `SimpleProgram` and
+  `ProgramConfiguration` types are deleted. `portable-core.md` P3 and P8's
+  table are amended to say so. TEA as a library is registered with the browser
+  package (`open-items.md`), where the architecture is the point and a command
+  type of its own can be checked against real programs.
+- **D272** (Q2) — **Ports leave, all three flows.** Until 6c removes the
+  syntax, the parser still takes `port module` and `effect module`, and the
+  canonicalizer refuses them. A `port` gets a report titled `PORT`, and an
+  `effect module` one titled `EFFECT MODULE`, and each names `@extern` and
+  `Source` as the replacement. The refusal runs before anything else in the
+  module is resolved, so it is the first thing said. Measured once with two
+  throwaway cases (6c adds the real ones): a `port` in a user's module gets
+  `PORT` as written. An `effect module` outside the `gren-lang` organization
+  never reaches the canonicalizer, since the parser already refuses it as
+  `INVALID EFFECT MODULE`, so `EFFECT MODULE` is said only to `core` and
+  `node`. The task-port breakage §SO17.1 found is moot.
+- **D273** (Q3) — **A task is the only `main`.** `Core.Main` has one
+  constructor, `MainTask`, and it stays a type rather than a flag, because the
+  schema's enum is where a later kind would go. `main : String`,
+  `main : Html msg` and `Platform.Program` are `BAD MAIN TYPE` like any other
+  type, and the report lists `Task Never {}` alone (none on `browser`).
+  `BAD FLAGS` is deleted, and so is `node`'s `Node.js` kernel, whose only
+  function was `_Node_log` for `main : String`. `core`'s crash codes 2 to 4
+  (bad flags and the two port crashes) and their `hints/` pages go too. The
+  NO MAIN reports' examples, which imported `Html` and pointed at
+  `Platform#worker`, show a `Console.write` task instead.
+- **D274** (Q4) — **The schema stays version 5.** `Module.manager` (12),
+  `Module.ports` (13) and `Main.flags` (2) are `reserved`, and so are
+  `MAIN_KIND_HTML` and `MAIN_KIND_PROGRAM`. The `Manager`, `ManagerKind`,
+  `Port`, `PortFlow`, `PortTask` and `Converter` messages are deleted.
+  `MAIN_KIND_STRING` was 0, and proto3 does not allow an enum's zero to be
+  reserved, so it is renamed `MAIN_KIND_UNSPECIFIED` and both readers refuse
+  it. The Haskell reader names a reserved field when it finds one (`field 12
+  (manager) was deleted from the schema and is reserved`). Otherwise the tag,
+  which is below `main`'s, would be reported as out of order.
+  **The premise was checked before relying on it:** `Directories.artifactKey`
+  is a fingerprint of the backend executable's path, size and modification
+  time, so every build of the fork has a cache directory of its own. No
+  `.corepb` written before this step can be read by a compiler built after it.
+- **D275** (Q5) — **`Platform.js` keeps its name and two things:** JSON at the
+  host boundary, which `Sqlite.js` uses, and `_Platform_export`. It falls from
+  739 lines to 159. **Found in the building:** the builder finds a kernel file
+  only through an `import`, and the module that imported `Gren.Kernel.Platform`
+  was `Platform.gren`. The first bootstrap therefore produced an `app` that
+  failed at load with `_Platform_export is not defined`, and
+  `build_front_end.sh`'s self-check refused it, which is what the check is for.
+  `Scheduler.js`'s header now imports `Platform`, since `_Scheduler_runMain` is
+  the entry every program goes through.
+- **D276** (Q6) — **Upstream's own test runners are untouched,** and are one
+  open item, to be answered when the packages are extracted (D174 step 2).
+- **D277** (Q7) — **`bench/effect-managers`, `bench/flags` and `bench/ports`
+  are deleted**, since what they measured is gone. `bench/deep-tail-recursion`
+  stays as registered. `harness/core-golden/probe/main-program`, which pinned
+  C19's flags decoder, and `reject/main-bad-flags` (D251) go too.
+- **D278** — **`import Platform`, `Platform.Cmd` or `Platform.Sub` gets its own
+  report, `MODULE REMOVED`.** It says what the three modules were and shows a
+  task `main`. The first run of `reject/platform-worker` answered with stock's
+  `MODULE NOT FOUND` and a typo list: `Random`, `Warm`, `Extern`, `Float32`.
+  `Warm` is the harness workspace's own module, so the recording would have
+  depended on the workspace, and none of the four names helps a program ported
+  from Gren, which is who meets this first.
+
+### SO19.2 · What left
+
+| where | what | lines |
+|---|---|---|
+| `core` | `Platform`, `Platform.Cmd`, `Platform.Sub`; `Task`'s manager and `perform`, `attempt`, `execute`, `executeCmd` (`Task` is a plain module); `Scheduler.js`'s mailbox (`_Scheduler_receive`, the `RECEIVE` step, `__mailbox`, `rawSend`, `send`); `Platform.js` from 739 to 159; hints 2 to 4 | 15 files, −1,168 +36; kernel 1,767 → 1,149 |
+| `node` | the program API (D271); `Gren/Kernel/Node.js`; stale examples in the README and `WebSocketServer` | 6 files, −236 +26; kernel 295 → 283 |
+| compiler | `Can.Effects`, `Port`, `Manager`, `ExportPort`; effect constraints in `Type.Constrain.Module`; `Core.Manager`, `Port`, `PortFlow`, `Converter`; `Core.Lower.Port` (320 lines); managers and ports in the linker, the three passes, `Core.Pretty`, both wire directions and `CoreJS`; `MainString`, `MainHtml`, `MainProgram`; the default imports of `Platform`, `Cmd` and `Sub`; the port and effect errors | 33 files, −2,153 +277 |
+| tests | `ProgramSpec`'s manager (5), port (6) and flags (3) examples; `WireSpec`'s manager and port round-trips | 376 examples pass |
+
+`Process.Id` was an alias of `Platform.ProcessId`, and is now an opaque type
+declared in `Process` itself. `Task.Internal`'s documentation says why the type
+stays where §SO11 put it.
+
+The two load-order examples in `ProgramSpec` were about ports, and they state
+`compiler#387` as a property. They are not deleted but moved to an
+argument-less `Task` extern, which is the same shape of problem: its wrapper is
+built out of the scheduler when it is emitted.
+
+The linker's summary loses its `managers` and `ports` lines. A link golden
+lists its program's mains, kernels, externs and missing names, and nothing else
+could be in the two lines any more.
+
+### SO19.3 · Programs link less than half of what they did
+
+**Every program was linking `Json.Decode`.** `Platform.js` imported it to
+decode a `Program`'s flags, so the decoder and its error printer were reached
+from `_Platform_export`, which every program calls, including a task `main`
+that has no flags. Over the 109 link goldens, reachable bindings fall from
+28,841 to 15,350 (−46.8%). `accept/console-write` falls from 219 to 53, and
+loses `Basics`' kernel, a recursive group and 35 record fields. No Core golden
+moved, since what a module lowers to did not change. `deps.sha256` moved for
+exactly `Platform`, `Platform.Cmd` and `Platform.Sub` (gone), `Process`, `Task`
+and `Node`.
+
+### SO19.4 · The corpus and the readers
+
+- **`reject/platform-worker`**, new, is a `Platform.worker` program. It is
+  recorded for `geng-hs` and needs a new feature, `no-platform`, which stock does
+  not have.
+- **`reject/main-bad-type`**'s recording lists `Task Never {}` alone.
+- **`reject/extern-no-implementation`** declared `main : String`, and now got
+  `BAD MAIN TYPE` in place of the link error it records. §SO17.4 Q3 expected
+  the 29 reject cases with `main : String` to be refused for something else
+  first. That held for 28. This one is refused at link time, after `main` is
+  checked, and its `main` is now `Console.write uses.hash`. Its recording did
+  not move.
+- **`wire.py`'s `out-of-order` file** held an empty `Main`, which is kind 0 and
+  is now refused before the misplaced field is reached. It holds a task `Main`,
+  and the Geng reader's offset for it moves from 13 to 15.
+- **`wire.py`'s malformed files.** `program-without-flags`,
+  `flags-without-program` and `manager-map-for-wrong-kind` tested rules that
+  are gone, and four files replace them. `main-kind-reserved` (kind 2) and
+  `main-kind-unspecified` (kind 0) test the two ways a kind can be wrong. The
+  first was written as a Core-layer refusal on the theory that a protobuf enum
+  is open, and the gate said otherwise: C10's profile refuses a value the
+  schema does not name (`UnrecognizedEnum 2`), so both schema codecs refuse
+  it. Only kind 0, which the schema must name, is the Core layer's alone. `manager-field-reserved` and `main-flags-reserved`
+  are refused by both schema codecs as unknown fields, and by the Haskell reader
+  by name.
+- **`Geng.Core.Wire`**, the Geng reader, loses `ProgramWithoutFlags`,
+  `FlagsWithoutProgram` and `MapNotForKind`, and gains `NoSuchMainKind`.
+  `Geng.Core.V5` is regenerated by `geng protobuf`, 433 lines shorter.
+
+### SO19.5 · What checked it
+
+- **The Haskell tests**, 376 examples, 0 failures.
+- **The bootstrap.** The old `app` built the new `Main` against a `core` with no
+  `Platform`, and the second attempt's `app` built itself byte for byte (the
+  first is D275's).
+- **The upstream drift check** (`scripts/upstream-drift.sh`) listed nothing
+  undecided in `core`, `node` or the compiler.
+- **The gates**, 8 of 8. The first run passed 6 and failed `wire` and `run`
+  on the three findings in §SO19.4. After the fixes, `run.py` ran 900
+  case-runs: 778 pass, 33 diverge and 89 skip. That is one pass fewer and one
+  skip more than §SO18, which is `main-bad-flags` (six passing runs) swapped for
+  `platform-worker` (five passing runs and stock's skip). `core-golden.py`
+  checks 112 items, and every link summary moved as §SO19.3 says, while no
+  module's Core moved. `wire.py` reads 196 distinct modules where it read 199
+  (the three `Platform` modules), and `SIZES.txt` falls by 9,778 encoded
+  bytes. `repl.py`, `fmt.py`, `cache.py` (112 checked), `spike.py` and
+  `proto.py` (31 checked, `V5.gren` included) pass unchanged.
+
+What is left to step 6 is 6c, the syntax: `effect module` and `port` in both
+parsers, `compiler-common`'s AST, `gren-format-lib` and its 69 fixtures, and
+the reserved word. 6c also moves D272's two refusals into the parser.

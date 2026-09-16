@@ -861,7 +861,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
-        # name (4), then an empty Main (14), then an empty RecGroup (10). All
+        # name (4), then a task Main (14), then an empty RecGroup (10). All
         # three are well-formed on their own; only the order is wrong.
         #
         # The direction matters, and it is a property of the sequential reader
@@ -873,7 +873,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         MAGIC
         + bytes([SCHEMA_VERSION])
         + MODULE_NAME_EMPTY
-        + bytes([0x72, 0x00])
+        + bytes([0x72, 0x02, 0x08, 0x03])
         + bytes([0x52, 0x00]),
         "out of order",
         BOTH,
@@ -1102,24 +1102,31 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
-        # C19: a Program main (kind 2) with no flags converter.
-        "program-without-flags",
+        # C19: a main of kind 2, which was MAIN_KIND_PROGRAM until programs
+        # left with `Platform` (m1b-source.md §SO19, D274). The value is
+        # reserved, and C10's profile refuses an enum value the schema does not
+        # name, so both codecs refuse it.
+        "main-kind-reserved",
         MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x02, 0x08, 0x02]),
-        "has no flags converter",
+        "no such main kind: 2",
+        BOTH,
+    ),
+    (
+        # C19: a main with no kind, which is 0, and was MAIN_KIND_STRING. Proto3
+        # will not let an enum's zero be reserved, so this is the Core layer's.
+        "main-kind-unspecified",
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x00]),
+        "no such main kind: 0",
         HASKELL_ONLY,
     ),
     (
-        # C17: a CMD manager (kind 0, absent) with no cmd_map. Its three
-        # required names are the one entry of the name table.
-        "manager-map-for-wrong-kind",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
-        + strings(b"a")
-        + qual_entry(1)
-        + MODULE_NAME_EMPTY
-        + bytes([0x62, 0x06, 0x18, 0x01, 0x20, 0x01, 0x28, 0x01]),
-        "cmd_map is present exactly",
-        HASKELL_ONLY,
+        # An empty `Module.manager` (12), a tag §SO19 deleted and reserved. The
+        # Haskell reader says which field it was, since otherwise its tag, below
+        # `main`'s, reads as out of order.
+        "manager-field-reserved",
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x62, 0x00]),
+        "field 12 (manager) was deleted from the schema and is reserved",
+        BOTH,
     ),
     (
         # A method body that is a Debug.todo crash (kind 0, absent) with no
@@ -1184,17 +1191,12 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
-        # C19 the other way: a String main (kind 0, absent) carrying a flags
-        # converter, whose code is `Expr { type = 1, var = 1 }`.
-        "flags-without-program",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
-        + strings(b"a")
-        + type_var(1)
-        + MODULE_NAME_EMPTY
-        + bytes([0x72, 0x08, 0x12, 0x06, 0x12, 0x04, 0x08, 0x01, 0x38, 0x01]),
-        "only a Program main may carry a flags converter",
-        HASKELL_ONLY,
+        # A task main (kind 3) carrying an empty `Main.flags` (2), the converter
+        # a Program main's flags were decoded with, deleted and reserved (§SO19).
+        "main-flags-reserved",
+        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x04, 0x08, 0x03, 0x12, 0x00]),
+        "field 2 (flags) was deleted from the schema and is reserved",
+        BOTH,
     ),
     (
         # A method body with no type, which is type index 0.
@@ -1249,7 +1251,7 @@ GENG_SAYS = {
     "future-version": "header | header: SchemaVersion 6u64",
     "non-minimal-varint": "header | header: VersionNotMinimal",
     "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 16, wireType = 2 } } | byte 11: UnknownField { number = 16, wireType = 2 }",
-    "out-of-order": "re-encoding differs | { offset = 13, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 13: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
+    "out-of-order": "re-encoding differs | { offset = 15, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 15: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
     "repeated-singular": "re-encoding differs | { offset = 11, rule = NotCanonical (FieldRepeated 4) } | byte 11: NotCanonical (FieldRepeated 4)",
     "present-with-default": "re-encoding differs | { offset = 11, rule = NotCanonical (DefaultWritten 1) } | byte 11: NotCanonical (DefaultWritten 1)",
     "wrong-wire-type": "round-trip | { offset = 9, rule = UnknownField { number = 4, wireType = 0 } } | byte 9: UnknownField { number = 4, wireType = 0 }",
@@ -1274,11 +1276,12 @@ GENG_SAYS = {
     "name-index-zero": f"{CANONICAL} | types[0].type.con.name: NoIndex Names",
     "missing-submessage": f"{CANONICAL} | files[0].name: Missing",
     "file-table-out-of-order": f"{CANONICAL} | files[1]: NotAscending",
-    "program-without-flags": f"{CANONICAL} | main: ProgramWithoutFlags",
-    "manager-map-for-wrong-kind": f"{CANONICAL} | manager.cmd_map: MapNotForKind",
+    "main-kind-reserved": "round-trip | { offset = 14, rule = UnrecognizedEnum 2 } | byte 14: UnrecognizedEnum 2",
+    "main-kind-unspecified": f"{CANONICAL} | main: NoSuchMainKind 0",
+    "manager-field-reserved": "round-trip | { offset = 11, rule = UnknownField { number = 12, wireType = 2 } } | byte 11: UnknownField { number = 12, wireType = 2 }",
     "todo-without-message": f"{CANONICAL} | instances[0].methods[0].body.node.crash: TodoWithoutMessage",
     "message-without-todo": f"{CANONICAL} | instances[0].methods[0].body.node.crash: MessageWithoutTodo",
-    "flags-without-program": f"{CANONICAL} | main: FlagsWithoutProgram",
+    "main-flags-reserved": "round-trip | { offset = 15, rule = UnknownField { number = 2, wireType = 2 } } | byte 15: UnknownField { number = 2, wireType = 2 }",
     "type-index-zero": f"{CANONICAL} | instances[0].methods[0].body.type: NoIndex Types",
     "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim 167u32",
     "valid": ACCEPTED,
@@ -1493,7 +1496,7 @@ def write_coverage(census: Census, modules: int) -> str:
         "",
         "Everything marked below is round-tripped by hand instead, in the fork's",
         "tests/Core/WireSpec.hs: a module built in Haskell holding every constructor of",
-        "Expr_, Pattern, Literal and CrashKind, plus Manager, Port and Main. That is",
+        "Expr_, Pattern, Literal and CrashKind, plus Main. That is",
         "coverage of the codec; this is coverage by the corpus, and they are different",
         "claims.",
         "",
