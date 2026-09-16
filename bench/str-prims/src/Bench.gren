@@ -109,12 +109,12 @@ floats =
     [ "1.5", "-0.25", "1e10", "3.14159", "not", "42", ".5", "Infinity" ]
 
 
-main : Node.SimpleProgram a
+main : Task Never {}
 main =
-    Node.defineSimpleProgram
-        (\env ->
-            Node.endSimpleProgram
-                (Array.foldl
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Array.foldl
                     (\op acc ->
                         Array.foldl
                             (\kind acc2 -> acc2 |> Task.andThen (\_ -> time env op kind))
@@ -123,8 +123,7 @@ main =
                     )
                     (Task.succeed {})
                     operations
-                )
-        )
+            )
 
 
 time : Node.Environment -> { name : String, rounds : Int, prepare : String -> String, run : String -> Int } -> { name : String, word : String } -> Task Never {}

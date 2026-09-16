@@ -11,7 +11,7 @@ This is the shape `accept/array-edges` takes in §AR9's step 2.
 
 import Node
 import Stream
-import Task
+import Task exposing (Task)
 
 
 show : Array Int -> String
@@ -108,13 +108,12 @@ lines =
            ]
 
 
-main : Node.SimpleProgram a
+main : Task Never {}
 main =
-    Node.defineSimpleProgram
-        (\env ->
-            Node.endSimpleProgram
-                (Stream.writeLineAsBytes (String.join "\n" lines) env.stdout
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Stream.writeLineAsBytes (String.join "\n" lines) env.stdout
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
-                )
-        )
+            )

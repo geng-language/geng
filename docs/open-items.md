@@ -4112,7 +4112,10 @@ referenced rather than repeated.
       three checkpoints: 6a, every program a task `main` while `Platform`
       exists, which the self-building front end forces; 6b, the mechanism;
       6c, the syntax. Seven questions, one of which reopens P8's
-      `defineProgram` line. Next: 6a, once §SO17.4 is answered.*
+      `defineProgram` line. 6a is built (§SO18, D268–D270): the CLI, the
+      harness's codec and 32 benchmark programs are task mains, `Node.exit`
+      is a task, and `FileSystem.Lock` is `withLock`, which found a stock
+      defect in the old `Lock`. Next: 6b, once §SO17.4 is answered.*
 - [ ] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two

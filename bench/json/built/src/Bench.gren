@@ -161,17 +161,16 @@ same a b =
         "NO"
 
 
-main : Node.SimpleProgram a
+main : Task Never {}
 main =
-    Node.defineSimpleProgram
-        (\env ->
-            Node.endSimpleProgram
-                (Array.foldl
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Array.foldl
                     (\row acc -> acc |> Task.andThen (\_ -> time env row))
                     (Array.foldl (\line acc -> acc |> Task.andThen (\_ -> say env line)) (Task.succeed {}) agreements)
                     rows
-                )
-        )
+            )
 
 
 say : Node.Environment -> String -> Task Never {}

@@ -40,13 +40,10 @@ import Task
 import Time
 
 
-main : Node.Program {} {}
+main : Task.Task Never {}
 main =
-    Node.defineProgram
-        { init = init
-        , update = \_ model -> { model = model, command = Cmd.none }
-        , subscriptions = \_ -> Sub.none
-        }
+    Node.getEnvironment
+        |> Task.andThen start
 
 
 headerLength : Int
@@ -149,15 +146,9 @@ isOk result =
             False
 
 
--- `Init.await`'s shape, for the ordinary task minting a permission is since D258.
-await : Task.Task x a -> (a -> Task.Task x b) -> Task.Task x b
-await task fn =
-    Task.andThen fn task
-
-
-init : Node.Environment -> Task.Task Never { model : {}, command : Cmd {} }
-init env =
-    await FileSystem.initialize <| \fs ->
+start : Node.Environment -> Task.Task Never {}
+start env =
+    Task.await FileSystem.initialize <| \fs ->
         let
             read paths =
                 paths
@@ -221,11 +212,6 @@ init env =
                     _ ->
                         Task.fail "usage: app check FILE... | app time ROUNDS FILE..."
         in
-        Node.startProgram
-            { model = {}
-            , command =
-                command
-                    |> Task.map (\_ -> {})
-                    |> Task.onError (\problem -> Stream.Log.line env.stderr problem |> Task.onError (\_ -> Task.succeed {}))
-                    |> Task.execute
-            }
+        command
+            |> Task.map (\_ -> {})
+            |> Task.onError (\problem -> Stream.Log.line env.stderr problem |> Task.onError (\_ -> Task.succeed {}))

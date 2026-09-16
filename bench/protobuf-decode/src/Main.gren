@@ -18,7 +18,7 @@ import Node
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
 import Stream
-import Task
+import Task exposing (Task)
 
 
 children : Int
@@ -85,21 +85,20 @@ count ok left acc =
             )
 
 
-main : Node.SimpleProgram a
+main : Task Never {}
 main =
-    Node.defineSimpleProgram
-        (\env ->
-            let
-                decoded =
-                    count (\b -> Result.toMaybe (Decode.decode Demo.decodeShape b) /= Nothing) decodeRounds 0
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                let
+                    decoded =
+                        count (\b -> Result.toMaybe (Decode.decode Demo.decodeShape b) /= Nothing) decodeRounds 0
 
-                checked =
-                    count (\b -> Result.toMaybe (Decode.canonical Demo.decodeShape Demo.encodeShape b) /= Nothing) canonicalRounds 0
-            in
-            Node.endSimpleProgram
-                (("bytes " ++ String.fromInt (Bytes.length input) ++ ", decoded " ++ String.fromInt decoded ++ ", canonical " ++ String.fromInt checked)
+                    checked =
+                        count (\b -> Result.toMaybe (Decode.canonical Demo.decodeShape Demo.encodeShape b) /= Nothing) canonicalRounds 0
+                in
+                ("bytes " ++ String.fromInt (Bytes.length input) ++ ", decoded " ++ String.fromInt decoded ++ ", canonical " ++ String.fromInt checked)
                     |> (\text -> Stream.writeLineAsBytes text env.stdout)
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
-                )
-        )
+            )

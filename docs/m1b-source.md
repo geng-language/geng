@@ -7,7 +7,8 @@ removal (§SO14, D258), the six subscription managers as listeners over a
 `Source` (§SO15, D260–D263), and the command managers as tasks (§SO16,
 D264–D267), all but `Task`'s own, which goes in step 6. Step 6 is surveyed in
 §SO17: three checkpoints, 6a to 6c, and seven questions, one of which reopens
-P8. Step 1 was reviewed 2026-09-16 and steps 4 to 8
+P8. 6a is built (§SO18, D268–D270): every program the fork builds is a task
+`main`, the CLI included. Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -1293,3 +1294,136 @@ leanings to be objected to. Question 1 reopens a line of P8's table.
 - **`reject/platform-worker`**, in 6b: `import Platform` fails as an unknown
   module. The default imports are the change a user sees first, and nothing
   holds it.
+
+## SO18 · Step 6a: every program is a task `main`
+
+Built 2026-09-16 (D268–D270; node, compiler-node, the CLI, the harness, a
+survey script and the benchmarks).
+
+§SO17.4's questions were still unanswered, and 6a does not need their answers.
+Q1 asks whether `defineProgram` is deleted, which is 6b's work; 6a only stops
+using it. Q2 to Q5 are about what 6b and 6c delete. Q7's leaning, to port the
+vendored-`core` benchmarks in 6a, is what was done. Q6's leaning, to leave
+upstream's test runners alone, holds with one exception, `compiler-node`'s
+integration tests, which exist to test `FileSystem.Lock`. D270 changes `Lock`'s
+API, and they come with it.
+
+`Platform`, `Cmd` and `Sub` are untouched, and so are `Task`'s manager and
+`perform`, `attempt`, `execute` and `executeCmd`. Nothing in the tree that the
+fork builds calls them any more.
+
+- **D268** — **`Node.exit : Task x a` and `Node.exitWithCode : Int -> Task x
+  a`.** They were `Cmd`s, and the CLI ended through them in ten places. The
+  task never completes. Like a `main` that completes (§SO12, D257), it writes
+  standard output and standard error through before the process ends, because
+  `process.exit` drops what is still queued for a pipe. Anything else still
+  running is abandoned, as it was. The documentation now points a program that
+  has only a status to set to `setExitCode`, followed by letting `main`
+  complete, and that is what every program in this step does. Nothing in the
+  tree calls `exit` or `exitWithCode` now.
+
+- **D269** — **The CLI is `main = Node.getEnvironment |> Task.andThen start
+  |> Task.andThen Node.setExitCode`.** Each command is a task that answers the
+  exit status, and a failure is reported and answers 1. There is no model and
+  no message. `Main.gren` falls from 1,035 lines to 842. Three things went with
+  the `Program`:
+
+  - **Its nine messages.** Five only carried the next command (`RunCmd`,
+    `CompilerInitialized`, `CompilerRan`, `CompiledForRun`, `RunExited`). One
+    re-armed a stream copy per chunk (`RedirectTerminalIO`). Three belonged to
+    the download path. `Terminal.Run`'s `make` answers a `Compiling` record
+    (the started backend, its command and the output path), and `run` answers
+    the program's exit status, so their callbacks are gone.
+  - **The download path**, about 70 lines, dead since D174: the backend path
+    always came with `remotePath = Nothing`. The CLI no longer takes an
+    `HttpClient` permission. `Compiler.Backend.download` and `downloadUrl`
+    stay in `compiler-node`, unused, for D174 step 2 to delete with the rest of
+    stock's release handling.
+  - **The race §SO17.3 described.** Talking to the backend is
+    `talkToBackend`. It copies the backend's standard output and error to
+    ours, and runs those two copies concurrently with `waitForExit`, since
+    each of the three ends. Our standard input is copied to the backend's for
+    as long as the backend runs. That copy ends only when our input closes,
+    which at a terminal it never does, so it races the backend's exit, and the
+    loser is cancelled (D109). The status is answered once all three have
+    ended. The old program exited on the exit message, whatever the copies
+    had still to deliver. **This was not measured to lose output:** piping
+    `geng make Main --output=/dev/stdout` (2,106,711 bytes) through the old
+    front end and the new one, 8 times each, five of them straight into `wc`
+    and three into a reader that sleeps 2 s first, gave every byte every
+    time. So the new shape
+    does not depend on an ordering the old one got right by luck, but no
+    output that used to be lost now arrives.
+
+- **D270** — **`FileSystem.Lock.withLock : FileSystem.Permission -> Maybe
+  RetryOptions -> Path -> Task e a -> Task (Error e) a`**, and `Model`, `Msg`,
+  `UpdateResult`, `init`, `update`, `aquire`, `release` and `getLocks` are
+  deleted. `Error e` is `AlreadyLocked Path`, `UnexpectedError { path, error }`
+  or `TaskFailed e`. `withLock` is a `bracket`. Taking the lock is the acquire,
+  removing it is the release, and the body races the task against a heartbeat
+  that touches the lock every second and never completes, so the heartbeat is
+  cancelled when the task ends, and a heartbeat that fails ends the task. The
+  heartbeat was why `Lock` was a TEA component, and the old integration test
+  bound `LockAquired`'s heartbeat command and never ran it. The module falls
+  from 225 lines to 157.
+
+  One handler was wrong in stock, and `withLock` does not copy it. When the
+  lock directory exists, `Lock` reads its metadata to see whether it is stale.
+  If the holder removes it in between, `metadata` fails with `ENOENT`, and the
+  handler that meant to retry tested for `EEXIST` instead, so the attempt ended
+  as `UnexpectedError`. Against stock, with another process creating and
+  removing the lock in a loop, that was 929 and 1,235 of 2,000 attempts on two
+  runs, and none with the test corrected. It is written up for review as
+  `docs/upstream/compiler-node-lock-released-during-metadata-is-an-error.md`,
+  and it is not on the tracker.
+
+  `compiler-node/integration-tests` is a task `main` now, and its `gren.json`
+  takes `core`, `node` and `compiler-common` as `local:` paths into `vendor/`,
+  where it took published `core` 7.4.0 and `node` 6.1.0, which no longer build
+  with `compiler-node`. The `Makefile` builds it with `geng`.
+
+### SO18.1 · The other programs
+
+| program | change |
+|---|---|
+| `harness/wire-codec` | `main` is a task, and its usage error and read failures are written to stderr as before, which `wire.py` fails on |
+| `scripts/protobuf-survey/walk` | `main` is a task. Built and run over three dumped modules. `app` and `app-fixed`, the bundles §Q4 measured, are not rebuilt |
+| 32 benchmark programs in 12 projects on the vendored `core` | `Node.defineSimpleProgram` and `endSimpleProgram` become `Node.getEnvironment \|> Task.andThen`, by a script that moved no other line. `append` and `equality`, 7 of the 32, **had not built since D145** (`m1b-classes.md` §I12) moved `modBy` from `Math` into `Integral`. They call `modBy` now |
+
+These are still `Program`s, and 6a leaves them:
+
+| program | why |
+|---|---|
+| `reject/main-bad-flags`, `harness/core-golden/probe/main-program` | what they hold leaves in 6b (D251) |
+| `bench/effect-managers`, `flags`, `ports`, `deep-tail-recursion` | published `core` 7.4.2, which the fork cannot build. §SO17.4 Q7 |
+| `bench/json`, `json/depth`, `json/suite` | `core` worktrees at 997af27 (`bench/json/README.md`), from before `Node.getEnvironment`. They measure that `core`, and after 6b the fork cannot build them either |
+| `core/integration_tests`, `node/integration-tests/*` | upstream's runners, on published packages. §SO17.4 Q6 |
+| `gilramir/gren-format`, its tests, `gren-format-lib/tests` | built by stock Gren against published `core` 7.4.2, like upstream's runners |
+
+`WebSocketServer`'s documentation still shows `Task.attempt` in two examples,
+among the stale documents §SO17 left to 6b.
+
+### SO18.2 · What checked it
+
+- **The bootstrap.** The old `app` built the new `Main`, and the new `app`
+  built itself byte for byte (`build_front_end.sh`).
+- **The CLI by hand.** A missing backend, an unknown command and `--version`
+  exit 1, 1 and 0. `geng run` of a task `main` that writes a line and sets
+  status 7 prints the line and exits 7, and a compile error exits 1. `geng
+  repl` answers `1 + 1` and `"a" ++ "b"` under a pty, with colour. `:exit`
+  ends it after about 1.4 s, through a pipe and under a pty, while its
+  standard input is held open for 8 s. The old front end also took about
+  1.4 s.
+- **`FileSystem.Lock`.** The integration tests, built by the fork and run with
+  `node --test`, pass 10 of 10. That includes a new test that holds a lock for
+  7 s and has a second process try it at 6 s. Past the 5 s staleness limit
+  that test needs the heartbeat, and with the heartbeat disabled it fails.
+- **All 32 benchmark programs** build: `protobuf-decode` with the round
+  counts `run.sh` substitutes, and `Edges` in a project set up as
+  `bench/arrays/README.md` sets one up. Eight of them were run.
+- **The gates**, 8 of 8. `run.py` ran 900 case-runs, 779 pass, 33 diverge and
+  88 skip, the same as §SO16. `deps.sha256` moved for exactly
+  `gren-lang-node.Node`, and no golden moved. `harness/wire/SIZES.txt` fell
+  by 110 encoded bytes and `COVERAGE.txt` by two `global` nodes and one `app`,
+  which is `Node`'s two exits. The first run caught
+  `wire-codec` shadowing a name after its conversion.

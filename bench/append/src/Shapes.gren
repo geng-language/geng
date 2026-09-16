@@ -20,7 +20,6 @@ measured is the appends and not the garbage collector.
 
 -}
 
-import Math
 import Node
 import Stream
 import Task exposing (Task)
@@ -43,7 +42,7 @@ chunks =
 
 at : Int -> Array a -> a -> a
 at i array fallback =
-    when Array.get (Math.modBy 1024 i) array is
+    when Array.get (modBy 1024 i) array is
         Just found ->
             found
 
@@ -78,14 +77,13 @@ stacked i acc =
         stacked (i - 1) (acc + Array.length (at i chunks [] ++ at (i + 1) chunks []))
 
 
-run : String -> (Int -> Int -> Int) -> Node.SimpleProgram a
+run : String -> (Int -> Int -> Int) -> Task Never {}
 run label shape =
-    Node.defineSimpleProgram
-        (\env ->
-            Node.endSimpleProgram
-                (label ++ " = " ++ String.fromInt (shape rounds 0)
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                label ++ " = " ++ String.fromInt (shape rounds 0)
                     |> (\text -> Stream.writeLineAsBytes text env.stdout)
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
-                )
-        )
+            )

@@ -125,14 +125,13 @@ charsAt chars end offset tokenStart seen =
                     charsAt chars end (offset + 1) tokenStart (seen + 1)
 
 
-run : String -> Int -> (Int -> Int) -> Node.SimpleProgram a
+run : String -> Int -> (Int -> Int) -> Task Never {}
 run label rounds shape =
-    Node.defineSimpleProgram
-        (\env ->
-            Node.endSimpleProgram
-                (label ++ " = " ++ String.fromInt (shape rounds)
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                label ++ " = " ++ String.fromInt (shape rounds)
                     |> (\text -> Stream.writeLineAsBytes text env.stdout)
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
-                )
-        )
+            )

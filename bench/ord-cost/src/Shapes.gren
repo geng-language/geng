@@ -28,7 +28,7 @@ import Bitwise
 import Dict
 import Node
 import Stream
-import Task
+import Task exposing (Task)
 
 
 type Model
@@ -102,27 +102,26 @@ middle sorted =
         |> Maybe.withDefault -1
 
 
-run : String -> Int -> Int -> Model -> Node.SimpleProgram a
+run : String -> Int -> Int -> Model -> Task Never {}
 run label size rounds model =
-    Node.defineSimpleProgram
-        (\env ->
-            let
-                xs =
-                    ints size
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                let
+                    xs =
+                        ints size
 
-                rs =
-                    records xs
+                    rs =
+                        records xs
 
-                total =
-                    loop model xs rs rounds 0
-            in
-            Node.endSimpleProgram
-                (label ++ " = " ++ String.fromInt total
+                    total =
+                        loop model xs rs rounds 0
+                in
+                label ++ " = " ++ String.fromInt total
                     |> (\text -> Stream.writeLineAsBytes text env.stdout)
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
-                )
-        )
+            )
 
 
 loop : Model -> Array Int -> Array { key : Int, name : String } -> Int -> Int -> Int

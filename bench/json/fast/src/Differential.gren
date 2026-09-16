@@ -131,12 +131,12 @@ answer doc =
             "error " ++ showString (D.errorToString e)
 
 
-main : Node.SimpleProgram a
+main : Task Never {}
 main =
-    Node.defineSimpleProgram
-        (\env ->
-            Node.endSimpleProgram
-                (Stream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [] env.stdin
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Stream.readUntilClosed (\chunk chunks -> Ok (Array.pushLast chunk chunks)) [] env.stdin
                     |> Task.andThen
                         (\chunks ->
                             when Bytes.toString (Bytes.flatten chunks) is
@@ -148,5 +148,4 @@ main =
                         )
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
-                )
-        )
+            )

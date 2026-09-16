@@ -51,10 +51,11 @@ corpus entry changes colour on its own.
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | not yet filed |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | not yet filed |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | not yet filed |
+| `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | not yet filed |
 
-All thirty-eight were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All forty were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Twenty-one have been filed. Two were already
-recorded upstream, one was reviewed and judged not worth filing, and **fourteen
+recorded upstream, one was reviewed and judged not worth filing, and **sixteen
 are waiting for review**, the rows above saying not yet filed. Of the first of
 them:
 
@@ -112,6 +113,15 @@ does not exist, spawned without a shell, still ends the Gren program. Neither
 has a corpus entry, because stock's `spawn` is a `Cmd` and the fork's is a
 `Task`, so no case source compiles on both. The fork's `spawn` passes the
 arguments apart and fails its task with a `SpawnError` instead.
+
+The `FileSystem.Lock` report is the first against `gren-lang/compiler-node`. It
+came from rewriting `Lock` from a TEA component into `withLock`, a task
+(`docs/m1b-source.md` §SO18), which meant reading each of its messages for
+what the task should do instead. The handler for a lock that vanishes while its
+metadata is read tests for the wrong error, and a reproduction with another
+process churning the lock hits it in about half of 2000 attempts. It has no
+corpus entry, because it is a race between two processes. `withLock` retries on
+`ENOENT`.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a

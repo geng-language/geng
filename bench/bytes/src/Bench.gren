@@ -170,13 +170,13 @@ rows =
     ]
 
 
-main : Node.SimpleProgram a
+main : Task Never {}
 main =
-    Node.defineSimpleProgram
-        (\env ->
-            Node.endSimpleProgram
-                (Array.foldl (\row acc -> acc |> Task.andThen (\_ -> time env row)) (Task.succeed {}) rows)
-        )
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Array.foldl (\row acc -> acc |> Task.andThen (\_ -> time env row)) (Task.succeed {}) rows
+            )
 
 
 say : Node.Environment -> String -> Task Never {}

@@ -18,13 +18,10 @@ import Time
 import UInt64
 
 
-main : Node.Program {} {}
+main : Task Never {}
 main =
-    Node.defineProgram
-        { init = init
-        , update = \_ model -> { model = model, command = Cmd.none }
-        , subscriptions = \_ -> Sub.none
-        }
+    Node.getEnvironment
+        |> Task.andThen start
 
 
 type alias Sized a =
@@ -142,66 +139,55 @@ walkFile mode file =
         |> Maybe.withDefault -1
 
 
--- `Init.await`'s shape, for the ordinary task minting a permission is since D258.
-await : Task.Task x a -> (a -> Task.Task x b) -> Task.Task x b
-await task fn =
-    Task.andThen fn task
+start : Node.Environment -> Task Never {}
+start env =
+    Task.await FileSystem.initialize <| \fs ->
+        Array.dropFirst 4 env.args
+            |> Array.map (\p -> FileSystem.readFile fs (Path.fromPosixString p))
+            |> Task.sequence
+            |> Task.andThen
+                (\files ->
+                    let
+                        rounds =
+                            Array.get 2 env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 1
 
+                        mode =
+                            when Array.get 3 env.args is
+                                Just "flat32" ->
+                                    { wide = False, nest = False }
 
-init : Node.Environment -> Task.Task Never { model : {}, command : Cmd {} }
-init env =
-    await FileSystem.initialize <| \fs ->
-        Node.startProgram
-            { model = {}
-            , command =
-                Array.dropFirst 4 env.args
-                    |> Array.map (\p -> FileSystem.readFile fs (Path.fromPosixString p))
-                    |> Task.sequence
-                    |> Task.andThen
-                        (\files ->
-                            let
-                                rounds =
-                                    Array.get 2 env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 1
+                                Just "flat64" ->
+                                    { wide = True, nest = False }
 
-                                mode =
-                                    when Array.get 3 env.args is
-                                        Just "flat32" ->
-                                            { wide = False, nest = False }
+                                Just "nest32" ->
+                                    { wide = False, nest = True }
 
-                                        Just "flat64" ->
-                                            { wide = True, nest = False }
+                                _ ->
+                                    { wide = True, nest = True }
+                    in
+                    Time.now
+                        |> Task.andThen
+                            (\t0 ->
+                                let
+                                    fields =
+                                        Array.foldl (\_ total -> Array.foldl (\f acc -> acc + walkFile mode f) total files) 0 (Array.range 1 rounds)
 
-                                        Just "nest32" ->
-                                            { wide = False, nest = True }
-
-                                        _ ->
-                                            { wide = True, nest = True }
-                            in
-                            Time.now
-                                |> Task.andThen
-                                    (\t0 ->
-                                        let
-                                            fields =
-                                                Array.foldl (\_ total -> Array.foldl (\f acc -> acc + walkFile mode f) total files) 0 (Array.range 1 rounds)
-
-                                            bytes =
-                                                Array.foldl (\f acc -> acc + Bytes.length f) 0 files
-                                        in
-                                        Time.now
-                                            |> Task.andThen
-                                                (\t1 ->
-                                                    Stream.Log.line env.stdout
-                                                        (String.join " "
-                                                            [ "files", String.fromInt (Array.length files)
-                                                            , "bytes", String.fromInt bytes
-                                                            , "fields", String.fromInt fields
-                                                            , "rounds", String.fromInt rounds, "mode", Maybe.withDefault "nest64" (Array.get 3 env.args)
-                                                            , "ms", String.fromInt (Int64.toInt (Time.posixToMillis t1 - Time.posixToMillis t0))
-                                                            ]
-                                                        )
+                                    bytes =
+                                        Array.foldl (\f acc -> acc + Bytes.length f) 0 files
+                                in
+                                Time.now
+                                    |> Task.andThen
+                                        (\t1 ->
+                                            Stream.Log.line env.stdout
+                                                (String.join " "
+                                                    [ "files", String.fromInt (Array.length files)
+                                                    , "bytes", String.fromInt bytes
+                                                    , "fields", String.fromInt fields
+                                                    , "rounds", String.fromInt rounds, "mode", Maybe.withDefault "nest64" (Array.get 3 env.args)
+                                                    , "ms", String.fromInt (Int64.toInt (Time.posixToMillis t1 - Time.posixToMillis t0))
+                                                    ]
                                                 )
-                                    )
-                        )
-                    |> Task.onError (\_ -> Stream.Log.line env.stderr "read failed")
-                    |> Task.execute
-            }
+                                        )
+                            )
+                )
+            |> Task.onError (\_ -> Stream.Log.line env.stderr "read failed")
