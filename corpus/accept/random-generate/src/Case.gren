@@ -1,0 +1,108 @@
+module Case exposing (run)
+
+{-| `Random.generate`, which was a command whose manager held one seed taken
+from the clock, and is a task since `m1b-source.md` §SO16 that takes a fresh
+seed from the host's entropy every time it runs (`portable-core.md` P1's
+`Random.seedFromEntropy`).
+
+Nothing printed is random. The rows ask what must hold whatever is drawn, and
+the two that ask about independence are wrong by chance with probabilities
+below 2^-30: every face of a die in 600 rolls, and two 31-bit draws differing.
+-}
+
+import Random
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ row "600 rolls, each from 1 to 6" rollsInRange
+    , row "every face appears" everyFace
+    , row "two draws from two seeds differ" twoDraws
+    , row "one seed steps the same way twice" reproducible
+    ]
+        |> Task.sequence
+        |> Task.andThen (\lines -> Task.sequence (Array.map write lines))
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task Never String -> Task Never String
+row name task =
+    Task.map (\value -> name ++ " = " ++ value) task
+
+
+die : Random.Generator Int
+die =
+    Random.int 1 6
+
+
+rolls : Task x (Array Int)
+rolls =
+    Array.repeat 600 die
+        |> Array.map Random.generate
+        |> Task.sequence
+
+
+rollsInRange : Task Never String
+rollsInRange =
+    rolls
+        |> Task.map
+            (\drawn ->
+                if Array.all (\n -> n >= 1 && n <= 6) drawn then
+                    String.fromInt (Array.length drawn) ++ " in range"
+
+                else
+                    "out of range"
+            )
+
+
+everyFace : Task Never String
+everyFace =
+    rolls
+        |> Task.map
+            (\drawn ->
+                Array.range 1 6
+                    |> Array.keepIf (\face -> not (Array.member face drawn))
+                    |> (\absent ->
+                            if Array.isEmpty absent then
+                                "all six"
+
+                            else
+                                "missing " ++ String.join "," (Array.map String.fromInt absent)
+                       )
+            )
+
+
+twoDraws : Task Never String
+twoDraws =
+    let
+        wide =
+            Random.int 0 0x7FFFFFFF
+    in
+    Random.generate wide
+        |> Task.andThen (\a -> Random.generate wide |> Task.map (\b -> a /= b))
+        |> Task.map
+            (\differ ->
+                if differ then
+                    "different"
+
+                else
+                    "the same"
+            )
+
+
+reproducible : Task Never String
+reproducible =
+    Random.seedFromEntropy
+        |> Task.map
+            (\seed ->
+                let
+                    three =
+                        Random.array 3 (Random.int 0 1000000)
+                in
+                if (Random.step three seed).value == (Random.step three seed).value then
+                    "the same"
+
+                else
+                    "different"
+            )

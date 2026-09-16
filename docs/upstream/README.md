@@ -43,6 +43,8 @@ corpus entry changes colour on its own.
 | `core-json-errortostring-path-reversed.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
 | `core-json-encode-object-drops-proto.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
 | `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | not yet filed |
+| `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | not yet filed |
+| `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | not yet filed |
 | `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | not yet filed |
 | `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | not yet filed |
 | `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | not yet filed |
@@ -50,9 +52,9 @@ corpus entry changes colour on its own.
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | not yet filed |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | not yet filed |
 
-All thirty-six were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All thirty-eight were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Twenty-one have been filed. Two were already
-recorded upstream, one was reviewed and judged not worth filing, and **twelve
+recorded upstream, one was reviewed and judged not worth filing, and **fourteen
 are waiting for review**, the rows above saying not yet filed. Of the first of
 them:
 
@@ -100,6 +102,16 @@ them:
 
 `node-writefromoffset-ignores-its-offset.md` is the first report against
 `gren-lang/node` rather than `core` or the compiler.
+
+The two `ChildProcess.spawn` reports came from replacing `spawn`'s command
+manager with a task (`docs/m1b-source.md` §SO16), whose case spawns `echo` with
+arguments and without a shell. Neither is on the tracker, whose one `spawn`
+issue (`node#33`) is the deprecation warning whose fix introduced the first.
+They are two reports because fixing the join leaves the crash: a program that
+does not exist, spawned without a shell, still ends the Gren program. Neither
+has a corpus entry, because stock's `spawn` is a `Cmd` and the fork's is a
+`Task`, so no case source compiles on both. The fork's `spawn` passes the
+arguments apart and fails its task with a `SpawnError` instead.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a

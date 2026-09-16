@@ -490,6 +490,7 @@ The vocabulary so far:
 | `task-main` | D72's `main : Task Never {}` (`m1b-source.md` §SO12). It also picks the runner templates: a target with it gets `RUNNERS`, a task `main` over `Console`, and one without gets `STOCK_RUNNERS`, `Node.defineSimpleProgram` over `Stream` | `accept/main-exit-status`, `accept/main-crash-exit-status`, `reject/main-error-type` | `geng-*` since 2026-09-16 |
 | `console` | `core`'s `Console`, `write` and `writeErr` (D259, §SO13) | `accept/console-write` | `geng-*` since 2026-09-16 |
 | `capabilities` | D258's `@capability`: only the application and the declaring package may refer to one (§SO14) | `reject/capability-in-a-dependency` | `geng-*` since 2026-09-16 |
+| `commands-as-tasks` | the command managers' functions as tasks: `Random.generate` and `seedFromEntropy`, and `ChildProcess.spawn` answering a `Child` (`m1b-source.md` §SO16); stock's are `Cmd`s | `accept/random-generate`, `accept/node-childprocess-spawn` | `geng-*` since 2026-09-16 |
 | `protobuf-runtime` | `geng/protobuf`, the protobuf runtime in `packages/protobuf`, is a dependency of the project shell. `run.py`'s `LOCAL_PACKAGES` puts every package in `packages/` into each `geng-*` target's shell, not per case, because a workspace is warmed once and reused. Stock's shell leaves it out, since the package is written against D2's types (`m1b-protobuf.md` §Q13) | `accept/protobuf-wire`, `accept/protobuf-messages`, `accept/protobuf-edges` | `geng-*` since 2026-09-13 |
 
 `harness/core-golden.py` skips a case naming a feature **the fork** does not

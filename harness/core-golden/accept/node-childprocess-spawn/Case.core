@@ -1,0 +1,501 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+exitAnswer : (ChildProcess.Child -> Task.Internal.Task x String.String)
+exitAnswer =
+  \child ->
+    app
+      Basics.apR
+      app
+        ChildProcess.waitForExit
+        child
+      app
+        Task.map
+        \code ->
+          app
+            String.$i$Appendable$String$append
+            "exit "
+            app
+              String.fromInt
+              code
+
+options : (ChildProcess.Connection -> { connection : ChildProcess.Connection, environmentVariables : ChildProcess.EnvironmentVariables, runDuration : ChildProcess.RunDuration, shell : ChildProcess.Shell, workingDirectory : ChildProcess.WorkingDirectory })
+options =
+  \connection ->
+    app
+      ChildProcess.defaultSpawnOptions
+      connection
+
+exitCode : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+exitCode =
+  \cp ->
+    app
+      Basics.apR
+      app
+        ChildProcess.spawn
+        cp
+        "exit"
+        array
+          "3"
+        app
+          Case.options
+          ChildProcess.Ignored#2
+      app
+        Task.andThen
+        \child ->
+          app
+            Basics.apR
+            app
+              Case.exitAnswer
+              child
+            app
+              Task.map
+              \code ->
+                app
+                  String.$i$Appendable$String$append
+                  code
+                  case
+                    app
+                      ChildProcess.streams
+                      child
+                  of
+                    (Maybe.Just#0 _) ->
+                      ", streams"
+                    Maybe.Nothing#1 ->
+                      ", no streams"
+
+
+killed : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+killed =
+  \cp ->
+    app
+      Basics.apR
+      app
+        ChildProcess.spawn
+        cp
+        "sleep"
+        array
+          "10"
+        update
+          app
+            Case.options
+            ChildProcess.Ignored#2
+          .shell =
+            ChildProcess.NoShell#0
+      app
+        Task.andThen
+        \child ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                ChildProcess.kill
+                child
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Case.exitAnswer
+                    child
+            app
+              Task.andThen
+              \code ->
+                app
+                  Basics.apR
+                  app
+                    ChildProcess.kill
+                    child
+                  app
+                    Task.map
+                    \$0 ->
+                      app
+                        String.$i$Appendable$String$append
+                        code
+                        ", killed twice"
+
+missing : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+missing =
+  \cp ->
+    app
+      Basics.apR
+      app
+        ChildProcess.spawn
+        cp
+        "geng-no-such-program"
+        array
+          "x"
+        update
+          app
+            Case.options
+            ChildProcess.Ignored#2
+          .shell =
+            ChildProcess.NoShell#0
+      app
+        Task.andThen
+        Case.exitAnswer
+
+outOfTime : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+outOfTime =
+  \cp ->
+    app
+      Basics.apR
+      app
+        ChildProcess.spawn
+        cp
+        "sleep"
+        array
+          "10"
+        update
+          app
+            Case.options
+            ChildProcess.Ignored#2
+          .runDuration =
+            ChildProcess.Milliseconds#1
+              50i32
+          .shell =
+            ChildProcess.NoShell#0
+      app
+        Task.andThen
+        Case.exitAnswer
+
+row : (String.String, Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        task
+        app
+          Task.onError
+          \e ->
+            app
+              Task.succeed
+              app
+                String.$i$Appendable$String$append
+                "could not start "
+                app
+                  String.$i$Appendable$String$append
+                  access .program
+                    e
+                  app
+                    String.$i$Appendable$String$append
+                    ": "
+                    access .errorCode
+                      e
+      app
+        Task.map
+        \value ->
+          app
+            String.$i$Appendable$String$append
+            name
+            app
+              String.$i$Appendable$String$append
+              ": "
+              value
+
+text : (Bytes.Bytes -> String.String)
+text =
+  \bytes ->
+    app
+      Basics.apR
+      app
+        Bytes.toString
+        bytes
+      app
+        Maybe.withDefault
+        "<not UTF-8>"
+
+readAll : (Stream.Readable Bytes.Bytes -> Task.Internal.Task x String.String)
+readAll =
+  \readable ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        readable
+        app
+          Stream.readUntilClosed
+          \chunk, acc ->
+            Result.Ok#0
+              app
+                String.$i$Appendable$String$append
+                acc
+                app
+                  Case.text
+                  chunk
+          ""
+      app
+        Task.onError
+        \e ->
+          app
+            Task.succeed
+            app
+              String.$i$Appendable$String$append
+              "stream error "
+              app
+                Stream.errorToString
+                e
+
+noShellArguments : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+noShellArguments =
+  \cp ->
+    app
+      Basics.apR
+      app
+        ChildProcess.spawn
+        cp
+        "echo"
+        array
+          "two words"
+          "and more"
+        update
+          app
+            Case.options
+            ChildProcess.External#1
+          .shell =
+            ChildProcess.NoShell#0
+      app
+        Task.andThen
+        \child ->
+          case
+            app
+              ChildProcess.streams
+              child
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                "no streams"
+            (Maybe.Just#0 io) ->
+              app
+                Basics.apR
+                app
+                  Case.readAll
+                  access .output
+                    io
+                app
+                  Task.andThen
+                  \out ->
+                    app
+                      Basics.apR
+                      app
+                        Case.exitAnswer
+                        child
+                      app
+                        Task.map
+                        \code ->
+                          app
+                            String.$i$Appendable$String$append
+                            "read "
+                            app
+                              String.$i$Appendable$String$append
+                              app
+                                String.trim
+                                out
+                              app
+                                String.$i$Appendable$String$append
+                                ", "
+                                code
+
+
+talk : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+talk =
+  \cp ->
+    app
+      Basics.apR
+      app
+        ChildProcess.spawn
+        cp
+        "cat"
+        array
+        app
+          Case.options
+          ChildProcess.External#1
+      app
+        Task.andThen
+        \child ->
+          case
+            app
+              ChildProcess.streams
+              child
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                "no streams"
+            (Maybe.Just#0 io) ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Stream.write
+                          app
+                            Bytes.fromString
+                            "hello"
+                          access .input
+                            io
+                        app
+                          Task.andThen
+                          Stream.closeWritable
+                      app
+                        Task.map
+                        \$0 ->
+                          record
+                    app
+                      Task.onError
+                      \e ->
+                        app
+                          Task.succeed
+                          record
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Case.readAll
+                        access .output
+                          io
+                app
+                  Task.andThen
+                  \out ->
+                    app
+                      Basics.apR
+                      app
+                        Case.exitAnswer
+                        child
+                      app
+                        Task.map
+                        \code ->
+                          app
+                            String.$i$Appendable$String$append
+                            "read "
+                            app
+                              String.$i$Appendable$String$append
+                              out
+                              app
+                                String.$i$Appendable$String$append
+                                ", "
+                                code
+
+
+waitTwice : (ChildProcess.Permission -> Task.Internal.Task { arguments : Array.Array String.String, errorCode : String.String, program : String.String } String.String)
+waitTwice =
+  \cp ->
+    app
+      Basics.apR
+      app
+        ChildProcess.spawn
+        cp
+        "exit"
+        array
+          "4"
+        app
+          Case.options
+          ChildProcess.Ignored#2
+      app
+        Task.andThen
+        \child ->
+          app
+            Basics.apR
+            app
+              Case.exitAnswer
+              child
+            app
+              Task.andThen
+              \first ->
+                app
+                  Basics.apR
+                  app
+                    Case.exitAnswer
+                    child
+                  app
+                    Task.map
+                    \second ->
+                      app
+                        String.$i$Appendable$String$append
+                        first
+                        app
+                          String.$i$Appendable$String$append
+                          " then "
+                          second
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
+run =
+  \write, cp ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          array
+            app
+              Case.row
+              "External: write to cat and read it back"
+              app
+                Case.talk
+                cp
+            app
+              Case.row
+              "Ignored: an exit code"
+              app
+                Case.exitCode
+                cp
+            app
+              Case.row
+              "waiting twice answers the same code"
+              app
+                Case.waitTwice
+                cp
+            app
+              Case.row
+              "kill"
+              app
+                Case.killed
+                cp
+            app
+              Case.row
+              "a run duration"
+              app
+                Case.outOfTime
+                cp
+            app
+              Case.row
+              "a program that is not there, without a shell"
+              app
+                Case.missing
+                cp
+            app
+              Case.row
+              "arguments without a shell"
+              app
+                Case.noShellArguments
+                cp
+          Task.sequence
+        app
+          Task.andThen
+          \lines ->
+            app
+              Task.sequence
+              app
+                Array.map
+                write
+                lines
+      app
+        Task.map
+        \$0 ->
+          record
+

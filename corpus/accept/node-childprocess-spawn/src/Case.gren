@@ -1,0 +1,148 @@
+module Case exposing (run)
+
+{-| `ChildProcess.spawn`, which was a command with two messages, one when the
+process started and one when it exited, and is a task since `m1b-source.md`
+§SO16: it answers a `Child` once the process has started, and waiting for the
+exit, reading its streams and killing it are tasks on the `Child`.
+
+Each row starts one process: talking to one through its streams, an exit code,
+waiting twice, a kill, a run duration, a program that is not there, and
+arguments without a shell, which the kernel joined into one program name.
+-}
+
+import Bytes exposing (Bytes)
+import ChildProcess exposing (Connection(..), RunDuration(..), Shell(..))
+import Stream
+import Task exposing (Task)
+
+
+run : (String -> Task Never {}) -> ChildProcess.Permission -> Task Never {}
+run write cp =
+    [ row "External: write to cat and read it back" (talk cp)
+    , row "Ignored: an exit code" (exitCode cp)
+    , row "waiting twice answers the same code" (waitTwice cp)
+    , row "kill" (killed cp)
+    , row "a run duration" (outOfTime cp)
+    , row "a program that is not there, without a shell" (missing cp)
+    , row "arguments without a shell" (noShellArguments cp)
+    ]
+        |> Task.sequence
+        |> Task.andThen (\lines -> Task.sequence (Array.map write lines))
+        |> Task.map (\_ -> {})
+
+
+row : String -> Task ChildProcess.SpawnError String -> Task Never String
+row name task =
+    task
+        |> Task.onError (\e -> Task.succeed ("could not start " ++ e.program ++ ": " ++ e.errorCode))
+        |> Task.map (\value -> name ++ ": " ++ value)
+
+
+options : Connection -> ChildProcess.SpawnOptions
+options connection =
+    ChildProcess.defaultSpawnOptions connection
+
+
+text : Bytes -> String
+text bytes =
+    Bytes.toString bytes |> Maybe.withDefault "<not UTF-8>"
+
+
+readAll : Stream.Readable Bytes -> Task x String
+readAll readable =
+    readable
+        |> Stream.readUntilClosed (\chunk acc -> Ok (acc ++ text chunk)) ""
+        |> Task.onError (\e -> Task.succeed ("stream error " ++ Stream.errorToString e))
+
+
+exitAnswer : ChildProcess.Child -> Task x String
+exitAnswer child =
+    ChildProcess.waitForExit child
+        |> Task.map (\code -> "exit " ++ String.fromInt code)
+
+
+talk : ChildProcess.Permission -> Task ChildProcess.SpawnError String
+talk cp =
+    ChildProcess.spawn cp "cat" [] (options External)
+        |> Task.andThen
+            (\child ->
+                when ChildProcess.streams child is
+                    Nothing ->
+                        Task.succeed "no streams"
+
+                    Just io ->
+                        Stream.write (Bytes.fromString "hello") io.input
+                            |> Task.andThen Stream.closeWritable
+                            |> Task.map (\_ -> {})
+                            |> Task.onError (\e -> Task.succeed {})
+                            |> Task.andThen (\_ -> readAll io.output)
+                            |> Task.andThen (\out -> exitAnswer child |> Task.map (\code -> "read " ++ out ++ ", " ++ code))
+            )
+
+
+exitCode : ChildProcess.Permission -> Task ChildProcess.SpawnError String
+exitCode cp =
+    ChildProcess.spawn cp "exit" [ "3" ] (options Ignored)
+        |> Task.andThen
+            (\child ->
+                exitAnswer child
+                    |> Task.map
+                        (\code ->
+                            code
+                                ++ (when ChildProcess.streams child is
+                                        Just _ ->
+                                            ", streams"
+
+                                        Nothing ->
+                                            ", no streams"
+                                   )
+                        )
+            )
+
+
+waitTwice : ChildProcess.Permission -> Task ChildProcess.SpawnError String
+waitTwice cp =
+    ChildProcess.spawn cp "exit" [ "4" ] (options Ignored)
+        |> Task.andThen
+            (\child ->
+                exitAnswer child
+                    |> Task.andThen (\first -> exitAnswer child |> Task.map (\second -> first ++ " then " ++ second))
+            )
+
+
+killed : ChildProcess.Permission -> Task ChildProcess.SpawnError String
+killed cp =
+    ChildProcess.spawn cp "sleep" [ "10" ] { (options Ignored) | shell = NoShell }
+        |> Task.andThen
+            (\child ->
+                ChildProcess.kill child
+                    |> Task.andThen (\_ -> exitAnswer child)
+                    |> Task.andThen (\code -> ChildProcess.kill child |> Task.map (\_ -> code ++ ", killed twice"))
+            )
+
+
+outOfTime : ChildProcess.Permission -> Task ChildProcess.SpawnError String
+outOfTime cp =
+    ChildProcess.spawn cp "sleep" [ "10" ] { (options Ignored) | shell = NoShell, runDuration = Milliseconds 50 }
+        |> Task.andThen exitAnswer
+
+
+missing : ChildProcess.Permission -> Task ChildProcess.SpawnError String
+missing cp =
+    ChildProcess.spawn cp "geng-no-such-program" [ "x" ] { (options Ignored) | shell = NoShell }
+        |> Task.andThen exitAnswer
+
+
+noShellArguments : ChildProcess.Permission -> Task ChildProcess.SpawnError String
+noShellArguments cp =
+    ChildProcess.spawn cp "echo" [ "two words", "and more" ] { (options External) | shell = NoShell }
+        |> Task.andThen
+            (\child ->
+                when ChildProcess.streams child is
+                    Nothing ->
+                        Task.succeed "no streams"
+
+                    Just io ->
+                        readAll io.output
+                            |> Task.andThen (\out -> exitAnswer child |> Task.map (\code -> "read " ++ String.trim out ++ ", " ++ code))
+            )

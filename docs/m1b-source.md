@@ -1,10 +1,11 @@
 # `Source`, `main : Task Never {}`, and `core`'s shrink
 
 Status: **survey §SO1–§SO9, written 2026-09-15; §SO8 decided 2026-09-16 as
-D244–D253 (§SO10). Steps 1 to 4 are built: `Source` (§SO11), `main : Task Never
+D244–D253 (§SO10). Steps 1 to 5 are built: `Source` (§SO11), `main : Task Never
 {}` (§SO12), `Console` (§SO13), application-only capabilities with `Init`'s
-removal (§SO14, D258), and the six subscription managers as listeners over a
-`Source` (§SO15, D260–D263). Step 1 was reviewed 2026-09-16 and steps 4 to 8
+removal (§SO14, D258), the six subscription managers as listeners over a
+`Source` (§SO15, D260–D263), and the command managers as tasks (§SO16,
+D264–D267), all but `Task`'s own, which goes in step 6. Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -302,7 +303,9 @@ A9 and on §H18.3's four unowned names.
    *Built, §SO15. The six are five in `node` and `core`'s `Time`.*
 5. **The five command managers lose their routing**, and `Task.perform`,
    `attempt`, `execute` and `executeCmd` are deleted with `Cmd`.
-   *`HttpServer.Response`'s manager went in step 4 (D262), so four are left.*
+   *`HttpServer.Response`'s manager went in step 4 (D262). The other three
+   are built in §SO16, and `Task`'s, with the four functions, moves to step 6
+   (D264).*
 6. **`Platform`, `Platform.Cmd`, `Platform.Sub` and `effect module` are
    deleted** — the modules, the syntax in `compiler-common`'s parser, the
    formatter's handling and its 33 header fixtures, and `Platform.js`.
@@ -980,3 +983,113 @@ keep the loop alive.
   `Source`'s hash did not move, since only its documentation changed. The
   five new cases added their own goldens. `wire.py`'s coverage and size reports
   now count 197 modules.
+
+## SO16 · Step 5: command managers are tasks
+
+Built 2026-09-16 (D264–D267; core, node, compiler-node and the CLI).
+
+`Random`, `ChildProcess` and `HttpClient` are ordinary modules, so exactly one
+`effect module` is left: `Task`. `node`'s `ChildProcess.js` and `HttpClient.js`
+are deleted, leaving 3 kernel files and 295 lines in `node` (`FilePath` for
+`Sqlite`, `Node`'s `log`, and `Sqlite`), down from 5 and 636. `core`'s kernel
+is unchanged.
+
+- **D264** — **`Task`'s manager, and `perform`, `attempt`, `execute` and
+  `executeCmd`, stay until step 6.** §SO7 wrote that they "are deleted with
+  `Cmd`", and `Cmd` is step 6's. They are the only way a `Program` main
+  runs a task, and 29 source files in the tree still define or belong to a
+  `Program`: the CLI's `Main.gren` (with `Terminal/Run.gren`, 37 uses between
+  them), `compiler-node`'s integration tests, `harness/wire-codec`, the
+  `main-program` probe, `reject/main-bad-flags`,
+  `scripts/protobuf-survey/walk`, and 23 benchmark files. `compiler-node`'s
+  `FileSystem.Lock` library performs tasks as commands too, with 10 uses. They stop being `Program`s when `Platform` goes, and
+  these four functions go with them.
+
+- **D265** — **`Random.generate : Generator a -> Task x a`, over
+  `Random.seedFromEntropy : Task x Seed`**, the one `portable-core.md` P1
+  names as `core`'s mandatory entropy effect. The manager held one seed, taken
+  at start-up from the low 32 bits of the clock, and advanced it with every
+  command. No manager is left to hold it, so every run of `generate` takes a
+  fresh seed, and two runs are independent draws rather than steps of one
+  sequence. A seed from the clock would have given two runs in the same
+  millisecond the same value. The seed is two 32-bit words from
+  `crypto.getRandomValues`, one for the state and one for the increment that
+  selects the PCG sequence, forced odd as `independentSeed` forces it. To take
+  many values from one sequence, a program takes one seed and `step`s it,
+  which is what `Random.step`'s documentation already said.
+
+- **D266** — **`ChildProcess.spawn : Permission -> String -> Array String ->
+  SpawnOptions -> Task SpawnError Child`.** The command sent two messages, one
+  when the process started and one when it exited. Each is a task now:
+  `spawn` completes when node reports that the process started, and
+  `waitForExit : Child -> Task x Int` answers the exit code, at once if the
+  process has already exited, and the same code if asked twice. `streams :
+  Child -> Maybe StreamIO` gives the streams of an `External` process, and
+  `kill : Child -> Task x {}` replaces the `Process.Id` the old message
+  handed out, whose kill function ended the child. `Connection` and
+  `SpawnOptions` lose their `msg` parameter. Three behaviours changed:
+
+  | | the kernel | now |
+  |---|---|---|
+  | a program that cannot start, with no shell (`ENOENT`, `EACCES`) | node's unhandled `error` event **crashed the program** | the task fails with `{ program, arguments, errorCode }` |
+  | a spawn that throws synchronously | `onExit` with the `errno`, and no start message | the task fails the same way |
+  | `NoShell` with arguments | joined into one program name, which is never found | passed separately, as `run` already passes them |
+
+  The first and third are upstream defects. Neither was on `gren-lang/node`'s
+  tracker, and they are written up in `docs/upstream/` for review
+  (`node-childprocess-spawn-noshell-joins-arguments.md`,
+  `node-childprocess-spawn-error-crashes.md`). The join came with upstream's
+  6833e85, which silenced node 24's warning about passing arguments with
+  `shell: true` by joining in every case, including no shell.
+
+- **D267** — **`HttpClient`'s streaming API is deleted, not ported**: `stream`,
+  `sendChunk`, `startReceive`, `abort`, `StreamRequest` and `StreamEvent`. The
+  module's own documentation marked it deprecated ("will be removed in the next
+  major version, prefer using the newer `withStreamBody` and `expectStream`"),
+  and the replacement is `send`, which is already a task and already an
+  extern. Nothing in the tree used it. D249 made the same call for
+  `beforeExit`.
+
+### SO16.1 · The CLI
+
+The CLI starts its backend with `spawn`, so it had to follow, although it stays
+a `Program` until step 6. `Compiler.Backend.run` in `compiler-node` is now a
+task that answers the `Child`. The CLI's `startBackend` performs it and turns
+the child into the two messages the old command sent: the streams to
+`CompilerInitialized`, and `waitForExit` to `CompilerRan`. `Terminal.Run`
+does the same for `geng run`, whose `RunStarted` message is gone. A backend
+that cannot be started, which used to crash the front end with node's
+unhandled `error`, is now a report:
+
+```
+-- CANNOT START THE COMPILER BACKEND-------------------------------------------
+
+I could not start /…/notexec: EACCES
+```
+
+That was checked by hand with a `GENG_BIN` that is not executable, for
+`geng make` and for `geng run` (`CANNOT START A PROCESS`), both ending with
+status 1. So was `geng run` of a task `main` that sets its exit code to 7,
+which the CLI now passes through as 7.
+
+### SO16.2 · What checked it
+
+- **`accept/node-childprocess-spawn`** (`init`, `ChildProcess`): writing to
+  `cat` through its streams and reading it back, with exit 0; an `Ignored`
+  exit code and its absent streams; waiting twice; `kill`, and killing again
+  after the exit; a run duration ending a `sleep` with -1; a missing program
+  without a shell failing `ENOENT`; and `echo` with two arguments without a
+  shell. It passed on all five fork targets on its first run.
+- **`accept/random-generate`**: 600 rolls of `generate`, all in range and all
+  six faces present; two draws from two seeds differing; one seed from
+  `seedFromEntropy` stepping the same way twice. The two independence rows
+  are wrong by chance with a probability below 2^-30.
+- A new harness feature, **`commands-as-tasks`**, gates both. Stock's
+  `generate` and `spawn` are `Cmd`s, so no case source compiles on both.
+- Every gate compiles through the CLI, and so through the new `spawn` and
+  `Compiler.Backend.run`.
+- **The gates**, 8 of 8. `run.py` ran 900 case-runs: 779 pass, 33 diverge and
+  88 skip. **No golden moved**, `accept/random-is-the-documented-pcg`'s
+  included, since no program in the corpus linked a command manager other than
+  `Task`'s. `deps.sha256` moved for exactly `Random`, `ChildProcess` and
+  `HttpClient`, and the two new cases added their own goldens.

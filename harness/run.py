@@ -498,6 +498,10 @@ class GengHaskell(GrenJsTarget):
                 # D258: a package may not refer to another package's
                 # `@capability`. Stock has no such attribute.
                 "capabilities",
+                # The command managers' functions as tasks (m1b-source.md
+                # §SO16): `Random.generate` and `seedFromEntropy`, and
+                # `ChildProcess.spawn` answering a `Child`. Stock's are `Cmd`s.
+                "commands-as-tasks",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

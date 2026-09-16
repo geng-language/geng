@@ -4106,7 +4106,10 @@ referenced rather than repeated.
       hidden, and the six subscription managers as listeners over a `Source`
       (§SO15, D260–D263). That step took `HttpServer.Response` from step 5,
       and found that a task `main` nothing could wake ended with status 0.
-      Next: §SO7's step 5, the four command managers that are left.*
+      Step 5 made `Random`, `ChildProcess` and `HttpClient` tasks (§SO16,
+      D264–D267) and left `Task`'s manager for step 6, since the CLI and 28
+      other source files are still `Program`s. Next: §SO7's step 6,
+      `Platform` and `effect module`.*
 - [ ] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two
