@@ -1,7 +1,9 @@
 # The `arr_` and `tr_` primitives, and `Array.js`'s deletion
 
-Status: **survey, written 2026-09-15. §AR8's questions are open; nothing is
-built in `core` or the compiler.**
+Status: **survey §AR1–§AR10, written 2026-09-15; §AR8 accepted the same day as
+D236–D243 (§AR11), and §AR9 step 1 is built (§AR12). The table, the port and
+the corpus case for the index rules are steps 2 to 5, and nothing of them is
+built.**
 
 This is **`m1b-extern.md` §H8 step 7's fourth group**, after `str_`
 (`m1b-str-prim.md`), `Json` (`m1b-json.md`) and `bytes_`/`bt_`
@@ -453,3 +455,80 @@ as well as a timing.
 prototype as a diff against `core` at `80a0c04`, `src/Bench.gren` the rows of
 §AR7, `edges/src/Edges.gren` the probe of §AR3, and `run.sh` builds and times
 all of it, including the front-end bundle.
+
+
+---
+
+## AR11 · The decisions, taken 2026-09-15
+
+§AR8's eight leanings were accepted by Gilbert as written.
+
+- **D236** — §AR8.1. The group is C13's thirteen primitives, unchanged:
+  `arr_length`, `arr_get`, `arr_set`, `arr_slice`, `arr_append`, `arr_insert`,
+  `arr_remove`, `tr_new`, `tr_from_array`, `tr_push`, `tr_set`, `tr_get`,
+  `tr_length` and `tr_to_array`. Nothing is added and nothing is retired.
+- **D237** — §AR8.2. Every traversal and every constructor in `Array` is a Geng
+  loop over `arr_get` into a transient. There is no `map`, `fold` or `filter`
+  primitive and no intrinsic.
+- **D238** — §AR8.3. `sort`, `sortBy` and `sortWith` are a Geng stable bottom-up
+  merge sort with no primitive behind them, and without natural-run detection
+  until a profile asks for it.
+- **D239** — §AR8.4. The public index rules — a negative index, an index past
+  either end, crossed slice bounds, a splice that removes more than is there —
+  are Geng, and every primitive keeps C13's in-range precondition. A corpus case
+  pins them.
+- **D240** — §AR8.5. The transient's type and the five operations that do not
+  mention `Array` live in `Array.Transient`, which `core` does not expose;
+  `tr_from_array` and `tr_to_array` are declared privately in `Array` and
+  `Array.Builder`. `Array.Builder` keeps its name, its five exposed functions
+  and its documentation, and `Builder a` becomes a `type alias` for the
+  transient. C7's rename, and the public `set`, `get` and `length` it asks for,
+  wait for close-out item 4's package shape.
+- **D241** — §AR8.6. `Eq (Array a)`'s walk is written in tail position, so `==`
+  on a large array is a loop rather than a frame per element.
+- **D242** — §AR8.7. `Array.initialize` and `Array.repeat` answer the empty
+  array for a count below one, where the kernel's `new Array(size)` threw.
+- **D243** — §AR8.8. In `Ext/Stream.js` a rejection handler covers only the
+  operation, never the `succeed` that resumes the program, so an exception
+  raised after a write is reported as itself.
+
+---
+
+## AR12 · Step 1: the two fixes, and the third
+
+Built 2026-09-15 (D241, D242, D243).
+
+**`Eq (Array a)` is a loop.** `eqFrom`'s body is now `if eq x y then eqFrom
+(index + 1) a b else False`, which `Core.Pass.TailCall` turns into a loop.
+`accept/array-eq-large` compares two 100,000-element arrays every way that
+matters — equal, differing at the last element, differing in length — and
+`compare` beside them; before the fix the first row raised `RangeError` at
+9,000. `geng-hs-nopasses` and `geng-hs-spec` still run out of stack, because
+they leave the pass out on purpose, and `divergence.txt` says so in the terms
+`json-deep` already uses.
+
+**A count below one is the empty array.** `Array.initialize` guards its length
+in Geng and calls the kernel otherwise, so `repeat` is guarded with it.
+`accept/array-empty-build` holds the negative and zero counts beside the
+size-shaped arguments that already answered empty — `range 6 3`, `slice 2 1`,
+`dropFirst 5` — and `takeFirst -1`, which answers `[1,2]` rather than `[]`,
+since it is `slice 0 -1` and a negative bound counts from the end. **`stock-gren`
+diverges**: it still raises `RangeError: Invalid array length` and prints
+nothing, which is the upstream report.
+
+**`Ext/Stream.js` has no `.catch` left.** Its four promise chains — `read`,
+`write`, `closeWritable` and `pipeTo` — are two-argument `.then`s, so a
+rejection of the operation is handled and an exception raised afterwards is not
+turned into a second completion. With that, the extern that raises after a write
+is reported as its own error rather than as `extern Stream.writeWith: the
+implementation completed more than once`.
+
+**It has no corpus case, and the reason is worth writing down.** Both messages
+are an uncaught throw, and node prints the offending source line — an absolute
+path — as the first line of stderr for either. The harness compares stdout, the
+exit code and `stderr-first-line`, and all three are the same before and after
+the fix, so a case would pass either way. What the corpus does hold is the
+guarantee the fix could have broken: `accept/core-stream`'s "a write after
+cancelWritable: fails, Cancelled: stop", its cancelled read and its cancelled
+transformation are the rejection paths, and they pass. Upstream's copy of this
+defect, `core#142`, has no corpus entry either.

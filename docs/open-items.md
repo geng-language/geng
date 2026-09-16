@@ -3875,7 +3875,11 @@ referenced rather than repeated.
       writing it as an `if`), and `Array.repeat -1` crashes on `new Array(-1)`,
       which is upstream's and is written up for review. §AR8's eight questions
       await Gilbert; nothing is built.*
-- [ ] **`==` on two arrays of 9,000 elements is a stack overflow.**
+- [x] **`==` on two arrays of 9,000 elements was a stack overflow.** *Fixed
+      2026-09-15 as D241 (core 0dc32f7, `m1b-arr-prim.md` §AR12), with
+      `accept/array-eq-large` comparing two 100,000-element arrays; the two
+      targets without `Core.Pass.TailCall` still run out of stack there and say
+      so in `divergence.txt`.*
       `Eq (Array a)`'s `eqFrom` recurses under `&&` — `eq x y && eqFrom (index
       + 1) a b` — and `&&` is an expression, so the call is not in tail
       position and the backend's tail-call pass does not see it. The emitted
@@ -3890,7 +3894,7 @@ referenced rather than repeated.
       `Utils.js`, and D2's instances replaced it. No corpus case compares two
       arrays that long, which is why no gate caught it. §AR9's step 1 fixes it
       with the case.
-- [ ] **`Ext/Stream.js` reports an exception raised after a write as
+- [x] **`Ext/Stream.js` reported an exception raised after a write as
       "the implementation completed more than once".** `write`'s promise chain
       is `.then(… succeed(stream) …).catch(err => fail(…))`, so anything the
       program throws after `succeed` — which is where the rest of the program
@@ -3901,7 +3905,13 @@ referenced rather than repeated.
       version of the same defect is filed as `core#142`
       (`core-stream-write-swallows-exceptions.md`), but this file is the fork's
       own, ported in §H17, so the fix is ours to make: let `succeed` run
-      outside what the `.catch` covers. §AR9's step 1.
+      outside what the `.catch` covers. *Fixed 2026-09-15 as D243 (core
+      0dc32f7, §AR12): `read`, `write`, `closeWritable` and `pipeTo` are
+      two-argument `.then`s and the file has no `.catch` left. It has no corpus
+      case — node prints an absolute source path as the first line of stderr
+      for either throw, so the harness cannot tell them apart — and what the
+      corpus does hold is `accept/core-stream`'s cancelled write, read and
+      transformation, the rejection paths the fix had to keep.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is

@@ -1,0 +1,64 @@
+module Case exposing (results)
+
+{-| `==` on an `Array` walks the elements, and the walk has to be a tail call.
+
+D2 made `Eq (Array a)` an instance written in Gren, where stock compares arrays
+with a loop in the kernel. Written as `eq x y && eqFrom …` the recursive call
+sits under `&&`, which is an expression, so it is not in tail position and
+`Core.Pass.TailCall` cannot turn it into a loop: the emitted JavaScript was one
+frame per element and two equal arrays of 9,000 elements raised
+`RangeError: Maximum call stack size exceeded` (D241, `m1b-arr-prim.md`
+§AR5.2). `Ord (Array a)`'s `compareFrom` never had the problem, because its
+calls sit in `when` branches, and both are here at 100,000 — an order of
+magnitude past where `==` used to stop.
+
+The targets that leave the tail-call pass out still run out of stack here, as
+they do for `json-deep`, and say so in `divergence.txt`.
+-}
+
+
+big : Array Int
+big =
+    Array.initialize 100000 0 (\i -> i)
+
+
+same : Array Int
+same =
+    Array.initialize 100000 0 (\i -> i)
+
+
+lastDiffers : Array Int
+lastDiffers =
+    Array.set 99999 -1 same
+
+
+bool : Bool -> String
+bool b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+order : Order -> String
+order o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "== of two equal 100,000", value = bool (big == same) }
+    , { name = "== when the last element differs", value = bool (big == lastDiffers) }
+    , { name = "== of different lengths", value = bool (big == Array.dropLast 1 big) }
+    , { name = "compare of two equal 100,000", value = order (compare big same) }
+    , { name = "compare when the last element differs", value = order (compare big lastDiffers) }
+    ]

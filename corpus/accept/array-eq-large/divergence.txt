@@ -1,0 +1,13 @@
+# targets: geng-hs-nopasses, geng-hs-spec
+# why: `Eq (Array a)` and `Ord (Array a)` are one self-recursive function each
+# (D2), and a self tail call becomes a loop only in `Core.Pass.TailCall`
+# (core.md, `Opt.TailCall`), which these two targets leave out on purpose.
+# Without it every element is a JavaScript frame and 100,000 of them exhaust the
+# stack — the same reason `json-deep` diverges on the same two targets. The
+# harness's two "without" targets are for differential testing, not for shipping
+# (D169).
+#
+# Both print nothing and exit 0 (compiler#385).
+# resolved-by: never, by what these targets are
+# exit: 0
+# stderr-first-line: RangeError: Maximum call stack size exceeded

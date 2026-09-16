@@ -1,0 +1,38 @@
+module Case exposing (results)
+
+{-| `Array.initialize` and `Array.repeat` answer the empty array for a count
+below one (D242, `m1b-arr-prim.md` §AR5.4).
+
+Every other size-shaped argument in the module already does: `slice 2 1`,
+`dropFirst 5` of a three-element array and `range 6 3` are all empty. So is
+`takeFirst 0`; `takeFirst -1` is not, because it is `slice 0 -1` and a negative
+bound counts from the end, which is `.slice()`'s rule and is here to be
+written down. `initialize` was the exception, because it is `new Array(size)` on this
+backend and that throws `RangeError: Invalid array length` for a negative size;
+`repeat` passes its count straight through. Stock Gren still crashes on the
+negative rows, which is `docs/upstream/core-array-initialize-negative-count-crashes.md`.
+-}
+
+
+shape : Array Int -> String
+shape array =
+    String.fromInt (Array.length array)
+        ++ " ["
+        ++ String.join "," (Array.map String.fromInt array)
+        ++ "]"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "initialize -5", value = shape (Array.initialize -5 5 identity) }
+    , { name = "initialize -1", value = shape (Array.initialize -1 5 identity) }
+    , { name = "initialize 0", value = shape (Array.initialize 0 5 identity) }
+    , { name = "initialize 3", value = shape (Array.initialize 3 5 identity) }
+    , { name = "repeat -1", value = shape (Array.repeat -1 7) }
+    , { name = "repeat 0", value = shape (Array.repeat 0 7) }
+    , { name = "repeat 3", value = shape (Array.repeat 3 7) }
+    , { name = "range 6 3", value = shape (Array.range 6 3) }
+    , { name = "slice 2 1", value = shape (Array.slice 2 1 [ 1, 2, 3 ]) }
+    , { name = "takeFirst -1", value = shape (Array.takeFirst -1 [ 1, 2, 3 ]) }
+    , { name = "dropFirst 5", value = shape (Array.dropFirst 5 [ 1, 2, 3 ]) }
+    ]

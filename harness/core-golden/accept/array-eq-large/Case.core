@@ -1,0 +1,127 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+big : Array.Array Basics.Int
+big =
+  app
+    Array.initialize
+    100000i32
+    0i32
+    \i ->
+      i
+
+bool : (Basics.Bool -> String.String)
+bool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+order : (Basics.Order -> String.String)
+order =
+  \o ->
+    case
+      o
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+same : Array.Array Basics.Int
+same =
+  app
+    Array.initialize
+    100000i32
+    0i32
+    \i ->
+      i
+
+lastDiffers : Array.Array Basics.Int
+lastDiffers =
+  app
+    Array.set
+    99999i32
+    -1i32
+    Case.same
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "== of two equal 100,000"
+      .value =
+        app
+          Case.bool
+          app
+            witapp
+              Array.$i$Eq$Array$eq
+              Basics.$i$Eq$Int
+            Case.big
+            Case.same
+    record
+      .name =
+        "== when the last element differs"
+      .value =
+        app
+          Case.bool
+          app
+            witapp
+              Array.$i$Eq$Array$eq
+              Basics.$i$Eq$Int
+            Case.big
+            Case.lastDiffers
+    record
+      .name =
+        "== of different lengths"
+      .value =
+        app
+          Case.bool
+          app
+            witapp
+              Array.$i$Eq$Array$eq
+              Basics.$i$Eq$Int
+            Case.big
+            app
+              Array.dropLast
+              1i32
+              Case.big
+    record
+      .name =
+        "compare of two equal 100,000"
+      .value =
+        app
+          Case.order
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              Basics.$i$Ord$Int
+            Case.big
+            Case.same
+    record
+      .name =
+        "compare when the last element differs"
+      .value =
+        app
+          Case.order
+          app
+            witapp
+              Array.$i$Ord$Array$compare
+              Basics.$i$Ord$Int
+            Case.big
+            Case.lastDiffers
+
