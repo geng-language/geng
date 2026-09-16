@@ -168,6 +168,12 @@ view function. `alias` was already a contextual keyword, so this is the rule
 the parser had rather than a new one, and it is most of what this section's
 migration-tool obligation would otherwise have been for.
 
+*Amended 2026-09-16 (D279, `m1b-source.md` §SO20):* `port` is not reserved any
+more. It left with ports, since a reserved word nothing uses is this section's
+tax, and `node`'s `{ host, port_ }` records were paying it. `port module` and
+`effect module` are still recognized where a header begins, and only there, so
+that the parser can say what replaced them.
+
 ## S4 · `geng fmt` — **DECIDED**
 
 > **Canonical, zero options, shipped at M1a.**

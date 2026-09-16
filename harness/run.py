@@ -506,6 +506,9 @@ class GengHaskell(GrenJsTarget):
                 # managers, ports and every `main` but a task (m1b-source.md
                 # §SO19). Stock has all of them.
                 "no-platform",
+                # D279: `port` is an ordinary name (m1b-source.md §SO20).
+                # Stock reserves it.
+                "port-not-reserved",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

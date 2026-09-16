@@ -4119,7 +4119,15 @@ referenced rather than repeated.
       and 6b is built (§SO19): `Platform`, `Cmd` and `Sub` are gone, and with
       them `Task`'s manager, `Node`'s program API, managers, ports and every
       `main` but a task, through the compiler, the schema and both readers.
-      Next: 6c, the syntax.*
+      6c is built (§SO20, D279–D280): `port module` and `effect module` are
+      refused by both parsers, the formatter and its fixtures lose them, and
+      `port` is an ordinary name. Next: step 7, `core`'s shrink.*
+- [ ] **`node`'s `port_` fields can be `port`** (D279, `m1b-source.md` §SO20).
+      `HttpServer.createServer` and `WebSocketServer.createServer` take
+      `{ host, port_ }` because `port` was reserved, and it is not any more.
+      Renaming them is an API change in six places and one corpus case
+      (`accept/node-http-server`), so it is registered here rather than made in
+      passing.
 - [ ] **Upstream's own test runners are `Program`s on published packages**
       (D276, `m1b-source.md` §SO19). `core/integration_tests`,
       `node/integration-tests/*`, `compiler-common/tests`, `compiler-node/tests`,

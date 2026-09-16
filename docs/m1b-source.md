@@ -10,7 +10,9 @@ D264–D267), all but `Task`'s own, which goes in step 6. Step 6 is surveyed in
 P8. 6a is built (§SO18, D268–D270): every program the fork builds is a task
 `main`, the CLI included. §SO17.4 was answered as its leanings, and 6b is built (§SO19,
 D271–D278): `Platform`, `Cmd` and `Sub` are gone, and so are effect managers,
-ports and every `main` but a task. Step 1 was reviewed 2026-09-16 and steps 4 to 8
+ports and every `main` but a task. 6c is built (§SO20, D279–D280): the `port module` and
+`effect module` syntax is gone from both parsers and the formatter, and `port`
+is an ordinary name. Steps 7 and 8 are left. Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -1589,3 +1591,130 @@ and `Node`.
 What is left to step 6 is 6c, the syntax: `effect module` and `port` in both
 parsers, `compiler-common`'s AST, `gren-format-lib` and its 69 fixtures, and
 the reserved word. 6c also moves D272's two refusals into the parser.
+
+## SO20 · Step 6c: the effect and port syntax leaves
+
+Built 2026-09-16 (D279, D280): the Haskell parser, `compiler-common`'s parser
+and AST, and `gren-format-lib` with its fixtures, documents and test tooling.
+
+### SO20.1 · The decisions
+
+- **D279** — **`port` is not a reserved word.** §SO17.1 listed "the reserved
+  word" among what leaves, and `syntax.md` S3 is the reason: Geng keeps no
+  reserved word nothing uses, since every one is "a permanent small tax on
+  identifiers". This one was being paid: `node`'s `HttpServer` and
+  `WebSocketServer` take `{ host, port_ }`. D117 made `class` and `instance`
+  contextual for the same reason. `where` stays reserved, because classes use
+  it. `port` is now a value, an argument, a `let` binding, a record field and a
+  record pattern in both parsers, and `accept/port-is-a-name` holds all five,
+  behind a new feature, `port-not-reserved`, which stock lacks. Renaming
+  `node`'s `port_` fields is an API change and is registered rather than made
+  here.
+- **D280** — **`port module` and `effect module` are refused where the header
+  begins, by both parsers.** The Haskell parser looks ahead without consuming:
+  a first word `port` or `effect`, whitespace, then `module`. Because neither
+  word is reserved, a file with no header whose first declaration is a value
+  named `port` still parses. The reports are titled `PORT MODULE` and
+  `EFFECT MODULE`. They span the two words and say what replaces the construct,
+  as D272's canonicalizer refusals did. Those refusals, and
+  `Canonicalize.Effects`, are deleted, because nothing after the parser can
+  meet either construct any more. `compiler-common`'s parser gives the same
+  refusal as `RemovedModuleHeader`. An `effect module` outside the `gren-lang`
+  organization had its own refusal in the parser (`INVALID EFFECT MODULE`),
+  and that is gone too: the new one is said to every package, `core` included.
+
+### SO20.2 · What left
+
+| where | what | size |
+|---|---|---|
+| the compiler | `Src.Effects`, `Port`, `Manager` and the five header comment records; the `port module` and `effect module` header parsers and the manager's `where { … }` parser; the `port` declaration parser; `Keyword.port_`, `effect_`, `command_`, `subscription_` and the `k7` they needed; `port` in the reserved words; the syntax errors for all of it (`UNEXPECTED PORTS`, `NO PORTS`, the two package refusals, `INVALID EFFECT MODULE`, the port-declaration errors and their 170-line report, `TC_Port`); `Canonicalize.Effects`; the REPL's port refusal | 17 files, −779 +169 |
+| `compiler-common` | the AST's `Port`, `Effects`, `Manager` and `Module.effects`; the header parsers and `port` declarations; `port` in the reserved words. Its tests (which do not build in this checkout) are updated to the refusal | 6 files, −362 +52 |
+| `gren-format-lib` | `processPorts`, `buildWhereBlock`, `moduleLineClosesBelow`, `StPort` in five passes; the comment-placement branches that only an effect header reached (`moduleWhereCloseRow`, `hoistedTailRole`, `pastSynthesizedExposing`); `Compare` and the JSON dump; 30 fixture pairs; documents; test tooling | 101 files, −3,340 +191 |
+
+The new Haskell parser examples are `Parse.ModuleHeaderSpec`'s seven: both
+headers refused at their first word, including across a line break, and `port`
+as an exposed value, a headerless file's first declaration, and a record field,
+with `ports` and `effects` not taken for headers. There are 383 examples.
+
+**The formatter's removals were checked as behaviour-preserving before they
+were made.** Each branch deleted from the comment placement was reached only
+through a node an effect header produced: a position-less
+`SynthesizedText "exposing"`, or a `ListCurly` under the module line. With no
+such node left, each branch is dead rather than changed, and `fmt.py`, which
+formats the whole corpus and `core`, is the gate that says so.
+
+### SO20.3 · The fixtures
+
+§SO17.1 counted 69 fixture files. They are 35 fixtures. 30 existed only for the
+removed syntax, and they are deleted with their `Format.gren` entries. One of
+them opened its test list, so the next entry takes its `[`. The other five also
+test something else, and they lose only their ports:
+
+| fixture | change |
+|---|---|
+| `TrickyComments` | the effect header becomes `module`, and its "Bug B" note says why the bug is gone |
+| `SignatureArrowCommentKeepsRow` | the `port` case of the arrow-comment rule goes. A type alias and a nested arrow still hold it |
+| `ForcedDeclBlankLines` | the trailing `port` declaration goes, and so does `port module` in the expected file, which the deleted keyword rule had added |
+| `KitchenSink` | two `port` declarations, their exposing entries and their `@docs` line |
+| `MultilineBlockComments` | the `port` declaration that held comments 45 and 46 |
+
+**`gren-format-lib`'s suite does not build in this checkout** (`open-items.md`),
+so each edited fixture was checked with the rebuilt `geng fmt`. Its `.dirty`
+file formats to exactly its `.formatted` file, and formatting that output
+changes nothing. For `KitchenSink` and `MultilineBlockComments`, the expected
+files are the formatter's output. The only difference from the old ones was the
+removed port lines and the dropped `port` keyword. Nothing else in that suite
+was run.
+
+**Divergence #8** (a `--` inside an effect module's `where { … }` block) is
+retired without renumbering. Its anchor and fixture go, so
+`check-divergence-index.py` still finds the catalogue and the fixtures 1:1
+(34 of each), and a stub keeps the number from being reused. The documents lose
+the "Ports" and effect-header sections of `formatterRules.md` and
+`knownLimitations.md`, and every passage describing a deleted branch.
+
+**The test tooling** generates no removed syntax. `gen-random.py` gives every
+module a plain `module` header, and its port slice makes a custom type, so a
+seed now generates a different program than it did. `matrix-syntax.py` loses
+its `portArg` and `portResult` contexts and their 1,094 baseline entries.
+`fuzz-idempotency.py` and `fuzz-project.py` stop reading `effects` and the
+`port module` spelling. 3,000 generated seeds contain no `port module`,
+`effect module`, `where {` or `port` declaration. `comment-review.jsonl`, a log
+of past review verdicts, keeps its entries for the removed cells, which no
+longer match anything.
+
+`gilramir/gren-format`, the command-line application, still names
+`Src.Effects`. It builds against published `compiler-common` 3.0.0, as
+upstream's runners build against published packages, so it is D276's.
+
+### SO20.4 · The corpus
+
+- **`reject/port-module-header`** and **`reject/effect-module-header`** are
+  §SO17.5's two cases. They are recorded for `geng-hs` and marked `parses:
+  false`, so `fmt.py` holds `compiler-common`'s parser to refusing them too.
+  Stock compiles the first, so it needs `no-platform`. Stock refuses the second
+  for its own reason and passes it.
+- **`accept/port-is-a-name`** is D279's. `port` as a top-level value lives in a
+  second module, `Server`, because `Case` binds `port` as an argument and in a
+  `let`, and a local name may not shadow a top-level one.
+
+### SO20.5 · What checked it
+
+- **The Haskell tests**, 383 examples, 0 failures.
+- **The bootstrap.** The old `app` built the new front end, whose parser refuses
+  both headers, and the new `app` built itself byte for byte.
+- **The upstream drift check** listed nothing undecided in the compiler,
+  `compiler-common` or `compiler-node`.
+- **`ormolu`** reports nothing in the lines this step wrote. The files it
+  touched that `ormolu` rejects were rejected at `HEAD` too.
+- **The gates**, 8 of 8, first run. `run.py` ran 918 case-runs: 794 pass, 33
+  diverge and 91 skip, which is §SO19's count plus the three new cases on six
+  targets (16 passes, and stock's skips of `port-module-header` and
+  `port-is-a-name`). `fmt.py` found both new reject cases unparseable by
+  `compiler-common`, as their cases say, and formatted `port-is-a-name`
+  without moving its Core. `core-golden.py` checks 113 items, one new, and no
+  other golden moved. `wire.py` reads 198 distinct modules, the new case's two
+  added, and `SIZES.txt` grows by 1,604 encoded bytes.
+
+Step 6 is done. What is left of the item is §SO7's steps 7 and 8: `core`'s
+shrink, and the `task_` group.

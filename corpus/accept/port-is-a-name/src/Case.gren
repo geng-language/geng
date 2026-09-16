@@ -1,0 +1,48 @@
+module Case exposing (results)
+
+{-| D279: `port` stopped being reserved when ports left (`m1b-source.md` §SO20),
+because `syntax.md` S3 keeps no reserved word that nothing uses, and this one
+was costing every network API a `port_` field. Stock reserves it, so none of
+these rows parse there.
+
+Each row is one place a name can stand: a value another module exposes (`Server`),
+an argument, a `let` binding, a record field read, updated and matched.
+
+-}
+
+import Server
+
+
+withPort : Int -> String
+withPort port =
+    String.fromInt port
+
+
+endpoint : { host : String, port : Int }
+endpoint =
+    { host = "localhost", port = 443 }
+
+
+describe : { host : String, port : Int } -> String
+describe { host, port } =
+    host ++ ":" ++ String.fromInt port
+
+
+nextPort : Int -> Int
+nextPort base =
+    let
+        port =
+            base + 1
+    in
+    port
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "a value another module exposes", value = String.fromInt Server.port }
+    , { name = "an argument", value = withPort 9000 }
+    , { name = "a record field", value = String.fromInt endpoint.port }
+    , { name = "a record update", value = String.fromInt { endpoint | port = 8443 }.port }
+    , { name = "a record pattern", value = describe endpoint }
+    , { name = "a let binding", value = String.fromInt (nextPort 8080) }
+    ]

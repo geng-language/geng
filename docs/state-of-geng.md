@@ -638,7 +638,7 @@ M1b, not built:
 | item | decision | note |
 |---|---|---|
 | `Source` | D71 | built in `core` over the `source_` primitives (`m1b-source.md` §SO11); no manager uses it yet |
-| `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | *Updated 2026-09-16:* a task is the only `main`, and `Platform`, `Cmd`, `Sub`, managers and ports are gone (`m1b-source.md` §SO12–§SO19); the `effect module` and `port` syntax is left, for 6c |
+| `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | *Updated 2026-09-16:* a task is the only `main`, and `Platform`, `Cmd`, `Sub`, managers and ports are gone (`m1b-source.md` §SO12–§SO19); the `effect module` and `port module` headers are refused by both parsers and `port` is an ordinary name (§SO20) |
 | `@extern`, and deleting the kernel splicer | D45 | 15 kernel files remain |
 | Moving `Crypto`/`Stream`/`Process` out of `core`, adding `Console` | D34 | `Console` added (§SO13); the moves not started |
 | `geng protobuf` and a Geng protobuf runtime | K5, D175–D184 | surveyed and decided (`m1b-protobuf.md`). Steps 1–3 are done: the `Bytes` fixes (§Q11), K5's complete table (§Q12) and the runtime `geng/protobuf` (§Q13). The `.proto` parser and the generator are next. **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
