@@ -4108,8 +4108,11 @@ referenced rather than repeated.
       and found that a task `main` nothing could wake ended with status 0.
       Step 5 made `Random`, `ChildProcess` and `HttpClient` tasks (§SO16,
       D264–D267) and left `Task`'s manager for step 6, since the CLI and 28
-      other source files are still `Program`s. Next: §SO7's step 6,
-      `Platform` and `effect module`.*
+      other source files are still `Program`s. Step 6 is surveyed (§SO17) as
+      three checkpoints: 6a, every program a task `main` while `Platform`
+      exists, which the self-building front end forces; 6b, the mechanism;
+      6c, the syntax. Seven questions, one of which reopens P8's
+      `defineProgram` line. Next: 6a, once §SO17.4 is answered.*
 - [ ] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two

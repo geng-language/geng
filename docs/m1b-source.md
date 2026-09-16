@@ -5,7 +5,9 @@ D244–D253 (§SO10). Steps 1 to 5 are built: `Source` (§SO11), `main : Task Ne
 {}` (§SO12), `Console` (§SO13), application-only capabilities with `Init`'s
 removal (§SO14, D258), the six subscription managers as listeners over a
 `Source` (§SO15, D260–D263), and the command managers as tasks (§SO16,
-D264–D267), all but `Task`'s own, which goes in step 6. Step 1 was reviewed 2026-09-16 and steps 4 to 8
+D264–D267), all but `Task`'s own, which goes in step 6. Step 6 is surveyed in
+§SO17: three checkpoints, 6a to 6c, and seven questions, one of which reopens
+P8. Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -306,7 +308,8 @@ A9 and on §H18.3's four unowned names.
    *`HttpServer.Response`'s manager went in step 4 (D262). The other three
    are built in §SO16, and `Task`'s, with the four functions, moves to step 6
    (D264).*
-6. **`Platform`, `Platform.Cmd`, `Platform.Sub` and `effect module` are
+6. *Surveyed in §SO17, which splits it into 6a, 6b and 6c.*
+   **`Platform`, `Platform.Cmd`, `Platform.Sub` and `effect module` are
    deleted** — the modules, the syntax in `compiler-common`'s parser, the
    formatter's handling and its 33 header fixtures, and `Platform.js`.
 7. **`core`'s shrink**: `Crypto`, `Stream` and `Stream.Log` to packages,
@@ -1093,3 +1096,200 @@ which the CLI now passes through as 7.
   included, since no program in the corpus linked a command manager other than
   `Task`'s. `deps.sha256` moved for exactly `Random`, `ChildProcess` and
   `HttpClient`, and the two new cases added their own goldens.
+
+## SO17 · Survey of step 6: `Platform`, `Cmd`, `Sub` and `effect module` leave
+
+Surveyed 2026-09-16, against the tree at §SO16's checkpoint, before any of it is
+built. §SO7 wrote step 6 in one line: "the modules, the syntax in
+`compiler-common`'s parser, the formatter's handling and its 33 header fixtures,
+and `Platform.js`". The survey found that line understates it in five ways, and
+that it cannot be built in one checkpoint.
+
+### SO17.1 · What is true today, measured
+
+**The libraries.** `Platform` (131 lines), `Platform.Cmd` (91) and
+`Platform.Sub` (92) are imported by exactly three modules: `Task`,
+`Process` (only for `type alias Id = Platform.ProcessId`) and `Node`. `Task` is
+the last `effect module`. Its lines 408–554 are the manager and the four
+`Cmd` functions, and lines 1–406 survive unchanged. `Node.gren`'s programs are
+lines 260–408 (`SimpleProgram`, `Program`, `defineProgram`, `startProgram`,
+`defineSimpleProgram`, `endSimpleProgram`, `endSimpleProgramWithCmd`). **`Node.exit`
+and `Node.exitWithCode` are `Cmd`s too** (421, 435), and they are how the CLI
+ends in 10 places. The only exit a task has is `setExitCode`, which does not end
+the program.
+
+**`Platform.js` is not only the manager runtime** (739 lines):
+
+| lines | what | fate |
+|---|---|---|
+| 12–116 | JSON at the host boundary, `jsonFromHost`/`jsonToHost` | **`Sqlite.js` uses them** (D204 left `Sqlite` unported) |
+| 118–198 | `worker`, `initialize` (flags, task ports), `preload` | leaves |
+| 200–433 | managers, routing, bags, dispatch | leaves |
+| 435–697 | ports: outgoing, incoming, task | leaves if ports do |
+| 699–739 | **`_Platform_export`**, which merges a program's exports into `scope.Gren` | **every emitted program calls it**, a task `main` included (§SO12.1) |
+
+`Scheduler.js` loses `_Scheduler_receive`, its `RECEIVE` step, the `__mailbox`
+field and `rawSend`/`send`, which exist only for managers. `Source` never used
+them: its primitives are emitted over `binding` and `succeed`.
+
+**The compiler, which §SO7 did not mention at all.** The pipeline is Src → Can →
+Core → link → `Generate/CoreJS`:
+
+| concern | where | about |
+|---|---|---|
+| managers | `Parse/Module` 331–404, `Canonicalize/Effects`, `Type/Constrain/Module` 110–204, `Core/AST` 327–359, `Core/Lower/Module` 512–612, `Core/Program` 385–422, wire codec, `CoreJS` 274–307, error text | ~700 lines, 100 of them tests |
+| ports | `Parse/Declaration` 741–755, `Canonicalize/Effects` 66–132, `Core/Lower/Port.hs` (320), `Core/Refs`, `Core/Program`, `Pass/Case`, `Pass/Specialize`, wire codec, `CoreJS` 237–272, `Reporting/Error/Syntax` ~350 lines of error text, REPL's refusal | ~1,500 lines |
+| mains | `Core/Lower/Module` 286–377, `Nitpick/Main`, `Reporting/Error/Main` (BAD FLAGS 92–138), `CoreJS` 329–344, `builder/Generate` 213–238 | `MainProgram` and its flags `Converter`, shared with ports |
+| **default imports** | `Gren/Compiler/Imports.hs` 28–30 imports `Platform (Program)`, `Platform.Cmd as Cmd` and `Platform.Sub as Sub` into **every module**, the REPL's included | must leave with the modules |
+| names | `ModuleName.platform`, `cmd`, `sub`; `Name.router`, `cmd`, `sub`, `program`; `Exit.hs` 2108, 2135 point the NO MAIN hint at `Platform#worker` | |
+| schema | `v5.proto`: `Module.manager = 12`, `Module.ports = 13`, `Manager`, `ManagerKind`, `Port`, `PortFlow`, `PortTask`, `Converter` (shared with `Main.flags = 2`), `MAIN_KIND_PROGRAM = 2`; `packages/core-wire`'s generated `V5.gren` mirrors it | |
+| tests | `ProgramSpec`: 5 manager, 6 port, 5 main examples, 2 port load-order; `WireSpec`: 3; three pass specs set the fields in record literals | |
+
+**Ports are the same construct as managers** (`portable-core.md` P3:
+`_Platform_outgoingPort` synthesizes an entry in `_Platform_effectManagers`), and
+a port's type *is* a `Cmd` or a `Sub`. They cannot outlive `Cmd` and `Sub`
+except as task ports.
+
+**Task ports have been broken since step 1, and nothing noticed.**
+`Canonicalize/Effects.hs` 105 still requires the port's dealiased type to be
+`Platform.Task`, and §SO11.1 moved it to `Task.Internal`. Measured: `port askHost
+: Json.Encode.Value -> Task Json.Decode.Value Json.Decode.Value` is refused as
+BAD PORT, "Ports need to produce a command (Cmd), a subscription (Sub) or a
+task". No corpus case has a port, and `bench/ports` builds against the published
+`core`. It is moot if ports leave. If they stay, it is a one-line fix.
+
+**The syntax.** `compiler-common`: the `Effects`, `Manager` and `Port` AST types
+(~25 lines), `Parse/Module` ~100 lines, `Parse/Declaration`'s `portParser`,
+`port` reserved (keep `where`, which classes use), and 34 matching lines in its
+parser tests. `gren-format-lib`: `buildWhereBlock` (~97 lines),
+`processPorts`/`processPortDecl` (~63), `StPort` in five passes, effect-header
+special cases in six files, `Compare` and `Source/Json`. **Its fixtures are not
+33 but 69 files: 48 with `effect module` (24 pairs) and 23 with ports**, all
+listed by hand in `tests/src/Test/Formatter/Format.gren`, and one of them is in
+the `Divergence` catalogue that `check-divergence-index.py` holds 1:1.
+
+**The programs.** Eight kinds, and one order matters:
+
+| program | shape today | size of the change |
+|---|---|---|
+| the CLI, `Main.gren` (1,035 lines) and `Terminal/Run.gren` | `defineProgram`; 9 `Msg`s; 20 `Task.perform RunCmd`; 3 self-rearming `RedirectTerminalIO` stream pumps | ~250 lines touched, ~100 fewer, and ~70 of those are a download path that is dead since D174 (`remotePath` is always `Nothing`) |
+| `harness/wire-codec/Main.gren`, `scripts/protobuf-survey/walk` | `defineProgram` with `Cmd.none` | small |
+| `harness/core-golden/probe/main-program` | `Platform.worker`; pins C19's flags decoder | its subject leaves |
+| `reject/main-bad-flags` | `Platform.worker`'s flags | D251 already replaced it with `reject/main-error-type` |
+| `reject/main-bad-type` | the recorded list says "String, Program, Task Never {}" | recording moves |
+| 11 `bench/` projects on the vendored `core` | `defineSimpleProgram` through `Shapes.run` and alike | mechanical |
+| `bench/effect-managers`, `flags`, `ports`, `deep-tail-recursion` | published `core` 7.4.2, already unbuildable by the fork (open-items) | the first three measure what leaves |
+| `compiler-node`'s `FileSystem.Lock` and its integration tests | a TEA sub-component: `Cmd`s used for sequencing, retries and a 1 s heartbeat that keeps a lock under its 5 s staleness | the one library API that has to be redesigned (§SO17.3) |
+
+`run.py`'s `RUNNERS`, `cache.py`, `spike.py` and `proto.py` already generate
+task mains. `STOCK_RUNNERS` are compiled only by stock and stay.
+
+**The CLI builds itself.** `build_front_end.sh` has the old `app` build the new
+`Main`, and then the new `app` must build itself byte-identically (§G49.10). So
+the CLI must be a task `main` **while `Platform` still exists**. Otherwise the
+first build after `Platform` is deleted is an old `Program`-shaped front end
+compiling a tree it cannot link against.
+
+**What is not built against the fork, and already does not build.**
+`core/tests`, `core/integration_tests`, `node/tests`, `node/integration-tests/*`
+(9 programs), `compiler-common/tests`, `compiler-node/tests` and
+`compiler-node/integration-tests` are upstream's own runners. Several are on
+published `test-runner-node`, which is a `Program`, and no gate runs any of
+them. `compiler-node/integration-tests` builds with stock against published
+`node` 6.1.0, whose `spawn` step 5 already made incompatible with
+`Compiler.Backend`.
+
+### SO17.2 · Step 6 is three checkpoints, and the order is forced
+
+| | checkpoint | depends on |
+|---|---|---|
+| **6a** | **Every program in the tree is a task `main`** while `Platform` exists: `Node.exit` and `exitWithCode` as tasks; the CLI; `wire-codec`; `walk`; the vendored-`core` benchmarks; `FileSystem.Lock` as tasks | nothing |
+| **6b** | **The mechanism leaves.** `Platform`, `Cmd`, `Sub`; `Task`'s manager and `perform`/`attempt`/`execute`/`executeCmd`; `Node`'s program API; the default imports; `MainProgram` and its flags; managers and ports through the compiler, the Core AST, the passes, the wire codec and `CoreJS`; `Platform.js` down to `export` and the JSON pair; `Scheduler.js`'s mailbox; the schema and `V5.gren`; `ProgramSpec` and `WireSpec`; `wire.py`'s three malformed cases about programs and managers; `reject/main-bad-flags` (D251); the probe | 6a, because of the bootstrap |
+| **6c** | **The syntax leaves.** `effect module` and `port module` in both parsers, `compiler-common`'s AST and tests, `gren-format-lib` and its 69 fixtures, the reserved word | 6b, since a parser that refuses the header has nothing left to hand it |
+
+6a is the one that changes behaviour a user sees. 6b is the one that moves
+goldens: `Platform` leaves every link, and bindings will fall again. 6c is the
+widest, three repositories, and moves no golden.
+
+### SO17.3 · How 6a's two hard programs come out
+
+**The CLI** becomes a task chain with no model. `init` is already one.
+`parseUserArgs` answers `Task Never {}` instead of `Cmd Msg`, and each branch's
+closing `Task.perform RunCmd` goes. Talking to the backend is the one part with
+concurrency in it. The old program ran three stream pumps as re-arming commands
+and exited the moment `CompilerRan` arrived, **which already raced the pumps**:
+the backend's last output could still be unread when the exit landed. As tasks,
+the two output pumps and `waitForExit` run under `Task.concurrent`, since each
+of them ends, and then the code is the exit status. The stdin pump never ends,
+so it is raced against that group with `Task.race`, whose loser is cancelled
+(D109). The race was a latent bug in the old front end, and this shape removes
+it.
+
+**`FileSystem.Lock`** becomes `withLock : Permission -> Path -> Task e a ->
+Task (LockError e) a`. The heartbeat is the reason it was a TEA component, and
+it is exactly what `Task.race` is for: the body races a loop that touches the
+lock every second and never ends, the body's answer wins, the loop is
+cancelled, and `Task.finally` removes the lock however the body ended. That is
+the structured shape D56 asks for, and it closes a hole in the old one: its
+integration test binds `LockAquired`'s heartbeat command and never runs it.
+
+### SO17.4 · The questions
+
+1. **Does TEA survive on `node` as a library?** `portable-core.md` P8's table
+   says node's TEA is "available via the node package's `defineProgram`", and
+   P3 says TEA "is demoted from language to library". **The census does not
+   support the premise.** The one TEA program in the tree is the CLI, which
+   §SO1.4 found is a task program in costume. Nothing else uses
+   `defineProgram` for its architecture, and without `Cmd` a library TEA needs
+   a command type of its own, which is a design with no customer to check it
+   against. *Leaning: delete `Node.defineProgram` and `defineSimpleProgram` in
+   6b, and register TEA-as-a-library with the browser package, where the
+   architecture is the point* (`state-of-geng.md` §5.3's `Browser.sandbox`
+   sketch). This is the one question the survey cannot answer by measuring.
+2. **Do ports leave with managers?** A port's type is a `Cmd` or a `Sub`, and
+   the runtime is the manager runtime. *Leaning: yes, all three flows, in 6b
+   (semantics) and 6c (syntax).* `@extern` plus `Source` is the replacement, as
+   `state-of-geng.md` §2.6 already lists ports among what leaves. Task ports
+   are the only flow that could survive as types, and they have been unusable
+   since step 1 without anyone noticing.
+3. **Do `main : String` and `main : Html` leave too?** D72 says a `main` is
+   `Task Never {}` on every executing runtime. `MainString` needs only
+   `_Node_log`, and `MainHtml` needs a `VirtualDom` kernel that no package in the
+   tree has. *Leaning: both leave in 6b.* No accept case or runner uses either.
+   The 29 reject cases that declare `main : String` are refused for something
+   else first, so their recordings should not move, and 6b measures that.
+   `reject/main-bad-type`'s list becomes "Task Never {}".
+4. **Does the schema bump to version 6?** Removing `Module.manager`,
+   `Module.ports`, `Main.flags` and three `MainKind` values is not
+   append-only. *Leaning: no.* Delete them and mark the tags and enum values
+   `reserved`, as `m1a-wire.md` §B10 says of a deleted tag, and stay at
+   version 5. The only readers and writers are this tree's. The one place a
+   `.corepb` might outlive a compiler build is the artifact cache, and whether
+   its key covers the schema is not measured here: 6b checks it before it
+   relies on it.
+5. **Where do `_Platform_export` and the JSON pair go?** *Leaning: `Platform.js`
+   is pruned to them and keeps its name until the splicer goes (§H18).* A
+   rename would move every golden's kernel row, and the compiler's name for
+   `export`, for nothing a reader gains.
+6. **What happens to upstream's own test runners?** *Leaning: nothing in step 6.*
+   They are not gated and several already cannot build. Register them as one
+   open item, to be answered when the packages are extracted (D174 step 2).
+7. **Which benchmarks go?** *Leaning: delete `bench/effect-managers`,
+   `bench/flags` and `bench/ports`,* whose subjects (C18, C19 and the manager
+   lowering) leave. Port the 11 vendored-`core` projects to task mains in 6a.
+   Leave `deep-tail-recursion` as registered.
+
+Questions 2 to 7 follow from decisions already taken, and are written as
+leanings to be objected to. Question 1 reopens a line of P8's table.
+
+### SO17.5 · Corpus obligations for step 6
+
+- No new accept case is needed to prove a deletion. `reject/main-bad-type` and
+  `reject/main-error-type` hold what `main` may be.
+- **`reject/effect-module-header` and `reject/port-module-header`**, in 6c:
+  what the parser says to a Gren program that still declares one. The message
+  should name what replaces it (`@extern` with `Source`), as `BAD MAIN TYPE`
+  names `Task.onError`.
+- **`reject/platform-worker`**, in 6b: `import Platform` fails as an unknown
+  module. The default imports are the change a user sees first, and nothing
+  holds it.
