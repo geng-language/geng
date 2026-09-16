@@ -1,0 +1,177 @@
+module Case exposing (run)
+
+{-| D71's `Source`: the pull-based mailbox that replaces `Platform.Sub`
+(`ffi.md` F4, `m1b-source.md` §SO11).
+
+The host pushes and Geng pulls. An extern that wants to deliver events takes a
+`Source msg` argument, and the wrapper hands its implementation `{ emit, close }`
+rather than the mailbox itself, so the only two things it can do are the two the
+design gives it.
+
+Every row here is a guarantee of the mechanism rather than of one package:
+fan-in from two implementations into one source, order, a reader that parks
+before the event exists, `Nothing` once the source is closed and drained, and
+what happens when an implementation emits the wrong thing or emits too late.
+-}
+
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+@extern(js, "Emitter", "burst")
+burst : Source String -> String -> Int -> Task x {}
+
+
+@extern(js, "Emitter", "later")
+later : Source String -> String -> Task x {}
+
+
+@extern(js, "Emitter", "shut")
+shut : Source String -> Task x {}
+
+
+@extern(js, "Emitter", "wrongType")
+wrongType : Source String -> Task x String
+
+
+@extern(js, "Emitter", "afterClose")
+afterClose : Source String -> Task x {}
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ row "fan-in: two implementations, one reader, arrival order" fanIn
+    , row "a reader parked before the event exists is woken" parked
+    , row "next after close and drain is Nothing" closedAfterDrain
+    , row "close is idempotent" closedTwice
+    , row "an event emitted after close is dropped" droppedAfterClose
+    , row "emit checks its value, as a returned one is checked" checked
+    , row "a source closed by bracket on the failure path" bracketCloses
+    ]
+        |> Task.sequence
+        |> Task.andThen (\lines -> Task.sequence (Array.map write lines))
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})
+
+
+row : String -> Task Never String -> Task Never String
+row name task =
+    Task.map (\value -> name ++ " = " ++ value) task
+
+
+{-| Two externs emitting into one source, read by one loop. -}
+fanIn : Task Never String
+fanIn =
+    withSource
+        (\source ->
+            burst source "a" 2
+                |> Task.andThen (\_ -> burst source "b" 2)
+                |> Task.andThen (\_ -> shut source)
+                |> Task.andThen (\_ -> drain source)
+                |> Task.map (String.join ",")
+        )
+
+
+{-| The event does not exist when `next` is called, so the process parks and the
+implementation's later `emit` wakes it. -}
+parked : Task Never String
+parked =
+    withSource
+        (\source ->
+            later source "woken"
+                |> Task.andThen (\_ -> Source.next source)
+                |> Task.andThen
+                    (\event ->
+                        shut source
+                            |> Task.map (\_ -> describe event)
+                    )
+        )
+
+
+closedAfterDrain : Task Never String
+closedAfterDrain =
+    withSource
+        (\source ->
+            burst source "x" 1
+                |> Task.andThen (\_ -> shut source)
+                |> Task.andThen (\_ -> Source.next source)
+                |> Task.andThen (\_ -> Source.next source)
+                |> Task.map describe
+        )
+
+
+closedTwice : Task Never String
+closedTwice =
+    withSource
+        (\source ->
+            Source.close source
+                |> Task.andThen (\_ -> Source.close source)
+                |> Task.andThen (\_ -> Source.next source)
+                |> Task.map describe
+        )
+
+
+droppedAfterClose : Task Never String
+droppedAfterClose =
+    withSource
+        (\source ->
+            afterClose source
+                |> Task.andThen (\_ -> Source.next source)
+                |> Task.map describe
+        )
+
+
+checked : Task Never String
+checked =
+    withSource (\source -> wrongType source)
+
+
+{-| `Task.bracket` closes the source on the failure path, so the reader that
+still holds it is answered `Nothing` rather than parking forever. -}
+bracketCloses : Task Never String
+bracketCloses =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                Task.bracket (Task.succeed source) Source.close (\_ -> Task.fail "the body failed")
+                    |> Task.onError (\_ -> Source.next source |> Task.map describe)
+            )
+        |> Task.onError (\_ -> Task.succeed "unreachable")
+
+
+{-| A source that is closed however the body ends, which is what every reader
+should do with one. `Task.finally` releases on success, on failure and on
+cancellation (D57). -}
+withSource : (Source String -> Task Never String) -> Task Never String
+withSource use =
+    Source.new
+        |> Task.andThen (\source -> Task.finally (Source.close source) (use source))
+
+
+describe : Maybe String -> String
+describe event =
+    when event is
+        Nothing ->
+            "Nothing"
+
+        Just value ->
+            "Just " ++ value
+
+
+drain : Source String -> Task x (Array String)
+drain source =
+    drainHelp source []
+
+
+drainHelp : Source String -> Array String -> Task x (Array String)
+drainHelp source acc =
+    Source.next source
+        |> Task.andThen
+            (\event ->
+                when event is
+                    Nothing ->
+                        Task.succeed acc
+
+                    Just value ->
+                        drainHelp source (Array.pushLast value acc)
+            )

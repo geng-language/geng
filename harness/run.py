@@ -408,6 +408,9 @@ class GengHaskell(GrenJsTarget):
                 "extern",
                 "filehandle-metadata",
                 "crypto-unreleased",
+                # D71's mailbox, which replaces `Platform.Sub`. Only the fork
+                # has it: stock `core` has no `Source` module at all.
+                "source",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"

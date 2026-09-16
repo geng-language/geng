@@ -6,7 +6,7 @@ module Case
 -- files
   0 Case
 
-ed25519Short : (Crypto.SecureContext -> Platform.Task String.String String.String)
+ed25519Short : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 ed25519Short =
   \context ->
     app
@@ -203,7 +203,7 @@ fromHex =
         Bytes.Encode.sequence
       Bytes.Encode.encode
 
-ed25519 : (Crypto.SecureContext -> Platform.Task String.String String.String)
+ed25519 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 ed25519 =
   \context ->
     app
@@ -310,7 +310,7 @@ pbkdf2Error =
         "Pbkdf2DeriveBitsError"
 
 
-pbkdf2 : (Crypto.SecureContext -> Platform.Task String.String String.String)
+pbkdf2 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 pbkdf2 =
   \context ->
     app
@@ -401,7 +401,7 @@ pbkdf2 =
                             ", 1000 iterations: "
                             few
 
-row : (String.String, Platform.Task String.String String.String -> Platform.Task Basics.Never String.String)
+row : (String.String, Task.Internal.Task String.String String.String -> Task.Internal.Task Basics.Never String.String)
 row =
   \name, task ->
     app
@@ -432,7 +432,7 @@ row =
                 ": fails, "
                 err
 
-run : ((String.String -> Platform.Task Basics.Never {  }) -> Platform.Task Basics.Never {  })
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
     app

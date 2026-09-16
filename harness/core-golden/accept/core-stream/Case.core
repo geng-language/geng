@@ -6,7 +6,7 @@ module Case
 -- files
   0 Case
 
-readText : (Stream.Readable Bytes.Bytes -> Platform.Task Stream.Error String.String)
+readText : (Stream.Readable Bytes.Bytes -> Task.Internal.Task Stream.Error String.String)
 readText =
   \stream ->
     app
@@ -39,7 +39,7 @@ readText =
               "not UTF-8"
 
 
-row : (String.String, Platform.Task Stream.Error String.String -> Platform.Task Basics.Never String.String)
+row : (String.String, Task.Internal.Task Stream.Error String.String -> Task.Internal.Task Basics.Never String.String)
 row =
   \name, task ->
     app
@@ -72,7 +72,7 @@ row =
                   Stream.errorToString
                   err
 
-roundTrip : (String.String, Platform.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes), Platform.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes) -> Platform.Task Basics.Never String.String)
+roundTrip : (String.String, Task.Internal.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes), Task.Internal.Task Stream.Error (Stream.Transformation Bytes.Bytes Bytes.Bytes) -> Task.Internal.Task Basics.Never String.String)
 roundTrip =
   \name, compress, decompress ->
     app
@@ -164,7 +164,7 @@ step =
 
 
 
-sumOf : (Platform.Task Stream.Error (Stream.Readable Basics.Int) -> Platform.Task Stream.Error String.String)
+sumOf : (Task.Internal.Task Stream.Error (Stream.Readable Basics.Int) -> Task.Internal.Task Stream.Error String.String)
 sumOf =
   \stream ->
     app
@@ -187,7 +187,7 @@ sumOf =
         Task.map
         String.fromInt
 
-run : ((String.String -> Platform.Task Basics.Never {  }) -> Platform.Task Basics.Never {  })
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
     app

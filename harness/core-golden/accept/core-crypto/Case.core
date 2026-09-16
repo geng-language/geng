@@ -6,7 +6,7 @@ module Case
 -- files
   0 Case
 
-failsWith : (String.String, Platform.Task x a -> Platform.Task String.String a)
+failsWith : (String.String, Task.Internal.Task x a -> Task.Internal.Task String.String a)
 failsWith =
   \what ->
     app
@@ -103,7 +103,7 @@ hex =
         Maybe.withDefault
         "?"
 
-hmacBadLength : (Crypto.SecureContext -> Platform.Task String.String String.String)
+hmacBadLength : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 hmacBadLength =
   \context ->
     app
@@ -137,7 +137,7 @@ hmacBadLength =
                 "HmacLengthNotDivisibleByEight"
 
 
-hmacKey : (Crypto.SecureContext -> Platform.Task String.String (Crypto.Key Crypto.HmacKey { extractable : Crypto.Extractable, hash : Crypto.DigestAlgorithm, length : Maybe.Maybe Basics.Int }))
+hmacKey : (Crypto.SecureContext -> Task.Internal.Task String.String (Crypto.Key Crypto.HmacKey { extractable : Crypto.Extractable, hash : Crypto.DigestAlgorithm, length : Maybe.Maybe Basics.Int }))
 hmacKey =
   \context ->
     app
@@ -164,7 +164,7 @@ length =
         Bytes.length
         bytes
 
-generatedAes : (Crypto.SecureContext -> Platform.Task String.String String.String)
+generatedAes : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 generatedAes =
   \context ->
     app
@@ -203,7 +203,7 @@ message =
     Bytes.fromString
     "The quick brown fox jumps over the lazy dog"
 
-generatedHmac : (Crypto.SecureContext -> Platform.Task String.String String.String)
+generatedHmac : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 generatedHmac =
   \context ->
     app
@@ -266,7 +266,7 @@ generatedHmac =
                                 raw
                               "-byte key"
 
-hmacJwk : (Crypto.SecureContext -> Platform.Task String.String String.String)
+hmacJwk : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 hmacJwk =
   \context ->
     app
@@ -329,7 +329,7 @@ hmacJwk =
                             Case.hex
                             signature
 
-randomLengths : (Crypto.SecureContext -> Platform.Task String.String String.String)
+randomLengths : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 randomLengths =
   \$0 ->
     app
@@ -367,7 +367,7 @@ randomLengths =
               Case.length
               all
 
-row : (String.String, Platform.Task String.String String.String -> Platform.Task Basics.Never String.String)
+row : (String.String, Task.Internal.Task String.String String.String -> Task.Internal.Task Basics.Never String.String)
 row =
   \name, task ->
     app
@@ -414,7 +414,7 @@ sixteen =
     Bytes.fromString
     "0123456789abcdef"
 
-aesCbcGarbage : (Crypto.SecureContext -> Platform.Task String.String String.String)
+aesCbcGarbage : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 aesCbcGarbage =
   \context ->
     app
@@ -473,7 +473,7 @@ text =
         Maybe.withDefault
         "not UTF-8"
 
-aesCbc : (Crypto.SecureContext -> Platform.Task String.String String.String)
+aesCbc : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 aesCbc =
   \context ->
     app
@@ -537,7 +537,7 @@ aesCbc =
                             Case.text
                             plain
 
-aesCtr : (Crypto.SecureContext -> Platform.Task String.String String.String)
+aesCtr : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 aesCtr =
   \context ->
     app
@@ -605,7 +605,7 @@ aesCtr =
                             Case.text
                             plain
 
-rsaOaep : (Crypto.SecureContext -> Platform.Task String.String String.String)
+rsaOaep : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 rsaOaep =
   \context ->
     app
@@ -712,7 +712,7 @@ rsaOaep =
                                       ", without the label: "
                                       withoutLabel
 
-rsaOaepJwk : (Crypto.SecureContext -> Platform.Task String.String String.String)
+rsaOaepJwk : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 rsaOaepJwk =
   \context ->
     app
@@ -803,7 +803,7 @@ twelve =
     Bytes.fromString
     "0123456789ab"
 
-aesGcm : (Crypto.SecureContext -> Platform.Task String.String String.String)
+aesGcm : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 aesGcm =
   \context ->
     let
@@ -940,7 +940,7 @@ aesGcm =
                                                     Case.hex
                                                     defaultCipher
 
-unextractableAes : (Crypto.SecureContext -> Platform.Task String.String String.String)
+unextractableAes : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 unextractableAes =
   \context ->
     app
@@ -976,7 +976,7 @@ unextractableAes =
                 "KeyNotExportable"
 
 
-uuidShape : (Crypto.SecureContext -> Platform.Task String.String String.String)
+uuidShape : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 uuidShape =
   \context ->
     app
@@ -1015,7 +1015,7 @@ uuidShape =
                 15i32
                 uuid
 
-verified : (Platform.Task {  } Bytes.Bytes -> Platform.Task String.String String.String)
+verified : (Task.Internal.Task {  } Bytes.Bytes -> Task.Internal.Task String.String String.String)
 verified =
   \task ->
     app
@@ -1039,7 +1039,7 @@ verified =
                 "does not verify"
 
 
-ecdsa : (Crypto.SecureContext -> Platform.Task String.String String.String)
+ecdsa : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 ecdsa =
   \context ->
     app
@@ -1129,7 +1129,7 @@ ecdsa =
                                       "-byte raw public key, imported it "
                                       v
 
-hmac : (Crypto.SecureContext -> Platform.Task String.String String.String)
+hmac : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 hmac =
   \context ->
     app
@@ -1191,7 +1191,7 @@ hmac =
                                     ", another message "
                                     other
 
-rsaPkcs1 : (Crypto.SecureContext -> Platform.Task String.String String.String)
+rsaPkcs1 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 rsaPkcs1 =
   \context ->
     app
@@ -1229,7 +1229,7 @@ rsaPkcs1 =
                       Bytes.fromString
                       "other"
 
-rsaPss : (Crypto.SecureContext -> Platform.Task String.String String.String)
+rsaPss : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
 rsaPss =
   \context ->
     app
@@ -1362,7 +1362,7 @@ rsaPss =
                                       ", the private key exported: "
                                       exported
 
-rows : (Crypto.SecureContext -> Array.Array (Platform.Task Basics.Never String.String))
+rows : (Crypto.SecureContext -> Array.Array (Task.Internal.Task Basics.Never String.String))
 rows =
   \context ->
     array
@@ -1497,7 +1497,7 @@ rows =
           Case.rsaPkcs1
           context
 
-run : ((String.String -> Platform.Task Basics.Never {  }) -> Platform.Task Basics.Never {  })
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
   \write ->
     app

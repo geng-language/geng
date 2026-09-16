@@ -1,7 +1,8 @@
 # `Source`, `main : Task Never {}`, and `core`'s shrink
 
-Status: **survey §SO1–§SO8, written 2026-09-15. Nothing is built. §SO8's
-questions await Gilbert.**
+Status: **survey §SO1–§SO9, written 2026-09-15; §SO8 decided 2026-09-16 as
+D244–D253 (§SO10). §SO7's steps 1 to 3 are the scope of the first checkpoint,
+and steps 4 to 8 wait for a review of them.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"), and the largest. It is the item that takes `Cmd`, `Sub`,
@@ -360,3 +361,197 @@ From `portable-core.md` P9 and `ffi.md` F8, all of them this item's:
 | `accept/main-exit-status` | a completing `main` exits 0; a crashing one does not |
 | `reject/main-error-type` | `main : Task String {}` is refused, naming `Never` and suggesting `Task.onError` |
 | `accept/task-concurrent-order` | `Task.concurrent` gives the same *results* on every backend — results, never interleaving (P7) |
+
+---
+
+## SO10 · The decisions, taken 2026-09-16
+
+§SO8's eight leanings stand. Four were confirmed explicitly — §SO8.1 (the split
+and the order), §SO8.3 (`task_` lands here), §SO8.5 (`Process` survives) and
+§SO8.7 (`effect module` leaves the syntax) — and the other four are taken on the
+leanings as written, so they are the ones to object to.
+
+- **D244** — §SO8.1. Item 4 is the four changes of §SO2, taken in §SO7's order,
+  each checkpointed on its own. `Console` arrives before `Stream` leaves.
+- **D245** — §SO8.2. `Source msg` has one reader and **nothing enforces it**.
+  A second reader takes events from the first, as a non-linear transient copies
+  (D233, D240); the documentation says so and no check does. A cheap check is
+  possible later — the primitive could refuse a second `next` from a different
+  process — and is not taken now, because it would be the only primitive in the
+  table that knows what a process is.
+- **D246** — §SO8.3. The `task_` group lands in this item, as §SO7's step 8,
+  because `Scheduler.js` was handed here (§H18) and it cannot leave while
+  `Task.gren` names twelve of its functions.
+- **D247** — §SO8.4. `node` keeps its modules and loses its managers. No package
+  split: a manager becomes ordinary functions that take a `Source`.
+- **D248** — §SO8.5. `Process.spawn` and `Process.kill` survive this item and
+  stay in `core`. `portable-core.md` P2's "do not survive" is D56's structured
+  concurrency, which is the concurrency package's work and not M1b's; four
+  subscription managers spawn and kill a listener today, and `Process` leaves
+  `core` when the package that replaces it exists.
+- **D249** — §SO8.6. `Node`'s `beforeExit` subscription is deleted rather than
+  ported. It exists so that a `Platform.worker` program can notice it has
+  nothing left to do; a `main : Task Never {}` answers that by finishing.
+  `SIGINT` and `SIGTERM` are real events and become a `Source`.
+- **D250** — §SO8.7. `effect module` leaves the syntax, not only the libraries:
+  the four AST constructors in `compiler-common`, the parser's handling,
+  `gren-format-lib`'s formatting of a manager header, and the 33 formatter
+  fixtures that hold it.
+- **D251** — §SO8.8. `reject/main-bad-flags` is replaced by P9's
+  `reject/main-error-type`, since `Platform.worker`'s flags are what it tests
+  and `Platform` is going.
+
+### SO10.1 · What the survey could not measure: `source_new`'s argument
+
+`Core.Prim` has given `source_new` an arity of **1** since C13's table was
+transcribed, and **nothing anywhere says of what**. D71 writes
+`Source.new : Task x (Source msg)`, which takes no argument at all.
+
+- **D252** — `source_new` is the table's **first zero-arity primitive**:
+  `source_new : Task x (Source a)`, and `Core.Prim`'s arity for it becomes 0.
+  The arity was transcription rather than a decision — the same kind of
+  correction D236's numeral took at §AR14 — and no wire code moves, since a
+  primitive's code is its position in the table and not its arity.
+
+  **A `{}` argument would not have bought what it looks like it buys**, and
+  working out why found an invariant of the scheduler worth writing down.
+  `Source.new : Task x (Source a)` is a *value*, so `core` holds one of it
+  however the primitive is spelled: `new = newPrim {}` is as much a CAF as
+  `new = <the prim>` is. A `{}` would give a fresh node per *call site
+  evaluation*, which for a top-level binding is once either way. So the
+  question is not the arity but whether **one `_Scheduler_binding` node may be
+  shared between processes**, and the answer is in `Scheduler.js`: a binding
+  node carries `__kill`, the live cancel function of the process running it,
+  which `_Scheduler_rawKill` reads back off `proc.__root`. Two processes parked
+  on one node would share one cancel function.
+
+  `source_new` is safe because **its callback completes synchronously**: it
+  allocates a mailbox and calls back before returning, so no process is ever
+  parked on the node, `__kill` is `undefined` both times it is written, and each
+  *run* allocates its own mailbox because allocation is what running does.
+  `source_next`, which does park, takes the source and so builds a fresh node
+  per call. The rule this leaves for whoever adds the next `task_` primitive:
+  **a shared binding node is safe only when it never parks.**
+- **D253** — the type is `Source.Source`, parameterized, in a module `core`
+  **does** expose, unlike the two transients: `portable-core.md` P2 lists
+  `Source` among the modules that stay in `core`, and its whole purpose is to be
+  named in the signature of every extern that emits events.
+
+| primitive | type |
+|---|---|
+| `source_new` | `Task x (Source a)` |
+| `source_next` | `Source a -> Task x (Maybe a)` |
+| `source_close` | `Source a -> Task x {}` |
+
+---
+
+## SO11 · Step 1: `Source` exists
+
+Built 2026-09-16 (D245, D252, D253, D254; core 43ba917, compiler 9f5d264e).
+
+`core` has a `Source` module over the three `source_` primitives, an extern may
+take a `Source` and emit into it, and `accept/source-fan-in` holds the
+mechanism. This is the first of §SO7's steps and the only one the other three
+depend on.
+
+### SO11.1 · What the step had to decide on the way
+
+Three things the survey had not measured turned up in the building, and each is
+a decision rather than a detail.
+
+**`Task`'s type lived in the module this item deletes.** `Platform` declares
+`type Task err ok`, and `Task.Task` is an alias of it — so the primitive table
+would have had to name `Platform.Task`, a module that is going. It cannot simply
+move into `Task`: `Platform.sendToApp` and `sendToSelf` answer a `Task`, and
+`Task`'s own effect manager names `Platform.Router`, so the two would import each
+other. It went to an **unexposed `Task.Internal`**, which is the answer
+`Bytes.Transient` (D233) and `Array.Transient` (D240) gave to the same problem,
+and it is where the type stays when `Platform` goes. `Platform.Task` and
+`Task.Task` are both aliases of it now, so no source anywhere changed.
+
+The compiler named `Platform.Task` in **four** places — `Canonicalize.Module`'s
+`endsInTask`, two rows of `Core.Extern`'s classifier and
+`Type.Constrain.Module`'s effect-manager shape — and every one had to move with
+it. That is worth knowing before step 6: the type's home is compiler-visible,
+not just `core`'s business.
+
+**A fifth place was an error message, and fixing it was an improvement.**
+`reject/extern-function-returns-task` started printing
+`Task.Internal.Task Basics.Never {}` — naming a module nobody can import.
+`Reporting.Error.Canonicalize.coreType` now prints a `Task` under the module a
+reader would write, so the recording says `Task.Task Basics.Never {}`. That is
+**better than what was there before**: it used to say `Platform.Task`, which was
+not what the source wrote either — the case writes `Task Never {}` — and was
+only tolerable because `Platform` happened to be exposed. An error names a
+module the reader can import.
+
+**`source_new` takes nothing, and that broke an assumption** (D252). The
+lowering eta-expands a primitive used as a value, and said so:
+
+> Unreachable: every primitive takes at least one argument
+
+which is now false, and was reached as a `thread blocked indefinitely in an MVar
+operation` — the `error` killing a worker thread rather than a message.
+`Core.Lower.Expression.primValue` answers `EPrim op []` for a nullary primitive,
+because a primitive that takes nothing is already a value, and `Core.PrimSpec`'s
+"gives every primitive an arity of at least one" is now "gives every primitive
+but `source_new`".
+
+**`source_next` cannot answer a `Maybe`** (D254). It was written that way first.
+The helper that would build the `Just` is *emitted JavaScript*, and the
+constructor it named would be a name the linker had no reason to keep: a type
+that mentions `Maybe` creates no dependency on its constructors, and a `when`
+tests a tag rather than calling one. No other helper in
+`Generate.CoreJS.Prim` references a Geng value at all, so this would have been
+the first, and it would have been a latent dead-code-elimination bug rather than
+a compile error. The primitive answers an `Array` — empty once the source is
+closed and drained — and `Source.next` builds the `Maybe` in Geng. That is the
+shape `arr_get` (D239) and `str_find` (D206) already have, **except that here it
+is forced rather than chosen**, which is the general rule this leaves behind: an
+emitted helper may not name a Geng constructor.
+
+### SO11.2 · What an implementation is handed
+
+`ffi.md` F4 says the runtime hands an implementation "a mailbox handle and two
+functions". As built it is one object with the two functions on it, so the only
+two things an implementation can do to a source are the two the design gives it:
+
+```js
+function watch(events, path, succeed, fail) {
+  const w = fs.watch(path, (kind, name) => events.emit({ kind, name }));
+  w.on("close", () => events.close());
+  succeed(w);
+}
+```
+
+`Core.Extern` gains a `SourceOf` value for it. A `Source` is an **argument
+only** — the implementation never answers one, because the mailbox is the
+caller's and what it is given is the two ends of it. `emit` puts its value
+through the same inbound check a returned value gets, so
+
+```
+extern Case.wrongType: the implementation gave 42 where the type says String
+```
+
+is what emitting a host number into a `Source String` says, naming the extern
+rather than the mailbox.
+
+**Emitting into a closed source is a no-op, not an error.** An event that
+arrives while a program is shutting down is the ordinary case, not a mistake.
+
+### SO11.3 · What checked it
+
+- **`accept/source-fan-in`**, seven rows: two implementations emitting into one
+  source with one reader seeing `a0,a1,b0,b1` in arrival order; a reader parked
+  before its event exists being woken by a later `emit`; `Nothing` after close
+  and drain; `close` twice; an event emitted after close being dropped; the
+  inbound check on `emit`; and a source closed by `Task.bracket` on the failure
+  path, whose still-held reader is answered `Nothing` rather than parking
+  forever. It passes on all five fork targets and is skipped on `stock-gren`,
+  which has no `Source` at all — a new harness feature, `source`.
+- **`accept/source-bracket` is that last row rather than a case of its own.**
+  `ffi.md` F8 lists it separately; splitting it would duplicate the
+  implementation file for one line of Geng, and the row names what it holds.
+- **`cabal test`**: 392 examples, no failures. `Canonicalize.PrimSpec` pins the
+  three types, that `source_new`'s is not a function type, that `source_next`
+  answers an `Array`, and that the eight `task_` primitives still have none.
