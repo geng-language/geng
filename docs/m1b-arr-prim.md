@@ -1,8 +1,8 @@
 # The `arr_` and `tr_` primitives, and `Array.js`'s deletion
 
 Status: **survey §AR1–§AR10, written 2026-09-15; §AR8 accepted the same day as
-D236–D243 (§AR11), and §AR9 steps 1 and 2 are built (§AR12, §AR13). The table
-and the port are steps 3 to 5, and nothing of them is built.**
+D236–D243 (§AR11), and §AR9 steps 1 to 3 are built (§AR12–§AR14). The port
+itself is steps 4 and 5, and nothing of it is built.**
 
 This is **`m1b-extern.md` §H8 step 7's fourth group**, after `str_`
 (`m1b-str-prim.md`), `Json` (`m1b-json.md`) and `bytes_`/`bt_`
@@ -44,7 +44,7 @@ backend and what D192 lets cross an extern boundary unchanged. Nothing in this
 group changes the representation.
 
 **In the compiler, `arr_` and `tr_` have constructors and nothing else.**
-`Core.Prim` has C13's seven `arr_` and six `tr_` names; `Canonicalize.Prim` has
+`Core.Prim` has C13's seven `arr_` and seven `tr_` names, with their arities; `Canonicalize.Prim` has
 no type for any of them and `Generate.CoreJS.Prim` emits none. The C spike has
 no `Array`.
 
@@ -112,8 +112,8 @@ these, and nothing else. Every name is Geng but where the table says otherwise.
 | `tr_length` | `Transient a -> Int` | the live length | yes | yes |
 | `tr_to_array` | `Transient a -> Array a` | the array, truncated to the live length | yes | yes |
 
-That is C13's list exactly: **seven `arr_` and six `tr_`, with nothing added and
-nothing retired**, unlike `str_` (which changed shape) and `bytes_` (which
+That is C13's list exactly: **seven `arr_` and seven `tr_`, with nothing added
+and nothing retired**, unlike `str_` (which changed shape) and `bytes_` (which
 gained one and retired four). The `tr_` group needed all six: `get`, `set` and
 `length` are what C7 added to the builder, and the merge sort of §AR6 is the
 first caller of all three.
@@ -378,7 +378,7 @@ as well as a timing.
 
 ## AR8 · The questions
 
-1. **The table is C13's thirteen, unchanged**: `arr_length`, `arr_get`,
+1. **The table is C13's fourteen, unchanged**: `arr_length`, `arr_get`,
    `arr_set`, `arr_slice`, `arr_append`, `arr_insert`, `arr_remove`, and
    `tr_new`, `tr_from_array`, `tr_push`, `tr_set`, `tr_get`, `tr_to_array` with
    `tr_length` (§AR2). *Leaning: yes*, with nothing added and nothing retired.
@@ -428,7 +428,7 @@ as well as a timing.
    (`bench/arrays/edges/src/Edges.gren`), plus the negative-count rows of
    §AR5.4 and the large-array `==` and `compare` of §AR5.2. Recorded *before*
    `Array.js` is deleted, so the kernel is the oracle.
-3. **The table and the types**: `Canonicalize.Prim` types for the thirteen,
+3. **The table and the types**: `Canonicalize.Prim` types for the fourteen,
    `Generate.CoreJS.Prim`'s JavaScript, and the helpers a primitive that names
    an argument twice needs — as `_ArrayPrim_*`, not `_Array_*`, since the kernel
    file still defines those while both exist (§BY12.2's lesson).
@@ -462,7 +462,7 @@ all of it, including the front-end bundle.
 
 §AR8's eight leanings were accepted by Gilbert as written.
 
-- **D236** — §AR8.1. The group is C13's thirteen primitives, unchanged:
+- **D236** — §AR8.1. The group is C13's fourteen primitives, unchanged:
   `arr_length`, `arr_get`, `arr_set`, `arr_slice`, `arr_append`, `arr_insert`,
   `arr_remove`, `tr_new`, `tr_from_array`, `tr_push`, `tr_set`, `tr_get`,
   `tr_length` and `tr_to_array`. Nothing is added and nothing is retired.
@@ -571,3 +571,69 @@ Keeping stock in is why the two sort rows key on `x // 3` rather than
 
 `scripts/array-edges.py --check` says whether the case is current without
 writing, so a change to the rules has to go through the script.
+
+
+---
+
+## AR14 · Step 3: the table and the types
+
+Built 2026-09-15 (D236, D240).
+
+**`Core.Prim` needed nothing.** It already had `ArrPrim`'s seven and
+`TransientPrim`'s seven, with their wire codes and their arities, from the day
+C13's table was transcribed. Fourteen, not the thirteen §AR8.1 said as written:
+the list was right and the numeral was wrong, and both are corrected here.
+
+**`Canonicalize.Prim`** has D236's fourteen types. Every one is polymorphic in
+the element and none is constrained — an `Array` is flat and dense whatever it
+holds (C7), and a primitive never carries a class (C13):
+
+| primitive | type | | primitive | type |
+|---|---|---|---|---|
+| `arr_length` | `Array a -> Int` | | `tr_new` | `Int -> Transient a` |
+| `arr_get` | `Array a -> Int -> a` | | `tr_from_array` | `Array a -> Transient a` |
+| `arr_set` | `Array a -> Int -> a -> Array a` | | `tr_push` | `Transient a -> a -> Transient a` |
+| `arr_slice` | `Array a -> Int -> Int -> Array a` | | `tr_set` | `Transient a -> Int -> a -> Transient a` |
+| `arr_append` | `Array a -> Array a -> Array a` | | `tr_get` | `Transient a -> Int -> a` |
+| `arr_insert` | `Array a -> Int -> a -> Array a` | | `tr_length` | `Transient a -> Int` |
+| `arr_remove` | `Array a -> Int -> Array a` | | `tr_to_array` | `Transient a -> Array a` |
+
+where `Transient` is `Array.Transient.Transient`
+(`ModuleName.arrayTransient`), **parameterized**, which is the one place this
+group's transient differs from the bytes one: a bytes transient holds bytes and
+needs no parameter, and this one carries its element through every operation.
+
+`arr_get`'s answer is `a` and not `Maybe a`, because the primitive's index is in
+range by precondition; `Array.get`'s negative index, its `Nothing` at either
+edge and every clamping rule are Geng around it (D239), which is what
+`accept/array-edges` now pins.
+
+**`Generate.CoreJS.Prim`** writes the seven `arr_` primitives as the JavaScript
+method of the same shape — `.length`, `a[i]`, `.with`, `.slice`, `.concat`,
+`.toSpliced(i, 0, v)` and `.toSpliced(i, 1)` — each naming its argument once, so
+`inlines` holds. The seven `tr_` primitives are helpers, emitted once in a
+program that reaches any primitive of the group, beside `str_`'s, the float
+bits' and `bytes_`'s. The transient is C7's: a real JS array, the number of live
+elements, and a flag saying whether the array has been handed out, so a first
+write mutates in place and a write to an escaped transient copies first.
+
+**The helpers are `_ArrayPrim_`, not `_Array_`**, for the reason §BY12.2 found
+the hard way: the kernel's `Array.js` defines `_Array_slice` and its siblings,
+and a program holding both would have the kernel's `var` replace the helper.
+
+### AR14.1 · What checked it
+
+- **`cabal test`**: 388 examples, no failures. `Canonicalize.PrimSpec` pins all
+  fourteen types, that the array transient is not the bytes one, and — through
+  the check that was already there — that every entry's arity agrees with
+  `Core.Prim`'s. The spec's old row saying `arr_get` has no type yet is now the
+  row saying what it is.
+- **The prototype over the table.** A copy of §AR7's worktree
+  (`.harness-work/core-arr-prim`, not committed) with every private kernel
+  binding turned into a `@prim` declaration and `Gren/Kernel/Array.js` deleted
+  compiles and runs: `map`, `foldl`, `range` and `sort` answer what they
+  answered before, the emitted program holds 43 `_ArrayPrim_` references and no
+  `_Array_` name but `Debug.js`'s dead `typeof _Array_Builder` guard, and the
+  corpus passes against it.
+- **Nothing in `core` declares any of them yet**, so no program's Core or
+  JavaScript moved and no golden with it.
