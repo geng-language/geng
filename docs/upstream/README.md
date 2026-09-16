@@ -52,10 +52,12 @@ corpus entry changes colour on its own.
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | not yet filed |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | not yet filed |
 | `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | not yet filed |
+| `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | not yet filed |
+| `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | not yet filed |
 
-All forty were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All forty-two were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Twenty-one have been filed. Two were already
-recorded upstream, one was reviewed and judged not worth filing, and **sixteen
+recorded upstream, one was reviewed and judged not worth filing, and **eighteen
 are waiting for review**, the rows above saying not yet filed. Of the first of
 them:
 
@@ -122,6 +124,22 @@ metadata is read tests for the wrong error, and a reproduction with another
 process churning the lock hits it in about half of 2000 attempts. It has no
 corpus entry, because it is a race between two processes. `withLock` retries on
 `ENOENT`.
+
+The cancelled-task report came from the survey of the `task_` group
+(`docs/m1b-source.md` §SO22), which read the scheduler's binding step for what a
+primitive would have to keep. A kill clears the process's task, and the
+callback of an operation with no cancel function sets it again. `Process.kill`
+and `Task.concurrent` both show it on stock with `FileSystem.readFile`. The
+tracker's scheduler issues are `core#136`, a binding re-entered through an
+effect manager's mailbox, and `core#35`, `kill` called twice, and neither is
+this. It has no corpus entry, because what it reports is an effect that happens
+after cancellation.
+
+The `Task.sequence` report came from the same survey, which timed the
+combinators to have a number for the scheduler's replacement to meet. 80,000
+tasks take over ten seconds in `sequence` and 25 ms in `concurrent`. The tracker
+has no issue about `sequence`. It has no corpus entry, because a corpus case
+compares what a program computes, not how long it takes.
 
 `core-stream-write-swallows-exceptions.md` has no corpus entry: what it reports
 is a property of the runtime under concurrency, not of a pure expression, and a

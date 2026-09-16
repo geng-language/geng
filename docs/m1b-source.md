@@ -13,7 +13,9 @@ D271–D278): `Platform`, `Cmd` and `Sub` are gone, and so are effect managers,
 ports and every `main` but a task. 6c is built (§SO20, D279–D280): the `port module` and
 `effect module` syntax is gone from both parsers and the formatter, and `port`
 is an ordinary name. Step 7 is built (§SO21, D281): `Stream`, `Stream.Log` and
-`Crypto` are the packages `geng/stream` and `geng/crypto`. Step 8 is left. Step 1 was reviewed 2026-09-16 and steps 4 to 8
+`Crypto` are the packages `geng/stream` and `geng/crypto`. Step 8 is surveyed
+in §SO22: two checkpoints, 8a and 8b, two scheduler defects and a quadratic
+`Task.sequence` found on the way, and six questions. Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -1815,4 +1817,299 @@ dependency, is unchanged.
   string tables of the modules that name them.
 
 What is left of item 4 is step 8, the `task_` group: `Task` over primitives,
-and `Scheduler.js` deleted (D246).
+and `Scheduler.js` deleted (D246). It is surveyed in §SO22.
+
+---
+
+## SO22 · Survey of step 8: the `task_` group
+
+Surveyed 2026-09-16, against the tree at §SO21's checkpoint, before any of it is
+built. D246 wrote step 8 in one line: `Task` over primitives, and `Scheduler.js`
+deleted. The survey found that C13's `task_` row does not cover what `Task` and
+`Process` do today, that `Sqlite.js` and `_Platform_export` keep the kernel
+files alive, and that the scheduler has two defects in the code a primitive would
+carry over. Timing the combinators for a baseline found a third, in Geng.
+
+### SO22.1 · What is true today, measured
+
+**`Scheduler.js` is 488 lines**, and names in it are reached from six places:
+
+| from | how many | what |
+|---|---|---|
+| `core`'s `Task.gren` | 10 lines | the import, and `succeed`, `fail`, `andThen` (twice, `await` is the second), `onError`, `concurrent`, `race`, `bracket`, `map2` |
+| `core`'s `Process.gren` | 3 | the import, `spawn` and `kill` |
+| `node`'s `Gren/Kernel/Sqlite.js` | 22 | `binding`, `succeed` and `fail`, through a kernel import, beside `Platform.js`'s `jsonFromHost` and `jsonToHost` |
+| `Generate/CoreJS/Prim.hs` | 10 | a comment, and the `source_` helpers are built on `_Scheduler_binding` and `_Scheduler_succeed` |
+| `Generate/CoreJS/Extern.hs` | 3 | a task extern's wrapper is a `_Scheduler_binding` that calls back with `succeed` or `fail` |
+| `builder/Generate.hs`, `Generate/CoreJS.hs` | 2 | `main` is handed to `_Scheduler_runMain`; `runtimeEdges` makes every `main` depend on the `Scheduler` and `Platform` kernels, and every task extern on `Scheduler` |
+
+`node`'s `Ext/Node.js` names `_Scheduler_mainEnd` in a comment only.
+
+**`Platform.js` is 159 lines**, and holds two things: `jsonFromHost` and
+`jsonToHost`, which only `Sqlite.js` uses, and `_Platform_export`, which every
+program calls. It is imported by `Scheduler.js` and `Sqlite.js` and nothing else,
+and a kernel file is found only through an import (D275). **So when `Task.gren`
+stops importing `Gren.Kernel.Scheduler`, no program loads `Platform.js`, and
+`_Platform_export` has to go somewhere first.**
+
+**Nothing in the tree imports `Sqlite`** but `node`'s own
+`integration-tests/sqlite`, which no gate builds. D204 left it as kernel code
+and registered that the kernel splicer's deletion needs it ported or removed.
+Deleting `Scheduler.js` brings that choice forward, since `Sqlite.js` imports it.
+
+**Every link golden moves.** All 110 in `harness/core-golden/link` list
+`Scheduler` among their kernels, and every task-shaped one lists its missing
+`Scheduler.*` names. `deps.sha256`'s rows for `Task` and `Process` will move, and
+`Task.Internal`'s need not.
+
+**The REPL shows a task's representation.** `harness/repl/effects` prints
+`Task.succeed 5` as `<internals>`, because the walker in `Debug.js` prints any
+object whose `$` is a number that way. A runtime whose nodes had string tags
+would change that recording.
+
+**Three primitives would change the wire code count.** A primitive's code is
+its index in `Core.Prim.allPrims`, so appending one needs no schema change. It
+does move three things that pin the count: `tests/Core/PrimSpec.hs`, `wire.py`'s
+`no-such-prim` case (code 167 today), and `primCount` in `packages/core-wire`'s
+`Geng.Core.Wire`.
+
+**No corpus case calls `Task.map2`, `Task.map3`, `Task.andMap`,
+`Process.spawn` or `Process.kill`.** `bracket-nested`,
+`bracket-release-on-failure`, `concurrent-cancel-waits`, `task-race` and
+`source-fan-in` hold `bracket`, `concurrent`, `race` and `Source`, and 18 lines
+across the corpus call `Task.sequence`. Step 8 rewrites the other five, and no
+case would notice if one of them broke.
+
+### SO22.2 · What C13's row does not cover
+
+C13 lists eight primitives: `succeed fail and_then on_error concurrent race
+bracket finally`. Set beside what `Task` and `Process` reach today:
+
+| today | reaches | primitive |
+|---|---|---|
+| `succeed`, `fail`, `onError` | the kernel's of the same name | `task_succeed`, `task_fail`, `task_on_error` |
+| `andThen`, `await` | `Scheduler.andThen` | `task_and_then` |
+| `concurrent` | `Scheduler.concurrent` | `task_concurrent` |
+| `race first rest` | `Scheduler.race (Array.pushFirst first rest)` | `task_race` |
+| `bracket` | `Scheduler.bracket` | `task_bracket` |
+| `finally` | Geng over `bracket` (D103) | `task_finally`, which nothing would bind |
+| **`map2`**, and `map3` and `andMap` over it | `Scheduler.map2` | **none** |
+| `map`, `mapError`, `sequence` | Geng | none needed |
+| **`Process.spawn`, `Process.kill`** | `Scheduler.spawn`, `Scheduler.kill` | **none** |
+| `Process.sleep` | an extern (§H17) | none needed |
+| a `main` | `_Scheduler_runMain`, named by the backend | none needed |
+
+Three rows do not line up.
+
+**`map2` cannot be written in Geng over `concurrent`.** The row's note says
+`map` and friends are Geng. That is true of `map` and `sequence`, and not of
+`map2`, whose two tasks have different result types. `concurrent` takes an
+`Array (Task x a)`, and the kernel gets away with passing `[taskA, taskB]`
+because JavaScript does not check it. In Geng the two results have to share a
+type, so each is wrapped in a constructor of a private type, and the answer is
+read back by matching the array. That match has cases that cannot happen, such
+as two results from the first task, and each needs a `Task x result` to answer.
+Geng has no expression that means "this cannot happen" (`ECrash Todo` is
+registered, and `Debug.todo` is broken, §H18.4). The only total answer is a
+task that never finishes, which turns an impossible branch into a hang. So
+`map2` needs a primitive.
+
+**`spawn` and `kill` are not in the group.** D248 keeps them in `core` for this
+item, and they are the scheduler's: a spawned task is run by the runtime, and no
+extern can run a task it is handed. So they need primitives, or a kernel file
+survives for two functions.
+
+**`task_finally` has nothing to bind.** D103 made `bracket` the primitive and
+wrote `finally` in Geng on top of it, since `bracket` with nothing to acquire is
+`finally`. The row's `finally` predates that. It is retired the way D232 retired
+four `bytes_` codes: the code is kept and has no type.
+
+Two smaller shapes follow from the table. `task_race` can take
+`Task x a -> Array (Task x a) -> Task x a`, `Task.race`'s own signature (D110),
+so a race between no tasks is unrepresentable rather than a precondition. And
+`task_concurrent` answers `[]` for no tasks, as the kernel does, so it has no
+precondition either.
+
+### SO22.3 · Two scheduler defects in the binding step
+
+The binding step is the code every primitive that waits would be emitted over:
+
+```js
+} else if (rootTag === __1_BINDING) {
+  proc.__root.__kill = proc.__root.__callback(function (newRoot) {
+    proc.__root = newRoot;
+    _Scheduler_enqueue(proc);
+  });
+  return;
+}
+```
+
+and `_Scheduler_rawKill` cancels by calling `proc.__root.__kill` and setting
+`proc.__root` to `null`. Reading it for what a primitive would have to keep
+found two defects, and a probe confirmed each.
+
+**A cancelled process runs on once the operation it was waiting on finishes,
+if that operation has no cancel function.** The callback does not check whether
+the process was killed. It sets `__root` again and puts the process back on the
+queue. It is stock's code. On stock 0.6.6, a task waiting on
+`FileSystem.readFile` runs on after `Process.kill`, and after a sibling fails in
+`Task.concurrent`. Written up as `docs/upstream/core-cancelled-task-runs-on.md`,
+which is not on the tracker. `core#136` is a binding re-entered through a
+manager's mailbox, and `core#35` is `kill` called twice. **In the fork's tree,
+131 functions in extern files take `succeed` and `fail`, and 3 of them return a
+cancel function** (`Process.sleep`, `ChildProcess`'s run and `HttpClient`'s
+request), so
+cancelling a task that waits on any other one does not stop it. `Task.race`'s
+losers are cancelled the same way. Reading `FileSystem.Lock.withLock` (D270)
+suggests its heartbeat reaches this: if the body finishes while the heartbeat
+is in `FileSystem.changeTimes`, the heartbeat runs on and touches the lock again
+a second later. That is not measured.
+
+**A binding node shared by two processes shares one cancel function.** `__kill`
+is written on the node, not on the process. D252 found this and made it a rule,
+that a shared binding node is safe only if it never waits. **Nothing enforces
+the rule, and the extern generator breaks it**: a task extern with no arguments
+is emitted as one binding node for the whole program
+(`var f = (function () { return _Scheduler_binding(...) }())`). There are 9 such
+externs in the tree (`Node.getPlatform`, `getCpuArchitecture`, four in
+`FileSystem`, two in `Stream`, one in `Crypto`), and all 9 call back
+synchronously, so the defect is not reachable in the tree today. It is
+reachable for any package that declares one that waits. Measured with an
+application extern `tick : Task x Int` that calls back after 50 ms, run in
+two spawned processes, with the first one killed:
+
+```
+killing A
+cancel of run 1
+A finished, run 0
+```
+
+Killing A cancelled B's timer, left A's running, and A finished after being
+killed. B never finished. Stock has no zero-argument binding that waits: the
+thirteen top-level `__Scheduler_binding`s in `core` 7.4.2 and `node` 6.1.3 all
+call back synchronously. So this one is the fork's, and it is not written up.
+
+**Both have one fix, and it removes D252's rule.** The wait belongs to the
+process, not to the node. Each time a process waits it records a fresh token
+and the cancel function on itself. The callback does nothing unless the
+process is still waiting on that token, and a kill calls the process's cancel
+function and clears the token. Patching stock's compiled output with the
+narrower check, that the process is still on the same binding, stopped both
+cancelled tasks in the stock reproduction. The token also covers a node shared
+between processes, which the narrower check does not.
+
+### SO22.4 · `Task.sequence` is quadratic
+
+Timing the combinators on the fork, to have numbers for the scheduler's
+replacement to meet (`--optimize`, three runs, each within 10% of the others):
+
+| program | ms |
+|---|---|
+| a chain of 3,000,000 `andThen`s | 80 |
+| `concurrent` over 100,000 `succeed`s | 45 |
+| a left fold of 300,000 `map2`s | 450 |
+| **`sequence` over 100,000 `succeed`s** | **20,000** |
+
+`sequence` is a right fold that puts each result on the front of the array
+built so far, and `Array.pushFirst` copies, so n tasks copy n²/2 elements. It
+is stock's code too. On stock, 10,000 tasks take 29 ms and 80,000 take 11 to
+14 seconds, while `concurrent` over the same 80,000 takes 25 ms. Running the
+first half, then the second, and appending copies each result once per level.
+On stock that takes 26 ms for 80,000 tasks, with the same results and the same
+first failure. Written up as `docs/upstream/core-task-sequence-is-quadratic.md`.
+The tracker has no issue about `sequence`.
+
+### SO22.5 · Where the runtime goes
+
+A primitive's JavaScript is the backend's (`Generate/CoreJS/Prim.hs`), and the
+three `source_` primitives already put their helpers there, emitted once in a
+program that reaches one. The scheduler is the same kind of code. It is what
+C13 calls "the reified `Task` tree the runtime steps", and `ffi.md` F4 says
+every runtime that executes a `Task` has one. So the step and process table
+becomes emitted helpers too, and so does `runMain`, which the backend already
+names. Its prefix would be `_TaskPrim_`, after `_SourcePrim_` and
+`_ArrayPrim_`, since §BY12.2 found what a helper sharing a kernel file's
+prefix does.
+
+That leaves `_Platform_export` with no file to live in, and **the reason §SO17.4
+gave for keeping `Platform.js`'s name is spent.** It was that a rename would
+move every golden's kernel row. Step 8 moves every one of those rows anyway,
+since `Scheduler` leaves all 110. The export is about 40 lines and one call
+site, which `Generate/CoreJS.hs` already writes.
+
+What the emitted runtime keeps from the kernel is its numbered tags, so the
+REPL's recording does not move, and the waiting D107 to D109 specify, which the
+existing cases hold. What it cannot keep is `_Debug_crash(6)`, which
+`_Platform_export` calls when two programs in one bundle export the same
+`init`. An emitted helper cannot reach a kernel file it does not import, so it
+throws its own message.
+
+### SO22.6 · Step 8 is two checkpoints
+
+| | checkpoint | changes | moves |
+|---|---|---|---|
+| **8a** | **The behaviour first, in the kernel.** A task parks on a token of its own, so a cancelled task stops and a shared node is safe (§SO22.3); `sequence` by halves (§SO22.4); a corpus case for the combinators no case calls; `bench/tasks` from §SO22.4's four programs | what a cancelled task does | `Task`'s digest; the kernel's JavaScript |
+| **8b** | **The mechanism moves, and nothing observable changes.** `Canonicalize.Prim` types for the group; the scheduler, `runMain` and `export` as emitted helpers; `Task` and `Process` on `@prim`; the extern wrapper and the `source_` helpers renamed; `Scheduler.js` and `Platform.js` deleted; `Sqlite` per §SO22.7; the three pinned counts | nothing a program can observe | every link golden; the primitive count |
+
+8a comes first for the reason 6a came before 6b. The cases that check 8b are then
+cases that already passed against the kernel, so a difference in 8b is the move
+and not the behaviour. 8b's timings are compared against 8a's `bench/tasks`,
+so a primitive that is slower than the kernel call it replaced shows up there.
+
+### SO22.7 · The questions
+
+1. **What is `map2`'s primitive?** §SO22.2: it cannot be written in Geng without
+   a branch that hangs. *Leaning: append `task_map2 : (a -> b -> c) -> Task x a
+   -> Task x b -> Task x c`*, which is the kernel's `map2` as it is, a
+   two-task `concurrent` whose helper calls the function. The alternative, a
+   `task_both` answering a pair, would need the helper to build a Geng record,
+   and an emitted helper may not name a Geng value (D254's rule): a record's
+   field names are the backend's to shorten under `--optimize`. This is the
+   one question that is a real choice about the table.
+2. **Do `spawn` and `kill` become primitives?** *Leaning: yes, append
+   `task_spawn : Task x a -> Task y Process.Id` and `task_kill : Process.Id ->
+   Task x {}`*, to be retired, keeping their codes, when D56's package replaces
+   them. The other way to keep them is a kernel file that survives for two
+   functions, which is the thing D246 deletes.
+3. **Is `Sqlite` removed from the fork's `node`, or ported?** D204 registered
+   the choice for the splicer's deletion, and `Scheduler.js`'s deletion brings
+   it forward. Nothing in the tree uses `Sqlite`. Upstream had not released it
+   when D204 checked on 2026-09-14, and 10 of the 13 upstream commits past the
+   fork's base changed it. Porting it means deciding how a JSON value crosses
+   an extern, for an API that is still moving. *Leaning: remove `Sqlite`, `Sqlite.Decode` and `Sqlite.Encode` and
+   its integration test in 8b*, and register porting it for when upstream
+   releases it. Keeping it means keeping `Scheduler.js`'s three names and
+   `Platform.js`'s JSON pair as a kernel file for a module nothing calls.
+4. **Does `_Platform_export` become an emitted helper, with `Platform.js`
+   deleted?** §SO22.5. *Leaning: yes,* since the golden rows §SO17.4.5 was
+   saving move anyway.
+5. **Does the fork fix the two scheduler defects, in 8a?** *Leaning: yes.* The
+   lines are the ones step 8 moves, the second defect is D252's rule with
+   nothing enforcing it, and the fix removes the rule. It makes the fork differ
+   from stock whenever a program cancels a task that waits on an operation with
+   no cancel function. The case that holds it needs `extern`, which stock
+   cannot build, so stock's answer is on file in the upstream report and not in
+   a `divergence.txt`.
+6. **Does `sequence` take the report's fix?** *Leaning: yes, in 8a.* Its order
+   and failure are unchanged, and a linear version would thread an
+   `Array.Transient` through a `Task` that can be run twice, which is a
+   question of its own for a factor of log n.
+
+Questions 2 and 4 to 6 follow from decisions already taken, and are written as
+leanings to be objected to. Questions 1 and 3 are choices.
+
+### SO22.8 · Corpus obligations
+
+- **`accept/task-combinators`**, in 8a: `map2`, `map3` and `andMap` answer in
+  argument order and fail with the first failure; `sequence` runs its tasks in
+  order and stops at the first failure; `Process.spawn` runs a task, and
+  `Process.kill` answers after the killed process's release handlers. The last
+  row needs `Task.bracket`, which stock does not have, so the case requires
+  `task-bracket` as `concurrent-cancel-waits` does.
+- **`accept/task-cancel-stops`**, in 8a: a task waiting on an extern with no
+  cancel function, cancelled by `Process.kill`, by a failing sibling in
+  `Task.concurrent` and by losing a `Task.race`, does nothing afterwards. A
+  second row kills one of two processes waiting on one zero-argument extern,
+  and the other still finishes. It needs `extern`, so it is skipped on stock.
+- `accept/task-concurrent-order` (§SO9) is still not written. `task-combinators`
+  holds the order of results, which is what it asks for.

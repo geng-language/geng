@@ -4123,8 +4123,16 @@ referenced rather than repeated.
       refused by both parsers, the formatter and its fixtures lose them, and
       `port` is an ordinary name. Step 7 is built (§SO21, D281): `Stream`,
       `Stream.Log` and `Crypto` are `geng/stream` and `geng/crypto` in
-      `packages/`, and `node` depends on the first. Next: step 8, the `task_`
-      group.*
+      `packages/`, and `node` depends on the first. Step 8, the `task_`
+      group, is surveyed (§SO22) as two checkpoints: 8a fixes the behaviour
+      in the kernel, and 8b moves the scheduler into the backend with nothing
+      observable changing. C13's row has no primitive for `map2`, `spawn` or
+      `kill`, and `Sqlite.js` and `_Platform_export` keep the kernel files
+      alive. The survey found that a cancelled task runs on once an operation
+      with no cancel function finishes, which is stock's and written up, that a
+      zero-argument task extern breaks D252's rule, and that `Task.sequence`
+      is quadratic, which is stock's and written up. Six questions, two of them
+      choices.*
 - [ ] **`node`'s `port_` fields can be `port`** (D279, `m1b-source.md` §SO20).
       `HttpServer.createServer` and `WebSocketServer.createServer` take
       `{ host, port_ }` because `port` was reserved, and it is not any more.
