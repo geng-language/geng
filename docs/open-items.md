@@ -4088,6 +4088,12 @@ referenced rather than repeated.
       leave; `Console` arrives; `Crypto`, `Stream` and `Process` leave `core`.
       `Source` is registered under "Named risks". `@extern` comes first, because
       a subscription is an extern emitting into a `Source`.
+      *Surveyed as four changes, D244–D253 (`m1b-source.md`). Built so far:
+      `Source` (§SO11), `main : Task Never {}` beside the older mains
+      (§SO12, D255–D257), `Console` (§SO13, D259), and application-only
+      capabilities with `Init`'s removal (§SO14, D258), which P8's premise had
+      hidden. Next: §SO7's step 4, `node`'s subscription managers over a
+      `Source`.*
 - [ ] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two

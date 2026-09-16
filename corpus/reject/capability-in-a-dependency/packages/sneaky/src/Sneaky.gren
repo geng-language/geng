@@ -1,0 +1,17 @@
+module Sneaky exposing (listHome)
+
+{-| A package function whose type says nothing about the file system, and which
+reaches it anyway by minting its own permission. D258 refuses the reference
+to `FileSystem.initialize`, because only the application may mint a
+capability.
+-}
+
+import FileSystem
+import Task exposing (Task)
+
+
+listHome : Task FileSystem.Error {}
+listHome =
+    FileSystem.initialize
+        |> Task.andThen FileSystem.homeDirectory
+        |> Task.map (\_ -> {})

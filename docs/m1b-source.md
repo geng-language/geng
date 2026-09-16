@@ -1,8 +1,10 @@
 # `Source`, `main : Task Never {}`, and `core`'s shrink
 
 Status: **survey §SO1–§SO9, written 2026-09-15; §SO8 decided 2026-09-16 as
-D244–D253 (§SO10). §SO7's steps 1 to 3 are the scope of the first checkpoint,
-and steps 4 to 8 wait for a review of them.**
+D244–D253 (§SO10). Steps 1 to 3 are built: `Source` (§SO11), `main : Task Never
+{}` (§SO12), `Console` (§SO13), and application-only capabilities with `Init`'s
+removal (§SO14, D258). Step 1 was reviewed 2026-09-16 and steps 4 to 8 follow
+without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"), and the largest. It is the item that takes `Cmd`, `Sub`,
@@ -285,12 +287,15 @@ A9 and on §H18.3's four unowned names.
 1. **`Source` in `core`**, over the three `source_` primitives: types in
    `Canonicalize.Prim`, JavaScript in `Generate.CoreJS.Prim` over the mailbox
    `Scheduler.js` already has, and the module. With `accept/source-fan-in` and
-   `accept/source-bracket`, which `ffi.md` F8 already specifies.
+   `accept/source-bracket`, which `ffi.md` F8 already specifies. *Built,
+   §SO11.*
 2. **`main : Task Never {}`** — the nine harness templates, the CLI's
    `Main.gren`, `Init`'s disappearance, and `reject/main-error-type` and
-   `accept/main-exit-status` from `portable-core.md` P9.
+   `accept/main-exit-status` from `portable-core.md` P9. *Built, §SO12 and
+   §SO14; `Init`'s removal needed D258.*
 3. **`Console` in `core`**, and `accept/console-write` — P9's "the one effect
-   every runtime has". Everything that writes lines moves onto it.
+   every runtime has". Everything that writes lines moves onto it. *Built,
+   §SO13.*
 4. **`node`'s six subscription managers become externs over a `Source`**, the
    four emitter-shaped ones first, then `Terminal`, then `Node`'s signals.
 5. **The five command managers lose their routing**, and `Task.perform`,
@@ -555,3 +560,260 @@ arrives while a program is shutting down is the ordinary case, not a mistake.
 - **`cabal test`**: 392 examples, no failures. `Canonicalize.PrimSpec` pins the
   three types, that `source_new`'s is not a function type, that `source_next`
   answers an `Array`, and that the eight `task_` primitives still have none.
+
+---
+
+## SO12 · Step 2, first half: `main : Task Never {}` runs
+
+Built 2026-09-16 (D72, D255–D257, with D258 decided; core, compiler and node at the same
+checkpoint as §SO13).
+
+A module on the `node` platform may declare `main : Task Never {}`, the
+program runs it and ends when it does, and every harness template for a fork
+target is one. `Program`, `String` and `Html` mains still work beside it: they
+are §SO7's step 6's to remove, with `Platform`. What this half does **not**
+do is `Init`'s disappearance, and §SO12.4 says why that turned out to need a
+decision the survey did not see.
+
+### SO12.1 · What `main` may be
+
+- **D255** — Core's `Main` gets a fourth kind, **`MainTask`**, carrying
+  nothing. The schema appends `MAIN_KIND_TASK = 3` and stays version 5, the
+  way `bt_set_bytes` was appended at code 166 (D233); `Geng.Core.V5` is
+  regenerated and the Haskell round trip covers it. The JS backend hands the
+  binding to `_Scheduler_runMain`, which is **`core`'s**, not `node`'s: a
+  program whose `main` is a task need not depend on `node` at all, and
+  `accept/console-write` does not. It is only accepted on the `node` platform
+  for now, since P8's browser `main` is produced by the browser package and
+  that package does not exist.
+
+  The link needed one thing the survey could not have predicted: a task `main`
+  reaches no kernel module, so nothing pulled in `_Platform_export`, which
+  every entry point is handed to. The first program built failed at load with
+  `ReferenceError: _Platform_export is not defined`, and `Generate.runtimeEdges`
+  now gives a task `main` edges to both `Scheduler` and `Platform`.
+  `_Platform_export` has to find a new home in step 6.
+
+- **D256** — **a `main : Task e a` is accepted when `e` is `Never` or a type
+  variable nothing constrains, and `a` is `{}` or such a variable.** P8 wrote
+  `Task Never {}` and nothing about variables, and the question is not
+  academic: an unannotated `main = Console.write "hi\n"` infers `Task x {}`.
+  A task that can fail with *any* error type cannot fail with a particular one,
+  so the variable is as safe as `Never`, and refusing it would make an
+  annotation compulsory for no guarantee. `accept/main-exit-status` has no
+  annotation, which is what holds this. A constrained variable would not be
+  safe — `Task.fail 3` — but measured, D157 has already made that one
+  `Task Int a` by the time `main` is classified, so the rejection names `Int`.
+
+  Anything else is `BAD MAIN TYPE`, naming what is wrong. For the error type it
+  says a failure would have nowhere to go and shows `Task.onError` with
+  `Console.writeErr`, which is P9's `reject/main-error-type`; for the answer it
+  says to throw it away with `Task.map`. A `main` that is not a task at all is
+  the error it always was, with `Task Never {}` added to the list of types the
+  platform can run — which moved `reject/main-bad-type`'s recording, so that
+  case's wording is now held for `geng-hs` only.
+
+### SO12.2 · How a program ends
+
+- **D257** — **a task `main` ends the process in exactly two ways.**
+  *Completion*: standard output and error are written through, then
+  `process.exit()`, whose status is `process.exitCode` — 0, unless the program
+  chose one with `Node.setExitCode`. *A crash*, anywhere in the task: the
+  error on standard error, status 1, and the process ends. Both end it even if
+  a host resource the program opened is still open, because nothing can be
+  listening to that resource once `main` is done.
+
+Three measurements decided the details.
+
+| probe | before | after |
+|---|---|---|
+| 8 MiB through an awaited web-stream write, then `process.exit`, into a pipe read a second late | 8,388,608 bytes | — |
+| 8 MiB through unawaited `process.stdout.write`, then `process.exit`, into a pipe | **65,536 bytes** | 8,388,608 with a `write("", callback)` first |
+| a `main` that opens a `setInterval` and completes | would never exit | exits 0 |
+| stack exhaustion in the first slice of `main` | printed, **exit 0** | printed, exit 1 |
+| stack exhaustion after a `Process.sleep` | a source line first, exit 1 | the error first, exit 1 |
+| `main = Node.setExitCode 3` | — | exit 3 |
+
+The second row is why completion flushes: a write to a pipe is asynchronous on
+POSIX, and `process.exit` drops what is queued. `Stream` happens to be safe,
+because its write resolves in the host's callback, but nothing obliges every
+extern to be. The fourth row is `compiler#385` — the output file's `try` catches
+a crash in the synchronous part of `init` and exits 0 — and the fifth is node's
+own report of an uncaught exception, which starts with a file path. So
+`_Scheduler_runMain` catches both itself, a `try` around the first slice and an
+`uncaughtException` listener for the rest, and reports them identically; a
+crash's first line of standard error is the error, wherever in `main` it
+happened. The output file's `catch` also sets `process.exitCode = 1` now, which
+fixes `compiler#385` in the fork for the three older kinds of `main` too.
+
+That moved nine corpus runs and nothing else: `accept/ffi-arity-mismatch`
+(a load-time crash, on five targets) now specifies status 1, and
+`accept/json-deep` and `accept/array-eq-large` record status 1 for
+`geng-hs-nopasses` and `geng-hs-spec` where they recorded 0. `json-deep`'s
+record covers stock as well, which still exits 0, so a divergence record's
+`exit` header may now give a status per target
+(`# exit: stock-gren=0, geng-hs-nopasses=1, geng-hs-spec=1`).
+
+### SO12.3 · The harness
+
+A target with the new **`task-main`** feature gets `RUNNERS`, whose `main` is a
+task; `stock-gren` keeps `STOCK_RUNNERS`, the `Node.defineSimpleProgram` ones,
+and `Target.runner` chooses. After §SO13 the fork's `pure` and `task` runners are
+`Console.write` and import nothing from `node`. A new case shape, **`main`**, is
+a case whose subject is `main` and which declares its own, compiled from its
+`root-module` with no runner; `core-golden.py`, `wire.py` and `cache.py` stage it
+the same way. `spike.py`'s JS cross-check, `proto.py`'s compile check and
+`cache.py`'s three fixed programs are task mains on `Console`.
+
+New cases: **`accept/main-exit-status`** (completes, with an interval timer
+still open, unannotated), **`accept/main-crash-exit-status`** (a crash after a
+write: the line arrives, status 1, the error first) and
+**`reject/main-error-type`**. `reject/main-bad-flags` stays until `Platform`
+goes; D251 replaces it then, since until then it still tests something.
+
+### SO12.4 · What stopped `Init`'s removal: P8's capability premise
+
+`portable-core.md` P8 says `Init` disappears and that "the guarantee it provided
+(only `main` can mint capabilities) is preserved by the tokens being opaque and
+their constructors unexported". **That is not so.** What `Init.Task` guarantees
+is that a permission is minted only where the *application* decides: an
+`Init.Task` can be run only by `defineProgram`'s `init`, so a dependency cannot
+reach the filesystem unless the application hands it a `Permission`. If
+`FileSystem.initialize` becomes an ordinary `Task` — as `state-of-geng.md` §5.2
+writes it — any dependency's `Task x {}` can mint its own, opaque constructor or
+not, and its type says nothing. P4's "the strongest static claim the language
+can make about what a dependency can do" is lost. An unexported constructor stops
+a dependency *forging* a token; it does not stop one *asking* for one.
+
+The fix has to tell the application from its dependencies, and a type cannot,
+once `main` takes no argument. It was put to Gilbert with three options —
+application-only minting checked by the compiler, minting anywhere with P4
+reduced to a convention, or reopening D72 to hand `main` a capabilities value —
+and he chose the first.
+
+- **D258** — **minting a capability is the application's.** The `initialize`
+  functions become ordinary tasks, and the compiler refuses a reference to a
+  capability-minting declaration from any module of a package dependency,
+  outside the package that declares it. What `Init.Task` gated is what is
+  gated: the six permissions, `Terminal.initialize`, and the `Environment`
+  `init` was handed, which a task `main` gets from `Node.getEnvironment`. This
+  is §SO7's step 2, second half, built in §SO14 with `Init`'s disappearance.
+
+## SO13 · Step 3: `Console`
+
+Built 2026-09-16 (D34, D259; core).
+
+- **D259** — `core` exposes **`Console`**, `write` and `writeErr`, each
+  `String -> Task x {}`, as P1 wrote them, and they are `@extern`s in `core`'s
+  own `Ext/Console.js`, which is what `ffi.md` F7's amendment names `core`'s
+  externs as being for. Three things P1 did not say are decided:
+  **no newline is added** — `state-of-geng.md` §5.2 already writes
+  `Console.write (… ++ "\n")`; **the task completes in the host's write
+  callback**, so writes arrive in order and none is outstanding when `main`
+  completes; and **a failed write is ignored**, since the type says it cannot
+  fail and a write nobody can see is nothing a program could act on. Without
+  `process` — a browser — it writes to the console and drops one trailing
+  newline, because the console adds its own.
+
+**`accept/console-write`** holds it: writes with no newline of their own
+joining into one line, an empty write, text outside ASCII and outside the
+BMP, two lines in one write, `writeErr` between them not reaching standard
+output, and a 70,000-character write followed at once by the end of `main`.
+It is a `main`-shaped case with no `node` import, so it is also the case that
+holds D255's claim that a task `main` needs no `node`.
+
+**What moved onto it** is every program the harness generates for a fork
+target — the `pure` and `task` runners, the spike's cross-check and
+`cache.py`'s three — and the three `main` cases. The CLI's reports,
+`gren-format-lib`'s test runner and `harness/wire-codec` still write through
+`Stream`, and they move with §SO12.4's half, since each of them is also an
+`Init` user.
+
+## SO14 · Step 2, second half: capabilities are the application's, and `Init` is gone
+
+Built 2026-09-16 (D258; compiler, compiler-common, gren-format-lib and node).
+
+### SO14.1 · `@capability`
+
+A value that mints a capability is declared under a bare attribute:
+
+```gren
+{-| Initialize the `FileSystem` subsystem, which gains you the permission to perform
+file system operations.
+-}
+@capability
+initialize : Task x Permission
+initialize =
+    Task.succeed Permission
+```
+
+**The rule** is `Nitpick.Capability`'s, run right after canonicalization: a
+reference to a `@capability` declared in package *p* is allowed from a module of
+*p* and from a module of the application being built, and refused from a module
+of any other package — `CAPABILITY IN A DEPENDENCY`, at the reference, naming
+the value, the package that wrote it and the package that declared it. The
+application is told apart by the project type the build already has, threaded
+into `Compile.compile` as one `Bool`, rather than by `author/project`, the name
+an application's modules happen to carry: a local dependency could be named
+that.
+
+What the build had to carry, measured by what it touched:
+
+| where | what |
+|---|---|
+| both parsers | the attribute, bare, followed by a fresh line and an **annotated** value — `@capability` without a type is a parse error in each (`CAPABILITY WITHOUT A TYPE`; "Expected a type annotation on the value under '@capability'") |
+| `Src.Module`, `Can.Module` | the names, as a fourteenth and a thirteenth field |
+| `Gren.Interface` | the exposed ones, as an eighth field in the binary interface, so an importer in another package can be refused without seeing the declaration |
+| `Nitpick.Capability` | the walk: every `VarForeign`, operator and binop target in the module's definitions and instance methods, with its region |
+| the formatter | the attribute row above the annotation, laid out as an extern with a Geng body is (`StExternSignature`), so `VerticalSpace` and the comment passes needed nothing new; `--check` passes on its own output and a stray space after the attribute is normalized |
+
+The annotation requirement is the one choice the survey did not ask for. A
+`@capability` is a package's published way to obtain one, so its type is what a
+reader learns *what* from, and the formatter lays the attribute out on the
+annotation's row group — an unannotated one would have been a second layout for
+a declaration nobody should write.
+
+**What is marked**: everything an `Init.Task` gated, and one thing it handed
+out. `FileSystem.initialize`, `ChildProcess.initialize`,
+`HttpClient.initialize` and `initializeForHost`, `HttpServer.initialize`,
+`WebSocketServer.initialize` and `Terminal.initialize` were `Init.Task`s;
+`Node.getEnvironment` is the `Environment` `init` was given and nobody else was.
+`Node.getEnvironmentVariables`, `getPlatform` and `getCpuArchitecture` were
+ordinary tasks in stock and stay so.
+
+### SO14.2 · `Init` is gone
+
+`Init` and `Internal.Init` are deleted from `node`. `defineProgram`'s and
+`defineSimpleProgram`'s `init` is an ordinary `Task Never`, and `startProgram`,
+`endSimpleProgram` and `endSimpleProgramWithCmd` are ordinary tasks, so a
+`Program` main still runs — it is step 6's to remove. Every `Init` user in the
+tree moved:
+
+| user | what it is now |
+|---|---|
+| the CLI's `init` | an `Init.await`-shaped chain over ordinary tasks, with a three-line `await` |
+| `harness/wire-codec`, `scripts/protobuf-survey/walk` | the same |
+| four benchmarks | an unused `import Init` removed |
+| the four `init`-shaped cases | `run : (String -> Task Never {}) -> Permission -> Task Never {}`, with `case.json`'s `permission` naming the module; the runner mints it, since the runner is the application. Stock's runner mints it in an `Init.Task`, so the case source is the same on both and `Cmd` no longer appears in the corpus outside `reject/main-bad-flags` |
+
+`gren-format-lib`'s test runner and the standalone `gren-format` build against
+the published `node`, not the fork's, and are untouched.
+
+### SO14.3 · What checked it
+
+- **`reject/capability-in-a-dependency`**: an application with no permission of
+  its own and a local package, `geng-corpus/sneaky`, whose `listHome :
+  Task FileSystem.Error {}` mints one. It needed a harness feature: a case may
+  hold **packages** beside its source, and `run.py` gives it a project of its own
+  with them as `local:` dependencies and `GENG_DEP_ERRORS` set, since a
+  dependency's compile error is exactly what the case expects to see.
+- the four `init` cases on all five fork targets, which mint in an application,
+  and `node` itself, which refers to its own capabilities from `Node`'s
+  programs — the two things the rule allows.
+- **The goldens moved uniformly.** In all 99 linked programs the Task effect
+  manager leaves (`managers 1` to `0`), `main program json` becomes `main task`,
+  bindings fall by 29 to 38 (29,969 to 26,363 over the corpus, 12%), node's
+  externs leave the pure programs (three fewer in 95), and 7 to 10 missing
+  kernel rows go with `Platform.worker`'s and `Task`'s manager machinery. The
+  only `Case.core` goldens that moved are the four `init` cases', whose source
+  changed; no probe moved. Three cases and their links are new.

@@ -6,133 +6,125 @@ module Case
 -- files
   0 Case
 
-run : ((String.String -> Task.Internal.Task Basics.Never {  }), (Task.Internal.Task Basics.Never {  } -> Internal.Init.Task (Platform.Cmd.Cmd a)) -> Internal.Init.Task (Platform.Cmd.Cmd a))
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), FileSystem.Permission -> Task.Internal.Task Basics.Never {  })
 run =
-  \write, end ->
+  \write, fs ->
     app
-      Basics.apL
+      Basics.apR
       app
-        Init.await
-        FileSystem.initialize
-      \fs ->
+        Basics.apR
         app
-          end
+          Basics.apR
           app
             Basics.apR
             app
-              Basics.apR
-              app
-                Basics.apR
-                app
-                  Basics.apR
+              FileSystem.makeTempDirectory
+              fs
+              "geng-case-"
+            app
+              Task.andThen
+              \dir ->
+                let
+                  file =
+                    app
+                      FileSystem.Path.append
+                      app
+                        FileSystem.Path.fromPosixString
+                        "m.txt"
+                      dir
+                in
                   app
-                    FileSystem.makeTempDirectory
-                    fs
-                    "geng-case-"
-                  app
-                    Task.andThen
-                    \dir ->
-                      let
-                        file =
-                          app
-                            FileSystem.Path.append
-                            app
-                              FileSystem.Path.fromPosixString
-                              "m.txt"
-                            dir
-                      in
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
                         app
                           Basics.apR
                           app
-                            Basics.apR
+                            FileSystem.writeFile
+                            fs
                             app
-                              Basics.apR
-                              app
-                                Basics.apR
-                                app
-                                  FileSystem.writeFile
-                                  fs
-                                  app
-                                    Bytes.fromString
-                                    "twelve bytes"
-                                  file
-                                app
-                                  Task.andThen
-                                  app
-                                    FileSystem.FileHandle.openForRead
-                                    fs
-                              app
-                                Task.andThen
-                                FileSystem.FileHandle.metadata
-                            app
-                              Task.map
-                              \m ->
-                                app
-                                  String.$i$Appendable$String$append
-                                  "a file: "
-                                  app
-                                    String.$i$Appendable$String$append
-                                    case
-                                      app
-                                        FileSystem.$i$Eq$EntityType$eq
-                                        access .entityType
-                                          m
-                                        FileSystem.File#0
-                                    of
-                                      Basics.True#0 ->
-                                        "True"
-                                      Basics.False#1 ->
-                                        "False"
-
-                                    app
-                                      String.$i$Appendable$String$append
-                                      ", 12 bytes: "
-                                      case
-                                        app
-                                          Basics.$i$Eq$Int64$eq
-                                          access .byteSize
-                                            m
-                                          12i64
-                                      of
-                                        Basics.True#0 ->
-                                          "True"
-                                        Basics.False#1 ->
-                                          "False"
-
+                              Bytes.fromString
+                              "twelve bytes"
+                            file
                           app
                             Task.andThen
-                            \answer ->
-                              app
-                                Basics.apR
-                                app
-                                  FileSystem.remove
-                                  fs
-                                  record
-                                    .recursive =
-                                      Basics.True#0
-                                  dir
-                                app
-                                  Task.map
-                                  \$0 ->
-                                    answer
-                app
-                  Task.map
-                  write
-              app
-                Task.onError
-                \error ->
-                  app
-                    Task.succeed
-                    app
-                      write
-                      app
-                        String.$i$Appendable$String$append
-                        "failed "
+                            app
+                              FileSystem.FileHandle.openForRead
+                              fs
                         app
-                          FileSystem.errorCode
-                          error
+                          Task.andThen
+                          FileSystem.FileHandle.metadata
+                      app
+                        Task.map
+                        \m ->
+                          app
+                            String.$i$Appendable$String$append
+                            "a file: "
+                            app
+                              String.$i$Appendable$String$append
+                              case
+                                app
+                                  FileSystem.$i$Eq$EntityType$eq
+                                  access .entityType
+                                    m
+                                  FileSystem.File#0
+                              of
+                                Basics.True#0 ->
+                                  "True"
+                                Basics.False#1 ->
+                                  "False"
+
+                              app
+                                String.$i$Appendable$String$append
+                                ", 12 bytes: "
+                                case
+                                  app
+                                    Basics.$i$Eq$Int64$eq
+                                    access .byteSize
+                                      m
+                                    12i64
+                                of
+                                  Basics.True#0 ->
+                                    "True"
+                                  Basics.False#1 ->
+                                    "False"
+
+                    app
+                      Task.andThen
+                      \answer ->
+                        app
+                          Basics.apR
+                          app
+                            FileSystem.remove
+                            fs
+                            record
+                              .recursive =
+                                Basics.True#0
+                            dir
+                          app
+                            Task.map
+                            \$0 ->
+                              answer
+          app
+            Task.map
+            write
+        app
+          Task.onError
+          \error ->
             app
-              Task.andThen
-              \task ->
-                task
+              Task.succeed
+              app
+                write
+                app
+                  String.$i$Appendable$String$append
+                  "failed "
+                  app
+                    FileSystem.errorCode
+                    error
+      app
+        Task.andThen
+        \task ->
+          task
 

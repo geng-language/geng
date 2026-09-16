@@ -102,54 +102,52 @@ describe =
                         e
 
 
-run : ((String.String -> Task.Internal.Task Basics.Never {  }), (Task.Internal.Task Basics.Never {  } -> Internal.Init.Task (Platform.Cmd.Cmd a)) -> Internal.Init.Task (Platform.Cmd.Cmd a))
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), ChildProcess.Permission -> Task.Internal.Task Basics.Never {  })
 run =
-  \write, end ->
-    app
-      Basics.apL
-      app
-        Init.await
-        ChildProcess.initialize
-      \permission ->
+  \write, permission ->
+    let
+      defaultRunOptions =
+        ChildProcess.defaultRunOptions
+    in
+      let
+        noShell =
+          update
+            defaultRunOptions
+            .shell =
+              ChildProcess.NoShell#0
+      in
         let
-          defaultRunOptions =
-            ChildProcess.defaultRunOptions
-        in
-          let
-            noShell =
-              update
-                defaultRunOptions
-                .shell =
-                  ChildProcess.NoShell#0
-          in
-            let
-              row =
-                \name, program, arguments, options ->
-                  app
-                    Basics.apR
-                    app
-                      Case.describe
-                      app
-                        ChildProcess.run
-                        permission
-                        program
-                        arguments
-                        options
-                    app
-                      Task.andThen
-                      \answer ->
-                        app
-                          write
-                          app
-                            String.$i$Appendable$String$append
-                            name
-                            app
-                              String.$i$Appendable$String$append
-                              ": "
-                              answer
-            in
+          row =
+            \name, program, arguments, options ->
               app
-                end
+                Basics.apR
+                app
+                  Case.describe
+                  app
+                    ChildProcess.run
+                    permission
+                    program
+                    arguments
+                    options
+                app
+                  Task.andThen
+                  \answer ->
+                    app
+                      write
+                      app
+                        String.$i$Appendable$String$append
+                        name
+                        app
+                          String.$i$Appendable$String$append
+                          ": "
+                          answer
+        in
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
                 app
                   Basics.apR
                   app
@@ -161,127 +159,121 @@ run =
                         app
                           Basics.apR
                           app
-                            Basics.apR
-                            app
-                              Basics.apR
-                              app
-                                Basics.apR
-                                app
-                                  row
-                                  "success"
-                                  "echo"
-                                  array
-                                    "hi"
-                                  noShell
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      row
-                                      "exit 3"
-                                      "sh"
-                                      array
-                                        "-c"
-                                        "echo out; echo err >&2; exit 3"
-                                      noShell
-                              app
-                                Task.andThen
-                                \$0 ->
-                                  app
-                                    row
-                                    "not there"
-                                    "no-such-program-geng"
-                                    array
-                                    noShell
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  row
-                                  "a shell"
-                                  "echo"
-                                  array
-                                    "a"
-                                    "&&"
-                                    "echo"
-                                    "b"
-                                  defaultRunOptions
+                            row
+                            "success"
+                            "echo"
+                            array
+                              "hi"
+                            noShell
                           app
                             Task.andThen
                             \$0 ->
                               app
                                 row
-                                "a working directory"
-                                "pwd"
+                                "exit 3"
+                                "sh"
                                 array
-                                update
-                                  noShell
-                                  .workingDirectory =
-                                    ChildProcess.SetWorkingDirectory#1
-                                      "/"
+                                  "-c"
+                                  "echo out; echo err >&2; exit 3"
+                                noShell
                         app
                           Task.andThen
                           \$0 ->
                             app
                               row
-                              "merged environment"
-                              "echo"
+                              "not there"
+                              "no-such-program-geng"
                               array
-                                "$GENG_CASE_A"
-                              update
-                                defaultRunOptions
-                                .environmentVariables =
-                                  ChildProcess.MergeWithEnvironmentVariables#1
-                                    app
-                                      witapp
-                                        Dict.singleton
-                                        String.$i$Ord$String
-                                      "GENG_CASE_A"
-                                      "merged"
+                              noShell
                       app
                         Task.andThen
                         \$0 ->
                           app
                             row
-                            "replaced environment"
+                            "a shell"
                             "echo"
                             array
-                              "$GENG_CASE_B-$HOME"
-                            update
-                              defaultRunOptions
-                              .environmentVariables =
-                                ChildProcess.ReplaceEnvironmentVariables#2
-                                  app
-                                    witapp
-                                      Dict.singleton
-                                      String.$i$Ord$String
-                                    "GENG_CASE_B"
-                                    "replaced"
+                              "a"
+                              "&&"
+                              "echo"
+                              "b"
+                            defaultRunOptions
                     app
                       Task.andThen
                       \$0 ->
                         app
                           row
-                          "run duration"
-                          "sleep"
+                          "a working directory"
+                          "pwd"
                           array
-                            "5"
                           update
                             noShell
-                            .runDuration =
-                              ChildProcess.Milliseconds#1
-                                100i32
+                            .workingDirectory =
+                              ChildProcess.SetWorkingDirectory#1
+                                "/"
                   app
                     Task.andThen
                     \$0 ->
                       app
                         row
-                        "output limit"
+                        "merged environment"
                         "echo"
                         array
-                          "more than four bytes"
+                          "$GENG_CASE_A"
                         update
-                          noShell
-                          .maximumBytesWrittenToStreams =
-                            4i32
+                          defaultRunOptions
+                          .environmentVariables =
+                            ChildProcess.MergeWithEnvironmentVariables#1
+                              app
+                                witapp
+                                  Dict.singleton
+                                  String.$i$Ord$String
+                                "GENG_CASE_A"
+                                "merged"
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      row
+                      "replaced environment"
+                      "echo"
+                      array
+                        "$GENG_CASE_B-$HOME"
+                      update
+                        defaultRunOptions
+                        .environmentVariables =
+                          ChildProcess.ReplaceEnvironmentVariables#2
+                            app
+                              witapp
+                                Dict.singleton
+                                String.$i$Ord$String
+                              "GENG_CASE_B"
+                              "replaced"
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    row
+                    "run duration"
+                    "sleep"
+                    array
+                      "5"
+                    update
+                      noShell
+                      .runDuration =
+                        ChildProcess.Milliseconds#1
+                          100i32
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  row
+                  "output limit"
+                  "echo"
+                  array
+                    "more than four bytes"
+                  update
+                    noShell
+                    .maximumBytesWrittenToStreams =
+                      4i32
 

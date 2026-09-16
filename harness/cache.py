@@ -159,9 +159,10 @@ class Project:
     def stage_case(self, case) -> None:
         shutil.rmtree(self.src, ignore_errors=True)
         shutil.copytree(case.path / "src", self.src)
-        runner = self.src / "Harness"
-        runner.mkdir(parents=True, exist_ok=True)
-        (runner / "Runner.gren").write_text(self.harness.RUNNERS[case.shape])
+        if case.shape != "main":
+            runner = self.src / "Harness"
+            runner.mkdir(parents=True, exist_ok=True)
+            (runner / "Runner.gren").write_text(self.harness.runner_source(case.shape, case.meta))
 
     def write(self, module: str, text: str) -> None:
         path = self.src / f"{module}.gren"
@@ -279,7 +280,7 @@ def check_case(project: Project, case, verbose: bool) -> list[str]:
     warm_core = project.dir / ".core-warm"
 
     project.cold()
-    recompiled = project.build("Harness.Runner", "app", cold_core)
+    recompiled = project.build(case.entry_module, "app", cold_core)
     cold_js = (project.dir / "app").read_bytes()
     cold_out = project.run("app")
     if verbose:
@@ -288,7 +289,7 @@ def check_case(project: Project, case, verbose: bool) -> list[str]:
         problems.append("the cold build recompiled nothing, so there is nothing to cache")
 
     # 1, 2 and 3.
-    warm = project.build("Harness.Runner", "app", warm_core)
+    warm = project.build(case.entry_module, "app", warm_core)
     if warm:
         problems.append(f"the warm build recompiled {', '.join(sorted(warm)[:5])}")
     if (project.dir / "app").read_bytes() != cold_js:
@@ -300,19 +301,20 @@ def check_case(project: Project, case, verbose: bool) -> list[str]:
     # 4.
     for path in sorted(project.src.rglob("*.gren")):
         path.touch()
-    touched = project.build("Harness.Runner", "app")
+    touched = project.build(case.entry_module, "app")
     if touched:
         problems.append(f"touching recompiled {', '.join(sorted(touched)[:5])}")
 
     # 5. A comment changes the bytes and nothing else, so exactly the module it
     # was added to must be recompiled -- its interface cannot have moved, so
     # nothing that imports it may be.
-    target = project.src / "Case.gren"
+    root = case.root_module
+    target = project.src / f"{root}.gren"
     target.write_text(target.read_text() + "\n\n-- harness/cache.py was here\n")
-    edited = project.build("Harness.Runner", "app")
-    if edited != {"Case"}:
+    edited = project.build(case.entry_module, "app")
+    if edited != {root}:
         problems.append(
-            f"editing Case recompiled {', '.join(sorted(edited)) or 'nothing'}, wanted Case"
+            f"editing {root} recompiled {', '.join(sorted(edited)) or 'nothing'}, wanted {root}"
         )
     if (project.dir / "app").read_bytes() != cold_js:
         problems.append("a comment changed the generated JavaScript")
@@ -321,19 +323,19 @@ def check_case(project: Project, case, verbose: bool) -> list[str]:
     # recompiles a module whose imports all came back unchanged, which is the
     # one place a recompile has to go and load its imports' interfaces rather
     # than being handed them.
-    for path in project.cache.rglob("Case.grenc"):
+    for path in project.cache.rglob(f"{root}.grenc"):
         path.unlink()
-    regrown = project.build("Harness.Runner", "app")
-    if regrown != {"Case"}:
+    regrown = project.build(case.entry_module, "app")
+    if regrown != {root}:
         problems.append(
-            f"deleting Case.grenc recompiled {', '.join(sorted(regrown)) or 'nothing'}, wanted Case"
+            f"deleting {root}.grenc recompiled {', '.join(sorted(regrown)) or 'nothing'}, wanted {root}"
         )
     if (project.dir / "app").read_bytes() != cold_js:
         problems.append("rebuilding one module changed the generated JavaScript")
 
     # 6b.
     project.scribble()
-    project.build("Harness.Runner", "app")
+    project.build(case.entry_module, "app")
     if (project.dir / "app").read_bytes() != cold_js:
         problems.append("a corrupt cache changed the generated JavaScript")
     if project.run("app") != cold_out:
@@ -360,30 +362,21 @@ value =
 
 APP = """module App{tag} exposing (main)
 
+import Console
 import Lib
-import Node
-import Stream
 import Task exposing (Task)
 
 
-main : Node.SimpleProgram a
+main : Task Never {{}}
 main =
-    Node.defineSimpleProgram
-        (\\env -> Node.endSimpleProgram (emit env))
-
-
-emit : Node.Environment -> Task Never {{}}
-emit env =
     (when Lib.value is
         Lib.Square ->
-            "App{tag} sees Square"
+            "App{tag} sees Square\\n"
 
         _ ->
-            "App{tag} sees something else"
+            "App{tag} sees something else\\n"
     )
-        |> (\\text -> Stream.writeLineAsBytes text env.stdout)
-        |> Task.map (\\_ -> {{}})
-        |> Task.onError (\\_ -> Task.succeed {{}})
+        |> Console.write
 """
 
 
@@ -436,22 +429,13 @@ def check_stale_across_entrypoints(harness, verbose: bool) -> list[str]:
 
 SHARER = """module Sharer exposing (main)
 
-import Node
-import Stream
+import Console
 import Task exposing (Task)
 
 
-main : Node.SimpleProgram a
+main : Task Never {}
 main =
-    Node.defineSimpleProgram
-        (\\env -> Node.endSimpleProgram (emit env))
-
-
-emit : Node.Environment -> Task Never {}
-emit env =
-    Stream.writeLineAsBytes "shared" env.stdout
-        |> Task.map (\\_ -> {})
-        |> Task.onError (\\_ -> Task.succeed {})
+    Console.write "shared\\n"
 """
 
 
@@ -550,23 +534,14 @@ label =
 
 USER = """module User exposing (main)
 
-import Node
-import Stream
+import Console
 import Task exposing (Task)
 import Widget
 
 
-main : Node.SimpleProgram a
+main : Task Never {}
 main =
-    Node.defineSimpleProgram
-        (\\env -> Node.endSimpleProgram (emit env))
-
-
-emit : Node.Environment -> Task Never {}
-emit env =
-    Stream.writeLineAsBytes Widget.label env.stdout
-        |> Task.map (\\_ -> {})
-        |> Task.onError (\\_ -> Task.succeed {})
+    Console.write (Widget.label ++ "\\n")
 """
 
 

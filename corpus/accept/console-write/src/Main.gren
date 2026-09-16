@@ -1,0 +1,35 @@
+module Main exposing (main)
+
+{-| `Console`, the one effect every runtime has (P1, P9).
+
+Each line of `expected.txt` is what one or more writes add up to, so the case
+holds that a write adds no newline, that an empty write adds nothing, that the
+text is exactly the string for characters outside ASCII and outside the Basic
+Multilingual Plane, and that writes arrive in the order their tasks ran. The
+writes to standard error are among them and are not in `expected.txt`: what
+the harness compares is standard output, so a `writeErr` that went there would
+fail the case.
+
+The last row is 70,000 characters in one write followed by the end of `main`,
+more than the 64 KiB a pipe takes at once, so the program ending cannot cut a
+write short (`m1b-source.md` §SO12).
+-}
+
+import Console
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    [ Console.write "one write, "
+    , Console.write "then another, "
+    , Console.writeErr "this is standard error\n"
+    , Console.write ""
+    , Console.write "and a newline\n"
+    , Console.write "\u{00E9}, \u{65E5}\u{672C}, \u{1F389} and a tab\tin the middle\n"
+    , Console.writeErr "and so is this\n"
+    , Console.write "two lines\nin one write\n"
+    , Console.write (String.repeat 7000 "0123456789" ++ "\n")
+    ]
+        |> Task.sequence
+        |> Task.map (\_ -> {})

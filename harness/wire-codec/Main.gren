@@ -32,7 +32,6 @@ import FileSystem
 import FileSystem.Path as Path
 import Geng.Core.V5 as V5
 import Geng.Core.Wire as Wire
-import Init
 import Node
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
@@ -150,9 +149,15 @@ isOk result =
             False
 
 
-init : Node.Environment -> Init.Task { model : {}, command : Cmd {} }
+-- `Init.await`'s shape, for the ordinary task minting a permission is since D258.
+await : Task.Task x a -> (a -> Task.Task x b) -> Task.Task x b
+await task fn =
+    Task.andThen fn task
+
+
+init : Node.Environment -> Task.Task Never { model : {}, command : Cmd {} }
 init env =
-    Init.await FileSystem.initialize <| \fs ->
+    await FileSystem.initialize <| \fs ->
         let
             read paths =
                 paths

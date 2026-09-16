@@ -1,0 +1,18 @@
+-- BAD MAIN TYPE ------------------------------------------------- src/Main.gren
+
+A `main` task must be a `Task Never {}`, and this one is not:
+
+12| main =
+    ^^^^
+    Task String {}
+
+Its error type is not `Never`, so it can fail, and a failure would have nowhere
+to go: `main` is the end of the program. Handle the error before it gets there,
+with `Task.onError`:
+
+    main =
+        run
+            |> Task.onError (\error -> Console.writeErr (inspect error ++ "\n"))
+
+
+Detected problems in 1 module.

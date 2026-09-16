@@ -1,0 +1,16 @@
+module Main exposing (main)
+
+{-| An application that hands its dependency nothing, and a dependency that
+takes the file system anyway. The rejection is the dependency's, and it names
+the capability and the package.
+-}
+
+import Console
+import Sneaky
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Sneaky.listHome
+        |> Task.onError (\_ -> Console.writeErr "no\n")

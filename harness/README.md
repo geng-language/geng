@@ -442,9 +442,11 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `backs` | The decision or table row this case is evidence for (`A3`, `D9`, …). |
 | `spec` | Where that decision is written down. |
 | `requires` | Language features the case needs; see below. |
-| `shape` | accept only: `pure` (default) — a `results` value — or `task`, an effect that writes lines, or `init`, a `task` started from inside an `Init.Task`, for a case that needs a `node` permission (`Case.run : (String -> Task Never {}) -> (Task Never {} -> Init.Task (Cmd a)) -> Init.Task (Cmd a)`, the second argument being `Node.endSimpleProgram`). |
+| `shape` | accept only: `pure` (default) — a `results` value — or `task`, an effect that writes lines, or `main`, a case whose subject is `main` and which declares its own in `root-module` (D72, `m1b-source.md` §SO12), or `init`, a `task` that needs a `node` permission first (`Case.run : (String -> Task Never {}) -> Permission -> Task Never {}`), which the runner mints, since the runner is the application and minting is the application's (D258). |
+| `permission` | `init` only: the module whose `initialize` mints the case's permission, as `FileSystem`. A fork runner calls it in its task `main`; stock's calls it in an `Init.Task`. |
+| `packages` | packages the case holds beside its source, by name, each a directory relative to the case: `{"geng-corpus/sneaky": "packages/sneaky"}`. Such a case gets a project of its own with them as `local:` dependencies and `GENG_DEP_ERRORS=1`, since what it is about is a dependency. `reject/capability-in-a-dependency` is the first. |
 | `root-module` | Default `Case` for accept, `Main` for reject. |
-| `stderr-first-line` | accept only: the program's specified outcome is a crash with this first line of stderr, after the output `expected.txt` holds, and with the exit code `exit` gives (default `0`, which is what the node sandwich exits with after printing a load-time error). `accept/ffi-arity-mismatch` is the first, since F1 checks a `js` extern's arity when the program loads. |
+| `stderr-first-line` | accept only: the program's specified outcome is a crash with this first line of stderr, after the output `expected.txt` holds, and with the exit code `exit` gives (default `0`; a `geng-*` target exits `1` from any crash since D257, and stock exits `0` from one it catches, compiler#385). `accept/ffi-arity-mismatch` is the first, since F1 checks a `js` extern's arity when the program loads. |
 | `error-recorded-for` | reject only: targets whose error text `expected.txt` records. |
 | `parses` | reject only: `false` when the case is refused by the **parser**, so `fmt.py` expects its source not to parse. |
 | `generated-by` | the script that writes this case's `src/` and `expected.txt`, for a case generated from a specification file rather than written. `accept/graphemes` is the only one: `scripts/unicode-tables.py` reads the pinned `GraphemeBreakTest.txt` and writes both halves, so the case is the conformance suite rather than a reading of it (`docs/m1b-str.md` §T19.2). It is not a D68 exception — nothing is captured from a run — and `--check` on that script is what says the case still matches the file. |
@@ -484,6 +486,10 @@ The vocabulary so far:
 | `extern` | `@extern` and `@externPure` compiled for JavaScript: an implementation file in `src/Ext/`, the wrapper F3 and D193 describe, and `core`'s `Extern.Handle` (`m1b-extern.md` §H15). Stock refuses the attribute at the `@` | `accept/ffi-*` | `geng-*` since 2026-09-14 |
 | `filehandle-metadata` | `FileHandle.metadata : ReadableFileHandle a -> Task Error Metadata`, the fork's `node` annotation since the port to `@extern` (`m1b-extern.md` §H16.4). Stock's annotation says the task answers a file handle, so a program reading the metadata does not compile there | `accept/node-filehandle-metadata` | `geng-*` since 2026-09-14 |
 | `crypto-unreleased` | `Crypto`'s Ed25519 and PBKDF2, which are on `gren-lang/core`'s `main` and in the fork's `core` but in no release, so stock's `core` 7.4.2 has neither module function (`m1b-extern.md` §H17). The expected output is RFC 8032's signature and node's `crypto.pbkdf2Sync` | `accept/core-crypto-unreleased` | `geng-*` since 2026-09-15 |
+| `source` | D71's pull-based mailbox, `core`'s `Source` over the `source_` primitives (`m1b-source.md` §SO11); stock has no such module | `accept/source-fan-in` | `geng-*` since 2026-09-16 |
+| `task-main` | D72's `main : Task Never {}` (`m1b-source.md` §SO12). It also picks the runner templates: a target with it gets `RUNNERS`, a task `main` over `Console`, and one without gets `STOCK_RUNNERS`, `Node.defineSimpleProgram` over `Stream` | `accept/main-exit-status`, `accept/main-crash-exit-status`, `reject/main-error-type` | `geng-*` since 2026-09-16 |
+| `console` | `core`'s `Console`, `write` and `writeErr` (D259, §SO13) | `accept/console-write` | `geng-*` since 2026-09-16 |
+| `capabilities` | D258's `@capability`: only the application and the declaring package may refer to one (§SO14) | `reject/capability-in-a-dependency` | `geng-*` since 2026-09-16 |
 | `protobuf-runtime` | `geng/protobuf`, the protobuf runtime in `packages/protobuf`, is a dependency of the project shell. `run.py`'s `LOCAL_PACKAGES` puts every package in `packages/` into each `geng-*` target's shell, not per case, because a workspace is warmed once and reused. Stock's shell leaves it out, since the package is written against D2's types (`m1b-protobuf.md` §Q13) | `accept/protobuf-wire`, `accept/protobuf-messages`, `accept/protobuf-edges` | `geng-*` since 2026-09-13 |
 
 `harness/core-golden.py` skips a case naming a feature **the fork** does not
@@ -509,7 +515,9 @@ written record instead of being excused:
   backend has to be added by hand, which is the point.
 - `exit` and `stderr-first-line` are optional and let a case record a *crash*
   as the observable outcome. Only the first line of stderr is compared; a stack
-  trace carries absolute paths.
+  trace carries absolute paths. `exit` is one status, or `target=status` pairs
+  for targets that crash the same way and end differently
+  (`# exit: stock-gren=0, geng-hs-spec=1`).
 - Matching neither the spec nor the record is a failure: something moved that
   nobody has looked at.
 - Matching the spec while a record still names you is `STALE`, also a failure.

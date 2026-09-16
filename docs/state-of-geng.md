@@ -178,7 +178,10 @@ Designed, not built:
   monotonic clock, entropy and `Console` (D34). `Crypto`, `Stream` and
   `Process` are still in the fork's `core`.
 - **Capabilities are opaque tokens on every runtime** (P4), generalizing node's
-  `Permission`.
+  `Permission`. Minting one is the application's: a value under `@capability`
+  may be referred to only by the application and its own package (D258,
+  `m1b-source.md` §SO14), which is what `Init.Task` guaranteed before `main`
+  became a task.
 - **All concurrency is structured** (D55, D56). There is no `spawn`, only a
   nursery indexed by the error type.
 
@@ -634,10 +637,10 @@ M1b, not built:
 
 | item | decision | note |
 |---|---|---|
-| `Source` | D71 | not started |
-| `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | not started |
+| `Source` | D71 | built in `core` over the `source_` primitives (`m1b-source.md` §SO11); no manager uses it yet |
+| `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | `main : Task Never {}` runs beside the older mains, and `Console` exists (`m1b-source.md` §SO12, §SO13); `Cmd`/`Sub` not started |
 | `@extern`, and deleting the kernel splicer | D45 | 15 kernel files remain |
-| Moving `Crypto`/`Stream`/`Process` out of `core`, adding `Console` | D34 | not started |
+| Moving `Crypto`/`Stream`/`Process` out of `core`, adding `Console` | D34 | `Console` added (§SO13); the moves not started |
 | `geng protobuf` and a Geng protobuf runtime | K5, D175–D184 | surveyed and decided (`m1b-protobuf.md`). Steps 1–3 are done: the `Bytes` fixes (§Q11), K5's complete table (§Q12) and the runtime `geng/protobuf` (§Q13). The `.proto` parser and the generator are next. **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
 | Hand-porting gren-argparse, gren-unit-node, gren-toml | D23 | not started |
 | fdlibm | A9 | not started |

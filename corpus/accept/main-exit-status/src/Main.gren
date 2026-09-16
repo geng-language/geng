@@ -1,0 +1,27 @@
+module Main exposing (main)
+
+{-| The program ends when `main` completes (D72), and its exit status is 0.
+
+The implementation opens an interval timer and does not close it, which on node
+would keep the process running forever: the case passes by exiting at all, and
+the harness's timeout is what fails it otherwise. Two lines are written before
+and after the timer is opened, so completion comes after output and the output
+is all there.
+
+`main` has no annotation. What it infers is `Task x {}`, whose error type is a
+variable nothing constrains — a task that can fail with any error cannot fail
+with a particular one — and D256 accepts it where it would accept `Never`.
+-}
+
+import Console
+import Task exposing (Task)
+
+
+@extern(js, "Timer", "leave")
+leaveTimerOpen : Task x {}
+
+
+main =
+    Console.write "before the timer\n"
+        |> Task.andThen (\_ -> leaveTimerOpen)
+        |> Task.andThen (\_ -> Console.write "after the timer, and main completes\n")

@@ -19,7 +19,6 @@ the old answer, recorded in `divergence.txt`.
 import Bytes
 import ChildProcess exposing (FailedRun(..))
 import Dict
-import Init
 import Task exposing (Task)
 
 
@@ -45,28 +44,26 @@ describe task =
             )
 
 
-run : (String -> Task Never {}) -> (Task Never {} -> Init.Task (Cmd a)) -> Init.Task (Cmd a)
-run write end =
-    Init.await ChildProcess.initialize <| \permission ->
-        let
-            noShell =
-                { defaultRunOptions | shell = ChildProcess.NoShell }
+run : (String -> Task Never {}) -> ChildProcess.Permission -> Task Never {}
+run write permission =
+    let
+        noShell =
+            { defaultRunOptions | shell = ChildProcess.NoShell }
 
-            defaultRunOptions =
-                ChildProcess.defaultRunOptions
+        defaultRunOptions =
+            ChildProcess.defaultRunOptions
 
-            row name program arguments options =
-                describe (ChildProcess.run permission program arguments options)
-                    |> Task.andThen (\answer -> write (name ++ ": " ++ answer))
-        in
-        end
-            (row "success" "echo" [ "hi" ] noShell
-                |> Task.andThen (\_ -> row "exit 3" "sh" [ "-c", "echo out; echo err >&2; exit 3" ] noShell)
-                |> Task.andThen (\_ -> row "not there" "no-such-program-geng" [] noShell)
-                |> Task.andThen (\_ -> row "a shell" "echo" [ "a", "&&", "echo", "b" ] defaultRunOptions)
-                |> Task.andThen (\_ -> row "a working directory" "pwd" [] { noShell | workingDirectory = ChildProcess.SetWorkingDirectory "/" })
-                |> Task.andThen (\_ -> row "merged environment" "echo" [ "$GENG_CASE_A" ] { defaultRunOptions | environmentVariables = ChildProcess.MergeWithEnvironmentVariables (Dict.singleton "GENG_CASE_A" "merged") })
-                |> Task.andThen (\_ -> row "replaced environment" "echo" [ "$GENG_CASE_B-$HOME" ] { defaultRunOptions | environmentVariables = ChildProcess.ReplaceEnvironmentVariables (Dict.singleton "GENG_CASE_B" "replaced") })
-                |> Task.andThen (\_ -> row "run duration" "sleep" [ "5" ] { noShell | runDuration = ChildProcess.Milliseconds 100 })
-                |> Task.andThen (\_ -> row "output limit" "echo" [ "more than four bytes" ] { noShell | maximumBytesWrittenToStreams = 4 })
-            )
+        row name program arguments options =
+            describe (ChildProcess.run permission program arguments options)
+                |> Task.andThen (\answer -> write (name ++ ": " ++ answer))
+    in
+        (row "success" "echo" [ "hi" ] noShell
+            |> Task.andThen (\_ -> row "exit 3" "sh" [ "-c", "echo out; echo err >&2; exit 3" ] noShell)
+            |> Task.andThen (\_ -> row "not there" "no-such-program-geng" [] noShell)
+            |> Task.andThen (\_ -> row "a shell" "echo" [ "a", "&&", "echo", "b" ] defaultRunOptions)
+            |> Task.andThen (\_ -> row "a working directory" "pwd" [] { noShell | workingDirectory = ChildProcess.SetWorkingDirectory "/" })
+            |> Task.andThen (\_ -> row "merged environment" "echo" [ "$GENG_CASE_A" ] { defaultRunOptions | environmentVariables = ChildProcess.MergeWithEnvironmentVariables (Dict.singleton "GENG_CASE_A" "merged") })
+            |> Task.andThen (\_ -> row "replaced environment" "echo" [ "$GENG_CASE_B-$HOME" ] { defaultRunOptions | environmentVariables = ChildProcess.ReplaceEnvironmentVariables (Dict.singleton "GENG_CASE_B" "replaced") })
+            |> Task.andThen (\_ -> row "run duration" "sleep" [ "5" ] { noShell | runDuration = ChildProcess.Milliseconds 100 })
+            |> Task.andThen (\_ -> row "output limit" "echo" [ "more than four bytes" ] { noShell | maximumBytesWrittenToStreams = 4 })
+        )

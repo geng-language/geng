@@ -16,34 +16,31 @@ import Bytes
 import FileSystem exposing (EntityType(..))
 import FileSystem.FileHandle as FileHandle
 import FileSystem.Path as Path
-import Init
 import Task exposing (Task)
 
 
-run : (String -> Task Never {}) -> (Task Never {} -> Init.Task (Cmd a)) -> Init.Task (Cmd a)
-run write end =
-    Init.await FileSystem.initialize <| \fs ->
-        end
-            (FileSystem.makeTempDirectory fs "geng-case-"
-                |> Task.andThen
-                    (\dir ->
-                        let
-                            file =
-                                Path.append (Path.fromPosixString "m.txt") dir
-                        in
-                        FileSystem.writeFile fs (Bytes.fromString "twelve bytes") file
-                            |> Task.andThen (FileHandle.openForRead fs)
-                            |> Task.andThen FileHandle.metadata
-                            |> Task.map
-                                (\m ->
-                                    "a file: "
-                                        ++ (if m.entityType == File then "True" else "False")
-                                        ++ ", 12 bytes: "
-                                        ++ (if m.byteSize == 12 then "True" else "False")
-                                )
-                            |> Task.andThen (\answer -> FileSystem.remove fs { recursive = True } dir |> Task.map (\_ -> answer))
-                    )
-                |> Task.map write
-                |> Task.onError (\error -> Task.succeed (write ("failed " ++ FileSystem.errorCode error)))
-                |> Task.andThen (\task -> task)
-            )
+run : (String -> Task Never {}) -> FileSystem.Permission -> Task Never {}
+run write fs =
+        (FileSystem.makeTempDirectory fs "geng-case-"
+            |> Task.andThen
+                (\dir ->
+                    let
+                        file =
+                            Path.append (Path.fromPosixString "m.txt") dir
+                    in
+                    FileSystem.writeFile fs (Bytes.fromString "twelve bytes") file
+                        |> Task.andThen (FileHandle.openForRead fs)
+                        |> Task.andThen FileHandle.metadata
+                        |> Task.map
+                            (\m ->
+                                "a file: "
+                                    ++ (if m.entityType == File then "True" else "False")
+                                    ++ ", 12 bytes: "
+                                    ++ (if m.byteSize == 12 then "True" else "False")
+                            )
+                        |> Task.andThen (\answer -> FileSystem.remove fs { recursive = True } dir |> Task.map (\_ -> answer))
+                )
+            |> Task.map write
+            |> Task.onError (\error -> Task.succeed (write ("failed " ++ FileSystem.errorCode error)))
+            |> Task.andThen (\task -> task)
+        )

@@ -1,0 +1,33 @@
+module Main exposing (main)
+
+{-| A crash in `main` is not a completion, and the status says so (P8).
+
+The crash is running out of stack, since `Debug.todo` does not crash in the fork
+yet (`m1b-extern.md` §H18) and a match cannot be incomplete. It happens inside
+the task, after one line has been written, and the line is the case's
+`expected.txt`: what was written before the crash is not lost with it.
+
+Stock Gren has no task `main`, and exits 0 from a crash it catches while a
+program starts (`compiler#385`).
+-}
+
+import Console
+import Task exposing (Task)
+
+
+deeper : Int -> Int
+deeper n =
+    1 + deeper (n + 1)
+
+
+main : Task Never {}
+main =
+    Console.write "before the crash\n"
+        |> Task.map
+            (\_ ->
+                if deeper 0 > 0 then
+                    {}
+
+                else
+                    {}
+            )

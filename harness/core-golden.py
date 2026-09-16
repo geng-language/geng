@@ -89,8 +89,9 @@ class Item:
     """One program whose Core is pinned: a corpus accept case, or a probe."""
 
     def __init__(
-        self, kind: str, name: str, src: Path, root: str, shape: str = "pure"
+        self, kind: str, name: str, src: Path, root: str, shape: str = "pure", meta: dict | None = None
     ) -> None:
+        self.meta = meta or {}
         self.kind = kind
         self.name = name
         self.src = src
@@ -138,6 +139,7 @@ def collect(harness, corpus: Path = None, probe_src: Path = None) -> list[Item]:
                 case / "src",
                 meta.get("root-module", "Case"),
                 meta.get("shape", "pure"),
+                meta,
             )
         )
     probes = GOLDEN / "probe"
@@ -195,9 +197,13 @@ class Runner:
         way `run.py` does, and asks for an output file.
         """
         self.stage(item)
+        if item.shape == "main":
+            # A case about `main` declares its own (`m1b-source.md` §SO12).
+            self.run(item.root, dump, program, output="app", link=link)
+            return
         runner = self.dir / "src" / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
-        (runner / "Runner.gren").write_text(self.harness.RUNNERS[item.shape])
+        (runner / "Runner.gren").write_text(self.harness.runner_source(item.shape, item.meta))
         self.run("Harness.Runner", dump, program, output="app", link=link)
 
     def stage(self, item: Item) -> None:

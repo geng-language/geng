@@ -10,7 +10,6 @@ import Bytes exposing (Bytes)
 import Bytes.Decode as D
 import FileSystem
 import FileSystem.Path as Path
-import Init
 import Int64
 import Node
 import Stream.Log
@@ -143,9 +142,15 @@ walkFile mode file =
         |> Maybe.withDefault -1
 
 
-init : Node.Environment -> Init.Task { model : {}, command : Cmd {} }
+-- `Init.await`'s shape, for the ordinary task minting a permission is since D258.
+await : Task.Task x a -> (a -> Task.Task x b) -> Task.Task x b
+await task fn =
+    Task.andThen fn task
+
+
+init : Node.Environment -> Task.Task Never { model : {}, command : Cmd {} }
 init env =
-    Init.await FileSystem.initialize <| \fs ->
+    await FileSystem.initialize <| \fs ->
         Node.startProgram
             { model = {}
             , command =

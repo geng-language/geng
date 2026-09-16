@@ -128,8 +128,8 @@ def compile_generated(project: Path) -> str | None:
     (src / "ProtoGateMain.gren").write_text(
         "module ProtoGateMain exposing (main)\n\n"
         + imports
-        + "import Node\nimport Task\n\n\nmain : Node.SimpleProgram a\nmain =\n"
-        + "    Node.defineSimpleProgram (\\_ -> Node.endSimpleProgram (Task.succeed {}))\n"
+        + "import Task exposing (Task)\n\n\nmain : Task Never {}\nmain =\n"
+        + "    Task.succeed {}\n"
     )
     proc = subprocess.run(
         target.compile_cmd("ProtoGateMain", "/dev/null"),

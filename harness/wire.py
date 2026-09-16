@@ -1325,16 +1325,17 @@ class Compiler:
         src = self.dir / "src"
         shutil.rmtree(src, ignore_errors=True)
         shutil.copytree(case.path / "src", src)
-        runner = src / "Harness"
-        runner.mkdir(parents=True, exist_ok=True)
-        (runner / "Runner.gren").write_text(self.harness.RUNNERS[case.shape])
+        if case.shape != "main":
+            runner = src / "Harness"
+            runner.mkdir(parents=True, exist_ok=True)
+            (runner / "Runner.gren").write_text(self.harness.runner_source(case.shape, case.meta))
 
         env = dict(self.env)
         env["GENG_DUMP_WIRE"] = str(out)
         env["GENG_DUMP_PROGRAM_CORE"] = str(out)
         env.update(extra or {})
         proc = subprocess.run(
-            self.target.compile_cmd("Harness.Runner", "app"),
+            self.target.compile_cmd(case.entry_module, "app"),
             cwd=self.dir,
             env=env,
             capture_output=True,

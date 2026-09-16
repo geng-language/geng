@@ -58,57 +58,55 @@ text =
         Maybe.withDefault
         "<not UTF-8>"
 
-run : ((String.String -> Task.Internal.Task Basics.Never {  }), (Task.Internal.Task Basics.Never {  } -> Internal.Init.Task (Platform.Cmd.Cmd a)) -> Internal.Init.Task (Platform.Cmd.Cmd a))
+run : ((String.String -> Task.Internal.Task Basics.Never {  }), FileSystem.Permission -> Task.Internal.Task Basics.Never {  })
 run =
-  \write, end ->
-    app
-      Basics.apL
-      app
-        Init.await
-        FileSystem.initialize
-      \fs ->
-        let
-          row =
-            \name, task ->
+  \write, fs ->
+    let
+      row =
+        \name, task ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              task
+              app
+                Task.onError
+                \error ->
+                  app
+                    Task.succeed
+                    app
+                      Case.failure
+                      error
+            app
+              Task.andThen
+              \answer ->
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    name
+                    app
+                      String.$i$Appendable$String$append
+                      ": "
+                      answer
+    in
+      let
+        steps =
+          \dir ->
+            let
+              at =
+                \name ->
+                  app
+                    FileSystem.Path.append
+                    app
+                      FileSystem.Path.fromPosixString
+                      name
+                    dir
+            in
               app
                 Basics.apR
                 app
                   Basics.apR
-                  task
-                  app
-                    Task.onError
-                    \error ->
-                      app
-                        Task.succeed
-                        app
-                          Case.failure
-                          error
-                app
-                  Task.andThen
-                  \answer ->
-                    app
-                      write
-                      app
-                        String.$i$Appendable$String$append
-                        name
-                        app
-                          String.$i$Appendable$String$append
-                          ": "
-                          answer
-        in
-          let
-            steps =
-              \dir ->
-                let
-                  at =
-                    \name ->
-                      app
-                        FileSystem.Path.append
-                        app
-                          FileSystem.Path.fromPosixString
-                          name
-                        dir
-                in
                   app
                     Basics.apR
                     app
@@ -146,22 +144,45 @@ run =
                                                     app
                                                       Basics.apR
                                                       app
-                                                        Basics.apR
+                                                        row
+                                                        "write then read"
                                                         app
                                                           Basics.apR
                                                           app
+                                                            Basics.apR
+                                                            app
+                                                              FileSystem.writeFile
+                                                              fs
+                                                              app
+                                                                Bytes.fromString
+                                                                "hello"
+                                                              app
+                                                                at
+                                                                "a.txt"
+                                                            app
+                                                              Task.andThen
+                                                              app
+                                                                FileSystem.readFile
+                                                                fs
+                                                          app
+                                                            Task.map
+                                                            Case.text
+                                                      app
+                                                        Task.andThen
+                                                        \$0 ->
+                                                          app
                                                             row
-                                                            "write then read"
+                                                            "append"
                                                             app
                                                               Basics.apR
                                                               app
                                                                 Basics.apR
                                                                 app
-                                                                  FileSystem.writeFile
+                                                                  FileSystem.appendToFile
                                                                   fs
                                                                   app
                                                                     Bytes.fromString
-                                                                    "hello"
+                                                                    " world"
                                                                   app
                                                                     at
                                                                     "a.txt"
@@ -173,129 +194,64 @@ run =
                                                               app
                                                                 Task.map
                                                                 Case.text
-                                                          app
-                                                            Task.andThen
-                                                            \$0 ->
-                                                              app
-                                                                row
-                                                                "append"
-                                                                app
-                                                                  Basics.apR
-                                                                  app
-                                                                    Basics.apR
-                                                                    app
-                                                                      FileSystem.appendToFile
-                                                                      fs
-                                                                      app
-                                                                        Bytes.fromString
-                                                                        " world"
-                                                                      app
-                                                                        at
-                                                                        "a.txt"
-                                                                    app
-                                                                      Task.andThen
-                                                                      app
-                                                                        FileSystem.readFile
-                                                                        fs
-                                                                  app
-                                                                    Task.map
-                                                                    Case.text
-                                                        app
-                                                          Task.andThen
-                                                          \$0 ->
-                                                            app
-                                                              row
-                                                              "metadata"
-                                                              app
-                                                                Basics.apR
-                                                                app
-                                                                  FileSystem.metadata
-                                                                  fs
-                                                                  record
-                                                                    .resolveLink =
-                                                                      Basics.True#0
-                                                                  app
-                                                                    at
-                                                                    "a.txt"
-                                                                app
-                                                                  Task.map
-                                                                  \m ->
-                                                                    app
-                                                                      String.$i$Appendable$String$append
-                                                                      app
-                                                                        Case.entity
-                                                                        access .entityType
-                                                                          m
-                                                                      app
-                                                                        String.$i$Appendable$String$append
-                                                                        ", 11 bytes: "
-                                                                        case
-                                                                          app
-                                                                            Basics.$i$Eq$Int64$eq
-                                                                            access .byteSize
-                                                                              m
-                                                                            11i64
-                                                                        of
-                                                                          Basics.True#0 ->
-                                                                            "True"
-                                                                          Basics.False#1 ->
-                                                                            "False"
-
-                                                      app
-                                                        Task.andThen
-                                                        \$0 ->
-                                                          app
-                                                            row
-                                                            "check access"
-                                                            app
-                                                              Basics.apR
-                                                              app
-                                                                FileSystem.checkAccess
-                                                                fs
-                                                                array
-                                                                  FileSystem.Read#0
-                                                                  FileSystem.Write#1
-                                                                app
-                                                                  at
-                                                                  "a.txt"
-                                                              app
-                                                                Task.map
-                                                                FileSystem.Path.filenameWithExtension
                                                     app
                                                       Task.andThen
                                                       \$0 ->
                                                         app
                                                           row
-                                                          "check access, missing"
+                                                          "metadata"
                                                           app
                                                             Basics.apR
                                                             app
-                                                              FileSystem.checkAccess
+                                                              FileSystem.metadata
                                                               fs
-                                                              array
+                                                              record
+                                                                .resolveLink =
+                                                                  Basics.True#0
                                                               app
                                                                 at
-                                                                "missing.txt"
+                                                                "a.txt"
                                                             app
                                                               Task.map
-                                                              FileSystem.Path.filenameWithExtension
+                                                              \m ->
+                                                                app
+                                                                  String.$i$Appendable$String$append
+                                                                  app
+                                                                    Case.entity
+                                                                    access .entityType
+                                                                      m
+                                                                  app
+                                                                    String.$i$Appendable$String$append
+                                                                    ", 11 bytes: "
+                                                                    case
+                                                                      app
+                                                                        Basics.$i$Eq$Int64$eq
+                                                                        access .byteSize
+                                                                          m
+                                                                        11i64
+                                                                    of
+                                                                      Basics.True#0 ->
+                                                                        "True"
+                                                                      Basics.False#1 ->
+                                                                        "False"
+
                                                   app
                                                     Task.andThen
                                                     \$0 ->
                                                       app
                                                         row
-                                                        "make directories"
+                                                        "check access"
                                                         app
                                                           Basics.apR
                                                           app
-                                                            FileSystem.makeDirectory
+                                                            FileSystem.checkAccess
                                                             fs
-                                                            record
-                                                              .recursive =
-                                                                Basics.True#0
+                                                            array
+                                                              FileSystem.Read#0
+                                                              FileSystem.Write#1
                                                             app
                                                               at
-                                                              "sub/x/y"
+                                                              "a.txt"
                                                           app
                                                             Task.map
                                                             FileSystem.Path.filenameWithExtension
@@ -304,62 +260,36 @@ run =
                                                   \$0 ->
                                                     app
                                                       row
-                                                      "list"
+                                                      "check access, missing"
                                                       app
                                                         Basics.apR
                                                         app
-                                                          FileSystem.listDirectory
+                                                          FileSystem.checkAccess
                                                           fs
-                                                          dir
+                                                          array
+                                                          app
+                                                            at
+                                                            "missing.txt"
                                                         app
                                                           Task.map
-                                                          \entries ->
-                                                            app
-                                                              Basics.apR
-                                                              app
-                                                                Basics.apR
-                                                                app
-                                                                  Basics.apR
-                                                                  entries
-                                                                  app
-                                                                    Array.map
-                                                                    \e ->
-                                                                      app
-                                                                        String.$i$Appendable$String$append
-                                                                        app
-                                                                          FileSystem.Path.filenameWithExtension
-                                                                          access .path
-                                                                            e
-                                                                        app
-                                                                          String.$i$Appendable$String$append
-                                                                          " "
-                                                                          app
-                                                                            Case.entity
-                                                                            access .entityType
-                                                                              e
-                                                                witapp
-                                                                  Array.sort
-                                                                  String.$i$Ord$String
-                                                              app
-                                                                String.join
-                                                                ", "
+                                                          FileSystem.Path.filenameWithExtension
                                               app
                                                 Task.andThen
                                                 \$0 ->
                                                   app
                                                     row
-                                                    "move"
+                                                    "make directories"
                                                     app
                                                       Basics.apR
                                                       app
-                                                        FileSystem.move
+                                                        FileSystem.makeDirectory
                                                         fs
+                                                        record
+                                                          .recursive =
+                                                            Basics.True#0
                                                         app
                                                           at
-                                                          "b.txt"
-                                                        app
-                                                          at
-                                                          "a.txt"
+                                                          "sub/x/y"
                                                       app
                                                         Task.map
                                                         FileSystem.Path.filenameWithExtension
@@ -368,123 +298,146 @@ run =
                                               \$0 ->
                                                 app
                                                   row
-                                                  "read what moved"
+                                                  "list"
                                                   app
                                                     Basics.apR
                                                     app
-                                                      FileSystem.readFile
+                                                      FileSystem.listDirectory
                                                       fs
-                                                      app
-                                                        at
-                                                        "a.txt"
+                                                      dir
                                                     app
                                                       Task.map
-                                                      Case.text
+                                                      \entries ->
+                                                        app
+                                                          Basics.apR
+                                                          app
+                                                            Basics.apR
+                                                            app
+                                                              Basics.apR
+                                                              entries
+                                                              app
+                                                                Array.map
+                                                                \e ->
+                                                                  app
+                                                                    String.$i$Appendable$String$append
+                                                                    app
+                                                                      FileSystem.Path.filenameWithExtension
+                                                                      access .path
+                                                                        e
+                                                                    app
+                                                                      String.$i$Appendable$String$append
+                                                                      " "
+                                                                      app
+                                                                        Case.entity
+                                                                        access .entityType
+                                                                          e
+                                                            witapp
+                                                              Array.sort
+                                                              String.$i$Ord$String
+                                                          app
+                                                            String.join
+                                                            ", "
                                           app
                                             Task.andThen
                                             \$0 ->
                                               app
                                                 row
-                                                "copy"
+                                                "move"
                                                 app
                                                   Basics.apR
                                                   app
-                                                    Basics.apR
+                                                    FileSystem.move
+                                                    fs
                                                     app
-                                                      FileSystem.copyFile
-                                                      fs
-                                                      app
-                                                        at
-                                                        "c.txt"
-                                                      app
-                                                        at
-                                                        "b.txt"
+                                                      at
+                                                      "b.txt"
                                                     app
-                                                      Task.andThen
-                                                      app
-                                                        FileSystem.readFile
-                                                        fs
+                                                      at
+                                                      "a.txt"
                                                   app
                                                     Task.map
-                                                    Case.text
+                                                    FileSystem.Path.filenameWithExtension
                                         app
                                           Task.andThen
                                           \$0 ->
                                             app
                                               row
-                                              "soft link, read"
+                                              "read what moved"
                                               app
                                                 Basics.apR
                                                 app
-                                                  Basics.apR
+                                                  FileSystem.readFile
+                                                  fs
                                                   app
-                                                    FileSystem.softLink
-                                                    fs
-                                                    app
-                                                      at
-                                                      "link"
-                                                    app
-                                                      at
-                                                      "b.txt"
-                                                  app
-                                                    Task.andThen
-                                                    app
-                                                      FileSystem.readLink
-                                                      fs
+                                                    at
+                                                    "a.txt"
                                                 app
                                                   Task.map
-                                                  FileSystem.Path.filenameWithExtension
+                                                  Case.text
                                       app
                                         Task.andThen
                                         \$0 ->
                                           app
                                             row
-                                            "soft link, real path"
+                                            "copy"
                                             app
                                               Basics.apR
                                               app
-                                                FileSystem.realPath
-                                                fs
+                                                Basics.apR
                                                 app
-                                                  at
-                                                  "link"
+                                                  FileSystem.copyFile
+                                                  fs
+                                                  app
+                                                    at
+                                                    "c.txt"
+                                                  app
+                                                    at
+                                                    "b.txt"
+                                                app
+                                                  Task.andThen
+                                                  app
+                                                    FileSystem.readFile
+                                                    fs
                                               app
                                                 Task.map
-                                                FileSystem.Path.filenameWithExtension
+                                                Case.text
                                     app
                                       Task.andThen
                                       \$0 ->
                                         app
                                           row
-                                          "link metadata"
+                                          "soft link, read"
                                           app
                                             Basics.apR
                                             app
-                                              FileSystem.metadata
-                                              fs
-                                              record
-                                                .resolveLink =
-                                                  Basics.False#1
+                                              Basics.apR
                                               app
-                                                at
-                                                "link"
+                                                FileSystem.softLink
+                                                fs
+                                                app
+                                                  at
+                                                  "link"
+                                                app
+                                                  at
+                                                  "b.txt"
+                                              app
+                                                Task.andThen
+                                                app
+                                                  FileSystem.readLink
+                                                  fs
                                             app
                                               Task.map
-                                              \m ->
-                                                app
-                                                  Case.entity
-                                                  access .entityType
-                                                    m
+                                              FileSystem.Path.filenameWithExtension
                                   app
                                     Task.andThen
                                     \$0 ->
                                       app
                                         row
-                                        "unlink"
+                                        "soft link, real path"
                                         app
                                           Basics.apR
                                           app
-                                            FileSystem.unlink
+                                            FileSystem.realPath
                                             fs
                                             app
                                               at
@@ -497,32 +450,77 @@ run =
                                   \$0 ->
                                     app
                                       row
-                                      "truncate"
+                                      "link metadata"
                                       app
                                         Basics.apR
                                         app
-                                          Basics.apR
+                                          FileSystem.metadata
+                                          fs
+                                          record
+                                            .resolveLink =
+                                              Basics.False#1
                                           app
-                                            FileSystem.truncateFile
-                                            fs
-                                            4i64
-                                            app
-                                              at
-                                              "c.txt"
-                                          app
-                                            Task.andThen
-                                            app
-                                              FileSystem.readFile
-                                              fs
+                                            at
+                                            "link"
                                         app
                                           Task.map
-                                          Case.text
+                                          \m ->
+                                            app
+                                              Case.entity
+                                              access .entityType
+                                                m
                               app
                                 Task.andThen
                                 \$0 ->
                                   app
                                     row
-                                    "a handle"
+                                    "unlink"
+                                    app
+                                      Basics.apR
+                                      app
+                                        FileSystem.unlink
+                                        fs
+                                        app
+                                          at
+                                          "link"
+                                      app
+                                        Task.map
+                                        FileSystem.Path.filenameWithExtension
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  row
+                                  "truncate"
+                                  app
+                                    Basics.apR
+                                    app
+                                      Basics.apR
+                                      app
+                                        FileSystem.truncateFile
+                                        fs
+                                        4i64
+                                        app
+                                          at
+                                          "c.txt"
+                                      app
+                                        Task.andThen
+                                        app
+                                          FileSystem.readFile
+                                          fs
+                                    app
+                                      Task.map
+                                      Case.text
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                row
+                                "a handle"
+                                app
+                                  Basics.apR
+                                  app
+                                    Basics.apR
                                     app
                                       Basics.apR
                                       app
@@ -530,285 +528,279 @@ run =
                                         app
                                           Basics.apR
                                           app
-                                            Basics.apR
+                                            FileSystem.FileHandle.openForReadAndWrite
+                                            fs
+                                            FileSystem.FileHandle.ExpectExisting#1
                                             app
-                                              Basics.apR
-                                              app
-                                                FileSystem.FileHandle.openForReadAndWrite
-                                                fs
-                                                FileSystem.FileHandle.ExpectExisting#1
-                                                app
-                                                  at
-                                                  "b.txt"
-                                              app
-                                                Task.andThen
-                                                \fh ->
-                                                  app
-                                                    FileSystem.FileHandle.writeFromOffset
-                                                    fh
-                                                    6i64
-                                                    app
-                                                      Bytes.fromString
-                                                      "WORLD"
-                                            app
-                                              Task.andThen
-                                              \fh ->
-                                                app
-                                                  Basics.apR
-                                                  app
-                                                    FileSystem.FileHandle.readFromOffset
-                                                    fh
-                                                    record
-                                                      .length =
-                                                        -1i32
-                                                      .offset =
-                                                        0i64
-                                                  app
-                                                    Task.map
-                                                    \bytes ->
-                                                      record
-                                                        .fh =
-                                                          fh
-                                                        .first =
-                                                          app
-                                                            Case.text
-                                                            bytes
+                                              at
+                                              "b.txt"
                                           app
                                             Task.andThen
-                                            \r ->
+                                            \fh ->
                                               app
-                                                Basics.apR
+                                                FileSystem.FileHandle.writeFromOffset
+                                                fh
+                                                6i64
                                                 app
-                                                  FileSystem.FileHandle.truncate
-                                                  5i64
-                                                  access .fh
-                                                    r
-                                                app
-                                                  Task.map
-                                                  \fh ->
-                                                    record
-                                                      .fh =
-                                                        fh
-                                                      .first =
-                                                        access .first
-                                                          r
+                                                  Bytes.fromString
+                                                  "WORLD"
                                         app
                                           Task.andThen
-                                          \r ->
+                                          \fh ->
                                             app
                                               Basics.apR
                                               app
-                                                FileSystem.FileHandle.read
-                                                access .fh
-                                                  r
+                                                FileSystem.FileHandle.readFromOffset
+                                                fh
+                                                record
+                                                  .length =
+                                                    -1i32
+                                                  .offset =
+                                                    0i64
                                               app
                                                 Task.map
                                                 \bytes ->
                                                   record
-                                                    .answer =
-                                                      app
-                                                        String.$i$Appendable$String$append
-                                                        access .first
-                                                          r
-                                                        app
-                                                          String.$i$Appendable$String$append
-                                                          " then "
-                                                          app
-                                                            Case.text
-                                                            bytes
                                                     .fh =
-                                                      access .fh
-                                                        r
+                                                      fh
+                                                    .first =
+                                                      app
+                                                        Case.text
+                                                        bytes
                                       app
                                         Task.andThen
                                         \r ->
                                           app
                                             Basics.apR
                                             app
-                                              Basics.apR
-                                              app
-                                                Basics.apR
-                                                app
-                                                  FileSystem.FileHandle.close
-                                                  access .fh
-                                                    r
-                                                app
-                                                  Task.andThen
-                                                  \$0 ->
-                                                    app
-                                                      FileSystem.FileHandle.read
-                                                      access .fh
-                                                        r
-                                              app
-                                                Task.map
-                                                \$0 ->
-                                                  app
-                                                    String.$i$Appendable$String$append
-                                                    access .answer
-                                                      r
-                                                    ", read after close worked"
+                                              FileSystem.FileHandle.truncate
+                                              5i64
+                                              access .fh
+                                                r
                                             app
-                                              Task.onError
-                                              \e ->
-                                                app
-                                                  Task.succeed
-                                                  app
-                                                    String.$i$Appendable$String$append
-                                                    access .answer
+                                              Task.map
+                                              \fh ->
+                                                record
+                                                  .fh =
+                                                    fh
+                                                  .first =
+                                                    access .first
                                                       r
-                                                    app
-                                                      String.$i$Appendable$String$append
-                                                      ", read after close "
-                                                      app
-                                                        Case.failure
-                                                        e
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  row
-                                  "a read stream"
-                                  app
-                                    Basics.apR
-                                    app
-                                      FileSystem.readFileStream
-                                      fs
-                                      FileSystem.From#1
-                                        1i32
-                                      app
-                                        at
-                                        "b.txt"
                                     app
                                       Task.andThen
-                                      \stream ->
+                                      \r ->
                                         app
                                           Basics.apR
                                           app
-                                            Stream.readUntilClosed
-                                            \chunk, acc ->
-                                              Result.Ok#0
-                                                app
-                                                  String.$i$Appendable$String$append
-                                                  acc
-                                                  app
-                                                    Case.text
-                                                    chunk
-                                            ""
-                                            stream
+                                            FileSystem.FileHandle.read
+                                            access .fh
+                                              r
                                           app
-                                            Task.onError
+                                            Task.map
+                                            \bytes ->
+                                              record
+                                                .answer =
+                                                  app
+                                                    String.$i$Appendable$String$append
+                                                    access .first
+                                                      r
+                                                    app
+                                                      String.$i$Appendable$String$append
+                                                      " then "
+                                                      app
+                                                        Case.text
+                                                        bytes
+                                                .fh =
+                                                  access .fh
+                                                    r
+                                  app
+                                    Task.andThen
+                                    \r ->
+                                      app
+                                        Basics.apR
+                                        app
+                                          Basics.apR
+                                          app
+                                            Basics.apR
+                                            app
+                                              FileSystem.FileHandle.close
+                                              access .fh
+                                                r
+                                            app
+                                              Task.andThen
+                                              \$0 ->
+                                                app
+                                                  FileSystem.FileHandle.read
+                                                  access .fh
+                                                    r
+                                          app
+                                            Task.map
                                             \$0 ->
                                               app
-                                                Task.succeed
-                                                "<stream failed>"
-                          app
-                            Task.andThen
-                            \$0 ->
-                              app
-                                row
-                                "remove"
-                                app
-                                  Basics.apR
-                                  app
-                                    Basics.apR
-                                    app
-                                      FileSystem.remove
-                                      fs
-                                      record
-                                        .recursive =
-                                          Basics.True#0
-                                      app
-                                        at
-                                        "sub"
-                                    app
-                                      Task.andThen
-                                      app
-                                        FileSystem.checkAccess
-                                        fs
-                                        array
-                                  app
-                                    Task.map
-                                    FileSystem.Path.filenameWithExtension
+                                                String.$i$Appendable$String$append
+                                                access .answer
+                                                  r
+                                                ", read after close worked"
+                                        app
+                                          Task.onError
+                                          \e ->
+                                            app
+                                              Task.succeed
+                                              app
+                                                String.$i$Appendable$String$append
+                                                access .answer
+                                                  r
+                                                app
+                                                  String.$i$Appendable$String$append
+                                                  ", read after close "
+                                                  app
+                                                    Case.failure
+                                                    e
                         app
                           Task.andThen
                           \$0 ->
                             app
                               row
-                              "dev null"
+                              "a read stream"
                               app
                                 Basics.apR
                                 app
-                                  FileSystem.devNull
+                                  FileSystem.readFileStream
                                   fs
+                                  FileSystem.From#1
+                                    1i32
+                                  app
+                                    at
+                                    "b.txt"
                                 app
-                                  Task.map
-                                  FileSystem.Path.toPosixString
+                                  Task.andThen
+                                  \stream ->
+                                    app
+                                      Basics.apR
+                                      app
+                                        Stream.readUntilClosed
+                                        \chunk, acc ->
+                                          Result.Ok#0
+                                            app
+                                              String.$i$Appendable$String$append
+                                              acc
+                                              app
+                                                Case.text
+                                                chunk
+                                        ""
+                                        stream
+                                      app
+                                        Task.onError
+                                        \$0 ->
+                                          app
+                                            Task.succeed
+                                            "<stream failed>"
                       app
                         Task.andThen
                         \$0 ->
                           app
                             row
-                            "clean up"
+                            "remove"
                             app
                               Basics.apR
                               app
-                                FileSystem.remove
-                                fs
-                                record
-                                  .recursive =
-                                    Basics.True#0
-                                dir
+                                Basics.apR
+                                app
+                                  FileSystem.remove
+                                  fs
+                                  record
+                                    .recursive =
+                                      Basics.True#0
+                                  app
+                                    at
+                                    "sub"
+                                app
+                                  Task.andThen
+                                  app
+                                    FileSystem.checkAccess
+                                    fs
+                                    array
                               app
                                 Task.map
-                                \$0 ->
-                                  "done"
+                                FileSystem.Path.filenameWithExtension
                     app
                       Task.andThen
                       \$0 ->
                         app
                           row
-                          "a temporary directory under nothing"
+                          "dev null"
                           app
                             Basics.apR
                             app
-                              FileSystem.makeTempDirectory
+                              FileSystem.devNull
                               fs
-                              "no-such-directory-geng/x"
                             app
                               Task.map
-                              \$0 ->
-                                "made"
-          in
-            app
-              end
-              app
-                Basics.apR
-                app
-                  Basics.apR
+                              FileSystem.Path.toPosixString
                   app
-                    Basics.apR
-                    app
-                      FileSystem.makeTempDirectory
-                      fs
-                      "geng-case-"
-                    app
-                      Task.map
-                      steps
-                  app
-                    Task.onError
-                    \error ->
+                    Task.andThen
+                    \$0 ->
                       app
-                        Task.succeed
+                        row
+                        "clean up"
                         app
-                          write
+                          Basics.apR
                           app
-                            String.$i$Appendable$String$append
-                            "no temporary directory: "
-                            app
-                              Case.failure
-                              error
+                            FileSystem.remove
+                            fs
+                            record
+                              .recursive =
+                                Basics.True#0
+                            dir
+                          app
+                            Task.map
+                            \$0 ->
+                              "done"
                 app
                   Task.andThen
-                  \task ->
-                    task
+                  \$0 ->
+                    app
+                      row
+                      "a temporary directory under nothing"
+                      app
+                        Basics.apR
+                        app
+                          FileSystem.makeTempDirectory
+                          fs
+                          "no-such-directory-geng/x"
+                        app
+                          Task.map
+                          \$0 ->
+                            "made"
+      in
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                FileSystem.makeTempDirectory
+                fs
+                "geng-case-"
+              app
+                Task.map
+                steps
+            app
+              Task.onError
+              \error ->
+                app
+                  Task.succeed
+                  app
+                    write
+                    app
+                      String.$i$Appendable$String$append
+                      "no temporary directory: "
+                      app
+                        Case.failure
+                        error
+          app
+            Task.andThen
+            \task ->
+              task
 

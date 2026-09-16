@@ -361,6 +361,13 @@ subsumed: capability tokens are acquired by ordinary Tasks inside `main`, so
 `main` can mint capabilities) is preserved by the tokens being opaque and their
 constructors unexported.
 
+*Corrected by D258* (`m1b-source.md` §SO12.4), 2026-09-16: opacity does not
+preserve it. An unexported constructor stops a dependency forging a token, not
+asking for one, and an ordinary `Task` that mints can be run by any dependency.
+What `Init` guaranteed is that the *application* decides where a capability is
+minted, and that is kept by the compiler instead: a declaration that mints a
+capability may be referenced only from the application or from its own package.
+
 ## P9 · Corpus and follow-on obligations
 
 - `corpus/accept/path-equality` — the same path written with different casing

@@ -1132,6 +1132,14 @@ excusing it.
 go at M1b; a program still has an entry point afterwards, and a runtime still
 has to be told which kind it is.
 
+***Amended by D72 and D255** (`m1b-source.md` §SO12), 2026-09-16: a fourth kind,
+`MainTask`, for `main : Task Never {}` on the `node` platform, carrying nothing,
+and `MAIN_KIND_TASK = 3` appended to the schema's enum, still version 5. The
+JS backend hands it to `core`'s `_Scheduler_runMain` rather than to anything in
+`node`, since a program whose `main` is a task need not depend on `node`. P8
+makes every executing `main` a task, so the other three kinds are item 4's to
+remove, and `MainTask` is the kind a program has afterwards.*
+
 ## C12 · Corpus and follow-on obligations
 
 - **Golden Core** for every corpus entry, byte-compared (`DESIGN.md` §8 item 2).

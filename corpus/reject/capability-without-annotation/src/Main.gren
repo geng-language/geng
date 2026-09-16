@@ -1,0 +1,23 @@
+module Main exposing (main)
+
+{-| A `@capability` is a package's published way to obtain a capability, so it
+is annotated: both parsers refuse one without a type (D258, `m1b-source.md`
+§SO14.1).
+-}
+
+import Console
+import Task exposing (Task)
+
+
+type Permission
+    = Permission
+
+
+@capability
+permission =
+    Task.succeed Permission
+
+
+main : Task Never {}
+main =
+    permission |> Task.andThen (\_ -> Console.write "minted\n")
