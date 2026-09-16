@@ -4121,7 +4121,10 @@ referenced rather than repeated.
       `main` but a task, through the compiler, the schema and both readers.
       6c is built (§SO20, D279–D280): `port module` and `effect module` are
       refused by both parsers, the formatter and its fixtures lose them, and
-      `port` is an ordinary name. Next: step 7, `core`'s shrink.*
+      `port` is an ordinary name. Step 7 is built (§SO21, D281): `Stream`,
+      `Stream.Log` and `Crypto` are `geng/stream` and `geng/crypto` in
+      `packages/`, and `node` depends on the first. Next: step 8, the `task_`
+      group.*
 - [ ] **`node`'s `port_` fields can be `port`** (D279, `m1b-source.md` §SO20).
       `HttpServer.createServer` and `WebSocketServer.createServer` take
       `{ host, port_ }` because `port` was reserved, and it is not any more.

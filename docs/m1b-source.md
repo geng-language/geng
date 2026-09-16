@@ -12,7 +12,8 @@ P8. 6a is built (§SO18, D268–D270): every program the fork builds is a task
 D271–D278): `Platform`, `Cmd` and `Sub` are gone, and so are effect managers,
 ports and every `main` but a task. 6c is built (§SO20, D279–D280): the `port module` and
 `effect module` syntax is gone from both parsers and the formatter, and `port`
-is an ordinary name. Steps 7 and 8 are left. Step 1 was reviewed 2026-09-16 and steps 4 to 8
+is an ordinary name. Step 7 is built (§SO21, D281): `Stream`, `Stream.Log` and
+`Crypto` are the packages `geng/stream` and `geng/crypto`. Step 8 is left. Step 1 was reviewed 2026-09-16 and steps 4 to 8
 follow without a further review.**
 
 This is the **fourth item of the M1b close-out** (`open-items.md`, "M1b
@@ -1718,3 +1719,100 @@ upstream's runners build against published packages, so it is D276's.
 
 Step 6 is done. What is left of the item is §SO7's steps 7 and 8: `core`'s
 shrink, and the `task_` group.
+
+## SO21 · Step 7: `Stream` and `Crypto` leave `core`
+
+Built 2026-09-16 (D281): `core`, `node`, `compiler-node`, the CLI, two new
+packages in `packages/`, the harness and the benchmarks.
+
+§SO5 had already surveyed this step. It is a package extraction rather than a
+rewrite, P2 names the packages, and D244's order (`Console` first) was meant to
+make it safe. So there was no new survey. A measurement stood in for one, and it
+checked the one thing §SO5 had assumed:
+
+### SO21.1 · What was measured first
+
+**A package outside `gren-lang` can hold `Stream`.** Nothing `Stream` or `Crypto`
+needs is `core`'s alone. Between them they import only `core`'s exposed modules,
+write no `@prim`, no kernel import and no instance, and declare 44 `@extern`s
+and 2 `@externPure`s. So the questions were whether a third-party package's
+`src/Ext/*.js` files are found and whether `Inspect` is derived for its types. A
+probe answered both before anything moved. It copied `Stream` into a package
+`geng/stream-probe`, renamed to `StreamProbe`, and built an application that
+wrote through an identity transformation, read back, and printed
+`inspect (StreamProbe.Cancelled "closed early")`. It printed both lines.
+`Generate.externFiles` looks an implementation file up by the extern's package,
+with no `gren-lang` gate, and implicit instances are the canonicalizer's, for
+every package.
+
+**Module names do not change,** so no program's source does. A `geng-*` target
+resolves `import Stream` to `geng/stream` and `stock-gren` resolves it to its
+published `core`, as before. The compiler names neither module anywhere.
+
+### SO21.2 · What moved
+
+| | before | after |
+|---|---|---|
+| `core`'s Geng source | 33,898 lines | 30,382 (−3,516: `Crypto` 2,859, `Stream` 604, `Stream.Log` 53) |
+| `core`'s `src/Ext/*.js` | 822 lines | 214 (−608: `Crypto.js` 369, `Stream.js` 239) |
+| `packages/stream` | | `geng/stream` 0.1.0: `Stream`, `Stream.Log` and `Ext/Stream.js`, unchanged |
+| `packages/crypto` | | `geng/crypto` 0.1.0: `Crypto` and `Ext/Crypto.js`, unchanged |
+
+Both packages are named as `geng/protobuf` was (D183), until D174 step 2 gives
+them K7 identifiers. They carry `core`'s licence, since the code is Gren's.
+`core`'s `gren.json` loses its `Crypto` and `Streams` groups, and `Console`'s
+documentation points at `geng/stream`.
+
+- **D281** — **`node` depends on `geng/stream`, and so does every application
+  that depends on `node`.** D247 keeps `node`'s modules, and 13 lines of its
+  public signatures name `Stream.Readable`, `Stream.Writable` or `Stream.Error`:
+  `Node.Environment`'s three standard streams, `FileSystem`'s, `ChildProcess`'s,
+  `HttpClient`'s and `WebSocketServer.Connection.readable`. A package's
+  dependency is a range, and the application resolves it, so the dependency
+  appears in:
+  - `node`'s and `compiler-node`'s `gren.json`, as `0.1.0 <= v < 0.2.0`;
+  - the CLI's `gren.json`, as a `local:` path, direct, since 13 of its modules
+    import `Stream` or `Stream.Log`;
+  - `compiler-node`'s integration tests;
+  - `run.py`'s `LOCAL_PACKAGES`, with `geng/crypto` beside it, which puts both
+    in every fork shell that `run.py`, `wire.py`, `proto.py`, `repl.py`,
+    `cache.py` and `spike.py` build;
+  - the 13 benchmark and script projects on the vendored `core`, and the two
+    benchmark scripts that write a `gren.json` (`bench/arrays/run.sh`,
+    `bench/bytes/run.sh`).
+
+  **The benchmarks' writers are not moved to `Console`.** §SO5 said everything
+  that only writes lines would, and in 6a the harness's runners did, and every
+  benchmark on `node` but `bench/json/fast`, which reads standard input, only
+  writes lines to standard output. But a benchmark
+  whose source changes is not the program its recorded timings measured, and
+  the dependency line is enough to build it. The three `bench/json` projects on
+  a `core` worktree at 997af27 are left alone, like `deep-tail-recursion` on
+  published `core`. They measure a `core` that still holds `Stream`.
+
+`accept/inspect-core-types` still prints `Stream.Error` and
+`Stream.CustomTransformationAction`, whose home is no longer `core`. The rows
+stay, since what they hold, `inspect` over a parameterized type from a
+dependency, is unchanged.
+
+### SO21.3 · What checked it
+
+- **The bootstrap.** The old `app` built the CLI with `Stream` from
+  `geng/stream`, and the new `app` built itself byte for byte.
+- **`compiler-node`'s integration tests**, built by the fork: 10 of 10.
+- **Every edited benchmark and script project builds**, 14 modules in 13
+  projects. `protobuf-decode` builds only after `run.sh` fills in its
+  placeholders, as §SO18.2 found, and its dependencies resolve.
+- **The six corpus cases that import `Stream` or `Crypto`**, on every target:
+  `core-stream`, `core-crypto`, `inspect-core-types`, `node-filesystem`,
+  `node-httpclient` and `node-childprocess-spawn`. Their divergences and skips
+  are the ones already recorded.
+- **The gates**, 8 of 8, first run, with §SO20's counts: `run.py` 918
+  case-runs, 794 pass, 33 diverge, 91 skip. **No module's Core moved.** In
+  `deps.sha256`, the rows for `Crypto`, `Stream` and `Stream.Log` change package
+  and keep their digests, and no link golden moved. `wire.py` reads the same
+  198 modules, 521 encoded bytes larger, which is the new package names in the
+  string tables of the modules that name them.
+
+What is left of item 4 is step 8, the `task_` group: `Task` over primitives,
+and `Scheduler.js` deleted (D246).

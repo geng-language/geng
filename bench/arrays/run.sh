@@ -36,7 +36,7 @@ project() { # DIR CORE EXTRA-DEPS-JSON
     python3 - "$1" "$2" "$3" "$repo" <<'EOF'
 import json, sys
 d, core, extra, repo = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), sys.argv[4]
-direct = {"gren-lang/core": "local:" + core, "gren-lang/node": "local:" + repo + "/vendor/gren-lang/node"}
+direct = {"gren-lang/core": "local:" + core, "geng/stream": "local:" + repo + "/packages/stream", "gren-lang/node": "local:" + repo + "/vendor/gren-lang/node"}
 direct.update(extra)
 json.dump({"type": "application", "platform": "node", "source-directories": ["src"],
            "gren-version": "0.6.6",

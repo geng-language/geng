@@ -34,6 +34,7 @@ project() { # DIR CORE EXTRA-DEPS-JSON
 import json, sys
 d, core, extra = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
 direct = {"gren-lang/core": "local:" + core,
+          "geng/stream": "local:" + sys.argv[1].split("/.harness-work/")[0] + "/packages/stream",
           "gren-lang/node": "local:" + sys.argv[1].split("/.harness-work/")[0] + "/vendor/gren-lang/node"}
 direct.update(extra)
 json.dump({"type": "application", "platform": "node", "source-directories": ["src"],

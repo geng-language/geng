@@ -111,6 +111,11 @@ FORK_NODE = REPO / "vendor" / "gren-lang" / "node"
 # `docs/m1b-protobuf.md` §Q13.
 LOCAL_PACKAGES = {
     "geng/protobuf": REPO / "packages" / "protobuf",
+    # `Stream` and `Crypto` left `core` for these (P2, `m1b-source.md` §SO21).
+    # `node` depends on `geng/stream`, so a shell with `node` in it needs it
+    # whether or not the case imports `Stream`.
+    "geng/stream": REPO / "packages" / "stream",
+    "geng/crypto": REPO / "packages" / "crypto",
 }
 
 # The wrapper that turns a case's pure `results` into observable output. It is

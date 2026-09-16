@@ -1,0 +1,604 @@
+module Stream exposing 
+    ( Readable
+    , fromArray
+    , read
+    , readBytesAsString
+    , readUntilClosed
+    , cancelReadable
+    -- Writable
+    , Writable
+    , write
+    , writeStringAsBytes
+    , writeLineAsBytes
+    , enqueue
+    , closeWritable
+    , cancelWritable
+    -- Error Handling
+    , Error(..)
+    , errorToString
+    -- Transform
+    , Transformation
+    , identityTransformation
+    , identityTransformationWithOptions
+    , nullTransformation
+    , CustomTransformationAction(..)
+    , customTransformation
+    , customTransformationWithOptions
+    , readable
+    , writable
+    , pipeThrough
+    , awaitAndPipeThrough
+    , pipeTo
+    -- Custom streams
+    , textEncoder
+    , textDecoder
+    , gzipCompression
+    , deflateCompression
+    , deflateRawCompression
+    , gzipDecompression
+    , deflateDecompression
+    , deflateRawDecompression
+    )
+
+{-| When moving a lot of data out and into memory, it's rare for the entire chunk of data to be moved
+in a single piece. When reading data from a file on disk, or when retrieving data from a remote web
+service, it's common to retrieve one chunk of data at a time and then reassemble those chunks when we
+have all the pieces. In most cases, this process is handled for you automaticly.
+
+However, it can be useful to operate on these chunks as they come in. If you're reading a compressed
+file from disk, decompressing the chunks as they come in allows you utilize the pause between receiving
+them, increasing the percieved performance of the operation. It also allows you to save memory by
+not having to store the entire compressed file in memory before beginning the decompression process.
+
+Streams is the abstraction that allows us to work on data that is in transit. They can also serve as
+a tool for communication between different parts of your code base.
+
+We have three kinds of streams: readable streams, writable streams, and transformation streams.
+
+## Readable Streams
+
+@docs Readable, fromArray, read, readBytesAsString, readUntilClosed, cancelReadable
+
+## Writable Streams
+
+@docs Writable, write, writeStringAsBytes, writeLineAsBytes, enqueue, closeWritable, cancelWritable
+
+## Error Handling
+
+@docs Error, errorToString
+
+## Transformation Streams
+
+@docs Transformation, identityTransformation, identityTransformationWithOptions, nullTransformation, CustomTransformationAction, customTransformation, customTransformationWithOptions, readable, writable, pipeThrough, awaitAndPipeThrough, pipeTo
+
+## Useful Transformation Streams
+
+@docs textEncoder, textDecoder, gzipCompression, deflateCompression, deflateRawCompression, gzipDecompression, deflateDecompression, deflateRawDecompression
+
+-}
+
+import Array exposing (Array)
+import Basics exposing (Bool, Int, (<|), (|>), (++), max)
+import Bytes exposing (Bytes)
+import Inspect
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import String exposing (String)
+import Task exposing (Task)
+
+
+{-| A source of data. You can only read data out of a Readable stream, not write data into it.
+-}
+type Readable value
+    = -- Note: the value is a web stream, crossing externs at a type variable
+      -- (m1b-extern.md §H17)
+      Readable
+
+
+{-| A destination for data. You can only write data into a Writable stream, not read data out of it.
+-}
+type Writable value
+    = -- Note: the value is a web stream, crossing externs at a type variable
+      -- (m1b-extern.md §H17)
+      Writable
+
+
+{-| Different kind of errors that can happen when operating on a stream.
+
+* Closed: The stream never accept/produce another value.
+* Cancelled: The stream has been terminated, possibly because something went wrong. The associated `String` contains a human readable error message.
+* Locked: The stream is already being read or written to. You might have to retry the operation.
+
+-}
+type Error
+    = Closed
+    | Cancelled String
+    | Locked
+
+
+-- Error
+
+
+{-| Give a human readable description of an error.
+-}
+errorToString : Error -> String
+errorToString error =
+    when error is
+        Closed ->
+            "Closed"
+
+        Cancelled reason ->
+            "Cancelled: " ++ reason
+
+        Locked ->
+            "Locked"
+
+
+-- Readable
+
+
+{-| Create a [Readable](#Readable) stream that delivers the values in the provided `Array` before
+closing.
+-}
+fromArray : Array a -> Task Error (Readable a)
+fromArray array =
+    identityTransformationWithOptions
+        { writeCapacity = 1
+        , readCapacity = Array.length array
+        }
+    |> Task.andThen
+        (\idStream ->
+            Array.foldl 
+                (\value stream -> Task.andThen (enqueue value) stream)
+                (Task.succeed (writable idStream))
+                array
+                |> Task.andThen closeWritable
+                |> Task.map (\_ -> readable idStream)
+        )
+
+
+{-| Read a value off the stream. The `Task` will not succeed until a value can be read.
+-}
+read : Readable value -> Task Error value
+read =
+    readWith Locked Closed Cancelled
+
+
+@extern(js, "Stream", "read")
+readWith : error -> error -> (String -> error) -> stream -> Task error value
+
+
+{-| Reads `Bytes` off the stream and attempt to convert it into `String`. If the conversion fails,
+the stream will be cancelled.
+-}
+readBytesAsString : Readable Bytes -> Task Error String
+readBytesAsString stream =
+    read stream
+        |> Task.andThen
+            (\bytes ->
+                when Bytes.toString bytes is
+                    Just str ->
+                        Task.succeed str
+
+                    Nothing ->
+                        let
+                            reason =
+                                "Failed to convert bytes to string"
+                        in
+                        cancelReadable reason stream
+                            |> Task.andThen (\_ -> Task.fail (Cancelled reason))
+            ) 
+
+
+{-| Reads values of the stream, incrementally building a value with the provided function, until
+the stream is closed or some error occurs.
+
+If the provided function returns an `Err`, the attached `String` will be used as the cancellation
+reason for the stream.
+-}
+readUntilClosed : (a -> b -> Result String b) -> b -> Readable a -> Task Error b
+readUntilClosed stepFn init stream =
+    readUntilClosedHelper stepFn init stream
+
+
+readUntilClosedHelper : (a -> b -> Result String b) -> b -> Readable a -> Task Error b
+readUntilClosedHelper stepFn oldAcc stream =
+    read stream
+        |> Task.andThen
+            (\newPart ->
+                when stepFn newPart oldAcc is
+                    Ok newAcc ->
+                        readUntilClosedHelper stepFn newAcc stream
+
+                    Err reason ->
+                        cancelReadable reason stream
+                            |> Task.andThen (\_ -> Task.fail (Cancelled reason))
+            )
+        |> Task.onError
+            (\err ->
+                when err is
+                    Closed ->
+                        Task.succeed oldAcc
+
+                    _ ->
+                        Task.fail err
+            )
+
+
+{-| Cancels the stream. This indicates a fatal error, and the given `String` should explain in a human-readable
+way what that error is. If the stream contains a buffer, the buffer is dropped. It will not be possible to read
+another value out of this stream.
+-}
+cancelReadable : String -> Readable value -> Task Error {}
+cancelReadable =
+    cancelReadableWith Locked
+
+
+@extern(js, "Stream", "cancelReadable")
+cancelReadableWith : error -> String -> stream -> Task error {}
+
+
+-- Writable
+
+
+
+{-| Write a value into the stream. The returned `Task` will only succeed when the written value is accepted, meaning
+it is read from a [Readable](#Readable) stream, or stored in some stream buffer.
+-}
+write : value -> Writable value -> Task Error (Writable value)
+write =
+    writeWith Locked Cancelled
+
+
+@extern(js, "Stream", "write")
+writeWith : error -> (String -> error) -> value -> stream -> Task error stream
+
+
+{-| Converts the given `String` to `Bytes` and writes it to the stream.
+-}
+writeStringAsBytes : String -> Writable Bytes -> Task Error (Writable Bytes)
+writeStringAsBytes str stream =
+    write (Bytes.fromString str) stream
+
+
+{-| Same as [writeStringAsBytes](#writeStringAsBytes) except a newline character is appended to the `String`
+before conversion.
+-}
+writeLineAsBytes : String -> Writable Bytes -> Task Error (Writable Bytes)
+writeLineAsBytes str stream =
+    write (Bytes.fromString <| str ++ "\n") stream
+
+
+{-| Queue a value to be written into the stream. The returned `Task` will succeed when the value is on the stream's buffer.
+
+The difference between this and [write](#write) is when the `Task` succeeds. Because the `Task` from this function
+succeeds once the value is in a buffer, we won't be able to detect if the stream is cancelled before the value is
+passed on to somewhere else. On the other hand, we can assume the `Task` succeeds as long as there is room in the
+buffer, even if someone isn't actively reading from the stream.
+
+In general you should prefer [write](#write), and reach for this function if you experience problems.
+-}
+enqueue : value -> Writable value -> Task Error (Writable value)
+enqueue =
+    enqueueWith Locked
+
+
+@extern(js, "Stream", "enqueue")
+enqueueWith : error -> value -> stream -> Task error stream
+
+
+{-| Closes the stream. This indicates that no new values will be added to the stream after this point.
+-}
+closeWritable : Writable value -> Task Error {}
+closeWritable =
+    closeWritableWith Locked Cancelled
+
+
+@extern(js, "Stream", "closeWritable")
+closeWritableWith : error -> (String -> error) -> stream -> Task error {}
+
+
+{-| Cancels the stream. This indicates a fatal error, and the given `String` should explain in a human-readable
+way what that error is. If the stream contains a buffer, the buffer is dropped.
+-}
+cancelWritable : String -> Writable value -> Task Error {}
+cancelWritable =
+    cancelWritableWith Locked
+
+
+@extern(js, "Stream", "cancelWritable")
+cancelWritableWith : error -> String -> stream -> Task error {}
+
+
+-- Transformation
+
+
+{-| A readable-writable stream pair. Whatever is written to the writable stream, can be retrieved from the readable stream.
+After data is written, and before it is placed on the readable stream, it goes through a transformation function. This function
+can alter the data, or even drop it entirely.
+-}
+type Transformation read write =
+    -- Note: the value is a web TransformStream, crossing externs at a type
+    -- variable (m1b-extern.md §H17)
+    Transformation
+
+
+{-| A [Transformation](#Transformation) that doesn't actually transform the data written to the writable stream.
+
+This can be useful as a communication primitive. You can pass the on the readable stream, allowing a one-way
+communication to some other part of your codebase.
+-}
+identityTransformation : Task x (Transformation data data)
+identityTransformation =
+    identityTransformationWithOptions { readCapacity = 1, writeCapacity = 1 }
+
+
+{-| Same as [identityTransformation](#identityTransformation), but allows you set the capacity of the streams.
+The capacity decides how many chunks a stream will store in its buffer. When a buffer is full, the stream will
+stop accepting new chunks until it has room.
+
+If you attempt to write to a [Writable](#Writable) stream with a full buffer, the write will only succeed when
+there's room in the buffer again. If the stream has a capacity of 0, the write will only succeed when the value
+has been read on the other end.
+
+Attempting to read from a [Readable](#Readable) stream with a full buffer will succeed instantly. If the buffer is
+empty or capacity is 0, the read will succeed once there's a value to be read.
+-}
+identityTransformationWithOptions : { readCapacity : Int, writeCapacity : Int } -> Task x (Transformation data data)
+identityTransformationWithOptions { readCapacity, writeCapacity } =
+    identityTransformationWith (max 1 readCapacity) (max 1 writeCapacity)
+
+
+@extern(js, "Stream", "identityTransformation")
+identityTransformationWith : Int -> Int -> Task x transformation
+
+
+{-| A [Transformation](#Transformation) that ignores all data written to it. The readable stream never outputs data,
+but is closed whenever the writable stream is closed.
+-}
+nullTransformation : data -> Task x (Transformation data data)
+nullTransformation initialState =
+    customTransformation
+        (\state _ -> UpdateState state)
+        initialState
+
+
+{-| When defining a custom [Transformation](#Transformation), you need to specify how the data coming in is handled.
+
+* UpdateState: Update the internal state of the [Transformation](#Transformation), no values are passed to the readable
+stream.
+* Send: Update the internal state and make chunks available for reading.
+* Close: Make the given chunks available for reading, and close the streams.
+* Cancel: Cancel both streams with a human-readable error message.
+-}
+type CustomTransformationAction state value
+    = UpdateState state
+    | Send
+        { state : state
+        , send : Array value
+        }
+    | Close (Array value)
+    | Cancel String
+
+
+{-| Create your very own [Transformation](#Transformation). The stream-pair holds state and is free to alter,
+batch, combine or even drop whatever data is coming in.
+-}
+customTransformation
+    : (state -> input -> CustomTransformationAction state output)
+    -> state
+    -> Task x (Transformation input output)
+customTransformation fn initialState =
+    customTransformationWithOptions fn
+        { initialState = initialState
+        , readCapacity = 1
+        , writeCapacity = 1
+        }
+
+
+{-| Same as [customTransformation](#customTransformation), except you can define the capacity for each stream.
+-}
+customTransformationWithOptions
+    : (state -> input -> CustomTransformationAction state output)
+    -> { initialState : state
+       , readCapacity : Int
+       , writeCapacity : Int
+       }
+    -> Task x (Transformation input output)
+customTransformationWithOptions fn { initialState, readCapacity, writeCapacity } =
+    customTransformationWith
+        (customTransformationActionWrapper fn)
+        .ctor
+        .state
+        .send
+        .cancelReason
+        initialState
+        (max 0 readCapacity)
+        (max 0 writeCapacity)
+
+
+{-| The implementation calls `step` for each chunk and reads what it answers
+through the four functions after it, since it cannot name a record's fields
+(D192).
+-}
+@extern(js, "Stream", "customTransformation")
+customTransformationWith
+    : (state -> input -> action)
+    -> (action -> String)
+    -> (action -> state)
+    -> (action -> Array output)
+    -> (action -> String)
+    -> state
+    -> Int
+    -> Int
+    -> Task x transformation
+
+
+customTransformationActionWrapper
+    : (state -> input -> CustomTransformationAction state output)
+    -> state
+    -> input
+    -> { ctor : String, state : state, send : Array output, cancelReason : String }
+customTransformationActionWrapper toAction =
+    \state input ->
+        when toAction state input is
+            UpdateState newState ->
+                { ctor = "UpdateState"
+                , state = newState
+                , send = []
+                , cancelReason = ""
+                }
+            
+            Send { state = newState, send = sendValues } ->
+                { ctor = "Send"
+                , state = newState
+                , send = sendValues
+                , cancelReason = ""
+                }
+            
+            Close lastValues ->
+                { ctor = "Close"
+                , state = state
+                , send = lastValues
+                , cancelReason = ""
+                }
+            
+            Cancel reason ->
+                { ctor = "Cancel"
+                , state = state
+                , send = []
+                , cancelReason = reason
+                }
+
+
+{-| Retrieve the [Readable](#Readable) stream of a [Transformation](#Transformation).
+-}
+readable : Transformation read write -> Readable read
+readable =
+    readableOf
+
+
+@externPure(js, "Stream", "readable")
+readableOf : transformation -> stream
+
+
+{-| Retrieve the [Writable](#Writable) stream of a [Transformation](#Transformation).
+-}
+writable : Transformation read write -> Writable write
+writable =
+    writableOf
+
+
+@externPure(js, "Stream", "writable")
+writableOf : transformation -> stream
+
+
+{-| When data becomes available on a [Readable](#Readable) stream, immediatly write that data to
+the [Transformation](#Transformation). This will lock both streams, and closing one will close
+the other.
+
+On success, the [Readable](#Readable) stream of the [Transformation](#Transformation) is returned.
+-}
+pipeThrough : Transformation input output -> Readable input -> Task Error (Readable output)
+pipeThrough =
+    pipeThroughWith Locked
+
+
+@extern(js, "Stream", "pipeThrough")
+pipeThroughWith : error -> transformation -> readable -> Task error stream
+
+
+{-| Same as [pipeThrough](#pipeThrough), except the [Transformation](#Transformation) is resolved from a
+`Task`.
+-}
+awaitAndPipeThrough : Task Error (Transformation input output) -> Readable input -> Task Error (Readable output)
+awaitAndPipeThrough builder source =
+    Task.andThen (\transformation -> pipeThrough transformation source) builder
+
+
+{-| When data becomes available on a [Readable](#Readable) stream, immediatly write that data to
+the [Writable](#Writable) stream. This will lock both streams, and closing one will close
+the other. The `Task` will resolve once the [Writable](#Writable) stream is closed.
+-}
+pipeTo : Writable data -> Readable data -> Task Error {}
+pipeTo =
+    pipeToWith Locked Cancelled
+
+
+@extern(js, "Stream", "pipeTo")
+pipeToWith : error -> (String -> error) -> writable -> readable -> Task error {}
+
+
+-- Built-in transformations
+
+
+{-| Transforms `String` to `Bytes`
+-}
+textEncoder : Task x (Transformation String Bytes)
+textEncoder =
+    textEncoderStream
+
+
+@extern(js, "Stream", "textEncoder")
+textEncoderStream : Task x transformation
+
+
+{-| Transforms `Bytes` to `String`. If the conversion fails, the streams will be cancelled.
+-}
+textDecoder : Task x (Transformation Bytes String)
+textDecoder =
+    textDecoderStream
+
+
+@extern(js, "Stream", "textDecoder")
+textDecoderStream : Task x transformation
+
+
+{-| Compress `Bytes` using the `gzip` algorithm.
+-}
+gzipCompression : Task x (Transformation Bytes Bytes)
+gzipCompression =
+    compressor "gzip"
+
+
+{-| Compress `Bytes` using the `deflate` algorithm.
+-}
+deflateCompression : Task x (Transformation Bytes Bytes)
+deflateCompression =
+    compressor "deflate"
+
+
+{-| Compress `Bytes` using the `deflate` algorithm, without leading headers.
+-}
+deflateRawCompression : Task x (Transformation Bytes Bytes)
+deflateRawCompression =
+    compressor "deflate-raw"
+
+
+{-| Decompress `Bytes` using the `gzip` algorithm.
+-}
+gzipDecompression : Task x (Transformation Bytes Bytes)
+gzipDecompression =
+    decompressor "gzip"
+
+
+{-| Decompress `Bytes` using the `deflate` algorithm.
+-}
+deflateDecompression : Task x (Transformation Bytes Bytes)
+deflateDecompression =
+    decompressor "deflate"
+
+
+{-| Decompress `Bytes` using the `deflate` algorithm, without leading headers.
+-}
+deflateRawDecompression : Task x (Transformation Bytes Bytes)
+deflateRawDecompression =
+    decompressor "deflate-raw"
+
+
+@extern(js, "Stream", "compressor")
+compressor : String -> Task x transformation
+
+
+@extern(js, "Stream", "decompressor")
+decompressor : String -> Task x transformation

@@ -122,9 +122,9 @@ in a package.
 
 | Module | Goes to | Why |
 |---|---|---|
-| `Crypto` | `geng/crypto` package | it is WebCrypto behind a `SecureContext` (`core/src/Crypto.gren:2`, `:443`). Portable *API*, per-runtime implementation via FFI: WebCrypto in the browser, `node:crypto`, OTP's `crypto`, libcrypto or a portable implementation on `os` |
+| `Crypto` | `geng/crypto` package | it is WebCrypto behind a `SecureContext` (`core/src/Crypto.gren:2`, `:443`). Portable *API*, per-runtime implementation via FFI: WebCrypto in the browser, `node:crypto`, OTP's `crypto`, libcrypto or a portable implementation on `os`. *Moved 2026-09-16* (`m1b-source.md` §SO21) |
 | `String.Regex` | `geng/regex` package | today it is JS `RegExp`, which bakes JS regex **dialect and semantics** into the language spec — the differential harness would fail on it the first day. Reimplemented portably in Geng |
-| `Stream`, `Stream.Log` | `geng/stream` package | Web Streams. A runtime that has streams provides them; `Console` covers the universal case |
+| `Stream`, `Stream.Log` | `geng/stream` package | Web Streams. A runtime that has streams provides them; `Console` covers the universal case. *Moved 2026-09-16* (`m1b-source.md` §SO21) |
 | `Process` | the concurrency package | see P4. *Amended:* `Process.Id`, `spawn` and `kill` do not survive — concurrency is structured, with `Nursery`, `Fiber` and `cancel` (`concurrency-native.md` §N9) |
 | `Platform`, `Platform.Cmd`, `Platform.Sub` | the TEA package | see P3 |
 
