@@ -5,7 +5,10 @@ D192–D197 (§H10).** The steps are §H8. Steps 1–3 are done (§H10–§H12),
 step 4, the JS backend, had six questions, decided as D198–D203 (§H13, §H14),
 and was built at §H15. Step 5 moved `node`'s effects, all but `Sqlite` (§H16).
 Step 6 moved `core`'s: `Time`, `Process.sleep`, `Stream` and `Crypto` (§H17).
-Step 7's first group, `str_`, is built, and `String.js` deleted (`docs/m1b-str-prim.md` §Z10).
+Step 7 is complete: all four groups are built and `String.js`, `Json.js`,
+`Bytes.js` and `Array.js` are deleted (`m1b-str-prim.md` §Z10, `m1b-json.md`
+§O22, `m1b-bytes-prim.md` §BY14, `m1b-arr-prim.md` §AR16). Step 8, the hand-over
+to close-out item 4, is §H18.
 
 This is the **third item of the M1b close-out** (`open-items.md`, "M1b
 close-out — before M2"). `ffi.md` decided the FFI in F1–F8, and F7 decided that
@@ -1240,3 +1243,130 @@ on this `core` and passed its bootstrap check.
 case-runs (532 pass, 22 diverge, 71 skip), `core-golden.py` 91 items once the
 four new cases were pinned, `cache.py` 90, and `wire.py`'s reports over the new
 cases' modules.
+
+---
+
+## H18 · Step 8 · What is left of the kernel, and who deletes it
+
+Written 2026-09-15, when step 7's last group landed (`m1b-arr-prim.md` §AR16).
+
+Step 8 is not code. It is the hand-over this item owes close-out item 4: a
+census of every kernel name still standing, who is entitled to delete it, and
+what has to be decided first. The census was taken against the tree, not against
+the plan, and it corrects the plan in two places.
+
+### H18.1 · §H6's sentence is wrong
+
+§H6 said the runtime files are "`Platform` and `Scheduler`", and §H8's step 8
+said "what remains of the kernel is `Platform`, `Scheduler`, `Process` and
+`node`'s subscriptions". **`Process` is already gone** — it became externs at
+§H17 — and **five more files remain that no step of this item was ever going to
+delete**:
+
+| file | lines | what is in it | whose |
+|---|---|---|---|
+| `Platform.js` | 739 | the effect-manager runtime, ports, `worker`, `export` | **item 4** |
+| `Scheduler.js` | 430 | the `Task` scheduler and process table | **item 4** |
+| `Debug.js` | 342 | `_Debug_log`, and the `inspect`-shaped walker the REPL prints with | see §H18.3 |
+| `Utils.js` | 79 | `_Utils_compare`, `_Utils_update`, `_Utils_identical` | see §H18.3 |
+| `Math.js` | 44 | π, e, the float bounds and the transcendentals | **A9**, the fdlibm port |
+| `Basics.js` | 41 | `pow`, `toFloat`, `not`, `and`, `or`, `xor` | see §H18.3 |
+| `Time.js` | 19 | `_Time_setInterval` | **item 4** (it is `Time`'s subscription) |
+| `Bitwise.js` | 16 | `_Bitwise_countLeadingZeros` | see §H18.3 |
+
+1,710 lines in eight files, from 4,174 in fifteen when this item opened.
+`node`'s is 964 lines in nine files, of which `Sqlite.js` (193) is D204's
+already-registered exception and the other eight are its eight effect managers.
+
+**Eleven effect managers are still declared**: `Random`, `Task` and `Time` in
+`core`, and `ChildProcess`, `FileSystem`, `HttpClient`, `HttpServer`,
+`HttpServer.Response`, `Node`, `Terminal` and `WebSocketServer` in `node`. Those
+are what `Platform.js` and `Scheduler.js` exist to serve, and they leave with
+`Cmd` and `Sub` in item 4.
+
+### H18.2 · So the splicer waits on three things, not one
+
+1. **Item 4** — `Source`, `main : Task Never {}`, `core`'s shrink. It takes
+   `Platform.js`, `Scheduler.js`, `Time.js` and all eleven effect managers,
+   and with them `node`'s eight subscription files. This is the bulk of it, and
+   §H6 is right that the splicer's deletion is item 4's last step.
+2. **A9, the fdlibm port** — `Math.js` and `Basics.js`'s `pow`. `Core.Prim` has
+   no `pow` and no transcendental, deliberately: A9 says every one of them is a
+   Geng port of fdlibm, because V8, glibc, musl and Erlang already disagree in
+   the last bits. `open-items` allows A9 to run beside M2, which means **the
+   splicer cannot go before A9 does**, and nothing had said so.
+3. **The four names in §H18.3**, none of which is either of the above.
+
+### H18.3 · The four leftovers, and what each needs
+
+- **`Basics.js`'s `not`, `and`, `or`, `xor`, `toFloat`** are *reached only as
+  values*. `Generate.CoreJS.Expression.basicsCall` rewrites every saturated call
+  to the JavaScript operator — `&&`, `||`, `!==`, `!` — so the kernel `F2` is
+  what an unsaturated reference falls back to, and nothing in the tree makes
+  one. They are five lines of fallback for a path no source line takes, and they
+  need a decision rather than work: either a `bool_` primitive group, or Geng
+  bodies over `when`, or leaving the fallback and accepting that `Basics.js`
+  outlives the splicer.
+- **`Bitwise.js`'s `countLeadingZeros`** is the file's only survivor; D145 took
+  the other seven to `Bits` methods over `@prim`. `Core.Prim` has no `i32_clz`.
+  One primitive would close the file.
+- **`Utils.js`'s `_Utils_compare`** is the real one: four instance bodies call
+  it — `Ord Int`, `Ord Float`, `Ord Bool`, `Ord Char` — and it is a genuine
+  curried kernel call, not a rewrite. `_Utils_identical`'s four callers are all
+  saturated and the backend writes `===` for them, and `_Utils_update` is
+  emitted by the backend for record update and has no Geng call site at all. So
+  `Utils.js` needs an `Ord` primitive at the four primitive types, and a home
+  for record update, before it can go.
+- **`Debug.js`** exists for two things. `_Debug_log` is `Debug.log`, and
+  `--optimize` refuses any module that touches `Debug` at all. `_Debug_toAnsiString`
+  is emitted in exactly one place, `Generate.CoreJS.printForRepl`, so the whole
+  173-line walker is the **REPL's printer** and is dead in every `gren make`
+  output. C2's `debug_log` primitive would take the first; the second is a
+  question nobody has asked — whether `geng repl` prints through a value walker
+  at all, now that D158 made `inspect` the way values become text.
+
+### H18.4 · What the census found that was not on anyone's list
+
+**`Debug.todo` does not crash. It returns a closure, and it type-checks as
+anything.** This is a fork regression against stock, and it is silent:
+
+```gren
+v : String
+v = Debug.todo "this should crash"
+-- geng:  prints  reached: function (message) { _Debug_crash(8, moduleName, region, message); }
+-- stock: prints  Error: TODO in module `Main` on line 19 / this should crash
+```
+
+The kernel binding is `function _Debug_todo(moduleName, region)` returning a
+function, and stock's code generator fills those two arguments in. The fork's
+does not: `Debug.gren`'s `todo` is a point-free alias of the kernel value, so
+`Debug.todo "msg"` calls `_Debug_todo("msg", undefined)` and evaluates to the
+inner closure. §L4 predicted this shape and did not notice it was wrong — it
+says `Debug.todo` "lowers as the ordinary `Debug` function it still is", and the
+ordinary function has the wrong arity for an ordinary call. `ECrash Todo` was
+already registered as open on the grounds that it is unfinished; what is now
+known is that the interim state is not unfinished but **broken**, and that
+`_Debug_crash`, `_Debug_todoCase`, `_Debug_toString` and `_Debug_regionToString`
+— 108 of `Debug.js`'s 342 lines — are unreachable behind it.
+
+It is registered, and it is a decision rather than a fix: `ECrash Todo` is C5's
+answer and §L4's, and taking it is lowering work, not a kernel patch.
+
+**Dead code the census can retire today**, listed here rather than removed,
+because removing it moves goldens and this step is a hand-over:
+
+| lines | why dead |
+|---|---|
+| `Utils.js` `_Utils_lt`, `_le`, `_gt`, `_ge` (12) | lost their callers when D131 made `Ord` a class whose one method is `compare` |
+| `Utils.js` `_Utils_cmp`'s array walk (7) | its one live caller is `_Utils_compare`, whose four instances are all primitive, so the walk and the `length` tail are unreachable (§T14.4 said the same) |
+| `Math.js` `_Math_round`, `_floor`, `_ceiling`, `_truncate` (4) | `Math.gren` reaches `f64_floor`, `f64_ceil`, `f64_trunc` and `f64_to_i32_trunc` now, and the backend writes the JS methods itself |
+| `Debug.js` `_Debug_todoCase` (5) and everything from `_Debug_crash__PROD` to the end of the file (103, including `_Debug_regionToString`) | unreachable behind the defect above |
+| `Expression.hs`'s `lt`/`gt`/`le`/`ge` rows and its `cmp` helper | they fire on an `EGlobal Basics.lt`, and a class-constrained `lt` is an `EWitApp`, so no `_Utils_cmp` is emitted from them |
+
+### H18.5 · The item's own state
+
+With this, **`@extern` is done as far as it can go alone**. Steps 1 to 7 are
+built: the mechanism, Core, the JS backend, `node`'s effects, `core`'s effects
+and all four primitive groups. What is left of `Gren/Kernel.hs` is held open by
+item 4, by A9 and by the four questions in §H18.3, and every one of those is
+registered in `open-items.md`.

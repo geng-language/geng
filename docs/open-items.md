@@ -3696,7 +3696,12 @@ referenced rather than repeated.
       passes the offset and length. `bench/ports` now crosses a slice both ways
       and holds the port fix. Nothing holds the request body, because it has no
       bench.*
-- [ ] **`@extern`, and the kernel splicer's deletion** (D45, `ffi.md` F7, D60).
+- [x] **`@extern`, and the kernel splicer's deletion** (D45, `ffi.md` F7, D60).
+      **Done as far as it goes alone, 2026-09-15** — the title's second half was
+      never this item's to finish, which §H6 found on the first day and §H18
+      measured on the last: the splicer's deletion is close-out item 4's last
+      step, and it also waits on A9 and on §H18.3's four names. All eight steps
+      of §H8 are built.
       15 kernel `.js` files remain on 2026-09-13. The `@prim` groups still
       without table entries (`str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_`,
       `source_`; registered under "Named risks") are the same work from the
@@ -3916,6 +3921,19 @@ referenced rather than repeated.
       With this, §H8 step 7's four primitive groups are all built and `core`'s
       kernel is eight files; what is left belongs to step 8 and close-out
       item 4.*
+      *__Step 8 is done and with it close-out item 3__, 2026-09-15 (§H18). It is
+      a hand-over, not code: a census of every kernel name still standing,
+      taken against the tree, which corrects §H6 and §H8 in two places. `Process`
+      is already gone, and **five files remain that no step of item 3 or item 4
+      owns** — `Debug.js`, `Utils.js`, `Math.js`, `Basics.js` and `Bitwise.js`
+      — so the splicer waits on three things rather than one: item 4 (which
+      takes `Platform.js`, `Scheduler.js`, `Time.js` and all eleven effect
+      managers), **A9** (`Math.js` and `pow`, registered above), and the four
+      questions in §H18.3 (also registered above). The census found `Debug.todo`
+      silently broken, registered above, and 131 lines of dead kernel — 12 and 7 in
+      `Utils.js`, 4 in `Math.js`, 108 in `Debug.js` — plus a stale compiler
+      table, all listed in §H18.4 for whoever removes them — left in place
+      here, because removing them moves goldens and this step is a hand-over.*
 - [x] **`==` on two arrays of 9,000 elements was a stack overflow.** *Fixed
       2026-09-15 as D241 (core 0dc32f7, `m1b-arr-prim.md` §AR12), with
       `accept/array-eq-large` comparing two 100,000-element arrays; the two
@@ -4012,6 +4030,48 @@ referenced rather than repeated.
       with the system node, 18.19.1). Every program reaches one, since
       `FileSystem.Path` is an extern. Either state node 20 as the floor in
       packaging, or check well-formedness without it.
+- [ ] **`Debug.todo` does not crash — it answers a closure, at any type**
+      (`m1b-extern.md` §H18.4, found 2026-09-15 by step 8's census). `v : String
+      ; v = Debug.todo "boom"` compiles, runs, and prints the *source of a
+      JavaScript function*. The kernel binding is
+      `function _Debug_todo(moduleName, region)` returning a function, and
+      stock's code generator fills those two arguments in; the fork's does not,
+      because `Debug.gren`'s `todo` is a point-free alias of the kernel value,
+      so the call passes the message as `moduleName` and evaluates to the inner
+      closure. **Stock 0.6.6 is correct** — it prints ``Error: TODO in module
+      `Main` on line 19`` — so this is the fork's own regression and there is no
+      upstream report to write. `m1a-lowering.md` §L4 predicted the shape and
+      did not notice it was wrong: it says `Debug.todo` "lowers as the ordinary
+      `Debug` function it still is", and the ordinary function has the wrong
+      arity for an ordinary call. The fix is `ECrash Todo`, which C5 and §L4
+      already name and which §L4 lists as its one remaining open case, so this
+      is lowering work rather than a kernel patch — and until it is done,
+      `_Debug_crash`, `_Debug_todoCase`, `_Debug_toString` and
+      `_Debug_regionToString`, 108 of `Debug.js`'s 342 lines, are unreachable
+      behind it. No corpus case covers `Debug.todo` at all, which is why no gate caught
+      it.
+- [ ] **The kernel splicer waits on A9, and nothing had said so**
+      (`m1b-extern.md` §H18.2). `Math.js` and `Basics.js`'s `pow` are the
+      transcendentals, and `Core.Prim` has no primitive for any of them on
+      purpose: A9 makes every one a Geng port of fdlibm, because V8, glibc, musl
+      and Erlang disagree in the last bits. A9 is listed as allowed to run
+      beside M2 rather than before it, so as written the splicer cannot be
+      deleted until A9 lands. Either A9 comes forward, or `Math.js` outlives the
+      splicer and the splicer's deletion is not what closes `Gren/Kernel.hs`.
+- [ ] **Four kernel names that no step of item 3 or item 4 owns**
+      (`m1b-extern.md` §H18.3). `Utils.js` needs an `Ord` primitive at `Int`,
+      `Float`, `Bool` and `Char` — its `_Utils_compare` is the one genuine
+      curried kernel call left in `core` — and a home for `_Utils_update`, which
+      the backend emits for record update and which no Geng source names.
+      `Bitwise.js` needs an `i32_clz`, its `countLeadingZeros` being the only
+      name D145 left behind. `Basics.js`'s `not`, `and`, `or`, `xor` and
+      `toFloat` are reached only as *unsaturated values*, every saturated call
+      being rewritten to a JavaScript operator, so they are a fallback nothing
+      in the tree takes. `Debug.js`'s walker is the REPL's printer and nothing
+      else — `_Debug_toAnsiString` is emitted in exactly one place,
+      `Generate.CoreJS.printForRepl` — so whether `geng repl` should print
+      through a value walker at all, now that D158 made `inspect` the way values
+      become text, is a question nobody has asked.
 - [ ] **`Sqlite` still needs the kernel splicer** (D204, `m1b-extern.md`
       §H16.3). It was left out of §H8 step 5 because upstream has not released
       it and its API is still changing. Before item 4 deletes the splicer, either
