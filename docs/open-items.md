@@ -3987,6 +3987,14 @@ referenced rather than repeated.
       for either throw, so the harness cannot tell them apart — and what the
       corpus does hold is `accept/core-stream`'s cancelled write, read and
       transformation, the rejection paths the fix had to keep.*
+- [ ] **`geng fmt` does not reproduce four of the formatter's fixtures**
+      (`m1b-manifest.md` §MF10.6, measured 2026-09-17). Each `.dirty.geng`
+      formats, stably, to something other than its `.formatted.geng`, and each
+      is a comment inside a declaration's keywords or an import:
+      `Declarations/AliasKeywordComment` and three `ImportStatements/ImportInner*`.
+      The other 367 pairs reproduce, and `NegativeHexLiteral` is refused by the
+      fork's parser on purpose. Whether the library's own runner, which stock
+      builds, passes them was not measured.
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
@@ -4248,7 +4256,8 @@ referenced rather than repeated.
       runtimes, checked on the hierarchy.* *__5e is built__ (§MF10,
       2026-09-17, D323–D324): Geng source is `.geng`, 542 files renamed, and a
       `gren.json` project, which only stock builds, keeps `.gren`, which
-      narrows D301 for the formatter's fixtures. Item 5 is done.*
+      narrows D301 for the formatter's fixtures. Item 5 is done.* *The
+      fixtures are `.geng` too (D325, §MF10.6).*
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either". *The ports are __done__

@@ -1243,11 +1243,15 @@ from the renamed tree byte for byte the same as the bundle that built it.
   test suite's inputs, 98 are the stock CLI, and none is read by anything the
   fork builds or any gate runs. Renaming them means editing that suite's runner
   and scripts for no reader. They, and upstream's own suites, are renamed with
-  their manifests when they are ported.
+  their manifests when they are ported. *The fixtures' part is reversed by
+  D325 (§MF10.6).*
 - **D324** — 2026-09-17. **The corpus is `.geng` on disk, and a workspace names
   each copied source for its target**, as D301 said: a `Target.extension`, used
   by `run.py` and `repl.py`, the two gates that run stock. The compiler accepts
   one extension, so no tool that looks for sources has to know two.
+- **D325** — amends D323, 2026-09-17, Gilbert. **The formatter's test fixtures
+  are `.geng`**, since they are Geng source, `Classes/` among them, whatever
+  builds their runner (§MF10.6).
 
 ### MF10.4 · What it was checked against, and what moved
 
@@ -1274,5 +1278,32 @@ from the renamed tree byte for byte the same as the bundle that built it.
   `.gren` is told its module does not exist, with nothing about the extension.
 - **The documents keep the file names they were written with.** A section that
   quotes `src/Main.gren` described the tree on its date.
-- **The formatter's fixtures, upstream's suites, `gren-format` and
-  `bench/deep-tail-recursion` stay `.gren`** (D323).
+- **Upstream's suites, `gren-format` and `bench/deep-tail-recursion` stay
+  `.gren`** (D323). The formatter's fixtures did too, until D325.
+
+### MF10.6 · The formatter's fixtures are `.geng` after all
+
+Gilbert asked for them renamed the same day (**D325**, amends D323 for them).
+`gren-format-lib`'s 744 files under `tests/testfiles/` are `.geng`, and 146
+references to a fixture's name, `<Name>.dirty.geng` and `<Name>.formatted.geng`,
+in 27 files of its runner, scripts and documents name the new files. The runner
+itself, `tests/src`, stays `.gren` with its `gren.json`, since stock builds it. The
+stock `gren-format` CLI, which the scripts shell out to, formats a file it is
+named whatever it is called (checked: `--show` on the same fixture as `.gren` and
+`.geng` writes the same bytes), and only its project walk filters by extension,
+over scratch projects the scripts write as `.gren`, which are not fixtures and
+are unchanged. `check-divergence-index.py` finds its 34 fixtures, and
+`find-identical-fixtures.py` its 372 pairs and 48 identical ones, as before the
+rename.
+
+**What `geng fmt` makes of them**, measured for the first time, since the
+fixtures are now Geng files: it refuses one pair,
+`PatternsAndLiterals/NegativeHexLiteral`, whose `-0x1 ->` pattern the fork
+refuses on purpose (`reject/negative-literal-pattern`). Of the other 371, every
+`.formatted.geng` is a fixed point under `geng fmt --check`, and every
+`.dirty.geng` formats to its pair except four, each stable under a second pass
+and each a comment inside a declaration's keywords or an import:
+`Declarations/AliasKeywordComment`, and in `ImportStatements`,
+`ImportInnerAndTrailingMultiline`, `ImportInnerCommentSortsEitherOrder` and
+`ImportInnerMultilineComment`. Registered in `open-items.md`; nothing here
+changes a file's bytes, so they predate the rename.
