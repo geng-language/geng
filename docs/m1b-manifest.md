@@ -11,7 +11,9 @@ built** (§MF7, 2026-09-17, D303–D307). **5c is built** (§MF8, 2026-09-17,
 D308–D317): `geng.toml`, `geng.lock` and K9's resolver, with a gate of its own.
 **5d is built** (§MF9, 2026-09-17, D318–D322): `runtime` checked on D24's
 hierarchy and `target` derived from the externs, checked against a package's
-declaration and against the modules a build is made of.
+declaration and against the modules a build is made of. **5e is built** (§MF10,
+2026-09-17, D323–D324): Geng source is `.geng` in every project the fork builds,
+and item 5 is done.
 
 This is the **fifth item of the M1b close-out** (`open-items.md`, "M1b close-out
 — before M2"): D174's step 2, with step 3's file-extension decision
@@ -996,7 +998,7 @@ against 2,078,177 before. The extra bytes were not measured by package.
 - **`Compiler.Package`'s bundle functions** have no caller in the front end
   now. They are `compiler-node`'s API, and are left for whoever publishes that
   package to keep or remove.
-- **5d** checks `runtime` and `target` (§MF9), and **5e** is `.geng`.
+- **5d** checks `runtime` and `target` (§MF9), and **5e** is `.geng` (§MF10).
 
 ---
 
@@ -1149,3 +1151,128 @@ byte the same.
 - **`geng init` never writes `target`**, and `geng package validate` does not
   require it.
 - **An application's `target` is not a command-line choice.**
+
+---
+
+## MF10 · 5e · Built
+
+5e is (F) of §MF2: Geng source is `.geng` (D301). Built 2026-09-17. The
+compiler reads `.geng` only, every project the fork builds has its sources
+renamed, and the harness names each copied source for the target reading it.
+Measuring the tree again found that D301's formatter clause rested on a count
+that mixed the fork's sources with a suite stock builds, and 5e narrows it
+(D323).
+
+### MF10.1 · What was measured first
+
+§MF1.7 counted 1,297 `.gren` files by repository. Counted again, by the manifest
+that owns each file, 1,471 are tracked across this repository and the thirteen
+`geng` checkouts that have any (the corpus's resolution cases and the ports'
+tests came after the survey). **542 belong to a `geng.toml` project or to the
+corpus and harness, and 929 to a `gren.json` project**, which only stock Gren
+builds:
+
+| kept as `.gren` | files | what builds it |
+|---|---|---|
+| `gren-format-lib/tests` | 746 | a stock `gren.json` test application; the formatter's fixtures and their runner |
+| `gilramir/gren-format` | 98 | the stock CLI |
+| `core` `tests/`, `integration_tests/` | 20 | upstream's, on published packages |
+| `compiler-common/tests`, `compiler-node/tests` | 20, 20 | upstream's |
+| `node` `tests/`, `integration-tests/` | 10 | upstream's |
+| `gren-argparse` `examples/`, `tests/` | 11 | stock |
+| `gren-unit-node/examples` | 2 | stock |
+| `bench/deep-tail-recursion` | 2 | stock, the comparison half of that benchmark |
+
+The upstream and formatter suites are the ones `open-items.md` registers as
+unbuildable on the fork since D131 (§SO19), and no gate runs any of them. Of
+the formatter's fixtures in particular: no gate reads them, 24 files of their
+runner and scripts name the extension, and `geng fmt` formats a file it is
+named whatever it is called, which is how §SO20 checked them by hand.
+
+**What names the extension in code**, as §MF1.7 found it and no more: four
+places in `Build.hs`, `Exit.hs`'s two messages and its module-name table,
+`Reporting.hs`'s one message, `Terminal/Format`'s two filters, `Protobuf`'s
+output name, three help texts, `Compiler.Outline.findSourceFiles` and
+`Cli.Parser`'s file parser. The `.gren/` *directory*, the per-project artifact
+cache, is a different name and is not changed.
+
+### MF10.2 · What changed
+
+**The compiler** reads, finds, formats and writes `.geng`: the backend's path
+roots and module-name table, the front end's source discovery, `geng fmt`'s
+directory walk, `geng protobuf`'s output, and every message and help text that
+named a `.gren` file. `Cli.Parser`'s file values are `geng-file`s.
+
+**The renames**, with `git mv`, 542 in all: this repository 287 (`corpus` 216,
+`bench` 43, `packages` 15, `harness` 12, `scripts` 1), `core` 41, `test` 38,
+`gren-format-lib` 36, `gren-toml` 28, `compiler` 23, `compiler-common` 23,
+`gren-civil-time` 16, `node` 14, `gren-unit-node` 12, `compiler-node` 10,
+`gren-bignum` 9, `gren-argparse` 3 and `test-runner-node` 2. The ports'
+generators (`gren-civil-time`'s three and `gren-toml`'s two) read their
+templates and write their outputs under the new names, and
+`compiler-node/integration-tests`' Makefile depends on `../src/**/*.geng`.
+
+**The harness.** A `Target` has an `extension`, `geng` except for `stock-gren`.
+`run.py` and `repl.py` copy a case's or a session's `.geng` sources into the
+workspace and rename them for a target that reads `.gren`, and write the
+runner and the warm-up module under the target's extension (D324). The other
+gates build with the fork only and name `.geng`, as do the scripts and
+benchmarks that write or copy sources, and the three `.proto` files whose
+`// generates:` line names the module `proto.py` compares. 41 recorded
+rejections and the REPL's divergence name `src/Main.geng` or `src/Shapes.geng`
+in their headers, which are the same width, so no dash count moved. Two of those
+recordings are shared with `stock-gren`, whose report names the file it was
+given, so `run.py` maps a source path's target extension back to `.geng` before
+comparing: the name is the harness's, not the compiler's. `corpus/resolve/`'s repositories
+are commits of files, so every commit hash in its locks and two reports is new,
+and nothing else in them changed.
+
+**The bootstrap.** The pre-5e front end cannot find a `.geng` module. So the
+code changed first, with every file still `.gren`, the pre-5e bundle built the
+new one from that tree, the files were renamed, and the new bundle built itself
+from the renamed tree byte for byte the same as the bundle that built it.
+
+### MF10.3 · Decisions
+
+- **D323** — narrows D301, 2026-09-17. **A `.gren` file becomes `.geng` when
+  the project that owns it is a `geng.toml` project, or it is the corpus's or
+  the harness's; a `gren.json` project keeps `.gren`.** The extension says which
+  compiler reads the file, and the manifest already says which compiler builds
+  the project, so the two agree. D301 renamed the formatter's fixtures with the
+  rest, on §MF1.7's count of 880 "formatter" files: 746 of those are a stock
+  test suite's inputs, 98 are the stock CLI, and none is read by anything the
+  fork builds or any gate runs. Renaming them means editing that suite's runner
+  and scripts for no reader. They, and upstream's own suites, are renamed with
+  their manifests when they are ported.
+- **D324** — 2026-09-17. **The corpus is `.geng` on disk, and a workspace names
+  each copied source for its target**, as D301 said: a `Target.extension`, used
+  by `run.py` and `repl.py`, the two gates that run stock. The compiler accepts
+  one extension, so no tool that looks for sources has to know two.
+
+### MF10.4 · What it was checked against, and what moved
+
+- **`cabal test`**: 391 of 391.
+- **The gates**: nine of nine, and `run.py` 966 case-runs with the same counts
+  as after 5d, on the second run (below).
+- **The front end**: built by the pre-5e bundle from the unrenamed tree and by
+  itself from the renamed one, the same 2,300,792 bytes.
+- **`resolve.py`** re-recorded: 14 files, 21 lines, each a commit hash.
+- **The first gate run** failed two: `proto`, on the three `// generates:`
+  lines, and `run`, on the two recordings `stock-gren` shares. Both are fixed
+  above.
+- **5a's suites, again**: `gren-lang/test` 382 and 1, `gren-unit-node` 35,
+  `gren-bignum` 208, `gren-civil-time` 101, `gren-toml` 266, and the official
+  TOML runner 214, 214 and 467, each built by module name from its renamed
+  sources. `compiler-node`'s integration tests 10 of 10.
+- **By hand**: a project whose `src/Main.gren` is not renamed is `MODULE DOES
+  NOT EXIST` for `Main`; renamed, it builds and `geng fmt --check` reads it.
+  `geng make` takes module names and not paths, before 5e and after.
+
+### MF10.5 · What 5e does not do
+
+- **A leftover `.gren` file is not named.** A project whose modules are still
+  `.gren` is told its module does not exist, with nothing about the extension.
+- **The documents keep the file names they were written with.** A section that
+  quotes `src/Main.gren` described the tree on its date.
+- **The formatter's fixtures, upstream's suites, `gren-format` and
+  `bench/deep-tail-recursion` stay `.gren`** (D323).

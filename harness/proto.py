@@ -31,7 +31,7 @@ modules `accept/protobuf-messages` and `accept/protobuf-edges` run, which were
 written by hand before the generator existed. A refused file is run the way a
 user generates, so a refusal from the mangling (D182) and one from the checker
 look the same. `schema/geng/core/v5.proto` must be accepted and generate
-exactly `packages/core-wire/src/Geng/Core/V5.gren`: that is M2's Core codec,
+exactly `packages/core-wire/src/Geng/Core/V5.geng`: that is M2's Core codec,
 checked in so a Geng program can depend on it, and `harness/wire.py` runs it.
 
 Then two things of everything generated: `geng fmt --check` must pass on it, so
@@ -111,7 +111,7 @@ def load_run():
 
 def modules_under(src: Path) -> list[str]:
     return sorted(
-        ".".join(p.relative_to(src).with_suffix("").parts) for p in src.rglob("*.gren")
+        ".".join(p.relative_to(src).with_suffix("").parts) for p in src.rglob("*.geng")
     )
 
 
@@ -125,7 +125,7 @@ def compile_generated(project: Path) -> str | None:
     src = project / "src"
     imports = "".join(f"import {m}\n" for m in modules_under(src))
     target.write_manifest(project)
-    (src / "ProtoGateMain.gren").write_text(
+    (src / "ProtoGateMain.geng").write_text(
         "module ProtoGateMain exposing (main)\n\n"
         + imports
         + "import Task exposing (Task)\n\n\nmain : Task Never {}\nmain =\n"
@@ -139,7 +139,7 @@ def compile_generated(project: Path) -> str | None:
         text=True,
         timeout=900,
     )
-    (src / "ProtoGateMain.gren").unlink()
+    (src / "ProtoGateMain.geng").unlink()
     if proc.returncode != 0:
         return proc.stdout + proc.stderr
     return None
@@ -161,7 +161,7 @@ def generate(proto: Path, src: Path, verbose: bool) -> list[str]:
     result = geng([f"--output={out}", proto.name], proto.parent)
     if result.returncode != 0:
         return [f"generating: exit {result.returncode}:\n{result.stderr}"]
-    written = sorted(out.rglob("*.gren"))
+    written = sorted(out.rglob("*.geng"))
     if len(written) != 1:
         return [f"generating wrote {len(written)} modules, not one"]
     problems = []
@@ -256,7 +256,7 @@ def main() -> int:
         result = geng(["--describe", str(V5)], REPO)
         made = geng(["--proto-path=schema", f"--output={project / 'src'}", str(V5.relative_to(REPO))], REPO)
         want = generates(V5)
-        written = project / "src" / "Geng" / "Core" / "V5.gren"
+        written = project / "src" / "Geng" / "Core" / "V5.geng"
         if result.returncode != 0 or made.returncode != 0:
             failures += 1
             print(f"[ FAIL ] schema/geng/core/v5.proto\n         {result.stderr}{made.stderr}")
@@ -266,7 +266,7 @@ def main() -> int:
         else:
             print("[  ok  ] schema/geng/core/v5.proto")
 
-    generated = sorted((project / "src").rglob("*.gren"))
+    generated = sorted((project / "src").rglob("*.geng"))
     if generated:
         checked += 1
         fmt = subprocess.run(

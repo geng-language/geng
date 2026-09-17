@@ -611,6 +611,12 @@ with it rather than separately. The leaning is to rename: Geng source carries
 recognize `.gren` would misparse. The cost is losing free Gren highlighting in
 editors.
 
+*Decided as D301 and built 2026-09-17 (`m1b-manifest.md` §MF10, D323, D324):
+the compiler reads `.geng` only, every `geng.toml` project in the tree and the
+corpus are renamed, and the harness renames a case's sources for `stock-gren`.
+A `gren.json` project, which only stock builds, keeps `.gren`: upstream's own
+suites, `gren-format` and the formatter's fixtures.*
+
 ### Not renamed
 
 - **The Haskell compiler's internals** — `Gren.ModuleName` and its siblings,

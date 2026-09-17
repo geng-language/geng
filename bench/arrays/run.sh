@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `Array` as built against `Array` as the kernel was (docs/m1b-arr-prim.md
-# §AR16): `src/Bench.gren`, `harness/wire-codec` and the front-end bundle
+# §AR16): `src/Bench.geng`, `harness/wire-codec` and the front-end bundle
 # itself, each built against `core` as it is and against a worktree of `core` at
 # 0dc32f7, the last commit with `Gren/Kernel/Array.js`, at
 # `.harness-work/core-arr-kernel`. That commit already carries §AR12's three
@@ -63,14 +63,14 @@ for v in kernel built; do
     if [[ " $parts " == *" micro "* ]]; then
         rm -rf "$work/micro-$v"
         project "$work/micro-$v" "$core"
-        cp "$here/src/Bench.gren" "$work/micro-$v/src/"
+        cp "$here/src/Bench.geng" "$work/micro-$v/src/"
         build "$work/micro-$v" Bench "$core"
     fi
 
     if [[ " $parts " == *" wire "* ]]; then
         rm -rf "$work/wire-$v"
         project "$work/wire-$v" "$core" "${wire[@]}"
-        cp "$repo/harness/wire-codec/Main.gren" "$work/wire-$v/src/"
+        cp "$repo/harness/wire-codec/Main.geng" "$work/wire-$v/src/"
         build "$work/wire-$v" Main "$core"
     fi
 
@@ -85,10 +85,10 @@ for v in kernel built; do
     fi
 done
 
-# What `fmt --check` reads: every `.gren` under `core`'s own src, which is the
+# What `fmt --check` reads: every `.geng` under `core`'s own src, which is the
 # same input for both columns.
 sources=()
-while IFS= read -r f; do sources+=("$f"); done < <(find "$repo/vendor/gren-lang/core/src" -name '*.gren' | sort)
+while IFS= read -r f; do sources+=("$f"); done < <(find "$repo/vendor/gren-lang/core/src" -name '*.geng' | sort)
 echo "fmt inputs: ${#sources[@]} modules"
 
 inputs="$work/inputs"
@@ -122,8 +122,8 @@ if [[ " $parts " == *" fmt "* ]]; then
     # `--check` only names the files that would change, so each build also
     # formats its own copy of those sources for real and the two trees are
     # compared. That is the formatter's whole output, not its verdict.
-    # The whole `src` tree is copied, not the flat list: `Bytes/Decode.gren` and
-    # `Json/Decode.gren` share a basename, and a directory is what `fmt`
+    # The whole `src` tree is copied, not the flat list: `Bytes/Decode.geng` and
+    # `Json/Decode.geng` share a basename, and a directory is what `fmt`
     # recurses into.
     for v in kernel built; do
         rm -rf "$diff/fmt-out-$v"
@@ -131,7 +131,7 @@ if [[ " $parts " == *" fmt "* ]]; then
         (cd "$work/fmt-$v" && GENG_BIN="$GENG_BIN" node app fmt "$diff/fmt-out-$v") \
             > "$diff/fmt-write.$v" 2>&1 || true
     done
-    echo "fmt output: $(find "$diff/fmt-out-built" -name '*.gren' | xargs cat | wc -l) lines over $(find "$diff/fmt-out-built" -name '*.gren' | wc -l) modules"
+    echo "fmt output: $(find "$diff/fmt-out-built" -name '*.geng' | xargs cat | wc -l) lines over $(find "$diff/fmt-out-built" -name '*.geng' | wc -l) modules"
     if diff -r "$diff/fmt-out-kernel" "$diff/fmt-out-built" > "$diff/fmt-out.diff" 2>&1
     then echo "fmt output: identical"
     else echo "fmt output: DIFFER"; head -20 "$diff/fmt-out.diff"; fi

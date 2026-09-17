@@ -2,7 +2,7 @@
 """Write JSONTestSuite's test_parsing directory into the corpus as Gren source.
 
 `docs/m1b-json.md` §O8 step 4, §O14. Every file a Gren `String` can hold becomes
-one row of `src/Suite.gren`, written identically into each case that reads it:
+one row of `src/Suite.geng`, written identically into each case that reads it:
 
     corpus/accept/json-test-suite           verdicts and re-encoded values
     corpus/accept/json-test-suite-messages  what each refusal says (D217)
@@ -98,7 +98,7 @@ def main():
     module += "cases =\n    [ " + "\n    , ".join(rows) + "\n    ]\n"
 
     for case in CASES:
-        with open(os.path.join(ROOT, "corpus", "accept", case, "src", "Suite.gren"), "w") as out:
+        with open(os.path.join(ROOT, "corpus", "accept", case, "src", "Suite.geng"), "w") as out:
             out.write(module)
 
     print(f"{len(rows)} files written, {len(skipped)} left out")

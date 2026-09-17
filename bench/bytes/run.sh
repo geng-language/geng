@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # `Bytes` as built against `Bytes` as the kernel was (docs/m1b-bytes-prim.md
-# §BY14): src/Bench.gren and harness/wire-codec built against `core` as it is,
+# §BY14): src/Bench.geng and harness/wire-codec built against `core` as it is,
 # and against a worktree of `core` at 73cb621, the last commit with Bytes.js, at
 # .harness-work/core-kernel. Both builds use today's compiler, so both have the
 # float bits primitives' shared buffer (§BY10). Each timing is ROUNDS runs, one
@@ -49,9 +49,9 @@ for v in kernel built; do
     core="$repo/vendor/gren-lang/core"; [ $v = kernel ] && core="$kernel"
     rm -rf "$work/micro-$v" "$work/wire-$v"
     project "$work/micro-$v" "$core"
-    cp "$here/src/Bench.gren" "$work/micro-$v/src/"
+    cp "$here/src/Bench.geng" "$work/micro-$v/src/"
     project "$work/wire-$v" "$core" "${wire[@]}"
-    cp "$repo/harness/wire-codec/Main.gren" "$work/wire-$v/src/"
+    cp "$repo/harness/wire-codec/Main.geng" "$work/wire-$v/src/"
     (cd "$work/micro-$v" && GENG_CORE="$core" node "$app" make Bench --optimize --output=app > build.log 2>&1) || { cat "$work/micro-$v/build.log"; exit 1; }
     (cd "$work/wire-$v" && GENG_CORE="$core" node "$app" make Main --optimize --output=app > build.log 2>&1) || { cat "$work/wire-$v/build.log"; exit 1; }
 done

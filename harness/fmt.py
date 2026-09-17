@@ -182,14 +182,14 @@ def mirror(dest: Path) -> dict[str, Path]:
 
 
 def sources(roots: dict[str, Path]) -> list[tuple[str, Path]]:
-    """Every `.gren` *file* under the mirrors.
+    """Every `.geng` *file* under the mirrors.
 
     `is_file` is not a formality: a bench directory has a `.gren/` build cache
-    in it, which `rglob("*.gren")` matches as happily as a module.
+    in it, which `rglob("*.geng")` matches as happily as a module.
     """
     found = []
     for tree in TREES:
-        for f in sorted(roots[tree].rglob("*.gren")):
+        for f in sorted(roots[tree].rglob("*.geng")):
             if f.is_file():
                 found.append((tree, f))
     return found

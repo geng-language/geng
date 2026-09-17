@@ -8,7 +8,7 @@ behaving the way JavaScript specifies. D239 moves them into Geng, so they have
 to be written down first, against the kernel, while it is still the oracle.
 
 The two sides of the case come from one table of rows, and they are computed
-twice: the `.gren` side is a call into `core`, and `expected.txt` is this
+twice: the `.geng` side is a call into `core`, and `expected.txt` is this
 script's own implementation of the rule (D68 — an expected output is authored,
 never captured). A row where the two disagree is either a wrong rule here or a
 defect there, and both have happened.
@@ -297,7 +297,7 @@ def render() -> tuple[str, str]:
 def main() -> int:
     source, expected = render()
     check = "--check" in sys.argv
-    files = {CASE / "src" / "Case.gren": source, CASE / "expected.txt": expected}
+    files = {CASE / "src" / "Case.geng": source, CASE / "expected.txt": expected}
     stale = [p for p, text in files.items() if not p.exists() or p.read_text() != text]
     if check:
         for p in stale:

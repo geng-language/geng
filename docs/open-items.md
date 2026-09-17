@@ -4203,7 +4203,7 @@ referenced rather than repeated.
       name `Platform`, which the fork has no more. No gate runs any of them.
       Answered when the packages are extracted (D174 step 2), together with the
       two suite items above and the port of `gren-lang/test`.
-- [ ] **The manifest and package identity** (D174 step 2, with step 3's
+- [x] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two
       outline readers need TOML: `builder/src/Gren/Outline.hs` and
@@ -4245,7 +4245,10 @@ referenced rather than repeated.
       targets its externs serve, checked wherever its Core is in hand (Gilbert,
       D318); an application's is checked against every module the build is
       made of before any backend runs; and a package may declare any of D24's
-      runtimes, checked on the hierarchy. Next is 5e, `.geng`.*
+      runtimes, checked on the hierarchy.* *__5e is built__ (§MF10,
+      2026-09-17, D323–D324): Geng source is `.geng`, 542 files renamed, and a
+      `gren.json` project, which only stock builds, keeps `.gren`, which
+      narrows D301 for the formatter's fixtures. Item 5 is done.*
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either". *The ports are __done__

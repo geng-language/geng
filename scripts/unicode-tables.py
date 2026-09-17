@@ -975,13 +975,13 @@ def modules() -> tuple[str, dict[Path, str]]:
     case, expected = grapheme_case(files["auxiliary/GraphemeBreakTest.txt"])
     letters = letter_ranges(cat_runs)
     return version, {
-        CORE / "Unicode.gren": version_module(version),
-        CORE / "Unicode" / "Tables.gren": tables_module(
+        CORE / "Unicode.geng": version_module(version),
+        CORE / "Unicode" / "Tables.geng": tables_module(
             version, ws, upper_runs, upper_multi, lower_runs, lower_multi, np, gr, hangul
         ),
-        COMMON / "Compiler" / "Parse" / "Letters.gren": letters_module(version, letters),
+        COMMON / "Compiler" / "Parse" / "Letters.geng": letters_module(version, letters),
         HASKELL / "Parse" / "Letters.hs": haskell_letters_module(version, letters),
-        CASE / "src" / "Case.gren": case,
+        CASE / "src" / "Case.geng": case,
         CASE / "expected.txt": expected,
     }
 

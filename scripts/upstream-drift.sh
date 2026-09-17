@@ -23,7 +23,7 @@
 # Usage:
 #   scripts/upstream-drift.sh                 every checkout, unseen commits
 #   scripts/upstream-drift.sh core node       only these checkouts
-#   scripts/upstream-drift.sh --path src/Crypto.gren --path src/Gren/Kernel core
+#   scripts/upstream-drift.sh --path src/Crypto.geng --path src/Gren/Kernel core
 #                                             only commits touching these paths
 #   scripts/upstream-drift.sh --all           seen commits too, with their note
 #   scripts/upstream-drift.sh --no-fetch      use the last fetch

@@ -78,8 +78,8 @@ def build(run) -> Path:
         shutil.rmtree(WORK)
     (WORK / "src" / "Harness").mkdir(parents=True)
     target.write_manifest(WORK)
-    (WORK / "src" / "Case.gren").write_text(CASE)
-    (WORK / "src" / "Harness" / "Runner.gren").write_text(run.JS_RUNNER)
+    (WORK / "src" / "Case.geng").write_text(CASE)
+    (WORK / "src" / "Harness" / "Runner.geng").write_text(run.JS_RUNNER)
 
     env = target.env()
     env["GENG_DEP_ERRORS"] = "1"

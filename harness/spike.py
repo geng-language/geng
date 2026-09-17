@@ -9,7 +9,7 @@ One spike program per thing `DESIGN.md` D22 named -- "ints, floats, records,
 custom types, closures, one trampoline" -- laid out the way
 `harness/core-golden/probe/` already is:
 
-    spike/<name>/src/<Module>.gren     a module exposing `answer`
+    spike/<name>/src/<Module>.geng     a module exposing `answer`
     spike/<name>/expected              the value a human wrote
     spike/<name>/divergence            why geng-hs cannot agree, if it cannot
 
@@ -91,7 +91,7 @@ class Program:
     def __init__(self, name: str) -> None:
         self.name = name
         self.dir = SPIKE / name
-        modules = sorted((self.dir / "src").glob("*.gren"))
+        modules = sorted((self.dir / "src").glob("*.geng"))
         if len(modules) != 1:
             raise SystemExit(
                 f"spike {name}: expected exactly one module in src/, "
@@ -141,7 +141,7 @@ def answer_type(program: Program) -> str:
     but the JS runner needs it to pick a `String.from*`, and reading the
     annotation is enough for the seven programs the spike has.
     """
-    text = (program.dir / "src" / f"{program.module}.gren").read_text()
+    text = (program.dir / "src" / f"{program.module}.geng").read_text()
     match = re.search(r"^answer\s*:\s*(\w+)", text, re.MULTILINE)
     return match.group(1) if match else "Int"
 
@@ -176,7 +176,7 @@ class Runner:
         shutil.copytree(program.dir / "src", src)
         runner = src / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
-        (runner / "Runner.gren").write_text(
+        (runner / "Runner.geng").write_text(
             JS_RUNNER.format(module=program.module, render=render_for(program))
         )
 

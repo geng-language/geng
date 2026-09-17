@@ -16,7 +16,7 @@ are inherited from a container rather than written down. So this pins the bytes.
 What it holds, under `harness/core-golden/`:
 
     accept/<case>/<Module>.core   one file per module of each corpus accept case
-    probe/<name>/src/*.gren       programs written only to pin a Core shape
+    probe/<name>/src/*.geng       programs written only to pin a Core shape
     probe/<name>/<Module>.core    their Core
     link/<case>.txt               what linking that case's program reaches, and
                                   what it refers to that Core cannot supply yet
@@ -149,7 +149,7 @@ def collect(harness, corpus: Path = None, probe_src: Path = None) -> list[Item]:
             src = probe_src / probe.name / "src"
             if not src.is_dir():
                 continue
-            modules = sorted(src.glob("*.gren"))
+            modules = sorted(src.glob("*.geng"))
             if len(modules) != 1:
                 raise SystemExit(
                     f"probe {probe.name}: expected exactly one module in src/, "
@@ -180,7 +180,7 @@ class Runner:
         if src.exists():
             shutil.rmtree(src)
         src.mkdir(parents=True)
-        (src / f"{root}.gren").write_text(text)
+        (src / f"{root}.geng").write_text(text)
         self.run(root, dump)
 
     def compile_item(self, item: Item, dump: Path) -> None:
@@ -202,7 +202,7 @@ class Runner:
             return
         runner = self.dir / "src" / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
-        (runner / "Runner.gren").write_text(self.harness.runner_source(item.shape, item.meta))
+        (runner / "Runner.geng").write_text(self.harness.runner_source(item.shape, item.meta))
         self.run("Harness.Runner", dump, program, output="app", link=link)
 
     def stage(self, item: Item) -> None:

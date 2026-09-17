@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write src/Suite.gren from JSONTestSuite's test_parsing directory.
+"""Write src/Suite.geng from JSONTestSuite's test_parsing directory.
 
 docs/m1b-json.md §O5. Every file a Gren String literal can hold becomes one
 row. Three kinds cannot, and are listed on stdout instead of written:
@@ -49,7 +49,7 @@ def main():
         )
         rows.append(f'{{ name = "{name}", text = "{literal}" }}')
 
-    with open(os.path.join(HERE, "src", "Suite.gren"), "w") as out:
+    with open(os.path.join(HERE, "src", "Suite.geng"), "w") as out:
         out.write("module Suite exposing (cases)\n\n\n")
         out.write("cases : Array { name : String, text : String }\n")
         out.write("cases =\n    [ " + "\n    , ".join(rows) + "\n    ]\n")

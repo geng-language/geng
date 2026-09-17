@@ -130,7 +130,7 @@ def warm(target, work: Path, timeout: int) -> None:
     stock downloads a `gren-lang/core` that a `local:` path does not. This is
     `run.py`'s `Workspace.warm` for the same reason it has one.
     """
-    warm_module = work / "src" / "Warm.gren"
+    warm_module = work / "src" / f"Warm.{target.extension}"
     warm_module.write_text("module Warm exposing (x)\n\n\nx : Int\nx =\n    0\n")
     try:
         subprocess.run(
@@ -155,6 +155,10 @@ def transcript(target, session: Session, timeout: int) -> str:
     src = work / "src"
     if session.src():
         shutil.copytree(session.src(), src)
+        # The session's modules are `.geng` on disk; each target reads its own
+        # extension (D301).
+        for path in list(src.rglob("*.geng")):
+            path.rename(path.with_suffix("." + target.extension))
     else:
         src.mkdir()
 

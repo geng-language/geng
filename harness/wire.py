@@ -51,7 +51,7 @@ Six checks, and two of them are reports rather than pass/fail:
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
      gate 1, §Q18, §Q19). A third codec, the one `geng protobuf` writes from
      `v5.proto`, and `Geng.Core.Wire.read` over it, both in
-     `packages/core-wire`, compiled with `harness/wire-codec/Main.gren` on
+     `packages/core-wire`, compiled with `harness/wire-codec/Main.geng` on
      `geng-hs`. Every distinct module must decode, encode back to the same
      bytes, pass `canonical` and be read; each file of check 3 must get the
      three answers `GENG_SAYS` authors for it. `canonical` accepts the files
@@ -1240,7 +1240,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
 
 
 # What the Geng reader says about each of check 3's files: `PLAIN | STRICT |
-# READ`, as `harness/wire-codec/Main.gren` prints them. Authored before the
+# READ`, as `harness/wire-codec/Main.geng` prints them. Authored before the
 # program first ran (D68).
 #
 # PLAIN and STRICT follow §Q2's table of which layer refuses what (§Q18): the
@@ -1339,7 +1339,7 @@ class Compiler:
         if case.shape != "main":
             runner = src / "Harness"
             runner.mkdir(parents=True, exist_ok=True)
-            (runner / "Runner.gren").write_text(self.harness.runner_source(case.shape, case.meta))
+            (runner / "Runner.geng").write_text(self.harness.runner_source(case.shape, case.meta))
 
         env = dict(self.env)
         env["GENG_DUMP_WIRE"] = str(out)
@@ -1368,7 +1368,7 @@ def build_codec(harness) -> Path:
     # would be compiled into every case's workspace and its two modules into
     # `core-golden.py`'s `deps.sha256`, for a package no corpus case imports.
     target.write_manifest(project, {"github.com/geng-language/core-wire": REPO / "packages" / "core-wire"})
-    shutil.copyfile(CODEC / "Main.gren", project / "src" / "Main.gren")
+    shutil.copyfile(CODEC / "Main.geng", project / "src" / "Main.geng")
     cmd = target.compile_cmd("Main", "app")
     proc = subprocess.run(cmd, cwd=project, env=target.env(), capture_output=True, timeout=900)
     if proc.returncode != 0:

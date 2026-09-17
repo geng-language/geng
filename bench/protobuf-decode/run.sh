@@ -2,7 +2,7 @@
 # Build three variants of Main -- nothing, `decode` only, `canonical` only --
 # each with --optimize, and time each three times. `./run.sh <label>` labels the
 # lines. The builds go to a temporary directory, not beside the source, because
-# `harness/fmt.py` formats every `.gren` file under `bench/`.
+# `harness/fmt.py` formats every `.geng` file under `bench/`.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -16,8 +16,8 @@ cd "$here"
 for variant in "none 0 0" "decode $rounds 0" "canonical 0 $rounds"; do
     set -- $variant
     mkdir -p "$build/$1/src"
-    sed -e "s/DECODE/$2/" -e "s/CANONICAL/$3/" src/Main.gren >"$build/$1/src/Main.gren"
-    cp "$repo/corpus/accept/protobuf-messages/src/Demo.gren" "$build/$1/src/"
+    sed -e "s/DECODE/$2/" -e "s/CANONICAL/$3/" src/Main.geng >"$build/$1/src/Main.geng"
+    cp "$repo/corpus/accept/protobuf-messages/src/Demo.geng" "$build/$1/src/"
     sed -e '/^source-directories = /d' -e "s#path = \"../../#path = \"$repo/#g" geng.toml >"$build/$1/geng.toml"
     (cd "$build/$1" && node "$repo/vendor/gren-lang/compiler/app" make Main --optimize --output="../app-$1" >/dev/null)
 done

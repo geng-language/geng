@@ -330,6 +330,10 @@ class Target:
     # passing: the corpus is written against the specification, and most of the
     # specification does not exist yet.
     features: set[str] = field(default_factory=set)
+    # The source file extension this target's compiler reads. The corpus is
+    # `.geng` on disk, and a workspace names each copied source for its target
+    # (D301, `m1b-manifest.md` §MF10).
+    extension: str = "geng"
 
     def available(self) -> str | None:
         """None if runnable, else why not."""
@@ -463,6 +467,7 @@ class StockGren(GrenJsTarget):
             name="stock-gren",
             description="published gren 0.6.6 (devbox) -> JS -> node",
             features=set(),
+            extension="gren",
         )
 
     def available(self) -> str | None:
@@ -948,7 +953,7 @@ class Workspace:
         """
         src = self.dir / "src"
         src.mkdir(exist_ok=True)
-        (src / "Warm.gren").write_text(
+        (src / f"Warm.{self.target.extension}").write_text(
             "module Warm exposing (x)\n\n\nx : Int\nx =\n    0\n"
         )
         try:
@@ -961,12 +966,15 @@ class Workspace:
         if src.exists():
             shutil.rmtree(src)
         shutil.copytree(case.path / "src", src)
+        if self.target.extension != "geng":
+            for path in list(src.rglob("*.geng")):
+                path.rename(path.with_suffix("." + self.target.extension))
         app = self.dir / "app"
         if app.exists():
             app.unlink()
         if case.kind == "accept" and case.shape != "main":
             (src / "Harness").mkdir(parents=True, exist_ok=True)
-            (src / "Harness" / "Runner.gren").write_text(self.target.runner(case))
+            (src / "Harness" / f"Runner.{self.target.extension}").write_text(self.target.runner(case))
 
     def sh(self, cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
         # Bytes, not text: Python's universal-newline translation would turn
@@ -1081,6 +1089,11 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # workspace happened to have cached is not part of the refusal, so the
     # count is left out of both sides (`reject/extern-no-implementation`).
     got = drop_compiled_count(normalize(proc.stderr + "\n" + proc.stdout))
+    # The workspace named the case's sources for the target (D324), so a path in
+    # a report says the target's extension. That name is the harness's, and a
+    # recording shared with stock holds the corpus's: `src/Main.geng`.
+    if ws.target.extension != "geng":
+        got = re.sub(r"(src/[\w/]+)\." + ws.target.extension + r"\b", r"\1.geng", got)
     want = drop_compiled_count(normalize(case.expected()))
     if got == want:
         return Result(case, ws.target.name, PASS)

@@ -161,10 +161,10 @@ class Project:
         if case.shape != "main":
             runner = self.src / "Harness"
             runner.mkdir(parents=True, exist_ok=True)
-            (runner / "Runner.gren").write_text(self.harness.runner_source(case.shape, case.meta))
+            (runner / "Runner.geng").write_text(self.harness.runner_source(case.shape, case.meta))
 
     def write(self, module: str, text: str) -> None:
-        path = self.src / f"{module}.gren"
+        path = self.src / f"{module}.geng"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
@@ -314,7 +314,7 @@ def check_case(project: Project, case, verbose: bool) -> list[str]:
         problems.append("the warm build's program printed something else")
 
     # 4.
-    for path in sorted(project.src.rglob("*.gren")):
+    for path in sorted(project.src.rglob("*.geng")):
         path.touch()
     touched = project.build(case.entry_module, "app")
     if touched:
@@ -324,7 +324,7 @@ def check_case(project: Project, case, verbose: bool) -> list[str]:
     # was added to must be recompiled -- its interface cannot have moved, so
     # nothing that imports it may be.
     root = case.root_module
-    target = project.src / f"{root}.gren"
+    target = project.src / f"{root}.geng"
     target.write_text(target.read_text() + "\n\n-- harness/cache.py was here\n")
     edited = project.build(case.entry_module, "app")
     if edited != {root}:
@@ -582,7 +582,7 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
     shutil.rmtree(lib, ignore_errors=True)
     (lib / "src").mkdir(parents=True)
     (lib / "geng.toml").write_text(WIDGET_MANIFEST)
-    (lib / "src" / "Widget.gren").write_text(WIDGET.format(text="one"))
+    (lib / "src" / "Widget.geng").write_text(WIDGET.format(text="one"))
 
     project = Project(harness, "local-app", {"example.com/acme/widget": lib})
     project.src.mkdir(parents=True, exist_ok=True)
@@ -599,7 +599,7 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
     if again:
         problems.append(f"a warm build recompiled {', '.join(sorted(again)[:5])}")
 
-    (lib / "src" / "Widget.gren").write_text(WIDGET.format(text="two"))
+    (lib / "src" / "Widget.geng").write_text(WIDGET.format(text="two"))
     edited = project.build("User", "app")
     if verbose:
         print(f"           editing the local package lowered: {', '.join(sorted(edited))}")

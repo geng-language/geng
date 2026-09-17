@@ -299,7 +299,8 @@ binds `+` to `addInt`.
    languages. *5b–5d built 2026-09-17 (`m1b-manifest.md` §MF7–§MF9): `target`
    is derived from each module's externs and checked, and `runtime` on D24's
    hierarchy.*
-3. **The file extension decided with step 2.**
+3. **The file extension decided with step 2.** *Built 2026-09-17 as 5e
+   (§MF10): Geng source is `.geng`.*
 
 The Haskell compiler's internals keep their names, because M4 retires them.
 

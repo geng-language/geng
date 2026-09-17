@@ -188,7 +188,7 @@ Six checks, and two of them are reports rather than pass/fail:
 - **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q18,
   §Q19). A third codec, the module `geng protobuf` writes from `v5.proto`, and
   `Geng.Core.Wire.read` over it, both in `packages/core-wire`, compiled with
-  `harness/wire-codec/Main.gren`. Every distinct module must decode, encode
+  `harness/wire-codec/Main.geng`. Every distinct module must decode, encode
   back to the same bytes, pass `canonical` and be read. Each malformed file must
   get the three answers `GENG_SAYS` authors for it: `canonical` refuses what
   breaks a protobuf rule (§Q2's split), and `read` refuses every one, the
@@ -398,13 +398,13 @@ target's rather than from `PROJECT_SHELL` directly.
 ```
 corpus/accept/<name>/
     case.json          metadata (see below)
-    src/Case.gren      module Case exposing (results), or (run) — see `shape`
+    src/Case.geng      module Case exposing (results), or (run) — see `shape`
     expected.txt       the specified output, authored by hand
     divergence.txt     optional: what named targets do instead, and why
 
 corpus/reject/<name>/
     case.json
-    src/Main.gren      must fail to compile
+    src/Main.geng      must fail to compile
     expected.txt       the compiler's error, for the compilers named in case.json
 ```
 
@@ -479,7 +479,7 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `application` | keys set in the case project's `[application]` table on a fork target, verbatim: `{"target": "beam"}`. The case gets a project of its own, as `packages` does. `reject/application-target-mismatch` is the first (`docs/m1b-manifest.md` §MF9). |
 | `root-module` | Default `Case` for accept, `Main` for reject. |
 | `stderr-first-line` | accept only: the program's specified outcome is a crash with this first line of stderr, after the output `expected.txt` holds, and with the exit code `exit` gives (default `0`; a `geng-*` target exits `1` from any crash since D257, and stock exits `0` from one it catches, compiler#385). `accept/ffi-arity-mismatch` is the first, since F1 checks a `js` extern's arity when the program loads. |
-| `error-recorded-for` | reject only: targets whose error text `expected.txt` records. |
+| `error-recorded-for` | reject only: targets whose error text `expected.txt` records. A case's sources are `.geng` and a workspace renames them for a target that reads `.gren`, so a source path in a report is compared as `.geng` (`docs/m1b-manifest.md` §MF10, D324). |
 | `parses` | reject only: `false` when the case is refused by the **parser**, so `fmt.py` expects its source not to parse. |
 | `generated-by` | the script that writes this case's `src/` and `expected.txt`, for a case generated from a specification file rather than written. `accept/graphemes` is the only one: `scripts/unicode-tables.py` reads the pinned `GraphemeBreakTest.txt` and writes both halves, so the case is the conformance suite rather than a reading of it (`docs/m1b-str.md` §T19.2). It is not a D68 exception — nothing is captured from a run — and `--check` on that script is what says the case still matches the file. |
 
