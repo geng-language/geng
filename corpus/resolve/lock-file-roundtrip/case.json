@@ -1,0 +1,19 @@
+{
+    "title": "geng.lock is written the same from an unchanged manifest, with no git at all, and a changed constraint writes it again",
+    "backs": "packaging.md K6, K8, K9; D299; m1b-manifest.md §MF8",
+    "repos": {
+        "acme/widget": { "1": ["v1.0.0"], "2": ["v1.1.0"] }
+    },
+    "steps": [
+        { "geng": ["make", "Main", "--output=/dev/null"], "exit": 0 },
+        { "lock": "lock-1.txt" },
+        { "git": "git-1.txt" },
+        { "geng": ["make", "Main", "--output=/dev/null"], "exit": 0 },
+        { "lock": "lock-1.txt" },
+        { "git": "git-2.txt" },
+        { "edit": { "file": "geng.toml", "from": "\"1.0.0 <= v < 2.0.0\"", "to": "\"1.1.0 <= v < 2.0.0\"" } },
+        { "geng": ["make", "Main", "--output=/dev/null"], "exit": 0 },
+        { "lock": "lock-2.txt" },
+        { "git": "git-3.txt" }
+    ]
+}

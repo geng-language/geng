@@ -137,7 +137,7 @@ def load_run():
 class Project:
     """A project shell that keeps its `.gren/` between builds, on purpose."""
 
-    def __init__(self, harness, name: str, shell: dict | None = None) -> None:
+    def __init__(self, harness, name: str, packages: dict[str, Path] | None = None) -> None:
         self.harness = harness
         self.target = harness.TARGETS["geng-hs"]
         self.env = dict(self.target.env())
@@ -145,9 +145,7 @@ class Project:
         self.dir = WORK / name
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True, exist_ok=True)
-        (self.dir / "gren.json").write_text(
-            json.dumps(shell or self.target.shell(), indent=4) + "\n"
-        )
+        self.target.write_manifest(self.dir, packages)
 
     @property
     def src(self) -> Path:
@@ -529,17 +527,19 @@ def check_shared_across_projects(harness, verbose: bool) -> list[str]:
 # --------------------------------------------------------------------------
 # check 9: the local dependency nobody special-cased
 
-WIDGET_OUTLINE = {
-    "type": "package",
-    "name": "example.com/acme/widget",
-    "summary": "a dependency that is a directory, not a download",
-    "license": "BSD-3-Clause",
-    "version": "1.0.0",
-    "exposed-modules": ["Widget"],
-    "gren-version": "0.6.0 <= v < 1.0.0",
-    "dependencies": {},
-    "platform": "common",
-}
+WIDGET_MANIFEST = """[package]
+name = "example.com/acme/widget"
+version = "1.0.0"
+summary = "a dependency that is a directory, not a download"
+license = "BSD-3-Clause"
+geng = "0.6.0 <= v < 1.0.0"
+
+[platform]
+runtime = "any"
+
+[modules]
+exposed = ["Widget"]
+"""
 
 WIDGET = """module Widget exposing (label)
 
@@ -567,7 +567,7 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
 
     Stock refuses to cache a project with a filesystem-path dependency at all
     (`containsLocalDeps`), because such a dependency's sources can change with
-    nothing in anyone's `gren.json` moving. D96 made that a non-question for the
+    nothing in anyone's manifest moving. D96 made that a non-question for the
     project's cache — the compiler is handed the bytes — and D101 makes it a
     non-question for the shared one, because a package's fingerprint is over its
     own sources and a local package's sources are sources.
@@ -581,12 +581,10 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
     lib = WORK / "local-lib"
     shutil.rmtree(lib, ignore_errors=True)
     (lib / "src").mkdir(parents=True)
-    (lib / "gren.json").write_text(json.dumps(WIDGET_OUTLINE, indent=4) + "\n")
+    (lib / "geng.toml").write_text(WIDGET_MANIFEST)
     (lib / "src" / "Widget.gren").write_text(WIDGET.format(text="one"))
 
-    shell = harness.TARGETS["geng-hs"].shell()
-    shell["dependencies"]["direct"]["example.com/acme/widget"] = f"local:{lib}"
-    project = Project(harness, "local-app", shell)
+    project = Project(harness, "local-app", {"example.com/acme/widget": lib})
     project.src.mkdir(parents=True, exist_ok=True)
     project.write("User", USER)
 

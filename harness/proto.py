@@ -124,7 +124,7 @@ def compile_generated(project: Path) -> str | None:
         return f"geng-hs is not available: {problem}"
     src = project / "src"
     imports = "".join(f"import {m}\n" for m in modules_under(src))
-    (project / "gren.json").write_text(json.dumps(target.shell(), indent=4) + "\n")
+    target.write_manifest(project)
     (src / "ProtoGateMain.gren").write_text(
         "module ProtoGateMain exposing (main)\n\n"
         + imports

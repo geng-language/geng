@@ -18,7 +18,7 @@ for variant in "none 0 0" "decode $rounds 0" "canonical 0 $rounds"; do
     mkdir -p "$build/$1/src"
     sed -e "s/DECODE/$2/" -e "s/CANONICAL/$3/" src/Main.gren >"$build/$1/src/Main.gren"
     cp "$repo/corpus/accept/protobuf-messages/src/Demo.gren" "$build/$1/src/"
-    sed -e 's#"src", "[^"]*"#"src"#' -e "s#local:../../#local:$repo/#g" gren.json >"$build/$1/gren.json"
+    sed -e '/^source-directories = /d' -e "s#path = \"../../#path = \"$repo/#g" geng.toml >"$build/$1/geng.toml"
     (cd "$build/$1" && node "$repo/vendor/gren-lang/compiler/app" make Main --optimize --output="../app-$1" >/dev/null)
 done
 for v in none decode canonical; do

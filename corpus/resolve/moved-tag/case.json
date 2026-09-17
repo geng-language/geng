@@ -1,0 +1,47 @@
+{
+    "title": "A tag moved after geng.lock recorded its commit is refused, naming the package and both commits",
+    "backs": "packaging.md K6, K9; m1b-manifest.md §MF8",
+    "repos": {
+        "acme/widget": {
+            "1": [
+                "v1.0.0"
+            ],
+            "2": []
+        }
+    },
+    "steps": [
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 0
+        },
+        {
+            "lock": "lock.txt"
+        },
+        {
+            "retag": {
+                "repo": "acme/widget",
+                "tag": "v1.0.0",
+                "snapshot": "2"
+            }
+        },
+        {
+            "clear-cache": true
+        },
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 1,
+            "report": "report.txt"
+        },
+        {
+            "lock": "lock.txt"
+        }
+    ]
+}

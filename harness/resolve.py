@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""Where packages come from, held to its corpus. `docs/packaging.md` K6, K9;
+`docs/m1b-manifest.md` §MF8.
+
+    ./harness/resolve.py              # every case under corpus/resolve/
+    ./harness/resolve.py -f moved -v  # the ones whose name contains "moved", with diffs
+    ./harness/resolve.py --record     # write an expectation file that is missing
+
+A resolution case is not a program, so `run.py`'s shapes do not fit it: what it
+checks is what `geng` fetched, what it wrote to `geng.lock`, and what it refused.
+Each case is a directory:
+
+    corpus/resolve/<name>/case.json     title, backs, the repositories and the steps
+    corpus/resolve/<name>/repos/<path>/<snapshot>/   a repository's tree at each commit
+    corpus/resolve/<name>/app/          the project `geng` is run in
+    corpus/resolve/<name>/config/       optional: the user's configuration directory,
+                                        `geng/config.toml` for machine-wide `[sources]`
+    corpus/resolve/<name>/*.txt         what a step compares against
+
+The repositories are made fresh for every run, one commit per snapshot in
+order, with a fixed author and fixed dates, so a commit's hash is the same on
+every machine and a lock file can be compared byte for byte. `case.json` names
+each snapshot's tags:
+
+    "repos": { "acme/widget": { "1": ["v1.0.0"], "2": ["v1.1.0"] } }
+
+They are served by a `git daemon` on a free local port, under the host
+`git.test`, which no machine resolves, so a case can only reach them through a
+`[sources]` entry. `{GIT}` in the project's `geng.toml`, or in a case's
+`config.toml`, is the daemon's URL.
+
+A step is one of:
+
+    {"geng": ["make", "Main"], "exit": 0}           run the compiler's front end
+    {"geng": [...], "exit": 1, "report": "x.txt"}    and compare what it printed
+    {"lock": "lock-1.txt"}                          geng.lock is exactly this file
+    {"file": "geng.toml", "expect": "toml-1.txt"}    a file of the project is exactly this
+    {"git": "git-1.txt"}                             the repositories git was asked
+                                                    for since the last such step
+    {"edit": {"file": "geng.toml", "from": "…", "to": "…"}}
+    {"retag": {"repo": "acme/widget", "tag": "v1.0.0", "snapshot": "2"}}
+    {"clear-cache": true}                           empty the package cache
+
+What is compared has the case's work directory written `{WORK}` and the daemon's
+URL `{GIT}`. `git` is run through a shim on `PATH` that records each `ls-remote`
+and `clone`, which is how a case says a package was found without probing, or a
+build needed no network at all.
+
+Each case gets its own package cache and configuration directory, so nothing on
+the machine and no other case can answer for it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import importlib.util
+import json
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+REPO = HERE.parent
+CORPUS = REPO / "corpus" / "resolve"
+WORK = REPO / ".harness-work" / "resolve"
+
+# A commit's hash covers its author, committer and dates, so they are fixed.
+COMMIT_ENV = {
+    "GIT_AUTHOR_NAME": "geng corpus",
+    "GIT_AUTHOR_EMAIL": "corpus@example.com",
+    "GIT_COMMITTER_NAME": "geng corpus",
+    "GIT_COMMITTER_EMAIL": "corpus@example.com",
+    "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_CONFIG_NOSYSTEM": "1",
+}
+
+GIT_SHIM = """#!/bin/sh
+case "$1" in
+  ls-remote) [ -n "$GENG_GIT_LOG" ] && printf 'ls-remote %s\\n' "$3" >> "$GENG_GIT_LOG" ;;
+  clone)
+    if [ -n "$GENG_GIT_LOG" ]; then
+      url=""; prev=""
+      for arg in "$@"; do
+        case "$prev" in
+          --branch|--depth) ;;
+          *) case "$arg" in git://*|https://*|ssh://*|file://*) url="$arg" ;; esac ;;
+        esac
+        prev="$arg"
+      done
+      printf 'clone %s\\n' "$url" >> "$GENG_GIT_LOG"
+    fi ;;
+esac
+exec REAL_GIT "$@"
+"""
+
+
+def load_harness():
+    spec = importlib.util.spec_from_file_location("run", HERE / "run.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["run"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def git(args: list[str], cwd: Path, extra: dict[str, str] | None = None) -> str:
+    env = dict(os.environ)
+    env.update(COMMIT_ENV)
+    env.update(extra or {})
+    proc = subprocess.run(["git", *args], cwd=cwd, env=env, capture_output=True, text=True)
+    if proc.returncode != 0:
+        raise RuntimeError(f"git {' '.join(args)} in {cwd}: {proc.stderr}")
+    return proc.stdout
+
+
+def make_repos(case_dir: Path, repos: dict, root: Path) -> dict[str, dict[str, str]]:
+    """Every repository, a commit per snapshot, and the commit of each snapshot."""
+    commits: dict[str, dict[str, str]] = {}
+    for repo_path, snapshots in repos.items():
+        repo = root / repo_path
+        repo.mkdir(parents=True)
+        git(["init", "--quiet", "--initial-branch=main"], repo)
+        commits[repo_path] = {}
+        for index, snapshot in enumerate(sorted(snapshots, key=int)):
+            for entry in repo.iterdir():
+                if entry.name != ".git":
+                    shutil.rmtree(entry) if entry.is_dir() else entry.unlink()
+            shutil.copytree(case_dir / "repos" / repo_path / snapshot, repo, dirs_exist_ok=True)
+            # A copy keeps the source's mtime, and two snapshots' files of the
+            # same size would look unchanged to the index, so it starts empty.
+            git(["rm", "-r", "--cached", "--quiet", "--ignore-unmatch", "."], repo)
+            git(["add", "--all"], repo)
+            date = f"2026-01-01T00:00:{index:02d}Z"
+            git(
+                ["commit", "--quiet", "--allow-empty", "-m", f"snapshot {snapshot}"],
+                repo,
+                {"GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date},
+            )
+            commits[repo_path][snapshot] = git(["rev-parse", "HEAD"], repo).strip()
+            for tag in snapshots[snapshot]:
+                git(["tag", tag], repo)
+    return commits
+
+
+def free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+class Daemon:
+    def __init__(self, root: Path) -> None:
+        self.port = free_port()
+        self.url = f"git://127.0.0.1:{self.port}/"
+        self.proc = subprocess.Popen(
+            [
+                "git", "daemon", "--reuseaddr", "--export-all", "--listen=127.0.0.1",
+                f"--port={self.port}", f"--base-path={root}", str(root),
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            with socket.socket() as s:
+                if s.connect_ex(("127.0.0.1", self.port)) == 0:
+                    return
+            time.sleep(0.05)
+        self.stop()
+        raise RuntimeError("git daemon did not start")
+
+    def stop(self) -> None:
+        self.proc.terminate()
+        try:
+            self.proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+def diff(expected: str, actual: str) -> str:
+    return "".join(
+        difflib.unified_diff(
+            expected.splitlines(keepends=True), actual.splitlines(keepends=True), "expected", "actual"
+        )
+    )
+
+
+def run_case(harness, case_dir: Path, verbose: bool, record: bool) -> list[str]:
+    meta = json.loads((case_dir / "case.json").read_text())
+    work = WORK / case_dir.name
+    shutil.rmtree(work, ignore_errors=True)
+    served = work / "repos"
+    served.mkdir(parents=True)
+    commits = make_repos(case_dir, meta.get("repos", {}), served)
+    app = work / "app"
+    shutil.copytree(case_dir / "app", app)
+
+    shim_dir = work / "bin"
+    shim_dir.mkdir()
+    shim = shim_dir / "git"
+    shim.write_text(GIT_SHIM.replace("REAL_GIT", shutil.which("git")))
+    shim.chmod(0o755)
+    git_log = work / "git.log"
+    git_log.write_text("")
+
+    target = harness.TARGETS["geng-hs"]
+    env = dict(target.env())
+    env["PATH"] = f"{shim_dir}{os.pathsep}{env.get('PATH', os.environ.get('PATH', ''))}"
+    env["XDG_CACHE_HOME"] = str(work / "cache")
+    env["XDG_CONFIG_HOME"] = str(work / "config")
+    env["GENG_HOME"] = str(harness.geng_home(REPO / ".harness-work" / "resolve-home"))
+    env["GENG_GIT_LOG"] = str(git_log)
+
+    daemon = Daemon(served)
+    problems: list[str] = []
+    try:
+        manifest = app / "geng.toml"
+        manifest.write_text(manifest.read_text().replace("{GIT}", daemon.url))
+        if (case_dir / "config").is_dir():
+            shutil.copytree(case_dir / "config", work / "config")
+            for toml in (work / "config").rglob("*.toml"):
+                toml.write_text(toml.read_text().replace("{GIT}", daemon.url))
+
+        def normal(text: str) -> str:
+            text = harness.normalize(text)
+            return text.replace(str(work), "{WORK}").replace(daemon.url, "{GIT}") + "\n"
+
+        def compare(what: str, expected_name: str, actual: str) -> None:
+            expected_file = case_dir / expected_name
+            if not expected_file.exists() and record:
+                expected_file.write_text(actual)
+                return
+            if not expected_file.exists():
+                problems.append(f"step {n}: no {expected_name}; {what} was:\n{actual}")
+                return
+            expected = expected_file.read_text()
+            if expected != actual:
+                problems.append(f"step {n}: {what} differs from {expected_name}" + (":\n" + diff(expected, actual) if verbose else ""))
+
+        for n, step in enumerate(meta["steps"], start=1):
+            if "geng" in step:
+                proc = subprocess.run(
+                    target.gren() + step["geng"],
+                    cwd=app,
+                    env=env,
+                    capture_output=True,
+                    timeout=600,
+                )
+                output = normal((proc.stdout + proc.stderr).decode("utf-8", "replace"))
+                if proc.returncode != step.get("exit", 0):
+                    problems.append(f"step {n}: exit {proc.returncode}, expected {step.get('exit', 0)}:\n{output}")
+                elif "report" in step:
+                    compare("the report", step["report"], output)
+            elif "lock" in step:
+                lock = app / "geng.lock"
+                compare("geng.lock", step["lock"], normal(lock.read_text()) if lock.exists() else "(no geng.lock)\n")
+            elif "file" in step:
+                path = app / step["file"]
+                compare(step["file"], step["expect"], normal(path.read_text()) if path.exists() else f"(no {step['file']})\n")
+            elif "git" in step:
+                compare("the git commands", step["git"], normal(git_log.read_text()) if git_log.read_text() else "(none)\n")
+                git_log.write_text("")
+            elif "edit" in step:
+                path = app / step["edit"]["file"]
+                text = path.read_text()
+                if step["edit"]["from"] not in text:
+                    problems.append(f"step {n}: {step['edit']['file']} has no {step['edit']['from']!r}")
+                    break
+                path.write_text(text.replace(step["edit"]["from"], step["edit"]["to"]))
+            elif "retag" in step:
+                retag = step["retag"]
+                git(["tag", "--force", retag["tag"], commits[retag["repo"]][retag["snapshot"]]], served / retag["repo"])
+            elif "clear-cache" in step:
+                shutil.rmtree(work / "cache", ignore_errors=True)
+            else:
+                problems.append(f"step {n}: not a step: {step}")
+            if problems:
+                break
+    finally:
+        daemon.stop()
+    return problems
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("-f", "--filter", help="only cases whose name contains this")
+    ap.add_argument("-v", "--verbose", action="store_true", help="show the diffs")
+    ap.add_argument("--record", action="store_true", help="write expectation files that do not exist yet")
+    args = ap.parse_args()
+
+    harness = load_harness()
+    why_not = harness.TARGETS["geng-hs"].available()
+    if why_not:
+        print(f"geng-hs: {why_not}")
+        return 1
+
+    failures = 0
+    checked = 0
+    for case_dir in sorted(p for p in CORPUS.iterdir() if (p / "case.json").exists()):
+        if args.filter and args.filter not in case_dir.name:
+            continue
+        checked += 1
+        try:
+            problems = run_case(harness, case_dir, args.verbose, args.record)
+        except Exception as err:  # a broken case is a failure, not a crash of the gate
+            problems = [f"{type(err).__name__}: {err}"]
+        if problems:
+            failures += 1
+            print(f"[ FAIL ] {case_dir.name}")
+            for problem in problems:
+                print("        " + problem.replace("\n", "\n        "))
+        else:
+            print(f"[  ok  ] {case_dir.name}")
+
+    print(f"\n{checked} cases: {checked - failures} pass" + (f", {failures} FAIL" if failures else ""))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

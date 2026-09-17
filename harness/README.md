@@ -234,11 +234,11 @@ that needs `Details.Local`'s build numbers. **The dependencies nobody
 recompiled**: three projects in three directories, where the second must compile
 none of the 46 dependency modules the first compiled, and the third must survive
 every file in the shared cache being overwritten with something that is not an
-artifact. **The local dependency nobody special-cased**: a `local:` package
+artifact. **The local dependency nobody special-cased**: a `[sources]` path package
 edited in place, which must recompile that package and the module importing it
 and nothing from the registry — the case stock refuses to cache at all.
 
-It takes **~55 s**, which is the slowest of the eight gates and is deliberate:
+It takes **~55 s**, which is the slowest of the gates and is deliberate:
 it builds every case twice over. There is no `--quick` subset, because each of
 the six builds is there to stop one specific wrong answer (`docs/m1a-cache.md`
 §A8).
@@ -280,10 +280,36 @@ modules, `v5.proto`'s among them, must compile together on `geng-hs`.
 ./harness/proto.py --protoc --python /tmp/geng-protoc-venv/bin/python
 ```
 
+## Where packages come from
+
+`./harness/resolve.py` is the resolver's gate (`docs/packaging.md` K6, K9;
+`docs/m1b-manifest.md` §MF8). A resolution case is not a program: what it checks
+is what `geng` fetched, what it wrote to `geng.lock`, and what it refused, over a
+sequence of builds. So it has a corpus of its own, `corpus/resolve/<name>/`:
+`case.json` with the steps, `repos/<path>/<snapshot>/` with each repository's
+tree at each commit, `app/` with the project, an optional `config/` with the
+user's `geng/config.toml`, and the `.txt` files steps compare against.
+
+Every run makes the repositories fresh, a commit per snapshot with a fixed
+author and fixed dates, so a commit hash, and with it a lock file, is the same
+on every machine. A `git daemon` on a free local port serves them under the host
+`git.test`, which nothing resolves, so a case reaches them only through a
+`[sources]` rewrite to `{GIT}`, the daemon's URL. `git` runs through a shim that
+records each `ls-remote` and `clone`, which is how a case says a package was
+found by probing, found without it, or needed no network at all. Each case has
+its own package cache (`XDG_CACHE_HOME`) and configuration (`XDG_CONFIG_HOME`),
+so the machine's are never read. `--record` writes an expectation file that is
+missing, to be read before it is committed. It takes about 12 s.
+
+```bash
+./harness/resolve.py
+./harness/resolve.py -f moved-tag -v
+```
+
 ## Running the gates together
 
-`./harness/gates.py` runs all of them at once (eight since `proto.py` joined on
-2026-09-14; the table below was measured with seven) and writes each one's output to
+`./harness/gates.py` runs all of them at once (nine since `resolve.py` joined on
+2026-09-17; the table below was measured with seven) and writes each one's output to
 `.harness-work/gates/<gate>.log`. `--build` runs `devbox run build` in the fork
 first, `-g` picks gates, and `-j` sets the workers inside each gate that takes
 them. `run.py` always had `-j`; `core-golden.py`, `fmt.py`, `wire.py` and
@@ -382,10 +408,12 @@ corpus/reject/<name>/
     expected.txt       the compiler's error, for the compilers named in case.json
 ```
 
-There is no `gren.json` in a case. The harness generates the project shell, so
-the corpus's package pins live in one place (`PROJECT_SHELL` in `run.py`) and a
-version bump is one edit rather than one edit per case. `core` is the one pin
-that varies by target, per D104 above.
+There is no manifest in a case. The harness generates the project shell, so
+the corpus's package pins live in one place and a version bump is one edit
+rather than one edit per case. `Target.manifest()` writes it: `gren.json` from
+`PROJECT_SHELL` for `stock-gren`, and a `geng.toml` for a fork target, whose
+dependencies are the tree's own packages as `[sources]` path entries, each from
+its checkout's version, and which lists no `core` (`m1b-manifest.md` §MF8).
 
 ### `accept` cases
 
@@ -446,7 +474,7 @@ than an authored answer — inventing exact error text by hand would test nothin
 | `requires` | Language features the case needs; see below. |
 | `shape` | accept only: `pure` (default) — a `results` value — or `task`, an effect that writes lines, or `main`, a case whose subject is `main` and which declares its own in `root-module` (D72, `m1b-source.md` §SO12), or `init`, a `task` that needs a `node` permission first (`Case.run : (String -> Task Never {}) -> Permission -> Task Never {}`), which the runner mints, since the runner is the application and minting is the application's (D258). |
 | `permission` | `init` only: the module whose `initialize` mints the case's permission, as `FileSystem`. A fork runner calls it in its task `main`; stock's calls it in an `Init.Task`. |
-| `packages` | packages the case holds beside its source, by identifier, each a directory relative to the case: `{"example.com/geng-corpus/sneaky": "packages/sneaky"}`. Such a case gets a project of its own with them as `local:` dependencies and `GENG_DEP_ERRORS=1`, since what it is about is a dependency. `reject/capability-in-a-dependency` is the first. |
+| `packages` | packages the case holds beside its source, by identifier, each a directory relative to the case: `{"example.com/geng-corpus/sneaky": "packages/sneaky"}`. Such a case gets a project of its own with them as path sources and `GENG_DEP_ERRORS=1`, since what it is about is a dependency. `reject/capability-in-a-dependency` is the first. |
 | `dependencies` | entries added verbatim to the case's own project's direct dependencies, for a case whose subject is the manifest itself: `{"core": "7.4.2"}`. The case gets a project of its own, as `packages` does. `reject/core-in-dependencies` is the first. |
 | `root-module` | Default `Case` for accept, `Main` for reject. |
 | `stderr-first-line` | accept only: the program's specified outcome is a crash with this first line of stderr, after the output `expected.txt` holds, and with the exit code `exit` gives (default `0`; a `geng-*` target exits `1` from any crash since D257, and stock exits `0` from one it catches, compiler#385). `accept/ffi-arity-mismatch` is the first, since F1 checks a `js` extern's arity when the program loads. |

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all eight, at the same time
+    ./harness/gates.py                    # all nine, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -53,6 +53,7 @@ GATES = {
     "wire": ["wire.py"],
     "cache": ["cache.py"],
     "proto": ["proto.py"],
+    "resolve": ["resolve.py"],
 }
 TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache"}
 

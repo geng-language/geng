@@ -1,0 +1,45 @@
+{
+    "title": "The [sources] in the user's config.toml apply to every project, a path in it is relative to the file, and a project's own entry for the same package wins",
+    "backs": "packaging.md K9; m1b-manifest.md §MF8",
+    "repos": {
+        "acme/gadget": {
+            "1": [
+                "v1.0.0"
+            ]
+        }
+    },
+    "steps": [
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 0
+        },
+        {
+            "lock": "lock-1.txt"
+        },
+        {
+            "git": "git.txt"
+        },
+        {
+            "edit": {
+                "file": "geng.toml",
+                "from": "[dependencies]",
+                "to": "[sources]\n\"git.test/acme/widget\" = { path = \"local-widget\" }\n\n[dependencies]"
+            }
+        },
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 0
+        },
+        {
+            "lock": "lock-2.txt"
+        }
+    ]
+}

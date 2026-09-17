@@ -167,9 +167,7 @@ class Runner:
         self.env = dict(self.target.env())
         self.dir = WORK
         self.dir.mkdir(parents=True, exist_ok=True)
-        (self.dir / "gren.json").write_text(
-            json.dumps(self.target.shell(), indent=4) + "\n"
-        )
+        self.target.write_manifest(self.dir)
 
     def stage(self, program: Program) -> None:
         src = self.dir / "src"

@@ -16,7 +16,7 @@
 # The survey's run, the kernel against `prototype.patch` in a worktree at
 # `.harness-work/core-arr` (§AR7), is this file as of geng-lang 0890c37.
 #
-# Since 5b (m1b-manifest.md §MF7) a `core` is named `core` in its gren.json and
+# Since 5b (m1b-manifest.md §MF7) a `core` is named `core` in its manifest and
 # reached through GENG_CORE, and the manifests here say so. The worktree at
 # 0dc32f7 still names itself `gren-lang/core`, and a compiler from after the
 # flag day refuses it: its column is a record of the measurement in §AR16, not
@@ -37,21 +37,14 @@ if [ ! -d "$kernel" ]; then
     git -C "$repo/vendor/gren-lang/core" worktree add --detach "$kernel" 0dc32f7
 fi
 
-project() { # DIR CORE EXTRA-DEPS-JSON
+project() { # DIR CORE EXTRA-PACKAGES...
     mkdir -p "$1/src"
-    python3 - "$1" "$2" "$3" "$repo" <<'EOF'
-import json, sys
-d, core, extra, repo = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), sys.argv[4]
-# `core` is not listed since 5b: it is the column's `GENG_CORE` (D297).
-direct = {"github.com/geng-language/stream": "local:" + repo + "/packages/stream",
-          "github.com/geng-language/node": "local:" + repo + "/vendor/gren-lang/node",
-          "github.com/geng-language/url": "local:" + repo + "/packages/url"}
-direct.update(extra)
-json.dump({"type": "application", "platform": "node", "source-directories": ["src"],
-           "gren-version": "0.6.6",
-           "dependencies": {"direct": direct, "indirect": {}}},
-          open(d + "/gren.json", "w"), indent=4)
-EOF
+    # `core` is not listed since 5b: it is the column's `GENG_CORE` (D297).
+    local dir="$1"; shift 2
+    python3 "$repo/bench/manifest.py" "$dir" \
+        "github.com/geng-language/stream=$repo/packages/stream" \
+        "github.com/geng-language/node=$repo/vendor/gren-lang/node" \
+        "github.com/geng-language/url=$repo/packages/url" "$@"
 }
 
 build() { # DIR MODULE CORE
@@ -62,45 +55,32 @@ out="$work/runs" && rm -rf "$out" && mkdir -p "$out"
 # The differentials are written beside the timings, not into them: median.py
 # reads every file in `$out` as a run.
 diff="$work/diff" && rm -rf "$diff" && mkdir -p "$diff"
-wire='{"github.com/geng-language/protobuf": "local:'"$repo"'/packages/protobuf", "github.com/geng-language/core-wire": "local:'"$repo"'/packages/core-wire"}'
+wire=("github.com/geng-language/protobuf=$repo/packages/protobuf" "github.com/geng-language/core-wire=$repo/packages/core-wire")
 
 for v in kernel built; do
     core="$repo/vendor/gren-lang/core"; [ $v = kernel ] && core="$kernel"
 
     if [[ " $parts " == *" micro "* ]]; then
         rm -rf "$work/micro-$v"
-        project "$work/micro-$v" "$core" '{}'
+        project "$work/micro-$v" "$core"
         cp "$here/src/Bench.gren" "$work/micro-$v/src/"
         build "$work/micro-$v" Bench "$core"
     fi
 
     if [[ " $parts " == *" wire "* ]]; then
         rm -rf "$work/wire-$v"
-        project "$work/wire-$v" "$core" "$wire"
+        project "$work/wire-$v" "$core" "${wire[@]}"
         cp "$repo/harness/wire-codec/Main.gren" "$work/wire-$v/src/"
         build "$work/wire-$v" Main "$core"
     fi
 
     # The front-end bundle: `geng fmt` is the array-heaviest program in the
     # tree (the census in §AR1), and it is built from the compiler's own
-    # `gren.json` with `core` pointed at this column's.
+    # `geng.toml` with `core` pointed at this column's.
     if [[ " $parts " == *" fmt "* ]]; then
         rm -rf "$work/fmt-$v"
         mkdir -p "$work/fmt-$v"
-        python3 - "$repo/vendor/gren-lang/compiler/gren.json" "$work/fmt-$v/gren.json" "$core" <<'EOF'
-import json, os, sys
-src, dst, core = sys.argv[1], sys.argv[2], sys.argv[3]
-base, home = os.path.dirname(src), os.path.dirname(dst)
-outline = json.load(open(src))
-# Every `local:` dependency is relative to the outline that names it, and a
-# source directory has to stay relative, so both are rewritten for the new home.
-direct = outline["dependencies"]["direct"]
-for name, where in direct.items():
-    if where.startswith("local:"):
-        direct[name] = "local:" + os.path.relpath(os.path.join(base, where[len("local:"):]), home)
-outline["source-directories"] = [os.path.relpath(os.path.join(base, d), home) for d in outline["source-directories"]]
-json.dump(outline, open(dst, "w"), indent=4)
-EOF
+        python3 "$repo/bench/manifest.py" "$work/fmt-$v" --from "$repo/vendor/gren-lang/compiler/geng.toml"
         build "$work/fmt-$v" Main "$core"
     fi
 done

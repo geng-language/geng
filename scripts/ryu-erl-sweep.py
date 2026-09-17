@@ -182,7 +182,7 @@ def build(run) -> Path:
     if WORK.exists():
         shutil.rmtree(WORK)
     (WORK / "src" / "Harness").mkdir(parents=True)
-    (WORK / "gren.json").write_text(json.dumps(target.shell(), indent=4) + "\n")
+    target.write_manifest(WORK)
     (WORK / "src" / "Case.gren").write_text(CASE)
     (WORK / "src" / "Harness" / "Runner.gren").write_text(run.JS_RUNNER)
 

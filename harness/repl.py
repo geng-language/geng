@@ -151,7 +151,7 @@ def transcript(target, session: Session, timeout: int) -> str:
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    (work / "gren.json").write_text(json.dumps(target.shell(), indent=4) + "\n")
+    target.write_manifest(work)
     src = work / "src"
     if session.src():
         shutil.copytree(session.src(), src)

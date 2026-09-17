@@ -172,9 +172,7 @@ class Runner:
             self.env["GENG_BIN"] = geng_bin
         self.dir = work / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
-        (self.dir / "gren.json").write_text(
-            json.dumps(self.target.shell(), indent=4) + "\n"
-        )
+        self.target.write_manifest(self.dir)
         self.compile_source("Warm", "module Warm exposing (x)\n\n\nx : Int\nx =\n    0\n", None)
 
     def compile_source(self, root: str, text: str, dump: Path | None) -> None:

@@ -7,7 +7,8 @@ is answered as D290: the TOML ports are `geng` branches. Checking them needs
 `gren-lang/test` ported first, which `m1b-test.md` surveys (D291). 5a is built
 (`m1b-test.md` §TS6). Gilbert took §MF4.3–§MF4.10's leanings on 2026-09-17 as
 D295–D302, so every question is answered and 5b starts from them. **5b is
-built** (§MF7, 2026-09-17, D303–D307).
+built** (§MF7, 2026-09-17, D303–D307). **5c is built** (§MF8, 2026-09-17,
+D308–D317): `geng.toml`, `geng.lock` and K9's resolver, with a gate of its own.
 
 This is the **fifth item of the M1b close-out** (`open-items.md`, "M1b close-out
 — before M2"): D174's step 2, with step 3's file-extension decision
@@ -751,3 +752,245 @@ message, and the message does not move. `Project.run` now observes those same
 three things, so the check is exactly as strict as the corpus. It also compares
 the exit status now, which it did not before.
 
+
+---
+
+## MF8 · 5c · Built
+
+5c is (B) and (C) of §MF2: `geng.toml` read with `gren-toml`, `geng.lock`, and
+all of K9's resolution (D300), with minimal version selection (D299). Built
+2026-09-17, with ten decisions of its own (§MF8.3, D308–D317). Every manifest
+the fork builds is a `geng.toml`, the tree's own packages are `[sources]` path
+entries, and a new gate holds resolution against a local git daemon.
+
+### MF8.1 · What changed
+
+**The manifest.** `compiler-node`'s `Compiler.Outline` reads `geng.toml` through
+`Toml.Decode`, refusing a key a table does not have and naming it, and keeps the
+JSON form only as what the front end hands the backend and what `geng init`
+never writes. An application is `[application]` with `geng` (a range),
+`runtime`, an optional `target` and optional `source-directories`; a package is
+`[package]`, `[platform]` and `[modules]`. Both have `[dependencies]`, ranges
+only, and `[sources]` (D308, D309). An application's `indirect` table is gone:
+what it held is the lock file's. `Outline.toToml` writes a new manifest, and
+`setDependency` and `removeDependency` edit one through `Toml.Edit`, which keeps
+the file's comments and layout (`corpus/resolve/package-commands`).
+
+**Resolution.** `compiler-common`'s `Compiler.Dependencies` was a breadth-first
+intersection of ranges that loaded each range's lower bound. It is minimal
+version selection as three pure functions: `wanted` names the versions still to
+be loaded, `select` chooses the highest version asked for and leaves out what
+only a passed-over version needed, and `check` names each range the choice
+falls outside of, with the requirement that made the choice (D310). The loading
+is `Terminal.PackageInstall`'s: a package `[sources]` pins is read from its
+directory or its commit, and any other from its git server.
+
+**Git.** `Git.gren` answers K9's three questions. The repository root comes from
+a `[sources]` entry that names one, a path element ending in `.git`, the
+well-known hosts, `geng.lock`, a root that has already answered for a shorter
+identifier, or else probing, shortest prefix first. The URL is a `[sources]`
+rewrite, or `https://` and then `ssh://` with prompts turned off. A version is
+a `v<semver>` tag at a repository's root and `path/v<semver>` below it (D312).
+A version is checked out once into the package cache, under its repository and
+commit, by cloning beside its place and renaming into it, so a checkout that
+exists is whole (D313). The per-project `gren_packages/` bundles are not written
+any more.
+
+**The lock file.** `compiler-node`'s `Compiler.Lock` reads and writes
+`geng.lock` (D311). A build writes it only when its text changes. A hosted
+entry keeps the repository and commit, a path entry the path as the manifest
+wrote it. A build with a lock and a warm cache runs no git at all
+(`lock-file-roundtrip`, step 6). A tag that names a different commit from the
+lock's is refused, whether the clone or a tag listing finds it (`moved-tag`).
+
+**The package commands.** `geng package install <id>` adds a range from the
+newest release to the next breaking one, and resolves, and writes both files
+once confirmed. `uninstall` removes the key and names the packages the project
+stops being built with. `outdated` compares each listed dependency's chosen
+version with its repository's newest tag. `init` writes a `geng.toml`. `validate`,
+`bump` and `diff` read `geng.toml` and keep their GitHub-only `ls-remote`
+(D300), with the `v` tags K7 names. `bump`'s one write is the backend's, and it
+edits the `version` line of `[package]` rather than bring TOML to Haskell
+(D314).
+
+**The backend's reports** name `geng.toml` and its tables. `Reporting/Exit.hs`'s
+five `Details` constructors nothing built, whose text was about `gren.json`'s
+hand-pinned dependencies, are deleted (D317).
+
+**The tree.** 44 `gren.json` files became `geng.toml`: 17 applications and 27
+packages and tests across this repository and ten vendored checkouts, by a
+one-off script that turned each `local:` into a `[sources]` path and each
+direct `local:` dependency into a range from its checkout's version. The
+compiler's own manifest lists `gren-toml`, `gren-bignum` and `gren-civil-time`,
+which `compiler-node` now depends on. Every application's `geng.lock` is
+committed (D316). The manifests of upstream's tests and examples, which stock
+builds against published packages, are untouched, as in 5b.
+
+Converting found that `bench/json` and its three subprojects had not listed
+`stream` since §SO21 made `node` depend on it, so the old front end would have
+refused them for a missing indirect dependency. The new resolver went looking
+for it on `github.com`. They list it now, as a path.
+
+**The harness.** `Target.manifest()` writes each target's manifest, `gren.json`
+for `stock-gren` and `geng.toml` for a fork target, whose dependencies are the
+tree's packages as `[sources]` paths, and every gate and script that wrote
+`target.shell()` as JSON calls `write_manifest`. `bench/manifest.py` writes the
+benchmarks' projects. `reject/core-in-dependencies` writes `core` as a range,
+since a manifest's dependency is one, and its recording names `geng.toml`.
+`compiler-node`'s integration tests find and parse `geng.toml`, and compare what
+`Compiler.Outline` read with the file.
+
+**The resolution gate** (D315). `harness/resolve.py` runs `corpus/resolve/`, ten
+cases that are sequences of `geng` runs against repositories it builds fresh
+each time, with fixed authors and dates so commits and lock files are the same
+on every machine, served by `git daemon` under the host `git.test`. `git` runs
+through a shim that records every `ls-remote` and `clone`. K6's seven cases for
+this checkpoint are `lock-file-roundtrip`, `multi-package-repo`,
+`multi-package-tags`, `resolve-non-github`, `moved-tag`, `sources-override` and
+`package-name-mismatch`. Three are new: `minimal-version-selection` (D299,
+D310), `package-commands`, and `machine-sources` (the user's `config.toml`).
+
+**The bootstrap.** The pre-5c front end, which reads `gren.json`, built the new
+sources while the tree still had its `gren.json` files, with the TOML packages
+added to the compiler's. The bundle that built was then run on the converted
+`geng.toml` tree and built itself byte for byte the same, 2,284,722 bytes
+against 2,078,177 before. The extra bytes were not measured by package.
+
+### MF8.2 · What `resolve.py` recorded
+
+| case | what it shows |
+|---|---|
+| `lock-file-roundtrip` | the first build probes `acme` before `acme/widget`; the second, from the lock, runs no git; raising the lower bound lists the tags without probing, since the lock has the root |
+| `multi-package-repo` | `alpha` and `beta` in `acme/tools` from one probe and one clone |
+| `multi-package-tags` | `alpha` 1.1.0 from the second commit and `beta` 2.0.0 from the first, though `beta/v2.1.0` exists |
+| `resolve-non-github` | `team/other.git/lib` found by its `.git` element with no probe; `team/sub/pkg` by three probes; with the cache emptied, the second build only clones |
+| `moved-tag` | the report names `git.test/acme/widget`, the tag and both commits, and leaves the lock as it was |
+| `sources-override` | `widget` is the path entry and is never fetched; `gadget`'s own `[sources]` entry for it, a directory that does not exist, is ignored |
+| `package-name-mismatch` | `PACKAGE NAME MISMATCH`, naming the manifest in the cache |
+| `minimal-version-selection` | `base` 1.2.0, asked for by `mid`, not the newest 1.3.0, with 1.0.0 under `[[read]]`; narrowing the application's range refuses, saying `mid` 1.0.0 asked for 1.2.0 |
+| `package-commands` | `install` adds `1.1.0 <= v < 2.0.0`, `outdated` names `gadget` 1.0.0 -> 2.0.0, `uninstall` gives back the file as it was, both comments kept |
+| `machine-sources` | `config.toml`'s rewrite reaches `gadget`, its relative path gives `widget`, and the project's own entry for `widget` wins |
+
+### MF8.3 · Decisions
+
+- **D308** — 2026-09-17. **`geng.toml`, key by key.** K3 and K8 as written,
+  with what they left open. An application's `geng` is a range, and its
+  `source-directories` default to `["src"]`. A package's `summary` is optional,
+  since K3 does not show one, and `geng package validate` still requires it.
+  `[modules] exposed` is an array, or a `[modules.exposed]` table of arrays,
+  which is how `core` groups its modules for documentation. A key a table does
+  not have is refused and named, so a misspelling is not a setting left at its
+  default. `runtime` takes D24's names, and the compiler builds for three of
+  them, `any`, `browser` and `node`, which are the platforms the backend still
+  calls `common`, `browser` and `node`; the others are refused as runtimes it
+  does not build for. `target` is read, checked against its possible values, and
+  not yet checked against anything else, which is 5d.
+- **D309** — 2026-09-17. **`[sources]`, as built.** The four shapes of K9 are
+  told apart by the value and by whether the key ends in a slash: a string under
+  a key ending in `/` rewrites that prefix of URLs and leaves the root to be
+  found; a string under any other key names that key as a repository root and
+  its URL; `{ path }` is a directory; `{ git, rev }` is a repository root and a
+  commit. The longest key that is a prefix of an identifier, a whole path
+  element at a time, applies, and a path entry keyed by a prefix finds the
+  package in the directory the rest of the identifier names. A path is relative
+  to the file that says it. `$XDG_CONFIG_HOME/geng/config.toml`, or
+  `~/.config/geng/config.toml`, holds a `[sources]` table and nothing else, and
+  a project's own entry wins over the machine's for the same key. The project
+  being built has its `[sources]` honoured whether it is an application or a
+  package, and a dependency never does. A key naming `core` is refused (D297).
+- **D310** — amends D299's detail, 2026-09-17. **Minimal version selection,
+  exactly.** The version a range asks for is its lower bound, and it has to be a
+  released tag: nothing looks for the next version up, which is Go's rule. The
+  versions loaded are every version a requirement asks for, including the
+  requirements of versions that will be passed over, so the answer does not
+  depend on the order things were loaded in; the build is then only what the
+  root reaches through the chosen versions. Upper bounds do not choose anything:
+  they are checked once the choice is made, and the report says which
+  requirement made it. A package `[sources]` pins has the version its manifest
+  says, and ranges are checked against it, which is Cargo's `[patch]` and not
+  Go's `replace`.
+- **D311** — 2026-09-17. **`geng.lock`.** `lock-version = 1`, then
+  `[[package]]` for each package the project is built with and `[[read]]` for
+  each version whose manifest was read and passed over, sorted, since a passed-
+  over version's requirements are part of the choice and its commit needs a
+  witness as much as a chosen one's. A hosted entry is `repository` and
+  `commit`, a `{ git, rev }` one adds `pinned = true`, and a path entry is the
+  path as its manifest wrote it. The lock decides nothing: it gives each
+  identifier's root, so probing happens once, and each version's commit, so a
+  moved tag is refused rather than followed. It is written only when its text
+  changes, and `core` is never in it.
+- **D312** — 2026-09-17. **Roots, transports and tags.** A root is taken, in
+  order, from a `[sources]` entry naming one, a `.git` path element, the
+  well-known hosts `github.com`, `bitbucket.org`, `codeberg.org` and `sr.ht` (the
+  first three elements), `geng.lock`, a root that already answered for a prefix
+  of the identifier, and last a probe. The third to last is equivalent to
+  probing, which would stop there too, and it makes a second package in a
+  repository cost nothing. `https://` then `ssh://git@host/path`, with
+  `GIT_TERMINAL_PROMPT=0` and, unless the user set one, `ssh -o BatchMode=yes`,
+  since nothing is at git's terminal to answer. A version is only a `v<semver>`
+  or `path/v<semver>` tag. Gren's bare `1.2.3` tags are not versions, which keeps
+  a repository's Gren releases, such as the `main` of `gren-toml`, from being
+  resolved as Geng ones (D23).
+- **D313** — 2026-09-17. **The package cache is by commit, and bundles are
+  gone.** A checkout is `packages/<root>/<commit>/` under the cache root, with
+  the root escaped as a file name is (D296), made by a clone beside it that is
+  renamed into place. A hosted package is read from its checkout, as a path
+  package is read from its directory. `gren_packages/*.pkg.gz` existed to keep
+  what a version-keyed cache could not promise was the same thing twice, which a
+  commit-keyed one does.
+- **D314** — 2026-09-17. **The backend keeps its JSON outline.** Only the front
+  end reads `geng.toml`; it hands the backend the outline in `gren.json`'s
+  shape, with an application's chosen versions as `direct` and `indirect`. The
+  backend's one write, `geng package bump`'s new version, edits the `version =`
+  line of `[package]` and says so when it cannot find one, rather than bring a
+  TOML library to Haskell (§MF1.1).
+- **D315** — 2026-09-17. **Resolution has a gate of its own**, the ninth:
+  `harness/resolve.py` over `corpus/resolve/`, against a `git daemon` and a git
+  shim, with commits made the same everywhere (§MF5 said the corpus's shapes do
+  not fit these cases).
+- **D316** — 2026-09-17. **The tree's applications commit `geng.lock`**, as K8
+  says an application does. Theirs hold only path entries, so they change when
+  a vendored package's version does.
+- **D317** — 2026-09-17. **The backend's reports name `geng.toml`**, its
+  `[modules]` table and `runtime`, and the five `Exit.Details` constructors no
+  code built are deleted, since what they said was about `gren.json`.
+
+### MF8.4 · What it was checked against, and what moved
+
+- **`cabal test`**: 391 of 391.
+- **The gates**: nine of nine, the ninth `resolve.py` with its ten cases. `run.py`
+  is 942 case-runs, as after 5b: no case was added to it, and two recordings
+  name `geng.toml` now, `reject/core-in-dependencies`'s title line and first
+  sentence and a sentence of `reject/capability-in-a-dependency`'s dependency
+  report. `core-golden`, `wire`'s reports, `spike`'s finding, `cache`, `fmt`,
+  `proto` and `repl` moved nothing: a manifest's format does not reach Core,
+  and the envelope the backend reads has the shape it had.
+- **The front end** built by the pre-5c bundle from the new sources, and by
+  itself from the converted tree, is the same bytes both times.
+- **5a's suites, again**: `gren-lang/test` 382 and 1, `gren-unit-node` 35,
+  `gren-bignum` 208, `gren-civil-time` 101, `gren-toml` 266, and the official
+  TOML runner 214, 214 and 467, each built from its `geng.toml`.
+- **`compiler-node`'s integration tests**: 10 of 10, with the two that parsed
+  `gren.json` finding and parsing `geng.toml` and comparing what was read with
+  the file's `[dependencies]` and `[sources]`.
+- **Every application in the tree** resolves with `geng package install`, which
+  is how their lock files were written. `bench/json`'s four needed `stream`
+  (§MF8.1).
+
+### MF8.5 · What 5c does not do
+
+- **Nothing first-party is published**, so `geng init`, and `geng package
+  install` of a `github.com/geng-language/` package, reach an organization with
+  no repositories. `init` cannot finish until one is. The tree never fetches.
+- **The gate speaks `git://` only.** `https://`, the `ssh://` fallback, and the
+  well-known-host table are not exercised by it, and nor are `validate`, `bump`
+  and `diff`, which need GitHub.
+- **A lock with a warm cache verifies nothing.** That is what lets a build run
+  with no network. A moved tag is found when a version is cloned or a
+  repository's tags are listed, and not before.
+- **A machine-wide path source puts an absolute path in `geng.lock`**, which is
+  the machine's (`machine-sources`).
+- **`Compiler.Package`'s bundle functions** have no caller in the front end
+  now. They are `compiler-node`'s API, and are left for whoever publishes that
+  package to keep or remove.
+- **5d** checks `runtime` and `target`, and **5e** is `.geng`.

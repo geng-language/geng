@@ -286,7 +286,8 @@ binds `+` to `addInt`.
 - **`geng protobuf`** generates Geng code from `.proto` files (D52); §2.10.
 - **Gren package compatibility ends at the fork** (D23).
 
-**Today the command is `geng`, and it still reads `gren.json`.** D174
+**Today the command is `geng`, and it reads `geng.toml`** (since 5c,
+`m1b-manifest.md` §MF8; it read `gren.json` until 2026-09-17). D174
 (`packaging.md` K10) renames the toolchain in three steps:
 
 1. **The command first** — *done 2026-09-13*: `geng`, `GENG_BIN`, `GENG_HOME`

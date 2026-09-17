@@ -10,12 +10,11 @@ here, and a piece of work usually touches both.
 
 `scripts/vendor.sh` sets the checkouts up and `scripts/push.sh` backs them up.
 `devbox run build` inside the fork checkout builds it, which the `geng-*`
-harness targets need — and it reads five vendored working trees, not one: the
-fork's `gren.json` takes `gren-lang/core`, `gren-lang/node`,
-`gren-lang/compiler-common`, `gren-lang/compiler-node` and
-`gilramir/gren-format-lib` as `local:` paths (`docs/m1a-fmt.md` §F9, §F10;
-`m1b-int.md` §I19.5 for the last of them), so a checkout sitting on `main`
-silently builds the wrong thing.
+harness targets need — and it reads vendored working trees, not one: the
+fork's `geng.toml` takes `core`, `node`, `compiler-common`, `compiler-node`,
+`gren-format-lib`, `gren-toml` and `gren-toml`'s two dependencies as `[sources]`
+paths (`docs/m1a-fmt.md` §F9, §F10; `m1b-int.md` §I19.5; `m1b-manifest.md`
+§MF8), so a checkout sitting on `main` silently builds the wrong thing.
 
 **When a dependency will not build, set `GENG_DEP_ERRORS=1`.** Without it a
 vendored package's compile error is reported as `PROBLEM BUILDING DEPENDENCIES`
@@ -94,8 +93,10 @@ observable output. `./harness/core-golden.py` pins the Core the fork emits,
 runs the Core → C spike and regenerates its finding, `./harness/wire.py`
 holds the Core wire format to C10's canonical profile with a second codec built
 from the schema, `./harness/cache.py` builds every case twice and demands
-the same bytes, and `./harness/proto.py` holds `geng protobuf`'s reader and
-generator to `corpus/proto/`. `./harness/gates.py` runs all of them at once, each into
+the same bytes, `./harness/proto.py` holds `geng protobuf`'s reader and
+generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
+`geng.lock` to `corpus/resolve/` against a local git daemon. `./harness/gates.py`
+runs all of them at once, each into
 `.harness-work/gates/<gate>.log`, in about 7.5 minutes instead of 34
 (`harness/README.md`, "Running the gates together"). A change that moves any of them without an explanation in the
 same commit is not finished.

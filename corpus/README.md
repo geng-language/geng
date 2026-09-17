@@ -18,13 +18,15 @@ against a stated stock compiler version and re-checked when that version moves.
 |---|---|
 | `reject/<name>/` | Must **fail** to compile. |
 | `accept/<name>/` | Must compile and run; output compared across every backend. |
+| `resolve/<name>/` | A sequence of `geng` runs against prepared git repositories: what was fetched, what `geng.lock` says, and what was refused (`harness/resolve.py`). |
+| `proto/` | `.proto` files for `geng protobuf` (`harness/proto.py`). |
 
 A case is source and expectations, not a project: `src/`, `case.json`,
 `expected.txt`, and an optional `divergence.txt`. The harness generates the
 project shell around it, so the package pins live in one place
 (`harness/run.py`) rather than once per case, and so an accept case's source
 stays free of any platform package — the BEAM and native targets have no
-`gren.json` to pin.
+manifest to pin.
 
 `harness/README.md` has the full layout, the `case.json` keys, and what a
 `divergence.txt` means.

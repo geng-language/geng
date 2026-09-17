@@ -4235,7 +4235,13 @@ referenced rather than repeated.
       (`Time.Posix` had no `Eq`).* *__5b is built__ (`m1b-manifest.md` §MF7,
       2026-09-17): identifiers everywhere a name reaches and toolchain `core`,
       in `gren.json`, with `url` moved into `packages/`. D296's escape was not
-      injective as written and ends its package with `$$` (D303). Next is 5c.*
+      injective as written and ends its package with `$$` (D303).* *__5c is
+      built__ (§MF8, 2026-09-17, D308–D317): every manifest the fork builds is
+      a `geng.toml` read by `gren-toml`, with `geng.lock` and all of K9's
+      resolution by minimal version selection, and `harness/resolve.py` is a
+      ninth gate over `corpus/resolve/` against a local `git daemon`. The
+      backend still receives the outline as JSON. Next are 5d, the two axes,
+      and 5e, `.geng`.*
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either". *The ports are __done__
@@ -4255,7 +4261,20 @@ referenced rather than repeated.
       packages are named flat, `github.com/geng-language/node`, where K8's
       example writes `platforms/node`. 5c's check of a name against its
       directory in its repository decides which, and renaming then moves the
-      goldens again.
+      goldens again. *5c built the check (§MF8, `PACKAGE NAME MISMATCH`): a
+      manifest's name must be the identifier it was found under. Which layout
+      the organization's repositories take is decided when the first one is
+      published, which is also what `geng init` waits for (next item).*
+- [ ] **Nothing first-party is published** (§MF8.5). `geng init` and `geng
+      package install` of a `github.com/geng-language/` package resolve against
+      an organization with no repositories, so `init` cannot finish. The tree
+      builds only from `[sources]` paths and never fetches.
+- [ ] **The resolver's network paths beyond `git://`** (§MF8.5).
+      `harness/resolve.py` serves `git://` from a local daemon, so `https://`,
+      the `ssh://` fallback and the well-known-host table are not exercised by
+      any gate, and nor are `geng package validate`, `bump` and `diff`, which
+      stay GitHub-only (D300). `bump`'s write is a line edit of `version =` in
+      `[package]` (D314).
 - [ ] **A final pre-M2 review session with Gilbert**, after every item above is
       done and before the BEAM survey starts. It is the same kind of session as
       the 2026-09-13 review (`state-of-geng.md` §6): a whole-picture status,

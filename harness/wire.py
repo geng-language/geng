@@ -1330,9 +1330,7 @@ class Compiler:
         self.dir = WORK / name
         shutil.rmtree(self.dir, ignore_errors=True)
         self.dir.mkdir(parents=True, exist_ok=True)
-        (self.dir / "gren.json").write_text(
-            json.dumps(self.target.shell(), indent=4) + "\n"
-        )
+        self.target.write_manifest(self.dir)
 
     def dump(self, case, out: Path, extra: dict[str, str] | None = None) -> None:
         src = self.dir / "src"
@@ -1369,9 +1367,7 @@ def build_codec(harness) -> Path:
     # `github.com/geng-language/core-wire` joins this shell only. In `run.py`'s `LOCAL_PACKAGES` it
     # would be compiled into every case's workspace and its two modules into
     # `core-golden.py`'s `deps.sha256`, for a package no corpus case imports.
-    shell = target.shell()
-    shell["dependencies"]["direct"]["github.com/geng-language/core-wire"] = f"local:{REPO / 'packages' / 'core-wire'}"
-    (project / "gren.json").write_text(json.dumps(shell, indent=4) + "\n")
+    target.write_manifest(project, {"github.com/geng-language/core-wire": REPO / "packages" / "core-wire"})
     shutil.copyfile(CODEC / "Main.gren", project / "src" / "Main.gren")
     cmd = target.compile_cmd("Main", "app")
     proc = subprocess.run(cmd, cwd=project, env=target.env(), capture_output=True, timeout=900)

@@ -23,6 +23,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -130,6 +131,18 @@ LOCAL_PACKAGES = {
 # The fork's shell, which names packages by identifier (D295): `node` is
 # `github.com/geng-language/node`, and `core` is not written.
 FORK_NODE_NAME = "github.com/geng-language/node"
+
+# The compilers a fork shell says it builds with: the series the fork is.
+GENG_RANGE = "0.6.0 <= v < 0.7.0"
+
+
+def from_version(package: Path) -> str:
+    """A range from a package checkout's own version to its next breaking one:
+    the dependency a project would write on that checkout."""
+    version = tomllib.loads((package / "geng.toml").read_text())["package"]["version"]
+    major, minor, _ = (int(part) for part in version.split("."))
+    upper = f"0.{minor + 1}.0" if major == 0 else f"{major + 1}.0.0"
+    return f"{version} <= v < {upper}"
 
 # The wrapper that turns a case's pure `results` into observable output. It is
 # per-runtime by construction (`DESIGN.md` §6): the BEAM and native targets
@@ -339,6 +352,37 @@ class Target:
         shell["dependencies"]["direct"]["gren-lang/core"] = self.core()
         shell["dependencies"]["direct"]["gren-lang/node"] = self.node()
         return shell
+
+    def manifest(
+        self,
+        packages: dict[str, Path] | None = None,
+        dependencies: dict[str, str] | None = None,
+    ) -> tuple[str, str]:
+        """This target's project manifest, as a file name and its text.
+
+        `packages` are packages on disk to add by name, and `dependencies`
+        entries to add verbatim. Stock Gren reads `gren.json`, and a package
+        on disk is a `local:` dependency there.
+        """
+        shell = self.shell()
+        for name, path in (packages or {}).items():
+            shell["dependencies"]["direct"][name] = f"local:{path}"
+        shell["dependencies"]["direct"].update(dependencies or {})
+        return "gren.json", json.dumps(shell, indent=4) + "\n"
+
+    def write_manifest(
+        self,
+        directory: Path,
+        packages: dict[str, Path] | None = None,
+        dependencies: dict[str, str] | None = None,
+    ) -> None:
+        """Write `manifest()` into a project directory, removing the other
+        target kind's manifest if an earlier run left one there."""
+        name, text = self.manifest(packages, dependencies)
+        for other in ("gren.json", "geng.toml"):
+            if other != name and (directory / other).exists():
+                (directory / other).unlink()
+        (directory / name).write_text(text)
 
     def compile_cmd(self, root_module: str, output: str | None) -> list[str]:
         raise NotImplementedError
@@ -560,16 +604,32 @@ class GengHaskell(GrenJsTarget):
     def node(self) -> str:
         return f"local:{FORK_NODE}"
 
-    def shell(self) -> dict:
-        """No `core`, and every package by its identifier (D295, D297)."""
-        shell = json.loads(json.dumps(PROJECT_SHELL))
-        shell["dependencies"] = {
-            "direct": {FORK_NODE_NAME: self.node()},
-            "indirect": {},
-        }
-        for name, path in LOCAL_PACKAGES.items():
-            shell["dependencies"]["direct"][name] = f"local:{path}"
-        return shell
+    def manifest(
+        self,
+        packages: dict[str, Path] | None = None,
+        dependencies: dict[str, str] | None = None,
+    ) -> tuple[str, str]:
+        """A `geng.toml`: no `core`, every package by its identifier (D295,
+        D297), and each of the tree's packages a `[sources]` path, so nothing
+        is fetched (`m1b-manifest.md` §MF8). A dependency's range starts at the
+        version its checkout's manifest has, which is the version a path source
+        builds with."""
+        on_disk = {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES, **(packages or {})}
+        lines = [
+            "[application]",
+            f'geng = "{GENG_RANGE}"',
+            'runtime = "node"',
+            "",
+            "[dependencies]",
+        ]
+        for name, path in on_disk.items():
+            lines.append(f"{json.dumps(name)} = {json.dumps(from_version(path))}")
+        for name, constraint in (dependencies or {}).items():
+            lines.append(f"{json.dumps(name)} = {json.dumps(constraint)}")
+        lines += ["", "[sources]"]
+        for name, path in on_disk.items():
+            lines.append(f"{json.dumps(name)} = {{ path = {json.dumps(str(path))} }}")
+        return "geng.toml", "\n".join(lines) + "\n"
 
 
 class GengNoPasses(GengHaskell):
@@ -752,7 +812,7 @@ class Case:
     @property
     def packages(self) -> dict[str, str]:
         """Packages the case holds beside its source, by name: a directory
-        relative to the case, added to the case's project as `local:`."""
+        relative to the case, added to the case's project as a path source."""
         return dict(self.meta.get("packages", {}))
 
     @property
@@ -869,9 +929,7 @@ class Workspace:
         self.target = target
         self.dir = WORK / target.name / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
-        (self.dir / "gren.json").write_text(
-            json.dumps(target.shell(), indent=4) + "\n"
-        )
+        target.write_manifest(self.dir)
         self.warm()
 
     def warm(self) -> None:
@@ -925,9 +983,8 @@ class PackagesWorkspace(Workspace):
     """A workspace of one case's own, for a case with packages beside its source.
 
     A case whose subject is what a *dependency* may do needs a dependency, and
-    the shared workspaces' `gren.json` is the same for every case. So such a
-    case gets a project of its own with its packages added as `local:`
-    dependencies. The packages' own dependencies are the shell's — `core` and
+    the shared workspaces' manifest is the same for every case. So such a
+    case gets a project of its own with its packages added as path sources. The packages' own dependencies are the shell's — `core` and
     `node` are the target's — and compiled dependencies are cached per machine
     (D101), so the cost is the case's own packages. `accept/*` and `reject/*`
     both may have one; `reject/capability-in-a-dependency` is the first (D258).
@@ -943,11 +1000,11 @@ class PackagesWorkspace(Workspace):
         self.target = target
         self.dir = WORK / target.name / f"packages-{case.name}"
         self.dir.mkdir(parents=True, exist_ok=True)
-        shell = target.shell()
-        for name, path in case.packages.items():
-            shell["dependencies"]["direct"][name] = f"local:{(case.path / path).resolve()}"
-        shell["dependencies"]["direct"].update(case.dependencies)
-        (self.dir / "gren.json").write_text(json.dumps(shell, indent=4) + "\n")
+        target.write_manifest(
+            self.dir,
+            {name: (case.path / path).resolve() for name, path in case.packages.items()},
+            case.dependencies,
+        )
         self.warm()
 
     def sh(self, cmd: list[str], timeout: int) -> subprocess.CompletedProcess:

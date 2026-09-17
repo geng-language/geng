@@ -1,0 +1,51 @@
+{
+    "title": "Each package is built at the highest lower bound anything asks for, not the newest release; a version read and passed over is recorded; a range the choice falls outside is refused",
+    "backs": "D299; packaging.md K8; m1b-manifest.md §MF8",
+    "repos": {
+        "acme/base": {
+            "1": [
+                "v1.0.0"
+            ],
+            "2": [
+                "v1.2.0"
+            ],
+            "3": [
+                "v1.3.0"
+            ]
+        },
+        "acme/mid": {
+            "1": [
+                "v1.0.0"
+            ]
+        }
+    },
+    "steps": [
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 0
+        },
+        {
+            "lock": "lock.txt"
+        },
+        {
+            "edit": {
+                "file": "geng.toml",
+                "from": "\"1.0.0 <= v < 2.0.0\"\n\"git.test/acme/mid\"",
+                "to": "\"1.0.0 <= v < 1.1.0\"\n\"git.test/acme/mid\""
+            }
+        },
+        {
+            "geng": [
+                "make",
+                "Main",
+                "--output=/dev/null"
+            ],
+            "exit": 1,
+            "report": "report.txt"
+        }
+    ]
+}

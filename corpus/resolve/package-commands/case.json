@@ -1,0 +1,64 @@
+{
+    "title": "geng package install adds a range from the newest release and uninstall takes it out, each editing geng.toml's text and keeping its comments; outdated names a dependency with a newer release",
+    "backs": "packaging.md K8, K9; D300; m1b-manifest.md §MF8",
+    "repos": {
+        "acme/widget": {
+            "1": [
+                "v1.0.0"
+            ],
+            "2": [
+                "v1.1.0"
+            ]
+        },
+        "acme/gadget": {
+            "1": [
+                "v1.0.0"
+            ],
+            "2": [
+                "v2.0.0"
+            ]
+        }
+    },
+    "steps": [
+        {
+            "geng": [
+                "package",
+                "install",
+                "git.test/acme/widget"
+            ],
+            "exit": 0,
+            "report": "install.txt"
+        },
+        {
+            "file": "geng.toml",
+            "expect": "toml-1.txt"
+        },
+        {
+            "lock": "lock-1.txt"
+        },
+        {
+            "geng": [
+                "package",
+                "outdated"
+            ],
+            "exit": 0,
+            "report": "outdated.txt"
+        },
+        {
+            "geng": [
+                "package",
+                "uninstall",
+                "git.test/acme/widget"
+            ],
+            "exit": 0,
+            "report": "uninstall.txt"
+        },
+        {
+            "file": "geng.toml",
+            "expect": "toml-2.txt"
+        },
+        {
+            "lock": "lock-2.txt"
+        }
+    ]
+}

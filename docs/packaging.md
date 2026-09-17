@@ -96,6 +96,12 @@ error, not a warning.
 TOML rather than JSON, per SEED.md, which also makes `gilramir/gren-toml` the
 first ported package.
 
+*As built 2026-09-17 (`m1b-manifest.md` §MF8, D308): as above, with `summary`
+optional, `[modules] exposed` an array or a `[modules.exposed]` table of arrays,
+and any key a table does not have refused by name. `runtime` accepts D24's names
+and the compiler builds for `any`, `browser` and `node`; `target` is read and
+checked against the externs in 5d.*
+
 ## K4 · The compiled package artifact — **DECIDED**
 
 A `.gengpkg` archive containing, per module:
@@ -351,6 +357,12 @@ runtime = "node"                   # chosen: a leaf or interior of D24's hierarc
   checks, so a package written for a later compiler is rejected with a
   message rather than a parse error.
 
+*As built 2026-09-17 (§MF8, D308, D311): an application also has an optional
+`source-directories`, default `["src"]`. `geng.lock` holds `[[package]]` for
+each package built and `[[read]]` for each version read and passed over, each
+with its repository and commit or its path; it is written only when its text
+changes, and a build with it and a warm cache runs no git.*
+
 Where the packages in `[dependencies]` come from is K9.
 
 ## K9 · Where packages come from — **DECIDED (D78)**
@@ -416,6 +428,17 @@ The same table in `~/.config/geng/config.toml` applies to every build on the
 machine, which is how a company points every developer at its mirror without
 touching any manifest. It is Go's `GOPRIVATE` + `replace` and Cargo's
 `[patch]` + `[source]` in one place.
+
+*As built 2026-09-17 (`m1b-manifest.md` §MF8, D309, D310, D312, D313): the
+order above, with `geng.lock`'s recorded root and any root that already answered
+for a prefix consulted before probing. A version is only a `v<semver>` or
+`<path>/v<semver>` tag, and a range's lower bound must be one (minimal version
+selection, D299). A `[sources]` string under a key ending in `/` rewrites URLs
+and leaves the root to be found; under any other key it names the root. A path
+is relative to the file that says it, and the machine's table is
+`$XDG_CONFIG_HOME/geng/config.toml`. The cache holds a checkout per repository
+and commit, and `gren_packages/` bundles are gone. `harness/resolve.py` holds all
+of it to `corpus/resolve/` against a local `git daemon`.*
 
 ### What a registry would have provided, and what replaces it
 
@@ -564,6 +587,9 @@ and `geng.lock` arrives (K8, K9, D78).
   artifact cache and every manifest the fork builds, still in `gren.json`, and
   `core` comes from beside the compiler or `GENG_CORE` and is refused where a
   manifest lists it.*
+  *5c built 2026-09-17 (§MF8, D308–D317): every manifest the fork builds is a
+  `geng.toml`, read by `gren-toml` in the front end, with `geng.lock` and all of
+  K9's resolution. The backend still receives the outline as JSON.*
 
 ### Step 3 · The file extension — **decided together with step 2**
 
@@ -622,3 +648,6 @@ editors.
   ignored (K9).
 - `corpus/reject/core-in-dependencies` — listing `core` under
   `[dependencies]` is an error saying it is toolchain-distributed (K7).
+- *2026-09-17 (`m1b-manifest.md` §MF8): the seven resolution cases above are
+  `corpus/resolve/<name>/`, without the `accept`/`reject` prefix, since they are
+  sequences of builds that `harness/resolve.py` runs rather than programs.*
