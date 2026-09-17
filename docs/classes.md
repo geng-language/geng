@@ -1008,7 +1008,7 @@ So M1b implements:
 
 and rejects **class and instance declarations** outside first-party packages
 (§8.3). "First-party" is the toolchain-distributed `core` or a package whose
-identifier begins with `github.com/geng-lang/` (`packaging.md` K7) — the same
+identifier begins with `github.com/geng-language/` (`packaging.md` K7) — the same
 shape of check `Pkg.isKernel` was, kept only until D10
 opens (`syntax.md` S1.1). When D10 opens, **the restriction simply lifts** —
 the orphan rule (D11) is the remaining piece, and it is a check on the

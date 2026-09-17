@@ -4193,7 +4193,10 @@ referenced rather than repeated.
       and 1,051 golden lines. `gren-toml`'s two dependencies do not build on
       the fork. The `github.com/geng-lang` prefix the documents assume is a
       GitHub user account nothing here records the owner of. Ten questions,
-      two of them Gilbert's alone.*
+      two of them Gilbert's alone.* *The first is answered as D289
+      (§MF6): first-party packages are `github.com/geng-language/`, an
+      organization Gilbert created on 2026-09-17. Where the ported TOML
+      packages live (§MF4.2) is still open.*
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either".

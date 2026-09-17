@@ -63,7 +63,7 @@ everywhere.
 
 ```toml
 [package]
-name    = "github.com/geng-lang/platforms/browser"   # the full identifier, host included (K7)
+name    = "github.com/geng-language/platforms/browser"   # the full identifier, host included (K7)
 version = "0.1.0"
 license = "BSD-3-Clause"
 
@@ -255,7 +255,7 @@ It is:
 
 ```toml
 [dependencies]
-"github.com/geng-lang/platforms/browser" = "1.0.0 <= v < 2.0.0"   # platforms/browser/geng.toml in that repo
+"github.com/geng-language/platforms/browser" = "1.0.0 <= v < 2.0.0"   # platforms/browser/geng.toml in that repo
 "gitlab.com/acme/tooling/argparse"       = "2.0.0 <= v < 3.0.0"   # nested GitLab group
 "git.corp.example/team/billing-proto"    = "0.4.0 <= v < 0.5.0"   # a company's own git server
 "codeberg.org/someone/toml"              = "1.0.0 <= v < 2.0.0"
@@ -276,7 +276,7 @@ The rules that follow from it:
   there is exactly one such package: **`core`**. It ships with the compiler,
   versions with the compiler, and needs no host because `@prim` (C13) ties
   it to one compiler version anyway. Every other package, first-party
-  included, is an ordinary hosted package: `github.com/geng-lang/…` resolves
+  included, is an ordinary hosted package: `github.com/geng-language/…` resolves
   exactly like `gitlab.com/acme/…`, which is D59's "no privileged packages"
   applied to distribution.
 - The `name` in a package's `geng.toml` **is** its full identifier, host
@@ -297,6 +297,11 @@ The rules that follow from it:
   `github.com/x/y` to `gitlab.com/x/y` is a new identifier. That is the cost
   Go pays too, and the `[sources]` override in K9 is the escape hatch for a
   mirror or a migration period.
+
+*Amended by D289 (`m1b-manifest.md` §MF6), 2026-09-17: the first-party
+prefix is `github.com/geng-language/`. The examples here and D59 had written
+`github.com/geng-lang/`, which on GitHub is a user account belonging to someone
+else.*
 
 Rejected: `owner/repo` with GitHub implied (above); a registry-assigned short
 name (needs the registry K9 refuses, and cannot be used before it exists);
@@ -319,7 +324,7 @@ target  = "js"                     # chosen: js | beam | native | wasm
 runtime = "node"                   # chosen: a leaf or interior of D24's hierarchy
 
 [dependencies]
-"github.com/geng-lang/platforms/node" = "1.0.0 <= v < 2.0.0"
+"github.com/geng-language/platforms/node" = "1.0.0 <= v < 2.0.0"
 "gitlab.com/acme/tooling/argparse"    = "2.0.0 <= v < 3.0.0"
 # `core` is never listed: it is toolchain-distributed and implied (K7)
 
@@ -402,7 +407,7 @@ dependency's manifest), mapping an identifier *prefix* to where to get it:
 ```toml
 [sources]
 "git.corp.example/"                    = "ssh://git@git.corp.example/"     # transport for a whole host
-"github.com/geng-lang/platforms"       = "https://mirror.corp.example/geng-platforms.git"   # a mirror; also names the root
+"github.com/geng-language/platforms"       = "https://mirror.corp.example/geng-platforms.git"   # a mirror; also names the root
 "gitlab.com/acme/tooling/argparse"     = { path = "../argparse" }         # local checkout, Cargo's `path`
 "codeberg.org/someone/toml"            = { git = "https://…/toml.git", rev = "3f2a…" }    # an untagged commit
 ```

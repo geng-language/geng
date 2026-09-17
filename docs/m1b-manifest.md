@@ -1,7 +1,9 @@
 # `geng.toml`, `core`, URL identifiers and `geng.lock`
 
 Status: **survey §MF1–§MF5, written 2026-09-16.** Nothing is built. The questions
-that block the work are §MF4, and the checkpoints are §MF3.
+that block the work are §MF4, and the checkpoints are §MF3. §MF4.1 is answered
+as D289 (§MF6): first-party packages are `github.com/geng-language/`. §MF4.2
+is still open.
 
 This is the **fifth item of the M1b close-out** (`open-items.md`, "M1b close-out
 — before M2"): D174's step 2, with step 3's file-extension decision
@@ -405,3 +407,17 @@ None of the resolution cases is a program's output, so the corpus's `accept` and
 refused, which 5c adds. The existing corpus is insulated otherwise: no case
 source names a package, and only `reject/capability-in-a-dependency` carries a
 manifest of its own.
+
+---
+
+## MF6 · Decisions
+
+- **D289** — §MF4.1, 2026-09-17. **First-party packages are
+  `github.com/geng-language/…`**, a GitHub organization Gilbert created for the
+  purpose. `geng-lang`, which K7, D59, `syntax.md` S1.1, `classes.md` §8.3 and
+  `Pkg.isFirstParty`'s comment had written, is a personal user account that is
+  not his, and organizations and users share one namespace, so the name could not
+  be taken. The documents and the comment now say `geng-language`, and K7 carries
+  the amendment. No manifest carried the old prefix, so nothing else moves. The
+  repositories stay under `github.com/gilramir/` until 5c resolves from the
+  organization.

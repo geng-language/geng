@@ -1008,7 +1008,7 @@ which is `classes.md` §8.3's gate rather than a temporary rejection — it lift
 when D10 opens, not when the next verb lands. `Pkg.isFirstParty` is the check,
 written beside `Pkg.isKernel` and asking exactly what it asks today: the two
 mean different things and part company at K7, where a first-party package is
-one whose identifier begins with `github.com/geng-lang/` and package names of
+one whose identifier begins with `github.com/geng-language/` and package names of
 that shape do not exist yet.
 
 The pieces, in the order §G19.1 forced:
