@@ -4185,6 +4185,15 @@ referenced rather than repeated.
       `compiler-node`'s `Compiler/Outline.gren`. `packages/protobuf` is the
       first package this repository publishes, named `geng/protobuf` in a
       `gren.json` for now (D183). It takes a K7 identifier at this step.
+      *Surveyed 2026-09-16 (`m1b-manifest.md`) as five checkpoints, 5a to 5e:
+      the TOML ports, identity with toolchain `core`, `geng.toml` with
+      `geng.lock` and K9's resolver, the two axes, and the extension. There is
+      one manifest reader, not two, since the backend never reads `gren.json`,
+      but the name's two parts reach the schema, JavaScript names, the cache
+      and 1,051 golden lines. `gren-toml`'s two dependencies do not build on
+      the fork. The `github.com/geng-lang` prefix the documents assume is a
+      GitHub user account nothing here records the owner of. Ten questions,
+      two of them Gilbert's alone.*
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either".

@@ -547,6 +547,13 @@ and `geng.lock` arrives (K8, K9, D78).
   subcommand in `src/Terminal/`. Each needs a TOML reader, which is D86's
   two-implementations shape for a second format; the brief counts them before
   promising the change is cheap.
+  *Measured 2026-09-16 (`m1b-manifest.md` §MF1.1): there is one reader. Only the
+  front end reads the manifest from disk, and the backend decodes the outline
+  from the JSON line the front end hands it, so the Haskell builder needs no
+  TOML at all. The cost is elsewhere: the package name's two parts reach the
+  wire schema, the generated JavaScript, the artifact cache and over a thousand
+  golden lines (§MF1.4), and the one TOML reader, `gilramir/gren-toml`, depends
+  on two packages that do not build on the fork (§MF1.6).*
 
 ### Step 3 · The file extension — **decided together with step 2**
 
