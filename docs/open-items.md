@@ -4224,7 +4224,9 @@ referenced rather than repeated.
       first (`m1b-test.md`). The first is answered as D289
       (§MF6): first-party packages are `github.com/geng-language/`, an
       organization Gilbert created on 2026-09-17. The second, where the
-      ported TOML packages live (§MF4.2), is answered as D290.* *__5a is built__ (`m1b-test.md`
+      ported TOML packages live (§MF4.2), is answered as D290.* *The
+      other eight leanings were taken as D295–D302 (§MF6, 2026-09-17), so 5b
+      starts with no open question.* *__5a is built__ (`m1b-test.md`
       §TS6, 2026-09-17): `gren-bignum` 208, `gren-civil-time` 101 and
       `gren-toml` 266 pass on the fork as on stock, and the official TOML
       runner 214, 214 and 467. Their `geng` branches are in Gilbert's own

@@ -4,7 +4,9 @@ Status: **survey §MF1–§MF5, written 2026-09-16.** Nothing is built. The ques
 that block the work are §MF4, and the checkpoints are §MF3. §MF4.1 is answered
 as D289 (§MF6): first-party packages are `github.com/geng-language/`. §MF4.2
 is answered as D290: the TOML ports are `geng` branches. Checking them needs
-`gren-lang/test` ported first, which `m1b-test.md` surveys (D291).
+`gren-lang/test` ported first, which `m1b-test.md` surveys (D291). 5a is built
+(`m1b-test.md` §TS6). Gilbert took §MF4.3–§MF4.10's leanings on 2026-09-17 as
+D295–D302, so every question is answered and 5b starts from them.
 
 This is the **fifth item of the M1b close-out** (`open-items.md`, "M1b close-out
 — before M2"): D174's step 2, with step 3's file-extension decision
@@ -436,3 +438,33 @@ manifest of its own.
   narrowed it would compile and quietly weaken every integer fuzzer. Gilbert
   chose the full port over checking with the conformance suite alone or a
   narrowed library. `m1b-test.md` is its survey.
+- **D295–D302** — §MF4.3–§MF4.10, 2026-09-17. **Gilbert took the eight
+  leanings as written**, after asking for §MF4.3 to be shown on `Toml.parse`
+  and on `github.com/geng-language/platforms/browser`, which has no
+  author/project split.
+  - **D295** (§MF4.3): the Core schema's `ModuleName` carries one `package`
+    string, `uint32 package = 4`, with fields 1 and 2 reserved. The schema stays
+    at version 5, since the artifact key fingerprints the backend. The name table
+    sorts by (package, module, name).
+  - **D296** (§MF4.4): a URL identifier enters a JavaScript or C name through an
+    injective escape. Segments are joined by `$`, and within a segment `_` is
+    `_u`, `.` is `_d` and `-` is `_h`: `$github_dcom$x$y_hz$Basics$add`, and
+    `$core$Basics$add`. 5b measures the size difference over `bench/json`
+    first, against a per-program index, and the choice holds unless that
+    measurement makes it untenable.
+  - **D297** (§MF4.5): the front end finds `core` beside its own install
+    (`$GENG_HOME/core`, or the checkout's `vendor/gren-lang/core`), and
+    `GENG_CORE` overrides it for the harness. A `[sources]` entry naming `core`
+    is refused, as listing it is.
+  - **D298** (§MF4.6): `gren-lang/url` moves into `packages/` under the
+    first-party prefix, as `stream` and `crypto` did, and `node` depends on it
+    there. The CLI's dependencies and the test runners are 5c's.
+  - **D299** (§MF4.7): resolution is minimal version selection, the highest of
+    the lower bounds that reach a package.
+  - **D300** (§MF4.8): 5c builds all of K9's resolution at once. `geng package
+    validate`, `bump` and `diff` keep GitHub-only `git ls-remote` until a
+    package is published from elsewhere.
+  - **D301** (§MF4.9): the extension is `.geng` only, in 5e, with the
+    formatter's fixtures renamed in the same checkpoint. The corpus keeps
+    `.geng` on disk, and the harness names each copied source for its target.
+  - **D302** (§MF4.10): the dead Haskell outline code goes in 5b.
