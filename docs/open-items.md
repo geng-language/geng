@@ -4223,8 +4223,8 @@ referenced rather than repeated.
       fork, whose fuzzer keeps unsigned 32-bit values in `Int`; D291 ports it
       first (`m1b-test.md`). The first is answered as D289
       (§MF6): first-party packages are `github.com/geng-language/`, an
-      organization Gilbert created on 2026-09-17. Where the ported TOML
-      packages live (§MF4.2) is still open.* *__5a is built__ (`m1b-test.md`
+      organization Gilbert created on 2026-09-17. The second, where the
+      ported TOML packages live (§MF4.2), is answered as D290.* *__5a is built__ (`m1b-test.md`
       §TS6, 2026-09-17): `gren-bignum` 208, `gren-civil-time` 101 and
       `gren-toml` 266 pass on the fork as on stock, and the official TOML
       runner 214, 214 and 467. Their `geng` branches are in Gilbert's own
@@ -4238,9 +4238,9 @@ referenced rather than repeated.
       passes 382 and 1 on the fork, as it does on stock once brought to 0.6.6,
       with choices as `UInt32` and failures shown through `inspect`, and
       `test-runner-node` runs it as a task main (D292). `core`'s suite against
-      them is not tried yet, which is what keeps this open. The two checkouts
-      have no backup repository until Gilbert creates
-      `gilramir/gren-lang-test` and `gilramir/gren-lang-test-runner-node`.*
+      them is not tried yet, which is what keeps this open. Gilbert created
+      the two backup repositories, `gilramir/gren-lang-test` and
+      `gilramir/gren-lang-test-runner-node`, on 2026-09-17 (§TS4.4).*
 - [ ] **A final pre-M2 review session with Gilbert**, after every item above is
       done and before the BEAM survey starts. It is the same kind of session as
       the 2026-09-13 review (`state-of-geng.md` §6): a whole-picture status,

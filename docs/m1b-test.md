@@ -225,7 +225,10 @@ built: the two reporting defects of §TS1.6.
 ## TS6 · Built
 
 §TS2's design was built as surveyed, with §TS4's first three leanings taken.
-The fourth question is still Gilbert's.
+The fourth is answered too: Gilbert created `github.com/gilramir/gren-lang-test`
+and `github.com/gilramir/gren-lang-test-runner-node` on 2026-09-17, both
+holding upstream's `main` at the pinned commit, and both checkouts' `gilramir`
+remotes and `vendor-pins.tsv` rows already name them.
 
 ### TS6.1 · What was measured
 
@@ -415,10 +418,6 @@ instances, since `Tick` holds a `Posix`.
 
 ### TS6.7 · What is left
 
-- **§TS4.4 is still Gilbert's:** `github.com/gilramir/gren-lang-test` and
-  `github.com/gilramir/gren-lang-test-runner-node`. Both rows are in
-  `scripts/vendor-pins.tsv`. Until the repositories exist, those two checkouts'
-  `geng` commits are on this machine only.
 - `core`'s own suite, the other half of close-out item 6, has not been tried
   against the port.
 - §TS5's script that runs all of these suites against the fork is not written.
