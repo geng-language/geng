@@ -314,10 +314,32 @@ missing, to be read before it is committed. It takes about 12 s.
 ./harness/resolve.py -f moved-tag -v
 ```
 
+## The packages' own suites
+
+`./harness/suites.py` builds each ported package's own test suite with the fork
+and runs it (`docs/m1b-test.md` §TS5, §TS7): `core`'s, `gren-lang/test`'s,
+`gren-unit-node`'s, `gren-bignum`'s, `gren-civil-time`'s with its slow probe,
+`gren-toml`'s, and the official toml-test runner against `gren-toml`. None of
+them is a corpus case, since a library's suite is its own check. What the gate
+holds is that each one builds and reports exactly the count recorded in the
+script, with nothing failing, so a suite that silently loses tests fails as
+surely as one whose tests fail. `core`'s suite stopped building at D131 and
+nothing noticed until `m1b-str.md` §T21.4 happened to try it, which is why this
+is a gate and not a script. Builds go to
+`.harness-work/suites/`. The toml-test binary is the one
+`vendor/gilramir/gren-toml/toml-test/conformance.sh` installs with `go install`,
+and the gate fails, saying so, when it is missing. It takes about 16 s on its
+own with warm caches, and took 55 s beside the other nine gates.
+
+```bash
+./harness/suites.py
+./harness/suites.py -s core -v
+```
+
 ## Running the gates together
 
-`./harness/gates.py` runs all of them at once (nine since `resolve.py` joined on
-2026-09-17; the table below was measured with seven) and writes each one's output to
+`./harness/gates.py` runs all of them at once (ten since `suites.py` joined on
+2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
 `.harness-work/gates/<gate>.log`. `--build` runs `devbox run build` in the fork
 first, `-g` picks gates, and `-j` sets the workers inside each gate that takes
 them. `run.py` always had `-j`; `core-golden.py`, `fmt.py`, `wire.py` and

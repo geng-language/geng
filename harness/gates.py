@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all nine, at the same time
+    ./harness/gates.py                    # all ten, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -44,6 +44,8 @@ FORK = REPO / "vendor" / "gren-lang" / "compiler"
 # gates that compile case after case took it when this driver was written, and
 # `spike.py` has seven programs and runs in seconds. `proto.py` runs the front
 # end once per `.proto` file and takes about ten seconds (`m1b-protobuf.md` §Q17).
+# `suites.py` builds and runs seven packages' own suites, and `-j` is how many
+# of them at once.
 GATES = {
     "run": ["run.py"],
     "core-golden": ["core-golden.py"],
@@ -54,8 +56,9 @@ GATES = {
     "cache": ["cache.py"],
     "proto": ["proto.py"],
     "resolve": ["resolve.py"],
+    "suites": ["suites.py"],
 }
-TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache"}
+TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache", "suites"}
 
 
 def last_line(path: Path) -> str:

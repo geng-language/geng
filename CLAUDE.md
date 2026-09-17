@@ -95,7 +95,9 @@ holds the Core wire format to C10's canonical profile with a second codec built
 from the schema, `./harness/cache.py` builds every case twice and demands
 the same bytes, `./harness/proto.py` holds `geng protobuf`'s reader and
 generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
-`geng.lock` to `corpus/resolve/` against a local git daemon. `./harness/gates.py`
+`geng.lock` to `corpus/resolve/` against a local git daemon, and
+`./harness/suites.py` builds the ported packages' own test suites, `core`'s among
+them, and holds each to its count. `./harness/gates.py`
 runs all of them at once, each into
 `.harness-work/gates/<gate>.log`, in about 7.5 minutes instead of 34
 (`harness/README.md`, "Running the gates together"). A change that moves any of them without an explanation in the

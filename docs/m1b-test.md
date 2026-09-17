@@ -1,7 +1,10 @@
 # `gren-lang/test` on the fork, and the packages that run on it
 
 Status: **survey §TS1–§TS5, written 2026-09-17. Built §TS6, 2026-09-17:** every
-suite in §TS1.1 passes on the fork with its stock count.
+suite in §TS1.1 passes on the fork with its stock count. **§TS7, 2026-09-17:**
+`core`'s own suite passes on the fork, 731 tests where stock's pin ran 741, each
+difference accounted for, and every suite here is the tenth gate (D327). Close-out
+item 6 is done.
 
 This is close-out item 6's first half, "Port `gren-lang/test` and
 `test-runner-node`", brought forward inside item 5's first checkpoint by D291
@@ -419,6 +422,103 @@ instances, since `Tick` holds a `Posix`.
 ### TS6.7 · What is left
 
 - `core`'s own suite, the other half of close-out item 6, has not been tried
-  against the port.
+  against the port. *Done in §TS7.*
 - §TS5's script that runs all of these suites against the fork is not written.
+  *It is `harness/suites.py`, and a gate (§TS7.4, D327).*
 - `gren-argparse`'s examples and suite are not ported (§TS6.3).
+
+---
+
+## TS7 · `core`'s own suite
+
+`core/tests` pinned published `gren-lang/test` 5.0.0, which does not build
+against the fork's `core` (`open-items.md`, found in `m1b-str.md` §T21.4). With
+§TS6's ports it is a `geng.toml` application like `gren-lang/test`'s own
+`tests/`: its dependencies are `[sources]` paths to the `geng` checkouts, its
+`geng.lock` is committed (D316), its sources are `.geng`, as D323 said
+upstream's suites would be once ported, and `Main` is a `main : Task Never {}`.
+
+### TS7.1 · What was measured
+
+| build | `core` | tests | passed | failed |
+|---|---|---|---|---|
+| stock 0.6.6, published `test` 5.0.0, `test-runner-node` 7.0.0 | the fork point, `ee36bbf` | the pin's | 741, twice | 0 |
+| the fork | `geng` | ported | 731, three runs | 0 |
+| the fork, `--optimize` | `geng` | ported | 731 | 0 |
+
+Every one of the ten is accounted for:
+
+| | tests | why |
+|---|---|---|
+| stock, at the pin | 741 | |
+| `String`'s `*Units` family | −12 | deleted with the functions (D164, `b78edb4`) |
+| `Test.Regex` | −6 | `String.Regex` left `core` (D165, `8afd694`) |
+| the parser's astral characters | +7 | added with the fix for `gren-lang/core#138` (`c887492`) |
+| `Array.Builder`'s "Cannot detect mutation with equality" | −1 | §TS7.2 |
+| `Json.Decode.int` past 32 bits | +2 | §TS7.2 |
+| the fork | **731** | |
+
+The first three were in `core/tests` before this port, and nothing had run them.
+
+### TS7.2 · What the port changed
+
+Nothing in `core` changed. The suite found no defect in the fork: every change
+is to a test, and each is one of these.
+
+- **A test written against a stock width moved to the fork's.** `String.toInt`'s
+  four rows around 2^53, added upstream with `core#135`, are the ends of `Int`'s
+  range and one past each (D2). `Json.Decode.int`'s "large int" rows decoded
+  1801439850948, which D214 refuses. They decode 2147483647 and -2147483648, and
+  two new rows keep upstream's number as a refusal. `CodeGen`'s hex literals
+  above 2^31 are `u32` literals, since what they test is that the literal is
+  emitted whole.
+- **A test that cannot be written on the fork is deleted where it stood**, with
+  a comment saying why. There is one. "Cannot detect mutation with equality"
+  compared two `Array.Builder`s with `==`. A `Builder` is the transient and has
+  no `Eq` (D240), so the mutation it guarded against cannot be observed that
+  way at all.
+- **`number` is an ordinary type variable** (D131). `CodeGen`'s four
+  annotations that used it as the magic one are `Num number =>`.
+- **An `==` at a value with no type of its own needs one.** Stock's `==` was
+  untyped, so `Expect.equal [] (Set.toArray Set.empty)` compiled, and on the
+  fork it is `AMBIGUOUS TYPE`, since the instance is chosen by the element type.
+  There are 17 such sites, in `Array`, `ArrayBuilder`, `Dict`, `Result`, `Set` and
+  `String.Parser`. Each is fixed with a signature on a `let` or a top-level
+  value. None needed an expression annotation, which the language does not
+  have. Three helpers that pass a value to `Expect.equal` gained `Eq a =>` or
+  `(Eq a, Inspect a) =>`.
+- **Renamed or moved API.** `Debug.toString` is `inspect` (D158), in eight
+  `Basics` rows and five of `String.Parser`'s failure messages. `Math.modBy` and
+  `Math.remainderBy` are `Basics`'s. `Char.fromCode` answers a `Maybe`. The runner
+  is a task main (D292).
+
+**`inspect` prints what `Debug.toString` printed** for all eight of `Basics`'
+rows, whose expected text did not change: an `Int`, the float `42.52`, a `Char`
+and its quote escapes, a `String` and its escapes, and `{ field = [0] }`.
+
+### TS7.3 · Stock's view of the same suite
+
+The ported suite cannot be built by stock, since the fork's `core` is Geng. The
+stock count is the pin's suite on the pin's `core`, and the table in §TS7.1 is
+what connects the two. `core`'s `devbox.json` still has upstream's `test:unit`
+script, `gren run Main`, which stock can no longer run in `tests/`. Nothing on
+the `geng` branch runs `devbox` scripts, so it is left as upstream wrote it.
+
+### TS7.4 · The gate
+
+**D327: every suite in this document is a gate, `harness/suites.py`, held to its
+exact count.** §TS5 asked for a script, and a script is what `core/tests` already
+was: it stopped building at D131, and nothing noticed until §T21.4 tried it. A
+gate would have caught it the day it broke. The gate builds each suite with the
+fork and `GENG_DEP_ERRORS=1` into `.harness-work/suites/`, runs it on node, and
+requires the recorded count, passed and failed, so a suite that loses tests fails
+as surely as one whose tests fail. Seven suites: `core` 731, `gren-lang/test`'s
+`TestsMain` 382 and `SeedTestsMain` 1, `gren-unit-node` 35, `gren-bignum` 208,
+`gren-civil-time` 101 and its probe 3, `gren-toml` 266, and toml-test v2.2.0
+against `gren-toml`'s interfaces, 214, 214 and 467. With warm caches it takes 16 s on its own,
+the civil-time probe being 10 s of that, and 55 s beside the other nine gates. Both ways of failing were checked by
+breaking a test: a `core` row answered `passed 730, failed 1`, and a `gren-bignum`
+assertion answered `passed 207, failed 1`, and each failed the gate.
+
+The toml-test binary is not in the tree. `toml-test/conformance.sh` installs it
+with `go install`, and the gate fails with that instruction when it is missing.

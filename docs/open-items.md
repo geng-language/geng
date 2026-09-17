@@ -1424,7 +1424,10 @@ from a run.
       the gate that actually runs. The fix is the item above's: vendor and port
       `gren-lang/test` (and `test-runner-node`) when something needs the suite.
       *Both are vendored and ported (`m1b-test.md` §TS6, 2026-09-17). `core`'s
-      suite has not been built against them.*
+      suite has not been built against them.* *__Done__ (§TS7, 2026-09-17):
+      `core/tests` is a `geng.toml` application on the ports and passes 731,
+      where stock ran 741 at the pin, every difference accounted for, and
+      `harness/suites.py` runs it as a gate (D327).*
 
 - [x] ~~**`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
       hold `±(2^53 - 1)`**~~ — **done 2026-09-11** with D2's flag day
@@ -4215,7 +4218,10 @@ referenced rather than repeated.
       them could have been built by the fork since D131; after §SO19 they also
       name `Platform`, which the fork has no more. No gate runs any of them.
       Answered when the packages are extracted (D174 step 2), together with the
-      two suite items above and the port of `gren-lang/test`.
+      two suite items above and the port of `gren-lang/test`. *Those are done
+      (`m1b-test.md` §TS7), so nothing blocks these any more. Each is a port on
+      `core/tests`' pattern, a `geng.toml` with `[sources]` paths and a task
+      main, joining `harness/suites.py` with its count. None is started.*
 - [x] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two
@@ -4263,7 +4269,7 @@ referenced rather than repeated.
       `gren.json` project, which only stock builds, keeps `.gren`, which
       narrows D301 for the formatter's fixtures. Item 5 is done.* *The
       fixtures are `.geng` too (D325, §MF10.6).*
-- [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
+- [x] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either". *The ports are __done__
       (`m1b-test.md` §TS6, 2026-09-17, D291): `gren-lang/test`'s own suite
@@ -4273,6 +4279,10 @@ referenced rather than repeated.
       them is not tried yet, which is what keeps this open. Gilbert created
       the two backup repositories, `gilramir/gren-lang-test` and
       `gilramir/gren-lang-test-runner-node`, on 2026-09-17 (§TS4.4).*
+      *__Item 6 is done__ (§TS7, 2026-09-17): `core`'s suite passes 731 on the
+      ports. Every suite `m1b-test.md` names is the tenth gate,
+      `harness/suites.py`, held to its exact count (D327).
+      `gren-argparse`'s examples and suite stay unported (§TS6.3).*
 - [ ] **`core` in an install** (D307, `m1b-manifest.md` §MF7). The front end
       looks for `core` beside the directory it runs from, which is right for a
       checkout and for an npm install's `bin/`, but `package.json`'s `files`
