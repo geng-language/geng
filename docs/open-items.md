@@ -3666,6 +3666,18 @@ referenced rather than repeated.
       StackExhausted }` rather than `Nothing`, so a deep message can be told
       from a malformed one. `Bytes.Decode.decodeWithReason` tells the two
       `RangeError`s apart by V8's message. `encode` and `==` still crash.*
+- [ ] **A derived `==` on deeply nested data overflows the stack where stock
+      Gren's does not** (`warts.md` §3, measured 2026-09-17, `--optimize`,
+      devbox node). `type Chain = End | Link { rest : Chain, value : Int }` built
+      n deep and compared with a copy is equal at 1,000 on both, and at 10,000
+      the fork throws `RangeError` while stock 0.6.6 answers equal, as it does at
+      100,000: stock's `_Utils_eq` moves pending pairs to an explicit stack past
+      depth 100, and a derived instance recurses per level with the record's
+      comparisons under `&&`. `Link Chain`, whose comparison is a tail call, is
+      equal at 100,000 on the fork. A fork regression, the general case of the
+      one D241 fixed for `Eq (Array a)` by tail position, which does not reach a
+      record with a recursive field. It belongs with the depth decision in the
+      item above. No corpus case holds it.
 - [ ] **A signalling-NaN `float` does not survive a read and a write**
       (`m1b-protobuf.md` §Q16.4, measured 2026-09-14 on `geng-hs`, node 22,
       x86-64). A `float` field holding `0x7F800001` decodes and encodes as
@@ -4390,6 +4402,17 @@ so in its own record. The obligations:
 
 - [ ] **`core` stays at zero `@externPure`** (D73): a new `core` function is a
       primitive or Geng source, never a host file only some backends have.
+      *Not literally true since 2026-09-15 (`warts.md` §6): `core` has two,
+      `Json.Value.parseWith` (D222) and `Bytes.Decode.guard` (D231), each with a
+      Geng body every backend compiles, which keeps the rule's intent. D73 is not
+      amended; either it is, or the two change shape.*
+- [ ] **`core` has no monotonic clock** (`warts.md` §6, found 2026-09-17). P1
+      names a monotonic clock among the four mandatory effects and C13 lists
+      `time_monotonic`, but no `core` module declares one. `core`'s host effects
+      are `Time`'s now, here, every, cancel and zone name, `Process.sleep`,
+      `Random`'s entropy, `Bytes.hostEndianness` and `Console`. Either P1 and C13
+      are amended to that list, or `Time.monotonic` is built, before M2 writes
+      the BEAM's `erlang` rows against the list.
 - [ ] **No semantics rests on guaranteed tail calls or `goto`.** D80's
       tail-position rule for jumps is what keeps Core's control flow
       structured; loosening it breaks this.

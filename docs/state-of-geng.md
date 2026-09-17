@@ -1,14 +1,20 @@
 # Geng at the M1b/M2 boundary
 
-Written 2026-09-13 as a review, for the person who designed the language. It
-assumes Gren, the four platforms and the documents' history. What it adds is the
-whole picture in one place: what Geng has become, what is **built** against what
-is only **designed**, and what the path to M2 looks like, so you can say whether
-it is the path you want.
+Written 2026-09-13 as a review, for the person who designed the language, and
+**rewritten 2026-09-17 when M1b's close-out finished**, as the whole-picture
+status the final pre-M2 review reads (`open-items.md`, "M1b close-out — before
+M2"). It assumes Gren, the four platforms and the documents' history. What it
+adds is the whole picture in one place: what Geng has become beside Gren, what
+is **built** against what is only **designed**, and what M2 starts from.
 
-Every claim here was checked against the tree on the day rather than taken from
-the documents' own summaries. Where a document says one thing and the code says
-another, this file says what the code says.
+Every claim here was checked against the tree at `93feddf` (the fork's
+`geng` branches as of the same day) rather than taken from the documents' own
+summaries. Where a document says one thing and the code says another, this
+file says what the code says, and `warts.md` §6 lists the documents that
+disagree.
+
+The costs of all this — what runs slower on JavaScript than it did on Gren, and
+what the next backends inherit — are in **`docs/warts.md`**, not here.
 
 Status words, used throughout:
 
@@ -25,12 +31,19 @@ that was really "whatever JavaScript does" has been replaced with a
 specification, so that one program means the same thing on JavaScript, the BEAM,
 native code, WasmGC and, after those, the JVM (D173).
 
-The syntax is still Gren. A Gren programmer reading Geng sees one new
-declaration pair (`class` and `instance`), attributes (`@derive`, `@extern`),
-constraint arrows (`Eq a =>`) and suffixed literals (`42i64`), and otherwise
-the same language. The changes are underneath: `Int` is 32-bit, `==` is a class
-method, `String` has no code units, and effects will be `Task`s rather than
-`Cmd`/`Sub`.
+The syntax is still Gren's. A Gren programmer reading Geng sees:
+
+- one new declaration pair, `class` and `instance`;
+- attributes: `@derive`, `@extern`, `@externPure` and `@capability`, and
+  `@prim` inside `core` only;
+- constraint arrows (`Eq a =>`) and suffixed literals (`42i64`);
+- source files named `.geng`, and a `geng.toml` in place of `gren.json`;
+
+and otherwise the same language. The changes are underneath: `Int` is 32-bit,
+`==` is a class method, `String` has no code units, a program is
+`main : Task Never {}` with no `Cmd`, `Sub`, ports or effect managers, and a
+package reaches its host through typed `@extern` declarations instead of kernel
+JavaScript.
 
 The compiler's design comes down to one decision, D1: **a typed, serializable
 Core IR is the waist.** Every backend reads Core and nothing else.
@@ -49,8 +62,9 @@ source ─▶ parse ─▶ canonicalize ─▶ typecheck + elaborate witnesses �
 Core is n-ary, keeps every type and every pattern, has join points (D80), and
 travels as a versioned protobuf with a canonical encoding profile (C10), so two
 frontends can be held to **byte-identical Core**. That gate is how the
-self-hosted frontend will be checked at M4. The oracle for behaviour is a
-conformance corpus whose expected outputs are **written from the
+self-hosted frontend will be checked at M4. Core already has two readers: the
+Haskell one, and `geng/core-wire`, a Geng program (§2.10). The oracle for
+behaviour is a conformance corpus whose expected outputs are **written from the
 specification, never captured from a run** (D68).
 
 ## 2 · The language: Gren, and what changed
@@ -67,7 +81,9 @@ Most of the everyday language:
 - purity and immutability, with no exceptions, no `null` and no mutable
   variables;
 - forbidden shadowing;
-- Hindley–Milner inference with optional annotations.
+- Hindley–Milner inference with optional annotations;
+- `Task` as the type of an effect, with `andThen`, `map`, `onError`,
+  `concurrent` and the rest.
 
 ### 2.2 · Numbers — **built**
 
@@ -81,15 +97,16 @@ Most of the everyday language:
 | `number` | a hardcoded supertype | closed classes `Num`, `Integral`, `Fractional`, `Bits` |
 | float printing | whatever `Number.toString` does | Geng's own Ryu port, identical on every backend; `String.fromFloat 123` is `"123.0"` |
 
-`Time.Posix` is `Int64` milliseconds. The random generator is a documented PCG
+`Time.Posix` is `Int64` milliseconds, and `Time.Duration` is built from `Int64`
+(`Time.seconds : Int64 -> Duration`). The random generator is a documented PCG
 over `UInt32`.
 
 **Not built:** the fdlibm port for transcendentals (A9). `Math.sin` still calls
-the kernel, so `sin` is V8's for now.
+the kernel, so `sin` is V8's for now (§3, `warts.md` X4).
 
 ### 2.3 · Classes, equality and ordering — **built**
 
-This is the biggest change, and it is finished.
+This is the biggest change to the language itself.
 
 ```gren
 class Eq a where
@@ -138,11 +155,16 @@ single-line, record fields alphabetical, `42i64` suffixes, `nan` and `-0.0`
 spelled out. It is byte-identical across backends by construction.
 `Debug.log` is now `Inspect a => String -> a -> a` (D158) and is dev-only.
 
+`Debug.todo` is a registered fork regression: it answers a closure rather than
+crashing (`warts.md` X16).
+
 ### 2.5 · Strings and `Char` — **built**
 
 - **`String` is opaque with a codepoint API** (D8). The `*Units` family is gone,
   indexes are codepoint indexes, and `compare` is codepoint order, which differs
   from UTF-16 order for astral characters.
+- **A `String` never holds a lone surrogate** (D209). Every door from JavaScript
+  replaces one with U+FFFD.
 - **`Char` is a codepoint**, a number and not a one- or two-unit string.
   `Char.fromCode` returns a `Maybe`.
 - **Case mapping, `White_Space` and graphemes (UAX #29)** come from Geng's own
@@ -152,10 +174,55 @@ spelled out. It is byte-identical across backends by construction.
   yet.
 - **Identifier letters** come from the same pinned database in both parsers.
   Module names are ASCII (D171).
+- **`String` is Geng over the `str_` primitives** (D206–D211). They search and
+  slice over an opaque `String.Offset` — a code-unit offset on JavaScript, a
+  byte offset on a UTF-8 backend — so nothing is quadratic on either, and
+  codepoint indexes appear only at the public API.
 
-### 2.6 · Effects — **partly built; the larger half is designed**
+### 2.6 · Effects — **built, except structured concurrency**
 
-Built:
+`Cmd`, `Sub`, `Platform`, ports, effect managers and `Init` are gone, from
+`core`, `node`, the compiler, the wire schema and both Geng codecs
+(`m1b-source.md` §SO12–§SO20). What replaced them:
+
+- **`main : Task Never {}` is the only `main`** (D35, D72). Its error type
+  must be `Never` or an unconstrained variable (D256). A program ends when
+  `main` completes, after its output is flushed, and a crash exits 1 (D257); a
+  `main` that can never complete says so and exits 1 (D263).
+- **`port module` and `effect module` are refused** by both parsers, naming
+  `@extern` and `Source` as what to use instead, and `port` is an ordinary
+  name (D279, D280).
+- **`Source msg`** (D71) is a pull-based mailbox that replaces `Sub`, built in
+  `core` over the `source_` primitives (§SO11):
+
+  ```gren
+  Source.new   : Task x (Source msg)
+  Source.next  : Source msg -> Task x (Maybe msg)
+  Source.close : Source msg -> Task x {}
+  ```
+
+  A host emits into it and a `Task` loop reads it. The six subscription
+  managers are now listeners that take the caller's `Source`, for example
+  `Time.every : Float -> Source msg -> (Posix -> msg) -> Task x Timer` with
+  `Time.cancel` (D260). A `Source` has one reader, which is not enforced
+  (D245).
+- **`Console`** is `core`'s: `write` and `writeErr : String -> Task x {}`,
+  adding no newline and completing when the write has landed (D259).
+- **`core` shrank.** `Crypto` and `Stream` are the packages
+  `github.com/geng-language/crypto` and `…/stream` in `packages/`, unchanged
+  (D281); `url` moved there too (D298). **`Process` stays in `core`**, with
+  `spawn`, `kill` and `sleep`, until the concurrency package exists (D248).
+- **Capabilities are opaque tokens minted only by the application** (P4, D258).
+  A value under `@capability` may be referred to only by the application and
+  its own package; anywhere else it is `CAPABILITY IN A DEPENDENCY`. `node`
+  declares eight, among them `Node.getEnvironment` and
+  `FileSystem.initialize : Task x Permission`.
+- **Task semantics the scheduler now guarantees:** release runs on success,
+  failure and cancellation; `concurrent` and `race` wait for their cancelled
+  children's releases before answering (D107); a wait belongs to the process,
+  so a cancelled task stops even when what it waited on cannot be cancelled
+  (D286); `Task.sequence` splits in halves, taking 100,000 tasks from 20 s to
+  38 ms, where stock's is quadratic (D287).
 
 ```gren
 Task.bracket : Task x r -> (r -> Task Never {}) -> (r -> Task x a) -> Task x a
@@ -163,48 +230,75 @@ Task.finally : Task Never {} -> Task x a -> Task x a
 Task.race    : Task x a -> Array (Task x a) -> Task x a
 ```
 
-Release runs on success, failure and cancellation. `concurrent` and `race` wait
-for their cancelled children's releases before answering (D107).
-
 Designed, not built:
 
-- **`main : Task Never {}` on every runtime** (D35, D72). `Cmd`, `Sub`,
-  `Platform.worker`, ports and `effect module` leave the language, and TEA
-  becomes a library. The fork's `core` still has `Platform.Cmd`/`Sub` and three
-  `effect module`s.
-- **`Source msg`** (D71), a pull-based mailbox that replaces `Sub`: a host emits
-  into it and a `Task` loop reads it.
-- **`core` shrinks to pure computation, `Task` and four effects**: wall clock,
-  monotonic clock, entropy and `Console` (D34). `Crypto`, `Stream` and
-  `Process` are still in the fork's `core`.
-- **Capabilities are opaque tokens on every runtime** (P4), generalizing node's
-  `Permission`. Minting one is the application's: a value under `@capability`
-  may be referred to only by the application and its own package (D258,
-  `m1b-source.md` §SO14), which is what `Init.Task` guaranteed before `main`
-  became a task.
-- **All concurrency is structured** (D55, D56). There is no `spawn`, only a
-  nursery indexed by the error type.
+- **All concurrency is structured** (D55, D56). There is no portable `spawn`,
+  only a nursery indexed by the error type, in a concurrency package that does
+  not exist yet. Until it does, `Process.spawn` and `kill` are the interim
+  (D248).
+- **A monotonic clock.** P1 names it as one of `core`'s four mandatory
+  effects; `core` has none (`warts.md` X9).
 
-### 2.7 · The FFI — **designed, not built**
+### 2.7 · The FFI — **built on JavaScript**
 
 Kernel JavaScript and its splicer are replaced by typed declarations in Geng
-source, with implementations in ordinary files per language (F1, D42, D77):
+source, with implementations in ordinary files per language (F1, D42, D77).
+This is what `core`'s `Time.now` is today:
 
 ```gren
-@extern(js,     "geng_time", "now")
-@extern(erlang, "geng_time", "now")
-@extern(c,      "geng_time_now")
-now : {} -> Task x Posix
+now : Task x Posix
+now =
+    nowWith millisToPosix
+
+
+@extern(js, "Time", "now")
+nowWith : (Int64 -> posix) -> Task x posix
 ```
 
-- **An `@extern` must return a `Task`.** `@externPure` is the greppable opt-in,
-  and the package interface publishes the count (D60).
-- **Marshalling is the identity on JS and the BEAM**, and handles on C (D43).
-  Inbound values are normalized by compiler-generated code (F3).
-- **`core` has no `@externPure` at all, and only five `@extern`s**: the four
-  mandatory effects (`Time.now`, `Time.monotonic`, entropy, and `Console`'s
-  two writes). Everything else `core` cannot write in Geng is a `@prim`
-  (below).
+```js
+// src/Ext/Time.js — a plain script, not an ES module (D198)
+function now(millisToPosix, succeed, fail) {
+  succeed(millisToPosix(BigInt(Date.now())));
+}
+```
+
+The rules as built (`m1b-extern.md` §H10–§H17, `ffi.md` F1–F3 as amended):
+
+- **An `@extern` must return a `Task`.** `@externPure` is the greppable opt-in
+  for a pure one.
+- **Languages are `js`, `erlang` and `c`.** `js` and `erlang` name a module and
+  a function, `c` one symbol, and a `js` module is a capitalized Geng module
+  name whose file is `src/Ext/<Module>.js` (D198). One row per language.
+- **Only JavaScript's own types cross on JS** (D192): numbers, `BigInt`,
+  strings, booleans, `Uint8Array`, arrays of these, opaque handles
+  (`Extern.Handle`, D199) and functions. A record or a custom type is built by
+  a Geng function handed in, as `millisToPosix` is above, because `--optimize`
+  renames fields and numbers tags. So F2's "marshalling is the identity" holds
+  for scalars only on JS. A type variable crosses unchecked (D200), functions
+  cross in argument position only (D201), `Bytes` crosses as a view (D202), and
+  `{}` is refused as an argument (D203).
+- **A task extern is `function(…args, succeed, fail)`**, which completes once
+  and may return a cancel function (D193). An extern that takes a `Source` is
+  handed an object with `emit` and `close`, and what it emits is checked like
+  a returned value (§SO11.2).
+- **Values coming in are checked** against the declared type by generated code
+  (F3).
+- **An extern may have a Geng body** (D222). A backend with a row for its
+  language calls the implementation; any other backend compiles the body.
+  `GENG_EXTERN_BODIES=1` compiles every body, which is the `geng-hs-bodies`
+  harness target (D225). `Json.Value.parseWith`, JSON's JavaScript fast path,
+  is the first user.
+- **Core carries the externs**, in `Module.externs` (tag 15, D196).
+- **The target is checked before any backend runs** (D320): a build refuses
+  every module it refers to whose externs do not serve its target, as
+  `EXTERNS DO NOT SERVE THE TARGET`, naming the declarations.
+
+**What is in the tree:** `core` has 10 `@extern`s and 2 `@externPure`s, all
+`js`: `Console.write`/`writeErr`, `Time`'s now, here, every, cancel and zone
+name, `Process.sleep`, `Random`'s entropy, `Bytes.hostEndianness`, and the two
+pure ones with Geng bodies (`Json.Value.parseWith`, `Bytes.Decode.guard`).
+`node` has 83, `packages/crypto` 30, `stream` 16 and `url` 2. **No declaration
+in any package has a row in a language other than `js`.**
 
 #### `@prim` — how `core` names a primitive operation (C13, D73)
 
@@ -227,8 +321,8 @@ because the attribute names the body. The rules:
 - **`core` only, permanently** (`reject/prim-outside-core`). This is the one
   thing only `core` may write. It is not a package privilege of the kind D59
   removes, because a primitive *is* the language.
-- **Both sides are compiler-known.** The compiler holds a table of about 150
-  primitives, named `<type>_<op>` (`i32_add`, `f64_eq`, `str_slice`, `arr_get`,
+- **Both sides are compiler-known.** The compiler holds a table of primitives,
+  named `<type>_<op>` (`i32_add`, `f64_eq`, `str_slice`, `arr_get`,
   `task_and_then`, `source_next`), and checks the declared type against the
   table by unification. A name with no table entry is refused, as is a type
   that disagrees with its entry.
@@ -239,88 +333,128 @@ because the attribute names the body. The rules:
   is written once and audited by every backend, rather than reimplemented four
   times. User code cannot reach a primitive, so `core`'s wrappers are what
   guarantee the preconditions.
-- **Each backend implements the table**, which is the whole of what a new
-  backend owes `core` besides the four effects and a scheduler. `Generate.CoreJS`
-  emits `(x + 1) | 0` at the call site; the C spike emits
-  `geng_prim_i32_add(a, b)`.
+- **A primitive answers a sentinel, never a Geng constructor** (D206, D239,
+  D254): `source_next` cannot answer a `Maybe`, and a helper a backend emits
+  may not name one either.
+- **Each backend implements the table.** `Generate.CoreJS` emits
+  `(x + 1) | 0` at the call site; the C spike emits `geng_prim_i32_add(a, b)`.
 - **Intrinsics are allowed.** A backend may replace any `core` function written
-  in Geng with a native one, as long as the corpus cannot tell (`String.split`
-  through JS `split`). The rule is switched off for the Unicode-table functions,
-  where the host's tables are exactly the divergence.
+  in Geng with a native one, as long as the corpus cannot tell. The rule is
+  switched off for the Unicode-table functions, where the host's tables are
+  exactly the divergence. None has been added since D208 asked for one to be
+  measured first.
 
 Instance declarations sit on top of this as ordinary Geng: `instance Num Int`
 binds `+` to `addInt`.
 
-**Where it stands:**
+**Where it stands: every group is built.** The table has **170** codes
+(`tests/Core/PrimSpec.hs`), of which 162 are live and typed; 7 are retired and
+keep their codes, and `debug_log` has no type. `core` has **205** `@prim`
+declarations naming 152 of them. The groups after the numeric ones were each
+surveyed and decided before they were written: `str_` (D206–D211), `bytes_`
+and `bt_` (D229–D235), `arr_` and `tr_` (D236–D243), `source_` (D252) and
+`task_` (D282–D288).
 
-- **`@prim` is built** (D143, 2026-09-09). The integer, float, conversion and
-  `char_` groups have table entries and are live on JS, with 106 `@prim`
-  declarations in the fork's `core`.
-- **The `str_`, `bytes_`, `arr_`, `tr_`, `bt_`, `task_` and `source_` groups
-  have no entries yet.** Each is a design question — what `str_cmp` returns,
-  whether `arr_get` returns a `Maybe` — so those operations still reach
-  kernel JavaScript.
-- **`@extern` does not exist**, and **15 kernel `.js` files remain**.
+Deleted with them: `String.js`, `Json.js`, `Bytes.js`, `Array.js`,
+`Scheduler.js`, `Platform.js`, the kernel `Time.js` and `Process.js`, and every
+one of `node`'s kernel files. **Five kernel files remain, all in `core`**:
+`Basics.js`, `Bitwise.js`, `Debug.js`, `Math.js` and `Utils.js`, 487 lines, 26
+names. The splicer (`Gren/Kernel.hs`) waits on fdlibm for `Math.js` and on four
+names that no step owns (`warts.md` X3).
 
 ### 2.8 · Smaller rules
 
 | rule | status |
 |---|---|
+| Source files are `.geng` (D301, D323, D325) | **built**; a `gren.json` project, which only stock builds, keeps `.gren` |
 | Strict left-to-right evaluation of arguments, fields and array elements (S5) | designed; the JS backend already does it |
-| No user-defined operators; `infix` leaves even `core` (S1) | designed; `Basics` still declares `infix` |
-| `import X exposing (..)` and `module X exposing (..)` forbidden, while `exposing (Type(..))` stays (D64, D65) | designed; `core` has 20 such imports |
-| A top-level recursive value binding (`x = x + 1`) is an error (S5) | designed |
-| `Array` is flat and dense, with a full transient `Array.Builder` (`set`/`get`) (C7) | contract built; `Builder` has no `set`/`get` yet |
+| No user-defined operators; `infix` leaves even `core` (S1) | designed; `Basics` still declares 19 `infix` lines. Only `core` may declare one (D305), so `url`'s `</>` and `<?>` became `slash` and `questionMark` |
+| `import X exposing (..)` and `module X exposing (..)` forbidden, while `exposing (Type(..))` stays (D64, D65) | designed; `core` has 22 such imports |
+| A top-level recursive value binding (`x = x + 1`) is an error (S5) | inherited from Gren, which already refuses it as `CYCLIC DEFINITION`; no corpus case holds it |
+| `Array` is flat and dense, with a transient `Array.Builder` (C7) | built over `arr_`/`tr_`; `Builder` still has no `set`/`get`, which wait (D240) |
 | New keywords only at major versions, with a migration tool (D61) | designed |
-| No REPL (D69) | the inherited Gren REPL still exists and `harness/repl.py` gates it |
-| BSD-3-Clause (D67) | done |
+| No REPL (D69) | the inherited REPL still exists as `geng repl`, and `harness/repl.py` gates it (§6) |
+| BSD-3-Clause (D67) | done; every manifest says so |
 
-### 2.9 · Packaging — **designed, not built**
+### 2.9 · Packaging — **built**
 
-- **`geng.toml`** declares a `runtime` from D24's hierarchy
-  (`any ⊃ browser | node | beam | os ⊃ linux | darwin | windows | host`); the
-  `target` axis is derived from the `@extern` languages.
-- **A package identifier is a URL path**, `host/path/to/package`.
-- **There is no registry** (D78). Packages are fetched from git, and
-  `geng.lock` pins commit hashes.
+Close-out item 5 built all of `packaging.md` K7–K10 (`m1b-manifest.md`
+§MF7–§MF10). A package's manifest, from `packages/url`:
+
+```toml
+[package]
+name = "github.com/geng-language/url"
+version = "6.0.0"
+summary = "Create and parse URLs."
+license = "BSD-3-Clause"
+geng = "0.6.0 <= v < 0.7.0"
+
+[platform]
+runtime = "any"
+
+[modules]
+exposed = ["Url", "Url.Builder", "Url.Parser", "Url.Parser.Query"]
+```
+
+- **A package identifier is a URL path**, `host/path/to/package`. First-party
+  packages are `github.com/geng-language/…`, an organization created for them
+  (D289); Gilbert's own ports keep `github.com/gilramir/…` (D290). The
+  identifier reaches the Core wire schema's `ModuleName` as one string (D295),
+  and a JavaScript name through an injective escape (D296, D303).
+- **`core` belongs to the toolchain.** It is found beside the front end or at
+  `GENG_CORE`, and listing it as a dependency is `CORE IS NOT A DEPENDENCY`
+  (D297, D307).
+- **There is no registry** (D78). Packages are fetched from git, resolution is
+  minimal version selection (D299, D310), and `geng.lock` pins roots and
+  commits and decides nothing, so a warm build runs no git and a moved tag is
+  refused (D311). The package cache is keyed by commit (D313).
+- **`[sources]`** replaces where a package comes from: a local path, a URL
+  prefix rewrite, a root, or `{ git, rev }` (D309). The tree builds its own
+  packages only from paths, and each application commits a lock of them
+  (D316).
+- **`runtime`** is one of D24's hierarchy
+  (`any ⊃ browser | node | beam | os ⊃ linux | darwin | windows | host`). A
+  package may declare any of the nine; an application only one the compiler
+  builds for, which today is `any`, `browser` or `node` (D319). Compatibility
+  follows the hierarchy (`INCOMPATIBLE RUNTIME`).
+- **`target`** is derived from the `@extern` rows. A package may write `"any"`
+  or exactly the derived set, so a package with `js` rows writes
+  `["js", "wasm"]` (D318, D77); anything else is refused. An application's
+  target is one string, `js` unless written, gated against every module the
+  build refers to (D320), and a target with no backend is refused after that
+  (D322).
 - **`geng protobuf`** generates Geng code from `.proto` files (D52); §2.10.
-- **Gren package compatibility ends at the fork** (D23).
+- **Gren package compatibility ends at the fork** (D23). Gilbert's ports of
+  `gren-lang/test`, `test-runner-node`, `gren-unit-node`, `gren-toml`,
+  `gren-bignum` and `gren-civil-time` build on the fork and pass their suites
+  at their stock counts, and `gren-argparse`'s library is ported (D290, D291,
+  `m1b-test.md` §TS6).
 
-**Today the command is `geng`, and it reads `geng.toml`** (since 5c,
-`m1b-manifest.md` §MF8; it read `gren.json` until 2026-09-17). D174
-(`packaging.md` K10) renames the toolchain in three steps:
+**The rename (D174) is finished.** The command became `geng` on 2026-09-13; the
+manifest, `core`'s identity, URL identifiers and `geng.lock` on 2026-09-16 and
+17 (5b–5d); the `.geng` extension on 2026-09-17 (5e). The Haskell compiler's
+internals keep their Gren names, because M4 retires them.
 
-1. **The command first** — *done 2026-09-13*: `geng`, `GENG_BIN`, `GENG_HOME`
-   and the help and report text, before `geng protobuf` adds a subcommand under
-   the old name. The front end no longer downloads stock Gren's backend when it
-   cannot find its own.
-2. **The manifest and package identity after `@extern`**: `geng.toml`, `core`,
-   URL identifiers and `geng.lock`, because `target` is derived from `@extern`
-   languages. *5b–5d built 2026-09-17 (`m1b-manifest.md` §MF7–§MF9): `target`
-   is derived from each module's externs and checked, and `runtime` on D24's
-   hierarchy.*
-3. **The file extension decided with step 2.** *Built 2026-09-17 as 5e
-   (§MF10): Geng source is `.geng`.*
+**Not built or not exercised:** nothing first-party is published, so
+`geng init` cannot finish (§MF8.5); the resolver's `https://` and `ssh://`
+paths and `geng package validate`, `bump` and `diff` are not held by any gate
+(D300); how `core` ships in an install is open (D307).
 
-The Haskell compiler's internals keep their names, because M4 retires them.
-
-### 2.10 · Protobuf — **designed; Core's codec and the Geng runtime are built, the generator is not**
+### 2.10 · Protobuf — **built through M2's needs**
 
 Protobuf matters to Geng twice: as a language feature SEED.md asks for, and as
 the format Core itself travels in.
 
-**For user programs** (`packaging.md` K5, D52):
+**For user programs** (`packaging.md` K5, D52, `m1b-protobuf.md`):
 
 - **A compiler subcommand, `geng protobuf`**, not a `protoc` plugin or a
   separate tool. The name mangling is then part of the language's specification
-  rather than one generator's convention, so every generated codebase agrees.
-  The accepted cost is a `.proto` parser inside the compiler, maintained
-  forever.
-- **One Geng module per `.proto` file.** One module per message looks tidier
-  and is broken: messages reference each other in both directions, and Gren
-  forbids import cycles. `protoc` already forbids cycles between files, so the
-  file is the unit that always works.
-- **A specified mangling** (K5, completed 2026-09-13 as D180–D182):
+  rather than one generator's convention. It lives in the Geng front end
+  (D185).
+- **One Geng module per `.proto` file.** Messages reference each other in both
+  directions, Geng forbids import cycles, and `protoc` already forbids cycles
+  between files, so the file is the unit that always works.
+- **A specified mangling** (K5, D180–D182):
   - `foo/bar_baz.proto` becomes module `Foo.BarBaz`, from the path alone;
   - a message becomes `type MyMsg = MyMsg { … }`, always, because record
     aliases cannot be recursive and messages are;
@@ -334,58 +468,35 @@ the format Core itself travels in.
     underscore;
   - each message keeps its unknown fields in `unknown_fields`;
   - each message gets `decodeMyMsg`, `encodeMyMsg` and `defaultMyMsg`.
+- **The codec is conforming, and `canonical` is the profile beside it** (D175).
+  A generated decoder keeps unknown fields, as proto3 requires; `canonical`
+  refuses unknown fields and unrecognized enum values and requires re-encoding
+  to reproduce the input, which is what Core needs. Both answer where and why
+  they refused, naming the rule (D187).
 - **D2 removes half the old problem.** `int32`, `int64`, `uint32`, `uint64`,
   `fixed32` and `fixed64` become `Int`, `Int64`, `UInt32` and `UInt64`
   directly, with no library emulation of 64-bit integers.
 - **Two packaging decisions exist for it.** A module may re-export what it
-  imports, constructors included (D48), so generated code can present a tree
-  under one module. A repository may publish several packages (D49). These fix
-  the two limitations SEED.md cited from `elm-protobuf`.
+  imports, constructors included (D48), and a repository may publish several
+  packages (D49).
 
 **For Core** (`core.md` C10, D40, D88):
 
 - **Core's wire format is a versioned `.proto`**, `schema/geng/core/v5.proto`,
   with a **canonical encoding profile**: ascending tags, minimal varints, and
-  interned string and name tables in a content-defined order. Protobuf allows
-  many encodings of one message, and "byte-identical Core" is the gate for
-  self-hosting, so the profile removes the choice.
-- **The codecs are hand-written against the schema**, not taken from a
-  protobuf library, because the profile makes an unknown field a hard error.
-  Proto3 requires unknown fields to be preserved, and no conforming library can
-  be configured to break its own specification.
-- **Built:** the Haskell encoder and decoder, exercised on every corpus run by
-  the `geng-hs-wire` target (`GENG_WIRE=1` round-trips each module before
-  linking, D90), and a second independent codec in Python (`harness/wire.py`)
-  that holds the first to the profile.
+  interned string and name tables in a content-defined order.
+- **Built, three codecs held to one another:** the Haskell encoder and decoder,
+  exercised on every corpus run by the `geng-hs-wire` target (D90); a second,
+  independent codec in Python (`harness/wire.py`); and **`geng/core-wire`**, a
+  Geng reader over the module `geng protobuf` generates from `v5.proto`, which
+  reads a `.corepb` with its header, the canonical profile and every Core rule
+  the Haskell decoder enforces (§Q19, D191). **M2 has a Geng reader of Core.**
 
-**Why it is on M2's critical path.** M2's BEAM backend is a Geng program, so it
-reads Core through a Geng decoder. K5 says that decoder is what `geng protobuf`
-generates, and C10 says what it produces must match the Haskell bytes exactly.
-So `geng protobuf` and a Geng protobuf runtime library (varints, tags,
-length-delimited fields over `Bytes`) have to exist before M2 starts. **The
-runtime is built; the generator is not.** *(2026-09-14: the generator is built
-too, `m1b-protobuf.md` §Q18. Its `v5.proto` codec round-trips every corpus
-module, and what is left of M2's reader is the Core layer.)* *(Later the same
-day, §Q19: the Core layer is built too, as `geng/core-wire`. M2 has a Geng
-reader of Core.)* The survey is `m1b-protobuf.md`,
-written 2026-09-13, and D175–D179 decided its questions. Steps 1–3 are done:
-`core`'s `Bytes` defects, K5's table, and `geng/protobuf` in `packages/protobuf`
-(§Q13), held by two corpus cases on every fork target. Next are the `.proto`
-parser and the generator, first run on `v5.proto`.
-
-**An open question the brief had to settle** — *settled by D175: the
-generated codec is conforming, and `canonical` is the profile beside it.* B4 says the generator's
-output must satisfy Core's profile, including the hard error on an unknown
-field. That is right for Core and wrong for an ordinary user's protobuf, where
-preserving unknown fields is what makes schema evolution work across mixed
-versions. So `geng protobuf` needs either a strict mode for Core and a
-conforming default, or Core's reader written by hand over the runtime library.
-Nothing decides which yet. *The survey measured a third shape (`m1b-protobuf.md`
-§Q2): a conforming generated codec, plus a `canonical` check that rejects unknown
-fields and unrecognized enum values and requires re-encoding to reproduce the
-input. On the corpus and on §B7's malformed files, that refuses everything the
-strict reader refuses for a protobuf reason. It is the survey's leaning, not a
-decision.*
+**Built:** the runtime `geng/protobuf` (§Q13), the proto3 reader (§Q17, the
+`harness/proto.py` gate) and the generator (§Q18), whose `v5.proto` module
+round-trips every corpus module. **Not built, and not needed by M2:** user
+schemas that `import` (refused, D186), `packed = false` and `allow_alias`
+(refused, D188), and a conformance runner. A Core AST in Geng is M2's.
 
 ## 3 · How the choices land on each platform
 
@@ -394,21 +505,22 @@ decision.*
 | `Int` | `number`, `\|0` (a third *faster* than float64) | masked integer (~1.5× on arithmetic-heavy code) | `int32_t` | `i32` | `int` |
 | `Int64` | `BigInt` (2.2× on timestamp code, 20–30× in tight loops, D74) | masked integer | `int64_t` | `i64` | `long` |
 | `Float` | `number` | `float()` or a `nan`/`infinity` atom (~2×, D25) | `double` | `f64` | `double` |
-| `String` | engine UTF-16, codepoint compare | UTF-8 binary | UTF-8 | — | UTF-16, as JS |
+| `String` | engine UTF-16, codepoint compare; offsets are code units | UTF-8 binary; offsets are bytes | UTF-8 | — | UTF-16, as JS |
 | record | object | **map** (D32) | monomorphized struct | struct type | generated class |
 | custom type | tagged object | tagged tuple | tagged union | struct types | sealed interface |
 | `Array` | JS array | **tuple**; transient O(log n) | flat block | wasm array | Java array |
 | mutual tail calls | none (V8) | native | trampoline (D14) | native (Wasm 3.0) | trampoline |
 | collector | host | host, per process | **Boehm** (D5) | host | host |
-| `Task` scheduler | `Scheduler.js` | processes, under OTP | one-thread interpreter at M3 (D18) | host JS | open |
-| extern language | `js` | `erlang` | `c` | `js` (D77) | `java` |
-| marshalling | identity | identity | handles | host objects | identity, except `null` |
+| `Task` scheduler | helpers the backend emits (§SO24) | processes, under OTP | one-thread interpreter at M3 (D18) | host JS | open |
+| extern language | `js` (built) | `erlang` (accepted by the parser; no backend) | `c` (same) | `js` (D77) | `java` (designed; refused today) |
+| what crosses an extern | JS's own types; records built by Geng functions (D192) | designed as identity (F2) | handles | host objects | designed as identity, except `null` |
 | stack exhaustion | `RangeError` | — | guard page and handler (D19) | exception handling | `StackOverflowError` |
 
 What each platform gives up for portability:
 
 - **JS**: `BigInt` for `Int64`, `Char` as a number, codepoint-order compare,
-  and Geng's own Unicode tables and float printer instead of the engine's.
+  and Geng's own Unicode tables, float printer, JSON parser, `Array` and
+  `Bytes` code instead of the engine's. `warts.md` §1–§3 has what each costs.
 - **BEAM**: a mask after integer arithmetic and tagged floats. Records are maps,
   which is slower than tuples but is what OTP speaks.
 - **Native** gives up three things, explained below: mandatory
@@ -601,17 +713,16 @@ What it costs:
   application code will not.
 - **A risk to measure when it lands.** fdlibm reads a float's high 32 bits on
   most calls, and `Math.toBits` returns a `UInt64`, which is a `BigInt` on JS
-  (D74). So JS may pay more than the estimate unless its backend reads those
-  bits some cheaper way.
+  (D74). Ryu has the same shape and is measured at about 40× `Number::toString`
+  (`warts.md` §1.1), so JS may well pay more than the estimate unless its
+  backend reads those bits some cheaper way.
 - **No escape hatch.** A backend may not substitute the platform's `sin`,
   because the corpus *can* tell the difference. Offering a fast `Math` beside a
   strict one is what Java did and later undid (A9).
 
-**Not built yet:** `Math.sin` in the fork still calls V8's.
-
-The monomorphization rule (R1) holds on every backend because D9 guarantees it
-terminates: Gren rejects polymorphic recursion even with an annotation, and has
-no higher-rank types.
+**Not built yet:** `Math.sin` in the fork still calls V8's, and fdlibm is
+allowed to run beside M2 — which makes it a precondition for deleting the
+kernel splicer (`m1b-extern.md` §H18).
 
 ## 4 · Where things stand
 
@@ -626,68 +737,107 @@ no higher-rank types.
   - The wire format, at schema v5 with string and name interning: 70% smaller
     than the flat encoding.
   - A determinism audit, and cache reproducibility.
-- **M1b · the language — the language work is done; the charter is not.**
+- **M1b · the language and its close-out — done**, pending the final pre-M2
+  review.
 
-M1b, built:
+M1b's language work, built before 2026-09-13:
 
 - classes, from end to end;
 - D2's integer types, suffixes and the arithmetic table;
 - D8 (strings, `Char`, Unicode 17);
 - Ryu;
 - `Task.bracket`, `finally` and `race`, with cancellation that waits;
-- the `@prim` mechanism (§2.7).
+- the `@prim` mechanism.
 
-M1b, not built:
+The close-out agreed at the 2026-09-13 review, all six items built in that
+order:
 
-| item | decision | note |
+| item | where | built |
 |---|---|---|
-| `Source` | D71 | built in `core` over the `source_` primitives (`m1b-source.md` §SO11); no manager uses it yet |
-| `main : Task Never {}`, and removing `Cmd`/`Sub`/`effect module` | D35, D72 | *Updated 2026-09-16:* a task is the only `main`, and `Platform`, `Cmd`, `Sub`, managers and ports are gone (`m1b-source.md` §SO12–§SO19); the `effect module` and `port module` headers are refused by both parsers and `port` is an ordinary name (§SO20) |
-| `@extern`, and deleting the kernel splicer | D45 | 15 kernel files remain |
-| Moving `Crypto`/`Stream`/`Process` out of `core`, adding `Console` | D34 | *Updated 2026-09-16:* `Console` added (§SO13); `Crypto` and `Stream` are the packages `geng/crypto` and `geng/stream` (§SO21); `Process` stays until the concurrency package (D248) |
-| `geng protobuf` and a Geng protobuf runtime | K5, D175–D184 | surveyed and decided (`m1b-protobuf.md`). Steps 1–3 are done: the `Bytes` fixes (§Q11), K5's complete table (§Q12) and the runtime `geng/protobuf` (§Q13). The `.proto` parser and the generator are next. **M2 needs it**: the BEAM backend is a Geng program that reads serialized Core |
-| Hand-porting gren-argparse, gren-unit-node, gren-toml | D23 | not started |
-| fdlibm | A9 | not started |
-| `@prim` tables for strings, bytes, arrays, the transient, `Task` and `Source` | C13 | each is a design question, not transcription |
-| Renaming `gren` to `geng` | D174 | the command is done (K10 step 1); the manifest follows `@extern` |
+| 1 · rename the command to `geng` | D174, K10 | 2026-09-13 |
+| 2 · `geng protobuf`, `geng/protobuf`, `geng/core-wire` | D175–D191, `m1b-protobuf.md` §Q10–§Q19 | 2026-09-14 |
+| 3 · `@extern`, and every `@prim` group | D192–D243, `m1b-extern.md`, `m1b-str-prim.md`, `m1b-bytes-prim.md`, `m1b-arr-prim.md`, `m1b-json.md` | 2026-09-15 |
+| 4 · `Source`, `main : Task Never {}`, `Console`, `@capability`, `core`'s shrink | D244–D288, `m1b-source.md` | 2026-09-16 |
+| 5 · `geng.toml`, URL identifiers, `geng.lock`, resolution, `runtime` and `target`, `.geng` | D289, D290, D295–D326, `m1b-manifest.md` | 2026-09-17 |
+| 6 · `gren-lang/test` and `test-runner-node` ported; `core`'s own suite builds | D291–D294, D327, `m1b-test.md` | 2026-09-17 |
 
-Two debts worth knowing about:
+`core`'s own suite passes 731 on the port, where stock ran 741 at the fork
+point, and each of the ten is accounted for (`m1b-test.md` §TS7.1). The suite
+found no defect in `core`.
 
-- **`core`'s own test suite and `gren-format-lib`'s cannot build in the fork.**
-  Both pin published Gren packages that do not typecheck against `Ord`-keyed
-  `Dict` or class syntax. The corpus is the gate that runs.
-- **The `browser` package is not vendored at all.** Only `node` is, and it has
-  not been rewritten.
+What is left, and where it may run:
+
+| item | when |
+|---|---|
+| **The final pre-M2 review** | before M2; this document is its input |
+| fdlibm (A9), and with it deleting the kernel splicer | beside M2 |
+| `gren-argparse`'s examples and suite | beside M2 |
+| `geng/regex`, as a survey | beside M2 |
+| the concurrency package (D55, D56), retiring `Process.spawn`/`kill` | not scheduled |
+| the `browser` package, and TEA as a library over `Source` (D271) | registered, not scheduled |
+| `protobuf` steps 7–8: user schemas with `import`, a conformance runner | registered, not needed by M2 |
+| publishing a first-party package; `core` in an install (D307) | registered |
+
+The **`browser` package is not vendored at all**. `node` has been rewritten:
+every effect is an `@extern`, its kernel files are gone, its managers are
+listeners over `Source` or tasks, `Node.defineProgram` is deleted (D271), and
+`Sqlite` was removed until upstream releases it (D284).
 
 ### 4.2 · The numbers
 
-- **Decisions:** D1–D173. `docs/` is about 30,000 lines.
-- **This repository:** 217 commits since 2026-09-04.
-- **The corpus:** 62 accept and 27 reject cases, run across five harness
-  targets, 445 case-runs. Every target is JavaScript today. There is no second
-  backend until M2.
-- **Upstream reports:** three waiting for you in `docs/upstream/`.
+- **Decisions:** D1–D327. `docs/*.md` is 42,409 lines, and `docs/upstream/`
+  another 5,516.
+- **This repository:** 322 commits at `93feddf`, all since 2026-09-04; 104 of
+  them since the first version of this document.
+- **The corpus:** 113 accept and 48 reject cases, run across six harness
+  targets (`stock-gren`, `geng-hs`, `geng-hs-nopasses`, `geng-hs-spec`,
+  `geng-hs-wire`, `geng-hs-bodies`): **966 case-runs**. Beside it,
+  `corpus/proto/` holds 4 accepted and 24 refused `.proto` files,
+  `corpus/resolve/` 10 resolution cases, and `harness/repl/` 5 sessions. Every
+  target is JavaScript. There is no second backend until M2.
+- **Gates:** ten (§4.3). `cabal test` is 391 passing, 0 failing.
+- **Upstream reports:** 46 in `docs/upstream/`. 21 are filed, 2 were already
+  open upstream, 1 is deliberately not filed, and **22 wait for your review**.
 
 ### 4.3 · Tooling
 
-The toolchain is the fork's `gren` binary plus its `app` front end, built with
-`devbox run build` in `vendor/gren-lang/compiler`, with the vendored `core`,
-`node`, `compiler-common`, `compiler-node` and `gren-format-lib` as local
-paths.
+The toolchain is the fork's `geng` backend plus its `app` front end, built with
+`devbox run build` in `vendor/gren-lang/compiler`. The front end's `geng.toml`
+takes the vendored `node`, `compiler-common`, `compiler-node`,
+`gren-format-lib`, `gren-toml`, `gren-bignum`, `gren-civil-time` and
+`packages/stream` and `url` as `[sources]` paths; `core` comes from beside the
+front end or `GENG_CORE`.
 
-| tool | what it is |
+| command | what it is |
 |---|---|
-| `gren make` | Geng compilation: Core, three passes, JS |
-| `gren fmt [--check]` | canonical and zero-option (D62); keeps the author's flat-or-expanded choice |
-| `harness/run.py` | the differential harness: every corpus case on every target, also with `--optimize` |
-| `harness/core-golden.py` | pins the **pre-pass** Core every accept case emits |
-| `harness/fmt.py` | every source parses and formats idempotently, and formatted source gives byte-identical Core |
-| `harness/wire.py` | a second, independent codec built from the `.proto`, holding the Haskell one to C10 |
-| `harness/cache.py` | builds twice and demands the same bytes |
+| `geng make` | Geng compilation: Core, three passes, JS |
+| `geng run` | make and run under node |
+| `geng fmt [--check]` | canonical and zero-option (D62); keeps the author's flat-or-expanded choice |
+| `geng protobuf` | reads proto3 and generates one Geng module per file |
+| `geng init`, `geng package …` | project creation, and install, uninstall, outdated, validate, bump, diff |
+| `geng repl` | the inherited REPL (§6) |
+
+There is **no `geng test`**: a suite is a task-main application on the ported
+`test-runner-node`. Deliberately not tooling yet: `geng test` itself (whose
+discovery convention D65 obliges it to define), and the migration tool (D61).
+
+| gate | what it holds |
+|---|---|
+| `harness/run.py` | every corpus case on every target, also with `--optimize` |
+| `harness/core-golden.py` | the **pre-pass** Core every accept case emits, its link reachability and its dependency digests |
 | `harness/repl.py` | the inherited REPL, differentially |
+| `harness/fmt.py` | every source parses and formats idempotently, formatted source gives byte-identical Core, and `geng fmt` reproduces all 371 of the formatter's fixture pairs |
 | `harness/spike.py` | the Core → C spike and its generated finding |
-| `bench/` | the measurements decisions cite: BEAM mask, JS `Int64`, ord cost, Unicode tables, JVM limits |
-| `scripts/` | Unicode and Ryu table generators, the Erlang/JS Ryu sweeps, vendoring, `push.sh` |
+| `harness/wire.py` | the Haskell codec held to C10 by an independent Python codec, and the generated Geng codec and `geng/core-wire` held to both |
+| `harness/cache.py` | builds twice and demands the same bytes |
+| `harness/proto.py` | `geng protobuf`'s reader and generator against `corpus/proto/` |
+| `harness/resolve.py` | the resolver and `geng.lock` against `corpus/resolve/`, over a local git daemon |
+| `harness/suites.py` | every ported package's own suite, held to its exact count (D327) |
+| `harness/gates.py` | all ten at once, logs in `.harness-work/gates/` |
+
+`bench/` holds the measurements decisions cite, and `scripts/` the Unicode and
+Ryu table generators, the corpus generators (`array-edges.py`,
+`json-test-suite.py`), vendoring, `upstream-drift.sh` and `push.sh`.
 
 #### `geng fmt` is part of the standard toolchain
 
@@ -709,33 +859,31 @@ formatter people may or may not have installed is how styles multiply.
   not care whether you ran `gofmt` either.
 - **It does not remove unused imports** (D87). That is name resolution, and a
   second resolver disagreeing silently with the compiler's is a worse problem
-  than an unused import. `gofmt` and `goimports` are two commands; this is
-  `gofmt`.
-- **It is written in Gren.** It is `gren-format`'s library
-  (`gilramir/gren-format-lib`) over `compiler-common`'s parser, running in the
-  compiler's front-end bundle. That makes it the second parser D86 accepts, and
-  `harness/fmt.py` holds the two parsers to agreement: every corpus source
-  formats idempotently, and formatted source compiles to byte-identical Core.
-- **Built 2026-09-06, at M1a.** Today it is invoked as `gren fmt`, because the
-  binary has not been renamed. Its library's own test suite does not build in
-  the fork (§4.1), so `harness/fmt.py` is its only running gate.
-  `gren-format` stays a separate tool for stock Gren.
+  than an unused import.
+- **It is written in Geng.** It is `gren-format`'s library
+  (`gilramir/gren-format-lib`, a `geng.toml` package) over `compiler-common`'s
+  parser, running in the compiler's front-end bundle. That makes it the second
+  parser D86 accepts, and `harness/fmt.py` holds the two parsers to agreement.
+  One disagreement is open: `geng fmt` refuses a `when` whose branches sit at
+  the `when`'s column (`compiler-common#11`).
+- **Its fixtures are checked.** The library's own runner is still a stock-built
+  program no gate runs, but `harness/fmt.py` reproduces all 371 of its fixture
+  pairs with `geng fmt` (D325, D326). `gren-format` stays a separate tool for
+  stock Gren.
 
-Environment switches that matter: `GENG_CORE_PASSES`, `GENG_WIRE=1`,
-`GENG_SPECIALIZE_STRICT=1` and `GENG_DEP_ERRORS=1`.
-
-Two things are **deliberately not tooling yet**: `geng test` (whose
-test-discovery convention D65 obliges it to define), and the migration tool
-(D61).
+Environment switches that matter: `GENG_BIN`, `GENG_HOME`, `GENG_CORE`,
+`GENG_CORE_PASSES`, `GENG_WIRE=1`, `GENG_EXTERN_BODIES=1`,
+`GENG_SPECIALIZE_STRICT=1` and `GENG_DEP_ERRORS=1`. The dump hooks
+(`GENG_DUMP_CORE`, `GENG_DUMP_LINK`, `GENG_DUMP_WIRE` and others) are for
+debugging.
 
 ## 5 · What Geng code looks like
 
-The first program uses only syntax that is **built** and would compile in the
-fork today, apart from `Console`. The rest are **hypothetical**, written against
-the designed APIs so you can judge them as code rather than as decisions. Where
-a document names only a shape, the function names are invented and marked.
+§5.1 compiles and runs in the fork today. The rest are **hypothetical** where
+they say so, written against the designed APIs so you can judge them as code
+rather than as decisions; where a name is real, it is the name in the tree.
 
-### 5.1 · A pure module: classes, derivation, sized integers — *built syntax*
+### 5.1 · A pure module: classes, derivation, sized integers — *built; compiled and run*
 
 ```gren
 module Inventory exposing (Sku, Item, Stock, restock, lowItems, summary)
@@ -798,9 +946,16 @@ summary items =
 What a Gren programmer notices: `@derive`, `Num a =>`, the sized types, and
 `inspect` in place of `Debug.toString`. What they don't see is also new:
 `cents` can pass 2^53 correctly, `Dict Sku` needs no `comparable`, and the
-rendered string is the same on every backend.
+rendered string is the same on every backend. With a constructor helper and a
+`Console.write` main added, the fork prints exactly the string in the comment.
 
 ### 5.2 · A command-line program on `os` — *hypothetical (D72, P4, P5, D57)*
+
+`Console`, `Task.bracket`, `Bytes.toString` and the shape of `main` are real;
+`Os.*` does not exist, and no application can build for `runtime = "os"` yet
+(D319). On node today the same program takes `Node.getEnvironment` for its
+arguments and `FileSystem.initialize` for its permission, both `@capability`
+tasks.
 
 ```gren
 module Main exposing (main)
@@ -842,7 +997,7 @@ run =
             (\args ->
                 when args is
                     [ file ] ->
-                        Os.File.permission             -- the capability token (P4); name illustrative
+                        Os.File.initialize             -- a @capability, as node's is
                             |> Task.andThen (\perm -> countLines perm (Os.Path.fromString file))
 
                     _ ->
@@ -872,10 +1027,14 @@ countLines perm path =
 
 This is the same program on native at M3, on node, on the BEAM and on the JVM;
 only the build's `runtime` changes. There is no `Cmd`, no `Init` and no
-`defineProgram`. A failure has to be handled before `main`, because `main`'s
-error type is `Never`.
+`defineProgram` — which is now true on node as well. A failure has to be
+handled before `main`, because `main`'s error type is `Never`.
 
-### 5.3 · TEA as a library, on `Source` — *hypothetical (D35, D71)*
+### 5.3 · TEA as a library, on `Source` — *hypothetical (D35, D71, D271)*
+
+`Source.new`, `next` and `close` are real, with these names and types; `Browser`,
+`Html` and `Dom.render` are not, and TEA as a library is registered with the
+browser package rather than scheduled.
 
 ```gren
 module Counter exposing (main)
@@ -939,65 +1098,88 @@ sandbox app =
 ```
 
 No `Router`, no `sendToSelf` and no compiler privilege: a mailbox and a loop,
-which is all `Sub` ever was.
+which is all `Sub` ever was. `node`'s listeners are already this shape.
 
-### 5.4 · A package with externs — *hypothetical (D42, D50, D60, D77, D173)*
+### 5.4 · A package with externs — *built syntax, compiled and run on JS; the `erlang` and `c` rows have no backend*
 
 ```toml
 # geng.toml
 [package]
 name    = "github.com/acme/hash"
 version = "1.0.0"
+summary = "SHA-256 and a clock, on every backend."
 license = "BSD-3-Clause"
+geng    = "0.6.0 <= v < 0.7.0"
 
 [platform]
-runtime = "any"          # target is derived: js + erlang + c + java externs → every backend
+runtime = "any"
+target  = "any"          # derived: js + erlang + c rows serve js, wasm, beam and native
 
 [modules]
 exposed = ["Hash"]
 ```
 
 ```gren
-module Hash exposing (sha256, nowMillis)
+module Hash exposing (sha256, now)
 
 import Bytes exposing (Bytes)
 import Task exposing (Task)
 import Time
 
 
-{-| Pure, and declared as such: greppable, and counted in the package interface. -}
-@externPure(js,     "hash", "sha256")
+{-| Pure, and declared as such, which is greppable. -}
+@externPure(js,     "Hash", "sha256")
 @externPure(erlang, "hash", "sha256")
 @externPure(c,      "acme_hash_sha256")
-@externPure(java,   "Hash", "sha256")
 sha256 : Bytes -> Bytes
 
 
-{-| An effect, so a Task; implementations live in src/Ext/. -}
-@extern(js,     "hash", "now")
+{-| An effect, so a Task. A Posix cannot cross on JS (D192), so the
+implementation is handed the function that builds one. -}
+now : Task x Time.Posix
+now =
+    nowWith Time.millisToPosix
+
+
+@extern(js,     "Hash", "now")
 @extern(erlang, "hash", "now")
 @extern(c,      "acme_hash_now")
-@extern(java,   "Hash", "now")
-nowMillis : {} -> Task x Time.Posix
+nowWith : (Int64 -> posix) -> Task x posix
 ```
 
-Drop the `erlang` lines and the package is still valid, but a BEAM build that
-depends on it fails at resolution with a message naming the missing language.
+```js
+// src/Ext/Hash.js — sha256 omitted
+function now(millisToPosix, succeed, fail) {
+  succeed(millisToPosix(BigInt(Date.now())));
+}
+```
+
+Drop the `erlang` rows and `target = "any"` is refused: the manifest must
+write exactly the derived set, here `["js", "native", "wasm"]` (D318). An
+application built for `beam` that refers to `Hash` then fails before any
+backend runs, as `EXTERNS DO NOT SERVE THE TARGET`, naming the module and its
+declarations (D320). Today every build for `beam` stops one step later, at
+`NO BACKEND FOR THE TARGET` (D322). What an `erlang` or `c` implementation
+file looks like, and what crosses it, is not designed yet (`warts.md` X7).
+(`java` rows are refused as an unknown language until M6.) The module above,
+with `sha256`'s implementation added and used from an application, compiles
+and runs on the fork today; the manifest's `target` rule is D318's as written,
+not run.
 
 ### 5.5 · Structured concurrency — *`race` built; `scope` designed (D55, D56)*
 
 ```gren
-fetchWithDeadline : Http.Permission -> Url -> Task FetchError Response
+fetchWithDeadline : HttpClient.Permission -> Url -> Task FetchError Response
 fetchWithDeadline perm url =
-    Task.race (Http.get perm url)
-        [ Time.sleep (Time.seconds 5) |> Task.andThen (\_ -> Task.fail Timeout) ]
+    Task.race (fetch perm url)                        -- `fetch` illustrative, over node's HttpClient
+        [ Process.sleep 5000 |> Task.andThen (\_ -> Task.fail Timeout) ]
         -- first to settle wins; the loser is cancelled and its brackets released
         -- before `race` answers
 
 
-fetchAll : Http.Permission -> Array Url -> Task FetchError (Array Response)
+fetchAll : HttpClient.Permission -> Array Url -> Task FetchError (Array Response)
 fetchAll perm urls =
-    Concurrency.scope                                 -- the concurrency package
+    Concurrency.scope                                 -- the concurrency package; not built
         (\nursery ->
             urls
                 |> Array.map (\url -> Concurrency.spawn nursery (fetchWithDeadline perm url) |> Task.mapError fromScopeClosed)
@@ -1020,13 +1202,13 @@ siblings and fails the scope. `Task.concurrent` and `Task.race` in `core` are
 the fixed-child-set forms of the same thing.
 
 ```gren
-fetchBoth : Http.Permission -> Task Error { a : Response, b : Response }
+fetchBoth : HttpClient.Permission -> Task Error { a : Response, b : Response }
 fetchBoth perm =
     Concurrency.scope
         (\nursery ->
             Task.map2 (\fa fb -> { a = fa, b = fb })
-                (Concurrency.spawn nursery (Http.get perm urlA) |> Task.mapError fromScopeClosed)
-                (Concurrency.spawn nursery (Http.get perm urlB) |> Task.mapError fromScopeClosed)
+                (Concurrency.spawn nursery (fetch perm urlA) |> Task.mapError fromScopeClosed)
+                (Concurrency.spawn nursery (fetch perm urlB) |> Task.mapError fromScopeClosed)
                 |> Task.andThen
                     (\fibers ->
                         Task.map2 (\a b -> { a = a, b = b })
@@ -1046,7 +1228,9 @@ wanted for v1 — `spawn`, `link`, `monitor`, `gen_server`, `supervisor`,
 ```gren
 module Otp.Worker exposing (Worker, Event(..), start, stop)
 
-type Worker = Worker                -- abstract; an Erlang pid underneath
+import Extern
+
+type Worker = Worker Extern.Handle  -- abstract; an Erlang pid underneath (D199)
 
 type Event
     = Tick
@@ -1088,13 +1272,18 @@ monitor =
         )
 ```
 
-Four decisions make this work:
+Four decisions are meant to make this work:
 
-- **No marshalling (D32, D43).** A Geng record is an Erlang map with atom keys
-  and a constructor is a tagged tuple, so `{reading, #{...}}` sent from Erlang
-  simply is a Geng `Event`.
+- **No marshalling on the BEAM (D32, D43).** A Geng record is an Erlang map
+  with atom keys and a constructor is a tagged tuple, so `{reading, #{...}}`
+  sent from Erlang simply is a Geng `Event`. **This is the design, and it is
+  now in question:** on JavaScript, D192 found identity marshalling of records
+  holds only in a development build and replaced it with Geng builder
+  functions. Whether the BEAM backend can promise a stable term shape, or needs
+  builders too, is for M2 to settle (`warts.md` B7).
 - **Checked on the way in (F3).** Generated code checks every emitted value
   against `Event`; a malformed term is a boundary crash, not a corrupt value.
+  This is built on JS: `emit` gets the same check a returned value does.
 - **`Source` on the BEAM is `make_ref()`.** `Source.next` is
   `receive {geng, Ref, X} -> X end` and `emit` is `!`. The tag is what lets an
   ordinary Erlang pattern do the selective receive.
@@ -1112,7 +1301,7 @@ Four decisions make this work:
    *portable* API. Nothing stops a `beam` package from exposing
    `spawn : … -> Task x Pid`. A worker under an OTP supervisor is structured,
    just by OTP; a bare fire-and-forget spawn is not, and whether packages may
-   offer one is undecided.
+   offer one is undecided. (`core`'s own `Process.spawn` is still there, D248.)
 3. **Erlang calling back into Geng.** A Geng closure crosses as a `fun/N`, so
    Erlang can call a pure Geng function. If that function returns a `Task`, the
    Erlang side has no documented way to run it — and that is what a
@@ -1135,38 +1324,34 @@ answered before the backend is designed rather than found in the middle of it.
 ## 6 · Where you might disagree
 
 These are the places where the path depends on a judgement, not a
-measurement. Each was taken deliberately, and each is worth a yes from you
-before M2 builds on it.
+measurement. The first review's items are kept with what became of them.
 
-1. **The M1b charter's remaining items.** This is the pre-M2 review's real
-   question.
-   - `geng protobuf` has to come before M2, because M2 reads Core through it.
-   - `@extern` and `Source` are one mechanism (an extern emits into a
-     `Source`). They can move together.
-   - The package ports are the same "published packages don't build" problem
-     as `core`'s test suite.
-   - My proposal: protobuf, `@extern` with kernel removal, `Source` with `main`,
-     and a `gren-lang/test` port before starting the BEAM backend. The three
-     package ports and fdlibm can run beside M2.
-   - *Agreed 2026-09-13.* The order is recorded in `open-items.md` as "M1b
-     close-out — before M2", with D174's first step at its head.
+1. **The M1b charter's remaining items.** *Agreed 2026-09-13 and done
+   2026-09-17* (§4.1). Nothing on the close-out list is open; M2 starts after
+   this review.
 2. **Accepted costs you will feel as a user:**
-   - token threading on every runtime (P4);
-   - no `exposing (..)` in imports, including `import Html exposing (..)`;
-   - no user-defined operators;
+   - capability tokens threaded on every runtime (P4), now built as
+     `@capability` and `Permission`;
+   - no `exposing (..)` in imports, including `import Html exposing (..)`
+     (designed; not yet enforced);
+   - no user-defined operators (designed; not yet enforced);
    - `Int64` is slow on JS;
-   - D157's "annotate a polymorphic numeric constant or it's monomorphic".
+   - D157's "annotate a polymorphic numeric constant or it's monomorphic";
+   - **new since the first review:** the JavaScript backend is slower than
+     Gren's in several measured places, of which `String.fromFloat` (about
+     40× `Number::toString`) and sorting already-sorted input (5.85× the old
+     kernel) are the largest. `warts.md` §1 lists them all with their numbers.
 3. **Two parsers** (D86), the Haskell one and `compiler-common`'s, until
    self-hosting. `harness/fmt.py` catches disagreements, and it has caught
-   real ones.
-4. **Specialization written twice** (D41): 637 lines of Haskell to port to Geng
+   real ones, most recently the declaration start of `compiler-common#25`
+   (D326).
+4. **Specialization written twice** (D41): 648 lines of Haskell to port to Geng
    at M2.
-5. **The REPL.** D69 says there is none, but the inherited one is still built
-   and gated. Either delete it or amend D69; carrying both is incoherent.
-6. **The name.** The binary, the manifest and every error message said
-   `gren`. *Decided 2026-09-13 as D174* (`packaging.md` K10, and §2.9 above):
-   the command first, the manifest and package identity after `@extern`, the
-   file extension with the manifest. The command was renamed the same day.
+5. **The REPL.** D69 says there is none, but `geng repl` is still built and
+   gated, and it is now the only reason `Debug.js`'s value walker exists.
+   Either delete it or amend D69; carrying both is incoherent. *Still open.*
+6. **The name.** *Decided 2026-09-13 as D174 and finished 2026-09-17*: the
+   command, the manifest and package identity, and `.geng`.
 7. **Ordering after M2.** The plan is M3 native, M4 self-host, M5 WasmGC, then
    M6 JVM. Native before WasmGC follows SEED.md's priorities. If the browser
    matters more than native to you now, M5 could move ahead of M3; nothing
@@ -1176,3 +1361,14 @@ before M2 builds on it.
    code in Geng — pids, `send`, a `gen_server` whose callbacks are Geng — the
    six open questions in §5.6 are where that is won or lost, and the M2 survey
    should answer them first.
+9. **New: what the JavaScript FFI decided for everyone.** D192–D203 were taken
+   for JavaScript, but they set the pattern the BEAM will be asked to follow:
+   records built by Geng functions rather than crossing as themselves, a
+   callback-shaped task extern, plain-script implementation files. Whether
+   `erlang` rows keep F2's identity promise or follow JS's builders is the
+   first FFI question M2 meets (`warts.md` X7).
+10. **New: where the documents and the tree disagree** about `core`'s
+    obligations to a new backend — `core` has two `@externPure`s where D73
+    says none, and no monotonic clock where P1 names one (`warts.md` §6).
+    Either the decisions are amended or `core` changes; M2's survey reads these
+    documents.
