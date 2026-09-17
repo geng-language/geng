@@ -1,0 +1,17 @@
+module Main exposing (main)
+
+-- An application whose `geng.toml` builds it for `beam`, using a package whose
+-- one extern has only a `js` row. Every module the program is made of that
+-- does not build for `beam` is named, under its package, with the declarations
+-- that are why, before any backend is asked (`ffi.md` F1, `m1b-manifest.md`
+-- §MF9, D320). `core`'s own `js`-only externs are among them, as they will be
+-- until `core` has rows for the BEAM.
+
+import JsClock
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    JsClock.now
+        |> Task.map (\_ -> {})

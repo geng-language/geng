@@ -52,6 +52,7 @@ corpus entry changes colour on its own.
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | not yet filed |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | not yet filed |
 | `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | not yet filed |
+| `compiler-node-report-title-runs-into-dashes.md` | `gren-lang/compiler-node` | — | not yet filed |
 | `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | not yet filed |
 | `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | not yet filed |
 | `test-suite-does-not-build.md` | `gren-lang/test` | — | not yet filed |

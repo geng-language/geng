@@ -102,6 +102,15 @@ and any key a table does not have refused by name. `runtime` accepts D24's names
 and the compiler builds for `any`, `browser` and `node`; `target` is read and
 checked against the externs in 5d.*
 
+*5d built 2026-09-17 (`m1b-manifest.md` §MF9, D318–D322). A package's `target`
+is `"any"` or an array of targets equal to what its externs serve, so a package
+of `js` externs writes `["js", "wasm"]` (D318); the example's single string is
+refused. A package may declare any of D24's runtimes and an application one the
+compiler builds for (D319). The backend derives each module's targets from its
+Core, checks a package's declaration whenever its Core is in hand (D321), and
+checks an application's `target`, `js` unless written, against every module the
+build is made of before any backend runs (D320).*
+
 ## K4 · The compiled package artifact — **DECIDED**
 
 A `.gengpkg` archive containing, per module:
@@ -590,6 +599,8 @@ and `geng.lock` arrives (K8, K9, D78).
   *5c built 2026-09-17 (§MF8, D308–D317): every manifest the fork builds is a
   `geng.toml`, read by `gren-toml` in the front end, with `geng.lock` and all of
   K9's resolution. The backend still receives the outline as JSON.*
+  *5d built 2026-09-17 (§MF9, D318–D322): `runtime` is checked on D24's
+  hierarchy and `target` is derived from the externs and checked.*
 
 ### Step 3 · The file extension — **decided together with step 2**
 
@@ -651,3 +662,7 @@ editors.
 - *2026-09-17 (`m1b-manifest.md` §MF8): the seven resolution cases above are
   `corpus/resolve/<name>/`, without the `accept`/`reject` prefix, since they are
   sequences of builds that `harness/resolve.py` runs rather than programs.*
+- *2026-09-17 (§MF9): `reject/application-target-mismatch` and
+  `reject/target-axis-drift` are built, naming each module under its package
+  and each declaration that refuses the target, and
+  `reject/runtime-incompatible` holds D24's check, which no case did.*

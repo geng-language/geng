@@ -582,6 +582,10 @@ here.
   the wrong arity is rejected, with the check happening at the point F1 says.
 - `corpus/reject/extern-target-gating` — a BEAM build importing a `js`-only
   module fails at resolution, naming the module and the missing target.
+  *Built 2026-09-17 (`m1b-manifest.md` §MF9, D320) as the same check made by a
+  `js` build of a module with only an `erlang` row, since a BEAM build is
+  refused for `core`'s `js`-only externs first;
+  `reject/application-target-mismatch` is the BEAM direction.*
 - `corpus/accept/embed-crash` — `Debug.todo` inside an exported entry returns
   `GENG_CRASH` and never aborts the host (D21).
 - `corpus/accept/embed-reentrant` — a call made from inside a Geng callback

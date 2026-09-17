@@ -296,7 +296,9 @@ binds `+` to `addInt`.
    cannot find its own.
 2. **The manifest and package identity after `@extern`**: `geng.toml`, `core`,
    URL identifiers and `geng.lock`, because `target` is derived from `@extern`
-   languages.
+   languages. *5b–5d built 2026-09-17 (`m1b-manifest.md` §MF7–§MF9): `target`
+   is derived from each module's externs and checked, and `runtime` on D24's
+   hierarchy.*
 3. **The file extension decided with step 2.**
 
 The Haskell compiler's internals keep their names, because M4 retires them.

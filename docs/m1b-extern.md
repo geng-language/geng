@@ -297,7 +297,7 @@ F8's list stands, less the embedding rows, which are M3's:
 | `accept/ffi-arity-mismatch` | an implementation of the wrong arity, refused at load |
 | `reject/extern-not-task` | an `@extern` whose type is not a `Task` |
 | `reject/extern-unknown-language` | a language outside D77's table |
-| `reject/extern-target-gating` | F8's, which needs D50's manifest and so moves to D174 step 2 |
+| `reject/extern-target-gating` | F8's, which needs D50's manifest and so moves to D174 step 2. *Built in 5d (`m1b-manifest.md` §MF9)* |
 
 ---
 

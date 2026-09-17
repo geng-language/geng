@@ -4240,8 +4240,12 @@ referenced rather than repeated.
       a `geng.toml` read by `gren-toml`, with `geng.lock` and all of K9's
       resolution by minimal version selection, and `harness/resolve.py` is a
       ninth gate over `corpus/resolve/` against a local `git daemon`. The
-      backend still receives the outline as JSON. Next are 5d, the two axes,
-      and 5e, `.geng`.*
+      backend still receives the outline as JSON.* *__5d is built__ (§MF9,
+      2026-09-17, D318–D322): a package's `target` is `"any"` or the array of
+      targets its externs serve, checked wherever its Core is in hand (Gilbert,
+      D318); an application's is checked against every module the build is
+      made of before any backend runs; and a package may declare any of D24's
+      runtimes, checked on the hierarchy. Next is 5e, `.geng`.*
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either". *The ports are __done__

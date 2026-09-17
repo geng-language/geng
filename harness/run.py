@@ -357,12 +357,15 @@ class Target:
         self,
         packages: dict[str, Path] | None = None,
         dependencies: dict[str, str] | None = None,
+        application: dict[str, str] | None = None,
     ) -> tuple[str, str]:
         """This target's project manifest, as a file name and its text.
 
         `packages` are packages on disk to add by name, and `dependencies`
-        entries to add verbatim. Stock Gren reads `gren.json`, and a package
-        on disk is a `local:` dependency there.
+        entries to add verbatim. `application` sets keys of a `geng.toml`'s
+        `[application]` table, which `gren.json` does not have. Stock Gren
+        reads `gren.json`, and a package on disk is a `local:` dependency
+        there.
         """
         shell = self.shell()
         for name, path in (packages or {}).items():
@@ -375,10 +378,11 @@ class Target:
         directory: Path,
         packages: dict[str, Path] | None = None,
         dependencies: dict[str, str] | None = None,
+        application: dict[str, str] | None = None,
     ) -> None:
         """Write `manifest()` into a project directory, removing the other
         target kind's manifest if an earlier run left one there."""
-        name, text = self.manifest(packages, dependencies)
+        name, text = self.manifest(packages, dependencies, application)
         for other in ("gren.json", "geng.toml"):
             if other != name and (directory / other).exists():
                 (directory / other).unlink()
@@ -608,6 +612,7 @@ class GengHaskell(GrenJsTarget):
         self,
         packages: dict[str, Path] | None = None,
         dependencies: dict[str, str] | None = None,
+        application: dict[str, str] | None = None,
     ) -> tuple[str, str]:
         """A `geng.toml`: no `core`, every package by its identifier (D295,
         D297), and each of the tree's packages a `[sources]` path, so nothing
@@ -615,13 +620,10 @@ class GengHaskell(GrenJsTarget):
         version its checkout's manifest has, which is the version a path source
         builds with."""
         on_disk = {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES, **(packages or {})}
-        lines = [
-            "[application]",
-            f'geng = "{GENG_RANGE}"',
-            'runtime = "node"',
-            "",
-            "[dependencies]",
-        ]
+        keys = {"geng": GENG_RANGE, "runtime": "node", **(application or {})}
+        lines = ["[application]"]
+        lines += [f"{key} = {json.dumps(value)}" for key, value in keys.items()]
+        lines += ["", "[dependencies]"]
         for name, path in on_disk.items():
             lines.append(f"{json.dumps(name)} = {json.dumps(from_version(path))}")
         for name, constraint in (dependencies or {}).items():
@@ -822,6 +824,12 @@ class Case:
         return dict(self.meta.get("dependencies", {}))
 
     @property
+    def application(self) -> dict[str, str]:
+        """Keys the case sets in its project's `[application]` table, such as
+        the `target` it is built for (`m1b-manifest.md` §MF9)."""
+        return dict(self.meta.get("application", {}))
+
+    @property
     def entry_module(self) -> str:
         """The module an accept case is compiled from."""
         return self.root_module if self.shape == "main" else "Harness.Runner"
@@ -989,7 +997,9 @@ class PackagesWorkspace(Workspace):
     (D101), so the cost is the case's own packages. `accept/*` and `reject/*`
     both may have one; `reject/capability-in-a-dependency` is the first (D258).
     A case whose subject is the project's own manifest gets one too, with the
-    entries its `dependencies` names (`reject/core-in-dependencies`, K7).
+    entries its `dependencies` names (`reject/core-in-dependencies`, K7), or
+    the `[application]` keys its `application` sets
+    (`reject/application-target-mismatch`, §MF9).
 
     A dependency's compile error is printed only under `GENG_DEP_ERRORS`, and
     for such a case that error is the expectation, so it is set.
@@ -1004,6 +1014,7 @@ class PackagesWorkspace(Workspace):
             self.dir,
             {name: (case.path / path).resolve() for name, path in case.packages.items()},
             case.dependencies,
+            case.application,
         )
         self.warm()
 
@@ -1025,7 +1036,7 @@ def run_case(ws: Workspace, case: Case, timeout: int) -> Result:
     if missing:
         return Result(case, target.name, SKIP, f"requires {', '.join(missing)}")
 
-    if case.packages or case.dependencies:
+    if case.packages or case.dependencies or case.application:
         ws = PackagesWorkspace(target, case)
 
     ws.stage(case)

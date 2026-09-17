@@ -9,6 +9,9 @@ is answered as D290: the TOML ports are `geng` branches. Checking them needs
 D295–D302, so every question is answered and 5b starts from them. **5b is
 built** (§MF7, 2026-09-17, D303–D307). **5c is built** (§MF8, 2026-09-17,
 D308–D317): `geng.toml`, `geng.lock` and K9's resolver, with a gate of its own.
+**5d is built** (§MF9, 2026-09-17, D318–D322): `runtime` checked on D24's
+hierarchy and `target` derived from the externs, checked against a package's
+declaration and against the modules a build is made of.
 
 This is the **fifth item of the M1b close-out** (`open-items.md`, "M1b close-out
 — before M2"): D174's step 2, with step 3's file-extension decision
@@ -993,4 +996,156 @@ against 2,078,177 before. The extra bytes were not measured by package.
 - **`Compiler.Package`'s bundle functions** have no caller in the front end
   now. They are `compiler-node`'s API, and are left for whoever publishes that
   package to keep or remove.
-- **5d** checks `runtime` and `target`, and **5e** is `.geng`.
+- **5d** checks `runtime` and `target` (§MF9), and **5e** is `.geng`.
+
+---
+
+## MF9 · 5d · Built
+
+5d is (E) of §MF2: `runtime` checked on D24's hierarchy and `target` derived
+from the `@extern` languages and checked (D50, D77). Built 2026-09-17. One
+question came up that the documents had not settled, what a package's `target`
+holds, and Gilbert answered it (D318). The rest are D319–D322.
+
+### MF9.1 · What was measured first
+
+- **The runtime check existed, and nothing held it.** `PackageInstall` refused a
+  dependency whose platform was not the project's or `common`, which on the
+  three platforms the compiler builds is exactly D24's rule. No case in
+  `corpus/` or `corpus/resolve/` reached it. Stock Gren has the same check and
+  its report (§MF9.6).
+- **What the tree's packages derive.** Read off their sources: `core` has 12
+  `js` rows in 7 modules, 2 of them with a body, so it serves js and wasm, as
+  do `node` (83 rows), `stream` (16), `crypto` (30), `url` (2) and
+  `gren-lang/test` (1). No package in the tree has a row in another language,
+  and no manifest writes `target`. The `c` and `erlang` rows are corpus cases.
+- **Core already carries what derivation needs.** Each `Extern` has its rows'
+  languages and whether it has a body (D222), and a dependency's cached
+  artifacts hold its Core, so a cached package can be asked as a fresh one is
+  and nothing is re-parsed.
+- **`target` is a set, and K3 wrote one string.** Under D77 a `js` row serves
+  both `js` and `wasm`, and a declaration with `js` and `erlang` rows serves
+  three targets, which no single value names.
+- **F1 checks a module, not a call.** A build that imports a module whose
+  externs have no row for its target fails, whether or not it calls them. The
+  check that existed, `EXTERN HAS NO IMPLEMENTATION`, was at link time over the
+  externs the program reaches, and one of its two refusals (an extern with no
+  `js` row) is the gate's to make.
+
+### MF9.2 · What changed
+
+**The front end.** `compiler-common` has `Compiler.Runtime`, D24's nine runtimes
+with `parent`, `isAtOrBelow` and the mapping to the three platforms. A package's
+outline holds a `Runtime` and its declared `target`, `"any"` or a sorted array
+of targets, refusing a single target by name, an empty array and a target
+named twice. An application's holds its platform, as before, and its `target`,
+`js` unless it says otherwise. `PackageInstall` asks `isAtOrBelow` of the
+project's runtime and each chosen package's, and refuses a project whose runtime
+the compiler does not build for (`RUNTIME NOT BUILT FOR`). The report is
+`INCOMPATIBLE RUNTIME`, naming both runtimes and the rule. The outline the
+backend reads carries `target` for an application always and for a package when
+it declares one.
+
+**The backend.** `Core.Target` holds D77's table, what a declaration, a module
+and a package serve, the modules a build is made of (`reached`), and the
+declarations that refuse a target. `Gren.Outline` decodes both `target`s.
+`Gren.Details` checks a dependency's declared target against its Core when it
+is compiled and when it is read from the cache, before the artifacts are
+written or used, and `Build.fromExposed` checks the project's when it is a
+package (`TARGET DOES NOT MATCH THE EXTERNS`). `Generate` checks the build's
+target against the modules it is made of before any backend runs, in a build,
+an `--optimize` build and the REPL (`EXTERNS DO NOT SERVE THE TARGET`), and then
+refuses a target it has no backend for (`NO BACKEND FOR THE TARGET`).
+`externFiles` keeps only the missing-file refusal, and an extern with no `js`
+row reaching it is a compiler error.
+
+**The corpus.** Four new `reject` cases, recorded for `geng-hs`:
+`extern-target-gating`, `application-target-mismatch`, `target-axis-drift` and
+`runtime-incompatible`. `extern-no-implementation` loses its `now`, which had no
+`js` row and is `extern-target-gating`'s now, and its recording loses that line.
+`case.json` has an `application` field, keys for the case project's
+`[application]` table, which `run.py` writes into a fork target's `geng.toml`.
+
+**The bootstrap.** The pre-5d front end sends no application `target`, so the
+backend's decoder takes a missing one as `js`, and the old bundle built the new
+one. The new bundle, 2,300,792 bytes against 2,288,485, built itself byte for
+byte the same.
+
+### MF9.3 · Decisions
+
+- **D318** — 2026-09-17, Gilbert. **A package's `target` is `"any"` or an
+  array of targets, and it has to equal the derived set.** A package whose
+  externs are all `js` writes `["js", "wasm"]`, and one that writes `["js"]` is
+  refused with the set to write. Declaring less than the externs serve is drift
+  as much as declaring more, since what `target` is for is an index that says
+  what the package builds for (K3). The other two shapes considered were a set
+  of extern languages, whose values would not be targets, and K3's one string
+  read as a claim that the target is in the derived set, which cannot catch a
+  package that serves more than it says. An application's `target` stays one
+  string, `js` by default, because it is the build's choice and not a
+  description (D308).
+- **D319** — amends D308, 2026-09-17. **A package may declare any of D24's nine
+  runtimes, and an application only the three the compiler builds for.**
+  Compatibility is the hierarchy: the project's runtime is the package's or
+  below it. D308 refused `beam`, `os` and the rest in every manifest, which made
+  a package for one of them unreadable rather than incompatible, and kept a
+  closed list in `geng.toml` that `open-items.md`'s standing check says it
+  should not. A package whose own runtime the compiler does not build for is
+  refused as the project, including by `geng package install`, since the backend
+  has no platform to build it as.
+- **D320** — 2026-09-17. **The gate is over the modules a build is made of: the
+  project's own and every module they refer to, a module at a time.** A module
+  is in when a binding or instance method of a module that is in names one of
+  its values or constructors. F1 says a build that imports a module fails, and
+  Core has no import list; a module imported and never referred to contributes
+  no code to any backend, so leaving it out refuses nothing a backend would
+  need. The check runs in `Generate` before the program is linked, not in the
+  front end, which never sees an extern. F8 writes the case as a BEAM build
+  importing a `js`-only module; `extern-target-gating` is the same check made by
+  a `js` build of a module with only an `erlang` row, because a BEAM build is
+  refused today for whatever of `core`'s `Console`, `Time`, `Random`,
+  `Process` and `Bytes` it uses before its own modules are looked at.
+  `application-target-mismatch` is F8's direction, with a `main` that reaches
+  none of them.
+- **D321** — 2026-09-17. **A declared `target` is checked wherever the
+  package's Core is in hand**: when it is compiled as a dependency, when its
+  cached artifacts are read, and when it is the project. The artifacts are named
+  for a package's sources and not its manifest, so a check only at compile time
+  let a `target` edited afterwards through, which checking a manual edit found
+  (§MF9.4).
+- **D322** — 2026-09-17. **A target the compiler has no backend for is refused
+  after the gate, not before**, so an application that asks for `beam` first
+  learns what it uses that could never build there. Only `wasm` gets past the
+  gate today, since `core` serves js and wasm.
+
+### MF9.4 · What it was checked against, and what moved
+
+- **`cabal test`**: 391 of 391.
+- **The gates**: nine of nine. `run.py` is 966 case-runs, 24 more than after 5c
+  for the four new cases on six targets; its reject cases on `geng-hs` are 48 of
+  48. `extern-no-implementation`'s recording lost one line. No other gate moved:
+  a manifest's `target` does not reach Core, and a derived one is computed from
+  it, not written into it.
+- **`compiler-node`'s integration tests**: 10 of 10.
+- **By hand**, in a copy of a case project: an application with `target =
+  "wasm"` and a `main` of `Console.write` is `NO BACKEND FOR THE TARGET`; with
+  `beam`, the gate names `core`'s `Console` and its `write` and `writeErr`;
+  `target = "jvm"` is refused as not a target; a dependency declaring `os` is
+  `INCOMPATIBLE RUNTIME` and one declaring `plan9` is not a runtime; a package
+  `target` of `"js"`, of `["js", "js"]`, of `["js"]` and of `["beam", "js",
+  "wasm"]` are each refused, the last naming `beam` and the declaration, and
+  `["wasm", "js"]` builds. `["js"]` was first accepted, from the cache, which is
+  D321. `geng make` in `target-axis-drift`'s package is the same report, and
+  with `runtime = "linux"` is `RUNTIME NOT BUILT FOR`.
+
+### MF9.5 · What 5d does not do
+
+- **`runtime` and `target` are not checked against each other.** A `browser`
+  application built for `beam` gets as far as the gate. A table of which
+  runtimes each target can reach would be a second closed list, and until there
+  is a second backend it could only be written, not tested.
+- **No case holds a package's own drift or runtime as the project**:
+  `run.py`'s projects are applications. Both were checked by hand (§MF9.4).
+- **`geng init` never writes `target`**, and `geng package validate` does not
+  require it.
+- **An application's `target` is not a command-line choice.**

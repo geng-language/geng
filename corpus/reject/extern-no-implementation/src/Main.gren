@@ -1,18 +1,15 @@
 module Main exposing (main)
 
--- Two externs the program uses, and no JavaScript to call for either. `sha256`
--- names a `js` implementation file this project does not have, and `now` has
--- no `js` row at all. Both are refused when the program is built, naming each,
--- rather than when it loads (`m1b-extern.md` §H15). Until §H8 step 4 this case
--- was `extern-not-compiled-yet`, refused for declaring an extern at all.
+-- An extern the program uses, and no JavaScript to call for it: `sha256` names
+-- a `js` implementation file this project does not have. It is refused when the
+-- program is built, naming it, rather than when it loads (`m1b-extern.md`
+-- §H15). Until §H8 step 4 this case was `extern-not-compiled-yet`, refused for
+-- declaring an extern at all. It had a second extern, with no `js` row, until
+-- `target` was derived: that module is now refused before any backend is asked,
+-- and is `extern-target-gating` (`m1b-manifest.md` §MF9).
 
 import Console
 import Task exposing (Task)
-
-
-{-| Milliseconds since the Unix epoch, on the BEAM only. -}
-@extern(erlang, "geng_time", "now")
-now : Task x Int64
 
 
 @externPure(js, "Hash", "sha256")
@@ -20,9 +17,9 @@ now : Task x Int64
 sha256 : String -> String
 
 
-uses : { hash : String, clock : Task String Int64 }
+uses : { hash : String }
 uses =
-    { hash = sha256 "abc", clock = now }
+    { hash = sha256 "abc" }
 
 
 main : Task Never {}
