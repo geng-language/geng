@@ -4105,6 +4105,15 @@ referenced rather than repeated.
       longer defines `_Utils_ap`, and neither name has a link edge, which is
       how D288's `_Utils_update` failed once its accidental import chain went.
       Delete the rows, or make them helpers.
+- [ ] **The fork reports some dependency failures with no reason**
+      (`m1b-test.md` §TS1.6). A dependency that imports a module it does not
+      depend on (`gren-argparse` importing `Stream.Log` and the deleted `Init`)
+      fails as `PROBLEM BUILDING DEPENDENCIES` with an empty information block,
+      even with `GENG_DEP_ERRORS=1`.
+- [ ] **A dependency's errors from several modules interleave character by
+      character** (`m1b-test.md` §TS1.6). `gren-lang/test`'s reports for three
+      modules came out mixed into one unreadable block. The same sources as an
+      application's `src/` report cleanly.
 - [ ] **A fold of 300,000 `Task.map2`s is a fifth slower since the scheduler
       moved into the backend** (`m1b-source.md` §SO24.5, `bench/tasks`). The
       call site and the helper's body match the kernel's, property names are
@@ -4193,7 +4202,10 @@ referenced rather than repeated.
       and 1,051 golden lines. `gren-toml`'s two dependencies do not build on
       the fork. The `github.com/geng-lang` prefix the documents assume is a
       GitHub user account nothing here records the owner of. Ten questions,
-      two of them Gilbert's alone.* *The first is answered as D289
+      two of them Gilbert's alone.* *Both are answered: D289 and D290.
+      Starting 5a found that checking the ports needs `gren-lang/test` on the
+      fork, whose fuzzer keeps unsigned 32-bit values in `Int`; D291 ports it
+      first (`m1b-test.md`). The first is answered as D289
       (§MF6): first-party packages are `github.com/geng-language/`, an
       organization Gilbert created on 2026-09-17. Where the ported TOML
       packages live (§MF4.2) is still open.*

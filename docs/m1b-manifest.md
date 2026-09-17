@@ -3,7 +3,8 @@
 Status: **survey §MF1–§MF5, written 2026-09-16.** Nothing is built. The questions
 that block the work are §MF4, and the checkpoints are §MF3. §MF4.1 is answered
 as D289 (§MF6): first-party packages are `github.com/geng-language/`. §MF4.2
-is still open.
+is answered as D290: the TOML ports are `geng` branches. Checking them needs
+`gren-lang/test` ported first, which `m1b-test.md` surveys (D291).
 
 This is the **fifth item of the M1b close-out** (`open-items.md`, "M1b close-out
 — before M2"): D174's step 2, with step 3's file-extension decision
@@ -421,3 +422,17 @@ manifest of its own.
   the amendment. No manifest carried the old prefix, so nothing else moves. The
   repositories stay under `github.com/gilramir/` until 5c resolves from the
   organization.
+- **D290** — §MF4.2, 2026-09-17. **`gren-toml`, `gren-bignum` and
+  `gren-civil-time` are ported on a `geng` branch in each of Gilbert's own
+  repositories**, checked out under `vendor/gilramir/` and pinned in
+  `vendor-pins.tsv` with no backup column, as `gren-format-lib` is. Their Gren
+  releases on `main` are untouched. `gren-argparse` and `gren-unit-node`, which
+  the three packages' suites run on, are ported the same way.
+- **D291** — 2026-09-17, on starting 5a. **5a's checks are the three packages'
+  own unit suites and the official TOML conformance suite, so `gren-lang/test`
+  is ported first**, as close-out item 6 would have done after this item.
+  Measuring found that its fuzzer keeps unsigned 32-bit values in `Int`
+  throughout, which the fork's `Int` cannot hold (D2), and that a port which
+  narrowed it would compile and quietly weaken every integer fuzzer. Gilbert
+  chose the full port over checking with the conformance suite alone or a
+  narrowed library. `m1b-test.md` is its survey.
