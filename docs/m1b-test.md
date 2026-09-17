@@ -1,6 +1,7 @@
 # `gren-lang/test` on the fork, and the packages that run on it
 
-Status: **survey §TS1–§TS5, written 2026-09-17.** Nothing is built.
+Status: **survey §TS1–§TS5, written 2026-09-17. Built §TS6, 2026-09-17:** every
+suite in §TS1.1 passes on the fork with its stock count.
 
 This is close-out item 6's first half, "Port `gren-lang/test` and
 `test-runner-node`", brought forward inside item 5's first checkpoint by D291
@@ -218,3 +219,207 @@ None of this is a corpus case: a library's own suite is its check. What this
 repository holds is where each suite is and how it was run, the counts, and, once
 item 5 ends, a script that runs all of them against the fork. Registered, not
 built: the two reporting defects of §TS1.6.
+
+---
+
+## TS6 · Built
+
+§TS2's design was built as surveyed, with §TS4's first three leanings taken.
+The fourth question is still Gilbert's.
+
+### TS6.1 · What was measured
+
+Each suite was built on the fork with `GENG_DEP_ERRORS=1`, against the `geng`
+branches of every repository it depends on as `local:` paths, and run on node 22:
+
+| suite | stock | fork |
+|---|---|---|
+| `gren-lang/test` `TestsMain` | 382 (after step 1, `ba0eefa`) | 382, three runs |
+| `gren-lang/test` `SeedTestsMain` | 1 | 1 |
+| `gren-unit-node` `tests/` | 35 | 35 |
+| `gren-bignum` `tests/` | 208 | 208 |
+| `gren-civil-time` `tests/` | 101 | 101 |
+| `gren-civil-time` `tests/probe.sh`, every day, second and offset | not measured | 3, in 8.3 s |
+| `gren-toml` `tests/` | 266 | 266 |
+| `gren-toml` `toml-test/`, runner v2.2.0 | 214, 214, 467 | 214, 214, 467 |
+
+| repository | `geng` commits |
+|---|---|
+| `gren-lang/test` | `ba0eefa` step 1, `528a8d9` the port, `1ab2081` §TS6.2's float refusal |
+| `gren-lang/test-runner-node` | `936011c` |
+| `gren-lang/node` | `42bfb66` D292 |
+| `gilramir/gren-argparse` | `e66f0c5` |
+| `gilramir/gren-unit-node` | `a90829a` |
+| `gilramir/gren-bignum` | `88dc190` |
+| `gilramir/gren-civil-time` | `f18cfb4` |
+| `gilramir/gren-toml` | `42c87e8` |
+| `gren-lang/core` | `4c3a760` D294 |
+| `gren-lang/compiler` | `8c51a9db` D293 |
+
+With D293 and D294 in, `cabal test` passes 385 of 385, and all eight gates
+pass. `run.py` is at 936 case-runs, which is 8b's 930 plus the new case's six:
+five passes and a stock skip. `core-golden`'s moves are in §TS6.5.
+
+### TS6.2 · `gren-lang/test`
+
+- **A choice is a `UInt32`** (§TS4.1). `RandomRun` is a `Queue UInt32`. The
+  shrinker's arithmetic on a choice (`replace`, `update`, a binary search's
+  bounds) is `Int64`, and a result outside `UInt32` is skipped rather than
+  wrapped. The binary search's midpoint is `low + (high - low + 1) // 2`, which
+  rounds a half up as stock's did. `Fuzz.Float` keeps `hi` and `lo` as
+  `UInt32`s and the mantissa as an `Int64`. `intRange` works out its width as a
+  `UInt32` and adds `lo` back with wrapping arithmetic, so `intRange minInt
+  maxInt` covers the whole of `Int`.
+- **Failures show values with `inspect`** (§TS4.2). `Expect`, `Test.fuzz`,
+  `fuzz2`, `fuzz3`, `fuzzWith` and `Test.Fuzz` take `Inspect a =>`.
+  `withinCompare` answers `False` for a NaN on either side, since the fork's
+  `==` on `Float` is lawful and NaN equals NaN.
+- **`runThunk`** is `@externPure(js, "Test", "runThunkWith")`, handed `Ok` and
+  `Err` as functions. The label hash is FNV-1a on exact `UInt32` arithmetic.
+- **The seed constants were recorded again.** Both inputs to them changed:
+  the fork's `Random` is a correct PCG (`gren-lang/core#146`), and the hash is
+  exact. Stock's 2, 70, 110, 8,759 and −95 are 20,229, −3, 98, 38 and 17. What
+  `SeedTests` checks is unchanged: the same label gets the same number, and the
+  structure around it does not move it.
+- **Some tests changed where they read a value's text or a stock width.** `FuzzerTests`'
+  `isInt` works on the number rather than on `String.fromFloat`, which on the
+  fork writes `0.0`. It still classifies as stock did: a value of 1e21 or more
+  is not an int, one of 2^53 or more is, and anything else is checked with an
+  `Int64` truncation. `intAtLeast` and `intAtMost` check the half of `Int` they
+  promise rather than `2^32 - 1`. The exception test overflows the stack and
+  expects `RangeError: Maximum call stack size exceeded`. The `floatRange`
+  "(0,+) non-zero" row expects `5`, which is what it shrinks to on stock too
+  (§TS6.6).
+- **`Expect.equal` refuses a float by asking whether it is whole** (`1ab2081`),
+  which `gren-bignum`'s suite found. Stock asks whether the printed value reads
+  as a float and not as an int. Stock printed a whole double below 1e21 with no
+  fraction, so `Expect.equal 1.8446744073709552e19 x` was allowed. On the fork
+  `inspect` prints the fraction and `String.toInt` stops at 32 bits, so the same
+  assertion was refused. The question is now asked of the number, with stock's
+  answers.
+
+### TS6.3 · The runners, and D292
+
+**D292: `Terminal.describe : Task x (Maybe Description)` answers the attached
+terminal's colour depth, columns and rows, with no `@capability`.** A test runner
+formats its output to the terminal, and D258 lets only the application call
+`Terminal.initialize`, so a library could not learn the width it was printing
+into. `describe` mints no `Permission`: it cannot write to the terminal or
+change its mode, only read three facts `Terminal.initialize` would have
+reported.
+
+- `Test.Runner.Node.run : Test -> Task Never {}` and `runWithOptions` take
+  `{ runs, seed }`. A failure sets the exit code through `Node.setExitCode 1`.
+- `Argparse.Program`'s `run`, `runWithContext`, `runRoot` and
+  `runRootWithContext` take the `Node.Environment` as their first argument, and
+  so does `init`. A library cannot call `Node.getEnvironment` (D258), and the
+  application already has one.
+- `gren-unit-node`'s `run` and `runWith` take the environment the same way.
+  `runWith`'s `init` is a `Task Never perms`, and a new `fileSystem : perms ->
+  Maybe FileSystem.Permission` picks the permission `--junit-xml` writes with.
+  Stock acquired one for itself through `Init`, which a library cannot do now.
+
+`gren-argparse`'s examples and its own suite, which runs on
+`blaix/gren-effectful-tests`, are not ported.
+
+### TS6.4 · The three packages
+
+- **`gren-bignum`.** Its 24-bit limbs were chosen so that a limb times a limb
+  plus a carry stays under 2^53, and on the fork that product overflows an
+  `Int`. The five steps that form one (`mulByLimb`, `magDivModLimb`,
+  `magShiftLeftBits`, `magShiftRightBits`, `longDivide`'s estimate) multiply
+  in `Int64`, and each comes back to `Int` as a carry and a limb, or as a
+  quotient under 2^25. The limbs stay 24 bits, because the 24 was chosen for
+  the bases it slices into. `fromFloat` truncated with `Math.truncate`, which
+  saturates at 2^31 on the fork, so it has a float-to-float truncation.
+  `toInt` refuses outside 32 bits. `fromInt64` and `toInt64` are new, and
+  `fromInt` goes through `fromInt64`. The differential suite's judge is `Int64`
+  rather than `Int`, so the pairs around 2^24 and 2^48 are still checked.
+  `BigDecimal.TooLong`'s `digits` is an `Int64`.
+- **`gren-civil-time`.** `toPosix` and `fromPosix` count milliseconds in
+  `Int64`, since `Time.posixToMillis` answers one. `fromPosix`'s floored
+  division uses `modBy` rather than `Math.floor` on a `Float`.
+  `DateTime.fromString` measures with `String.count`, which counts code points
+  as `slice` does. The four types derive `Eq` and `Inspect`.
+- **`gren-toml`.** `parseBytes` takes the byte order mark off itself (§TS6.6).
+  Its character constants are literals, since `Char.fromCode` answers a `Maybe`.
+  An eight-digit `\U` escape is held at `0x110000` while its digits
+  accumulate, so the scalar-value check never sees a value that wrapped
+  negative. `Char.fromCode` would have refused one anyway, so no wrong
+  character got through.
+
+Its unit suite needed D293 before it built.
+
+### TS6.5 · D293 and D294, two gaps in the fork the suites found
+
+**D293: a closed record derives wherever it sits in a transparent type,
+including as the argument of a type constructor.** `gren-toml`'s
+`Ast.TriviaPiece` has a variant `Break { comment : Maybe Comment, newline :
+Newline }`, and on the fork it had no `Eq`. `Canonicalize.Implicit` still
+applied §G37.4's rule that a record in an argument position cannot derive,
+because nothing could supply its witness. D140 retired that reason: the
+resolver builds a record's witness from its fields' witnesses, for `Eq`, `Ord`
+and `Inspect`. The explicit `@derive` path already relied on this, and the
+implicit one never learned it. The predicate drops its `Position`: a closed
+record derives when its fields do. `accept/derive-record-argument` holds a
+`Maybe` of a record, an `Array` of records and a record nested in a record in
+a `Maybe`, for all three classes, across a module boundary. It fails with the
+fork before this change and passes on all five `geng-*` targets after it. It is not
+only new code that derives more. Types already in the tree now get instances
+the old rule refused, and `core-golden` shows them. `FileSystem.WatchEvent`
+holds a `Maybe Path` and now derives, so `node-filesystem-watch`'s `Case.core`
+gained its `Event`'s three instances. Five dependency digests moved:
+`FileSystem`, `Json.Value` and `Json.Decode` by D293, `Time` by D294, and
+`Terminal` by D292's `describe`, which landed after the digests were last
+recorded. One of these is registered rather than accepted
+without a decision. **`Json.Value.Value` now derives `Ord`**, beside the
+`Eq` and `Inspect` that `m1b-json.md` §O13 wrote. §O13.2 wrote `Eq` with its
+own stack so that deep values compare, and the derived `compare` has no such
+stack. Nothing decided that a JSON value has an order.
+
+**D294: `Time.Posix` and `Time.Duration` derive `Eq`, `Ord` and `Inspect`, and
+`Time.Zone` derives `Eq` and `Inspect`.** They are abstract, so §2.5 gives them
+no instance unless `Time` asks for one. It had not, so `gren-civil-time`'s
+suite could not compare two `Posix` values with `==`, which stock allows.
+`Posix` and `Duration` are one `Int64`, and their order is the obvious one.
+A `Zone` is an offset and a list of eras. Equality and a rendering mean
+something for it, and an order would not. `time-every`'s `Case.core` gained its `Tick`'s three
+instances, since `Tick` holds a `Posix`.
+
+### TS6.6 · Findings
+
+- **Two stock defects in `gren-lang/test`**, both written up and not filed:
+  - `test-int52-low-half-signed.md`: `int52FromTuple` applies the signed
+    `keepBits 32` after `signedToUnsigned`, so `Fuzz.float` turns the choice
+    `(0, 0xFFFFFFFF)` into `-1`.
+  - `test-simplify-check-is-substring.md`: the suite checks a shrink with
+    `String.contains`, and `floatRange`'s row passes because `"5"` is inside
+    `"1.1102230246251567e-15"`.
+
+  The tracker has one issue, closed and unrelated. Neither defect is in the
+  port: it keeps the halves as `UInt32`, and its row expects `5`.
+- **A package that read a file through `Bytes.toString` depended on stock
+  removing a byte order mark.** The fork keeps U+FEFF (`m1b-protobuf.md`
+  §Q14.1, `gren-lang/core#155`). `gren-toml`'s `parseBytes` took the mark off
+  itself when the bytes began with one, and its test corpus put one back.
+  Together they gave the same text on stock. On the fork, four tests failed
+  until both were changed.
+- **`Math.truncate` saturating at 2^31 is a port hazard.** Code written for
+  stock uses it as float truncation, on values of any size. `gren-bignum` had
+  two such uses and neither was a compile error. The fork has no exposed
+  float-to-float truncation, so each package writes its own through `Int64`
+  below 2^52.
+- `Debug.todo` answers a closure rather than crashing (`open-items.md`), and
+  the suite's helpers use it for their unreachable branches, such as
+  `testSimplifyingWith`'s. A test that reached one would not fail there.
+
+### TS6.7 · What is left
+
+- **§TS4.4 is still Gilbert's:** `github.com/gilramir/gren-lang-test` and
+  `github.com/gilramir/gren-lang-test-runner-node`. Both rows are in
+  `scripts/vendor-pins.tsv`. Until the repositories exist, those two checkouts'
+  `geng` commits are on this machine only.
+- `core`'s own suite, the other half of close-out item 6, has not been tried
+  against the port.
+- §TS5's script that runs all of these suites against the fork is not written.
+- `gren-argparse`'s examples and suite are not ported (§TS6.3).

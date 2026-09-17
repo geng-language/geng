@@ -1,0 +1,56 @@
+module Case exposing (results)
+
+{-| Eq, Ord and Inspect at transparent types whose payloads hold a record as a
+type constructor's argument.
+
+`classes.md` §2.1 says a record derives when its fields do, wherever it sits.
+D140 built that for a record at a use site, and `Canonicalize.Implicit` still
+refused it inside a type it was deciding for, so `Break { comment : Maybe
+Comment }` had no `Eq` and nothing said why but a missing instance at the
+`==`. The rows are each class at each shape, and the `Nested` rows are a record
+inside a record inside a `Maybe`, which is the witness built recursively.
+
+-}
+
+import Helper exposing (Piece(..), Row(..))
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Maybe record, same", value = yes (Break { comment = Just { text = "a" }, newline = True } == Break { comment = Just { text = "a" }, newline = True }) }
+    , { name = "Maybe record, different", value = yes (Break { comment = Just { text = "a" }, newline = True } == Break { comment = Just { text = "b" }, newline = True }) }
+    , { name = "Maybe record, Nothing", value = yes (Break { comment = Nothing, newline = False } == Break { comment = Just { text = "a" }, newline = False }) }
+    , { name = "Array of records, same", value = yes (Row [ { key = "k", value = 1 } ] == Row [ { key = "k", value = 1 } ]) }
+    , { name = "Array of records, different", value = yes (Row [ { key = "k", value = 1 } ] == Row [ { key = "k", value = 2 } ]) }
+    , { name = "nested, same", value = yes (Nested (Just { outer = { inner = 3 } }) == Nested (Just { outer = { inner = 3 } })) }
+    , { name = "nested, different", value = yes (Nested (Just { outer = { inner = 3 } }) == Nested (Just { outer = { inner = 4 } })) }
+    , { name = "compare by record field", value = order (compare (Row [ { key = "k", value = 1 } ]) (Row [ { key = "k", value = 2 } ])) }
+    , { name = "compare by field order", value = order (compare (Row [ { key = "b", value = 1 } ]) (Row [ { key = "a", value = 2 } ])) }
+    , { name = "compare nested", value = order (compare (Nested (Just { outer = { inner = 5 } })) (Nested Nothing)) }
+    , { name = "inspect Maybe record", value = inspect (Break { comment = Just { text = "a" }, newline = True }) }
+    , { name = "inspect Array of records", value = inspect (Row [ { key = "k", value = 1 } ]) }
+    , { name = "inspect nested", value = inspect (Nested (Just { outer = { inner = 3 } })) }
+    , { name = "in an Array of its own", value = yes ([ Spaces " ", Break { comment = Nothing, newline = True } ] == [ Spaces " ", Break { comment = Nothing, newline = True } ]) }
+    ]
+
+
+yes : Bool -> String
+yes answer =
+    if answer then
+        "True"
+
+    else
+        "False"
+
+
+order : Order -> String
+order o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"

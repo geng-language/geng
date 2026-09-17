@@ -11,6 +11,129 @@ data Case.Tick
   | 1 Case.B Time.Posix
 
 
+derived instance Basics.Eq Case.Tick
+  eq =
+    Case.$i$Eq$Tick$eq
+
+derived instance Basics.Ord Case.Tick
+  compare =
+    Case.$i$Ord$Tick$compare
+
+derived instance Inspect.Inspect Case.Tick
+  inspect =
+    Case.$i$Inspect$Tick$inspect
+
+
+$i$Eq$Tick$eq : (Case.Tick, Case.Tick -> Basics.Bool)
+$i$Eq$Tick$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.A#0 $l0) ->
+        case
+          $1
+        of
+          (Case.A#0 $r0) ->
+            app
+              Time.$i$Eq$Posix$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.B#1 $l0) ->
+        case
+          $1
+        of
+          (Case.B#1 $r0) ->
+            app
+              Time.$i$Eq$Posix$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Tick : { eq : (Case.Tick, Case.Tick -> Basics.Bool) }
+$i$Eq$Tick =
+  record
+    .eq =
+      Case.$i$Eq$Tick$eq
+
+$i$Inspect$Tick$inspect : (Case.Tick -> String.String)
+$i$Inspect$Tick$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.A#0 $c0) ->
+        app
+          Inspect.ctor
+          "A"
+          array
+            app
+              Inspect.arg
+              app
+                Time.$i$Inspect$Posix$inspect
+                $c0
+      (Case.B#1 $c0) ->
+        app
+          Inspect.ctor
+          "B"
+          array
+            app
+              Inspect.arg
+              app
+                Time.$i$Inspect$Posix$inspect
+                $c0
+
+
+$i$Inspect$Tick : { inspect : (Case.Tick -> String.String) }
+$i$Inspect$Tick =
+  record
+    .inspect =
+      Case.$i$Inspect$Tick$inspect
+
+$i$Ord$Tick$compare : (Case.Tick, Case.Tick -> Basics.Order)
+$i$Ord$Tick$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.A#0 $l0) ->
+        case
+          $1
+        of
+          (Case.A#0 $r0) ->
+            app
+              Time.$i$Ord$Posix$compare
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Case.B#1 $l0) ->
+        case
+          $1
+        of
+          (Case.B#1 $r0) ->
+            app
+              Time.$i$Ord$Posix$compare
+              $l0
+              $r0
+          (Case.A#0 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Tick : { compare : (Case.Tick, Case.Tick -> Basics.Order) }
+$i$Ord$Tick =
+  record
+    .compare =
+      Case.$i$Ord$Tick$compare
+
 drain : (Source.Source a -> Task.Internal.Task x (Array.Array a))
 drain =
   \source ->

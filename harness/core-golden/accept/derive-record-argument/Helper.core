@@ -1,0 +1,484 @@
+module Helper
+
+-- files
+  0 Helper
+
+data Helper.Piece
+  | 0 Helper.Spaces String.String
+  | 1 Helper.Break { comment : Maybe.Maybe { text : String.String }, newline : Basics.Bool }
+
+data Helper.Row
+  | 0 Helper.Row (Array.Array { key : String.String, value : Basics.Int })
+  | 1 Helper.Nested (Maybe.Maybe { outer : { inner : Basics.Int } })
+
+
+derived instance Basics.Eq Helper.Piece
+  eq =
+    Helper.$i$Eq$Piece$eq
+
+derived instance Basics.Eq Helper.Row
+  eq =
+    Helper.$i$Eq$Row$eq
+
+derived instance Basics.Ord Helper.Piece
+  compare =
+    Helper.$i$Ord$Piece$compare
+
+derived instance Basics.Ord Helper.Row
+  compare =
+    Helper.$i$Ord$Row$compare
+
+derived instance Inspect.Inspect Helper.Piece
+  inspect =
+    Helper.$i$Inspect$Piece$inspect
+
+derived instance Inspect.Inspect Helper.Row
+  inspect =
+    Helper.$i$Inspect$Row$inspect
+
+
+$i$Eq$Piece$eq : (Helper.Piece, Helper.Piece -> Basics.Bool)
+$i$Eq$Piece$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Spaces#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Spaces#0 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Helper.Break#1 $l0) ->
+        case
+          $1
+        of
+          (Helper.Break#1 $r0) ->
+            case
+              app
+                witapp
+                  Maybe.$i$Eq$Maybe$eq
+                  record
+                    .eq =
+                      \$el, $er ->
+                        app
+                          access .eq
+                            String.$i$Eq$String
+                          access .text
+                            $el
+                          access .text
+                            $er
+                access .comment
+                  $l0
+                access .comment
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Bool$eq
+                  access .newline
+                    $l0
+                  access .newline
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Piece : { eq : (Helper.Piece, Helper.Piece -> Basics.Bool) }
+$i$Eq$Piece =
+  record
+    .eq =
+      Helper.$i$Eq$Piece$eq
+
+$i$Eq$Row$eq : (Helper.Row, Helper.Row -> Basics.Bool)
+$i$Eq$Row$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Row#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Row#0 $r0) ->
+            app
+              witapp
+                Array.$i$Eq$Array$eq
+                record
+                  .eq =
+                    \$el, $er ->
+                      case
+                        app
+                          access .eq
+                            String.$i$Eq$String
+                          access .key
+                            $el
+                          access .key
+                            $er
+                      of
+                        Basics.True#0 ->
+                          app
+                            access .eq
+                              Basics.$i$Eq$Int
+                            access .value
+                              $el
+                            access .value
+                              $er
+                        Basics.False#1 ->
+                          Basics.False#1
+
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Helper.Nested#1 $l0) ->
+        case
+          $1
+        of
+          (Helper.Nested#1 $r0) ->
+            app
+              witapp
+                Maybe.$i$Eq$Maybe$eq
+                record
+                  .eq =
+                    \$el, $er ->
+                      app
+                        access .eq
+                          record
+                            .eq =
+                              \$el, $er ->
+                                app
+                                  access .eq
+                                    Basics.$i$Eq$Int
+                                  access .inner
+                                    $el
+                                  access .inner
+                                    $er
+                        access .outer
+                          $el
+                        access .outer
+                          $er
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Row : { eq : (Helper.Row, Helper.Row -> Basics.Bool) }
+$i$Eq$Row =
+  record
+    .eq =
+      Helper.$i$Eq$Row$eq
+
+$i$Inspect$Piece$inspect : (Helper.Piece -> String.String)
+$i$Inspect$Piece$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Spaces#0 $c0) ->
+        app
+          Inspect.ctor
+          "Spaces"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$String$inspect
+                $c0
+      (Helper.Break#1 $c0) ->
+        app
+          Inspect.ctor
+          "Break"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "comment"
+                    .value =
+                      app
+                        witapp
+                          Inspect.$i$Inspect$Maybe$inspect
+                          record
+                            .inspect =
+                              \$el ->
+                                app
+                                  Inspect.record
+                                  array
+                                    record
+                                      .name =
+                                        "text"
+                                      .value =
+                                        app
+                                          access .inspect
+                                            Inspect.$i$Inspect$String
+                                          access .text
+                                            $el
+                        access .comment
+                          $c0
+                  record
+                    .name =
+                      "newline"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Bool$inspect
+                        access .newline
+                          $c0
+
+
+$i$Inspect$Piece : { inspect : (Helper.Piece -> String.String) }
+$i$Inspect$Piece =
+  record
+    .inspect =
+      Helper.$i$Inspect$Piece$inspect
+
+$i$Inspect$Row$inspect : (Helper.Row -> String.String)
+$i$Inspect$Row$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Row#0 $c0) ->
+        app
+          Inspect.ctor
+          "Row"
+          array
+            app
+              Inspect.arg
+              app
+                witapp
+                  Inspect.$i$Inspect$Array$inspect
+                  record
+                    .inspect =
+                      \$el ->
+                        app
+                          Inspect.record
+                          array
+                            record
+                              .name =
+                                "key"
+                              .value =
+                                app
+                                  access .inspect
+                                    Inspect.$i$Inspect$String
+                                  access .key
+                                    $el
+                            record
+                              .name =
+                                "value"
+                              .value =
+                                app
+                                  access .inspect
+                                    Inspect.$i$Inspect$Int
+                                  access .value
+                                    $el
+                $c0
+      (Helper.Nested#1 $c0) ->
+        app
+          Inspect.ctor
+          "Nested"
+          array
+            app
+              Inspect.arg
+              app
+                witapp
+                  Inspect.$i$Inspect$Maybe$inspect
+                  record
+                    .inspect =
+                      \$el ->
+                        app
+                          Inspect.record
+                          array
+                            record
+                              .name =
+                                "outer"
+                              .value =
+                                app
+                                  access .inspect
+                                    record
+                                      .inspect =
+                                        \$el ->
+                                          app
+                                            Inspect.record
+                                            array
+                                              record
+                                                .name =
+                                                  "inner"
+                                                .value =
+                                                  app
+                                                    access .inspect
+                                                      Inspect.$i$Inspect$Int
+                                                    access .inner
+                                                      $el
+                                  access .outer
+                                    $el
+                $c0
+
+
+$i$Inspect$Row : { inspect : (Helper.Row -> String.String) }
+$i$Inspect$Row =
+  record
+    .inspect =
+      Helper.$i$Inspect$Row$inspect
+
+$i$Ord$Piece$compare : (Helper.Piece, Helper.Piece -> Basics.Order)
+$i$Ord$Piece$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Spaces#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Spaces#0 $r0) ->
+            app
+              String.$i$Ord$String$compare
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Helper.Break#1 $l0) ->
+        case
+          $1
+        of
+          (Helper.Break#1 $r0) ->
+            case
+              app
+                witapp
+                  Maybe.$i$Ord$Maybe$compare
+                  record
+                    .compare =
+                      \$el, $er ->
+                        app
+                          access .compare
+                            String.$i$Ord$String
+                          access .text
+                            $el
+                          access .text
+                            $er
+                access .comment
+                  $l0
+                access .comment
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  Basics.$i$Ord$Bool$compare
+                  access .newline
+                    $l0
+                  access .newline
+                    $r0
+              $o ->
+                $o
+
+          (Helper.Spaces#0 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Piece : { compare : (Helper.Piece, Helper.Piece -> Basics.Order) }
+$i$Ord$Piece =
+  record
+    .compare =
+      Helper.$i$Ord$Piece$compare
+
+$i$Ord$Row$compare : (Helper.Row, Helper.Row -> Basics.Order)
+$i$Ord$Row$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Row#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Row#0 $r0) ->
+            app
+              witapp
+                Array.$i$Ord$Array$compare
+                record
+                  .compare =
+                    \$el, $er ->
+                      case
+                        app
+                          access .compare
+                            String.$i$Ord$String
+                          access .key
+                            $el
+                          access .key
+                            $er
+                      of
+                        Basics.EQ#1 ->
+                          app
+                            access .compare
+                              Basics.$i$Ord$Int
+                            access .value
+                              $el
+                            access .value
+                              $er
+                        $o ->
+                          $o
+
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Helper.Nested#1 $l0) ->
+        case
+          $1
+        of
+          (Helper.Nested#1 $r0) ->
+            app
+              witapp
+                Maybe.$i$Ord$Maybe$compare
+                record
+                  .compare =
+                    \$el, $er ->
+                      app
+                        access .compare
+                          record
+                            .compare =
+                              \$el, $er ->
+                                app
+                                  access .compare
+                                    Basics.$i$Ord$Int
+                                  access .inner
+                                    $el
+                                  access .inner
+                                    $er
+                        access .outer
+                          $el
+                        access .outer
+                          $er
+              $l0
+              $r0
+          (Helper.Row#0 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Row : { compare : (Helper.Row, Helper.Row -> Basics.Order) }
+$i$Ord$Row =
+  record
+    .compare =
+      Helper.$i$Ord$Row$compare
+

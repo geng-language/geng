@@ -54,10 +54,13 @@ corpus entry changes colour on its own.
 | `compiler-node-lock-released-during-metadata-is-an-error.md` | `gren-lang/compiler-node` | — | not yet filed |
 | `core-cancelled-task-runs-on.md` | `gren-lang/core` | — | not yet filed |
 | `core-task-sequence-is-quadratic.md` | `gren-lang/core` | — | not yet filed |
+| `test-suite-does-not-build.md` | `gren-lang/test` | — | not yet filed |
+| `test-int52-low-half-signed.md` | `gren-lang/test` | — | not yet filed |
+| `test-simplify-check-is-substring.md` | `gren-lang/test` | — | not yet filed |
 
-All forty-two were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
+All forty-five were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
 `gren-lang/node` 6.1.3, node 22. Twenty-one have been filed. Two were already
-recorded upstream, one was reviewed and judged not worth filing, and **eighteen
+recorded upstream, one was reviewed and judged not worth filing, and **twenty-one
 are waiting for review**, the rows above saying not yet filed. Of the first of
 them:
 
@@ -137,6 +140,11 @@ extern stock cannot build. The fork carries the fix (D286), and
 `accept/task-cancel-stops` holds it there, together with a crash stock cannot
 reach: a killed process inside a `Task.bracket` resumed into the release frame
 its kill had emptied.
+
+The `gren-lang/test` report is the first against that repository. It came from
+`docs/m1b-test.md` §TS1.2, which needed a baseline for the fuzzer's port and
+found that upstream's own suite could not give one on any compiler. The
+repository has no open issues to check against.
 
 The `Task.sequence` report came from the same survey, which timed the
 combinators to have a number for the scheduler's replacement to meet. 80,000

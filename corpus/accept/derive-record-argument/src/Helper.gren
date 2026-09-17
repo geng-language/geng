@@ -1,0 +1,32 @@
+module Helper exposing (Comment, Piece(..), Row(..))
+
+{-| Types in a module of their own, so that `Case` uses instances that were
+generated where the types were declared and published from there.
+
+Neither type writes `@derive`, and both are transparent, so §2.1 says they
+derive. What they have in common is a record as the **argument** of a type
+constructor -- `Maybe Comment`, `Array { key : String, value : Int }` -- which
+`Maybe`'s and `Array`'s instances compare through a witness built for the
+record (D140). Until D293 the implicit rule refused that position, and neither
+type had any instance.
+
+-}
+
+
+type alias Comment =
+    { text : String }
+
+
+{-| gren-toml's `TriviaPiece`, which is where this was found.
+-}
+type Piece
+    = Spaces String
+    | Break { comment : Maybe Comment, newline : Bool }
+
+
+{-| A bare `Array` of records as the payload, and one record nested in
+another inside the `Maybe`.
+-}
+type Row
+    = Row (Array { key : String, value : Int })
+    | Nested (Maybe { outer : { inner : Int } })

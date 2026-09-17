@@ -1423,6 +1423,8 @@ from a run.
       had said so, and D8's step 6 deletes twelve of its tests; the corpus is
       the gate that actually runs. The fix is the item above's: vendor and port
       `gren-lang/test` (and `test-runner-node`) when something needs the suite.
+      *Both are vendored and ported (`m1b-test.md` §TS6, 2026-09-17). `core`'s
+      suite has not been built against them.*
 
 - [x] ~~**`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
       hold `±(2^53 - 1)`**~~ — **done 2026-09-11** with D2's flag day
@@ -2321,8 +2323,11 @@ from a run.
       an instance is keyed by a type constructor and a record has none — and it
       is the one witness that is a value written out rather than a reference.
       `accept/eq-at-a-record` is the case; `Core.Pass.Specialize` learned a
-      fourth `Wit` so that a built witness still erases (§G38.4). The original
-      statement follows.
+      fourth `Wit` so that a built witness still erases (§G38.4).
+      *`Canonicalize.Implicit` kept the old rule until D293 (`m1b-test.md`
+      §TS6.5, 2026-09-17): a transparent type with a `Maybe` of a record in a
+      variant had no instance at all. `accept/derive-record-argument` holds
+      it.* The original statement follows.
 
       §2.1's table gives a record one row and `Array a`
       another, and composing them says `Array { start : Int }` derives. It does
@@ -4105,6 +4110,17 @@ referenced rather than repeated.
       longer defines `_Utils_ap`, and neither name has a link edge, which is
       how D288's `_Utils_update` failed once its accidental import chain went.
       Delete the rows, or make them helpers.
+- [ ] **`Json.Value.Value` has a derived `Ord` nobody decided on**
+      (`m1b-test.md` §TS6.5, D293). D218 and `m1b-json.md` §O13 gave `Value` a
+      written `Eq` and `Inspect`, and no `Ord`. §O13.2 writes the `Eq` for two
+      reasons: implicit derivation refused `Obj`'s `Array` of records, and a
+      written instance keeps its own stack, so a value 100,000 levels deep
+      compares without overflowing. D293 removed the first reason, and the
+      implicit rule now derives `Ord Value`, which recurses on JavaScript's
+      stack. `Json.Decode.Error`, which holds a `Value`, derives `Ord` as a result. Either `Value` is
+      meant to be ordered, and `compare` gets a stack of its own like `==`, or
+      it is not, and nothing can currently say so, since derivation stops only
+      where an instance is written.
 - [ ] **The fork reports some dependency failures with no reason**
       (`m1b-test.md` §TS1.6). A dependency that imports a module it does not
       depend on (`gren-argparse` importing `Stream.Log` and the deleted `Init`)
@@ -4208,10 +4224,23 @@ referenced rather than repeated.
       first (`m1b-test.md`). The first is answered as D289
       (§MF6): first-party packages are `github.com/geng-language/`, an
       organization Gilbert created on 2026-09-17. Where the ported TOML
-      packages live (§MF4.2) is still open.*
+      packages live (§MF4.2) is still open.* *__5a is built__ (`m1b-test.md`
+      §TS6, 2026-09-17): `gren-bignum` 208, `gren-civil-time` 101 and
+      `gren-toml` 266 pass on the fork as on stock, and the official TOML
+      runner 214, 214 and 467. Their `geng` branches are in Gilbert's own
+      repositories (D290). Building them found two gaps in the fork, closed as
+      D293 (implicit derivation refused a record inside a `Maybe`) and D294
+      (`Time.Posix` had no `Eq`).*
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
-      cannot build in this checkout either".
+      cannot build in this checkout either". *The ports are __done__
+      (`m1b-test.md` §TS6, 2026-09-17, D291): `gren-lang/test`'s own suite
+      passes 382 and 1 on the fork, as it does on stock once brought to 0.6.6,
+      with choices as `UInt32` and failures shown through `inspect`, and
+      `test-runner-node` runs it as a task main (D292). `core`'s suite against
+      them is not tried yet, which is what keeps this open. The two checkouts
+      have no backup repository until Gilbert creates
+      `gilramir/gren-lang-test` and `gilramir/gren-lang-test-runner-node`.*
 - [ ] **A final pre-M2 review session with Gilbert**, after every item above is
       done and before the BEAM survey starts. It is the same kind of session as
       the 2026-09-13 review (`state-of-geng.md` §6): a whole-picture status,

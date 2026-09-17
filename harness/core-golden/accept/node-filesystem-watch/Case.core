@@ -11,6 +11,129 @@ data Case.Event
   | 1 Case.Deep FileSystem.WatchEvent
 
 
+derived instance Basics.Eq Case.Event
+  eq =
+    Case.$i$Eq$Event$eq
+
+derived instance Basics.Ord Case.Event
+  compare =
+    Case.$i$Ord$Event$compare
+
+derived instance Inspect.Inspect Case.Event
+  inspect =
+    Case.$i$Inspect$Event$inspect
+
+
+$i$Eq$Event$eq : (Case.Event, Case.Event -> Basics.Bool)
+$i$Eq$Event$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Top#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Top#0 $r0) ->
+            app
+              FileSystem.$i$Eq$WatchEvent$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.Deep#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Deep#1 $r0) ->
+            app
+              FileSystem.$i$Eq$WatchEvent$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Event : { eq : (Case.Event, Case.Event -> Basics.Bool) }
+$i$Eq$Event =
+  record
+    .eq =
+      Case.$i$Eq$Event$eq
+
+$i$Inspect$Event$inspect : (Case.Event -> String.String)
+$i$Inspect$Event$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Top#0 $c0) ->
+        app
+          Inspect.ctor
+          "Top"
+          array
+            app
+              Inspect.arg
+              app
+                FileSystem.$i$Inspect$WatchEvent$inspect
+                $c0
+      (Case.Deep#1 $c0) ->
+        app
+          Inspect.ctor
+          "Deep"
+          array
+            app
+              Inspect.arg
+              app
+                FileSystem.$i$Inspect$WatchEvent$inspect
+                $c0
+
+
+$i$Inspect$Event : { inspect : (Case.Event -> String.String) }
+$i$Inspect$Event =
+  record
+    .inspect =
+      Case.$i$Inspect$Event$inspect
+
+$i$Ord$Event$compare : (Case.Event, Case.Event -> Basics.Order)
+$i$Ord$Event$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Top#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Top#0 $r0) ->
+            app
+              FileSystem.$i$Ord$WatchEvent$compare
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Case.Deep#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Deep#1 $r0) ->
+            app
+              FileSystem.$i$Ord$WatchEvent$compare
+              $l0
+              $r0
+          (Case.Top#0 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Event : { compare : (Case.Event, Case.Event -> Basics.Order) }
+$i$Ord$Event =
+  record
+    .compare =
+      Case.$i$Ord$Event$compare
+
 at : ({ directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String }, String.String -> { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String })
 at =
   \dir, name ->
