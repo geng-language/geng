@@ -340,7 +340,12 @@ past 128 levels, Go's `encoding/json` past 10,000, and both return an error.
    and `Inspect Value` as `encode 0`*, which closes the open item and lets
    `Json.Decode.Error` derive.
 8. **`String.fromFloat` on JavaScript** (§O4). *Leaning: it is its own item,
-   registered now and decided with its own short measurement.* It is not
+   registered now and decided with its own short measurement.* **The
+   measurement was made 2026-09-17 and the decision is D328** (`m1b-ryu.md`
+   §Y16): a primitive answering the shortest digits and the exponent, with
+   R5's layout staying in Geng and the Ryu port kept as the portable
+   implementation. The alternative named below — cheaper `UInt64` on
+   JavaScript — stays R2.1's question and is not spent here. It is not
    `Json`'s to decide, and `Json` does not wait for it. `Json.Encode.float` gets
    whatever `String.fromFloat` gets. The candidate is a primitive answering the
    shortest digits and exponent, written on JavaScript as `toExponential()`
@@ -686,6 +691,12 @@ Nothing further is done here. D219's item, a primitive for the shortest digits
 that is `toExponential()` on JavaScript, would take Ryu out of every JavaScript
 bundle, and that item now carries this number too. Item 4 deletes
 `Platform.js`, and the import with it.
+
+*__Both sentences are answered, 2026-09-17__ (`m1b-ryu.md` §Y16). The primitive
+is D328, measured at 7.0×. "Out of every JavaScript bundle" was true only while
+`Platform.js` lived: item 4 did delete it, and a program writing `hello` is now
+48,632 bytes with no Ryu symbol and no table in it, so the primitive takes the
+tables out of the programs that print a float and out of no others (§Y16.5).*
 
 ### O12.8 · Next
 

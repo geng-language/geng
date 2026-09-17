@@ -17,7 +17,11 @@ answered the day it was surveyed: match JavaScript's lower exponent threshold
 at −6, keep `String.fromFloat`'s contract separate from `inspect`'s, and write
 the arithmetic over 32-bit limbs rather than waiting on D2 — of which the third
 was spent the same day, because D2 went first and `mulShift` is a native
-`UInt64`. §Y1–§Y9 are the survey as written and are left as written; the
+`UInt64`. **What it costs on JavaScript is measured and decided as of
+2026-09-17** (§Y16): the digits come from a primitive and the port stays as its
+portable implementation (D328), which is 7.0× and changes no rendering, and
+`bench/ryu` is where every number in it can be re-run. §Y1–§Y9 are the survey
+as written and are left as written; the
 answers are recorded in §Y3, §Y4 and §Y5 and gathered in §Y8. What happens when
 the code lands goes below them, the way `m1b-classes.md` §G13 and `m1a-wire.md`
 §B14 do.
@@ -1251,3 +1255,254 @@ under it did not.**
 - Nothing here needed a decision number. The tie-break was never a choice —
   `d2s.c` has it, ECMAScript specifies it and Erlang does it — it was a
   transcription that a defect made unreachable.
+
+## Y16 · What it costs on JavaScript — **DECIDED: a shortest-digits primitive (D328)**
+
+This document's opening says the deliverable is not a faster float printer, and
+that stands: **nothing decided here changes a digit or a byte of any
+rendering.** But D219 registered `String.fromFloat`'s cost on JavaScript as its
+own item, to be "decided with its own short measurement" (`m1b-json.md` §O7.8),
+and this is that measurement. Written 2026-09-17, against `core` at `1158ef1`
+and the fork at `95304cb3`.
+
+Method throughout: **the compiled `core` itself**, by §Y12.4's export trick —
+a one-module application built with `--optimize`, its `_Program_export` line
+replaced by an assignment of the symbols wanted onto the wrapper's parameter, so
+`String.fromFloat`, `String.Ryu.decimal`, `String.fromUInt64` and `String.place`
+are callable from node. 400,000 floats, best of five, node 22.19.0 unless a row
+says otherwise.
+
+### Y16.1 · Where the 2.6 µs goes, and the multiply is not most of it
+
+| | ns/float | share |
+|---|---|---|
+| **`String.fromFloat`, whole** | **2,633** | |
+| `String.Ryu.decimal` — the algorithm | 1,804 | 69% |
+| `String.fromUInt64` — the mantissa's digits | 393 | 15% |
+| sign, `place`, the concatenations — R5's layout | 436 | 17% |
+| *host `String(x)`, for reference* | *73* | *the wart, **36×*** |
+
+Medians of three runs of `bench/ryu/cost.js`; the whole row moves between 2,600
+and 2,700 ns and the host row between 71 and 80, so the ratio is 33–37× and
+"about 35" is what it should be called. §O4's 43× was 3.2 µs against 75 ns, on
+a `core` two ports ago.
+
+The obvious suspect is `mulShift`, and it is not the answer. A 64×64→128
+`umul128` as the fork emits it — four `BigInt` products, the middle column, no
+`asUintN` on `&`, `|` or `>>` because `Prim.hs` wraps only where an operation
+can leave the range — costs **78 ns**, and Ryu does six per float. That is
+470 ns of `decimal`'s 1,804, so **the multiply is a quarter of the algorithm
+and the other three quarters are the `BigInt` traffic around it**: every
+`Bitwise.and`, `shiftRightZfBy` and `shiftLeftBy` is a heap-allocating
+operation that V8 shows
+as its own frame, which is what §O4's profile was saying when it put
+`shiftRightZfBy` at 12.5% and `umul128` at 3.9%. There is nothing left to shave
+in the lowering; the cost is the representation.
+
+**The engine matters more than anything else in this section.** The same
+compiled function:
+
+| | `String.fromFloat` | `String(x)` | ratio |
+|---|---|---|---|
+| node 18.19.1 | 7,631 ns | 89 ns | **86×** |
+| node 22.19.0 | 2,633 ns | 73 ns | **36×** |
+
+V8 made `BigInt` about six times faster between the two LTS lines — the same
+`umul128` is 496 ns on node 18 and 78 on node 22 — so any ratio quoted for this
+wart is a statement about an engine version as much as about `core`. The floor
+is node 20 already (`open-items.md`, the extern `String` check), and this is a
+second reason the version is not incidental.
+
+### Y16.2 · The host has the digits, and the digit the specification leaves open is not in dispute
+
+`Number.prototype.toExponential()` with no argument is ECMA-262's *shortest
+digits that round-trip*: the spec asks for integers `n`, `e`, `f` with
+`10^f ≤ n < 10^(f+1)`, `𝔽(n × 10^(e−f))` equal to the value, and **`f` as small
+as possible**. §O4 measured its digits against `Number::toString`'s over
+1,999,031 doubles. Re-measured here against the **compiled Geng**, which is the
+stronger comparison and the one §Y12.4 said to prefer:
+
+**0 disagreements over 503,040 values** — the `i/7` family §O4 timed, every
+decade from 10⁻³³⁰ to 10³¹⁰ at five mantissas, and 300,000 random bit patterns
+(`bench/ryu/agree.js`).
+
+The reason to look harder is the note attached to that spec step: the least
+significant digit of `n` **is not necessarily uniquely determined** by those
+criteria. Ryu's rule is tie-to-even, `d2s.c` has it and §Y15.3 is the defect
+that made it unreachable — so if an engine resolved the same freedom another
+way, the agreement above would be luck. Measured:
+
+- **22% of random doubles have more than one shortest spelling that reads
+  back** — 2,000 of 8,857, found by taking `toExponential()`'s digits and
+  asking whether the last digit ± 1 also parses back to the same double. The
+  freedom the note describes is not a rare corner; it is a fifth of all values.
+- **V8 and SpiderMonkey choose the same spelling on all 2,000**, and so does
+  Geng's Ryu: 0 disagreements either way. The Gecko half was run headless
+  through Firefox 155.0 over the same 2,000 bit patterns.
+
+So the freedom is real in the specification and empty in practice: both engines
+pick the nearest decimal and break an exact tie to even, which is what Ryu
+does. **It is a specification gap, not an observed divergence** — but it is the
+reason the primitive below is defined as "the same digits Ryu computes" and
+pinned by a differential, rather than as "whatever the host prints".
+
+### Y16.3 · What each road is worth
+
+Three roads were registered. All three, measured:
+
+| road | ns/float | vs today | what it costs |
+|---|---|---|---|
+| today: Ryu over `UInt64` | 2,713 | 1× | — |
+| **primitive answers digits + exponent; Geng `place` stays** | **385** | **7.0×** | the digits leave Geng on JS |
+| primitive answers the finished R5 string | 189 | 14.3× | R5's layout leaves Geng too |
+| Ryu rewritten over §Y5's 24-bit limbs | *est. 250–650* | *est. 4–10×* | a 400-line rewrite; the tables stay |
+| `UInt64` as a lo/hi pair on JS | *est. 400–900* | *est. 3–6×* | R2.1's rejection: FFI |
+
+Medians of four runs of `bench/ryu/primitive.js`, whose ratio moves between 6.8
+and 7.7 — call it **seven**. The first row is the same measurement the table
+above splits, taken again in this program's company.
+
+The two primitive rows are measured end to end, including R5's layout, and both
+were checked to give `String.fromFloat`'s exact answer. The two estimates are
+estimates and say so; what is measured under them is the arithmetic alone, at
+the same 64×64→128 multiply:
+
+| `umul128` | ns |
+|---|---|
+| `BigInt`, as emitted today | 78.4 |
+| **§Y5's 24-bit limbs over doubles** | **8.1** |
+| lo/hi pair of int32, with `Math.imul` | 18.0 |
+
+All three checked against `BigInt` over 200,000 random products before they were
+timed — 0 mismatches, which is §Y5's own check re-run (`bench/ryu/umul128.js`).
+
+§Y5's limbs were decided, measured at 24 bits and then spent unused when D2
+landed first. They are genuinely **9.7×** the `BigInt` multiply, and they still
+lose: **even a tenfold `decimal` lands at best where the primitive
+already is**, while keeping 27 KB of powers of five in the program. The lo/hi
+pair is R2.1's rejected representation and its rejection was never about speed.
+
+**So the primitive dominates both arithmetic roads, and the middle row is the
+one to take.** It keeps `place` — R5's layout, the module split §Y10 exists to
+protect — in one portable place, and the 196 ns the row below it would buy on
+top is not worth four backends each spelling `1.0e21` for themselves.
+
+### Y16.4 · `Float32` has no host route, and the reason is §Y15.5's
+
+`toExponential()` on a widened single gives **the double's** shortest digits,
+which §Y14 is the whole argument against: `0.1f32` must render `0.1`, not
+`0.10000000149011612`. The candidate is a search — `toExponential(k)` for
+`k` = 1…9, taking the first whose value survives `Math.fround` — and it is
+measured here for the first time:
+
+| | |
+|---|---|
+| agreement with `String.fromFloat32` | **2,094 disagreements over 1,069,281 bit patterns — 0.196%** |
+| speed | 846 ns against Ryu's 1,023: **1.2×** |
+
+Every disagreement is a tie, and every one is Ryu's even digit against the
+search's odd one — `267.14062` against `267.14063`. That is §Y15.5's rule and
+§Y15.5's number: the tie rate over all singles is 2^23 of 2^32, **0.195%**, and
+this sample reproduces it. `toExponential(k)` with an explicit `k` is correctly
+rounded and rounds a half *away from zero*; `toExponential()` with no argument
+runs the engine's shortest-digits path, which breaks a tie to even. **They are
+different algorithms in the same method**, and only the second one is the one
+Ryu agrees with.
+
+So: **`String.fromFloat32` keeps Ryu**, on both counts — the host route is
+wrong 0.196% of the time and 1.2× is not worth a differential to police. D328
+is about `Float` alone.
+
+### Y16.5 · The size argument is smaller than the item says, and now it is measured
+
+`open-items.md` says a shortest-digits primitive "would take them out of every
+JavaScript bundle", on §O12.7's finding that `Platform.js` reached the encoder
+so every program linked Ryu. **That has not been true since `Platform.js` was
+deleted** (§SO19.3), which `warts.md` §2 suspected and nobody had measured.
+Measured, three one-module applications built with `--optimize` against this
+`core`:
+
+| program | bytes | gzipped | Ryu tables linked |
+|---|---|---|---|
+| `Hello`, writes `"hello"` | **48,632** | 12,606 | **none** |
+| `PrintFloat`, writes `String.fromFloat 1.5` | 114,591 | 34,332 | all four — 26,965 bytes |
+| `PrintFloat32`, writes `String.fromFloat32 1.5f32` | 101,662 | 27,292 | `pow5Hi`, `pow5InvHi` |
+
+The 176 KB figure in the item is stale by more than half, and the shape of the
+cost is different from the one it describes: printing a float adds **65,959
+bytes** to a program, 27 KB of it tables, and a program that prints no float
+pays nothing at all. `decimal32` multiplies by the high halves only, which is
+why the `Float32` row links two tables and not four — §Y14.2 said the tables
+were shared and this is what sharing them looks like at the link.
+
+**This weakens the size half of the argument and does not touch the speed
+half.** Most real programs print a float somewhere; `hello` does not.
+
+### Y16.6 · D328
+
+**D328: `String.fromFloat`'s digits come from a primitive, and the Ryu port
+stays as its portable implementation.** The primitive answers the shortest
+round-trip digits and the decimal exponent of a finite non-zero `Float`;
+`String.place` and every other line of R5's layout stay in Geng and are not
+touched. On JavaScript it is `toExponential()`; on a backend with no host
+shortest printer — C at M3, WasmGC at M5 — it is `String.Ryu.decimal`, which is
+why the port is not deleted and why §Y12's tables stay generated and checked in.
+Measured at **7.0×** on the compiled `core` — 2,713 ns a float to 385 — and it
+takes 27 KB of powers of five out of every JavaScript program that prints a
+`Float` and no `Float32`.
+
+What D328 does **not** do:
+
+- **It does not make a rendering per-backend.** The digits are defined as the
+  ones Ryu computes, not as the ones a host prints, and a backend whose host
+  disagrees must use the port. §Y16.2's two engines agree over 503,040 values
+  and over the 2,000 the specification leaves open, which is what makes the
+  substitution legal under U5 and R5 — *where hosts agree*, and the corpus is
+  how "agree" is checked from here.
+- **It does not touch `Float32`** (§Y16.4), `inspect`'s format, `place`, R5's
+  thresholds or any expectation. `corpus/accept/inspect-floats` must not move,
+  and that it does not move is the gate, exactly as it was in §Y12.
+- **It does not settle the primitive's signature.** A C13 primitive answering a
+  record is new, and the three shapes — one primitive answering
+  `{ digits : String, exponent : Int }`, two primitives computing twice, or one
+  answering a normalized `1.5e-7` string that Geng splits — have not been
+  measured against each other. The third is the most C13-shaped and the only
+  one with an unmeasured Geng-side cost. This is what the implementation step
+  settles first.
+
+**Rejected: rewriting Ryu over §Y5's 24-bit limbs** (§Y16.3). 9.7× the
+multiply, a 400-line rewrite of the one module in `core` that is transcribed
+from a reference, and it lands no better than the primitive while keeping the
+tables. §Y5's measurement stays what it was: the answer if a backend ever needs
+64-bit arithmetic without a 64-bit type.
+
+**Rejected here, not on its merits: `UInt64` as a lo/hi pair on JavaScript.**
+It would help this *and* `Int64`'s 22–33× (`warts.md` §1.2), but R2.1 rejected
+it on the FFI boundary F2 pins, not on speed, and nothing in this section
+disturbs that. It belongs to `warts.md` row 2, not to row 1.
+
+### Y16.7 · The steps
+
+1. **Settle the signature** — the three shapes above, measured on a built
+   `core`, since the Geng-side split is the only unmeasured part of the 7.0×.
+2. **`f64_shortest_digits` in C13's table**, with the JavaScript lowering and
+   the rule that a backend without a host shortest printer calls
+   `String.Ryu.decimal`. `docs/core.md` C13 carries the row.
+3. **`String.fromFloat` over it**, with `String.Ryu` kept and still reached by
+   `fromFloat32`.
+4. **The differential**, which is what replaces the argument: the primitive's
+   answer against `String.Ryu.decimal`'s over the families §Y16.2 used, run as
+   part of the gates, so a host that stops agreeing is a failure and not a
+   silently different digit. §Y6's warning — that the substitution "stops being
+   right the moment a second backend exists, and it will stop being right
+   silently" — is the same warning at a smaller scale, and the same answer.
+5. **Re-measure the three programs of §Y16.5**, which is what closes the size
+   half of the item.
+
+**Every number above is in the tree**, as `bench/ryu` — three Geng programs to
+build, `export.sh` for §Y12.4's trick, and a script per subsection, listed in
+its `README.md`. That is not politeness about reproducibility: §Y16.1's split
+and §Y16.3's comparison are the whole argument for D328, and the ratio moved by
+a factor of three between two node versions while this section was being
+written. A decision whose numbers cannot be re-run on the next engine is not
+one this repository can keep.

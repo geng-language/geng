@@ -251,6 +251,20 @@ Pinned form: shortest decimal that round-trips; always at least one digit each
 side of the point; scientific notation as `1.0e21` / `1.0e-7`, chosen when the
 decimal exponent is **below −6 or above 20**.
 
+***Narrowed by D328, 2026-09-17*** (`m1b-ryu.md` §Y16). The three bullets above
+are an argument about the **layout**, and only about it — the hosts that have a
+shortest printer agree on the digits and disagree on when to write an exponent,
+which §Y15.2 measured at 1.2% of doubles. So D328 takes the digits from a
+primitive on backends whose host has them, and leaves every line of the layout
+in Geng: `String.place` and the thresholds above are untouched, and
+`corpus/accept/inspect-floats` is the gate that they are. The Ryu port is kept,
+not retired — it is what a backend with no host shortest printer answers the
+primitive with, which is C and WasmGC, and it is what `String.fromFloat32`
+calls on **every** backend, because no host has a *single's* shortest digits
+(§Y16.4). One rendering on every backend, which is what this section asks for,
+is unchanged; what changed is that on JavaScript it costs 385 ns instead of
+2,713.
+
 **The threshold was −5 and is −6 as of 2026-09-09**, which is a specification
 change and not a typo fix, taken after `docs/m1b-ryu.md` §Y3 measured what the
 old number meant. JavaScript switches to exponential at decimal exponent ≥ 21

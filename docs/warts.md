@@ -39,7 +39,7 @@ The ranked list first; the detail follows.
 
 | # | what | latest measurement | against | record | status |
 |---|---|---|---|---|---|
-| 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | about **40×**: 3.07 µs a float, against 75 ns | host `Number::toString` | `m1b-json.md` §O4, `m1b-bytes-prim.md` §BY10, D219 | open, no decision |
+| 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns | host `Number::toString` | `m1b-ryu.md` §Y16, `m1b-json.md` §O4, D328 | **decided, not built** |
 | 2 | `Int64` and `UInt64` arithmetic, as `BigInt` | **2.2×** on timestamp-shaped code; **22–33×** in tight loops | stock's float64, which is wrong past 2^53 | `representation.md` R2.1, D74 | accepted |
 | 3 | sorting already-sorted input; `sortBy` | **5.85×**; **6.48×** | old kernel (TimSort) | `m1b-arr-prim.md` §AR16.2, D238 | accepted |
 | 4 | every `Int` comparison is a kernel call | bypassing it took a JSON parse from 1,058 to 700 ms | `i32_lt` written directly | `m1b-json.md` §O12.6 | open, no decision |
@@ -59,23 +59,33 @@ above: printing floats, 64-bit arithmetic, sorting, JSON.
 ### 1.1 · Float printing — the largest
 
 `String.fromFloat` is Geng's own Ryu port, so a float prints the same on every
-backend (R5). On JavaScript it takes about 40 times as long as
-`Number::toString`:
+backend (R5). On JavaScript it takes about 35 times as long as
+`Number::toString` on node 22, and 86 times on node 18:
 
 - **Timings.** 4,000,000 floats took 12,783 ms (§O4), then 12,267 ms after
-  D235 shared the float-bits scratch buffer (§BY10). That is about 3.07 µs a
-  float, against 75 ns for `String(x)`.
+  D235 shared the float-bits scratch buffer (§BY10). Re-measured 2026-09-17
+  against the compiled `core` (`bench/ryu/cost.js`): **2,633 ns a float on node
+  22**, against 73 ns for `String(x)`, and **7,631 ns on node 18** against 89
+  — V8 made `BigInt`
+  about six times faster between the two LTS lines, so the ratio is the
+  engine's as much as ours (`m1b-ryu.md` §Y16.1).
 - **Profile.** Ryu does 64-bit arithmetic, and a `UInt64` is a `BigInt` on JS
   (D74). The top of the profile is `UInt64.shiftRightZfBy` at 12.5%,
   `String.fromUInt64` 8.2%, `Ryu.decimal` 7.2%, `UInt64.and` 5.1% and the
-  collector 13%.
+  collector 13%. **The multiply is only a quarter of it**: a `umul128` is
+  78 ns and Ryu does six, so 470 ns of `decimal`'s 1,804 — the rest is the `BigInt`
+  traffic around it, and the lowering has nothing left to shave (§Y16.1).
 - **Who pays.** Every `inspect` of a float and every `Json.Encode.float`. The
   JSON encoder is almost entirely this cost: 11,511 ms against `Json.js`'s 305
   on a float-heavy input (§BY10).
-- **The candidate fix.** A shortest-digits primitive, which on JS would be
-  `toExponential()` (85 ns, agreeing with Ryu on 1,999,031 doubles), and which
-  every other backend would then implement. It is registered with no decision
-  (D219, `open-items.md` "String.fromFloat is about 40 times slower").
+- **The fix is decided: D328** (`m1b-ryu.md` §Y16.6). A shortest-digits
+  primitive, cut at digits-and-exponent so R5's layout stays in Geng, with the
+  Ryu port kept as the portable implementation for backends with no host
+  shortest printer. **7.0× measured** — 2,713 ns to 385 — and it takes 27 KB of
+  powers of five out of every program that prints a `Float`. Not built.
+  §Y5's 24-bit limbs are 9.7× the `BigInt` multiply and still lose to it;
+  `Float32` keeps Ryu, because the host search disagrees on 0.196% of singles
+  and every one is a tie (§Y16.4).
 
 The same `BigInt` cost will land on fdlibm when it is ported (A9). fdlibm reads
 a float's high bits on most calls through `Math.toBits`, which answers a
@@ -264,17 +274,25 @@ body (D222) that walks `JSON.parse`'s answer into Geng values. `m1b-json.md`
   prints one float went from 120,484 to 170,490 bytes when Ryu replaced the host
   digits, 27,147 of them tables (`m1b-ryu.md` §Y12.4, §Y14.4). Printing a
   `Float32` links 158,488 bytes; printing both kinds, 184,406.
-  `RYU_OPTIMIZE_SIZE`'s smaller tables were not taken.
+  `RYU_OPTIMIZE_SIZE`'s smaller tables were not taken. *Re-measured 2026-09-17
+  against this tree (§Y16.5, `bench/ryu/size.sh`): `hello` is 48,632 bytes, a
+  program printing a `Float` 114,591 and one printing a `Float32` 101,662 — so
+  printing a float costs **65,959 bytes**, 26,965 of them tables, and `decimal32` links two of
+  the four because it multiplies by the high halves only.*
 - **The Unicode tables** are 34,166 bytes when all three are linked, 20.1% of a
   169,828-byte program. The grapheme table alone is 14,682 bytes. A fix in §T24.3
   stopped every node program linking `lowerRuns`, taking one from 139,079 to
   123,593 bytes.
-- **The JSON port's size is not re-measured.** When `Json` became Geng, a
-  program writing `hello` grew from 105,883 to 176,166 bytes, because
-  `Platform.js` imported `Json.Decode` and that pulled in Ryu (§O12.7). Since
-  then `Json.Decode` left every program's link: reachable bindings over the link
-  goldens fell 46.8% (§SO19.3), and `Platform.js` was deleted. The 176 KB figure
-  in `open-items.md` is probably stale, but nobody has measured the bytes since.
+- **The JSON port's size was not re-measured, and the 176 KB figure was
+  stale.** When `Json` became Geng, a program writing `hello` grew from 105,883
+  to 176,166 bytes, because `Platform.js` imported `Json.Decode` and that pulled
+  in Ryu (§O12.7). Since then `Json.Decode` left every program's link: reachable
+  bindings over the link goldens fell 46.8% (§SO19.3), and `Platform.js` was
+  deleted. *Measured 2026-09-17 (§Y16.5): **`hello` is 48,632 bytes and links no
+  Ryu symbol and no table at all** — below the 105,883 the port started from,
+  not above the 176,166 it was blamed for. The claim in `open-items.md` that a
+  shortest-digits primitive "would take them out of every JavaScript bundle" is
+  wrong: they are only in bundles that print a float.*
 - **Name escaping.** D303's `$$` escape of URL package identifiers costs 0.9%
   on `bench/json` and 1% on the front end. It is 7% smaller than the old
   author/project names were (`m1b-manifest.md` §MF7.2).
@@ -455,8 +473,11 @@ any backend until a primitive or a rewrite fixes it:
 - `Array.partition`'s quadratic copying;
 - record witnesses rebuilt at each use;
 - `++` no longer folding a literal chain;
-- `String.fromFloat`, if its fix becomes a shortest-digits primitive that every
-  backend must implement (D219).
+- `String.fromFloat`'s fix **is** a shortest-digits primitive, and every backend
+  now has to answer it — with its host's shortest printer where that agrees with
+  Ryu, and with `String.Ryu.decimal` where there is none, which is C at M3 and
+  WasmGC at M5 (D328, `m1b-ryu.md` §Y16.6). The port is kept for exactly that,
+  and `String.fromFloat32` still calls it on every backend (§Y16.4).
 
 **X10 · Specialization is written twice, and moves to Geng at M2.** The Haskell
 `Specialize.hs` is 648 lines, the budget for the port. D169 made all three
@@ -677,7 +698,7 @@ will read these documents, so each one is a wrong answer waiting for a reader.
 | `packaging.md` K10 step 3: the formatter's fixtures keep `.gren` | `.geng` since D325 | stale |
 | `docs/upstream/README.md`: 45 reports, 21 waiting | 46, 22 waiting | stale |
 | `CLAUDE.md`: `gates.py` runs them all "in about 7.5 minutes" | that was seven gates; nine took 989 s (§MF10.4) | stale |
-| `open-items.md`: a program writing `hello` is 176 KB | not re-measured since `Json.Decode` and `Platform.js` left the link (§2) | probably stale |
+| `open-items.md`: a program writing `hello` is 176 KB, and a shortest-digits primitive would take Ryu "out of every JavaScript bundle" | `hello` is **48,632 bytes** and links no Ryu symbol and no table; Ryu is only in a program that prints a float (`m1b-ryu.md` §Y16.5) | **measured 2026-09-17**, `open-items.md` amended |
 
 The two **new** rows need a decision rather than an edit. Either D73 and P1 are
 amended to say what `core` does, or `core` changes to match them. Both are

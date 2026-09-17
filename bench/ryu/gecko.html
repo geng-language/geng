@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Ryu ties, the other engine</title>
+<body>
+<!-- §Y16.2's second half. `agree.js` writes ties.js; this asks SpiderMonkey for
+     the same digits and dumps the verdict to stdout. Run it as
+
+       profile=$(mktemp -d)
+       printf 'user_pref("browser.dom.window.dump.enabled", true);\n' > "$profile/user.js"
+       firefox --headless --no-remote --profile "$profile" \
+           "file://$PWD/gecko.html" 2>&1 | grep GECKO-
+
+     `ties.js` is loaded with a script tag and not fetched, because a page on
+     file:// is its own origin and may not read its neighbour. -->
+<script src="ties.js"></script>
+<script>
+(function () {
+  if (typeof TIES === "undefined") { dump("GECKO-ERROR ties.js missing -- run agree.js first\n"); window.close(); return; }
+  var buf = new ArrayBuffer(8), u8 = new Uint8Array(buf), f64 = new Float64Array(buf);
+  var bad = 0, shown = [];
+  for (var n = 0; n < TIES.length; n++) {
+    var row = TIES[n];
+    for (var i = 0; i < 8; i++) u8[i] = parseInt(row.hex.substr(i * 2, 2), 16);
+    var got = Math.abs(f64[0]).toExponential();
+    if (got !== row.v8) { bad++; if (shown.length < 8) shown.push(row.hex + " v8=" + row.v8 + " gecko=" + got); }
+  }
+  dump("GECKO-RESULT " + TIES.length + " rows, " + bad + " disagreements with V8\n");
+  for (var k = 0; k < shown.length; k++) dump("GECKO-DIFF " + shown[k] + "\n");
+  dump("GECKO-UA " + navigator.userAgent + "\n");
+  window.close();
+})();
+</script>
+</body>

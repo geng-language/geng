@@ -4052,6 +4052,20 @@ referenced rather than repeated.
       176 KB under `--optimize` (25 KB to 46 KB gzipped). `String.Ryu` and its
       tables are 42.7 KB of that. A shortest-digits primitive would take them
       out of every JavaScript bundle.*
+      *__Measured and decided 2026-09-17: D328__ (`m1b-ryu.md` §Y16). The
+      digits come from a primitive and the Ryu port stays as its portable
+      implementation, measured at 7.0× on the compiled `core` — 2,713 ns a
+      float to 385, with R5's layout still in Geng. Three quarters of the cost
+      is not the multiply but the `BigInt` traffic around it, and the ratio is
+      engine-dependent: 86× on node 18, about 35× on node 22. §Y5's 24-bit limbs are
+      ten times the multiply and still lose to the primitive, so they stay
+      rejected; the lo/hi `UInt64` belongs to R2.1 and not here. Two paragraphs
+      above are now wrong: `Platform.js` is deleted, `hello` is 48,632 bytes
+      and links no Ryu at all, and what printing a `Float` costs is 65,959
+      bytes of which 26,965 are tables (§Y16.5). `Float32` keeps Ryu — the host
+      search disagrees on 0.196% of singles, every one a tie (§Y16.4). The
+      implementation is §Y16.7's five steps, and every number is in the tree
+      as `bench/ryu`.*
 - [ ] **Every `Int` comparison is a kernel call** (`m1b-json.md` §O12.6,
       2026-09-15). With the default passes, `a >= b` at `Int` compiles to
       `Basics.ge`'s specialization, which calls `Ord Int`'s `compare`, which is

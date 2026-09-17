@@ -1,0 +1,21 @@
+module Hello exposing (main)
+
+{-| No float printed at all. §Y16.5 compares the other two programs against
+this one, and the finding is that it links no `String.Ryu` symbol and none of
+the four tables.
+-}
+
+import Node
+import Stream
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Stream.writeLineAsBytes "hello" env.stdout
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+            )

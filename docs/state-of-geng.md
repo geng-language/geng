@@ -785,7 +785,7 @@ listeners over `Source` or tasks, `Node.defineProgram` is deleted (D271), and
 
 ### 4.2 · The numbers
 
-- **Decisions:** D1–D327. `docs/*.md` is 42,409 lines, and `docs/upstream/`
+- **Decisions:** D1–D328. `docs/*.md` is 42,409 lines, and `docs/upstream/`
   another 5,516.
 - **This repository:** 322 commits at `93feddf`, all since 2026-09-04; 104 of
   them since the first version of this document.

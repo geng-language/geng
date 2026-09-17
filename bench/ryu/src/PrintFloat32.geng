@@ -1,0 +1,21 @@
+module PrintFloat32 exposing (main)
+
+{-| One `Float32` printed, and nothing else. §Y16.5 links this for its bytes —
+`decimal32` multiplies by the high halves only, so it carries two of the four
+tables — and §Y16.4 exports `String.fromFloat32` out of it.
+-}
+
+import Node
+import Stream
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Stream.writeLineAsBytes (String.fromFloat32 1.5f32) env.stdout
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+            )
