@@ -1252,6 +1252,10 @@ from the renamed tree byte for byte the same as the bundle that built it.
 - **D325** — amends D323, 2026-09-17, Gilbert. **The formatter's test fixtures
   are `.geng`**, since they are Geng source, `Classes/` among them, whatever
   builds their runner (§MF10.6).
+- **D326** — 2026-09-17, Gilbert. **The formatter's fixtures pin what `geng
+  fmt` does with the fork's parser, and `harness/fmt.py` holds them to it.**
+  An expectation that only stock's recorded positions produced is changed,
+  and a fixture of syntax the fork refuses is deleted (§MF10.7).
 
 ### MF10.4 · What it was checked against, and what moved
 
@@ -1307,3 +1311,69 @@ and each a comment inside a declaration's keywords or an import:
 `ImportInnerAndTrailingMultiline`, `ImportInnerCommentSortsEitherOrder` and
 `ImportInnerMultilineComment`. Registered in `open-items.md`; nothing here
 changes a file's bytes, so they predate the rename.
+
+### MF10.7 · `geng fmt` reproduces every fixture
+
+Gilbert asked for the five of §MF10.6 to be settled the same day (**D326**).
+`NegativeHexLiteral` is **deleted** with its line in the runner: what it pinned
+was the sign of a negative hex *pattern*, which the fork refuses, and no other
+fixture refers to it.
+
+**The other four were one cause, and it is the parser's fix, not the
+formatter's bug.** Stock's parser records an `import`, `type` or `type alias`
+at its name's row with the column forced to 1 (compiler-common#25). The fork's
+records the keyword (compiler-common `15ea594`, 2026-09-05). The four
+expectations were written against stock, where a comment written between the
+keyword and the name on an earlier row than the name lay *before* the
+declaration and was placed as a comment between declarations. With the keyword's
+row it lies inside. The stock `gren-format` built on 2026-09-06 still gives the
+old expectations for `AliasKeywordComment` and `ImportInnerMultilineComment`
+(checked). Its `--lpt` has `S`'s declaration starting on `alias S`'s row and
+`{- own row -}` as an item of its own above it. The same tree from the fork's
+parser, printed by a scratch application over the library, starts the
+declaration on the `type` row with the comment inside it, after the
+`type alias` token.
+
+What the formatter should do with the true position differs by keyword:
+
+- **After `import`** there is a slot: the keyword is a real token and the
+  module name is another. A comment there keeps it,
+  `import {- x` ⏎ `y -}` ⏎ `    Dict`, as the one-row form
+  `import {- between iz -} Zebra` in `SortingCommentZoo` always did. The three
+  `ImportStatements` expectations are what `geng fmt` makes of them, and the two
+  that are the same imports in either order still format to the same import
+  block. Each fixture's header, which explains the sorter bug stock's positions
+  caused, gains a paragraph saying why that no longer happens. The formatter is
+  unchanged for them.
+- **Between `type` and `alias`** there is none, because `alias` has no position.
+  `geng fmt` put the comment after the one `type alias` token the formatter
+  builds, `type alias {- own row -} S =`, which moves it across a keyword. On one
+  row the same comment already led the declaration, since that token's width
+  covers the columns `alias` occupies. `MakeLogical.processAliasDecl` now says so
+  across rows too: when the name is below `type`, the token ends where the name
+  starts, so any comment before the name leads the declaration. The expectation
+  loses the two blank lines under `{- own row -}`, which were there because stock
+  saw the comment as a separate declaration-level item. `type alias` ⏎
+  `{- c -}` ⏎ `S =`, `type alias {- d -}` ⏎ `S2 =` and `type` ⏎ `alias -- e` ⏎
+  `S3 =` all lead their declaration and are fixed points, checked by hand.
+
+`knownLimitations.md`'s section on a line break inside a declaration's head
+described compiler-common#25's blank line under `-- a comment` / `import` ⏎
+`String`. `geng fmt` gives no blank line there (checked), and the section now
+says the fork's parser fixed it.
+
+**`harness/fmt.py` has a fifth check**, since nothing ran these fixtures through
+`geng fmt`. The library's runner is a stock `gren.json` application, and stock
+reads neither `.geng` sources nor the fork's parser. Each `.dirty.geng` is
+formatted and compared with its `.formatted.geng` byte for byte, and each
+`.formatted.geng` must pass `--check`. It runs before the Core comparison, and
+`-f` narrows it by `fixtures/<Suite>/<Name>`. Given the old
+`AliasKeywordComment` expectation it fails and shows the diff with `-v`.
+
+- **The fixtures**: 371 of 371 reproduced, and every `.formatted.geng` a fixed
+  point.
+- **`fmt.py`**: 295 sources parse, `--check` agrees and all are idempotent, as
+  before.
+- **The gates**: nine of nine, run together in 989 s, and `run.py` 966
+  case-runs: 835 pass, 33 diverge, 98 skip.
+

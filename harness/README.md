@@ -75,10 +75,18 @@ it needs the front-end built:
 
 ```bash
 ./scripts/vendor.sh && (cd vendor/gren-lang/compiler && devbox run build)
-./harness/fmt.py                        # all four checks
-./harness/fmt.py --no-core              # the three source-level ones
+./harness/fmt.py                        # all five checks
+./harness/fmt.py --no-core              # all but the Core comparison
 ./harness/fmt.py -f string -v
 ```
+
+A fifth check runs before the Core comparison: `gren-format-lib`'s 371 fixture
+pairs, each `.dirty.geng` formatted and compared byte for byte with its
+`.formatted.geng`, and each `.formatted.geng` passing `--check`. The library's
+own runner is a stock application and can read neither the fixtures nor the
+parser `geng fmt` reads them with, so this is where they are held
+(`docs/m1b-manifest.md` §MF10.7). `-f` narrows it too, by
+`fixtures/<Suite>/<Name>`.
 
 `harness/fmt-known.txt` is its `divergence.txt`: a source the formatter cannot
 parse yet, with the upstream issue that says why. A listed file is reported as

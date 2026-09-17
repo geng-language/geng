@@ -15,7 +15,8 @@ it existed; testing the tool that ships is the point of the gate.
     ./harness/fmt.py -v               # show the diffs
     ./harness/fmt.py --fmt-bin PATH   # a different front-end build
 
-Four checks, in increasing strength:
+Four checks over programs, in increasing strength, and a fifth over the
+formatter's own fixtures:
 
 1. **It parses.** The formatter accepts every source the compiler accepts.
    This is not a formality: Geng has *two* parsers of its own syntax — the
@@ -43,6 +44,16 @@ Four checks, in increasing strength:
    formatter that reordered two independent bindings; `docs/core.md` C6 went to
    the trouble of specifying every order that could move, so the golden is the
    right question to ask.
+
+5. **It reproduces the formatter's own fixtures.** `gren-format-lib`'s
+   `tests/testfiles/` are pairs of a `.dirty.geng` and the `.formatted.geng` it
+   must become, and they are Geng source (D325). Every dirty file is formatted
+   and compared byte for byte with its pair, and every formatted file must pass
+   `--check`. The library's own runner asks the same of them but is a stock
+   `gren.json` application, and stock reads neither `.geng` nor the parser
+   `geng fmt` reads with, so this is the check that holds the fixtures to the
+   formatter that ships (`docs/m1b-manifest.md` §MF10.7). It runs before check
+   4, which it does not need.
 
 **Reject cases get 1 to 3 only.** A reject case's `expected.txt` is the
 compiler's error report, which quotes source lines *by number*, so its
@@ -91,6 +102,9 @@ TREES = ("corpus", "probe", "bench", "core")
 # `core`'s sources: the one tree that may declare a class or an instance, since
 # §8.3's gate makes every corpus case third-party.
 CORE_SRC = REPO / "vendor" / "gren-lang" / "core" / "src"
+
+# The formatter's fixture pairs (check 5).
+FIXTURES = REPO / "vendor" / "gilramir" / "gren-format-lib" / "tests" / "testfiles"
 
 # Sources the formatter cannot parse yet, with the issue that says why.
 KNOWN = HERE / "fmt-known.txt"
@@ -245,6 +259,88 @@ def known() -> dict[str, tuple[str, str]]:
     return out
 
 
+def fixtures(
+    fmt: Formatter,
+    pool: concurrent.futures.Executor,
+    only: str | None,
+    verbose: bool,
+) -> list[str]:
+    """Check 5: every fixture pair, as `geng fmt` sees it. The failures' names.
+
+    Copies are formatted, under `WORK/fixtures`, so nothing formats the
+    library's checkout.
+    """
+    work = WORK / "fixtures"
+    if work.exists():
+        shutil.rmtree(work)
+    pairs = []
+    failures = []
+    for dirty in sorted(FIXTURES.glob("*/*.dirty.geng")):
+        base = dirty.name[: -len(".dirty.geng")]
+        name = f"fixtures/{dirty.parent.name}/{base}"
+        if only and only not in name:
+            continue
+        formatted = dirty.with_name(f"{base}.formatted.geng")
+        if not formatted.is_file():
+            failures.append(name)
+            print(f"[ FAIL ] {name}  has no .formatted.geng")
+            continue
+        (work / "dirty" / dirty.parent.name).mkdir(parents=True, exist_ok=True)
+        (work / "formatted" / dirty.parent.name).mkdir(parents=True, exist_ok=True)
+        d = work / "dirty" / dirty.parent.name / f"{base}.geng"
+        f = work / "formatted" / dirty.parent.name / f"{base}.geng"
+        shutil.copyfile(dirty, d)
+        shutil.copyfile(formatted, f)
+        pairs.append((name, d, f, formatted))
+    for formatted in sorted(FIXTURES.glob("*/*.formatted.geng")):
+        base = formatted.name[: -len(".formatted.geng")]
+        name = f"fixtures/{formatted.parent.name}/{base}"
+        if (only and only not in name) or formatted.with_name(f"{base}.dirty.geng").is_file():
+            continue
+        failures.append(name)
+        print(f"[ FAIL ] {name}  has no .dirty.geng")
+    if not pairs:
+        return failures
+    print(f"\n=== the formatter's {len(pairs)} fixture pair(s), under {FIXTURES.relative_to(REPO)}")
+
+    def one(pair: tuple[str, Path, Path, Path]) -> tuple[str | None, bool]:
+        _, d, f, _ = pair
+        return fmt.format(d), fmt.check(f)
+
+    reproduced = 0
+    for (name, d, f, expected), (err, fixed_point) in zip(pairs, pool.map(one, pairs)):
+        ok = True
+        if err is not None:
+            ok = False
+            print(f"[ FAIL ] {name}  the dirty file did not format")
+            for line in err.splitlines()[:6]:
+                print(f"         {line}")
+        elif d.read_bytes() != expected.read_bytes():
+            ok = False
+            print(f"[ FAIL ] {name}  formats to something other than its .formatted.geng")
+            if verbose:
+                import difflib
+
+                diff = difflib.unified_diff(
+                    expected.read_text().splitlines(keepends=True),
+                    d.read_text().splitlines(keepends=True),
+                    fromfile="expected",
+                    tofile="geng fmt",
+                    n=2,
+                )
+                print("".join("         " + l for l in diff))
+        if not fixed_point:
+            ok = False
+            print(f"[ FAIL ] {name}  --check says its .formatted.geng is not formatted")
+        if ok:
+            reproduced += 1
+        else:
+            failures.append(name)
+    if not failures:
+        print(f"[  ok  ] {reproduced} reproduced, and every .formatted.geng a fixed point")
+    return failures
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-f", "--filter", help="only sources whose path contains this")
@@ -279,6 +375,16 @@ def main() -> int:
     if args.filter:
         files = [(t, f) for t, f in files if args.filter in rel(roots, t, f)]
     if not files:
+        if args.filter and any(
+            args.filter in f"fixtures/{d.parent.name}/{d.name[: -len('.dirty.geng')]}"
+            for d in FIXTURES.glob("*/*.dirty.geng")
+        ):
+            # A filter that names only fixtures runs check 5 alone.
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs))
+            bad = fixtures(fmt, pool, args.filter, args.verbose)
+            if bad:
+                print(f"\n{len(bad)} fixture(s) not reproduced")
+            return 1 if bad else 0
         print("no sources matched", file=sys.stderr)
         return 1
 
@@ -403,6 +509,12 @@ def main() -> int:
         print(f"\n{len(unstable)} source(s) not idempotent")
         return 1
     print(f"[  ok  ] {len(files) - len(skipped)} idempotent")
+
+    # 5 — IT REPRODUCES ITS OWN FIXTURES, before 4, which it does not need
+    bad = fixtures(fmt, pool, args.filter, args.verbose)
+    if bad:
+        print(f"\n{len(bad)} fixture(s) not reproduced")
+        return 1
 
     # 4 — IT DOES NOT CHANGE THE PROGRAM
     if args.no_core:

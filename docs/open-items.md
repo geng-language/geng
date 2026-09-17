@@ -3987,14 +3987,19 @@ referenced rather than repeated.
       for either throw, so the harness cannot tell them apart — and what the
       corpus does hold is `accept/core-stream`'s cancelled write, read and
       transformation, the rejection paths the fix had to keep.*
-- [ ] **`geng fmt` does not reproduce four of the formatter's fixtures**
+- [x] **`geng fmt` does not reproduce four of the formatter's fixtures**
       (`m1b-manifest.md` §MF10.6, measured 2026-09-17). Each `.dirty.geng`
       formats, stably, to something other than its `.formatted.geng`, and each
       is a comment inside a declaration's keywords or an import:
       `Declarations/AliasKeywordComment` and three `ImportStatements/ImportInner*`.
       The other 367 pairs reproduce, and `NegativeHexLiteral` is refused by the
       fork's parser on purpose. Whether the library's own runner, which stock
-      builds, passes them was not measured.
+      builds, passes them was not measured. *__Done__ (§MF10.7, D326): the
+      four were compiler-common#25's fix changing where a declaration starts.
+      The three imports keep the comment after `import` and their expectations
+      changed. `type alias` leads the declaration across rows as on one, a
+      formatter change. `NegativeHexLiteral` is deleted, and `harness/fmt.py`
+      checks all 371 pairs.*
 - [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
