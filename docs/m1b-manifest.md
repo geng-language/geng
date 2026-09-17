@@ -700,8 +700,9 @@ and `findCore`.
 - **`cache`**, **`proto`**, **`repl`** and **`fmt`** move nothing of their own.
   `cache` failed once, on the first run of all eight at once, with
   `main-crash-exit-status`'s "a corrupt cache changed what the program printed".
-  It passed alone and on the second full run, so it is recorded here as a
-  flake under load and not explained.
+  It passed alone and on the second full run. The cache was not the cause:
+  the gate compared a stack trace that V8 does not print the same way twice
+  (§MF7.5).
   `cache`'s local-dependency check names its package `example.com/acme/widget`.
 - **5a's suites, again, on the 5b compiler**: `gren-bignum` 208,
   `gren-civil-time` 101, `gren-toml` 266, `gren-unit-node` 35, `gren-lang/test`
@@ -711,3 +712,42 @@ and `findCore`.
   `gren.json` and the package's, and both are identifiers now.
 - **A project with no `GENG_CORE`** builds against the `core` beside the
   checkout's `app`, and one with `GENG_CORE=/nowhere` is `CORE NOT FOUND`.
+
+### MF7.5 · The cache gate's flake was the stack trace
+
+`cache`'s check 6b compares what the program prints after a build from a
+scribbled `.gren/` with what it printed after the cold build. The failure said
+the output differed, and the check just before it had passed: the two builds
+were the same JavaScript, byte for byte. So one set of bytes had printed two
+different things, and the cache could not have been the cause.
+
+`main-crash-exit-status` runs out of stack on purpose, and `Project.run` joined
+its standard output to its **whole** standard error, stack trace and all. The
+trace's first frame is where V8 hit the stack limit. That is sometimes the
+entry of `Int.add`, at `766:45`, and sometimes its body, at `767:2`. Measured on
+node 22.23.2, 16 cores, one compiled `app` run again and again:
+
+| How it ran | Runs | `767:2` | `766:45` |
+|---|---|---|---|
+| idle | 200 | 198 | 2 |
+| beside 20 busy loops | 200 | 190 | 10 |
+| idle, straight after | 100 | 93 | 7 |
+| `--single-threaded` | 150 | 0 | 150 |
+| `--no-concurrent-recompilation --no-concurrent-sparkplug` | 150 | 0 | 150 |
+| `--jitless` | 150 | 150 | 0 |
+
+Each of the last three settings prints the same trace in all 150 runs. With
+no compiler at all the interpreter always stops at `767:2`. With compilation
+done on the main thread, every run stops at `766:45`. With compilation on a
+background thread, which is the default, the frame depends on whether that
+compiler finished before the stack ran out, so it is a race. Load slows the
+background compiler down, and the rare frame becomes more common.
+Check 3 and check 6b each compare one run against the cold run, so with every
+gate running at once each full run of the gate had a chance of a few percent.
+
+`run.py` never saw this, because it holds a program to its standard output,
+its exit status and the **first line** of standard error. That line is the
+message, and the message does not move. `Project.run` now observes those same
+three things, so the check is exactly as strict as the corpus. It also compares
+the exit status now, which it did not before.
+

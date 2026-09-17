@@ -230,6 +230,17 @@ class Project:
         }
 
     def run(self, output: str) -> str:
+        """What the program did, as `run.py` observes it.
+
+        Standard output, the exit status when it is not 0, and the **first
+        line** of standard error, which is all `run.py` ever holds a program
+        to. The rest of a crash's stack trace is not the program's: which frame
+        V8 runs out of stack in depends on how far its background compiler has
+        got, so `accept/main-crash-exit-status` names `Int.add`'s entry in one
+        run and its body in the next, from the same bytes (`m1b-manifest.md`
+        §MF7.5). Comparing the whole trace made this check fail on a cache that
+        had changed nothing.
+        """
         proc = subprocess.run(
             self.target.run_cmd(output),
             cwd=self.dir,
@@ -237,9 +248,14 @@ class Project:
             capture_output=True,
             timeout=600,
         )
-        return self.harness.normalize(
-            (proc.stdout + proc.stderr).decode("utf-8", "replace")
-        )
+        normalize = self.harness.normalize
+        observed = normalize(proc.stdout.decode("utf-8", "replace"))
+        if proc.returncode != 0:
+            observed += f"\n[exit {proc.returncode}]"
+        crash = normalize(proc.stderr.decode("utf-8", "replace")).splitlines()
+        if crash:
+            observed += "\n" + crash[0]
+        return observed
 
 
 def scribble_over(root: Path) -> int:

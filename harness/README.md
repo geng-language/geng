@@ -220,7 +220,9 @@ something a gate can arrange without deleting a directory of the user's.
 
 Six checks per accept case — that a warm build is byte-identical and recompiles
 nothing; that the Core the backend was handed is the same Core; that the program
-still prints what it printed; that `touch` is not a reason to recompile and a
+still prints what it printed, which means what `run.py` observes, its standard
+output, exit status and the first line of standard error, since V8 does not
+print a crash's stack trace the same way twice (`m1b-manifest.md` §MF7.5); that `touch` is not a reason to recompile and a
 changed byte is; and that a damaged project cache is a slow build and not a
 wrong one, once with a single `.grenc` deleted and once with every file under
 `.gren/` overwritten.
