@@ -485,9 +485,8 @@ encodeCrashKind =
 
 type ModuleName
     = ModuleName
-        { author : Basics.UInt32
-        , project : Basics.UInt32
-        , module_ : Basics.UInt32
+        { module_ : Basics.UInt32
+        , package : Basics.UInt32
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -495,9 +494,8 @@ type ModuleName
 defaultModuleName : ModuleName
 defaultModuleName =
     ModuleName
-        { author = 0
-        , project = 0
-        , module_ = 0
+        { module_ = 0
+        , package = 0
         , unknown_fields = []
         }
 
@@ -509,14 +507,11 @@ decodeModuleName =
         , field =
             \number ->
                 when number is
-                    1 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (ModuleName m) -> ModuleName { m | author = v }))
-
-                    2 ->
-                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (ModuleName m) -> ModuleName { m | project = v }))
-
                     3 ->
                         Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (ModuleName m) -> ModuleName { m | module_ = v }))
+
+                    4 ->
+                        Maybe.Just (Protobuf.Decode.field Protobuf.Decode.uint32 (\v (ModuleName m) -> ModuleName { m | package = v }))
 
                     _ ->
                         Maybe.Nothing
@@ -528,9 +523,8 @@ encodeModuleName : Protobuf.Encode.Encoder ModuleName
 encodeModuleName =
     Protobuf.Encode.message
         (\(ModuleName m) ->
-            [ Protobuf.Encode.field Protobuf.Encode.uint32 1 m.author
-            , Protobuf.Encode.field Protobuf.Encode.uint32 2 m.project
-            , Protobuf.Encode.field Protobuf.Encode.uint32 3 m.module_
+            [ Protobuf.Encode.field Protobuf.Encode.uint32 3 m.module_
+            , Protobuf.Encode.field Protobuf.Encode.uint32 4 m.package
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

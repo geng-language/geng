@@ -285,7 +285,7 @@ def kernel_budget(link: Path, c_file: Path) -> list[str]:
     behind a name the linker reported as `missing`.
 
     The generated C calls `geng_kernel_<Module>_<name>_<reps>`; the link report
-    lists `kernel gren-lang/kernel:<Module>.<name>`. This strips the
+    lists `kernel kernel:<Module>.<name>`. This strips the
     representation suffix `Core.Low` adds and asks whether the linker asked for
     the name at all. A kernel function with nothing behind it means the C
     kernel has grown past what the programs need, which is how a spike becomes
@@ -293,7 +293,7 @@ def kernel_budget(link: Path, c_file: Path) -> list[str]:
     """
     missing = set()
     for line in link.read_text().splitlines():
-        m = re.match(r"\s+kernel gren-lang/kernel:(\w+)\.(\w+)", line)
+        m = re.match(r"\s+kernel kernel:(\w+)\.(\w+)", line)
         if m:
             missing.add(f"{m.group(1)}.{m.group(2)}")
     called = set(re.findall(r"geng_kernel_(\w+)", c_file.read_text()))

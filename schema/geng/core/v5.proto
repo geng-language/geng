@@ -111,12 +111,24 @@ package geng.core.v5;
 
 // NAMES
 
-// A canonical module name: `gren-lang/core:Basics`. `Gren.Package.Name` is an
-// author and a project, and `ModuleName.Canonical` carries no version.
+// A canonical module name: `core:Basics`. `ModuleName.Canonical` carries no
+// version.
+//
+// The package is one string, its identifier (`packaging.md` K7): `core`, or a
+// URL path such as `github.com/geng-language/node`, or `app` for an
+// application's own modules and `kernel` for the kernel's names, which no
+// manifest can write. It was an author and a project at tags 1 and 2, which is
+// Gren's `author/project`, and an identifier below a repository's root has as
+// many parts as its path, so D295 made it one field. __Tags 1 and 2 are
+// reserved rather than the schema bumped__, as D274 did for `Module`'s managers:
+// a `.corepb` of the old shape is only ever read back from the artifact cache,
+// whose key fingerprints the backend that wrote it, so no reader meets one, and
+// a producer still writing tag 1 is told the field was deleted.
 message ModuleName {
-  uint32 author = 1;   // "gren-lang"
-  uint32 project = 2;  // "core"
+  reserved 1, 2;
+  reserved "author", "project";
   uint32 module = 3;   // "Basics"
+  uint32 package = 4;  // "core"
 }
 
 // Core has no unqualified globals: `EVar` is always a local binder and
@@ -286,9 +298,9 @@ message Module {
   // sort the same set the same way. C6 is the discipline it follows.
   repeated string strings = 1;
   // THE QUALIFIED-NAME TABLE (D93). Every `QualName` the module mentions, once,
-  // ordered by (author, project, module, name), each part compared as UTF-8
-  // bytes. Everything else in this schema that was a `QualName` in version 2 is
-  // a 1-based index into it.
+  // ordered by (package, module, name), each part compared as UTF-8 bytes
+  // (D295; it was (author, project, module, name)). Everything else in this
+  // schema that was a `QualName` in version 2 is a 1-based index into it.
   //
   // It is tag 2 for the reason the string table is tag 1: rule 1's ascending
   // order puts it on the wire before anything that indexes into it. Its own
@@ -333,7 +345,7 @@ message Module {
   //
   // Comparing a leaf by its index is still an order stated over the content
   // (C6, and D93's rule): index order in the string table __is__ UTF-8 byte
-  // order and index order in the name table __is__ (author, project, module,
+  // order and index order in the name table __is__ (package, module,
   // name), because each of those tables is itself sorted by its content.
   repeated Type types = 3;
   ModuleName name = 4;

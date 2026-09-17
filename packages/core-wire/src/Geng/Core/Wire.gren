@@ -533,9 +533,8 @@ stringTable ctx strings =
 moduleName : Ctx -> V5.ModuleName -> Check
 moduleName ctx (V5.ModuleName n) =
     steps
-        [ \_ -> string "author" ctx n.author
-        , \_ -> string "project" ctx n.project
-        , \_ -> string "module" ctx n.module_
+        [ \_ -> string "module" ctx n.module_
+        , \_ -> string "package" ctx n.package
         ]
 
 
@@ -547,15 +546,15 @@ qualName ctx (V5.QualName q) =
         ]
 
 
-{-| D93's order: (author, project, module, name), each as its string. -}
+{-| D93's order: (package, module, name), each as its string (D295). -}
 qualKey : Ctx -> V5.QualName -> Array String
 qualKey ctx (V5.QualName q) =
     when q.home is
         Just (V5.ModuleName home) ->
-            [ stringOf ctx home.author, stringOf ctx home.project, stringOf ctx home.module_, stringOf ctx q.name ]
+            [ stringOf ctx home.package, stringOf ctx home.module_, stringOf ctx q.name ]
 
         Nothing ->
-            [ "", "", "", stringOf ctx q.name ]
+            [ "", "", stringOf ctx q.name ]
 
 
 fileEntry : Ctx -> V5.FileEntry -> Check

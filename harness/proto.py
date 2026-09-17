@@ -37,7 +37,7 @@ checked in so a Geng program can depend on it, and `harness/wire.py` runs it.
 Then two things of everything generated: `geng fmt --check` must pass on it, so
 that a project formatting its sources in CI is not failed by generated ones, and
 the modules must compile together on `geng-hs`, in a project shell of
-`harness/run.py`'s with `geng/protobuf` in it.
+`harness/run.py`'s with `github.com/geng-language/protobuf` in it.
 """
 
 from __future__ import annotations

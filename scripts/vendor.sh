@@ -25,9 +25,10 @@
 #
 # This script creates `geng` and never checks it out, which was harmless while
 # every checkout was only read by a human. It is not any more: the fork's
-# `gren.json` names three checkouts as `local:` paths — `gilramir/gren-format-lib`
-# (`docs/m1a-fmt.md` §F9), and `gren-lang/core` and `gren-lang/compiler-common`
-# (§F10) — so the front-end is built from whatever those working trees hold. A
+# `gren.json` names checkouts as `local:` paths — `gilramir/gren-format-lib`
+# (`docs/m1a-fmt.md` §F9) and `gren-lang/compiler-common` (§F10) among them — and
+# `core` is the checkout beside the compiler (D297), so the front-end is built
+# from whatever those working trees hold. A
 # checkout sitting on `main` would silently build `geng fmt` from unforked
 # sources, so the summary prints the branch each checkout is actually on and
 # says so when it is not `geng`.

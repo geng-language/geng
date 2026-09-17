@@ -93,6 +93,12 @@ PROJECT_SHELL = {
 # way the fork's own front end already does; `stock-gren` keeps the published
 # 7.4.2, because it is the pre-fork oracle and a forked `core` would stop it
 # being one.
+#
+# Since 5b a fork manifest does not list `core` at all: every project has it
+# (`packaging.md` K7), and the front end finds it beside its own install, which
+# for a checkout is this directory. A target names it anyway, as `GENG_CORE`,
+# so that what a run compiles against is written here and not inferred from
+# where the front end happens to sit (D297, `m1b-manifest.md` §MF7).
 FORK_CORE = REPO / "vendor" / "gren-lang" / "core"
 
 # ... and `node` with it, from the `Ord` flag day on (D131, `m1b-classes.md`
@@ -110,13 +116,20 @@ FORK_NODE = REPO / "vendor" / "gren-lang" / "node"
 # reused across cases, and an unused dependency costs one compile per workspace.
 # `docs/m1b-protobuf.md` §Q13.
 LOCAL_PACKAGES = {
-    "geng/protobuf": REPO / "packages" / "protobuf",
+    "github.com/geng-language/protobuf": REPO / "packages" / "protobuf",
     # `Stream` and `Crypto` left `core` for these (P2, `m1b-source.md` §SO21).
-    # `node` depends on `geng/stream`, so a shell with `node` in it needs it
+    # `node` depends on `stream`, so a shell with `node` in it needs it
     # whether or not the case imports `Stream`.
-    "geng/stream": REPO / "packages" / "stream",
-    "geng/crypto": REPO / "packages" / "crypto",
+    "github.com/geng-language/stream": REPO / "packages" / "stream",
+    "github.com/geng-language/crypto": REPO / "packages" / "crypto",
+    # `node` depends on `url` too, which was published Gren and is this
+    # repository's since 5b (D298).
+    "github.com/geng-language/url": REPO / "packages" / "url",
 }
+
+# The fork's shell, which names packages by identifier (D295): `node` is
+# `github.com/geng-language/node`, and `core` is not written.
+FORK_NODE_NAME = "github.com/geng-language/node"
 
 # The wrapper that turns a case's pure `results` into observable output. It is
 # per-runtime by construction (`DESIGN.md` §6): the BEAM and native targets
@@ -514,6 +527,10 @@ class GengHaskell(GrenJsTarget):
                 # D279: `port` is an ordinary name (m1b-source.md §SO20).
                 # Stock reserves it.
                 "port-not-reserved",
+                # K7, D297: `core` comes with the compiler, and a manifest that
+                # lists it is refused for that (m1b-manifest.md §MF7). Stock's
+                # `core` is a published package every manifest lists.
+                "toolchain-core",
             },
         )
         self.root = REPO / "vendor" / "gren-lang" / "compiler"
@@ -531,6 +548,7 @@ class GengHaskell(GrenJsTarget):
     def env(self) -> dict[str, str]:
         e = super().env()
         e["GENG_BIN"] = str(self.root / "geng")
+        e["GENG_CORE"] = str(FORK_CORE)
         return e
 
     def gren(self) -> list[str]:
@@ -543,7 +561,12 @@ class GengHaskell(GrenJsTarget):
         return f"local:{FORK_NODE}"
 
     def shell(self) -> dict:
-        shell = super().shell()
+        """No `core`, and every package by its identifier (D295, D297)."""
+        shell = json.loads(json.dumps(PROJECT_SHELL))
+        shell["dependencies"] = {
+            "direct": {FORK_NODE_NAME: self.node()},
+            "indirect": {},
+        }
         for name, path in LOCAL_PACKAGES.items():
             shell["dependencies"]["direct"][name] = f"local:{path}"
         return shell
@@ -733,6 +756,12 @@ class Case:
         return dict(self.meta.get("packages", {}))
 
     @property
+    def dependencies(self) -> dict[str, str]:
+        """Entries the case adds to its project's own dependencies, verbatim:
+        what the case is about is the manifest, not a package beside it."""
+        return dict(self.meta.get("dependencies", {}))
+
+    @property
     def entry_module(self) -> str:
         """The module an accept case is compiled from."""
         return self.root_module if self.shape == "main" else "Harness.Runner"
@@ -902,6 +931,8 @@ class PackagesWorkspace(Workspace):
     `node` are the target's — and compiled dependencies are cached per machine
     (D101), so the cost is the case's own packages. `accept/*` and `reject/*`
     both may have one; `reject/capability-in-a-dependency` is the first (D258).
+    A case whose subject is the project's own manifest gets one too, with the
+    entries its `dependencies` names (`reject/core-in-dependencies`, K7).
 
     A dependency's compile error is printed only under `GENG_DEP_ERRORS`, and
     for such a case that error is the expectation, so it is set.
@@ -915,6 +946,7 @@ class PackagesWorkspace(Workspace):
         shell = target.shell()
         for name, path in case.packages.items():
             shell["dependencies"]["direct"][name] = f"local:{(case.path / path).resolve()}"
+        shell["dependencies"]["direct"].update(case.dependencies)
         (self.dir / "gren.json").write_text(json.dumps(shell, indent=4) + "\n")
         self.warm()
 
@@ -936,7 +968,7 @@ def run_case(ws: Workspace, case: Case, timeout: int) -> Result:
     if missing:
         return Result(case, target.name, SKIP, f"requires {', '.join(missing)}")
 
-    if case.packages:
+    if case.packages or case.dependencies:
         ws = PackagesWorkspace(target, case)
 
     ws.stage(case)

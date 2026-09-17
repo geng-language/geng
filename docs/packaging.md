@@ -559,6 +559,11 @@ and `geng.lock` arrives (K8, K9, D78).
   wire schema, the generated JavaScript, the artifact cache and over a thousand
   golden lines (§MF1.4), and the one TOML reader, `gilramir/gren-toml`, depends
   on two packages that do not build on the fork (§MF1.6).*
+  *5b built 2026-09-17 (`m1b-manifest.md` §MF7, D303–D307): a package is named
+  by its identifier in the compiler, the Core schema, generated names, the
+  artifact cache and every manifest the fork builds, still in `gren.json`, and
+  `core` comes from beside the compiler or `GENG_CORE` and is refused where a
+  manifest lists it.*
 
 ### Step 3 · The file extension — **decided together with step 2**
 

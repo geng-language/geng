@@ -14,6 +14,12 @@
 #
 # The survey's run, the kernel against prototype.patch with scratchify.py's hand
 # patch (§BY2.2, §BY4), is this file as of geng-lang 3817d17.
+#
+# Since 5b (m1b-manifest.md §MF7) a `core` is named `core` in its gren.json and
+# reached through GENG_CORE, and the manifests here say so. The worktree at
+# 73cb621 still names itself `gren-lang/core`, and a compiler from after the
+# flag day refuses it: its column is a record of the measurement in §BY14, not
+# something today's compiler rebuilds without editing that worktree's name.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -33,18 +39,20 @@ project() { # DIR CORE EXTRA-DEPS-JSON
     python3 - "$1" "$2" "$3" <<'EOF'
 import json, sys
 d, core, extra = sys.argv[1], sys.argv[2], json.loads(sys.argv[3])
-direct = {"gren-lang/core": "local:" + core,
-          "geng/stream": "local:" + sys.argv[1].split("/.harness-work/")[0] + "/packages/stream",
-          "gren-lang/node": "local:" + sys.argv[1].split("/.harness-work/")[0] + "/vendor/gren-lang/node"}
+# `core` is not listed since 5b: it is the column's `GENG_CORE` (D297).
+repo = sys.argv[1].split("/.harness-work/")[0]
+direct = {"github.com/geng-language/stream": "local:" + repo + "/packages/stream",
+          "github.com/geng-language/node": "local:" + repo + "/vendor/gren-lang/node",
+          "github.com/geng-language/url": "local:" + repo + "/packages/url"}
 direct.update(extra)
 json.dump({"type": "application", "platform": "node", "source-directories": ["src"],
            "gren-version": "0.6.6",
-           "dependencies": {"direct": direct, "indirect": {"gren-lang/url": "6.0.0"}}},
+           "dependencies": {"direct": direct, "indirect": {}}},
           open(d + "/gren.json", "w"), indent=4)
 EOF
 }
 
-wire='{"geng/protobuf": "local:'"$repo"'/packages/protobuf", "geng/core-wire": "local:'"$repo"'/packages/core-wire"}'
+wire='{"github.com/geng-language/protobuf": "local:'"$repo"'/packages/protobuf", "github.com/geng-language/core-wire": "local:'"$repo"'/packages/core-wire"}'
 for v in kernel built; do
     core="$repo/vendor/gren-lang/core"; [ $v = kernel ] && core="$kernel"
     rm -rf "$work/micro-$v" "$work/wire-$v"
@@ -52,8 +60,8 @@ for v in kernel built; do
     cp "$here/src/Bench.gren" "$work/micro-$v/src/"
     project "$work/wire-$v" "$core" "$wire"
     cp "$repo/harness/wire-codec/Main.gren" "$work/wire-$v/src/"
-    (cd "$work/micro-$v" && node "$app" make Bench --optimize --output=app > build.log 2>&1) || { cat "$work/micro-$v/build.log"; exit 1; }
-    (cd "$work/wire-$v" && node "$app" make Main --optimize --output=app > build.log 2>&1) || { cat "$work/wire-$v/build.log"; exit 1; }
+    (cd "$work/micro-$v" && GENG_CORE="$core" node "$app" make Bench --optimize --output=app > build.log 2>&1) || { cat "$work/micro-$v/build.log"; exit 1; }
+    (cd "$work/wire-$v" && GENG_CORE="$core" node "$app" make Main --optimize --output=app > build.log 2>&1) || { cat "$work/wire-$v/build.log"; exit 1; }
 done
 
 inputs="${WIRE_INPUTS:-}"

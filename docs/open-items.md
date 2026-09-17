@@ -4232,7 +4232,10 @@ referenced rather than repeated.
       runner 214, 214 and 467. Their `geng` branches are in Gilbert's own
       repositories (D290). Building them found two gaps in the fork, closed as
       D293 (implicit derivation refused a record inside a `Maybe`) and D294
-      (`Time.Posix` had no `Eq`).*
+      (`Time.Posix` had no `Eq`).* *__5b is built__ (`m1b-manifest.md` §MF7,
+      2026-09-17): identifiers everywhere a name reaches and toolchain `core`,
+      in `gren.json`, with `url` moved into `packages/`. D296's escape was not
+      injective as written and ends its package with `$$` (D303). Next is 5c.*
 - [ ] **Port `gren-lang/test` and `test-runner-node`**, so `core`'s own suite
       builds again — registered above as the item "`core`'s own test suite
       cannot build in this checkout either". *The ports are __done__
@@ -4243,6 +4246,16 @@ referenced rather than repeated.
       them is not tried yet, which is what keeps this open. Gilbert created
       the two backup repositories, `gilramir/gren-lang-test` and
       `gilramir/gren-lang-test-runner-node`, on 2026-09-17 (§TS4.4).*
+- [ ] **`core` in an install** (D307, `m1b-manifest.md` §MF7). The front end
+      looks for `core` beside the directory it runs from, which is right for a
+      checkout and for an npm install's `bin/`, but `package.json`'s `files`
+      does not ship a `core` and the checkout's `core` is a sibling repository.
+      Settled when the toolchain is packaged.
+- [ ] **The first-party repositories' layout** (D304). The tree's first-party
+      packages are named flat, `github.com/geng-language/node`, where K8's
+      example writes `platforms/node`. 5c's check of a name against its
+      directory in its repository decides which, and renaming then moves the
+      goldens again.
 - [ ] **A final pre-M2 review session with Gilbert**, after every item above is
       done and before the BEAM survey starts. It is the same kind of session as
       the 2026-09-13 review (`state-of-geng.md` §6): a whole-picture status,

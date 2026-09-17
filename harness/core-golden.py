@@ -68,9 +68,10 @@ GOLDEN = HERE / "core-golden"
 # has workspaces of its own and the two gates can run at the same time.
 WORK = REPO / ".harness-work" / "core-golden"
 
-# An application has no package name of its own, so the compiler dumps its
-# modules under `Pkg.dummyName`. Everything else in the dump is a dependency.
-OWN = "author-project."
+# An application has no package identifier of its own, so the compiler dumps its
+# modules under `Pkg.application`, `app`. Everything else in the dump is a
+# dependency: `core.Basics`, `github_dcom-geng_hlanguage-node.FileSystem`.
+OWN = "app."
 
 
 def load_harness():

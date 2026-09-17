@@ -450,18 +450,17 @@ def decode_message(
 def check_qual_table(names: list[dict], strings: list[bytes], base: int) -> None:
     """D93's order, checked over the content the way the schema states it.
 
-    (author, project, module, name), each compared as UTF-8 bytes. The entries
+    (package, module, name), each compared as UTF-8 bytes (D295). The entries
     hold string *indices*, and comparing those is comparing the strings — the
     string table is in byte order and its indices are handed out in that order,
     so index order is byte order. `check_string_table` has already established
     the premise, which is what makes the shortcut sound rather than convenient.
     """
 
-    def key(entry: dict) -> tuple[int, int, int, int]:
+    def key(entry: dict) -> tuple[int, int, int]:
         home = entry.get("home", {})
         return (
-            home.get("author", 0),
-            home.get("project", 0),
+            home.get("package", 0),
             home.get("module", 0),
             entry.get("name", 0),
         )
@@ -470,7 +469,7 @@ def check_qual_table(names: list[dict], strings: list[bytes], base: int) -> None
     if any(a >= b for a, b in zip(keys, keys[1:])):
         raise Invalid(
             f"byte {base}: the qualified-name table is not in ascending "
-            "(author, project, module, name) order"
+            "(package, module, name) order"
         )
     del strings
 
@@ -765,8 +764,9 @@ def valid_files() -> list[tuple[str, bytes]]:
         ("valid-extern-body", module_with_extern(EXTERN_BINDER + IMPL_JS + HAS_BODY, BIND_NOW)),
     ]
 
-# Module.name whose `author` is string index 1, which needs a table to resolve.
-MODULE_NAME_INDEX_1 = bytes([0x22, 0x02, 0x08, 0x01])
+# Module.name whose `package` (tag 4) is string index 1, which needs a table to
+# resolve.
+MODULE_NAME_INDEX_1 = bytes([0x22, 0x02, 0x20, 0x01])
 
 
 def strings(*items: bytes) -> bytes:
@@ -774,9 +774,9 @@ def strings(*items: bytes) -> bytes:
     return b"".join(bytes([0x0A, len(i)]) + i for i in items)
 
 
-def qual_entry(author: int) -> bytes:
-    """One Module.names entry (tag 2): a QualName whose home names one author."""
-    home = bytes([0x08, author])
+def qual_entry(package: int) -> bytes:
+    """One Module.names entry (tag 2): a QualName whose home names one package."""
+    home = bytes([0x20, package])
     body = bytes([0x0A, len(home)]) + home
     return bytes([0x12, len(body)]) + body
 
@@ -885,10 +885,10 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
-        # ModuleName.author written as index 0, which is the empty string and
+        # ModuleName.package written as index 0, which is the empty string and
         # therefore the default, and therefore must be absent.
         "present-with-default",
-        MAGIC + bytes([SCHEMA_VERSION, 0x22, 0x02, 0x08, 0x00]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x22, 0x02, 0x20, 0x00]),
         "holding its default",
         BOTH,
     ),
@@ -906,7 +906,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     ),
     (
         "truncated-submessage",
-        MAGIC + bytes([SCHEMA_VERSION, 0x22, 0x04, 0x08, 0x01]),
+        MAGIC + bytes([SCHEMA_VERSION, 0x22, 0x04, 0x20, 0x01]),
         "bytes",
         BOTH,
     ),
@@ -935,8 +935,8 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "past the end of the table",
         HASKELL_ONLY,
     ),
-    # D93's name table. Two entries whose authors are "b" then "a", so the table
-    # is descending by the first component of D93's key.
+    # D93's name table. Two entries whose packages are "b" then "a", so the
+    # table is descending by the first component of D93's key.
     (
         "name-table-out-of-order",
         MAGIC
@@ -945,7 +945,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + qual_entry(2)
         + qual_entry(1)
         + MODULE_NAME_EMPTY,
-        "ascending (author, project, module, name)",
+        "ascending (package, module, name)",
         BOTH,
     ),
     (
@@ -1129,6 +1129,15 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
+        # A ModuleName's `author` (1), the first half of the two-part package
+        # name D295 made one string and reserved. A producer still writing Gren's
+        # shape is told the field was deleted, not that it is out of order.
+        "author-field-reserved",
+        MAGIC + bytes([SCHEMA_VERSION]) + strings(b"a") + bytes([0x22, 0x02, 0x08, 0x01]),
+        "field 1 (author) was deleted from the schema and is reserved",
+        BOTH,
+    ),
+    (
         # A method body that is a Debug.todo crash (kind 0, absent) with no
         # message. `Expr.crash` is field 27, whose tag is two bytes.
         "todo-without-message",
@@ -1253,14 +1262,14 @@ GENG_SAYS = {
     "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 16, wireType = 2 } } | byte 11: UnknownField { number = 16, wireType = 2 }",
     "out-of-order": "re-encoding differs | { offset = 15, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 15: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
     "repeated-singular": "re-encoding differs | { offset = 11, rule = NotCanonical (FieldRepeated 4) } | byte 11: NotCanonical (FieldRepeated 4)",
-    "present-with-default": "re-encoding differs | { offset = 11, rule = NotCanonical (DefaultWritten 1) } | byte 11: NotCanonical (DefaultWritten 1)",
+    "present-with-default": "re-encoding differs | { offset = 11, rule = NotCanonical (DefaultWritten 4) } | byte 11: NotCanonical (DefaultWritten 4)",
     "wrong-wire-type": "round-trip | { offset = 9, rule = UnknownField { number = 4, wireType = 0 } } | byte 9: UnknownField { number = 4, wireType = 0 }",
     "missing-required": f"{CANONICAL} | name: Missing",
     "truncated-submessage": "{ offset = 13, rule = InputEnded } | { offset = 13, rule = InputEnded } | byte 13: InputEnded",
     "table-out-of-order": f"{CANONICAL} | strings[1]: NotAscending",
     "table-duplicate": f"{CANONICAL} | strings[1]: NotAscending",
     "table-empty-entry": f"{CANONICAL} | strings[0]: EmptyString",
-    "index-past-the-table": f"{CANONICAL} | name.author: PastTheTable {{ index = 1u32, table = Strings }}",
+    "index-past-the-table": f"{CANONICAL} | name.package: PastTheTable {{ index = 1u32, table = Strings }}",
     "name-table-out-of-order": f"{CANONICAL} | names[1]: NotAscending",
     "name-index-past-the-table": f"{CANONICAL} | exports[0]: PastTheTable {{ index = 1u32, table = Names }}",
     "type-table-out-of-order": f"{CANONICAL} | types[1]: NotAscending",
@@ -1279,6 +1288,7 @@ GENG_SAYS = {
     "main-kind-reserved": "round-trip | { offset = 14, rule = UnrecognizedEnum 2 } | byte 14: UnrecognizedEnum 2",
     "main-kind-unspecified": f"{CANONICAL} | main: NoSuchMainKind 0",
     "manager-field-reserved": "round-trip | { offset = 11, rule = UnknownField { number = 12, wireType = 2 } } | byte 11: UnknownField { number = 12, wireType = 2 }",
+    "author-field-reserved": "round-trip | { offset = 14, rule = UnknownField { number = 1, wireType = 0 } } | byte 14: UnknownField { number = 1, wireType = 0 }",
     "todo-without-message": f"{CANONICAL} | instances[0].methods[0].body.node.crash: TodoWithoutMessage",
     "message-without-todo": f"{CANONICAL} | instances[0].methods[0].body.node.crash: MessageWithoutTodo",
     "main-flags-reserved": "round-trip | { offset = 15, rule = UnknownField { number = 2, wireType = 2 } } | byte 15: UnknownField { number = 2, wireType = 2 }",
@@ -1356,11 +1366,11 @@ def build_codec(harness) -> Path:
     project = WORK / "codec"
     shutil.rmtree(project, ignore_errors=True)
     (project / "src").mkdir(parents=True)
-    # `geng/core-wire` joins this shell only. In `run.py`'s `LOCAL_PACKAGES` it
+    # `github.com/geng-language/core-wire` joins this shell only. In `run.py`'s `LOCAL_PACKAGES` it
     # would be compiled into every case's workspace and its two modules into
     # `core-golden.py`'s `deps.sha256`, for a package no corpus case imports.
     shell = target.shell()
-    shell["dependencies"]["direct"]["geng/core-wire"] = f"local:{REPO / 'packages' / 'core-wire'}"
+    shell["dependencies"]["direct"]["github.com/geng-language/core-wire"] = f"local:{REPO / 'packages' / 'core-wire'}"
     (project / "gren.json").write_text(json.dumps(shell, indent=4) + "\n")
     shutil.copyfile(CODEC / "Main.gren", project / "src" / "Main.gren")
     cmd = target.compile_cmd("Main", "app")

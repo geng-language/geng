@@ -15,6 +15,12 @@
 #
 # The survey's run, the kernel against `prototype.patch` in a worktree at
 # `.harness-work/core-arr` (§AR7), is this file as of geng-lang 0890c37.
+#
+# Since 5b (m1b-manifest.md §MF7) a `core` is named `core` in its gren.json and
+# reached through GENG_CORE, and the manifests here say so. The worktree at
+# 0dc32f7 still names itself `gren-lang/core`, and a compiler from after the
+# flag day refuses it: its column is a record of the measurement in §AR16, not
+# something today's compiler rebuilds without editing that worktree's name.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
@@ -36,24 +42,27 @@ project() { # DIR CORE EXTRA-DEPS-JSON
     python3 - "$1" "$2" "$3" "$repo" <<'EOF'
 import json, sys
 d, core, extra, repo = sys.argv[1], sys.argv[2], json.loads(sys.argv[3]), sys.argv[4]
-direct = {"gren-lang/core": "local:" + core, "geng/stream": "local:" + repo + "/packages/stream", "gren-lang/node": "local:" + repo + "/vendor/gren-lang/node"}
+# `core` is not listed since 5b: it is the column's `GENG_CORE` (D297).
+direct = {"github.com/geng-language/stream": "local:" + repo + "/packages/stream",
+          "github.com/geng-language/node": "local:" + repo + "/vendor/gren-lang/node",
+          "github.com/geng-language/url": "local:" + repo + "/packages/url"}
 direct.update(extra)
 json.dump({"type": "application", "platform": "node", "source-directories": ["src"],
            "gren-version": "0.6.6",
-           "dependencies": {"direct": direct, "indirect": {"gren-lang/url": "6.0.0"}}},
+           "dependencies": {"direct": direct, "indirect": {}}},
           open(d + "/gren.json", "w"), indent=4)
 EOF
 }
 
-build() { # DIR MODULE
-    (cd "$1" && node "$app" make "$2" --optimize --output=app > build.log 2>&1) || { cat "$1/build.log"; exit 1; }
+build() { # DIR MODULE CORE
+    (cd "$1" && GENG_CORE="$3" node "$app" make "$2" --optimize --output=app > build.log 2>&1) || { cat "$1/build.log"; exit 1; }
 }
 
 out="$work/runs" && rm -rf "$out" && mkdir -p "$out"
 # The differentials are written beside the timings, not into them: median.py
 # reads every file in `$out` as a run.
 diff="$work/diff" && rm -rf "$diff" && mkdir -p "$diff"
-wire='{"geng/protobuf": "local:'"$repo"'/packages/protobuf", "geng/core-wire": "local:'"$repo"'/packages/core-wire"}'
+wire='{"github.com/geng-language/protobuf": "local:'"$repo"'/packages/protobuf", "github.com/geng-language/core-wire": "local:'"$repo"'/packages/core-wire"}'
 
 for v in kernel built; do
     core="$repo/vendor/gren-lang/core"; [ $v = kernel ] && core="$kernel"
@@ -62,14 +71,14 @@ for v in kernel built; do
         rm -rf "$work/micro-$v"
         project "$work/micro-$v" "$core" '{}'
         cp "$here/src/Bench.gren" "$work/micro-$v/src/"
-        build "$work/micro-$v" Bench
+        build "$work/micro-$v" Bench "$core"
     fi
 
     if [[ " $parts " == *" wire "* ]]; then
         rm -rf "$work/wire-$v"
         project "$work/wire-$v" "$core" "$wire"
         cp "$repo/harness/wire-codec/Main.gren" "$work/wire-$v/src/"
-        build "$work/wire-$v" Main
+        build "$work/wire-$v" Main "$core"
     fi
 
     # The front-end bundle: `geng fmt` is the array-heaviest program in the
@@ -89,11 +98,10 @@ direct = outline["dependencies"]["direct"]
 for name, where in direct.items():
     if where.startswith("local:"):
         direct[name] = "local:" + os.path.relpath(os.path.join(base, where[len("local:"):]), home)
-direct["gren-lang/core"] = "local:" + os.path.relpath(core, home)
 outline["source-directories"] = [os.path.relpath(os.path.join(base, d), home) for d in outline["source-directories"]]
 json.dump(outline, open(dst, "w"), indent=4)
 EOF
-        build "$work/fmt-$v" Main
+        build "$work/fmt-$v" Main "$core"
     fi
 done
 

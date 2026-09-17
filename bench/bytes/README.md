@@ -18,8 +18,9 @@ there, and builds under `.harness-work/bytes-bench`. The codec reads the
 replaces the timing's inputs, not `check`'s. The survey's version of `run.sh`,
 the kernel against the prototype, is the one in geng-lang `3817d17`.
 
-`depth/` is built by hand, once with this directory's `gren.json` and once with
-`gren-lang/core` pointed at another `core`:
+`depth/` is built by hand, once as it is and once with `GENG_CORE` naming
+another `core`, whose `gren.json` has to say `"name": "core"` (`m1b-manifest.md`
+5b):
 
 ```bash
 export PATH=$PWD/.devbox/nix/profile/default/bin:$PATH

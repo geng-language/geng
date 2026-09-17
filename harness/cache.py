@@ -109,20 +109,21 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 WORK = REPO / ".harness-work" / "cache"
 
-# An application has no package name of its own, so the compiler dumps its
-# modules under `Pkg.dummyName`, the way `harness/core-golden.py` says.
-OWN = "author-project."
+# An application has no package identifier of its own, so the compiler dumps its
+# modules under `Pkg.application`, the way `harness/core-golden.py` says.
+OWN = "app."
 
 
 def dependencies(lowered: set[str]) -> set[str]:
     """The dependency modules in a build's lowering.
 
-    `Project.build` strips the `author-project.` prefix the compiler dumps the
-    project's own modules under, so what is left carrying a package prefix is a
-    dependency. A package prefix is `<author>-<name>` and a Gren module name
-    cannot contain a hyphen, so the first segment settles it.
+    `Project.build` strips the `app.` prefix the compiler dumps the project's
+    own modules under, so what is left carrying a package prefix is a
+    dependency. A package prefix is `core` or an escaped identifier whose host
+    comes first (`github_dcom-…`), so it begins with a lower-case letter, and a
+    module name never does: the first character settles it.
     """
-    return {m for m in lowered if "-" in m.split(".", 1)[0]}
+    return {m for m in lowered if m[:1].islower()}
 
 
 def load_run():
@@ -514,13 +515,13 @@ def check_shared_across_projects(harness, verbose: bool) -> list[str]:
 
 WIDGET_OUTLINE = {
     "type": "package",
-    "name": "acme/widget",
+    "name": "example.com/acme/widget",
     "summary": "a dependency that is a directory, not a download",
     "license": "BSD-3-Clause",
     "version": "1.0.0",
     "exposed-modules": ["Widget"],
     "gren-version": "0.6.0 <= v < 1.0.0",
-    "dependencies": {"gren-lang/core": "7.4.2 <= v < 8.0.0"},
+    "dependencies": {},
     "platform": "common",
 }
 
@@ -568,14 +569,14 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
     (lib / "src" / "Widget.gren").write_text(WIDGET.format(text="one"))
 
     shell = harness.TARGETS["geng-hs"].shell()
-    shell["dependencies"]["direct"]["acme/widget"] = f"local:{lib}"
+    shell["dependencies"]["direct"]["example.com/acme/widget"] = f"local:{lib}"
     project = Project(harness, "local-app", shell)
     project.src.mkdir(parents=True, exist_ok=True)
     project.write("User", USER)
 
     first = project.build("User", "app")
     js = (project.dir / "app").read_bytes()
-    if "acme-widget.Widget" not in first:
+    if "example_dcom-acme-widget.Widget" not in first:
         return [f"the fixture is wrong: the first build lowered {sorted(first)}"]
     if project.run("app") != "one":
         return [f"the fixture is wrong: it printed {project.run('app')!r}"]
@@ -588,11 +589,11 @@ def check_local_dependency(harness, verbose: bool) -> list[str]:
     edited = project.build("User", "app")
     if verbose:
         print(f"           editing the local package lowered: {', '.join(sorted(edited))}")
-    if dependencies(edited) != {"acme-widget.Widget"}:
+    if dependencies(edited) != {"example_dcom-acme-widget.Widget"}:
         problems.append(
             "editing the local package recompiled "
             + (", ".join(sorted(dependencies(edited))) or "no dependency at all")
-            + ", wanted acme-widget.Widget and nothing else"
+            + ", wanted example_dcom-acme-widget.Widget and nothing else"
         )
     if "User" not in edited:
         problems.append("the module that imports the local package was not recompiled")

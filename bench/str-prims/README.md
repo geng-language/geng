@@ -29,8 +29,9 @@ node $APP make Bench --optimize --output=opt-port && node opt-port
 ```
 
 For the kernel's numbers, put a worktree of `vendor/gren-lang/core` at the
-commit before the port (`git worktree add ../core-kernel dbeee4d`), point a copy
-of `gren.json` at it with a `local:` path, and build the same program there.
+commit before the port (`git worktree add ../core-kernel dbeee4d`), and build the
+same program with `GENG_CORE` naming it. Since `m1b-manifest.md` 5b a manifest
+does not list `core`, and the worktree's `gren.json` has to say `"name": "core"`.
 Each row prints its name, the kind of string, a check value that has to agree
 between the builds, and the milliseconds for the row's rounds. A row's number is
 only comparable with the same row in the other build.

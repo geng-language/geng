@@ -967,6 +967,10 @@ is first, and that only a measurement could say.
 field that held a `QualName` in version 2 holds a 1-based index into it. Schema
 version 3.
 
+*Amended by D295 (`m1b-manifest.md` §MF7), 2026-09-17: a package is one
+identifier string, so the order is (package, module, name). `ModuleName`'s
+`author` and `project` are reserved and its `package` is tag 4, within version 5.*
+
 §B19 ranked this first and §B6 had ranked it nowhere: §B6 proposed a string
 table and a type table, and the thing that turned out to be worth doing between
 them was a table §B6 did not think of, because the cost it removes did not exist

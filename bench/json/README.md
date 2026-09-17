@@ -28,6 +28,13 @@ cp bench/json/Proto.gren .harness-work/core-json/src/Json/Proto.gren
 # list "Json.Proto" after "Json.Encode" in .harness-work/core-json/gren.json
 ```
 
+Since `m1b-manifest.md` 5b no manifest lists `core`: every project has the one
+beside the compiler, or the one `GENG_CORE` names. So the directories built
+against this copy (this one, `depth/` and `suite/`) are built with
+`GENG_CORE=$PWD/.harness-work/core-json`, and the copy's own `gren.json` has to
+say `"name": "core"`, which a worktree at `997af27` does not until it is edited.
+`port/` is the same with `.harness-work/core-json-port`.
+
 `997af27` is `core` with `String` on the primitives and `Json.js` whole, which
 is what §O4's numbers were taken against.
 
