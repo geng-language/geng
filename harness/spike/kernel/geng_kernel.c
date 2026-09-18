@@ -142,34 +142,27 @@ int32_t geng_kernel_Utils_lt_i_i(int32_t a, int32_t b) { return GENG_BOOL(a < b)
 int32_t geng_kernel_Utils_le_i_i(int32_t a, int32_t b) { return GENG_BOOL(a <= b); }
 int32_t geng_kernel_Utils_gt_i_i(int32_t a, int32_t b) { return GENG_BOOL(a > b); }
 int32_t geng_kernel_Utils_ge_i_i(int32_t a, int32_t b) { return GENG_BOOL(a >= b); }
-/* `Eq Int`'s method, which is `===` in JavaScript and `==` here (D142,
- * `docs/m1b-classes.md` §G40). It was `Utils.equal` -- the structural walker --
- * until D142, and an `int32_t` comparison is what the walker was doing at an
- * `Int` the whole time.
+/* `Eq Int`'s and `Ord Int`'s primitives, and `Eq Float`'s and `Ord Float`'s
+ * (D333, `docs/m1b-classes.md` §G51). Until D333 the instances were
+ * `Utils.identical` and `Utils.compare`, and this file carried them by
+ * representation as `_i_i` and `_e_e`; now `core` names the primitive and the
+ * instance builds the `Order` itself. `f64_eq` and `f64_lt` are IEEE: A2's
+ * lawful NaN is the instance's business, not the primitive's.
  */
-int32_t geng_kernel_Utils_identical_i_i(int32_t a, int32_t b) { return GENG_BOOL(a == b); }
+int32_t geng_prim_i32_eq(int32_t a, int32_t b) { return GENG_BOOL(a == b); }
+int32_t geng_prim_i32_lt(int32_t a, int32_t b) { return GENG_BOOL(a < b); }
+int32_t geng_prim_f64_eq(double a, double b) { return GENG_BOOL(a == b); }
+int32_t geng_prim_f64_lt(double a, double b) { return GENG_BOOL(a < b); }
 
 /* `Bool` is an all-nullary datatype, so `Core.Low` gives it `REnum` and a
  * `Bool` argument arrives as its tag. The `_e` suffix is that representation,
- * and these three are `instance Eq Bool`, `not` and `&&` -- which `int-arith`
- * reaches through `Basics.signsDisagree`, A11's Euclidean correction (§I12).
- *
- * Comparing tags with `==` is right and comparing them with `<` would not be:
- * `core` declares `True` before `False`, so the tag order is not the truth
- * order, which is the same trap the comment above the comparisons describes.
+ * and these two are `not` and `&&` -- which `int-arith` reaches through
+ * `Basics.signsDisagree`, A11's Euclidean correction (§I12). `instance Eq Bool`
+ * was a third until D333 made it a Geng `if`.
  */
-int32_t geng_kernel_Utils_identical_e_e(int32_t a, int32_t b) { return GENG_BOOL(a == b); }
 int32_t geng_kernel_Basics_not_e(int32_t a) { return GENG_BOOL(a != GENG_TRUE); }
 int32_t geng_kernel_Basics_and_e_e(int32_t a, int32_t b) {
     return GENG_BOOL(a == GENG_TRUE && b == GENG_TRUE);
-}
-
-/* `Basics.compare` is a method of `class Ord` now (`docs/m1b-classes.md`
- * §G29), and `instance Ord Int`'s body is this. The tags are Core's, from the
- * generated `geng_tags.h`, for exactly the reason the Bool ones are.
- */
-int32_t geng_kernel_Utils_compare_i_i(int32_t a, int32_t b) {
-  return a < b ? GENG_LT : (a > b ? GENG_GT : GENG_EQ);
 }
 
 int32_t geng_kernel_Utils_lt_d_d(double a, double b) { return GENG_BOOL(a < b); }

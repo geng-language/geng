@@ -146,14 +146,19 @@ int32_t geng_kernel_Utils_lt_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_le_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_gt_i_i(int32_t a, int32_t b);
 int32_t geng_kernel_Utils_ge_i_i(int32_t a, int32_t b);
-int32_t geng_kernel_Utils_identical_i_i(int32_t a, int32_t b);
-int32_t geng_kernel_Utils_compare_i_i(int32_t a, int32_t b);
 
-/* `Bool`'s own three, at the `REnum` representation `Core.Low` gives an
+/* `Eq` and `Ord` at `Int` and `Float` since D333: `core` names the primitive
+ * and the instance builds the `Order`. Each answers a `Bool` tag, as above.
+ */
+int32_t geng_prim_i32_eq(int32_t a, int32_t b);
+int32_t geng_prim_i32_lt(int32_t a, int32_t b);
+int32_t geng_prim_f64_eq(double a, double b);
+int32_t geng_prim_f64_lt(double a, double b);
+
+/* `Bool`'s own two, at the `REnum` representation `Core.Low` gives an
  * all-nullary datatype. `int-arith` reaches them through A11's Euclidean
  * correction in `Basics`, which asks whether two signs disagree.
  */
-int32_t geng_kernel_Utils_identical_e_e(int32_t a, int32_t b);
 int32_t geng_kernel_Basics_not_e(int32_t a);
 int32_t geng_kernel_Basics_and_e_e(int32_t a, int32_t b);
 

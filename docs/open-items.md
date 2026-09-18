@@ -4120,7 +4120,7 @@ referenced rather than repeated.
       search disagrees on 0.196% of singles, every one a tie (§Y16.4). The
       implementation is §Y16.7's five steps, and every number is in the tree
       as `bench/ryu`.*
-- [ ] **Every `Int` comparison is a kernel call** (`m1b-json.md` §O12.6,
+- [x] **Every `Int` comparison is a kernel call** (`m1b-json.md` §O12.6,
       2026-09-15). With the default passes, `a >= b` at `Int` compiles to
       `Basics.ge`'s specialization, which calls `Ord Int`'s `compare`, which is
       `A2(_Utils_compare, a, b)`: a curried kernel call that answers an `Order`,
@@ -4135,6 +4135,11 @@ referenced rather than repeated.
       without building an `Order`: comparison methods in the class, or a pass
       rewriting a specialized `lt` at `Int`. Wants its own measurement and
       decision. `Json.Value`'s four helpers go when it is fixed.
+      *Done 2026-09-17 as D333 (`m1b-classes.md` §G51): `Ord` and `Eq` at
+      `Int`, `Float`, `Bool` and `Char` are written over the primitives as
+      an `if`, not `compareOver`, which measured slower than the kernel call;
+      a `<` loop is 0.55× what it was and below stock, no `Ord` method was
+      needed, `Utils.js` is deleted and so are `Json.Value`'s helpers.*
 - [ ] **An extern's `String` check needs node 20**: `_Extern_String` calls
       `String.prototype.isWellFormed`, which node 18 does not have, so a
       program whose extern answers a `String` crashes on node 18 with

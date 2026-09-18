@@ -6014,3 +6014,120 @@ annotations used to force.
   and §Y15.5's count. That count is the measurement that says `lastRemoved = 0`
   is a `UInt64` without its annotation. §Y15.3's defect showed up as the ties
   going the wrong way.
+
+## G51 · D333: `Eq` and `Ord` at the primitive types are their primitives — **DONE, 2026-09-17**
+
+`warts.md` §7 item 1 (D332). Until now `a < b` at `Int`, with the specializer
+on, compiled to `Basics.lt`'s specialization, which called `Ord Int`'s
+`compare`, which was `A2(_Utils_compare, a, b)`: a curried call through an `F2`
+wrapper to `_Utils_cmp`'s `typeof` dispatch, an `Order` built from its integer
+answer, and then that `Order` tested. `m1b-json.md` §O12.6 measured what it
+cost a parser and wrote four private helpers around it; `open-items.md`
+registered it as "Every `Int` comparison is a kernel call".
+
+**D333.** `Eq` and `Ord` at `Int`, `Float`, `Bool` and `Char` are written over
+the primitives, and `Gren/Kernel/Utils.js` is deleted:
+
+| instance | was | is |
+|---|---|---|
+| `Eq Int` | `Utils.identical` | `i32_eq` |
+| `Eq Float` | `Utils.identical`, or both NaN | `f64_eq`, or both NaN (A2 unchanged) |
+| `Eq Bool` | `Utils.identical` | a Geng `if` |
+| `Eq Char` | `Utils.identical` | `Eq Int` on `toCode` |
+| `Ord Int` | `Utils.compare` | `if i32_lt a b then LT else if i32_lt b a then GT else EQ` |
+| `Ord Float` | NaN branches, then `Utils.compare` | NaN branches, then the same over `f64_lt` |
+| `Ord Bool` | `Utils.compare` | a Geng `if`, `False < True` |
+| `Ord Char` | `Utils.compare` | `Ord Int` on `toCode` |
+| `Ord Int64`, `UInt32`, `UInt64`, `Float32` | `compareOver lt…` | the same `if` over their `lt`; `compareOver` is deleted |
+
+A `Bool` is a JavaScript boolean here and a constructor tag on every other
+backend (the C spike's `REnum`), so it gets an `if` rather than an integer
+primitive at a type that is not an integer. `toCode` is `char_to_i32`, the
+identity everywhere (C8), so `Char` costs nothing over `Int`.
+
+### G51.1 · The shape D332 named was the wrong one
+
+D332 said to write `Ord Int` as `compareOver ltInt a b`, "the shape `Ord Int64`,
+`Ord UInt32` and `Ord UInt64` already have". Built that way, the compiled
+instance is `$core$$Basics$compareOver$($core$$Basics$ltInt, a, b)`, and inside
+`compareOver` each test is an `A2` through the primitive's `F2` wrapper, because
+the primitive is passed as a value and nothing inlines it. Written out, the
+instance is two JavaScript `<` and no call. Both were built into worktrees of
+`core` and timed against the base in the same rounds (`bench/ord-cost`,
+§G47.5's method: one round is the difference between 1 and 1,001 rounds, over
+20,000 values; default passes, no `--optimize`; best of five, interleaved;
+node 22.23):
+
+| per round | base | `compareOver` | written out |
+|---|---|---|---|
+| `Array.sort` of `Int`s | 3.41 ms | 4.07 ms | **2.55 ms** |
+| `Array.sortBy .key` | 5.48 ms | 6.26 ms | **5.07 ms** |
+| the same, decorated by hand | 6.29 ms | 6.57 ms | **5.71 ms** |
+| a loop of `<` at `Int` | 0.129 ms | 0.121 ms | **0.072 ms** |
+| `Dict.set` then `Dict.get` | 10.84 ms | 10.82 ms | **10.68 ms** |
+
+`compareOver` is *slower* than the kernel call it replaces on every sorting row.
+So the four 64-bit and `Float32` instances, which were `compareOver`, are
+written out too. That change was not timed at those widths on its own; the one
+row below that reaches `Ord UInt64` (Ryu, through `String.fromFloat`) did not
+move between the `Int`-only candidate and the final build.
+
+### G51.2 · What it did, measured
+
+The final `core` against the base, the same method, a second session:
+
+| row | base | D333 | |
+|---|---|---|---|
+| `ord-cost` sort of `Int`s | 3.42 ms | 2.55 ms | 0.75× |
+| `ord-cost` `sortBy .key` | 4.94 ms | 4.72 ms | 0.96× |
+| `ord-cost` decorated | 5.37 ms | 5.68 ms | 1.06×, noise: the first session had it at 0.91× |
+| `ord-cost` `<` loop | 0.132 ms | 0.072 ms | 0.55× |
+| `ord-cost` `Dict` | 10.75 ms | 10.57 ms | 0.98× |
+| `bench/json/built`, `--optimize`, 20 rounds: `String.fromFloat` of the numbers | 11,508 ms | 9,521 ms | 0.83× |
+| the same, encode numbers | 10,898 ms | 8,953 ms | 0.82× |
+| the same, encode records | 2,275 ms | 2,091 ms | 0.92× |
+| the same, parse numbers / records / text | 309 / 379 / 37 | 311 / 369 / 37 | unmoved |
+| `bench/unicode-tables`, whole run: `trim` / `toUpper` / `words` | 71 / 115 / 166 ms | 56 / 86 / 127 ms | 0.79 / 0.75 / 0.77× |
+
+- **The `<` loop is below stock now.** §G47.5 had stock at 0.10 ms a round and
+  the fork at 0.13; it is 0.072. That is a stock figure from another session,
+  so read it as "no longer behind" rather than as a ratio.
+- **Sorting `Int`s is at stock's 2.40** within the noise of two sessions.
+- **Float printing got a sixth faster** without anyone touching Ryu: its
+  comparisons are `Ord` at `Int` and `UInt64`. It is still D328's problem.
+- **JSON parse did not move, as it should not**: `Json.Value` was already
+  written over `i32_lt` (§O12.6). With `<` as fast as its helpers, the four
+  helpers and `primLt` are deleted and the 93 call sites say `<`, `>`, `<=`
+  and `>=`; the parse rows with and without them were 314 / 380 / 36 against
+  320 / 387 / 37 on the fast path and within 2% on the Geng parser.
+- **The Unicode functions were mostly `Ord Int`**, as `warts.md` §1.5 read
+  their profile.
+
+### G51.3 · Step two is not taken
+
+D332's step two — comparison methods on `Ord`, default methods, or a pass
+rewriting `lt` at a primitive type, so that no `Order` is built — was to be
+taken "only if step one leaves a measured gap". It leaves none: the `<` loop
+is below stock, and V8 folds the `Order` the specialized `lt` builds and
+immediately tests. A backend that cannot fold it will be the one to measure.
+
+### G51.4 · What left the tree
+
+- `core/src/Gren/Kernel/Utils.js` is deleted, all 64 lines. `_Utils_identical`
+  and `_Utils_compare` were its only reachable names (`m1b-extern.md` §H18.4
+  listed the rest as dead), and `core` no longer imports it. X3's five kernel
+  files are four.
+- `Generate.CoreJS.Expression.kernelCall`, which wrote `Utils.identical` as
+  `===`, is deleted. The `lt`/`gt`/`le`/`ge` rows and the `_Utils_ap` fold,
+  which `warts.md` X6 lists as dead, stay dead; they now name a kernel file that
+  does not exist rather than names it does not define.
+- The C spike's kernel lost `Utils_identical_i_i`, `_e_e` and `Utils_compare_i_i`
+  and gained `geng_prim_i32_eq`, `i32_lt`, `f64_eq` and `f64_lt`. Its finding
+  moves two rows from "Core's missing list" to "`EPrim`, which names the
+  operation and its width".
+
+Gates: `run.py` 966 case-runs, 835 pass, 33 known divergences, 98 skips, no
+failures; `core-golden` updated, and the whole move is `Utils` leaving all 106
+links with its `compare` and `identical` rows from `missing`; `fmt` changed no
+Core; `spike` 7 of 7; `repl`, `wire`, `cache`, `proto`, `resolve` and `suites`
+unmoved.

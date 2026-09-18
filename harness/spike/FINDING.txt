@@ -23,7 +23,7 @@ derived — 25
       found by: deep-self-recursion, int-arith
   - a kernel name had to be monomorphized by representation
       core's Utils.le is `comparable` and Basics.fdiv is `Float -> Float -> Float` reached through a `number` wrapper, so one Core name is several C functions. The call site's Core types are solved, so Low computes which -- but Core names one function and C needs one per Rep. What used to head this list was Basics.add, and D144 took it off: an EPrim names its width
-      found by: deep-self-recursion, int-arith, mutual-recursion
+      found by: int-arith
   - a mutually-recursive group needed a trampoline
       Core.Program._progRecursive names the group and every binder carries its type, so the bounce's argument union is computed rather than guessed. D14 decided the trampoline; Core said who is in it
       found by: mutual-recursion
@@ -63,6 +63,12 @@ derived — 25
   - the C kernel must supply geng_prim_i32_div
       Core.AST.EPrim, which names the operation and its width
       found by: int-arith
+  - the C kernel must supply geng_prim_i32_eq
+      Core.AST.EPrim, which names the operation and its width
+      found by: int-arith, mutual-recursion
+  - the C kernel must supply geng_prim_i32_lt
+      Core.AST.EPrim, which names the operation and its width
+      found by: deep-self-recursion, int-arith
   - the C kernel must supply geng_prim_i32_mul
       Core.AST.EPrim, which names the operation and its width
       found by: custom-types, int-arith, records
@@ -78,12 +84,6 @@ derived — 25
   - the C kernel must supply kernel:Basics.not
       Core.Program's missing list, which X5 makes the budget
       found by: int-arith
-  - the C kernel must supply kernel:Utils.compare
-      Core.Program's missing list, which X5 makes the budget
-      found by: deep-self-recursion, int-arith
-  - the C kernel must supply kernel:Utils.identical
-      Core.Program's missing list, which X5 makes the budget
-      found by: int-arith, mutual-recursion
 
 assumed — 2
   Core is silent and Low chose. A native-side obligation, not a Core gap.

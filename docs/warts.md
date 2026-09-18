@@ -47,7 +47,7 @@ The ranked list first; the detail follows.
 | 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns | host `Number::toString` | `m1b-ryu.md` §Y16, `m1b-json.md` §O4, D328 | **decided, not built** |
 | 2 | `Int64` and `UInt64` arithmetic, as `BigInt` | **2.2×** on timestamp-shaped code; **22–33×** in tight loops | stock's float64, which is wrong past 2^53 | `representation.md` R2.1, D74, D329 | accepted, on new grounds |
 | 3 | sorting already-sorted input; `sortBy` | was **5.85×**; **6.48×** — now **0.54×**; **4.55×** | old kernel (TimSort) | `m1b-arr-prim.md` §AR17, D238, D330 | **fixed in part** (D330) |
-| 4 | every `Int` comparison is a kernel call | bypassing it took a JSON parse from 1,058 to 700 ms | `i32_lt` written directly | `m1b-json.md` §O12.6 | open, no decision |
+| 4 | every `Int` comparison is a kernel call | was: bypassing it took a JSON parse from 1,058 to 700 ms; now a `<` loop is 0.55× what it was and below stock | `i32_lt` written directly | `m1b-json.md` §O12.6, `m1b-classes.md` §G51, D333 | **fixed** (D333) |
 | 5 | Unicode string functions: `trim`, `words`, `toUpper` | **10–20×** | host | `m1b-str.md` §T16.2–§T19.3, U2 | accepted |
 | 6 | JSON parse on the fast path; the Geng parser | **1.9–2.7×**; 3.9–6.1× `JSON.parse` | old kernel | `m1b-json.md` §O21, §O15 | accepted |
 | 7 | float `Bytes` reads and writes | **2.29×** decoding `f64` | old kernel (`DataView`) | `m1b-bytes-prim.md` §BY14, D232 | accepted |
@@ -136,6 +136,14 @@ best of 5, in ns per iteration (`representation.md` R2.1):
   §G47.5): `sort` 1.39×, `sortBy` 1.43×, a `<` loop 1.26×, `Dict` 1.06×. With
   the passes off it is 1.41×, 1.89×, 5.54× and 2.39×, which is what a build
   under `GENG_CORE_PASSES` pays.
+- **Every `Int` comparison was a kernel call; D333 fixed it** (`m1b-classes.md`
+  §G51, 2026-09-17). `Ord` and `Eq` at `Int`, `Float`, `Bool` and `Char` are
+  written over `i32_lt`, `f64_lt`, `i32_eq` and `f64_eq`, and `Utils.js` is
+  gone. A `<` loop went from 0.132 ms a round to 0.072, below stock's 0.10;
+  sorting `Int`s from 3.42 to 2.55, stock's 2.40 within noise;
+  `String.fromFloat` 0.83× and the Unicode functions 0.75–0.79× as a side
+  effect. JSON parse did not move, because `Json.Value` had already bypassed
+  it, and its four helpers are deleted. What follows is the record as it was.
 - **Every `Int` comparison is a kernel call.** `a >= b` at `Int` becomes
   `Ord Int`'s `compare`, which is `A2(_Utils_compare, a, b)`, and the `Order` it
   answers is then tested.
@@ -227,7 +235,9 @@ Code units were 0.005 µs (`m1b-str.md` §T15.2).
 | `toUpper` of a short word | 0.55 µs | 0.044 µs |
 
 The table lookup is 1.1% of `words`' profile; the rest is `A2` calls, the
-collector and `Ord Int` (§1.3). `graphemeLength` goes the other way: 60 µs
+collector and `Ord Int` (§1.3). *D333 took `trim`, `toUpper` and `words` to
+0.79×, 0.75× and 0.77× of what they were, as whole runs (`m1b-classes.md`
+§G51.2).* `graphemeLength` goes the other way: 60 µs
 against `Intl.Segmenter`'s 280. These costs are accepted, because the host's
 tables differ between engines and versions, which is the divergence U2 exists
 to remove.
@@ -421,16 +431,17 @@ second backend will meet first.
   *beside* M2. So the kernel splicer cannot be deleted before A9 lands.
   `Math.sqrt` still goes through the kernel too, although `f64_sqrt` exists and
   is correctly rounded.
-- **`Utils.js`.** `_Utils_compare` backs `Ord` at `Int`, `Float`, `Bool` and
-  `Char`, and needs an `Ord` primitive. `_Utils_identical` backs `Eq` at five
-  types, although `i32_eq` and `f64_eq` exist and `core` never declares them.
+- **`Utils.js`** — *deleted by D333* (`m1b-classes.md` §G51). It backed `Ord`
+  and `Eq` at `Int`, `Float`, `Bool` and `Char`, which are the primitives now,
+  so four kernel files survive, and two of X2's 26 names are gone.
 - **`Bitwise.js`.** `countLeadingZeros` has no `i32_clz`.
 - **`Basics.js`.** `not`, `and`, `or`, `xor` and `toFloat` are reached only as
   unsaturated values.
 - **`Debug.js`.** `log`, `todo`, and a 173-line value walker that only the
   REPL uses.
 
-Until these become primitives or Geng, every backend hand-writes all 26 names in
+Until these become primitives or Geng, every backend hand-writes all 26 names (24
+since D333) in
 its own kernel. The C spike already had to (`Utils.compare`, `Basics.and`). This
 is registered as "Four kernel names that no step owns" (`m1b-extern.md`
 §H18.1–§H18.5).
@@ -492,7 +503,7 @@ the tail-call pass (D216, D241).
 **X9 · Performance debts written into `core`'s Geng, which every backend
 inherits.** These are not JavaScript costs. They are Geng code that is slow on
 any backend until a primitive or a rewrite fixes it:
-- every `Int` comparison through `compare` (§1.3);
+- ~~every `Int` comparison through `compare` (§1.3)~~ — fixed by D333;
 - the merge sort with no run detection (D238; D330 only hands back an already ordered array and keys `sortBy` once);
 - every `Bytes` width built from single bytes (D232);
 - two allocations a decoding step (D229);
@@ -784,6 +795,10 @@ documents, in the order below. **Nothing else in this document is done before
 M2**; the "left alone" list after the seven says why.
 
 **Item 1 · `Ord` and `Eq` at the primitive types go over their primitives.**
+*Done 2026-09-17 as D333 (`m1b-classes.md` §G51). Step one was built, but
+written out as an `if` over the primitive rather than as `compareOver ltInt`,
+which measured slower than the kernel call on every sort row (§G51.1). Step two
+was not needed (§G51.3).*
 - *What is wrong.* `a < b` at `Int` compiles to `Basics.lt`'s specialization,
   which calls `Ord Int`'s `compare`, which is `A2(_Utils_compare, a, b)`: a
   curried call through an `F2` wrapper, a `typeof` dispatch in `_Utils_cmp`,

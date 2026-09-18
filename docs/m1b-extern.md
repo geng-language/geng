@@ -1365,6 +1365,10 @@ because removing it moves goldens and this step is a hand-over:
 | `Debug.js` `_Debug_todoCase` (5) and everything from `_Debug_crash__PROD` to the end of the file (103, including `_Debug_regionToString`) | unreachable behind the defect above |
 | `Expression.hs`'s `lt`/`gt`/`le`/`ge` rows and its `cmp` helper | they fire on an `EGlobal Basics.lt`, and a class-constrained `lt` is an `EWitApp`, so no `_Utils_cmp` is emitted from them |
 
+*2026-09-17: the `Utils.js` rows and the `lt`/`gt`/`le`/`ge` rows' kernel went
+with D333, which deleted the whole file when `Eq` and `Ord` at the primitive
+types became their primitives (`m1b-classes.md` §G51.4).*
+
 ### H18.5 · The item's own state
 
 With this, **`@extern` is done as far as it can go alone**. Steps 1 to 7 are
