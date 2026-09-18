@@ -390,9 +390,10 @@ fails, or fails differently, on Geng.
     (§BY13.1, §Q16.4).
   - The derived `Ord Json.Value` recurses with no stack of its own (D293), and
     its depth is not measured.
-- **`Debug.todo` does not crash.** It answers a JavaScript closure at any type,
-  where stock 0.6.6 crashes. It is a fork regression, registered, with no
-  corpus case (`m1b-extern.md` §H18.4).
+- **`Debug.todo` does not crash** — *fixed 2026-09-17 by D335
+  (`m1a-lowering.md` §L4); `accept/debug-todo` holds it.* It answered a
+  JavaScript closure at any type, where stock 0.6.6 crashes. It was a fork
+  regression (`m1b-extern.md` §H18.4).
 - **The REPL prints a `Char` as a number** (`120 : Char`), because it prints
   through `Debug.js`'s untyped walker rather than `inspect` (§H18.3).
 - **Self tail recursion depends on the tail-call pass.** A build without the
@@ -443,8 +444,8 @@ second backend will meet first.
 - **`Bitwise.js`.** `countLeadingZeros` has no `i32_clz`.
 - **`Basics.js`.** `not`, `and`, `or`, `xor` and `toFloat` are reached only as
   unsaturated values.
-- **`Debug.js`.** `log`, `todo`, and a 173-line value walker that only the
-  REPL uses.
+- **`Debug.js`.** `log`, and a 173-line value walker that only the REPL uses.
+  *`todo` left with D335; it is `ECrash Todo`, which each backend emits itself.*
 
 Until these become primitives or Geng, every backend hand-writes all 26 names (24
 since D333) in
@@ -554,7 +555,7 @@ enumeration, which is what the JVM needs (`jvm.md` §V5).
 
 **X13 · The REPL against D69.** D69 says "No REPL", yet `geng repl` is built and
 gated. It prints through `Debug.js`'s untyped walker, which is why `Debug.js`
-survives at 322 lines, and the emitted scheduler keeps numeric `$` tags for its
+survives at 229 lines since D335, and the emitted scheduler keeps numeric `$` tags for its
 rendering. A second backend with a REPL would need an `inspect`-based printer.
 Undecided since the first review (`state-of-geng.md` §6).
 
@@ -574,7 +575,7 @@ does nothing.
   - `intrinsic-agreement`, `array-transient-set`, `array-aliasing`,
     `ffi-int64-boundary`, `source-bracket` and `task-concurrent-order`;
   - `reject/row-polymorphic-recursion`;
-  - any case for `Debug.todo`.
+  - ~~any case for `Debug.todo`~~ — `accept/debug-todo` since D335.
 - **Run on one backend only.** `inspect-format`'s byte-identity claim has run
   on JavaScript and nowhere else (`core.md` C12, `representation.md` R6,
   `ffi.md` F8).
@@ -888,6 +889,9 @@ holds when the recursive component is the one §2.2 compares last.*
   asking for a runtime that does not recurse.
 
 **Item 3 · `Debug.todo` crashes.**
+*Done 2026-09-17 as D335 (`m1a-lowering.md` §L4). The message is carried as an
+expression, which amends C5: `Todo Text` could not hold a computed message, and
+the choice was to amend Core rather than refuse or drop one.*
 - *What is wrong.* `v : String ; v = Debug.todo "boom"` compiles and runs,
   printing the source of a JavaScript function. Stock crashes with
   ``TODO in module `Main` on line 19``. The fork's `todo` is a point-free alias

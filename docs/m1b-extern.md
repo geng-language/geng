@@ -1369,6 +1369,10 @@ because removing it moves goldens and this step is a hand-over:
 with D333, which deleted the whole file when `Eq` and `Ord` at the primitive
 types became their primitives (`m1b-classes.md` §G51.4).*
 
+*2026-09-17: the `Debug.todo` defect is fixed by D335 (`m1a-lowering.md` §L4),
+and `_Debug_todoCase`, the two `_Debug_crash`es and `_Debug_regionToString`
+went with `_Debug_todo`.*
+
 ### H18.5 · The item's own state
 
 With this, **`@extern` is done as far as it can go alone**. Steps 1 to 7 are

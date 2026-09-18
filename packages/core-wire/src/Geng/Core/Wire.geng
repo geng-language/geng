@@ -109,8 +109,9 @@ type Table
     kind left (C19, `m1b-source.md` §SO19). A value the schema does not name
     is `canonical`'s refusal, so what reaches this is 0, which proto3 will not
     let the schema reserve.
-  - `TodoWithoutMessage`, `MessageWithoutTodo`: `Crash.todo` is present
-    exactly when the kind is `CRASH_KIND_TODO`.
+  - `TodoWithoutMessage`, `MessageWithoutTodo`: `Crash.todo` and
+    `Crash.message` are present exactly when the kind is `CRASH_KIND_TODO`
+    (D335).
   - `NoSuchPrim`: an `EPrim.op` past `Core.Prim.allPrims`, which has 170
     entries (D206 and D210 appended eight, D233 one, D282 and D283 three).
   - `NoImplementation`: an extern with no implementation (D196).
@@ -1027,11 +1028,12 @@ node ctx member =
         V5.Expr_Crash (V5.Crash c) ->
             steps
                 [ \_ -> optional "crash.todo" stringAt ctx c.todo
+                , \_ -> optional "crash.message" expr ctx c.message
                 , \_ ->
-                    if c.kind == V5.CrashKindTodo && c.todo == Nothing then
+                    if c.kind == V5.CrashKindTodo && (c.todo == Nothing || isNothing c.message) then
                         fail (at "crash" ctx) TodoWithoutMessage
 
-                    else if c.kind /= V5.CrashKindTodo && c.todo /= Nothing then
+                    else if c.kind /= V5.CrashKindTodo && (c.todo /= Nothing || not (isNothing c.message)) then
                         fail (at "crash" ctx) MessageWithoutTodo
 
                     else
@@ -1162,3 +1164,16 @@ patternMember ctx member =
                 [ \_ -> required "named.binder" binder ctx n.binder
                 , \_ -> required "named.pattern" pattern ctx n.pattern
                 ]
+
+
+{-| Whether a submessage is absent. `Expr` has no `Eq`, so `== Nothing` is not
+an option.
+-}
+isNothing : Maybe a -> Bool
+isNothing m =
+    when m is
+        Nothing ->
+            True
+
+        Just _ ->
+            False

@@ -1,0 +1,31 @@
+module Main exposing (main)
+
+{-| `Debug.todo` stops the program, with stock's words and the message it was
+handed (D335).
+
+It used to answer a JavaScript function at any type and carry on
+(`m1b-extern.md` §H18.4): its kernel binding wanted a module name and a region
+that stock's code generator filled in and the fork's never did. The lowering now
+makes it an `ECrash Todo` holding where it was written and the message, and the
+message here is computed rather than a literal, which is why Core carries it as
+an expression and not as text.
+
+One line is written first, and it is the case's `expected.txt`. The first line
+of stderr is stock's, `TODO in module `Main` on line N`, behind the `Error: `
+that an uncaught JavaScript `Error` prints; the message follows a blank line.
+Stock Gren has no task `main`, so it does not run this case.
+-}
+
+import Console
+import Task exposing (Task)
+
+
+answer : Int
+answer =
+    6 * 7
+
+
+main : Task Never {}
+main =
+    Console.write "before the todo\n"
+        |> Task.map (\_ -> Debug.todo ("not written yet: " ++ String.fromInt answer))

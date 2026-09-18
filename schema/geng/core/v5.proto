@@ -611,11 +611,14 @@ message ETyApp {
   repeated uint32 args = 2;
 }
 
-// `todo` is present exactly when `kind` is `CRASH_KIND_TODO`. The decoder
-// enforces it.
+// `todo` and `message` are present exactly when `kind` is `CRASH_KIND_TODO`.
+// The decoder enforces it. `todo` is where the `Debug.todo` was written, as the
+// text the lowering renders (a string-table index), and `message` is the
+// expression it was handed, which is evaluated and then reported (D335).
 message Crash {
   CrashKind kind = 1;
   optional uint32 todo = 2;
+  optional Expr message = 3;
 }
 
 enum CrashKind {

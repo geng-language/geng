@@ -243,8 +243,13 @@ its framing goes too. __3.99 bytes per node__, and C5's "every node carries one"
 survives the measurement it invited.*
 
 ```
-CrashKind ::= Todo Text | IncompleteMatch | StackExhausted | Unreachable
+CrashKind ::= Todo Text Expr | IncompleteMatch | StackExhausted | Unreachable
 ```
+
+*Amended 2026-09-17 by D335 (`m1a-lowering.md` §L4): `Todo` was `Todo Text`,
+and the text could not hold a message computed at run time, which `Debug.todo`
+accepts. The text is where it was written, in stock's words; the expression is
+the message, evaluated and then reported. It is the one crash with a child.*
 
 `ECrash` is a node rather than a call so that backends can emit their own crash
 path — D19's guard-page handler on native, an Erlang `error/1` on the BEAM —

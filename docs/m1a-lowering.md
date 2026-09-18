@@ -115,6 +115,49 @@ monomorphized by representation.*
 ***`ECrash Todo` is still open***, and the reason above still holds for it: it
 waits on `Debug.todo`, not on `@prim`.
 
+***`ECrash Todo` is closed, 2026-09-17: D335*** (`warts.md` §7 item 3). The
+interim state was not unfinished but broken (`m1b-extern.md` §H18.4):
+`Debug.todo` was a point-free alias of a kernel closure that wanted a module
+name and a region, and answered a JavaScript function at any type.
+
+- **What the lowering writes.** `Debug.todo message`, from any module, is
+  `ECrash (Todo place message)`: `place` is stock's words for where the
+  reference is, `` TODO in module `Main` on line 19 `` (or `on lines 19
+  through 21`), rendered from the referring module and the reference's own
+  region; `message` is the lowered argument. Anything the result is applied to
+  after that is an `EApp` of the crash. `Debug.todo` used as a value is
+  `\m -> ECrash (Todo place m)`, so it crashes when it is handed a message, as
+  stock's does. `Debug`'s own definition, `todo message = todo message`, is the
+  same rewrite and not a recursion.
+- **Why the message is an expression** (C5 amended). `Todo Text` could hold a
+  literal, and a message need not be one: stock prints whatever string it was
+  handed. Keeping it as text would have meant refusing a computed message or
+  dropping it, and a crash that loses its reason is the thing this crash
+  exists to prevent. So `Todo` is `Todo Text Expr`, the one crash with a
+  child, and every walk over Core visits it: `Refs` (its references link),
+  the three passes, `isSpecialized`, `Pretty`, and the wire format's `Crash`,
+  which gained `Expr message = 3` beside `todo` (`m1a-wire.md`).
+- **What a backend does with it.** JavaScript evaluates the message and calls
+  `_Crash_todo(place, message)`, an emitted helper that throws stock's
+  `Error(place + "\n\n" + message)`, so the program ends the way D257 ends any
+  uncaught crash. The C spike has no `String`, so `Core.Low` reports `place`
+  and does not evaluate the message.
+- **What left the kernel.** `_Debug_todo`, `_Debug_todoCase`,
+  `_Debug_crash__PROD`, `_Debug_crash__DEBUG` and `_Debug_regionToString`:
+  `Debug.js` went from 322 lines to 229. What is left is `log` and the REPL's
+  untyped walker.
+- **The corpus.** `accept/debug-todo` writes a line, then `Debug.todo`s with a
+  computed message; it pins exit status 1, the first line of stderr as
+  `` Error: TODO in module `Main` on line 31 ``, and the line written before.
+  It passes on every fork target. Stock has no task `main` and skips it.
+- **Gates.** `run.py` 984 case-runs, 847 pass, 37 known divergences, 100
+  skips, no failures; `core-golden` adds the case and moves `deps.sha256` for
+  `Debug`; `wire` covers `crash` for the first time (2 nodes) and its two
+  malformed `Crash` files still separate the readers once the new field is
+  `optional`, as C10's profile wants a submessage that may be absent;
+  `packages/core-wire`'s `V5.geng` is regenerated and `proto` passes; `fmt`,
+  `spike`, `repl`, `cache`, `resolve`, `suites` unmoved; `cabal test` 391/0.
+
 ## L5 · `Gren.String` is not text
 
 `Can.Str` and `Can.Chr` hold `Gren.String`, and a `Gren.String` is **JavaScript
@@ -238,7 +281,8 @@ function.
       2026-09-10 (§I11, D144): `Core.Low` emits `geng_prim_<name>` and
       `Generate.CoreJS` emits the primitive inline at a saturated call to a
       binding that is one.*
-- [ ] `ECrash Todo` (L4). Waits on `Debug.todo`, not on `@prim`.
+- [x] `ECrash Todo` (L4). *Done, 2026-09-17: D335. `Todo` carries the
+      message as an expression, and `accept/debug-todo` holds it.*
 - [x] Effect managers (L8). *Done, 2026-09-06: `core.md` C17 (D83). A manager
       is a Core declaration and `command`/`subscription` are ordinary bindings,
       which is what took the last `MissingValue` out of a linked program.*

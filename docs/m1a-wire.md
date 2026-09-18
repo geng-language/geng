@@ -619,7 +619,9 @@ Four things in it that are not mechanical transcriptions of `Core.AST`:
   been specialized?" stays a syntactic question — which the tag answers.
 - **Three messages carry a well-formedness rule the decoder enforces**, because
   the schema cannot: `Main.flags` is present exactly when the kind is
-  `MAIN_KIND_PROGRAM`, `Crash.todo` exactly when the kind is `CRASH_KIND_TODO`,
+  `MAIN_KIND_PROGRAM`, `Crash.todo` — and since D335 `Crash.message`, the
+  `Debug.todo`'s message as an `Expr`, field 3 — exactly when the kind is
+  `CRASH_KIND_TODO`,
   and `Manager.cmd_map` / `sub_map` exactly for the kinds C17 says have them.
 - **`Literal`'s fields are `i32`, `i64`, `u32`, `u64`, `f64`, `f32`** rather
   than `int32` and `float64`, which are protobuf's own type keywords. The
@@ -816,7 +818,8 @@ showing them the same way would be worse than not showing them:
   is the gap `tests/Core/WireSpec.hs` fills for the nodes and nothing fills for
   the primitives.*
 - **One node with a producer that the corpus simply does not build**: `ECrash`.
-  No corpus program writes `Debug.todo`.
+  No corpus program writes `Debug.todo`. *Since D335 (2026-09-17)
+  `accept/debug-todo` does, and the lowering produces one, so it is covered.*
 - Everything else, with counts.
 
 **The five the corpus cannot reach are round-tripped by hand instead**, in

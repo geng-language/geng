@@ -2907,6 +2907,7 @@ type Crash
     = Crash
         { kind : CrashKind
         , todo : Maybe.Maybe Basics.UInt32
+        , message : Maybe.Maybe Expr
         , unknown_fields : Array.Array Protobuf.Unknown.Field
         }
 
@@ -2916,6 +2917,7 @@ defaultCrash =
     Crash
         { kind = CrashKindTodo
         , todo = Maybe.Nothing
+        , message = Maybe.Nothing
         , unknown_fields = []
         }
 
@@ -2933,6 +2935,9 @@ decodeCrash =
                     2 ->
                         Maybe.Just (Protobuf.Decode.optional Protobuf.Decode.uint32 (\v (Crash m) -> Crash { m | todo = Maybe.Just v }))
 
+                    3 ->
+                        Maybe.Just (Protobuf.Decode.merge decodeExpr (\(Crash m) -> m.message) (\v (Crash m) -> Crash { m | message = Maybe.Just v }))
+
                     _ ->
                         Maybe.Nothing
         , unknown = \u (Crash m) -> Crash { m | unknown_fields = Array.pushLast u m.unknown_fields }
@@ -2945,6 +2950,7 @@ encodeCrash =
         (\(Crash m) ->
             [ Protobuf.Encode.field encodeCrashKind 1 m.kind
             , Protobuf.Encode.optional Protobuf.Encode.uint32 2 m.todo
+            , Protobuf.Encode.optional encodeExpr 3 m.message
             , Protobuf.Encode.unknown m.unknown_fields
             ]
         )

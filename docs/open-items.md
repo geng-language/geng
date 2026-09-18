@@ -4160,7 +4160,7 @@ referenced rather than repeated.
       with the system node, 18.19.1). Every program reaches one, since
       `FileSystem.Path` is an extern. Either state node 20 as the floor in
       packaging, or check well-formedness without it.
-- [ ] **`Debug.todo` does not crash — it answers a closure, at any type**
+- [x] **`Debug.todo` does not crash — it answers a closure, at any type**
       (`m1b-extern.md` §H18.4, found 2026-09-15 by step 8's census). `v : String
       ; v = Debug.todo "boom"` compiles, runs, and prints the *source of a
       JavaScript function*. The kernel binding is
@@ -4180,6 +4180,9 @@ referenced rather than repeated.
       `_Debug_regionToString`, 108 of `Debug.js`'s 342 lines, are unreachable
       behind it. No corpus case covers `Debug.todo` at all, which is why no gate caught
       it.
+      *Done 2026-09-17 as D335 (`m1a-lowering.md` §L4): `ECrash (Todo place
+      message)`, the message an expression (C5 amended), thrown by an emitted
+      `_Crash_todo` in stock's words; `accept/debug-todo` holds it.*
 - [ ] **The kernel splicer waits on A9, and nothing had said so**
       (`m1b-extern.md` §H18.2). `Math.js` and `Basics.js`'s `pow` are the
       transcendentals, and `Core.Prim` has no primitive for any of them on
