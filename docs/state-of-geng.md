@@ -785,7 +785,7 @@ listeners over `Source` or tasks, `Node.defineProgram` is deleted (D271), and
 
 ### 4.2 · The numbers
 
-- **Decisions:** D1–D329. `docs/*.md` is 42,409 lines, and `docs/upstream/`
+- **Decisions:** D1–D330. `docs/*.md` is 42,409 lines, and `docs/upstream/`
   another 5,516.
 - **This repository:** 322 commits at `93feddf`, all since 2026-09-04; 104 of
   them since the first version of this document.
@@ -1341,6 +1341,10 @@ measurement. The first review's items are kept with what became of them.
      Gren's in several measured places, of which `String.fromFloat` (about
      40× `Number::toString`) and sorting already-sorted input (5.85× the old
      kernel) are the largest. `warts.md` §1 lists them all with their numbers.
+     *Since 2026-09-17 the first is decided and not built (D328, a
+     shortest-digits primitive, 7× measured) and the second is fixed (D330,
+     0.54× the kernel); `Int64`'s reason for staying a `BigInt` was re-measured
+     and changed (D329).*
 3. **Two parsers** (D86), the Haskell one and `compiler-common`'s, until
    self-hosting. `harness/fmt.py` catches disagreements, and it has caught
    real ones, most recently the declaration start of `compiler-common#25`

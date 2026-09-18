@@ -14,6 +14,7 @@ of geng-lang 0890c37.
 | `prototype.patch` | `Array`, `Array.Builder` and a new internal `Array.Transient` in Geng over a kernel holding only the proposed primitives, as a diff against `core` at `80a0c04` | §AR2, §AR7 |
 | `src/Bench.gren` | every traversal, constructor, deque operation, sort and instance row by row | §AR6, §AR7 |
 | `edges/src/Edges.gren` | every index rule the public API has and the primitives do not — 321 lines the kernel and the prototype agree on | §AR3, §AR5.4 |
+| `sorts/` | a differential of `sort`, `sortBy` and `sortWith` over 20 shapes, with a stability check; `expected.txt` is the fixed-width sort before D330, and `sorts/run.sh` builds against `core` (or `GENG_CORE`) and diffs | §AR17 |
 | `run.sh` | builds `Bench`, `harness/wire-codec` and the front-end bundle against each column, compares the formatter's and the codec's output line for line, and prints medians of `ROUNDS` runs | §AR7, §AR16 |
 
 `run.sh` makes the kernel worktree at `.harness-work/core-arr-kernel` if it is

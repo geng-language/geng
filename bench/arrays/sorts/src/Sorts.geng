@@ -1,0 +1,110 @@
+module Sorts exposing (main)
+
+{-| A differential for `Array.sort`, `sortBy` and `sortWith`: the same families
+through whichever `core` this is built against, printed as lines to be compared
+between two builds. Stability is checked explicitly, because a merge sort that
+loses it still prints a sorted array.
+
+`../expected.txt` is this program's output against `core` at `1158ef1`, the
+fixed-width merge sort before D330 (`m1b-arr-prim.md` §AR17). It is captured,
+not authored, and it is not a specification: `accept/array-edges` is that. It
+is the before-picture a later sort — run detection, say — has to reproduce
+line for line, over sizes and shapes the corpus case is too small to reach.
+-}
+
+import Node
+import Stream
+import Task exposing (Task)
+
+
+shapes : Array { name : String, items : Array Int }
+shapes =
+    let
+        rnd =
+            \n seed -> Array.initialize n 0 (\i -> modBy 1000003 ((i + seed) * 7919 + 13))
+    in
+    [ { name = "empty", items = [] }
+    , { name = "one", items = [ 5 ] }
+    , { name = "two-asc", items = [ 1, 2 ] }
+    , { name = "two-desc", items = [ 2, 1 ] }
+    , { name = "two-eq", items = [ 2, 2 ] }
+    , { name = "sorted-9", items = Array.initialize 9 0 identity }
+    , { name = "reversed-9", items = Array.initialize 9 0 (\i -> 9 - i) }
+    , { name = "allsame-9", items = Array.initialize 9 0 (\_ -> 4) }
+    , { name = "sorted-1000", items = Array.initialize 1000 0 identity }
+    , { name = "reversed-1000", items = Array.initialize 1000 0 (\i -> 1000 - i) }
+    , { name = "random-1000", items = rnd 1000 1 }
+    , { name = "random-1001", items = rnd 1001 2 }
+    , { name = "random-1023", items = rnd 1023 3 }
+    , { name = "random-1024", items = rnd 1024 4 }
+    , { name = "random-1025", items = rnd 1025 5 }
+    , { name = "ties-2000", items = Array.initialize 2000 0 (\i -> modBy 7 (i * 31)) }
+    , { name = "sawtooth-2000", items = Array.initialize 2000 0 (\i -> modBy 50 i) }
+    , { name = "twothirds-sorted", items = Array.prepend (Array.initialize 700 0 identity) (rnd 300 6) }
+    , { name = "one-out-of-place", items = Array.pushLast 0 (Array.initialize 999 0 identity) }
+    , { name = "plateau", items = Array.initialize 3000 0 (\i -> i // 100) }
+    ]
+
+
+{-| Stability: sort pairs by their key alone and read the payloads back. If the
+sort is stable the payloads inside one key stay in their original order.
+-}
+stability : String
+stability =
+    let
+        items =
+            Array.initialize 600 0 (\i -> { key = modBy 9 (i * 17), payload = i })
+    in
+    Array.sortBy (\r -> r.key) items
+        |> Array.map (\r -> String.fromInt r.key ++ "/" ++ String.fromInt r.payload)
+        |> String.join ","
+
+
+digest : Array Int -> String
+digest items =
+    Array.foldl (\x acc -> modBy 1000000007 (acc * 31 + x + 7)) 17 items
+        |> String.fromInt
+
+
+lines : Array String
+lines =
+    Array.mapAndFlatten
+        (\shape ->
+            [ shape.name ++ " sort        " ++ digest (Array.sort shape.items)
+            , shape.name ++ " sortBy neg  " ++ digest (Array.sortBy (\x -> 0 - x) shape.items)
+            , shape.name ++ " sortBy mod  " ++ digest (Array.sortBy (\x -> modBy 11 x) shape.items)
+            , shape.name ++ " sortWith fl " ++ digest (Array.sortWith (\a b -> compare b a) shape.items)
+            , shape.name ++ " first/last  "
+                ++ String.fromInt (Maybe.withDefault -1 (Array.first (Array.sort shape.items)))
+                ++ "/"
+                ++ String.fromInt (Maybe.withDefault -1 (Array.last (Array.sort shape.items)))
+            , shape.name ++ " ordered?    "
+                ++ (if isOrdered (Array.sort shape.items) then "yes" else "NO")
+            ]
+        )
+        shapes
+        |> Array.pushLast ("stability   " ++ stability)
+
+
+isOrdered : Array Int -> Bool
+isOrdered items =
+    Array.indexedFoldl (\i x acc -> acc && (i == 0 || Maybe.withDefault x (Array.get (i - 1) items) <= x)) True items
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Array.foldl
+                    (\line acc -> acc |> Task.andThen (\_ -> say env line))
+                    (Task.succeed {})
+                    lines
+            )
+
+
+say : Node.Environment -> String -> Task Never {}
+say env line =
+    Stream.writeLineAsBytes line env.stdout
+        |> Task.map (\_ -> {})
+        |> Task.onError (\_ -> Task.succeed {})

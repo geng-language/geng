@@ -235,6 +235,24 @@ def rows() -> list[tuple[str, str, str]]:
         "show (Array.sortBy (\\x -> x // 3) [ 5, 4, 3, 2, 1, 0 ])",
         show(sorted([5, 4, 3, 2, 1, 0], key=lambda x: x // 3)),
     )
+
+    # D330 (`m1b-arr-prim.md` §AR17): a sort first asks whether the array is
+    # already in order and hands it back if it is, and `sortBy` sorts its keys
+    # computed once. These are the inputs that path takes, and the one that
+    # scans to the last element before it finds a descent.
+    row("sort of an ordered array with ties", "show (Array.sort [ 1, 2, 2, 3, 3, 3 ])", show([1, 2, 2, 3, 3, 3]))
+    row("sort of an ordered array but its last", "show (Array.sort [ 1, 2, 3, 4, 0 ])", show(sorted([1, 2, 3, 4, 0])))
+    ordered_by_key = [0, 2, 1, 5, 4, 3]
+    row(
+        "sortBy on input already ordered by the key",
+        "show (Array.sortBy (\\x -> x // 3) [ 0, 2, 1, 5, 4, 3 ])",
+        show(sorted(ordered_by_key, key=lambda x: x // 3)),
+    )
+    row(
+        "sortWith flipped on a descending array with ties",
+        "show (Array.sortWith (\\a b -> compare b a) [ 5, 4, 4, 1 ])",
+        show(sorted([5, 4, 4, 1], reverse=True)),
+    )
     return out
 
 

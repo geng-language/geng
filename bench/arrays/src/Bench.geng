@@ -65,6 +65,21 @@ chunks =
     Array.initialize 1000 0 (\_ -> thousand)
 
 
+keys : Array Int
+keys =
+    Array.map String.count strings
+
+
+nearlySorted : Array Int
+nearlySorted =
+    Array.initialize 100000 0 (\i -> if modBy 100 i == 0 then pseudo i else i)
+
+
+chunked : Array Int
+chunked =
+    Array.initialize 100000 0 (\i -> modBy 1000 i)
+
+
 strings : Array String
 strings =
     Array.initialize 100000 0 (\i -> String.fromInt (pseudo i))
@@ -146,6 +161,13 @@ rows =
     , { name = "sort ints already sorted 100k", rounds = 5, run = \_ -> sum (Array.sort sortedHundredK) }
     , { name = "sortBy String.length 100k", rounds = 5, run = \_ -> String.count (Maybe.withDefault "" (Array.first (Array.sortBy String.count strings))) }
     , { name = "sortWith flipped 100k", rounds = 5, run = \_ -> sum (Array.sortWith (\a b -> compare b a) hundredK) }
+    -- §AR17's rows: what `sortBy String.length` is made of, the free-key case
+    -- decorating costs, and the partly ordered inputs run detection would win.
+    , { name = "map String.count 100k", rounds = 5, run = \_ -> sum (Array.map String.count strings) }
+    , { name = "sort the 100k keys, many ties", rounds = 5, run = \_ -> sum (Array.sort keys) }
+    , { name = "sortBy identity 100k", rounds = 5, run = \_ -> sum (Array.sortBy identity keys) }
+    , { name = "sort 100k, 1% out of place", rounds = 5, run = \_ -> sum (Array.sort nearlySorted) }
+    , { name = "sort 100 ordered chunks of 1000", rounds = 5, run = \_ -> sum (Array.sort chunked) }
     , { name = "pushLast x10k", rounds = 5, run = \_ -> Array.length (pushLoop 0 10000 []) }
     , { name = "builder pushLast x1M", rounds = 5, run = \_ -> Array.length (Builder.toArray (builderLoop 0 1000000 (Builder.empty 0))) }
     , { name = "builder append 1000x1000", rounds = 5, run = \_ -> Array.length (Builder.toArray (Array.foldl Builder.append (Builder.empty 0) chunks)) }

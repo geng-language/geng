@@ -41,7 +41,7 @@ The ranked list first; the detail follows.
 |---|---|---|---|---|---|
 | 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns | host `Number::toString` | `m1b-ryu.md` §Y16, `m1b-json.md` §O4, D328 | **decided, not built** |
 | 2 | `Int64` and `UInt64` arithmetic, as `BigInt` | **2.2×** on timestamp-shaped code; **22–33×** in tight loops | stock's float64, which is wrong past 2^53 | `representation.md` R2.1, D74, D329 | accepted, on new grounds |
-| 3 | sorting already-sorted input; `sortBy` | **5.85×**; **6.48×** | old kernel (TimSort) | `m1b-arr-prim.md` §AR16.2, D238 | accepted |
+| 3 | sorting already-sorted input; `sortBy` | was **5.85×**; **6.48×** — now **0.54×**; **4.55×** | old kernel (TimSort) | `m1b-arr-prim.md` §AR17, D238, D330 | **fixed in part** (D330) |
 | 4 | every `Int` comparison is a kernel call | bypassing it took a JSON parse from 1,058 to 700 ms | `i32_lt` written directly | `m1b-json.md` §O12.6 | open, no decision |
 | 5 | Unicode string functions: `trim`, `words`, `toUpper` | **10–20×** | host | `m1b-str.md` §T16.2–§T19.3, U2 | accepted |
 | 6 | JSON parse on the fast path; the Geng parser | **1.9–2.7×**; 3.9–6.1× `JSON.parse` | old kernel | `m1b-json.md` §O21, §O15 | accepted |
@@ -156,8 +156,8 @@ best of 5, in ns per iteration (`representation.md` R2.1):
 
 | row | kernel → Geng | ratio |
 |---|---|---|
-| `sortBy String.length`, 100,000 | 31 → 201 | **6.48** |
-| `sort` of 100,000 already sorted | 13 → 76 | **5.85** |
+| `sortBy String.length`, 100,000 | 31 → 201 | **6.48** — 4.55 since D330 |
+| `sort` of 100,000 already sorted | 13 → 76 | **5.85** — 0.54 since D330 |
 | `initialize` × 1M | 41 → 65 | 1.59 |
 | `findFirst`, matching last, × 1M | 42 → 66 | 1.57 |
 | `sortWith` flipped, 100,000 | 76 → 112 | 1.47 |
@@ -175,6 +175,14 @@ best of 5, in ns per iteration (`representation.md` R2.1):
   detection. V8's TimSort finds natural runs, which is why already-sorted input
   is the worst row. D238: "run detection is a change to `Array.gren` alone if a
   profile ever asks for it".
+- **D330 fixed the two worst rows in part** (`m1b-arr-prim.md` §AR17,
+  2026-09-17). An ordered array comes back after one scan — 74 ms to 7, now
+  faster than TimSort — and `sortBy` computes each key once instead of twice
+  per comparison, 196 ms to 141. Nothing else moved. It is **not** run
+  detection, which stays deferred. And the benchmark turned out to flatter
+  TimSort: `pseudo` is an arithmetic progression, so every "unsorted" row is
+  792 ordered runs of about 126, and that shape is the whole of `sortBy`'s
+  remaining 4.55×. No sort here has been timed on truly random input.
 - **What got faster.** 17 of the 31 rows are at or below the kernel:
   `intersperse` 0.50, `keepIf` 0.71, `map2` 0.79, `==` 0.82.
 - **A quadratic trap remains.** `Array.partition` folds with `pushLast` into two
@@ -480,7 +488,7 @@ the tail-call pass (D216, D241).
 inherits.** These are not JavaScript costs. They are Geng code that is slow on
 any backend until a primitive or a rewrite fixes it:
 - every `Int` comparison through `compare` (§1.3);
-- the merge sort with no run detection (D238);
+- the merge sort with no run detection (D238; D330 only hands back an already ordered array and keys `sortBy` once);
 - every `Bytes` width built from single bytes (D232);
 - two allocations a decoding step (D229);
 - `Array.partition`'s quadratic copying;

@@ -4,7 +4,9 @@ Status: **complete.** Survey §AR1–§AR10, written 2026-09-15; §AR8 accepted 
 same day as D236–D243 (§AR11); all five of §AR9's steps are built
 (§AR12–§AR16). `Gren/Kernel/Array.js` is deleted, the formatter and the codec
 print the same output as they did over the kernel, and the whole cost is 1.6%
-on the array-heaviest program in the tree.
+on the array-heaviest program in the tree. **§AR17 (2026-09-17, D330)** revisits
+the sort from `warts.md` row 3: an already-ordered array comes back after one
+scan, `sortBy` computes its keys once, and run detection stays deferred.
 
 This is **`m1b-extern.md` §H8 step 7's fourth group**, after `str_`
 (`m1b-str-prim.md`), `Json` (`m1b-json.md`) and `bytes_`/`bt_`
@@ -481,7 +483,10 @@ the file as of geng-lang 0890c37.
   primitive and no intrinsic.
 - **D238** — §AR8.3. `sort`, `sortBy` and `sortWith` are a Geng stable bottom-up
   merge sort with no primitive behind them, and without natural-run detection
-  until a profile asks for it.
+  until a profile asks for it. *Amended by D330 (§AR17), 2026-09-17: a sort
+  hands back an array that is already in order after one scan, and `sortBy`
+  computes each key once. Run detection itself is still deferred on the same
+  condition.*
 - **D239** — §AR8.4. The public index rules — a negative index, an index past
   either end, crossed slice bounds, a splice that removes more than is there —
   are Geng, and every primitive keeps C13's in-range precondition. A corpus case
@@ -797,7 +802,9 @@ and `set` are within a millisecond either way.
 unsorted, 5.85× on an already-sorted array and 6.48× on `sortBy`, because V8's
 TimSort finds natural runs and a plain bottom-up merge sort does not. D238 took
 that deliberately and said run detection is a change to `Array.gren` alone if a
-profile ever asks for it. Nothing in §AR16.3 asks.
+profile ever asks for it. Nothing in §AR16.3 asks. *(§AR17, 2026-09-17: the
+already-sorted row is 0.5× the kernel now and `sortBy` 4.5×, by D330, and half
+of the `sortBy` row turned out not to be the sort.)*
 
 ### AR16.3 · The whole programs, which are the answer
 
@@ -822,3 +829,154 @@ groups §H8 step 7 set out to fill. `Gren/Kernel/Array.js`, `String.js`,
 files and 1,710 lines — `Basics.js`, `Bitwise.js`, `Debug.js`, `Math.js`,
 `Platform.js`, `Scheduler.js`, `Time.js` and `Utils.js` — and those belong to
 §H8 step 8 and to close-out item 4, not here.
+
+## AR17 · The sort, revisited — **DECIDED: an ordered array is handed back, and `sortBy` keys once (D330)**
+
+Written 2026-09-17, from `warts.md` row 3, where the two sort rows of §AR16.2
+were the third-largest thing Geng on JavaScript does slower than Gren did:
+5.85× the kernel on an already-sorted array and 6.48× on `sortBy`. D238 had
+deferred run detection "until a profile asks for it", and nothing has — the
+tree still has 13 cold sort sites. **This decision is not that profile.** It
+was taken on the wart list because the change is twenty lines of `Array.geng`,
+makes nothing measurably slower, and needs no specification. Run detection
+itself stays deferred, on D238's own condition, and §AR17.3 says what it is
+now known to be worth.
+
+Measured with `bench/arrays/src/Bench.geng` against `core` at `1158ef1` and
+the same `core` with D330, medians of five runs taken alternately, node
+22.19.0, nothing else running. (A first run with a Core-golden update beside
+it showed rows that never call a sort 1.2–1.4× slower; quiet and interleaved,
+every such row is within 4%.)
+
+### AR17.1 · The two rows were two different problems
+
+**The already-sorted row is D238's deferral**, exactly as §AR16.2 said: a
+bottom-up merge sort of 100,000 elements always makes 17 passes, and V8's
+TimSort sees one run and makes about one.
+
+**About half the `sortBy` row is not sorting.** `sortBy toKey` was
+`sortWith (\x y -> compare (toKey x) (toKey y))`, so the key was computed twice
+per comparison — about 3.4 million `String.count` calls for 100,000 strings.
+Taken apart:
+
+| | ms |
+|---|---|
+| `sortBy String.count` over 100,000 strings, whole | 196 |
+| sorting the same 100,000 keys, computed beforehand | 102 |
+| `String.count` × 100,000 | 13 |
+
+`String.count` is about 130 ns a call on JavaScript, because `_Str_length`
+runs a regex `exec` loop over the whole string to count surrogate pairs
+(`Generate/CoreJS/Prim.hs`) — which belongs to `warts.md` rows 5 and 8. The
+kernel paid it too: `String` was Geng before `Array` was ported, and
+`_Array_sortBy` also called the key twice per comparison. **It paid it far
+fewer times**, and the reason is a finding about the benchmark rather than
+about either sort.
+
+**The "unsorted" inputs are not random.** `pseudo i = modBy 1000003 (i * 7919 +
+13)` is an arithmetic progression taken modulo a prime, so it climbs by 7,919
+until it wraps: `hundredK` is **792 non-descending runs of about 126**, and so
+is the key sequence of `strings`, where 89,996 of the 100,000 keys are the same
+value, 6. That is close to TimSort's best case: it finds the 792 runs once and
+gallops through long stretches of equal keys, so its comparisons — and the
+kernel's key calls — are a fraction of a merge sort's 1.7 million. Every
+"unsorted" row in §AR16.2 was measured on that shape, and the kernel's 69 ms
+for `sort` of 100,000 ints is TimSort on 792 runs, not on noise. A truly random
+input has not been timed against either sort; §AR17.3 registers it.
+
+### AR17.2 · Three variants, one taken
+
+Each was built into a worktree of `core` and checked before it was timed by
+`bench/arrays/sorts`, a differential of 20 shapes — empty, one, two in each
+order, sorted, reversed, all equal, sizes either side of 1,024, 2,000 with
+seven keys, a sawtooth, a plateau, one element out of place — through `sort`,
+`sortBy` twice, a flipped `sortWith`, first and last, orderedness, and an
+explicit stability check of 600 records. **All three variants print the 121
+lines today's sort prints.**
+
+| row (ms) | today | natural merge | **D330** |
+|---|---|---|---|
+| `sort` of 100,000 ints | 100 | 99 | **100** |
+| `sort` of 100,000 already sorted | 74 | 7 | **7** |
+| `sortBy String.length`, 100,000 | 196 | 135 | **141** |
+| `sortWith` flipped, 100,000 | 114 | **162** | **115** |
+| the 100,000 keys, seven values | 102 | — | 95 |
+| `sortBy identity` — a free key | 122 | — | 119 |
+| sorted but 1% out of place | 109 | 97 | 109 |
+| 100 sorted chunks of 1,000 | 102 | 71 | 103 |
+
+(The natural-merge column is from a three-run comparison beside the other two;
+D330's column is the five-run one.)
+
+- **Natural merge** walks each pass finding non-descending runs and merges them
+  pairwise, which is what D238 meant by run detection. It wins where there are
+  runs, but by 1.1 to 1.4× on partly ordered input, and it is **1.4× slower on
+  `sortWith` flipped**: finding a run costs a comparison per element per pass
+  that the fixed width knew arithmetically, and a comparator that is a closure
+  makes that comparison dear.
+- **D330** does two smaller things. `sortWith` first scans for the first
+  descent and hands the array back unchanged if there is none; on unordered
+  input the scan stops after an element or two, so it costs nothing to find
+  that out. And `sortBy` decorates: it maps each element to `{ key, value }`
+  once, sorts on `key`, and maps back — `n` key calls instead of `2 n log n`.
+  It takes the whole already-sorted gain and most of the `sortBy` gain, and no
+  row is slower, not even `sortBy` with a free key, which pays two maps and a
+  record per element and gets them back in comparisons.
+
+Against §AR16.2's kernel column:
+
+| row | kernel | before | **D330** |
+|---|---|---|---|
+| `sort` of 100,000 already sorted | 13 | 5.85× | **0.54×** |
+| `sortBy String.length` | 31 | 6.48× | **4.55×** |
+| `sort` of 100,000 ints | 69 | 1.43× | 1.45× |
+| `sortWith` flipped | 76 | 1.47× | 1.51× |
+
+The already-sorted row is **faster than V8's TimSort** now, because an ordered
+array comes back without being copied. The rest of `sortBy`'s 4.55× is
+TimSort's advantage on this particular input — 792 runs, a key that is 6
+nine times in ten — which is run detection's and galloping's to win, not
+decoration's.
+
+### AR17.3 · D330
+
+**D330: `sortWith`, and so `sort` and `sortBy`, returns its argument unchanged
+when one scan finds no element that sorts before its predecessor; and `sortBy`
+computes each key once and sorts `{ key, value }` records.** Amends D238. Still
+a stable bottom-up merge sort with no primitive behind it, and still the same
+order on every backend: the scan only decides *whether* to sort, and an array
+the scan passes is one the merge would have left as it was, since a stable
+sort of an ordered array is that array.
+
+**This is not run detection**, and it is to be described that way. An array
+that is ordered except for one element pays the full sort, as it did. What
+run detection is worth is now measured rather than guessed — 1.1 to 1.4× on
+partly ordered input — and so is what its simplest form costs: 1.4× on a
+closure comparator. The benchmark wants one change before it is weighed again:
+its "unsorted" rows are 792 runs (§AR17.1), which flatters TimSort and any run
+detector alike, so a row on a truly random input belongs beside them; that is
+registered in `open-items.md` with the run-detection item. Done properly it is TimSort's run stack and minimum run
+length, which find the runs once rather than per pass; that is a larger change
+to `Array.geng` than this one, and D238's condition for it — a profile — still
+stands.
+
+What pins it:
+
+- **`corpus/accept/array-edges`** gains four rows from `scripts/array-edges.py`,
+  whose expectations are computed in Python (D68): an ordered array with ties,
+  one ordered but for its last element, `sortBy` on input already ordered by
+  its key — which a scan comparing values rather than keys would reorder — and
+  a flipped `sortWith` on a descending array with ties. 324 rows, every
+  target, stock 0.6.6 as the oracle.
+- **`bench/arrays/sorts`**, the differential above, with `expected.txt` taken
+  from the fixed-width sort before D330. It is captured, not authored, and is
+  not a specification; it is the picture a later sort has to reproduce line
+  for line, at sizes the corpus case is too small to reach.
+  `bench/arrays/sorts/run.sh` builds it and diffs.
+- **`bench/arrays/src/Bench.geng`** keeps §AR17.1's and §AR17.2's rows.
+
+What moved in the gates: `core-golden`'s link reports gain **two bindings** in
+each of the six corpus cases that sort, `core.Array`'s hash in `deps.sha256`
+changes, and `array-edges`' own Core gains its four rows; `wire`'s coverage and
+size reports grow by 910 encoded bytes over the corpus, 0.05%. Nothing else in
+the ten gates moved, and `suites` holds `core` at 731.

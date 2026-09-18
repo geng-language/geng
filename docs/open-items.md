@@ -4032,6 +4032,21 @@ referenced rather than repeated.
       proposed fix (`gilramir/gren-compiler-common` d72f04f, not on `geng`)
       changes only that call site, so it would not fix this one. #11 would
       benefit from this twelve-line example, which is for Gilbert to post.
+- [ ] **Run detection in `Array`'s sort, and a random input to weigh it on**
+      (`m1b-arr-prim.md` §AR17, D330, 2026-09-17). D330 hands an already
+      ordered array back after one scan and keys `sortBy` once — 5.85× the
+      kernel became 0.54× and 6.48× became 4.55× — but it is not run
+      detection, and D238's condition for that, a profile that asks, still
+      stands. What it is worth is measured: a natural merge that rescans for
+      runs each pass is 1.1–1.4× on partly ordered input and **1.4× slower**
+      on a closure comparator, so done properly it is TimSort's run stack,
+      minimum run length and galloping. **First, the benchmark:** `pseudo`
+      is an arithmetic progression modulo a prime, so every "unsorted" row in
+      `bench/arrays` is 792 non-descending runs of about 126 — TimSort's good
+      case, and the whole of `sortBy`'s remaining 4.55× — and no sort in the
+      tree has been timed on a truly random input. Add that row before run
+      detection is weighed. `bench/arrays/sorts` is the differential any new
+      sort must reproduce.
 - [ ] **`Int64` as a lo/hi pair on JavaScript wants a program that notices**
       (`representation.md` R2.1, D329, 2026-09-17). D74 keeps `BigInt`, and
       D329 amended *why*: the ground it was rejected on — that it is "an object
