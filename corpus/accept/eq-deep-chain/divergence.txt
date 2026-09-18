@@ -1,0 +1,13 @@
+# targets: geng-hs-nopasses, geng-hs-spec
+# why: the derived `eq` recurses into `rest` as its last test (D334), and a
+# self tail call becomes a loop only in `Core.Pass.TailCall`, which these two
+# targets leave out on purpose. Without it every link is a JavaScript frame —
+# the case's own `buildFrom` is one too — and 100,000 of them exhaust the stack,
+# as in `array-eq-large` and `json-deep`. The harness's two "without" targets
+# are for differential testing, not for shipping (D169).
+#
+# Both print nothing and exit 1, as every fork target does from a crash since
+# D257.
+# resolved-by: never, by what these targets are
+# exit: 1
+# stderr-first-line: RangeError: Maximum call stack size exceeded

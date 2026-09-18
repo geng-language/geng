@@ -3666,7 +3666,14 @@ referenced rather than repeated.
       StackExhausted }` rather than `Nothing`, so a deep message can be told
       from a malformed one. `Bytes.Decode.decodeWithReason` tells the two
       `RangeError`s apart by V8's message. `encode` and `==` still crash.*
-- [ ] **A derived `==` on deeply nested data overflows the stack where stock
+      *D331 (`warts.md` §7, 2026-09-17) answers the question: neither a
+      runtime that does not recurse nor a fixed limit, but a corpus floor per
+      shape, above which depth is the platform's. D334 set the first floor
+      (`classes.md` §2.3) for a derived comparison through the type's own
+      constructor; a message's optional submessage recurses through `Maybe`'s
+      instance and is below no floor yet. What is left here is choosing
+      `geng/protobuf`'s floor, and the corpus case that holds it.*
+- [x] **A derived `==` on deeply nested data overflows the stack where stock
       Gren's does not** (`warts.md` §3, measured 2026-09-17, `--optimize`,
       devbox node). `type Chain = End | Link { rest : Chain, value : Int }` built
       n deep and compared with a copy is equal at 1,000 on both, and at 10,000
@@ -3678,6 +3685,12 @@ referenced rather than repeated.
       one D241 fixed for `Eq (Array a)` by tail position, which does not reach a
       record with a recursive field. It belongs with the depth decision in the
       item above. No corpus case holds it.
+      *Done 2026-09-17 as D334 (`m1b-classes.md` §G52). The recursion was not
+      mutual — a record's fields were already compared inline — but `rest`
+      sorted before `value`, so it was under an `if`. A derived `eq` now
+      compares the component mentioning its own type last, which the
+      tail-call pass makes a loop; `compare` keeps §2.2's order.
+      `accept/eq-deep-chain` and `ord-deep-chain` hold the 100,000 floor.*
 - [ ] **A signalling-NaN `float` does not survive a read and a write**
       (`m1b-protobuf.md` §Q16.4, measured 2026-09-14 on `geng-hs`, node 22,
       x86-64). A `float` field holding `0x7F800001` decodes and encodes as

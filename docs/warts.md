@@ -347,7 +347,13 @@ These are not speed. Each is a place where a program that worked on Gren
 fails, or fails differently, on Geng.
 
 - **Derived `==` on deeply nested data overflows the stack — new, measured
-  2026-09-17.**
+  2026-09-17; fixed the same day by D334** (`m1b-classes.md` §G52). *The
+  "why" below was wrong: the record's fields were already compared inline, and
+  the recursion was under an `if` because `rest` sorts before `value`. A
+  derived `eq` now compares the component that mentions its own type last, and
+  `accept/eq-deep-chain` passes at 100,000 on `geng-hs` and on stock. A derived
+  `compare` keeps §2.2's order and is a loop only when the recursive field is
+  compared last (`accept/ord-deep-chain`).* The record as found:
   - **The program.** `type Chain = End | Link { rest : Chain, value : Int }`,
     built n deep and compared with `==` against a copy, `--optimize`, the
     devbox's node:
@@ -496,7 +502,9 @@ first FFI question M2 meets.
 **X8 · Stack depth is JavaScript's wherever a guard exists** (§3). The protobuf
 depth item in `open-items.md` asks for a decision before M4's compiler reads Core
 through Geng: "a runtime that does not recurse per message, or a fixed depth
-limit". The derived-`==` regression in §3 belongs to the same decision. The
+limit". The derived-`==` regression in §3 belongs to the same decision. *D331 answered
+it with a floor per shape; D334 set the first one, 100,000 for a derived
+comparison through the type's own constructor (`classes.md` §2.3).* The
 `json-deep` (100,000 levels) and `array-eq-large` cases pass only because of
 the tail-call pass (D216, D241).
 
@@ -843,6 +851,11 @@ was not needed (§G51.3).*
 
 **Item 2 · A derived `==` on a constructor holding a record runs in constant
 stack.**
+*Done 2026-09-17 as D334 (`m1b-classes.md` §G52). The diagnosis below was
+wrong — there is no record witness on the path, the fields were inline and
+merely in the wrong order — so the fix is only the reordering, for `eq`.
+Derived `Ord` cannot be reordered without changing its answer, so its floor
+holds when the recursive component is the one §2.2 compares last.*
 - *What is wrong.* `type Chain = End | Link { rest : Chain, value : Int }`
   compared with `==` throws `RangeError` at depth 10,000 on the fork; stock
   0.6.6 answers equal at 100,000 (§3). It is the fork's regression.

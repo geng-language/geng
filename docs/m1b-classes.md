@@ -6131,3 +6131,89 @@ failures; `core-golden` updated, and the whole move is `Utils` leaving all 106
 links with its `compare` and `identical` rows from `missing`; `fmt` changed no
 Core; `spike` 7 of 7; `repl`, `wire`, `cache`, `proto`, `resolve` and `suites`
 unmoved.
+
+## G52 · D334: a derived `==` walks its recursive component last — **DONE, 2026-09-17**
+
+`warts.md` §7 item 2 (D332). `type Chain = End | Link { rest : Chain, value :
+Int }`, built 10,000 deep and compared with `==` against a copy, raised
+`RangeError: Maximum call stack size exceeded` on the fork, where stock 0.6.6
+answers at 100,000 because its `_Utils_eq` keeps a stack of its own
+(`warts.md` §3). `Link Chain`, with the child as a direct argument, compared
+at 100,000.
+
+### G52.1 · The cause D332 gave was not the cause
+
+D332 said the recursion was mutual: "the constructor's derived instance calls
+the anonymous record's structural instance, which calls the constructor's", so
+the fix was to compare the record's fields inline. They already were.
+`Canonicalize.Derive.field` has walked a record component field by field since
+§G42, because a record has no type constructor and so no instance to call
+(the module's header says so). There is no record witness on this path, so
+D332's "measure the witness change too" has nothing to measure; §G38.4's
+rebuilt witnesses are `==` at a record *type*, not a derived instance's field.
+
+The cause is the order. The fields are taken alphabetically, `rest` before
+`value`, and `conjunction` makes every component but the last a test:
+
+```
+eq (Link l) (Link r) = if eq l.rest r.rest then eq l.value r.value else False
+```
+
+The recursive call is under an `if`, so it is not a tail call, and
+`Core.Pass.TailCall` leaves it a call. `Link Chain` has one component, which
+is the answer rather than a test, and that is why it compared at 100,000.
+
+### G52.2 · D334
+
+**A derived `eq` compares the components whose type mentions the type being
+derived last**, keeping the order of the rest, at both levels it walks: a
+constructor's arguments, and a record argument's fields. `recursiveLast` in
+`Canonicalize/Derive.hs` is the whole change. `eq` is a conjunction of pure
+tests, so the order they run in cannot be observed, and the recursive one in
+tail position is a self tail call that the pass turns into a loop:
+
+```
+eq (Link l) (Link r) = if eq l.value r.value then eq l.rest r.rest else False
+```
+
+**`compare` keeps §2.2's order**, because the order is the answer: moving
+`rest` ahead of `value` would change which component decides. So a derived
+`compare` is a loop when the recursive component is the last one §2.2
+compares — `{ key : Int, rest : Chain }` — and recurses per level when it is
+not. D332 asked for "the same treatment" for `Ord`; it cannot have it without
+changing what `compare` answers, and the floor is written to say so.
+
+Three shapes the change does not reach, registered in `classes.md` §2.3.
+Recursion through two named types, which is one instance calling another.
+Recursion through another type's instance — `Maybe Chain`, `Array Chain` —
+which `recursiveLast` moves last too but which is a call to `Maybe`'s or
+`Array`'s `eq`, not the instance's own; a generated protobuf message's optional
+submessage is this shape, so `open-items.md`'s protobuf depth item stays open
+for `==` and is answered by D331's rule rather than by this change. And
+a type with two recursive components (`Node Tree Tree`), where one of them is
+last and the other is a call — the depth of a balanced tree is its log.
+
+### G52.3 · The floor
+
+D331 made depth a resource the platform owns above a corpus floor. This is the
+first floor, written into `classes.md` §2.3: **100,000 deep** for a derived
+comparison recursing through one component of the type's own constructor, for
+`==` always and for `compare` when that component is §2.2's last.
+
+- `corpus/accept/eq-deep-chain`: `==` and `/=` on the `{ rest, value }` chain
+  at 100,000, equal, differing only at the innermost link, and one shorter. It
+  has no `requires`, so stock runs it too, and passes.
+- `corpus/accept/ord-deep-chain`: `compare` on a `{ key, rest }` chain at
+  100,000. It requires `classes`, since stock has no derived `Ord`.
+- Both diverge on `geng-hs-nopasses` and `geng-hs-spec`, which leave out the
+  tail-call pass, exactly as `array-eq-large` and `json-deep` do.
+
+The emitted `$i$Eq$Chain$eq$` and `$i$Ord$Chain$compare$` are each a
+`while (true)` with a `continue` on `rest`.
+
+Gates: `run.py` 978 case-runs, 842 pass, 37 known divergences (the new four
+among them), 99 skips, no failures. `core-golden` moved where a derived `eq`
+has a component mentioning its own type: `Json.Value`, `Json.Decode`,
+`String.Parser.Advanced` among the dependencies, and the two protobuf cases,
+whose `Shape` now compares `children : Array Shape` last. `fmt` changed no Core;
+`spike`, `repl`, `wire`, `cache`, `proto`, `resolve` and `suites` unmoved.

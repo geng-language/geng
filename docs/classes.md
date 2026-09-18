@@ -611,6 +611,20 @@ whose declaration order disagrees with its meaning is what the escape is for.
   two-variant custom type under structural derivation. Elm's `comparable`
   excluded it. Harmless, and an improvement.
 - **Custom types and records become `Dict`/`Set` keys.** The headline win.
+- **How deep a derived comparison goes is a floor, not a promise of
+  unlimited depth** (D331, D334, `m1b-classes.md` §G52). Every backend
+  compares a derived structure at least **100,000 deep** when the recursion
+  runs through one component of the type's own constructor — directly, as in
+  `Link Chain`, or through that constructor's record, as in
+  `Link { rest : Chain, value : Int }` — for `==` always, and for `compare`
+  when that component is the last one §2.2 compares. Above the floor a backend
+  may run out of stack where another does not, and that is not a divergence.
+  Two things are below no floor: `compare` recursing into a component that
+  §2.2 compares *before* another (moving it would change the order), and
+  recursion through another instance — two named types (`type A = A B`,
+  `type B = B A`), or `Maybe Chain` and `Array Chain` — which is a call to
+  that instance. `corpus/accept/eq-deep-chain` and
+  `ord-deep-chain` are the floor.
 
 ### 2.4 The class set is part of the published interface
 

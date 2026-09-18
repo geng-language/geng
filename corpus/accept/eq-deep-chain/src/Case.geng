@@ -1,0 +1,90 @@
+module Case exposing (results)
+
+{-| `==` on a chain whose link holds its tail in a record, 100,000 deep.
+
+A derived `Eq` compares a constructor's record field by field, inline, and it
+used to take the fields alphabetically: `rest` before `value`, so the call that
+recurses into the tail sat under an `if` and was not a tail call. Two equal
+chains 10,000 deep raised `RangeError: Maximum call stack size exceeded`, where
+stock's `_Utils_eq`, a loop with a stack of its own, answers at 100,000
+(`warts.md` §3). The derived `eq` now compares the component that mentions the
+type being derived last, so the recursion is in tail position and the tail-call
+pass makes it a loop (D334). 100,000 is the floor D331 asks every backend to
+reach for this shape.
+
+The targets that leave the tail-call pass out still run out of stack here, as
+they do for `array-eq-large`, and say so in `divergence.txt`.
+-}
+
+
+type Chain
+    = End
+    | Link { rest : Chain, value : Int }
+
+
+{-| `n` links, the innermost first: its `value` is `innermost`, and every
+other link's is its distance from the outside.
+-}
+build : Int -> Int -> Chain
+build n innermost =
+    buildFrom n n innermost End
+
+
+buildFrom : Int -> Int -> Int -> Chain -> Chain
+buildFrom n i innermost acc =
+    if i == 0 then
+        acc
+
+    else
+        let
+            value =
+                if i == n then
+                    innermost
+
+                else
+                    i
+        in
+        buildFrom n (i - 1) innermost (Link { rest = acc, value = value })
+
+
+depth : Int
+depth =
+    100000
+
+
+chain : Chain
+chain =
+    build depth 0
+
+
+same : Chain
+same =
+    build depth 0
+
+
+innermostDiffers : Chain
+innermostDiffers =
+    build depth 1
+
+
+shorter : Chain
+shorter =
+    build (depth - 1) 0
+
+
+bool : Bool -> String
+bool b =
+    if b then
+        "True"
+
+    else
+        "False"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "== of two equal chains 100,000 deep", value = bool (chain == same) }
+    , { name = "== when only the innermost link differs", value = bool (chain == innermostDiffers) }
+    , { name = "== of different depths", value = bool (chain == shorter) }
+    , { name = "/= of two equal chains", value = bool (chain /= same) }
+    ]

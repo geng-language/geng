@@ -1,0 +1,89 @@
+module Case exposing (results)
+
+{-| `compare` on a chain whose link holds its tail in a record, 100,000 deep.
+
+A derived `compare` takes a record's fields alphabetically and a constructor's
+arguments in order, because §2.2 says that is the order, and the last
+component it looks at is its answer rather than a test, so a call there is a
+tail call. Here the tail is `rest` and the other field is `key`, so the
+recursion is last and the tail-call pass makes it a loop. That is the floor
+D331 sets for `Ord`: 100,000 deep when the recursive component is the last one
+§2.2 compares.
+
+A chain declared `{ rest : Chain, value : Int }` is not held to it. `rest` sorts
+first there, so `compare` recurses before it looks at `value`, and moving it
+would change which component decides the order (D334). `eq-deep-chain` is
+`==` on that shape, which *can* be reordered.
+-}
+
+
+type Chain
+    = End
+    | Link { key : Int, rest : Chain }
+
+
+{-| `n` links, the innermost first: its `key` is `innermost`, and every other
+link's is its distance from the outside.
+-}
+build : Int -> Int -> Chain
+build n innermost =
+    buildFrom n n innermost End
+
+
+buildFrom : Int -> Int -> Int -> Chain -> Chain
+buildFrom n i innermost acc =
+    if i == 0 then
+        acc
+
+    else
+        let
+            key =
+                if i == n then
+                    innermost
+
+                else
+                    i
+        in
+        buildFrom n (i - 1) innermost (Link { key = key, rest = acc })
+
+
+depth : Int
+depth =
+    100000
+
+
+chain : Chain
+chain =
+    build depth 0
+
+
+same : Chain
+same =
+    build depth 0
+
+
+innermostGreater : Chain
+innermostGreater =
+    build depth 1
+
+
+order : Order -> String
+order o =
+    when o is
+        LT ->
+            "LT"
+
+        EQ ->
+            "EQ"
+
+        GT ->
+            "GT"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "compare of two equal chains 100,000 deep", value = order (compare chain same) }
+    , { name = "compare when only the innermost key is greater", value = order (compare chain innermostGreater) }
+    , { name = "the same, the other way", value = order (compare innermostGreater chain) }
+    , { name = "compare with a chain one shorter", value = order (compare chain (build (depth - 1) 0)) }
+    ]
