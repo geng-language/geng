@@ -1579,7 +1579,11 @@ prints the same file. A host that stops agreeing fails a gate.
 `hello` grew 87 bytes, which is `_Crash_todo` (D335), emitted into every
 program as `_Record_update` is. The JSON encoder of a float-heavy document,
 11,511 ms against `Json.js`'s 305 at §BY10, is re-measured with the rest of
-`warts.md` §7's "after the seven".
+`warts.md` §7's "after the seven". It did not move: `Json.Value.number` calls
+`Ryu.decimal` itself and never reaches `String.shortestDigits`, which D340 did
+not route, so the encoder is 9,034 ms where `String.fromFloat` of the same
+floats is 1,899 (`warts.md` §7, "After the seven, measured"; registered in
+`open-items.md`).
 
 Gates: `run.py` 1,002 case-runs, 863 pass, 37 known divergences, 102 skips, no
 failures — `float-shortest-digits` passing on all five fork targets, the

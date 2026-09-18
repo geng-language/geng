@@ -130,7 +130,24 @@ rows =
     , { name = "decode text", rounds = 20, run = \_ -> okLength (D.decodeString (D.array D.string) text) }
     , { name = "encode text", rounds = 20, run = \_ -> String.count (E.encode 0 kText) }
     , { name = "equal text", rounds = 20, run = \_ -> okEqual kText aText }
+    , { name = "encode text unflattened", rounds = 20, run = \_ -> okNonEmpty (E.encode 0 kText) }
+    , { name = "count text", rounds = 20, run = \_ -> String.count text }
     ]
+
+
+{-| 1 for any text but the empty string. The `encode` rows count the text they
+are handed, which makes V8 flatten the rope `encode` built and then scan it for
+surrogate pairs; this row answers without reading the text, so the gap between
+it, `count text` and `encode text` is the encoder, the flattening and the count
+(`warts.md` §7, "After the seven, measured").
+-}
+okNonEmpty : String -> Int
+okNonEmpty s =
+    if String.isEmpty s then
+        0
+
+    else
+        1
 
 
 {-| Two values that are equal but not the same object, so that `==` walks both. -}

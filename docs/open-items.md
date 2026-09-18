@@ -4162,6 +4162,27 @@ referenced rather than repeated.
       host, a program printing a `Float` links no Ryu table (114,591 bytes to
       67,374), and `accept/float-shortest-digits` holds the host to Ryu over
       2,955 values, the 2,000 ties among them.*
+- [ ] **`Json.Encode.float` still prints with Ryu** (`warts.md` §7, "After
+      the seven, measured", 2026-09-18). D340 routed `String.fromFloat` through
+      `String.shortestDigits` and nothing else. `Json.Value.number`, which
+      `Json.Encode.float` writes through, calls `String.Ryu.decimal` itself and
+      lays out `JSON.stringify`'s form from its mantissa and exponent, so
+      encoding 200,000 floats is 9,034 ms against `Json.js`'s 290, where
+      `String.fromFloat` of the same floats is 1,899, and a program that
+      encodes a float links the Ryu tables. The likely change is
+      `Json.Value.number` over `shortestDigits`' `15e-7` form with its own
+      layout kept, which `String` would have to expose to `Json.Value`; it
+      wants a decision, because it is the one place D340's shape did not reach
+      and the layout differs from `fromFloat`'s (zero is `0` and not `0.0`,
+      `NaN` and the infinities are `null`).
+- [ ] **The JSON encoder answers a rope** (`warts.md` §7, "After the seven,
+      measured", 2026-09-18). The float-free text input encodes at 3.1×
+      `Json.js`; about half of that is V8 flattening the cons string
+      `encodeLoop` builds a piece at a time, paid by whatever reads the text
+      first, and the encoder alone is 1.8×, most of it `escapeRun`'s
+      codepoint-at-a-time scan. Collecting the pieces and joining once, and
+      scanning a clean run with a primitive, are the two directions; neither is
+      taken until a program is seen to pay.
 - [x] **Every `Int` comparison is a kernel call** (`m1b-json.md` §O12.6,
       2026-09-15). With the default passes, `a >= b` at `Int` compiles to
       `Basics.ge`'s specialization, which calls `Ord Int`'s `compare`, which is

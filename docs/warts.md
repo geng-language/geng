@@ -44,12 +44,12 @@ The ranked list first; the detail follows.
 
 | # | what | latest measurement | against | record | status |
 |---|---|---|---|---|---|
-| 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | was about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns — now **4.5×**, 319 ns | host `Number::toString` | `m1b-ryu.md` §Y16, §Y16.8, `m1b-json.md` §O4, D328, D340 | **built** (D340) |
+| 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | was about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns — now **4.5×**, 319 ns; but `Json.Encode.float` still runs Ryu, 31× `Json.js` on numbers | host `Number::toString` | `m1b-ryu.md` §Y16, §Y16.8, `m1b-json.md` §O4, D328, D340, §7 "After the seven, measured" | **built** for `fromFloat` and `inspect` (D340); the encoder missed it, registered |
 | 2 | `Int64` and `UInt64` arithmetic, as `BigInt` | **2.2×** on timestamp-shaped code; **22–33×** in tight loops | stock's float64, which is wrong past 2^53 | `representation.md` R2.1, D74, D329 | accepted, on new grounds |
 | 3 | sorting already-sorted input; `sortBy` | was **5.85×**; **6.48×** — now **0.54×**; **4.55×** | old kernel (TimSort) | `m1b-arr-prim.md` §AR17, D238, D330 | **fixed in part** (D330) |
 | 4 | every `Int` comparison is a kernel call | was: bypassing it took a JSON parse from 1,058 to 700 ms; now a `<` loop is 0.55× what it was and below stock | `i32_lt` written directly | `m1b-json.md` §O12.6, `m1b-classes.md` §G51, D333 | **fixed** (D333) |
-| 5 | Unicode string functions: `trim`, `words`, `toUpper` | **10–20×** | host | `m1b-str.md` §T16.2–§T19.3, U2 | accepted |
-| 6 | JSON parse on the fast path; the Geng parser | **1.9–2.7×**; 3.9–6.1× `JSON.parse` | old kernel | `m1b-json.md` §O21, §O15 | accepted |
+| 5 | Unicode string functions: `trim`, `words`, `toUpper` | was **10–20×** — now **4.8×**, **15×**, **6.9×** | host | `m1b-str.md` §T16.2–§T19.3, U2, §7 "After the seven, measured" | accepted |
+| 6 | JSON parse on the fast path; the Geng parser | **1.9–2.7×**; 3.8–5.6× `JSON.parse`, re-measured and unmoved | old kernel | `m1b-json.md` §O21, §O15, §7 "After the seven, measured" | accepted |
 | 7 | float `Bytes` reads and writes | **2.29×** decoding `f64` | old kernel (`DataView`) | `m1b-bytes-prim.md` §BY14, D232 | accepted |
 | 8 | `String.split`, `indices`, `toInt` | **about 2×**, 2×, 3× | old kernel | `m1b-str-prim.md` §Z10 | accepted |
 | 9 | building an `Array` in a loop (`initialize`, `reverse`, `map`) | **1.1–1.6×** | old kernel | `m1b-arr-prim.md` §AR16.2 | accepted |
@@ -82,7 +82,9 @@ backend (R5). On JavaScript it takes about 35 times as long as
   traffic around it, and the lowering has nothing left to shave (§Y16.1).
 - **Who pays.** Every `inspect` of a float and every `Json.Encode.float`. The
   JSON encoder is almost entirely this cost: 11,511 ms against `Json.js`'s 305
-  on a float-heavy input (§BY10).
+  on a float-heavy input (§BY10). *D340 did not reach the encoder:
+  `Json.Value.number` calls `Ryu.decimal` itself, and is 9,034 ms on that
+  input after the seven (§7, "After the seven, measured").*
 - **The fix is decided: D328** (`m1b-ryu.md` §Y16.6). A shortest-digits
   primitive, cut at digits-and-exponent so R5's layout stays in Geng, with the
   Ryu port kept as the portable implementation for backends with no host
@@ -267,9 +269,10 @@ body (D222) that walks `JSON.parse`'s answer into Geng values. `m1b-json.md`
 
 - **Parse.** The fast path is within 3–7% of `JSON.parse` plus building a tree
   on numbers and records.
-- **Encode is float printing** (§1.1). The text input has no floats and still
-  encodes at about 3× `JSON.stringify`, and nothing has been done about that
-  (§O12.6).
+- **Encode is float printing** (§1.1), and after D340 it still is, because the
+  encoder calls Ryu itself. The text input has no floats and still encodes at
+  about 3× `Json.js`; half of that is V8 flattening the rope the encoder builds
+  and the rest a codepoint-at-a-time scan (§7, "After the seven, measured").
 - **The fast path gives up** on:
   - an object whose first key is an array index;
   - keys that collide once made well formed (D228);
@@ -1003,14 +1006,116 @@ program printing only a `Float`; `inspect-floats` unchanged.*
 **After the seven,** re-measure §1 rows 5 and 6 (they were mostly `Ord Int`),
 and profile the float-free JSON encode once, since it has never been profiled
 and both item 1 and item 7 feed it. Record the numbers here; take no action
-from them without a decision.
+from them without a decision. *Done 2026-09-18; the next
+section is the record.*
+
+### After the seven, measured
+
+2026-09-18, the tree at `ee04314` (`core` at `51235d7`), node 22.23, a quiet
+machine (load 0.3). Nothing was changed in `core` on the strength of these
+numbers; the one finding that asks for work is registered, not done.
+
+**§1 row 5, the Unicode functions.** `bench/unicode-tables`, built with the
+default passes and with `--optimize`, each program run seven times interleaved
+with a bare `node -e 0` (21.3 ms at best), the best run less that startup,
+divided by the rounds. The host half is `bench/js_unicode.js` as it stands, one
+warm run timed in process.
+
+| call | §T17.2 (specialized) | now, default passes | now, `--optimize` | host | ratio |
+|---|---|---|---|---|---|
+| `trim` of a short padded line | 0.33 µs | 0.17 µs | **0.15 µs** | 0.032 µs | 4.8× |
+| `words` of a 1 KB paragraph | 85 µs | 53 µs | **50 µs** | 3.4 µs | 15× |
+| `toUpper` of a short word | 0.55 µs | 0.32 µs | **0.29 µs** | 0.042 µs | 6.9× |
+| `graphemeLength` of the paragraph | — | 43 µs | **40 µs** | 265 µs | 0.15× |
+| `graphemes` of a short clustered string | — | 0.92 µs | **0.82 µs** | 3.5 µs | 0.23× |
+| `graphemes` of the paragraph | — | — | 50 µs | — | — |
+
+Row 5 was "10–20×" and is 5–15×. Every program printed the host's check value.
+Most of the move is D333 (§G51.2 had the whole runs at 0.75–0.79×); the rest is
+between sessions and between the no-`--optimize` build §T17.2 measured and this
+one. What is left in `words` is no longer the table or `Ord Int`: a profile of
+the `--optimize` build puts 31% in `_Record_update`, 20% in `words`' `step`
+closure and 17% in `A2`, against 1% in `Unicode.Lookup`. That is `foldl`
+calling a curried `step` that rebuilds `{ done, current }` once per character
+(`String.words`, `core/src/String.geng`), which is a shape of `String`'s code
+and not the price of U2. It is recorded, not acted on; D161 stands.
+
+**§1 row 6, JSON parse.** `bench/json/built/run.sh`, medians of five, ms for 20
+rounds; the kernel column is `bench/json/opt`, `Json.js` at `997af27`.
+
+| input | row | `Json.js` | fast path | § O21 had | Geng parser only | `JSON.parse` |
+|---|---|---|---|---|---|---|
+| records 2.1 MB | parse | 142 | 378 (2.66×) | 397 | 684 (4.6×) | 148 |
+| | decode | 289 | 584 (2.02×) | 616 | 836 | — |
+| numbers 3.3 MB | parse | 172 | 319 (1.85×) | 340 | 661 (3.8×) | 175 |
+| | decode | 404 | 415 (1.03×) | — | 740 | — |
+| text 0.73 MB | parse | 18 | 36 (2.0×) | 40 | 107 (5.6×) | 19 |
+| | decode | 28 | 49 (1.75×) | — | 123 | — |
+
+Row 6 stands at 1.9–2.7×, and the Geng parser at 3.8–5.6× `JSON.parse`. That
+is what §G51.2 predicted, since `Json.Value` was already written over `i32_lt`
+before D333; the 5–10% against §O21 is between sessions. D222 stands.
+
+**The encode, and a hole in D340.** The same run:
+
+| row | `Json.js` | built | ratio | before D333 | after D333 |
+|---|---|---|---|---|---|
+| `String.fromFloat` of the 200,000 numbers | 12,649 | **1,899** | 0.15× | 11,508 | 9,521 |
+| encode numbers | 290 | **9,034** | 31× | 11,511 (§BY10) | 8,953 |
+| encode records | 164 | **2,076** | 12.7× | 2,866 (§BY10) | 2,091 |
+| encode text, no floats | 60 | **185** | 3.1× | 184 (§BY10) | — |
+
+`String.fromFloat` fell to a fifth, and **the encoder did not move with it**:
+`Json.Value.number`, which is what `Json.Encode.float` writes through, calls
+`String.Ryu.decimal` itself and lays out `JSON.stringify`'s form from Ryu's
+mantissa and exponent, so it never reaches `String.shortestDigits`. D340 routed
+`String.fromFloat` and nothing else; outside `String`, whose
+`shortestDigits` body is Ryu, `Json.Value.number` is the only caller of
+`Ryu.decimal`. Row 1 of §1 and §1.1's "who pays" said the encoder
+was covered; they now say it is not. A program that encodes a float still links
+the Ryu tables. `open-items.md` registers it.
+
+**The float-free encode, profiled for the first time.** The text input has no
+floats and is 3.1× `Json.js`. The benchmark row is `String.count (E.encode 0
+v)`, and two rows added to `bench/json/built/src/Bench.geng` split it (20
+rounds, three runs):
+
+| row | ms |
+|---|---|
+| `encode text`: encode, then count | 175–192 |
+| `encode text unflattened`: encode, then `String.isEmpty` | 71–77 |
+| `count text`: count the input, a flat string | 18–19 |
+| `Json.js`'s `encode text`, the same count included | 60 |
+
+- **Half the gap is the rope.** `encodeLoop` appends one piece at a time, so
+  its answer is a V8 cons string of every piece, and whatever reads it first
+  flattens it: here `String.count`, in a program the write to a stream.
+  Encode-then-count less encode-alone less the count is about **88 ms**, the
+  flattening; `JSON.stringify` hands back a flat string and pays none.
+- **The encoder alone is 1.8×.** `Json.js` less the same count is about 42 ms;
+  the unflattened encode is 71–77.
+- **Inside the encoder**, a profile of the unflattened row with V8's inlining
+  left on puts 71% of the time in `encodeLoop`, into which `escapeRun`'s
+  per-codepoint scan (`codeAt`, `primNext`, the three comparisons) is inlined,
+  18% in `encode`, and 9% in the `Array.foldr` that queues an array's items as
+  `Work`. The collector is not attributed to a row and was 0.9 s of a 3.3 s
+  run whose setup builds all three inputs.
+- **What this does not say.** The profile with inlining off is four times
+  slower and puts half its time in `Eq Int`, `Ord Int` and `Basics.lt`'s
+  specialization; those are what inlining removes, not what the optimized
+  encoder pays, so it is not the profile to read.
+
+Two directions follow, neither taken: collect the pieces and join them once, so
+the answer is flat when it leaves; and scan a string's clean run with a
+primitive rather than a codepoint at a time. Both are `Json.Value`'s own code.
+The decision is whether either is worth it before a program is seen to pay.
 
 ### Left alone, and why
 
 | what | why it waits |
 |---|---|
-| §1 row 5, Unicode functions | accepted (U2, D161); re-measure after item 1 |
-| §1 row 6, JSON parse | accepted (D222); the encode is item 7 plus a profile |
+| §1 row 5, Unicode functions | accepted (U2, D161); re-measured after the seven at 5–15×, and what is left of `words` is `String`'s fold, not the table |
+| §1 row 6, JSON parse | accepted (D222); re-measured after the seven, unmoved. The encode's float printing missed D340 and is registered |
 | §1 row 7, float `Bytes` | D232's condition, a profile of M2's backend, still stands; the fix if it comes is width primitives for the two float widths only |
 | §1 rows 8, 9 | accepted (D208, D236–D243); no row asks for an intrinsic |
 | §1 row 10, `Task.map2` | collector-shaped; no program in the tree has the shape |
