@@ -1,0 +1,47 @@
+module Test.Url.Builder exposing (tests)
+
+{-| `Url.Builder`'s documented examples, as tests. -}
+
+import Expect
+import Test exposing (Test, describe, test)
+import Url.Builder exposing (Root(..), absolute, crossOrigin, custom, int, relative, string, toQuery)
+
+
+tests : Test
+tests =
+    describe "Url.Builder"
+        [ describe "absolute"
+            [ builds (absolute [] []) "/"
+            , builds (absolute [ "packages", "elm", "core" ] []) "/packages/elm/core"
+            , builds (absolute [ "blog", String.fromInt 42 ] []) "/blog/42"
+            , builds (absolute [ "products" ] [ string "search" "hat", int "page" 2 ]) "/products?search=hat&page=2"
+            , builds (absolute [ "products" ] [ string "search" "coffee table" ]) "/products?search=coffee%20table"
+            ]
+        , describe "relative"
+            [ builds (relative [] []) ""
+            , builds (relative [ "elm", "core" ] []) "elm/core"
+            , builds (relative [ "blog", String.fromInt 42 ] []) "blog/42"
+            , builds (relative [ "products" ] [ string "search" "hat", int "page" 2 ]) "products?search=hat&page=2"
+            ]
+        , describe "crossOrigin"
+            [ builds (crossOrigin "https://example.com" [ "products" ] []) "https://example.com/products"
+            , builds (crossOrigin "https://example.com" [] []) "https://example.com/"
+            , builds (crossOrigin "https://example.com:8042" [ "over", "there" ] [ string "name" "ferret" ]) "https://example.com:8042/over/there?name=ferret"
+            ]
+        , describe "custom"
+            [ builds (custom Absolute [ "packages", "elm", "core", "latest", "String" ] [] (Just "length")) "/packages/elm/core/latest/String#length"
+            , builds (custom Relative [ "there" ] [ string "name" "ferret" ] Nothing) "there?name=ferret"
+            , builds (custom (CrossOrigin "https://example.com:8042") [ "over", "there" ] [ string "name" "ferret" ] (Just "nose")) "https://example.com:8042/over/there?name=ferret#nose"
+            ]
+        , describe "toQuery"
+            [ builds (toQuery [ string "search" "hat" ]) "?search=hat"
+            , builds (toQuery [ string "search" "coffee table" ]) "?search=coffee%20table"
+            , builds (toQuery [ string "search" "hat", int "page" 2 ]) "?search=hat&page=2"
+            , builds (toQuery []) ""
+            ]
+        ]
+
+
+builds : String -> String -> Test
+builds built expected =
+    test ("\"" ++ expected ++ "\"") <| \{} -> Expect.equal expected built

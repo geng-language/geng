@@ -349,6 +349,26 @@ own with warm caches, and took 55 s beside the other nine gates.
 ./harness/suites.py -s core -v
 ```
 
+## What the tests run: `coverage.py`
+
+`./harness/coverage.py` is a survey, not a gate (`docs/m1b-test.md` §TS9). It
+builds every accept case, on `geng-hs` and on `geng-hs-bodies`, and every
+suite in `suites.py` but toml-test's with `--sourcemaps`, runs each under
+`NODE_V8_COVERAGE`, and joins the counts with `gren-coverage-node`
+(`vendor/gilramir`, on its `geng` branch) against every function and branch in
+nine packages. `core-wire` is measured through `wire.py`'s codec program, over
+the files the last `wire.py` run left, so run `wire.py` first. It writes
+`harness/coverage/REPORT.txt`, which is committed and records states rather than
+counts, and `.harness-work/coverage/merged.json`, which the tool renders:
+
+```bash
+./harness/coverage.py -j 4              # about 5 minutes
+./harness/coverage.py -f json --no-suites
+node .harness-work/coverage/tool/app render text .harness-work/coverage/merged.json --module Set
+```
+
+Run it by itself: `suites.py`'s timing tests are among what it runs.
+
 ## Running the gates together
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'

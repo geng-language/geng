@@ -1,0 +1,184 @@
+module Test.Url.Parser exposing (tests)
+
+{-| `Url.Parser`'s and `Url.Parser.Query`'s documented examples, as tests, each
+parsing a URL on `https://example.com` with the path and query shown. The docs'
+`Comment String Int` is a record here, since a variant takes one argument.
+-}
+
+import Dict
+import Expect
+import Test exposing (Test, describe, test)
+import Url exposing (Url)
+import Url.Parser as P exposing (Parser, int, oneOf, s, slash, string, top)
+import Url.Parser.Query as Query
+
+
+type Route
+    = Topic String
+    | Blog Int
+    | User String
+    | Comment { user : String, id : Int }
+
+
+type BlogRoute
+    = Overview
+    | Post Int
+
+
+type Search
+    = Found (Maybe String)
+    | Numbered Int
+
+
+tests : Test
+tests =
+    describe "Url.Parser"
+        [ describe "string"
+            [ parses string "/alice/" (Just "alice")
+            , parses string "/bob" (Just "bob")
+            , parses string "/42/" (Just "42")
+            , parses string "/" Nothing
+            ]
+        , describe "int"
+            [ parses int "/alice/" Nothing
+            , parses int "/42/" (Just 42)
+            , parses int "/" Nothing
+            ]
+        , describe "s and slash"
+            [ parses (slash (s "blog") int) "/blog/35/" (Just 35)
+            , parses (slash (s "blog") int) "/blog/42" (Just 42)
+            , parses (slash (s "blog") int) "/blog/" Nothing
+            , parses (slash (s "blog") int) "/42/" Nothing
+            , parses (slash (s "blog") int) "/tree/42" Nothing
+            , parses (slash (s "search") string) "/search/wolf/" (Just "wolf")
+            , parses (slash (s "search") string) "/wolf/" Nothing
+            ]
+        , describe "map"
+            [ parses (P.map (\user id -> { user = user, id = id }) (slash (s "user") (slash string (slash (s "comment") int)))) "/user/bob/comment/42" (Just { user = "bob", id = 42 })
+            , parses (P.map (\user id -> { user = user, id = id }) (slash (s "user") (slash string (slash (s "comment") int)))) "/user/sam/" Nothing
+            ]
+        , describe "oneOf"
+            [ parses route "/topic/wolf" (Just (Topic "wolf"))
+            , parses route "/topic/" Nothing
+            , parses route "/blog/42" (Just (Blog 42))
+            , parses route "/blog/wolf" Nothing
+            , parses route "/user/sam/" (Just (User "sam"))
+            , parses route "/user/bob/comment/42" (Just (Comment { user = "bob", id = 42 }))
+            , parses route "/user/tom/comment/35" (Just (Comment { user = "tom", id = 35 }))
+            , parses route "/user/" Nothing
+            ]
+        , describe "top"
+            [ parses blog "/blog/" (Just Overview)
+            , parses blog "/blog/post/42" (Just (Post 42))
+            ]
+        , describe "questionMark"
+            [ parses search "/blog/" (Just (Found Nothing))
+            , parses search "/blog/?q=wolf" (Just (Found (Just "wolf")))
+            , parses search "/blog/wolf" Nothing
+            , parses search "/blog/42" (Just (Numbered 42))
+            , parses search "/blog/42?q=wolf" (Just (Numbered 42))
+            , parses search "/blog/42/wolf" Nothing
+            ]
+        , describe "fragment"
+            [ parses docs "/List/map" Nothing
+            , parses docs "/List/#map" (Just { page = "List", section = Just "map" })
+            , parses docs "/List#map" (Just { page = "List", section = Just "map" })
+            , parses docs "/List#" (Just { page = "List", section = Just "" })
+            , parses docs "/List" (Just { page = "List", section = Nothing })
+            , parses docs "/" Nothing
+            ]
+        , describe "custom"
+            [ parses css "/style.css" (Just "style.css")
+            , parses css "/style.js" Nothing
+            ]
+        , describe "Query"
+            [ query (Query.string "search") "?search=cats" (Just "cats")
+            , query (Query.string "search") "?search=42" (Just "42")
+            , query (Query.string "search") "?branch=left" Nothing
+            , query (Query.string "search") "?search=cats&search=dogs" Nothing
+            , query (Query.string "search") "?search=coffee%20table" (Just "coffee table")
+            , query (Query.int "page") "?page=2" (Just 2)
+            , query (Query.int "page") "?page=two" Nothing
+            , query (Query.int "page") "?page=2&page=3" Nothing
+            , query debug "?debug=true" (Just True)
+            , query debug "?debug=false" (Just False)
+            , query debug "?debug=1" Nothing
+            , query debug "?true=true" Nothing
+            , query debug "?debug=true&debug=true" Nothing
+            , query posts "?post=2" [ 2 ]
+            , query posts "?post=2&post=7" [ 2, 7 ]
+            , query posts "?post=2&post=x" [ 2 ]
+            , query posts "?hats=2" []
+            , query (Query.map2 (\a b -> { a = a, b = b }) (Query.string "a") (Query.int "b")) "?b=3&a=x" { a = Just "x", b = Just 3 }
+            , query (Query.map (Maybe.withDefault 0) (Query.int "n")) "?m=1" 0
+            ]
+        ]
+
+
+route : Parser (Route -> a) a
+route =
+    oneOf
+        [ P.map Topic (slash (s "topic") string)
+        , P.map Blog (slash (s "blog") int)
+        , P.map User (slash (s "user") string)
+        , P.map (\user id -> Comment { user = user, id = id }) (slash (s "user") (slash string (slash (s "comment") int)))
+        ]
+
+
+blog : Parser (BlogRoute -> a) a
+blog =
+    slash (s "blog")
+        (oneOf
+            [ P.map Overview top
+            , P.map Post (slash (s "post") int)
+            ]
+        )
+
+
+search : Parser (Search -> a) a
+search =
+    oneOf
+        [ P.map Found (P.questionMark (s "blog") (Query.string "q"))
+        , P.map Numbered (slash (s "blog") int)
+        ]
+
+
+docs : Parser ({ page : String, section : Maybe String } -> a) a
+docs =
+    P.map (\page section -> { page = page, section = section }) (slash string (P.fragment identity))
+
+
+css : Parser (String -> a) a
+css =
+    P.custom "CSS_FILE" <| \segment ->
+        if String.endsWith ".css" segment then
+            Just segment
+
+        else
+            Nothing
+
+
+debug : Query.Parser (Maybe Bool)
+debug =
+    Query.enum "debug" (Dict.empty |> Dict.set "true" True |> Dict.set "false" False)
+
+
+posts : Query.Parser (Array Int)
+posts =
+    Query.custom "post" (Array.mapAndKeepJust String.toInt)
+
+
+at : String -> Url
+at pathAndQuery =
+    Url.fromString ("https://example.com" ++ pathAndQuery)
+        |> Maybe.withDefault { protocol = Url.Https, host = "", port_ = Nothing, path = "", query = Nothing, fragment = Nothing }
+
+
+parses : (Eq a, Inspect a) => Parser (a -> a) a -> String -> Maybe a -> Test
+parses parser pathAndQuery expected =
+    test pathAndQuery <| \{} -> Expect.equal expected (P.parse parser (at pathAndQuery))
+
+
+query : (Eq a, Inspect a) => Query.Parser a -> String -> a -> Test
+query parser pathAndQuery expected =
+    test pathAndQuery <| \{} -> Expect.equal (Just expected) (P.parse (P.query parser) (at ("/" ++ pathAndQuery)))

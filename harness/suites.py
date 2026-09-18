@@ -77,7 +77,7 @@ class Suite:
 # with "OK — N passed" or "FAILED — N passed, N failed, N errored"; toml-test
 # with a line per kind; `node --test` with "# pass N" and "# fail N".
 SUITES = [
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 731, "failed": 0})]),
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 805, "failed": 0})]),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
@@ -102,6 +102,7 @@ SUITES = [
         [Run("Main", {"passed": 10, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
     ),
+    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})]),
     Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",

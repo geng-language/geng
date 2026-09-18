@@ -4586,6 +4586,24 @@ The next session starts here.
       but for X20's driver seam, which is M2's first commits. Ticked
       2026-09-18.*
 
+### What the coverage survey left — 2026-09-18
+
+`m1b-test.md` §TS9.5. `harness/coverage.py` is rerun before M2's backend is held
+to the corpus, and these are what it found that a test does not answer.
+
+- [ ] **Delete `core`'s dead code.** `Json.Value.foldHost` is exposed, with
+      `foldLoop`, `take`, `toArray` and the `Visit` and `Built` types behind it,
+      and its only callers, `Platform.js` and `Sqlite.js`, are gone (§SO19,
+      §SO24). `Maybe.isJust` is private and nothing calls it. The deletion moves
+      `core-golden`'s dependency Core, so it is a checkpoint of its own.
+- [ ] **`url.percentEncode` has no Geng body.** It is `@externPure(js, …)` and
+      nothing else, so the BEAM backend owes it an implementation, or `url`
+      owes it a body that `geng-hs-bodies` would then hold to the host's.
+- [ ] **`core-wire`'s refusals no malformed file reaches.** Five in
+      `Geng.Core.Wire` (`each`, `ascending`, `compareArrays`, `qualKey`,
+      `content`) and an unrecognized `MainKind` and `ExternLanguage` are never
+      taken; `wire.py`'s malformed table could gain a file for each.
+
 ### M2 — the BEAM survey
 
 M2 opens only after the final pre-M2 review session above. It starts the way M1b's pieces did: a survey document that measures before the

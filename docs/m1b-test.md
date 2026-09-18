@@ -687,6 +687,111 @@ branches.
 Indexing every package the fork builds is what found §TS8.4's two refusals.
 That check is now `fmt.py`'s (`m1a-fmt.md` §F13).
 
+### TS9.2 · The survey
+
+`harness/coverage.py` is the survey. It is not a gate, since a percentage is a
+vibe and §8 asks for answers, not scores. It measures nine packages: `core`,
+`node`, this repository's `url`, `stream`, `crypto`, `protobuf` and `core-wire`,
+and the compiler's `compiler-common` and `compiler-node`. They are measured
+against every accept case, built and run twice, and every suite in `suites.py`
+but toml-test's, which starts a node process per file. `core-wire`, which no
+case imports, is measured through `wire.py`'s codec program over the 702
+distinct `.corepb` files `wire.py` leaves. The joins are merged region by
+region, and `harness/coverage/REPORT.txt` is the committed result: per package,
+four counts for functions and for branches, and per module the top-level
+definitions nothing ran. It records states, not counts, and two runs with
+the gates between them wrote the same bytes.
+
+**The corpus runs on two targets, and it has to.** On `geng-hs` alone, the digit
+loop of `String.Ryu` (`decimal`, `shortest`, `mulShift`, `umul128`) was
+eliminated in every program. D328 took shortest digits off JavaScript's path,
+so nothing JavaScript runs reaches the code the BEAM backend will print every
+`Float` with. `geng-hs-bodies` compiles each extern's Geng body, which is what a
+backend without a host implementation runs, and it runs Ryu across the whole
+corpus (`m1b-ryu.md` §Y16, step 4). Measuring both is the M2 question exactly.
+It took `core` from 1,029 functions run to 1,072, and `core-wire` from 0, before
+its program was measured, to all 232.
+
+Before and after the tests of §TS9.3, 272 programs:
+
+| package | functions | run before | run after | branches | run before | run after |
+|---|---|---|---|---|---|---|
+| `core` | 1,126 | 1,072 | **1,115** | 1,365 | 1,157 | **1,175** |
+| `url` | 52 | 9 | **46** | 69 | 14 | **53** |
+| `core-wire` | 232 | 232 | 232 | 516 | 348 | 348 |
+| `protobuf` | 154 | 154 | 154 | 269 | 215 | 215 |
+| `crypto` | 161 | 160 | 160 | 70 | 45 | 45 |
+| `stream` | 36 | 34 | 34 | 13 | 10 | 10 |
+| `node` | 213 | 165 | 165 | 167 | 76 | 76 |
+| `compiler-common` | 287 | 246 | 246 | 396 | 175 | 175 |
+| `compiler-node` | 200 | 103 | 103 | 297 | 109 | 109 |
+
+### TS9.3 · The tests written from it
+
+- **`core`, 74 tests** in its own suite, 731 to 805, and also under
+  `--optimize`. `Set`'s `first`, `last`, `findFirst`, `findLast`, `any`, `all`
+  and `mapAndKeepJust`. `Result`'s `hasValue`, `checkValue` and
+  `withDefaultLazy`. `Array.indexedFoldr`. A new `Test.Random` for `constant`,
+  `uniform`, `pair`, `map2`, `map3`, `andMap`, `andThen` and `lazy`, as
+  properties over a few hundred draws from a fixed seed, never recorded
+  numbers. A new `Test.Time` for `toMonth` across 2024, at a leap day's last
+  millisecond and before 1970, and for `milliseconds`. A new
+  `Test.SizedIntegers` for `Int16.toFloat` and `UInt8.toFloat` at their ends and
+  `UInt64`'s checked conversions at `Int`'s. A new
+  `Test.String.ParserCombinators` for `andThen`, `lazy` (a recursive parser),
+  `backtrackable` and `commit`, `mapChompedString`, `getSource`, `sequence`
+  under each trailing rule, and `Advanced.setPayload`.
+- **`url`, 105 tests**, `packages/url/tests`, a new suite. Upstream
+  `gren-lang/url` has none. They are the modules' own documented examples:
+  `fromString` and what it refuses, `toString` round trips, `percentEncode` and
+  `percentDecode`, every `Url.Builder` example, and every `Url.Parser` and
+  `Url.Parser.Query` example. The examples are Elm's and do not compile as
+  written (tuples, `Dict.fromArray`, `Array.filterMap`, a two-argument
+  variant), so the tests are their compiled form, and the docs are left as
+  upstream wrote them.
+
+What is left of `core` is three things, none a missing test. `Debug.log` and
+`Debug.todo` are lowered specially and never reach a source map. `Maybe.isJust`
+is private and nothing calls it. `Json.Value.foldHost`, with its three helpers,
+is exposed, and its only callers were `Platform.js` and `Sqlite.js`, both
+deleted (§SO19, §SO24). `url`'s six are `Query.map3` to `map8`.
+
+### TS9.4 · Two defects in the tool, found by measuring suites
+
+`gren-coverage.js` took a script as the app's when its URL *contained* the
+app's file name, and when a program ran more than once, as a suite's
+integration script runs its app, it kept one process's count per range, the
+last it read. That could report as never run a region another process ran. It
+now takes the script whose URL is the app's own file URL, and sums a range's
+counts across processes. On a single process the numbers do not move, which
+`gren-toml`'s run confirmed: 394 of 416 functions and 548 of 712 branches, as in
+§TS9.1.
+
+Two servers, `http-server`'s and `websocket`'s, were stopped by their scripts
+with SIGTERM, and node writes V8 coverage only on an exit. Each now listens for
+SIGTERM on the `Source` it reads and exits.
+
+### TS9.5 · What the survey leaves open
+
+- **`Json.Value.foldHost` and `Maybe.isJust` are dead code** in `core`.
+  Deleting them moves `core-golden`'s dependency Core, so it is registered
+  (`open-items.md`) rather than done in passing.
+- **`compiler-node`'s `Lock`, `Backend`, `Package` and most of `Outline`** run
+  only inside the compiler's front end, which `resolve.py` drives and this does
+  not measure. Its 43 absent functions are that.
+- **`core-wire` never takes 62 branches.** Ten are in `Geng.Core.Wire`: five
+  refusals no malformed file reaches, an unrecognized `MainKind` and
+  `ExternLanguage`, and `ETyLam` and `ETyApp`, which no corpus program's Core
+  contains (`wire/COVERAGE.txt`, held by `WireSpec.hs`). The other 52 are in
+  the generated `Geng.Core.V6`.
+- **`url.percentEncode` has no Geng body.** It is JavaScript only, so it is a
+  kernel name the BEAM backend owes.
+
+### TS9.6 · Gates
+
+10 of 10 in 1,458 s, `suites` 20 of 20: `core` 805, `url` 105. `run.py`: 909
+pass, 33 diverge, 114 skip. The other gates did not move.
+
 ## TS10 · The rest of upstream's runners: `node`, `core/integration_tests`, `gren-argparse`
 
 What §TS8 left of `open-items.md`'s runner item, ported the same way and held
