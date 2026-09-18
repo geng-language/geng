@@ -9,6 +9,17 @@ the task, after one line has been written, and the line is the case's
 
 Stock Gren has no task `main`, and exits 0 from a crash it catches while a
 program starts (`compiler#385`).
+
+**This is node's case, and it says so** (`"requires": ["node"]`, D347). Running
+out of stack is a resource limit, which D331 leaves to the platform: the first
+line of stderr is V8's `RangeError`, and a BEAM process has no stack to exhaust,
+so there it grows its heap instead of crashing. What it pins that nothing else
+does is that a *host* exception inside `main`, one no Geng crash raised, still
+ends the program with status 1 on node. The portable claim, that a crash in
+`main` exits 1 with what was written before it kept, is `accept/debug-todo`'s,
+since `Debug.todo` is the one crash every backend has. `warts.md` X22 first
+proposed rebasing this case on `Debug.todo`; that would have made it
+`debug-todo` again.
 -}
 
 import Console

@@ -407,6 +407,18 @@ def devbox_bin() -> Path:
     return REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
 
+# What running under node gives every JavaScript target, stock's included
+# (warts.md X22, D347). The corpus used to assume these; a case needing one
+# now says so, so that a target without it skips the case instead of
+# failing it at D320's gate or on a message only V8 writes.
+#
+#   node    the `node` package, and node and V8 themselves: a stack limit
+#           that ends in V8's `RangeError`
+#   stream  the `stream` package, whose externs are JavaScript only
+#   crypto  the `crypto` package, the same
+PLATFORM = {"node", "stream", "crypto"}
+
+
 class GrenJsTarget(Target):
     """A `gren`-compatible compiler emitting JS, run under node."""
 
@@ -466,7 +478,7 @@ class StockGren(GrenJsTarget):
         super().__init__(
             name="stock-gren",
             description="published gren 0.6.6 (devbox) -> JS -> node",
-            features=set(),
+            features=set(PLATFORM),
             extension="gren",
         )
 
@@ -538,7 +550,8 @@ class GengHaskell(GrenJsTarget):
             # not build (`m1b-protobuf.md` §Q13).
             # `bytes-decode-reason` is D187's `Bytes.Decode.failWith` and
             # `decodeWithReason` (§Q16), which are the fork's `core` only.
-            features={
+            features=PLATFORM
+            | {
                 "task-bracket",
                 "task-race",
                 "classes",
@@ -553,6 +566,10 @@ class GengHaskell(GrenJsTarget):
                 "protobuf-runtime",
                 "bytes-decode-reason",
                 "extern",
+                # An extern implemented in JavaScript: a case that ships
+                # `src/Ext/*.js`, or is about the `js` row's own rules (D347).
+                # `extern` alone is the attribute, which every backend has.
+                "extern-js",
                 "filehandle-metadata",
                 "crypto-unreleased",
                 # D71's mailbox, which replaces `Platform.Sub`. Only the fork

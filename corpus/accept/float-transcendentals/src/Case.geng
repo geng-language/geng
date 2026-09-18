@@ -1,0 +1,28 @@
+module Case exposing (results)
+
+{-| `Float`'s `^`, `logBase` and the trigonometric functions: what is left of
+`core`'s kernel besides `Debug.log`.
+
+They were rows of `accept/prim-coverage` until D347. That case exists to catch a
+backend missing a group of primitives, and these are not primitives: A9 keeps
+them out of `Core.Prim` because V8, glibc, musl and Erlang disagree in the last
+bits, and makes each a Geng port of fdlibm instead. Until that port lands they
+are kernel JavaScript, so a second backend records this case as a divergence,
+and `prim-coverage` stays a case it can pass.
+
+The inputs are ones where every libm gives the same double, so the expected
+values are not V8's but anyone's. A9's port is what will make the rest of the
+domain agree.
+-}
+
+import Math
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Float ^", value = inspect (2.0 ^ 0.5) }
+    , { name = "logBase", value = inspect [ Math.logBase 2 8, Math.logBase 10 1000 ] }
+    , { name = "cos sin tan", value = inspect [ Math.cos 0, Math.sin 0, Math.tan 0 ] }
+    , { name = "acos asin atan", value = inspect [ Math.acos 1, Math.asin 0, Math.atan 0 ] }
+    , { name = "atan2", value = inspect (Math.atan2 1 1) }
+    ]

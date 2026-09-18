@@ -4519,11 +4519,15 @@ The next session starts here.
       and `&&`/`||` now short-circuit in Core rather than in the JavaScript
       backend alone, which the review had not seen. `i32_clz` is D345
       (§H18.7), and `Bitwise.js` is deleted. Ticked 2026-09-18.*
-- [ ] **Take JavaScript out of the corpus's pins** (X22): the kernel rows out
+- [x] **Take JavaScript out of the corpus's pins** (X22): the kernel rows out
       of `prim-coverage` into a case of their own; `main-crash-exit-status`
       rebased on `Debug.todo`; a per-target `stderr-first-line`, as `exit` has;
       a platform entry in the `requires` vocabulary for the seven cases that
       import `node`, `crypto` or `stream`.
+      *D347 (`warts.md` X22), 2026-09-18: the transcendentals are their own
+      case; `main-crash-exit-status` requires `node` rather than being rebased,
+      since rebased it would be `debug-todo`; `extern-js`, `node`, `stream` and
+      `crypto` join the vocabulary, required by 30 cases.*
 - [ ] **D342, narrow integer types** (`arithmetic.md` A12): the brief
       `docs/m1b-narrow-int.md` first, then the build, before the BEAM backend
       writes its primitive table.

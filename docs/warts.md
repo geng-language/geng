@@ -1232,6 +1232,42 @@ one.**
   fails them at D320's gate rather than skipping them. The feature vocabulary
   needs a platform entry.
 
+*Built as D347, 2026-09-18, and two of the four differently from the above.*
+- *`prim-coverage`'s `Float ^` and transcendental rows are
+  `accept/float-transcendentals`, whose inputs are ones every libm agrees on.
+  `prim-coverage` calls primitives and Geng only; its "Float math" row is
+  `abs` and `sqrt`. It still links `Basics.pow` without calling it, as 16
+  cases do: `pow` is `Num`'s method, so `Num Float`'s instance record names
+  `powFloat`. A backend owes `pow` to any program doing `Float` arithmetic
+  until A9 makes it Geng.*
+- *`main-crash-exit-status` is **not** rebased on `Debug.todo`. Rebased, it
+  would be `accept/debug-todo` over again: the same write and the same crash
+  inside `Task.map`, ending with status 1. What it pins that nothing else does
+  is a host exception ending `main` with status 1, and D331 makes a stack limit
+  the platform's. So it requires `node`, and `debug-todo` takes the portable
+  claim (P8, P9).*
+- *`ffi-arity-mismatch` needs no per-target `stderr-first-line`. Its subject is
+  a JavaScript implementation's arity, checked when `src/Ext/Arity.js` loads,
+  and a backend with another extern language cannot run it at all; the same case
+  for Erlang would be a case with an `.erl` file. The fault was the vocabulary:
+  `extern` said "compiled for JavaScript" and was all eleven accept cases
+  shipping `src/Ext/*.js` asked for. They, and five rejects about the `js`
+  row's own rules, require `extern-js` now, and `extern` is the attribute every
+  backend has.*
+- *The platform entries are `node`, `stream` and `crypto`, one per package whose
+  externs are JavaScript only, declared by both JavaScript targets. Fifteen
+  cases require one, not seven: seven had no `requires` at all, and eight more
+  had other features and no platform.*
+
+*A BEAM target declaring none of the four skips 30 cases and reports them as
+skips, where it would have failed them.*
+
+*Gates: 10 of 10 in 1,276 s. `run.py` 1,026 case-runs, 884 pass, 37 known
+divergences, 105 skips: the new case's six runs, stock skipping it for
+`inspect`; no other result moved, since every target here declares the new
+features. `core-golden` adds the case and moves `prim-coverage` and
+`debug-todo`, whose pinned line is now 37.*
+
 **X23 · D263 is node's event loop.** A stalled `main` exits 1 because node
 fires `beforeExit`, and `accept/main-stalled-exit-status` pins it. `ffi.md` F4
 defines the rule for the `os` runtime as a one-process scheduler whose queue
