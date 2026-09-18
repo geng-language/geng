@@ -1506,3 +1506,84 @@ and §Y16.3's comparison are the whole argument for D328, and the ratio moved by
 a factor of three between two node versions while this section was being
 written. A decision whose numbers cannot be re-run on the next engine is not
 one this repository can keep.
+
+### Y16.8 · D328 built — and D340, its shape
+
+Done 2026-09-18, as `warts.md` §7 item 7 (D332). All five of §Y16.7's steps,
+with one change to what step 2 said, which is D340.
+
+**Step 1, the signature.** The three shapes, each wired to the compiled
+`core`'s own `place` and checked against `String.fromFloat` on 400,000 values
+before it was timed (`bench/ryu/signature.js`; the Geng half of the third is
+`bench/ryu/src/Signature.geng`), best of seven, three runs:
+
+| shape | ns a float |
+|---|---|
+| one primitive answering `{ digits, exponent }` | 281–286 |
+| **one answering `15e-7`, which Geng splits** | **308–337** |
+| two primitives, each computing the digits | 356–362 |
+
+The record is 10–20% faster, and was not taken. A backend would have to build
+a Geng record in its own lowering, and under `--optimize` a record's fields are
+renamed, so the backend-built value would name Geng's field names the way D254
+forbids a primitive to name a constructor, and the way an emitted helper naming
+a Geng value is a latent bug. C13 has no primitive answering a record, and this
+is not the case to start one for. The string is `Float -> String`, which every
+backend can answer and none can get wrong by renaming.
+
+**D340: the "primitive" is an `@externPure` with a Geng body, not a C13
+code.** §Y16.6 said the digits come from a primitive and that a backend with no
+host shortest printer uses `String.Ryu.decimal`. A C13 primitive cannot say
+that — a primitive has no body, and a backend that wanted Ryu would have to
+name a Geng function from its lowering. An `@externPure` with a Geng body says
+exactly it, and D338 has just made that the rule for `core`: `String.shortestDigits
+: Float -> String` is `@externPure(js, "String", "shortestDigits")`, its
+JavaScript is `Math.abs(x).toExponential()` with the point and the plus sign
+dropped (`src/Ext/String.js`), and its body is Ryu. So:
+
+- Every backend without a `js` row compiles the body: C at M3 and WasmGC at M5
+  get Ryu with nothing to wire, and so does the BEAM until it writes an
+  `erlang` row over `float_to_list(X, [short])`, which §Y15 found agrees on
+  every digit.
+- The `geng-hs-bodies` target compiles the body on JavaScript, so every corpus
+  case that prints a float is already a differential between the host and Ryu.
+- No `Core.Prim` code, no wire change, and nothing for `accept/prim-coverage`
+  to learn.
+- The extern boundary costs nothing measurable: the shape estimate was 308–337
+  ns, and the built function is 319.
+
+**Step 3.** `String.fromFloat` splits `shortestDigits`' answer at the `e` and
+hands the parts to `place`, which is untouched, as is every line of R5's
+layout. `String.Ryu` stays, reached by `fromFloat32` on every backend and by
+`shortestDigits`' body.
+
+**Step 4, the differential.** `corpus/accept/float-shortest-digits` prints
+2,955 values: the 2,000 ties §Y16.2 found, given by their bits; every power of
+ten from `1e-323` to `1e308`; `i / 7` for 1 to 300; and the edges. Its
+`expected.txt` was printed by `geng-hs-bodies` — Ryu — and `geng-hs`, the host,
+prints the same file. A host that stops agreeing fails a gate.
+`corpus/accept/inspect-floats` did not move.
+
+**Step 5, re-measured.** `bench/ryu/built.js` and `size.sh`, node 22.23.2:
+
+| | before (§Y16.1, §Y16.5) | D328 built |
+|---|---|---|
+| `String.fromFloat` | 2,633 ns; 2,210 after D333 | **319 ns** |
+| against the portable path (the same program, Geng bodies) | — | **7.2×** faster |
+| against the host's `String(x)` | 35× | **4.5×** |
+| `hello` | 48,632 bytes | 48,719 |
+| a program printing a `Float` | 114,591 bytes | **67,374**, no Ryu table |
+| what printing a `Float` costs | 65,959 bytes | **18,655** |
+| a program printing a `Float32` | 101,662 bytes | 100,011, two tables |
+
+`hello` grew 87 bytes, which is `_Crash_todo` (D335), emitted into every
+program as `_Record_update` is. The JSON encoder of a float-heavy document,
+11,511 ms against `Json.js`'s 305 at §BY10, is re-measured with the rest of
+`warts.md` §7's "after the seven".
+
+Gates: `run.py` 1,002 case-runs, 863 pass, 37 known divergences, 102 skips, no
+failures — `float-shortest-digits` passing on all five fork targets, the
+bodies target among them. `core-golden` moved 22 links, each by one extern,
+`String.shortestDigits`, and the bindings and fields Ryu took with it; `fmt`
+changed no Core; `wire`, `cache`, `repl`, `spike`, `proto`, `resolve` and
+`suites` unmoved.

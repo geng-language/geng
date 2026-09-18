@@ -1,6 +1,6 @@
 // §Y16.1 -- where `String.fromFloat`'s microseconds go, measured on the
 // compiled `core` rather than on a transcription of it. Run `export.sh` first.
-const L = require("./PrintFloat.lib.js");
+const L = require("./PrintFloatRyu.lib.js");
 
 const N = 400000, xs = [];
 for (let i = 1; i <= N; i++) xs.push(i / 7);

@@ -17,7 +17,9 @@ than a JavaScript port of the algorithm.
 | `gecko.html` | the same ties through SpiderMonkey | §Y16.2 |
 | `primitive.js` | what a shortest-digits primitive is worth, cut at digits-and-exponent (D328) and at the finished string (rejected) | §Y16.3 |
 | `float32.js` | whether the host has a *single's* shortest digits | §Y16.4 |
-| `size.sh` | the three programs' bytes, and which tables each carries | §Y16.5 |
+| `size.sh` | the three programs' bytes, and which tables each carries | §Y16.5, §Y16.8 |
+| `signature.js` | the three signatures D328 left open — a record, two primitives, one normalized string Geng splits — each wired to the compiled `place` and `Signature.viaNormalized` | §Y16.8 |
+| `built.js` | D328 as built: `String.fromFloat` over the host's digits against the same program compiled with its Geng body | §Y16.8 |
 
 ## Running it
 
@@ -32,13 +34,16 @@ export GENG_BIN=$PWD/vendor/gren-lang/compiler/geng
 APP=$PWD/vendor/gren-lang/compiler/app
 
 cd bench/ryu
-for m in Hello PrintFloat PrintFloat32; do node $APP make $m --optimize --output=$m.js; done
+for m in Hello PrintFloat PrintFloat32 Signature; do node $APP make $m --optimize --output=$m.js; done
+GENG_EXTERN_BODIES=1 node $APP make PrintFloat --optimize --output=PrintFloatRyu.js
 ./export.sh          # §Y12.4's trick: make the compiled core callable
 
 node cost.js
 node umul128.js
 node agree.js        # writes ties.js
 node primitive.js
+node signature.js    # §Y16.8
+node built.js        # §Y16.8
 node float32.js      # a 1,069,281-pattern sweep; about a minute
 ./size.sh
 ```
@@ -72,3 +77,18 @@ firefox --headless --no-remote --profile "$profile" "file://$PWD/gecko.html" 2>&
   **0.196%** of singles — every one a tie — and is only 1.2× faster.
 - `Hello` links **no** Ryu symbol and no table; printing a `Float` costs
   **65,959 bytes**, 26,965 of them tables.
+
+## What they said once D328 was built, 2026-09-18
+
+`core` with `String.shortestDigits` (§Y16.8), node 22.23.2. `PrintFloat` prints
+through the host and links no Ryu, so `cost.js`, `primitive.js`, `agree.js` and
+`signature.js` read `PrintFloatRyu`, the same program compiled with its Geng
+bodies, which is the path every backend without a `js` row runs.
+
+- Of the three signatures, the record is 281–286 ns, one normalized string
+  split in Geng 308–337, two primitives 356–362; the string was taken.
+- `String.fromFloat` is **319 ns** against the portable path's 2,302: **7.2×**,
+  and 4.5× the host's 70.
+- `hello` is 48,719 bytes, a program printing a `Float` **67,374** with no Ryu
+  table, one printing a `Float32` 100,011 with two.
+

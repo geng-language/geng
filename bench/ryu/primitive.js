@@ -1,7 +1,7 @@
 // §Y16.3 -- what a shortest-digits primitive is worth, cut in the two places
 // it can be cut. Both are checked against `String.fromFloat` before they are
 // timed. Run `export.sh` first.
-const L = require("./PrintFloat.lib.js");
+const L = require("./PrintFloatRyu.lib.js");
 
 function hostDigits(x) {
   const s = Math.abs(x).toExponential();

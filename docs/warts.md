@@ -44,7 +44,7 @@ The ranked list first; the detail follows.
 
 | # | what | latest measurement | against | record | status |
 |---|---|---|---|---|---|
-| 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns | host `Number::toString` | `m1b-ryu.md` §Y16, `m1b-json.md` §O4, D328 | **decided, not built** |
+| 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | was about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns — now **4.5×**, 319 ns | host `Number::toString` | `m1b-ryu.md` §Y16, §Y16.8, `m1b-json.md` §O4, D328, D340 | **built** (D340) |
 | 2 | `Int64` and `UInt64` arithmetic, as `BigInt` | **2.2×** on timestamp-shaped code; **22–33×** in tight loops | stock's float64, which is wrong past 2^53 | `representation.md` R2.1, D74, D329 | accepted, on new grounds |
 | 3 | sorting already-sorted input; `sortBy` | was **5.85×**; **6.48×** — now **0.54×**; **4.55×** | old kernel (TimSort) | `m1b-arr-prim.md` §AR17, D238, D330 | **fixed in part** (D330) |
 | 4 | every `Int` comparison is a kernel call | was: bypassing it took a JSON parse from 1,058 to 700 ms; now a `<` loop is 0.55× what it was and below stock | `i32_lt` written directly | `m1b-json.md` §O12.6, `m1b-classes.md` §G51, D333 | **fixed** (D333) |
@@ -91,6 +91,13 @@ backend (R5). On JavaScript it takes about 35 times as long as
   §Y5's 24-bit limbs are 9.7× the `BigInt` multiply and still lose to it;
   `Float32` keeps Ryu, because the host search disagrees on 0.196% of singles
   and every one is a tie (§Y16.4).
+- **Built 2026-09-18 as D340** (§Y16.8). The digits come from
+  `String.shortestDigits`, an `@externPure` whose JavaScript row is
+  `toExponential()` and whose Geng body is Ryu, so every other backend gets the
+  portable path with nothing to wire. **319 ns a float**: 7.2× the Ryu path and
+  4.5× the host. A program printing a `Float` is 67,374 bytes with no Ryu
+  table, and `accept/float-shortest-digits` holds the host to Ryu over 2,955
+  values.
 
 The same `BigInt` cost will land on fdlibm when it is ported (A9). fdlibm reads
 a float's high bits on most calls through `Math.toBits`, which answers a
@@ -314,7 +321,9 @@ body (D222) that walks `JSON.parse`'s answer into Geng values. `m1b-json.md`
   against this tree (§Y16.5, `bench/ryu/size.sh`): `hello` is 48,632 bytes, a
   program printing a `Float` 114,591 and one printing a `Float32` 101,662 — so
   printing a float costs **65,959 bytes**, 26,965 of them tables, and `decimal32` links two of
-  the four because it multiplies by the high halves only.*
+  the four because it multiplies by the high halves only.* *Since D340
+  (§Y16.8): a program printing a `Float` is **67,374 bytes** and links no table,
+  so printing a float costs 18,655 bytes; `Float32` still links two.*
 - **The Unicode tables** are 34,166 bytes when all three are linked, 20.1% of a
   169,828-byte program. The grapheme table alone is 14,682 bytes. A fix in §T24.3
   stopped every node program linking `lowerRuns`, taking one from 139,079 to
@@ -408,7 +417,8 @@ gate and every ported suite runs on node. These are the pieces of M1b that a
 second backend will meet first.
 
 **X1 · Every extern in the tree is `js`.**
-- **The count.** `core` has 10 `@extern`s and 2 `@externPure`s; `node` has 83,
+- **The count.** `core` has 10 `@extern`s and 2 `@externPure`s (3 since
+  D340); `node` has 83,
   `crypto` 30, `stream` 16 and `url` 2. None has an `erlang` or `c` row.
 - **What that means for a BEAM build.** D320's target gate runs before any
   backend, so today a BEAM build of any program that uses `Console`, `Time`,
@@ -519,7 +529,9 @@ any backend until a primitive or a rewrite fixes it:
 - `Array.partition`'s quadratic copying;
 - record witnesses rebuilt at each use;
 - `++` no longer folding a literal chain;
-- `String.fromFloat`'s fix **is** a shortest-digits primitive, and every backend
+- `String.fromFloat`'s fix **is** a shortest-digits primitive — *built as
+  D340, an `@externPure` with Ryu as its body, so a backend with no `js`
+  row answers it by compiling the body* — and every backend
   now has to answer it — with its host's shortest printer where that agrees with
   Ryu, and with `String.Ryu.decimal` where there is none, which is C at M3 and
   WasmGC at M5 (D328, `m1b-ryu.md` §Y16.6). The port is kept for exactly that,
@@ -714,7 +726,8 @@ tests will not run on the BEAM until it has one.
   - no UTF-8 assumption.
 
   One is already strained: `core` has two `@externPure`s where D73 says
-  none (§6). `jvm.md` §V2's "~150 primitives" is now 170 codes, 162 live.
+  none (§6). *D338 amended D73 to "none without a Geng body"; D340 made it
+  three.* `jvm.md` §V2's "~150 primitives" is now 170 codes, 162 live.
 - **J2 · Known backend problems** (`jvm.md` §V3–§V4, §V7):
   - **Method size.** `Unicode.Tables` (8,374 element lines) is at the 64 KB
     method limit, and `String.Ryu.Tables` holds 1,236 `UInt64`s, so tables must
@@ -972,6 +985,11 @@ says how each row was closed.*
 - *Done when.* §6's table has no row whose "tree has" column is still true.
 
 **Item 7 · D328 is built.**
+*Done 2026-09-18 (`m1b-ryu.md` §Y16.8). The signature is one normalized string,
+measured against a record and two primitives, and the "primitive" is an
+`@externPure` with Ryu as its body (D340), which is how the portable path is
+said without a backend naming a Geng function. 319 ns a float; no table in a
+program printing only a `Float`; `inspect-floats` unchanged.*
 - *What.* The shortest-digits primitive, cut at digits-and-exponent, with
   `String.Ryu.decimal` as the portable implementation and `String.place`
   untouched. `m1b-ryu.md` §Y16.6 is the decision and §Y16.7 is the step list;

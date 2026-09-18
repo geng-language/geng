@@ -4121,7 +4121,7 @@ referenced rather than repeated.
       memory, time, `concurrent`'s order) are the platform's above a corpus
       floor, which answers X8. Everything else in `warts.md` waits, and its
       "Left alone" table says why.
-- [ ] **`String.fromFloat` is about 40 times slower than `Number::toString`
+- [x] **`String.fromFloat` is about 40 times slower than `Number::toString`
       on JavaScript** (`m1b-json.md` §O4, 2026-09-15). 3.2 µs a float against
       75 ns, measured over 4 million floats in `bench/json`. The time is in
       `String.Ryu`'s `UInt64` arithmetic, which is `BigInt` on JavaScript
@@ -4155,6 +4155,13 @@ referenced rather than repeated.
       search disagrees on 0.196% of singles, every one a tie (§Y16.4). The
       implementation is §Y16.7's five steps, and every number is in the tree
       as `bench/ryu`.*
+      *__Built 2026-09-18__ (`m1b-ryu.md` §Y16.8, D340): the "primitive" is
+      `String.shortestDigits`, an `@externPure` whose JavaScript row is
+      `toExponential()` and whose Geng body is Ryu, answering `15e-7` for Geng
+      to split. `String.fromFloat` is 319 ns, 7.2× the Ryu path and 4.5× the
+      host, a program printing a `Float` links no Ryu table (114,591 bytes to
+      67,374), and `accept/float-shortest-digits` holds the host to Ryu over
+      2,955 values, the 2,000 ties among them.*
 - [x] **Every `Int` comparison is a kernel call** (`m1b-json.md` §O12.6,
       2026-09-15). With the default passes, `a >= b` at `Int` compiles to
       `Basics.ge`'s specialization, which calls `Ord Int`'s `compare`, which is
@@ -4516,9 +4523,10 @@ so in its own record. The obligations:
 
 - [ ] **`core` has no `@externPure` without a Geng body** (D73, amended by
       D338 on 2026-09-18, `core.md` C13): a new `core` function is a primitive
-      or Geng source, never a host file only some backends have. `core` has two,
-      `Json.Value.parseWith` (D222) and `Bytes.Decode.guard` (D231), each with a
-      Geng body every backend compiles, and that is the rule they keep.
+      or Geng source, never a host file only some backends have. `core` has
+      three, `Json.Value.parseWith` (D222), `Bytes.Decode.guard` (D231) and,
+      since D340, `String.shortestDigits`, each with a Geng body every backend
+      compiles, and that is the rule they keep.
 - [x] **`core` has no monotonic clock** (`warts.md` §6, found 2026-09-17). P1
       names a monotonic clock among the four mandatory effects and C13 lists
       `time_monotonic`, but no `core` module declares one. `core`'s host effects

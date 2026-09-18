@@ -1,0 +1,37 @@
+module Signature exposing (main)
+
+{-| §Y16.7 step 1: the Geng half of the third signature D328 left open, a
+primitive answering one normalized string, `15e-7`, that Geng splits.
+`signature.js` exports `viaNormalized` out of the compiled program and times it
+against the other two shapes, which have no Geng half to write.
+-}
+
+import Node
+import Stream
+import Task exposing (Task)
+
+
+{-| Split `<digits>e<exponent>` and hand the parts to `place`, which the
+benchmark passes in because `String.place` is not exposed.
+-}
+viaNormalized : (String -> String -> Int -> String) -> String -> String -> String
+viaNormalized place sign normalized =
+    when String.firstIndexOf "e" normalized is
+        Just i ->
+            place sign
+                (String.takeFirst i normalized)
+                (String.dropFirst (i + 1) normalized |> String.toInt |> Maybe.withDefault 0)
+
+        Nothing ->
+            ""
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Stream.writeLineAsBytes (viaNormalized (\s d e -> s ++ d ++ String.fromInt e) "" "15e-7") env.stdout
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+            )

@@ -702,7 +702,7 @@ types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 1
 | | `i32_to_f64 i64_to_f64 u64_to_f64` | exact; round-to-nearest-even above 2^53 (A10) |
 | | `f64_to_i32_trunc f64_to_i64_trunc` | precondition: finite and in range; A10's saturation and `NaN → 0` are Geng. Both exist so the common `Int` case on JS is `\|0`, not a `BigInt` round trip |
 | | `f32_to_f64 f64_to_f32` | exact; `fround` |
-| | `f64_bits f64_from_bits f32_bits f32_from_bits` | A9's requirement. ***`f64_shortest_digits` joins this neighbourhood by D328*** (`m1b-ryu.md` §Y16.6), 2026-09-17: the shortest round-trip digits and the decimal exponent of a finite non-zero `Float`, so `String.fromFloat` costs 385 ns on JavaScript rather than 2,713. Its **signature is not settled** — a record, two primitives, or one normalized string Geng splits — which is §Y16.7's first step; a backend with no host shortest printer answers it with `String.Ryu.decimal`, which is why the port is kept. `Float32` has no such primitive and keeps Ryu on every backend (§Y16.4) |
+| | `f64_bits f64_from_bits f32_bits f32_from_bits` | A9's requirement. ***Built 2026-09-18 as D340, and not as a code in this table** (`m1b-ryu.md` §Y16.8): the shortest digits are `String.shortestDigits`, an `@externPure` answering `15e-7` whose JavaScript row is `toExponential()` and whose Geng body is Ryu, which is how "a backend with no host shortest printer uses `String.Ryu.decimal`" is said without a backend naming a Geng function. What follows is D328 as first written.* ***`f64_shortest_digits` joins this neighbourhood by D328*** (`m1b-ryu.md` §Y16.6), 2026-09-17: the shortest round-trip digits and the decimal exponent of a finite non-zero `Float`, so `String.fromFloat` costs 385 ns on JavaScript rather than 2,713. Its **signature is not settled** — a record, two primitives, or one normalized string Geng splits — which is §Y16.7's first step; a backend with no host shortest printer answers it with `String.Ryu.decimal`, which is why the port is kept. `Float32` has no such primitive and keeps Ryu on every backend (§Y16.4) |
 | | `char_to_i32 i32_to_char` | identity; precondition: a scalar value, guarded by `Char.fromCode`. **Live since `m1b-str.md` §T12** (2026-09-12): `Char.toCode` *is* `char_to_i32` — the exposed declaration, not a wrapper around it — and `Char.fromCode` is the `Maybe` guard over `i32_to_char`. The first two primitives `core` produces that are not arithmetic or bitwise |
 | **`str_`** | `length append slice eq cmp` | codepoint length and indices (D8); `cmp` is codepoint order. Precondition on `slice`: `0 ≤ i ≤ j ≤ length`. ***Amended by D206–D211** (`m1b-str-prim.md` §Z9), 2026-09-15: a codepoint index made every Geng search O(n) per call on JavaScript and on UTF-8 (§Z2 measured a minute for 500 KB of Greek), so `slice`, `index_of` (now `find`, with `find_last`) take an opaque `String.Offset`, `offset_to_index`, `end`, `next` and `char_at` are added, `to_codepoints` is dropped, `cmp` answers an `Int`, and `f64_from_decimal` is added for `toFloat`. §Z3 is the table this row now defers to.* |
 | | `foldl foldr` | codepoint iteration; the only higher-order primitives, and what keeps every traversal O(n) on UTF-8 |
@@ -728,10 +728,11 @@ Not primitives, and worth saying so:
   `getZoneName`, `Process.sleep`, `Random`'s `entropy`,
   `Bytes.hostEndianness`, `Console.write` and `writeErr` — and no monotonic
   clock. `Time.monotonic` is registered work, not a claim.*
-- **Two `@externPure`s, each with a Geng body (D338).** D73 said `core` has
+- **`@externPure`s, each with a Geng body (D338).** D73 said `core` has
   none. It has `Json.Value.parseWith` (D222), JavaScript's `JSON.parse` fast
-  path, and `Bytes.Decode.guard` (D231), which turns V8's stack exhaustion into
-  a decode error. Each has a Geng body, so a backend with no `js` row compiles
+  path; `Bytes.Decode.guard` (D231), which turns V8's stack exhaustion into
+  a decode error; and, since D340, `String.shortestDigits`, the host's
+  shortest float digits over Ryu. Each has a Geng body, so a backend with no `js` row compiles
   the body and loses only the speed or the guard. That is the rule now: **an
   `@externPure` in `core` must carry a Geng body that every backend compiles**,
   so `core` stays portable by construction, which is what "zero" was for.

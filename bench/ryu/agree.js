@@ -6,7 +6,7 @@
 // It is a script rather than JSON because a page on file:// may not fetch its
 // neighbour but may load it with a <script> tag.
 const fs = require("fs");
-const L = require("./PrintFloat.lib.js");
+const L = require("./PrintFloatRyu.lib.js");
 
 function shortest(x) {
   const s = Math.abs(x).toExponential();
