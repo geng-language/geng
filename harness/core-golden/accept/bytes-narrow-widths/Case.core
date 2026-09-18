@@ -1,0 +1,276 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
+input =
+  \octets ->
+    app
+      Bytes.Encode.encode
+      app
+        Bytes.Encode.sequence
+        app
+          Array.map
+          Bytes.Encode.unsignedInt8
+          octets
+
+lengthPrefixed : Bytes.Decode.Decoder String.String
+lengthPrefixed =
+  app
+    Basics.apR
+    app
+      Bytes.Decode.map
+      UInt8.toInt
+      Bytes.Decode.unsignedInt8
+    app
+      Bytes.Decode.andThen
+      Bytes.Decode.string
+
+roundTrip : (Bytes.Endianness, Bytes.Bytes -> Maybe.Maybe Bytes.Bytes)
+roundTrip =
+  \e, bytes ->
+    app
+      Bytes.Decode.decode
+      app
+        Bytes.Decode.map4
+        \a, b, c, d ->
+          app
+            Bytes.Encode.encode
+            app
+              Bytes.Encode.sequence
+              array
+                app
+                  Bytes.Encode.signedInt8
+                  a
+                app
+                  Bytes.Encode.unsignedInt8
+                  b
+                app
+                  Bytes.Encode.signedInt16
+                  e
+                  c
+                app
+                  Bytes.Encode.unsignedInt16
+                  e
+                  d
+        Bytes.Decode.signedInt8
+        Bytes.Decode.unsignedInt8
+        app
+          Bytes.Decode.signedInt16
+          e
+        app
+          Bytes.Decode.unsignedInt16
+          e
+      bytes
+
+sample : Bytes.Bytes
+sample =
+  app
+    Case.input
+    array
+      128i32
+      255i32
+      128i32
+      1i32
+      255i32
+      254i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "signedInt8 of 80, 7f, ff"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$Int8
+          app
+            Array.map
+            app
+              Bytes.Decode.decode
+              Bytes.Decode.signedInt8
+            array
+              app
+                Case.input
+                array
+                  128i32
+              app
+                Case.input
+                array
+                  127i32
+              app
+                Case.input
+                array
+                  255i32
+    record
+      .name =
+        "unsignedInt8 of 80, ff"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$UInt8
+          app
+            Array.map
+            app
+              Bytes.Decode.decode
+              Bytes.Decode.unsignedInt8
+            array
+              app
+                Case.input
+                array
+                  128i32
+              app
+                Case.input
+                array
+                  255i32
+    record
+      .name =
+        "signedInt16 BE and LE of 80 01"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$Int16
+          array
+            app
+              Bytes.Decode.decode
+              app
+                Bytes.Decode.signedInt16
+                Bytes.BE#1
+              app
+                Case.input
+                array
+                  128i32
+                  1i32
+            app
+              Bytes.Decode.decode
+              app
+                Bytes.Decode.signedInt16
+                Bytes.LE#0
+              app
+                Case.input
+                array
+                  128i32
+                  1i32
+    record
+      .name =
+        "unsignedInt16 BE and LE of ff fe"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$UInt16
+          array
+            app
+              Bytes.Decode.decode
+              app
+                Bytes.Decode.unsignedInt16
+                Bytes.BE#1
+              app
+                Case.input
+                array
+                  255i32
+                  254i32
+            app
+              Bytes.Decode.decode
+              app
+                Bytes.Decode.unsignedInt16
+                Bytes.LE#0
+              app
+                Case.input
+                array
+                  255i32
+                  254i32
+    record
+      .name =
+        "the sample"
+      .value =
+        app
+          Bytes.$i$Inspect$Bytes$inspect
+          Case.sample
+    record
+      .name =
+        "read and written back, BE"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Bytes.$i$Inspect$Bytes
+          app
+            Case.roundTrip
+            Bytes.BE#1
+            Case.sample
+    record
+      .name =
+        "read and written back, LE"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Bytes.$i$Inspect$Bytes
+          app
+            Case.roundTrip
+            Bytes.LE#0
+            Case.sample
+    record
+      .name =
+        "every bound, encoded"
+      .value =
+        app
+          Bytes.$i$Inspect$Bytes$inspect
+          app
+            Bytes.Encode.encode
+            app
+              Bytes.Encode.sequence
+              array
+                app
+                  Bytes.Encode.signedInt8
+                  -128i32
+                app
+                  Bytes.Encode.signedInt8
+                  127i32
+                app
+                  Bytes.Encode.unsignedInt8
+                  255i32
+                app
+                  Bytes.Encode.signedInt16
+                  Bytes.BE#1
+                  -32768i32
+                app
+                  Bytes.Encode.unsignedInt16
+                  Bytes.LE#0
+                  65535i32
+    record
+      .name =
+        "a length byte, then that many"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            Inspect.$i$Inspect$String
+          app
+            Bytes.Decode.decode
+            Case.lengthPrefixed
+            app
+              Case.input
+              array
+                2i32
+                104i32
+                105i32
+                33i32
+

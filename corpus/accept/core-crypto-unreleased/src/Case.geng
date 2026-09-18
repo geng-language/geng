@@ -16,6 +16,7 @@ import Bytes.Decode
 import Bytes.Encode
 import Crypto
 import Task exposing (Task)
+import UInt8
 
 
 run : (String -> Task Never {}) -> Task Never {}
@@ -118,7 +119,7 @@ hex bytes =
                     Bytes.Decode.succeed (Bytes.Decode.Done acc)
 
                 else
-                    Bytes.Decode.unsignedInt8
+                    Bytes.Decode.map UInt8.toInt Bytes.Decode.unsignedInt8
                         |> Bytes.Decode.map (\n -> Bytes.Decode.Loop { left = left - 1, acc = acc ++ hexDigit (n // 16) ++ hexDigit (n - (n // 16) * 16) })
             )
         )
@@ -137,9 +138,11 @@ fromHex count digits =
         |> Array.map
             (\i ->
                 Bytes.Encode.unsignedInt8
-                    (hexValue (String.slice (2 * i) (2 * i + 1) digits)
-                        * 16
-                        + hexValue (String.slice (2 * i + 1) (2 * i + 2) digits)
+                    (UInt8.fromIntWrap
+                        (hexValue (String.slice (2 * i) (2 * i + 1) digits)
+                            * 16
+                            + hexValue (String.slice (2 * i + 1) (2 * i + 2) digits)
+                        )
                     )
             )
         |> Bytes.Encode.sequence

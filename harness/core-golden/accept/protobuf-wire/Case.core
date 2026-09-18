@@ -15,7 +15,12 @@ fromInts =
         Bytes.Encode.sequence
         app
           Array.map
-          Bytes.Encode.unsignedInt8
+          \n ->
+            app
+              Bytes.Encode.unsignedInt8
+              app
+                UInt8.fromIntWrap
+                n
           ints
 
 read : (Protobuf.Decode.Decoder a, Array.Array Basics.Int -> Result.Result { offset : Basics.Int, rule : Protobuf.Rule.Rule } a)

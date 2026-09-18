@@ -1,6 +1,6 @@
 # `Int8`, `UInt8`, `Int16`, `UInt16`
 
-Status: **§NI7 steps 1 and 2 are built (D348, §NI8); step 3, the `Bytes` retyping, is next.** §NI1–§NI7 are the survey
+Status: **built. §NI7 steps 1 and 2 are D348 (§NI8), step 3 is D349 (§NI9).** §NI1–§NI7 are the survey
 as written, against `main` at 9129537 and the fork at eea0636a, and they are
 left as written when the work lands below them, as `m1b-int.md` §I1–§I9 were.
 
@@ -413,3 +413,74 @@ declared in `Basics` are numbered one later. The wire census counts 213
 pre-pass modules and 429 post-pass where it counted 208 and 409, which is the
 four modules and the new case. The C spike's finding did not move. `cabal test`
 393/0.
+
+## NI9 · `Bytes` at its own widths — **DONE, 2026-09-18 (D349)**
+
+**D349 · The 8- and 16-bit decoders answer, and the encoders take, the type of
+their width.** `Bytes.Decode.signedInt8 : Decoder Int8`,
+`unsignedInt8 : Decoder UInt8`, `signedInt16 : Endianness -> Decoder Int16`,
+`unsignedInt16 : Endianness -> Decoder UInt16`, and the four encoders take the
+same types. That is D342 item 6 and §NI6 question 1's leaning, taken.
+`bytes_get_u8` and `bt_set_u8` stay at `Int` (question 2): an encoder widens at
+its entry, a decoder wraps at its exit, and `word16` and `word32` assemble in
+`Int` as before. The signed decoders' `shr (shl b 24) 24` is gone, and the type's
+wrap is the sign extension now.
+
+**The cascade, as §NI2.3 measured it**:
+
+| where | change |
+|---|---|
+| `packages/protobuf` `Protobuf/Wire.geng` | the varint reader maps `UInt8.toInt`. The three varint writers call `UInt8.fromIntWrap` on a value already masked to seven bits and a flag |
+| `packages/protobuf` `Protobuf/Decode.geng` | `toInts` maps `UInt8.toInt` |
+| `packages/core-wire` `Geng/Core/Wire.geng` | the varint reader maps `UInt8.toInt` |
+| the fork's `src/Proto/Lexer.geng` | a string literal's escape bytes, each already checked to be at most 255, go through `UInt8.fromIntWrap` |
+| `gren-toml` | **nothing**: `startsWithBom` compares each byte with a literal, and the literal takes the byte's type |
+| `core`'s `tests/src/Test/Bytes.geng` | the fuzzer's `Int` in `-128..127` goes through `Int8.fromIntWrap` |
+
+`core`'s `integration_tests/` is upstream's stock `gren.json` application, which
+no gate builds and which cannot read `core`'s `.geng` sources. It still says
+`Decoder Int` and is left as upstream wrote it.
+
+**Fourteen corpus cases** moved as §NI2.3 listed them. An input helper takes
+`Array UInt8` where its arguments are literal lists, as in
+`bytes-decode-fail`, `bytes-decode-reason`, `bytes-tostring-bom`,
+`bytes-eq-inspect` and `bytes-unsigned-int32`. The protobuf cases pass `Array
+Int` byte lists in a dozen places, so their one helper converts with
+`UInt8.fromIntWrap`. A byte that is a count or is printed goes through
+`UInt8.toInt`, which is the idiom §NI2.3 priced, at the four length prefixes it
+counted.
+
+Two expectations moved, and each is the new type showing through `inspect`:
+
+- `bytes-decode-reason`'s `a success` is `Ok 7u16` where it was `Ok 7`.
+- `bytes-widths`' nine out-of-range encoder rows (`signedInt8 128`,
+  `unsignedInt16 BE 70000` and the rest) cannot be written at the new types.
+  They are `Encode.signedInt8 (Int8.fromIntWrap 128)` and so on, with the same
+  bytes. The row names say `fromIntWrap`, because the wrap is now the
+  program's.
+
+`bytes-unsigned-int32` shows its bytes as `Int`s again through `UInt8.toInt`,
+since what it pins is the `UInt32` and not the bytes' type.
+
+**Five cases no longer run on stock**: `bytes-decode-fail`,
+`bytes-decode-slice-bounds`, `bytes-flatten-slices`, `bytes-tostring-bom` and
+`core-crypto`. Each now requires `sized-numeric-types`. The first four are the
+evidence for `core#152`, `core#154`, `core#137` and `core#155`. Their
+`divergence.txt` records stay, each with a dated line saying it is the last
+measurement against stock and that the upstream report is where the defect is
+followed. `run.py` does not call a skipped target's record stale, which was
+checked.
+
+`accept/bytes-narrow-widths` is new, with nine rows. `bytes-widths` already
+round-trips every width in both byte orders, so this case covers what it
+does not. Each type comes through `inspect` with its suffix. A value decoded
+at a width is written back by that width's encoder with nothing in between.
+The signed reads get their sign from the wrap. Every bound is encoded, and a
+length byte goes through `UInt8.toInt` into `Decode.string`.
+
+**What the gates said.** 10 of 10 in 1,352 s. `run` 1,050 case-runs: 904
+pass, 33 diverge and 113 skip, where §NI8 had 37 and 107. The four stock
+divergences above are skips now, and so are `core-crypto` on stock and the
+new case's stock run. `core-golden` checks 127 items, and only the fourteen
+cases and the dependency hashes that `Bytes` implies moved. `suites` holds
+`core` at 731 passed, so the retyped fuzz test in `Test/Bytes.geng` passes.

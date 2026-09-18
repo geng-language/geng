@@ -13,9 +13,10 @@ decoder needs: try a payload as a message, and fall back when that fails.
 import Bytes exposing (Bytes)
 import Bytes.Decode as Decode
 import Bytes.Encode as Encode
+import UInt8
 
 
-input : Array Int -> Bytes
+input : Array UInt8 -> Bytes
 input ints =
     Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 ints))
 
@@ -45,7 +46,7 @@ message =
         |> Decode.andThen
             (\b ->
                 if b == 0x08 then
-                    Decode.map (\n -> "message " ++ String.fromInt n) Decode.unsignedInt8
+                    Decode.map (\n -> "message " ++ String.fromInt (UInt8.toInt n)) Decode.unsignedInt8
 
                 else
                     Decode.fail
@@ -55,7 +56,7 @@ message =
 {-| A length byte, then that many bytes, read as a message or else as text. -}
 field : Decode.Decoder String
 field =
-    Decode.unsignedInt8
+    Decode.map UInt8.toInt Decode.unsignedInt8
         |> Decode.andThen Decode.bytes
         |> Decode.map
             (\payload ->

@@ -81,7 +81,12 @@ fromInts =
         Bytes.Encode.sequence
         app
           Array.map
-          Bytes.Encode.unsignedInt8
+          \n ->
+            app
+              Bytes.Encode.unsignedInt8
+              app
+                UInt8.fromIntWrap
+                n
           ints
 
 canonical : (Array.Array Basics.Int -> String.String)

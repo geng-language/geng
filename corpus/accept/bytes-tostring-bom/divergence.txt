@@ -10,6 +10,12 @@
 # docs/upstream/core-bytes-tostring-drops-leading-feff.md
 # resolved-by: never for stock unless the report is fixed; done in the fork
 # 2026-09-14 (`m1b-protobuf.md` §Q14), with `ignoreBOM: true`.
+#
+# Stock has not run this case since D348 (2026-09-18, m1b-narrow-int.md §NI9):
+# it builds its input through `Bytes.Encode.unsignedInt8`, which takes a
+# `UInt8` now, so it requires `sized-numeric-types`. The record above is the
+# last measurement against stock, and the upstream report is where the
+# defect is followed.
 toString, U+FEFF alone = Just []
 toString, U+FEFF then a = Just [97]
 toString, U+FEFF twice = Just [65279]

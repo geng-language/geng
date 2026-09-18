@@ -14,9 +14,10 @@ import Bytes exposing (Bytes, Endianness(..))
 import Bytes.Decode as Decode
 import Bytes.Encode as Encode
 import UInt32
+import UInt8
 
 
-four : Int -> Int -> Int -> Int -> Bytes
+four : UInt8 -> UInt8 -> UInt8 -> UInt8 -> Bytes
 four a b c d =
     Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 [ a, b, c, d ]))
 
@@ -35,7 +36,7 @@ written endianness n =
     in
     inspect
         (Decode.decode
-            (Decode.map4 (\a b c d -> [ a, b, c, d ])
+            (Decode.map4 (\a b c d -> Array.map UInt8.toInt [ a, b, c, d ])
                 Decode.unsignedInt8
                 Decode.unsignedInt8
                 Decode.unsignedInt8

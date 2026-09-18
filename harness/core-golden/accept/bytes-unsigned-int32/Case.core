@@ -6,7 +6,7 @@ module Case
 -- files
   0 Case
 
-four : (Basics.Int, Basics.Int, Basics.Int, Basics.Int -> Bytes.Bytes)
+four : (Basics.UInt8, Basics.UInt8, Basics.UInt8, Basics.UInt8 -> Bytes.Bytes)
 four =
   \a, b, c, d ->
     app
@@ -78,11 +78,14 @@ written =
           app
             Bytes.Decode.map4
             \a, b, c, d ->
-              array
-                a
-                b
-                c
-                d
+              app
+                Array.map
+                UInt8.toInt
+                array
+                  a
+                  b
+                  c
+                  d
             Bytes.Decode.unsignedInt8
             Bytes.Decode.unsignedInt8
             Bytes.Decode.unsignedInt8

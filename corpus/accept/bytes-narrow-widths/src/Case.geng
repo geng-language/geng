@@ -1,0 +1,73 @@
+module Case exposing (results)
+
+{-| `Bytes.Decode` and `Bytes.Encode` at D342's four widths (D349).
+
+`accept/bytes-widths` reads and writes every width in both byte orders and
+shows each value through `String.fromInt`. This case shows them through
+`inspect`, so the row says which type the decoder answered, and it holds the
+three things the retyping was for. A value decoded at a width is written
+back by the encoder of that width, with no conversion in between. The sign
+of a signed read comes from the type's wrap, where `core` used to extend it by
+hand. And a byte that is a count goes through `UInt8.toInt` into `bytes`,
+which is the one idiom the retyping made longer (`docs/m1b-narrow-int.md`
+§NI2.3).
+-}
+
+import Bytes exposing (Bytes, Endianness(..))
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+import UInt8
+
+
+input : Array UInt8 -> Bytes
+input octets =
+    Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 octets))
+
+
+{-| Decode four values, one of each type, and encode them again at the same
+types in the same order. -}
+roundTrip : Endianness -> Bytes -> Maybe Bytes
+roundTrip e bytes =
+    Decode.decode
+        (Decode.map4
+            (\a b c d ->
+                Encode.encode
+                    (Encode.sequence
+                        [ Encode.signedInt8 a
+                        , Encode.unsignedInt8 b
+                        , Encode.signedInt16 e c
+                        , Encode.unsignedInt16 e d
+                        ]
+                    )
+            )
+            Decode.signedInt8
+            Decode.unsignedInt8
+            (Decode.signedInt16 e)
+            (Decode.unsignedInt16 e)
+        )
+        bytes
+
+
+sample : Bytes
+sample =
+    input [ 0x80, 0xFF, 0x80, 0x01, 0xFF, 0xFE ]
+
+
+lengthPrefixed : Decode.Decoder String
+lengthPrefixed =
+    Decode.map UInt8.toInt Decode.unsignedInt8
+        |> Decode.andThen Decode.string
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "signedInt8 of 80, 7f, ff", value = inspect (Array.map (Decode.decode Decode.signedInt8) [ input [ 0x80 ], input [ 0x7F ], input [ 0xFF ] ]) }
+    , { name = "unsignedInt8 of 80, ff", value = inspect (Array.map (Decode.decode Decode.unsignedInt8) [ input [ 0x80 ], input [ 0xFF ] ]) }
+    , { name = "signedInt16 BE and LE of 80 01", value = inspect [ Decode.decode (Decode.signedInt16 BE) (input [ 0x80, 0x01 ]), Decode.decode (Decode.signedInt16 LE) (input [ 0x80, 0x01 ]) ] }
+    , { name = "unsignedInt16 BE and LE of ff fe", value = inspect [ Decode.decode (Decode.unsignedInt16 BE) (input [ 0xFF, 0xFE ]), Decode.decode (Decode.unsignedInt16 LE) (input [ 0xFF, 0xFE ]) ] }
+    , { name = "the sample", value = inspect sample }
+    , { name = "read and written back, BE", value = inspect (roundTrip BE sample) }
+    , { name = "read and written back, LE", value = inspect (roundTrip LE sample) }
+    , { name = "every bound, encoded", value = inspect (Encode.encode (Encode.sequence [ Encode.signedInt8 -128, Encode.signedInt8 127, Encode.unsignedInt8 255, Encode.signedInt16 BE -32768, Encode.unsignedInt16 LE 65535 ])) }
+    , { name = "a length byte, then that many", value = inspect (Decode.decode lengthPrefixed (input [ 2, 0x68, 0x69, 0x21 ])) }
+    ]

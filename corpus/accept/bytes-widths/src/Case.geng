@@ -14,7 +14,10 @@ through every width, and none that calls `signedInt8`, `signedInt16`,
   that `-0`, the infinities and the subnormals are told apart; a `float32` is
   widened first, which keeps every value and the one quiet `NaN` used here.
 - **Encoding**: each decoded value is written back and shown as hex, and so are
-  integers outside a width's range, which wrap to the width's low bits.
+  integers outside a width's range, wrapped to the width's low bits. Since
+  D348 the 8- and 16-bit encoders take their own type, so that wrap is the
+  program's `fromIntWrap` rather than the encoder's silence; the bytes are the
+  same.
 - **Running out**: each width from one byte too few answers the input's length
   and `"the input ended"` (D187, D230), after an earlier read and inside a slice
   too, where the offset counts from the slice's start.
@@ -32,6 +35,10 @@ import Bytes.Encode as Encode
 import Math
 import Task exposing (Task)
 import UInt32
+import Int8
+import UInt8
+import Int16
+import UInt16
 
 
 {-| Bytes from hex pairs separated by spaces. -}
@@ -39,7 +46,7 @@ hex : String -> Bytes
 hex text =
     Encode.encode
         (Encode.sequence
-            (Array.map (\pair -> Encode.unsignedInt8 (Maybe.withDefault 0 (fromHex pair))) (String.split " " text))
+            (Array.map (\pair -> Encode.unsignedInt8 (UInt8.fromIntWrap (Maybe.withDefault 0 (fromHex pair)))) (String.split " " text))
         )
 
 
@@ -89,7 +96,7 @@ hexStep state =
     else
         Decode.map
             (\b -> Decode.Loop { left = state.left - 1, pairs = Array.pushLast (String.slice (b // 16) (b // 16 + 1) digits ++ String.slice (modBy 16 b) (modBy 16 b + 1) digits) state.pairs })
-            Decode.unsignedInt8
+            (Decode.map UInt8.toInt Decode.unsignedInt8)
 
 
 order : Endianness -> String
@@ -132,24 +139,24 @@ type alias Width a =
     }
 
 
-i8 : Width Int
+i8 : Width Int8
 i8 =
-    { name = "signedInt8", decoder = \_ -> Decode.signedInt8, show = String.fromInt, encoder = \_ -> Encode.signedInt8, size = 1 }
+    { name = "signedInt8", decoder = \_ -> Decode.signedInt8, show = \n -> String.fromInt (Int8.toInt n), encoder = \_ -> Encode.signedInt8, size = 1 }
 
 
-u8 : Width Int
+u8 : Width UInt8
 u8 =
-    { name = "unsignedInt8", decoder = \_ -> Decode.unsignedInt8, show = String.fromInt, encoder = \_ -> Encode.unsignedInt8, size = 1 }
+    { name = "unsignedInt8", decoder = \_ -> Decode.unsignedInt8, show = \n -> String.fromInt (UInt8.toInt n), encoder = \_ -> Encode.unsignedInt8, size = 1 }
 
 
-i16 : Width Int
+i16 : Width Int16
 i16 =
-    { name = "signedInt16", decoder = Decode.signedInt16, show = String.fromInt, encoder = Encode.signedInt16, size = 2 }
+    { name = "signedInt16", decoder = Decode.signedInt16, show = \n -> String.fromInt (Int16.toInt n), encoder = Encode.signedInt16, size = 2 }
 
 
-u16 : Width Int
+u16 : Width UInt16
 u16 =
-    { name = "unsignedInt16", decoder = Decode.unsignedInt16, show = String.fromInt, encoder = Encode.unsignedInt16, size = 2 }
+    { name = "unsignedInt16", decoder = Decode.unsignedInt16, show = \n -> String.fromInt (UInt16.toInt n), encoder = Encode.unsignedInt16, size = 2 }
 
 
 i32 : Width Int
@@ -222,15 +229,15 @@ rows =
         , both u32 [ "00 00 00 00", "01 02 03 04", "7f ff ff ff", "80 00 00 00", "ff ff ff 7f", "ff ff ff ff" ]
         , both f32 [ "3f c0 00 00", "00 00 00 00", "80 00 00 00", "7f 80 00 00", "ff 80 00 00", "00 00 00 01", "00 7f ff ff", "7f c0 00 00", "3e 99 99 9a", "7f 7f ff ff" ]
         , both f64 [ "3f f8 00 00 00 00 00 00", "00 00 00 00 00 00 00 00", "80 00 00 00 00 00 00 00", "7f f0 00 00 00 00 00 00", "ff f0 00 00 00 00 00 00", "00 00 00 00 00 00 00 01", "00 0f ff ff ff ff ff ff", "7f f8 00 00 00 00 00 00", "3f b9 99 99 99 99 99 9a", "7f ef ff ff ff ff ff ff" ]
-        , [ written "signedInt8 128" (Encode.signedInt8 128)
-          , written "signedInt8 -129" (Encode.signedInt8 -129)
-          , written "unsignedInt8 256" (Encode.unsignedInt8 256)
-          , written "unsignedInt8 -1" (Encode.unsignedInt8 -1)
-          , written "signedInt16 BE 32768" (Encode.signedInt16 BE 32768)
-          , written "signedInt16 LE -32769" (Encode.signedInt16 LE -32769)
-          , written "unsignedInt16 BE 65536" (Encode.unsignedInt16 BE 65536)
-          , written "unsignedInt16 LE -1" (Encode.unsignedInt16 LE -1)
-          , written "unsignedInt16 BE 70000" (Encode.unsignedInt16 BE 70000)
+        , [ written "signedInt8 (Int8.fromIntWrap 128)" (Encode.signedInt8 (Int8.fromIntWrap 128))
+          , written "signedInt8 (Int8.fromIntWrap -129)" (Encode.signedInt8 (Int8.fromIntWrap -129))
+          , written "unsignedInt8 (UInt8.fromIntWrap 256)" (Encode.unsignedInt8 (UInt8.fromIntWrap 256))
+          , written "unsignedInt8 (UInt8.fromIntWrap -1)" (Encode.unsignedInt8 (UInt8.fromIntWrap -1))
+          , written "signedInt16 BE (Int16.fromIntWrap 32768)" (Encode.signedInt16 BE (Int16.fromIntWrap 32768))
+          , written "signedInt16 LE (Int16.fromIntWrap -32769)" (Encode.signedInt16 LE (Int16.fromIntWrap -32769))
+          , written "unsignedInt16 BE (UInt16.fromIntWrap 65536)" (Encode.unsignedInt16 BE (UInt16.fromIntWrap 65536))
+          , written "unsignedInt16 LE (UInt16.fromIntWrap -1)" (Encode.unsignedInt16 LE (UInt16.fromIntWrap -1))
+          , written "unsignedInt16 BE (UInt16.fromIntWrap 70000)" (Encode.unsignedInt16 BE (UInt16.fromIntWrap 70000))
           , written "signedInt32 LE -1" (Encode.signedInt32 LE -1)
           , written "unsignedInt32 BE fromIntWrap -2" (Encode.unsignedInt32 BE (UInt32.fromIntWrap -2))
           , written "float32 BE 0.1" (Encode.float32 BE 0.1)
@@ -245,7 +252,7 @@ rows =
         , [ row "decode map5 of five widths"
                 (answer identity
                     (Decode.decodeWithReason
-                        (Decode.map5 (\a b c d e -> String.join ", " [ String.fromInt a, String.fromInt b, String.fromInt c, bits d, String.fromUInt32 e ])
+                        (Decode.map5 (\a b c d e -> String.join ", " [ String.fromInt (Int8.toInt a), String.fromInt (UInt16.toInt b), String.fromInt c, bits d, String.fromUInt32 e ])
                             Decode.signedInt8
                             (Decode.unsignedInt16 LE)
                             (Decode.signedInt32 BE)

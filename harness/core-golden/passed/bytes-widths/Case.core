@@ -194,11 +194,13 @@ hex =
             app
               Bytes.Encode.unsignedInt8
               app
-                Maybe.withDefault
-                0i32
+                UInt8.fromIntWrap
                 app
-                  Case.fromHex
-                  pair
+                  Maybe.withDefault
+                  0i32
+                  app
+                    Case.fromHex
+                    pair
           app
             String.split
             " "
@@ -271,10 +273,13 @@ hexStep =
                           Case.digits
                       access .pairs
                         state
-            Bytes.Decode.unsignedInt8
+            app
+              Bytes.Decode.map
+              UInt8.toInt
+              Bytes.Decode.unsignedInt8
 
 
-i16 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int), encoder : (Bytes.Endianness, Basics.Int -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int -> String.String), size : Basics.Int }
+i16 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int16), encoder : (Bytes.Endianness, Basics.Int16 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int16 -> String.String), size : Basics.Int }
 i16 =
   record
     .decoder =
@@ -284,7 +289,12 @@ i16 =
     .name =
       "signedInt16"
     .show =
-      String.fromInt
+      \n ->
+        app
+          String.fromInt
+          app
+            Int16.toInt
+            n
     .size =
       2i32
 
@@ -302,7 +312,7 @@ i32 =
     .size =
       4i32
 
-i8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int), encoder : (Bytes.Endianness, Basics.Int -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int -> String.String), size : Basics.Int }
+i8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int8), encoder : (Bytes.Endianness, Basics.Int8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int8 -> String.String), size : Basics.Int }
 i8 =
   record
     .decoder =
@@ -314,7 +324,12 @@ i8 =
     .name =
       "signedInt8"
     .show =
-      String.fromInt
+      \n ->
+        app
+          String.fromInt
+          app
+            Int8.toInt
+            n
     .size =
       1i32
 
@@ -543,7 +558,7 @@ both =
               input
         inputs
 
-u16 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int), encoder : (Bytes.Endianness, Basics.Int -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int -> String.String), size : Basics.Int }
+u16 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt16), encoder : (Bytes.Endianness, Basics.UInt16 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt16 -> String.String), size : Basics.Int }
 u16 =
   record
     .decoder =
@@ -553,7 +568,12 @@ u16 =
     .name =
       "unsignedInt16"
     .show =
-      String.fromInt
+      \n ->
+        app
+          String.fromInt
+          app
+            UInt16.toInt
+            n
     .size =
       2i32
 
@@ -571,7 +591,7 @@ u32 =
     .size =
       4i32
 
-u8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.Int), encoder : (Bytes.Endianness, Basics.Int -> Bytes.Encode.Encoder), name : String.String, show : (Basics.Int -> String.String), size : Basics.Int }
+u8 : { decoder : (Bytes.Endianness -> Bytes.Decode.Decoder Basics.UInt8), encoder : (Bytes.Endianness, Basics.UInt8 -> Bytes.Encode.Encoder), name : String.String, show : (Basics.UInt8 -> String.String), size : Basics.Int }
 u8 =
   record
     .decoder =
@@ -583,7 +603,12 @@ u8 =
     .name =
       "unsignedInt8"
     .show =
-      String.fromInt
+      \n ->
+        app
+          String.fromInt
+          app
+            UInt8.toInt
+            n
     .size =
       1i32
 
@@ -696,63 +721,81 @@ rows =
       array
         app
           Case.written
-          "signedInt8 128"
+          "signedInt8 (Int8.fromIntWrap 128)"
           app
             Bytes.Encode.signedInt8
-            128i32
+            app
+              Int8.fromIntWrap
+              128i32
         app
           Case.written
-          "signedInt8 -129"
+          "signedInt8 (Int8.fromIntWrap -129)"
           app
             Bytes.Encode.signedInt8
-            -129i32
+            app
+              Int8.fromIntWrap
+              -129i32
         app
           Case.written
-          "unsignedInt8 256"
+          "unsignedInt8 (UInt8.fromIntWrap 256)"
           app
             Bytes.Encode.unsignedInt8
-            256i32
+            app
+              UInt8.fromIntWrap
+              256i32
         app
           Case.written
-          "unsignedInt8 -1"
+          "unsignedInt8 (UInt8.fromIntWrap -1)"
           app
             Bytes.Encode.unsignedInt8
-            -1i32
+            app
+              UInt8.fromIntWrap
+              -1i32
         app
           Case.written
-          "signedInt16 BE 32768"
+          "signedInt16 BE (Int16.fromIntWrap 32768)"
           app
             Bytes.Encode.signedInt16
             Bytes.BE#1
-            32768i32
+            app
+              Int16.fromIntWrap
+              32768i32
         app
           Case.written
-          "signedInt16 LE -32769"
+          "signedInt16 LE (Int16.fromIntWrap -32769)"
           app
             Bytes.Encode.signedInt16
             Bytes.LE#0
-            -32769i32
+            app
+              Int16.fromIntWrap
+              -32769i32
         app
           Case.written
-          "unsignedInt16 BE 65536"
+          "unsignedInt16 BE (UInt16.fromIntWrap 65536)"
           app
             Bytes.Encode.unsignedInt16
             Bytes.BE#1
-            65536i32
+            app
+              UInt16.fromIntWrap
+              65536i32
         app
           Case.written
-          "unsignedInt16 LE -1"
+          "unsignedInt16 LE (UInt16.fromIntWrap -1)"
           app
             Bytes.Encode.unsignedInt16
             Bytes.LE#0
-            -1i32
+            app
+              UInt16.fromIntWrap
+              -1i32
         app
           Case.written
-          "unsignedInt16 BE 70000"
+          "unsignedInt16 BE (UInt16.fromIntWrap 70000)"
           app
             Bytes.Encode.unsignedInt16
             Bytes.BE#1
-            70000i32
+            app
+              UInt16.fromIntWrap
+              70000i32
         app
           Case.written
           "signedInt32 LE -1"
@@ -880,10 +923,14 @@ rows =
                     array
                       app
                         String.fromInt
-                        a
+                        app
+                          Int8.toInt
+                          a
                       app
                         String.fromInt
-                        b
+                        app
+                          UInt16.toInt
+                          b
                       app
                         String.fromInt
                         c

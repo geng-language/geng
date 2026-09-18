@@ -54,7 +54,7 @@ codepoints =
         "Nothing"
 
 
-input : (Array.Array Basics.Int -> Bytes.Bytes)
+input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 input =
   \ints ->
     app
@@ -184,7 +184,10 @@ results =
             Bytes.Decode.decode
             app
               Basics.apR
-              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.map
+                UInt8.toInt
+                Bytes.Decode.unsignedInt8
               app
                 Bytes.Decode.andThen
                 Bytes.Decode.string

@@ -77,6 +77,7 @@ import Protobuf.Unknown as Unknown
 import Protobuf.Wire as Wire
 import UInt32
 import UInt64
+import UInt8
 
 
 {-| How to read a value of type `a`. -}
@@ -234,7 +235,7 @@ toInts raw =
                     D.succeed (D.Done (Array.Builder.toArray state.ints))
 
                 else
-                    D.map (\b -> D.Loop { left = state.left - 1, ints = Array.Builder.pushLast b state.ints }) D.unsignedInt8
+                    D.map (\b -> D.Loop { left = state.left - 1, ints = Array.Builder.pushLast b state.ints }) (D.map UInt8.toInt D.unsignedInt8)
             )
         )
         raw

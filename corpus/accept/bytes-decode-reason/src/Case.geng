@@ -17,9 +17,10 @@ Every offset below was worked by hand from the bytes (D68).
 import Bytes exposing (Bytes)
 import Bytes.Decode as Decode
 import Bytes.Encode as Encode
+import UInt8
 
 
-input : Array Int -> Bytes
+input : Array UInt8 -> Bytes
 input ints =
     Encode.encode (Encode.sequence (Array.map Encode.unsignedInt8 ints))
 
@@ -38,7 +39,7 @@ distance =
                         Decode.map (\_ -> "meters") (Decode.float32 Bytes.BE)
 
                     _ ->
-                        Decode.failWith ("no distance has tag " ++ String.fromInt tag)
+                        Decode.failWith ("no distance has tag " ++ String.fromInt (UInt8.toInt tag))
             )
 
 
@@ -65,7 +66,7 @@ untilZero =
 {-| A length byte, then that many bytes, then the slice decoded by itself. -}
 inSlice : Inspect a => Decode.Decoder a -> Bytes -> String
 inSlice decoder bytes =
-    when Decode.decode (Decode.unsignedInt8 |> Decode.andThen Decode.bytes) bytes is
+    when Decode.decode (Decode.map UInt8.toInt Decode.unsignedInt8 |> Decode.andThen Decode.bytes) bytes is
         Just slice ->
             inspect (Decode.decodeWithReason decoder slice)
 
@@ -86,7 +87,7 @@ results =
                 (Decode.decodeWithReason
                     (Decode.unsignedInt16 Bytes.BE
                         |> Decode.andThen (\_ -> Decode.unsignedInt8)
-                        |> Decode.andThen (\b -> Decode.failWith ("then " ++ String.fromInt b))
+                        |> Decode.andThen (\b -> Decode.failWith ("then " ++ String.fromInt (UInt8.toInt b)))
                         |> Decode.map (\_ -> 0)
                     )
                     (input [ 0, 1, 2, 3 ])
@@ -99,8 +100,8 @@ results =
     , { name = "the input ended: bytes 5 of two", value = inspect (Decode.decodeWithReason (Decode.bytes 5) (input [ 1, 2 ])) }
     , { name = "the input ended: nothing there", value = inspect (Decode.decodeWithReason Decode.unsignedInt8 Bytes.empty) }
     , { name = "fail", value = inspect (Decode.decodeWithReason (Decode.map2 (\_ s -> s) Decode.unsignedInt8 (Decode.fail |> Decode.map (\_ -> 0))) (input [ 1 ])) }
-    , { name = "a string that is not UTF-8, at its first byte", value = inspect (Decode.decodeWithReason (Decode.unsignedInt8 |> Decode.andThen Decode.string) (input [ 2, 0x61, 0xFF ])) }
-    , { name = "a string that is", value = inspect (Decode.decodeWithReason (Decode.unsignedInt8 |> Decode.andThen Decode.string) (input [ 2, 0x61, 0x62 ])) }
+    , { name = "a string that is not UTF-8, at its first byte", value = inspect (Decode.decodeWithReason (Decode.map UInt8.toInt Decode.unsignedInt8 |> Decode.andThen Decode.string) (input [ 2, 0x61, 0xFF ])) }
+    , { name = "a string that is", value = inspect (Decode.decodeWithReason (Decode.map UInt8.toInt Decode.unsignedInt8 |> Decode.andThen Decode.string) (input [ 2, 0x61, 0x62 ])) }
     , { name = "bytes of a negative length", value = inspect (Decode.decodeWithReason (Decode.map2 (\_ b -> Bytes.length b) Decode.unsignedInt8 (Decode.bytes -1)) (input [ 1, 2 ])) }
     , { name = "a slice counts from its own start", value = inSlice (Decode.map2 (\_ s -> s) Decode.unsignedInt8 (Decode.failWith "in the slice" |> Decode.map (\_ -> 0))) (input [ 3, 10, 20, 30, 40 ]) }
     , { name = "a slice ends at its own end", value = inSlice (Decode.unsignedInt32 Bytes.BE) (input [ 3, 10, 20, 30, 40 ]) }

@@ -41,6 +41,7 @@ import Protobuf.Rule exposing (Canonical(..), Rule(..))
 import Protobuf.Unknown as Unknown
 import UInt32
 import UInt64
+import UInt8
 
 
 -- FAILING
@@ -423,7 +424,7 @@ varintStep state =
                 else
                     D.Loop { lo = lo, hi = hi, index = state.index + 1 }
             )
-            D.unsignedInt8
+            (D.map UInt8.toInt D.unsignedInt8)
 
 
 {-| The 64-bit value of a varint's two halves. -}
@@ -575,10 +576,10 @@ size32 n =
 bytes32 : Int -> Array E.Encoder -> Array E.Encoder
 bytes32 n acc =
     if Bitwise.shiftRightZfBy 7 n == 0 then
-        Array.pushLast (E.unsignedInt8 n) acc
+        Array.pushLast (E.unsignedInt8 (UInt8.fromIntWrap n)) acc
 
     else
-        bytes32 (Bitwise.shiftRightZfBy 7 n) (Array.pushLast (E.unsignedInt8 (Bitwise.or (Bitwise.and n 0x7F) 0x80)) acc)
+        bytes32 (Bitwise.shiftRightZfBy 7 n) (Array.pushLast (E.unsignedInt8 (UInt8.fromIntWrap (Bitwise.or (Bitwise.and n 0x7F) 0x80))) acc)
 
 
 {-| A varint of a 64-bit pattern given as its two halves. -}
@@ -602,7 +603,7 @@ bytes64 lo hi acc =
         bytes64
             (Bitwise.or (Bitwise.shiftRightZfBy 7 lo) (Bitwise.shiftLeftBy 25 hi))
             (Bitwise.shiftRightZfBy 7 hi)
-            (Array.pushLast (E.unsignedInt8 (Bitwise.or (Bitwise.and lo 0x7F) 0x80)) acc)
+            (Array.pushLast (E.unsignedInt8 (UInt8.fromIntWrap (Bitwise.or (Bitwise.and lo 0x7F) 0x80))) acc)
 
 
 {-| A tag: the field number and the wire type. -}

@@ -37,7 +37,7 @@ distance =
             Bytes.Decode.fail
 
 
-input : (Array.Array Basics.Int -> Bytes.Bytes)
+input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 input =
   \ints ->
     app
@@ -59,7 +59,7 @@ message =
       \b ->
         case
           app
-            Basics.$i$Eq$Int$eq
+            Basics.$i$Eq$UInt8$eq
             b
             8i32
         of
@@ -72,7 +72,9 @@ message =
                   "message "
                   app
                     String.fromInt
-                    n
+                    app
+                      UInt8.toInt
+                      n
               Bytes.Decode.unsignedInt8
           Basics.False#1 ->
             Bytes.Decode.fail
@@ -84,7 +86,10 @@ field =
     Basics.apR
     app
       Basics.apR
-      Bytes.Decode.unsignedInt8
+      app
+        Bytes.Decode.map
+        UInt8.toInt
+        Bytes.Decode.unsignedInt8
       app
         Bytes.Decode.andThen
         Bytes.Decode.bytes

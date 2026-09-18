@@ -4528,7 +4528,7 @@ The next session starts here.
       case; `main-crash-exit-status` requires `node` rather than being rebased,
       since rebased it would be `debug-todo`; `extern-js`, `node`, `stream` and
       `crypto` join the vocabulary, required by 30 cases.*
-- [ ] **D342, narrow integer types** (`arithmetic.md` A12): the brief
+- [x] **D342, narrow integer types** (`arithmetic.md` A12): the brief
       `docs/m1b-narrow-int.md` first, then the build, before the BEAM backend
       writes its primitive table.
       *The brief is written, 2026-09-18: eight primitives rather than four,
@@ -4536,6 +4536,9 @@ The next session starts here.
       a second-parser defect (`42i640` formats to `42i64 0`) fixed with the
       suffixes. §NI6 has five questions with leanings and §NI7 the three
       steps.*
+      *Built 2026-09-18: D348 is the types, the eight primitives and both
+      parsers (§NI8); D349 is `Bytes` at its own widths (§NI9). Gilbert took
+      §NI6's five leanings as written. Ticked 2026-09-18.*
 - [ ] **Two questions added to the BEAM survey** (below): D263 on the BEAM
       (X23), and which sections of `gren-beam/prototype.md` are struck before
       it is read (X24).

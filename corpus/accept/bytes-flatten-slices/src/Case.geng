@@ -15,6 +15,7 @@ its rows protect that.
 import Bytes exposing (Bytes)
 import Bytes.Decode as Decode
 import Bytes.Encode as Encode
+import UInt8
 
 
 whole : Bytes
@@ -38,7 +39,7 @@ ints bytes =
                     Decode.succeed (Decode.Done acc)
 
                 else
-                    Decode.map (\b -> Decode.Loop (Array.pushLast b acc)) Decode.unsignedInt8
+                    Decode.map (\b -> Decode.Loop (Array.pushLast (UInt8.toInt b) acc)) Decode.unsignedInt8
             )
         )
         bytes

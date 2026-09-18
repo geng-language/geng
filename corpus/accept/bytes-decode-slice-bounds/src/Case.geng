@@ -14,6 +14,7 @@ body.
 import Bytes exposing (Bytes)
 import Bytes.Decode as Decode
 import Bytes.Encode as Encode
+import UInt8
 
 
 {-| `[3, 10, 20, 30]`, then `[2, 40, 50]`. -}
@@ -25,7 +26,7 @@ buffer =
 {-| `[10, 20, 30]`. -}
 body : Bytes
 body =
-    Decode.decode (Decode.unsignedInt8 |> Decode.andThen Decode.bytes) buffer
+    Decode.decode (Decode.map UInt8.toInt Decode.unsignedInt8 |> Decode.andThen Decode.bytes) buffer
         |> Maybe.withDefault Bytes.empty
 
 
@@ -38,7 +39,7 @@ ints bytes =
                     Decode.succeed (Decode.Done acc)
 
                 else
-                    Decode.map (\b -> Decode.Loop (Array.pushLast b acc)) Decode.unsignedInt8
+                    Decode.map (\b -> Decode.Loop (Array.pushLast (UInt8.toInt b) acc)) Decode.unsignedInt8
             )
         )
         bytes

@@ -773,7 +773,7 @@ What is left, and where it may run:
 |---|---|
 | **The final pre-M2 review** | before M2; this document is its input |
 | **the pre-M2 gap review's items** (`open-items.md` "Pre-M2 gap review", `warts.md` §8) | before the BEAM backend's primitive table |
-| **narrow integer types**, D342 (`arithmetic.md` A12) | a brief, then built beside the M2 survey and before the BEAM primitive table |
+| ~~**narrow integer types**, D342 (`arithmetic.md` A12)~~ | built 2026-09-18 as D348 and D349 (`m1b-narrow-int.md` §NI8, §NI9) |
 | fdlibm (A9), and with it deleting the kernel splicer | beside M2 |
 | `gren-argparse`'s examples and suite | beside M2 |
 | `geng/regex`, as a survey | beside M2 |

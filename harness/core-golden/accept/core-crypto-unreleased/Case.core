@@ -84,7 +84,10 @@ hex =
                   Basics.False#1 ->
                     app
                       Basics.apR
-                      Bytes.Decode.unsignedInt8
+                      app
+                        Bytes.Decode.map
+                        UInt8.toInt
+                        Bytes.Decode.unsignedInt8
                       app
                         Bytes.Decode.map
                         \n ->
@@ -161,17 +164,32 @@ fromHex =
               app
                 Bytes.Encode.unsignedInt8
                 app
-                  Basics.$i$Num$Int$add
+                  UInt8.fromIntWrap
                   app
-                    Basics.$i$Num$Int$mul
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$mul
+                      app
+                        Case.hexValue
+                        app
+                          String.slice
+                          app
+                            Basics.$i$Num$Int$mul
+                            2i32
+                            i
+                          app
+                            Basics.$i$Num$Int$add
+                            app
+                              Basics.$i$Num$Int$mul
+                              2i32
+                              i
+                            1i32
+                          digits
+                      16i32
                     app
                       Case.hexValue
                       app
                         String.slice
-                        app
-                          Basics.$i$Num$Int$mul
-                          2i32
-                          i
                         app
                           Basics.$i$Num$Int$add
                           app
@@ -179,27 +197,14 @@ fromHex =
                             2i32
                             i
                           1i32
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            2i32
+                            i
+                          2i32
                         digits
-                    16i32
-                  app
-                    Case.hexValue
-                    app
-                      String.slice
-                      app
-                        Basics.$i$Num$Int$add
-                        app
-                          Basics.$i$Num$Int$mul
-                          2i32
-                          i
-                        1i32
-                      app
-                        Basics.$i$Num$Int$add
-                        app
-                          Basics.$i$Num$Int$mul
-                          2i32
-                          i
-                        2i32
-                      digits
         Bytes.Encode.sequence
       Bytes.Encode.encode
 

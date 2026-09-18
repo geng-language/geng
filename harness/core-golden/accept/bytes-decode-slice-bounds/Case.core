@@ -32,7 +32,10 @@ body =
       Bytes.Decode.decode
       app
         Basics.apR
-        Bytes.Decode.unsignedInt8
+        app
+          Bytes.Decode.map
+          UInt8.toInt
+          Bytes.Decode.unsignedInt8
         app
           Bytes.Decode.andThen
           Bytes.Decode.bytes
@@ -76,7 +79,9 @@ ints =
                       Bytes.Decode.Loop#0
                         app
                           Array.pushLast
-                          b
+                          app
+                            UInt8.toInt
+                            b
                           acc
                     Bytes.Decode.unsignedInt8
 

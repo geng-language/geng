@@ -676,6 +676,9 @@ existing suffixes, fixed with the new ones (§NI2.5).
 the eight conversions as codes 171–178, the six instances at each, the four
 modules, the suffixes in both parsers with the guard, and F3's four rows as
 masks. Item 8 reads "masked to width" in F3's table, not "a range check".
+***Item 6 built the same day as D349*** (§NI9): the four `Bytes` decoders
+and encoders at 8 and 16 bits take their own types. The primitives underneath
+stay at `Int`. Five corpus cases stop running on stock.
 
 ---
 

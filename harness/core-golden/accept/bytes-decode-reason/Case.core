@@ -41,7 +41,9 @@ distance =
                 "no distance has tag "
                 app
                   String.fromInt
-                  tag
+                  app
+                    UInt8.toInt
+                    tag
 
 
 inSlice : forall a. (Inspect.Inspect a) => (Bytes.Decode.Decoder a, Bytes.Bytes -> String.String)
@@ -53,7 +55,10 @@ inSlice =
           Bytes.Decode.decode
           app
             Basics.apR
-            Bytes.Decode.unsignedInt8
+            app
+              Bytes.Decode.map
+              UInt8.toInt
+              Bytes.Decode.unsignedInt8
             app
               Bytes.Decode.andThen
               Bytes.Decode.bytes
@@ -96,7 +101,7 @@ inSlice =
           "the slice did not decode"
 
 
-input : (Array.Array Basics.Int -> Bytes.Bytes)
+input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 input =
   \ints ->
     app
@@ -122,7 +127,7 @@ untilZero =
           \b ->
             case
               app
-                Basics.$i$Eq$Int$eq
+                Basics.$i$Eq$UInt8$eq
                 b
                 0i32
             of
@@ -134,7 +139,7 @@ untilZero =
               Basics.False#1 ->
                 case
                   app
-                    Basics.$i$Eq$Int$eq
+                    Basics.$i$Eq$UInt8$eq
                     b
                     255i32
                 of
@@ -187,7 +192,7 @@ results =
                               Inspect.$i$Inspect$String
                             access .reason
                               $el
-            Inspect.$i$Inspect$Int
+            Inspect.$i$Inspect$UInt16
           app
             Bytes.Decode.decodeWithReason
             app
@@ -438,7 +443,9 @@ results =
                         "then "
                         app
                           String.fromInt
-                          b
+                          app
+                            UInt8.toInt
+                            b
               app
                 Bytes.Decode.map
                 \$0 ->
@@ -698,7 +705,7 @@ results =
                               Inspect.$i$Inspect$String
                             access .reason
                               $el
-            Inspect.$i$Inspect$Int
+            Inspect.$i$Inspect$UInt8
           app
             Bytes.Decode.decodeWithReason
             Bytes.Decode.unsignedInt8
@@ -789,7 +796,10 @@ results =
             Bytes.Decode.decodeWithReason
             app
               Basics.apR
-              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.map
+                UInt8.toInt
+                Bytes.Decode.unsignedInt8
               app
                 Bytes.Decode.andThen
                 Bytes.Decode.string
@@ -835,7 +845,10 @@ results =
             Bytes.Decode.decodeWithReason
             app
               Basics.apR
-              Bytes.Decode.unsignedInt8
+              app
+                Bytes.Decode.map
+                UInt8.toInt
+                Bytes.Decode.unsignedInt8
               app
                 Bytes.Decode.andThen
                 Bytes.Decode.string

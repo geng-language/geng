@@ -36,11 +36,12 @@ import Edges exposing (Every(..), Every_Choice(..), Level(..))
 import Protobuf.Decode as Decode
 import Protobuf.Encode as Encode
 import Protobuf.Unknown
+import UInt8
 
 
 fromInts : Array Int -> Bytes
 fromInts ints =
-    Bytes.Encode.encode (Bytes.Encode.sequence (Array.map Bytes.Encode.unsignedInt8 ints))
+    Bytes.Encode.encode (Bytes.Encode.sequence (Array.map (\n -> Bytes.Encode.unsignedInt8 (UInt8.fromIntWrap n)) ints))
 
 
 write : Encode.Encoder a -> a -> String
