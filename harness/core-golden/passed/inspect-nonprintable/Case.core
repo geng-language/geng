@@ -1,0 +1,79 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, text ->
+    record
+      .name =
+        name
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          text
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "Cc U+0007 BEL"
+      ""
+    app
+      Case.row
+      "Cf U+00AD SOFT HYPHEN"
+      "­"
+    app
+      Case.row
+      "Co U+E000 PRIVATE USE"
+      ""
+    app
+      Case.row
+      "Cn U+0378 unassigned"
+      "͸"
+    app
+      Case.row
+      "Zl U+2028 LINE SEPARATOR"
+      " "
+    app
+      Case.row
+      "Zp U+2029 PARAGRAPH SEPARATOR"
+      " "
+    app
+      Case.row
+      "Zs U+00A0 NO-BREAK SPACE"
+      " "
+    app
+      Case.row
+      "Zs U+0020 SPACE is printable"
+      " "
+    app
+      Case.row
+      "So U+1D11E is printable and astral"
+      "𝄞"
+    app
+      Case.row
+      "Cc U+007F DELETE"
+      ""
+    app
+      Case.row
+      "Ll U+00E9 is printable"
+      "é"
+    app
+      Case.row
+      "the named escapes still win"
+      "	
+"
+    record
+      .name =
+        "a Char, not a String"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          char#160
+

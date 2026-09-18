@@ -1,0 +1,286 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+buffer : Bytes.Bytes
+buffer =
+  app
+    Bytes.Encode.encode
+    app
+      Bytes.Encode.sequence
+      app
+        Array.map
+        Bytes.Encode.unsignedInt8
+        array
+          3i32
+          10i32
+          20i32
+          30i32
+          2i32
+          40i32
+          50i32
+
+body : Bytes.Bytes
+body =
+  app
+    Basics.apR
+    app
+      Bytes.Decode.decode
+      app
+        Basics.apR
+        Bytes.Decode.unsignedInt8
+        app
+          Bytes.Decode.andThen
+          Bytes.Decode.bytes
+      Case.buffer
+    app
+      Maybe.withDefault
+      Bytes.empty
+
+ints : (Bytes.Bytes -> String.String)
+ints =
+  \bytes ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Bytes.Decode.decode
+          app
+            Bytes.Decode.loop
+            array
+            \acc ->
+              let
+                $m0 =
+                  app
+                    Basics.$i$Eq$Int$eq
+                    app
+                      Array.length
+                      acc
+                    app
+                      Bytes.length
+                      bytes
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    app
+                      Bytes.Decode.succeed
+                      Bytes.Decode.Done#1
+                        acc
+                  Basics.False#1 ->
+                    app
+                      Bytes.Decode.map
+                      \b ->
+                        Bytes.Decode.Loop#0
+                          app
+                            Array.pushLast
+                            b
+                            acc
+                      Bytes.Decode.unsignedInt8
+
+          bytes
+        app
+          Maybe.map
+          \acc ->
+            app
+              String.$i$Appendable$String$append
+              "["
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.join
+                  ", "
+                  app
+                    Array.map
+                    String.fromInt
+                    acc
+                "]"
+      app
+        Maybe.withDefault
+        "?"
+
+show : (Maybe.Maybe Bytes.Bytes -> String.String)
+show =
+  \result ->
+    case
+      result
+    of
+      (Maybe.Just#0 _) ->
+        case
+          result
+        of
+          (Maybe.Just#0 bytes) ->
+            app
+              String.$i$Appendable$String$append
+              "Just "
+              app
+                Case.ints
+                bytes
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the body"
+      .value =
+        app
+          Case.ints
+          Case.body
+    record
+      .name =
+        "bytes 3"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.bytes
+              3i32
+            Case.body
+    record
+      .name =
+        "bytes 4"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.bytes
+              4i32
+            Case.body
+    record
+      .name =
+        "bytes 5"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.bytes
+              5i32
+            Case.body
+    record
+      .name =
+        "bytes 2, then bytes 2"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map2
+              \$0, b ->
+                b
+              app
+                Bytes.Decode.bytes
+                2i32
+              app
+                Bytes.Decode.bytes
+                2i32
+            Case.body
+    record
+      .name =
+        "bytes 3, then bytes 0"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map2
+              \$0, b ->
+                b
+              app
+                Bytes.Decode.bytes
+                3i32
+              app
+                Bytes.Decode.bytes
+                0i32
+            Case.body
+    record
+      .name =
+        "bytes -1"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.bytes
+              -1i32
+            Case.body
+    record
+      .name =
+        "unsignedInt8, four times"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map4
+              \$0, $1, $2, $3 ->
+                Bytes.empty
+              Bytes.Decode.unsignedInt8
+              Bytes.Decode.unsignedInt8
+              Bytes.Decode.unsignedInt8
+              Bytes.Decode.unsignedInt8
+            Case.body
+    record
+      .name =
+        "string 4"
+      .value =
+        app
+          Case.show
+          app
+            Bytes.Decode.decode
+            app
+              Bytes.Decode.map
+              Bytes.fromString
+              app
+                Bytes.Decode.string
+                4i32
+            Case.body
+    record
+      .name =
+        "a slice of the slice, then bytes 2"
+      .value =
+        app
+          Case.show
+          app
+            Basics.apR
+            app
+              Bytes.Decode.decode
+              app
+                Bytes.Decode.bytes
+                1i32
+              Case.body
+            app
+              Maybe.andThen
+              app
+                Bytes.Decode.decode
+                app
+                  Bytes.Decode.bytes
+                  2i32
+    record
+      .name =
+        "the buffer is unchanged"
+      .value =
+        app
+          Case.ints
+          Case.buffer
+

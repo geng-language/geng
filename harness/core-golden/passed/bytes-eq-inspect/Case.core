@@ -1,0 +1,342 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+fromInts : (Array.Array Basics.Int -> Bytes.Bytes)
+fromInts =
+  \ints ->
+    app
+      Bytes.Encode.encode
+      app
+        Bytes.Encode.sequence
+        app
+          Array.map
+          Bytes.Encode.unsignedInt8
+          ints
+
+buffer : Bytes.Bytes
+buffer =
+  app
+    Case.fromInts
+    array
+      3i32
+      10i32
+      20i32
+      30i32
+      3i32
+      10i32
+      20i32
+      30i32
+
+first : Bytes.Bytes
+first =
+  app
+    Basics.apR
+    app
+      Bytes.Decode.decode
+      app
+        Bytes.Decode.map2
+        \$0, b ->
+          b
+        app
+          Bytes.Decode.bytes
+          1i32
+        app
+          Bytes.Decode.bytes
+          3i32
+      Case.buffer
+    app
+      Maybe.withDefault
+      Bytes.empty
+
+holder : { name : String.String, payload : Bytes.Bytes }
+holder =
+  record
+    .name =
+      "a"
+    .payload =
+      app
+        Case.fromInts
+        array
+          255i32
+          0i32
+
+second : Bytes.Bytes
+second =
+  app
+    Basics.apR
+    app
+      Bytes.Decode.decode
+      app
+        Bytes.Decode.map2
+        \$0, b ->
+          b
+        app
+          Bytes.Decode.bytes
+          5i32
+        app
+          Bytes.Decode.bytes
+          3i32
+      Case.buffer
+    app
+      Maybe.withDefault
+      Bytes.empty
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a copy == a copy"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            app
+              Case.fromInts
+              array
+                10i32
+                20i32
+                30i32
+            app
+              Case.fromInts
+              array
+                10i32
+                20i32
+                30i32
+    record
+      .name =
+        "a slice == a copy"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            Case.second
+            app
+              Case.fromInts
+              array
+                10i32
+                20i32
+                30i32
+    record
+      .name =
+        "two slices at different offsets"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            Case.first
+            Case.second
+    record
+      .name =
+        "a slice == its whole buffer"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            Case.first
+            Case.buffer
+    record
+      .name =
+        "a prefix"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            app
+              Case.fromInts
+              array
+                10i32
+                20i32
+            Case.first
+    record
+      .name =
+        "one byte differs"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            app
+              Case.fromInts
+              array
+                10i32
+                20i32
+                31i32
+            Case.first
+    record
+      .name =
+        "empty == a zero-length slice"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            Bytes.empty
+            app
+              Basics.apR
+              app
+                Bytes.Decode.decode
+                app
+                  Bytes.Decode.bytes
+                  0i32
+                Case.buffer
+              app
+                Maybe.withDefault
+                Case.buffer
+    record
+      .name =
+        "fromString == the same UTF-8"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            app
+              Bytes.fromString
+              "é"
+            app
+              Case.fromInts
+              array
+                195i32
+                169i32
+    record
+      .name =
+        "/= of a slice and a copy"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Basics.notEqual$s3
+            Case.second
+            app
+              Case.fromInts
+              array
+                10i32
+                20i32
+                30i32
+    record
+      .name =
+        "records holding equal bytes"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    let
+                      $m0 =
+                        app
+                          String.$i$Eq$String$eq
+                          access .name
+                            $el
+                          access .name
+                            $er
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            Bytes.$i$Eq$Bytes$eq
+                            access .payload
+                              $el
+                            access .payload
+                              $er
+                        Basics.False#1 ->
+                          Basics.False#1
+
+            record
+              .name =
+                "a"
+              .payload =
+                Case.first
+            record
+              .name =
+                "a"
+              .payload =
+                app
+                  Case.fromInts
+                  array
+                    10i32
+                    20i32
+                    30i32
+    record
+      .name =
+        "arrays of bytes"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Array.$i$Eq$Array$eq$s2
+            array
+              Case.first
+              Bytes.empty
+            array
+              Case.second
+              app
+                Case.fromInts
+                array
+    record
+      .name =
+        "inspect a slice"
+      .value =
+        app
+          Bytes.$i$Inspect$Bytes$inspect
+          Case.second
+    record
+      .name =
+        "inspect empty"
+      .value =
+        app
+          Bytes.$i$Inspect$Bytes$inspect
+          Bytes.empty
+    record
+      .name =
+        "inspect Just"
+      .value =
+        app
+          Inspect.$i$Inspect$Maybe$inspect$s0
+          Maybe.Just#0
+            Case.first
+    record
+      .name =
+        "inspect a record"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "name"
+                        .value =
+                          app
+                            Inspect.$i$Inspect$String$inspect
+                            access .name
+                              $el
+                      record
+                        .name =
+                          "payload"
+                        .value =
+                          app
+                            Bytes.$i$Inspect$Bytes$inspect
+                            access .payload
+                              $el
+          Case.holder
+

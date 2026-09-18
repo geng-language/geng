@@ -1,0 +1,186 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+weekday : (Time.Weekday -> String.String)
+weekday =
+  \day ->
+    case
+      day
+    of
+      Time.Mon#0 ->
+        "Mon"
+      Time.Tue#1 ->
+        "Tue"
+      Time.Wed#2 ->
+        "Wed"
+      Time.Thu#3 ->
+        "Thu"
+      Time.Fri#4 ->
+        "Fri"
+      Time.Sat#5 ->
+        "Sat"
+      Time.Sun#6 ->
+        "Sun"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "2025 round-trips"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.posixToMillis
+            app
+              Time.millisToPosix
+              1735689600000i64
+    record
+      .name =
+        "2038 round-trips"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.posixToMillis
+            app
+              Time.millisToPosix
+              2147483648000i64
+    record
+      .name =
+        "1938 round-trips"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.posixToMillis
+            app
+              Time.millisToPosix
+              -1000000000000i64
+    record
+      .name =
+        "the epoch round-trips"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.posixToMillis
+            app
+              Time.millisToPosix
+              0i64
+    record
+      .name =
+        "2025 is a year"
+      .value =
+        app
+          String.fromInt
+          app
+            Time.toYear
+            Time.utc
+            app
+              Time.millisToPosix
+              1735689600000i64
+    record
+      .name =
+        "2025 is a day"
+      .value =
+        app
+          String.fromInt
+          app
+            Time.toDay
+            Time.utc
+            app
+              Time.millisToPosix
+              1735689600000i64
+    record
+      .name =
+        "2025 is a weekday"
+      .value =
+        app
+          Case.weekday
+          app
+            Time.toWeekday
+            Time.utc
+            app
+              Time.millisToPosix
+              1735689600000i64
+    record
+      .name =
+        "past 2038 is a year"
+      .value =
+        app
+          String.fromInt
+          app
+            Time.toYear
+            Time.utc
+            app
+              Time.millisToPosix
+              2147483648000i64
+    record
+      .name =
+        "past 2038 has an hour"
+      .value =
+        app
+          String.fromInt
+          app
+            Time.toHour
+            Time.utc
+            app
+              Time.millisToPosix
+              2147483648000i64
+    record
+      .name =
+        "past 2038 has a second"
+      .value =
+        app
+          String.fromInt
+          app
+            Time.toSecond
+            Time.utc
+            app
+              Time.millisToPosix
+              2147483648000i64
+    record
+      .name =
+        "before 1970 is a year"
+      .value =
+        app
+          String.fromInt
+          app
+            Time.toYear
+            Time.utc
+            app
+              Time.millisToPosix
+              -1000000000000i64
+    record
+      .name =
+        "before 1970 has a second"
+      .value =
+        app
+          String.fromInt
+          app
+            Time.toSecond
+            Time.utc
+            app
+              Time.millisToPosix
+              -1000000000000i64
+    record
+      .name =
+        "millis within the second"
+      .value =
+        app
+          String.fromInt
+          app
+            Time.toMillis
+            Time.utc
+            app
+              Time.millisToPosix
+              1735689600123i64
+

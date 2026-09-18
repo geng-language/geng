@@ -1,0 +1,2416 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+b32 : Basics.UInt32
+b32 =
+  5u32
+
+row : (String.String, String.String -> String.String)
+row =
+  \name, value ->
+    app
+      String.$i$Appendable$String$append
+      name
+      app
+        String.$i$Appendable$String$append
+        " = "
+        value
+
+arrays : Array.Array String.String
+arrays =
+  let
+    xs =
+      array
+        3i32
+        1i32
+        2i32
+  in
+    array
+      app
+        Case.row
+        "Array basics"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            array
+              app
+                Array.length
+                xs
+              app
+                Basics.apR
+                app
+                  Array.get
+                  1i32
+                  xs
+                app
+                  Maybe.withDefault
+                  0i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Inspect.$i$Inspect$Array$inspect$s4
+              app
+                Array.set
+                0i32
+                9i32
+                xs
+      app
+        Case.row
+        "Array build"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              Array.initialize
+              4i32
+              0i32
+              \i ->
+                app
+                  Basics.$i$Num$Int$mul
+                  i
+                  i
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Array$inspect$s1
+                app
+                  Array.repeat
+                  2i32
+                  char#120
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Array$inspect$s4
+                  app
+                    Array.range
+                    1i32
+                    4i32
+      app
+        Case.row
+        "Array map fold"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              Array.map
+              \x ->
+                app
+                  Basics.$i$Num$Int$add
+                  x
+                  1i32
+              xs
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Int$inspect
+                app
+                  Array.foldl
+                  Basics.$i$Num$Int$add
+                  0i32
+                  xs
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Array$inspect$s4
+                  app
+                    Array.foldr
+                    \x, acc ->
+                      app
+                        Array.$i$Appendable$Array$append
+                        acc
+                        array
+                          x
+                    array
+                    xs
+      app
+        Case.row
+        "Array slice append"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              Array.slice
+              1i32
+              3i32
+              xs
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Array$inspect$s4
+                app
+                  Array.append
+                  array
+                    4i32
+                  xs
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Inspect.$i$Inspect$Array$inspect$s4
+                    app
+                      Array.pushFirst
+                      0i32
+                      xs
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Inspect.$i$Inspect$Array$inspect$s4
+                      app
+                        Array.pushLast
+                        0i32
+                        xs
+      app
+        Case.row
+        "Array sort reverse"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              Array.sort$s0
+              xs
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Array$inspect$s4
+                app
+                  Array.reverse
+                  xs
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Array$inspect$s4
+                  app
+                    Array.sortBy$s0
+                    Basics.$i$Num$Int$negate
+                    xs
+      app
+        Case.row
+        "Array keep find"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              Array.keepIf
+              \x ->
+                app
+                  Basics.gt$s1
+                  x
+                  1i32
+              xs
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Maybe$inspect$s7
+                app
+                  Array.findFirst
+                  \x ->
+                    app
+                      Basics.gt$s1
+                      x
+                      1i32
+                  xs
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  access .inspect
+                    record
+                      .inspect =
+                        \$el ->
+                          app
+                            Inspect.record
+                            array
+                              record
+                                .name =
+                                  "falses"
+                                .value =
+                                  app
+                                    Inspect.$i$Inspect$Array$inspect$s4
+                                    access .falses
+                                      $el
+                              record
+                                .name =
+                                  "trues"
+                                .value =
+                                  app
+                                    Inspect.$i$Inspect$Array$inspect$s4
+                                    access .trues
+                                      $el
+                  app
+                    Array.partition
+                    \x ->
+                      app
+                        Basics.gt$s1
+                        x
+                        1i32
+                    xs
+      app
+        Case.row
+        "Array flatten"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              Array.flatten
+              array
+                array
+                  1i32
+                array
+                  2i32
+                  3i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Array$inspect$s4
+                app
+                  Array.mapAndFlatten
+                  \x ->
+                    array
+                      x
+                      x
+                  xs
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Array$inspect$s4
+                  app
+                    Array.intersperse
+                    0i32
+                    xs
+      app
+        Case.row
+        "Array remove"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              Array.remove
+              1i32
+              xs
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Array$inspect$s4
+                app
+                  Array.insert
+                  1i32
+                  7i32
+                  xs
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Inspect.$i$Inspect$Array$inspect$s4
+                    app
+                      Array.dropFirst
+                      1i32
+                      xs
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Inspect.$i$Inspect$Array$inspect$s4
+                      app
+                        Array.takeLast
+                        2i32
+                        xs
+      app
+        Case.row
+        "Array Builder"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Array.Builder.empty
+                    4i32
+                  app
+                    Array.Builder.pushLast
+                    1i32
+                app
+                  Array.Builder.append
+                  array
+                    2i32
+                    3i32
+              Array.Builder.toArray
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Inspect.$i$Inspect$Array$inspect$s4
+              app
+                Basics.apR
+                app
+                  Array.Builder.fromArray
+                  xs
+                Array.Builder.toArray
+      app
+        Case.row
+        "Array == compare"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s0
+            array
+              app
+                Array.$i$Eq$Array$eq$s1
+                xs
+                array
+                  3i32
+                  1i32
+                  2i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Inspect.$i$Inspect$Order$inspect
+              app
+                Array.$i$Ord$Array$compare$s0
+                xs
+                array
+                  3i32
+                  1i32
+      app
+        Case.row
+        "Dict"
+        app
+          Inspect.$i$Inspect$Array$inspect$s4
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                Dict.empty
+                app
+                  Dict.set$s0
+                  2i32
+                  "b"
+              app
+                Dict.set$s0
+                1i32
+                "a"
+            Dict.keys
+
+bytes : Array.Array String.String
+bytes =
+  let
+    decoder =
+      app
+        Bytes.Decode.map5
+        \a, b, c, d, e ->
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s4
+              array
+                a
+                b
+                c
+                d
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$UInt32$inspect
+                e
+        Bytes.Decode.unsignedInt8
+        app
+          Bytes.Decode.signedInt16
+          Bytes.BE#1
+        app
+          Bytes.Decode.unsignedInt16
+          Bytes.LE#0
+        app
+          Bytes.Decode.signedInt32
+          Bytes.BE#1
+        app
+          Bytes.Decode.unsignedInt32
+          Bytes.LE#0
+  in
+    let
+      encoded =
+        app
+          Bytes.Encode.encode
+          app
+            Bytes.Encode.sequence
+            array
+              app
+                Bytes.Encode.unsignedInt8
+                250i32
+              app
+                Bytes.Encode.signedInt16
+                Bytes.BE#1
+                -2i32
+              app
+                Bytes.Encode.unsignedInt16
+                Bytes.LE#0
+                65000i32
+              app
+                Bytes.Encode.signedInt32
+                Bytes.BE#1
+                -70000i32
+              app
+                Bytes.Encode.unsignedInt32
+                Bytes.LE#0
+                4000000000u32
+              app
+                Bytes.Encode.float32
+                Bytes.BE#1
+                1.5f64
+              app
+                Bytes.Encode.float64
+                Bytes.LE#0
+                app
+                  Basics.$i$Num$Float$negate
+                  0.25f64
+              app
+                Bytes.Encode.bytes
+                app
+                  Bytes.fromString
+                  "xy"
+    in
+      let
+        rest =
+          app
+            Bytes.Decode.map3
+            \f, g, s ->
+              app
+                String.$i$Appendable$String$append
+                app
+                  Inspect.$i$Inspect$Array$inspect$s2
+                  array
+                    f
+                    g
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    Inspect.$i$Inspect$String$inspect
+                    s
+            app
+              Bytes.Decode.float32
+              Bytes.BE#1
+            app
+              Bytes.Decode.float64
+              Bytes.LE#0
+            app
+              Bytes.Decode.string
+              2i32
+      in
+        array
+          app
+            Case.row
+            "Bytes length"
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Int$inspect
+                app
+                  Bytes.length
+                  encoded
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Bool$inspect
+                  app
+                    Bytes.isEmpty
+                    Bytes.empty
+          app
+            Case.row
+            "Bytes decode"
+            app
+              Inspect.$i$Inspect$Maybe$inspect$s4
+              app
+                Bytes.Decode.decode
+                app
+                  Bytes.Decode.map2
+                  \x, y ->
+                    app
+                      String.$i$Appendable$String$append
+                      x
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        y
+                  decoder
+                  rest
+                encoded
+          app
+            Case.row
+            "Bytes strings"
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Maybe$inspect$s4
+                app
+                  Bytes.toString
+                  app
+                    Bytes.fromString
+                    "hé 😃"
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Int$inspect
+                  app
+                    Basics.apR
+                    app
+                      Bytes.flatten
+                      array
+                        app
+                          Bytes.fromString
+                          "a"
+                        app
+                          Bytes.fromString
+                          "b"
+                    Bytes.length
+          app
+            Case.row
+            "Bytes =="
+            app
+              Inspect.$i$Inspect$Array$inspect$s0
+              array
+                app
+                  Bytes.$i$Eq$Bytes$eq
+                  app
+                    Bytes.fromString
+                    "a"
+                  app
+                    Bytes.fromString
+                    "a"
+          app
+            Case.row
+            "Bytes decode bytes"
+            app
+              Inspect.$i$Inspect$Maybe$inspect$s3
+              app
+                Basics.apR
+                app
+                  Bytes.Decode.decode
+                  app
+                    Bytes.Decode.bytes
+                    2i32
+                  app
+                    Bytes.fromString
+                    "abc"
+                app
+                  Maybe.map
+                  Bytes.toString
+
+chars : Array.Array String.String
+chars =
+  array
+    app
+      Case.row
+      "Char toCode fromCode"
+      app
+        String.$i$Appendable$String$append
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Char.toCode
+            char#65
+        app
+          String.$i$Appendable$String$append
+          " "
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Maybe$inspect$s0
+              app
+                Char.fromCode
+                128515i32
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Maybe$inspect$s0
+                app
+                  Char.fromCode
+                  55296i32
+    app
+      Case.row
+      "Char compare"
+      app
+        Inspect.$i$Inspect$Array$inspect$s0
+        array
+          app
+            Char.$i$Eq$Char$eq
+            char#97
+            char#98
+          app
+            Basics.lt$s6
+            char#97
+            char#98
+
+float : Array.Array String.String
+float =
+  let
+    a =
+      7.5f64
+  in
+    let
+      b =
+        app
+          Basics.$i$Num$Float$negate
+          2.0f64
+    in
+      array
+        app
+          Case.row
+          "Float + - * negate /"
+          app
+            Inspect.$i$Inspect$Array$inspect$s2
+            array
+              app
+                Basics.$i$Num$Float$add
+                a
+                b
+              app
+                Basics.$i$Num$Float$sub
+                a
+                b
+              app
+                Basics.$i$Num$Float$mul
+                a
+                b
+              app
+                Basics.$i$Num$Float$negate
+                a
+              app
+                Basics.$i$Fractional$Float$fdiv
+                a
+                b
+        app
+          Case.row
+          "Float == < compare"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s0
+              array
+                app
+                  Basics.$i$Eq$Float$eq
+                  a
+                  b
+                app
+                  Basics.lt$s0
+                  a
+                  b
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Order$inspect
+                app
+                  Basics.$i$Ord$Float$compare
+                  a
+                  b
+        app
+          Case.row
+          "Float isNaN isInfinite"
+          app
+            Inspect.$i$Inspect$Array$inspect$s0
+            array
+              app
+                Basics.$i$Fractional$Float$isNaN
+                app
+                  Basics.$i$Fractional$Float$fdiv
+                  0.0f64
+                  0.0f64
+              app
+                Basics.$i$Fractional$Float$isInfinite
+                app
+                  Basics.$i$Fractional$Float$fdiv
+                  1.0f64
+                  0.0f64
+        app
+          Case.row
+          "Float ^"
+          app
+            Inspect.$i$Inspect$Float$inspect
+            app
+              Basics.$i$Num$Float$pow
+              2.0f64
+              0.5f64
+        app
+          Case.row
+          "Float to Int"
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            array
+              app
+                Math.round
+                a
+              app
+                Math.floor
+                b
+              app
+                Math.ceiling
+                a
+              app
+                Math.truncate
+                a
+        app
+          Case.row
+          "Float math"
+          app
+            Inspect.$i$Inspect$Array$inspect$s2
+            array
+              app
+                Math.abs$s0
+                b
+              app
+                Math.sqrt
+                2.0f64
+              app
+                Math.logBase
+                2.0f64
+                8.0f64
+              app
+                Math.cos
+                0.0f64
+              app
+                Math.sin
+                0.0f64
+              app
+                Math.tan
+                0.0f64
+              app
+                Math.acos
+                1.0f64
+              app
+                Math.asin
+                0.0f64
+              app
+                Math.atan
+                0.0f64
+              app
+                Math.atan2
+                1.0f64
+                1.0f64
+        app
+          Case.row
+          "Float bits"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$UInt64$inspect
+              app
+                Math.toBits
+                a
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Float$inspect
+                app
+                  Math.fromBits
+                  app
+                    Math.toBits
+                    b
+        app
+          Case.row
+          "Float strings"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s6
+              array
+                app
+                  String.fromFloat
+                  a
+                app
+                  String.fromFloat
+                  1.0e21f64
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Maybe$inspect$s1
+                app
+                  String.toFloat
+                  "2.5e3"
+
+float32 : Array.Array String.String
+float32 =
+  let
+    a =
+      app
+        Float32.fromFloat
+        7.5f64
+  in
+    let
+      b =
+        app
+          Float32.fromFloat
+          app
+            Basics.$i$Num$Float$negate
+            2.0f64
+    in
+      array
+        app
+          Case.row
+          "Float32 + - * negate /"
+          app
+            Inspect.$i$Inspect$Array$inspect$s3
+            array
+              app
+                Basics.$i$Num$Float32$add
+                a
+                b
+              app
+                Basics.$i$Num$Float32$sub
+                a
+                b
+              app
+                Basics.$i$Num$Float32$mul
+                a
+                b
+              app
+                Basics.$i$Num$Float32$negate
+                a
+              app
+                Basics.$i$Fractional$Float32$fdiv
+                a
+                b
+        app
+          Case.row
+          "Float32 == < compare"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s0
+              array
+                app
+                  Basics.$i$Eq$Float32$eq
+                  a
+                  b
+                app
+                  Basics.lt$s1
+                  a
+                  b
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Order$inspect
+                app
+                  Basics.$i$Ord$Float32$compare
+                  a
+                  b
+        app
+          Case.row
+          "Float32 isNaN isInfinite"
+          app
+            Inspect.$i$Inspect$Array$inspect$s0
+            array
+              app
+                Basics.$i$Fractional$Float32$isNaN
+                app
+                  Basics.$i$Num$Float32$sub
+                  app
+                    Basics.$i$Fractional$Float32$fdiv
+                    a
+                    app
+                      Float32.fromFloat
+                      0.0f64
+                  app
+                    Basics.$i$Fractional$Float32$fdiv
+                    a
+                    app
+                      Float32.fromFloat
+                      0.0f64
+              app
+                Basics.$i$Fractional$Float32$isInfinite
+                app
+                  Basics.$i$Fractional$Float32$fdiv
+                  a
+                  app
+                    Float32.fromFloat
+                    0.0f64
+        app
+          Case.row
+          "Float32 conversions"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Float$inspect
+              app
+                Float32.toFloat
+                app
+                  Float32.fromFloat
+                  0.1f64
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Inspect.$i$Inspect$UInt32$inspect
+                  app
+                    Float32.toBits
+                    a
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    Inspect.$i$Inspect$Float32$inspect
+                    app
+                      Float32.fromBits
+                      app
+                        Float32.toBits
+                        b
+        app
+          Case.row
+          "Float32 strings"
+          app
+            String.fromFloat32
+            app
+              Float32.fromFloat
+              0.1f64
+
+int : Array.Array String.String
+int =
+  let
+    a =
+      7i32
+  in
+    let
+      b =
+        -3i32
+    in
+      array
+        app
+          Case.row
+          "Int + - * negate"
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            array
+              app
+                Basics.$i$Num$Int$add
+                a
+                b
+              app
+                Basics.$i$Num$Int$sub
+                a
+                b
+              app
+                Basics.$i$Num$Int$mul
+                a
+                b
+              app
+                Basics.$i$Num$Int$negate
+                a
+        app
+          Case.row
+          "Int // remainderBy modBy"
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            array
+              app
+                Basics.$i$Integral$Int$idiv
+                a
+                b
+              app
+                Basics.$i$Integral$Int$remainderBy
+                b
+                a
+              app
+                Basics.$i$Integral$Int$modBy
+                b
+                a
+              app
+                Basics.$i$Integral$Int$idiv
+                a
+                0i32
+        app
+          Case.row
+          "Int == < compare"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s0
+              array
+                app
+                  Basics.$i$Eq$Int$eq
+                  a
+                  b
+                app
+                  Basics.lt$s2
+                  a
+                  b
+                app
+                  Basics.gt$s1
+                  a
+                  b
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Order$inspect
+                app
+                  Basics.$i$Ord$Int$compare
+                  a
+                  b
+        app
+          Case.row
+          "Int ^"
+          app
+            Inspect.$i$Inspect$Int$inspect
+            app
+              Basics.$i$Num$Int$pow
+              2i32
+              10i32
+        app
+          Case.row
+          "Int bitwise"
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            array
+              app
+                Bitwise.$i$Bits$Int$and
+                a
+                b
+              app
+                Bitwise.$i$Bits$Int$or
+                a
+                b
+              app
+                Bitwise.$i$Bits$Int$xor
+                a
+                b
+              app
+                Bitwise.$i$Bits$Int$complement
+                a
+        app
+          Case.row
+          "Int shifts"
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            array
+              app
+                Bitwise.$i$Bits$Int$shiftLeftBy
+                3i32
+                a
+              app
+                Bitwise.$i$Bits$Int$shiftRightBy
+                1i32
+                b
+              app
+                Bitwise.$i$Bits$Int$shiftRightZfBy
+                28i32
+                b
+        app
+          Case.row
+          "Int countLeadingZeros"
+          app
+            Inspect.$i$Inspect$Int$inspect
+            app
+              Bitwise.countLeadingZeros
+              a
+        app
+          Case.row
+          "Int toFloat"
+          app
+            Inspect.$i$Inspect$Float$inspect
+            app
+              Basics.toFloat
+              a
+
+int64 : Array.Array String.String
+int64 =
+  let
+    a =
+      9000000000i64
+  in
+    let
+      b =
+        -3i64
+    in
+      array
+        app
+          Case.row
+          "Int64 + - * negate"
+          app
+            Inspect.$i$Inspect$Array$inspect$s5
+            array
+              app
+                Basics.$i$Num$Int64$add
+                a
+                b
+              app
+                Basics.$i$Num$Int64$sub
+                a
+                b
+              app
+                Basics.$i$Num$Int64$mul
+                a
+                b
+              app
+                Basics.$i$Num$Int64$negate
+                a
+        app
+          Case.row
+          "Int64 // remainderBy modBy"
+          app
+            Inspect.$i$Inspect$Array$inspect$s5
+            array
+              app
+                Basics.$i$Integral$Int64$idiv
+                a
+                b
+              app
+                Basics.$i$Integral$Int64$remainderBy
+                b
+                a
+              app
+                Basics.$i$Integral$Int64$modBy
+                b
+                a
+        app
+          Case.row
+          "Int64 == < compare"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s0
+              array
+                app
+                  Basics.$i$Eq$Int64$eq
+                  a
+                  b
+                app
+                  Basics.lt$s3
+                  a
+                  b
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Order$inspect
+                app
+                  Basics.$i$Ord$Int64$compare
+                  a
+                  b
+        app
+          Case.row
+          "Int64 bitwise"
+          app
+            Inspect.$i$Inspect$Array$inspect$s5
+            array
+              app
+                Bitwise.$i$Bits$Int64$and
+                a
+                b
+              app
+                Bitwise.$i$Bits$Int64$or
+                a
+                b
+              app
+                Bitwise.$i$Bits$Int64$xor
+                a
+                b
+              app
+                Bitwise.$i$Bits$Int64$complement
+                a
+        app
+          Case.row
+          "Int64 shifts"
+          app
+            Inspect.$i$Inspect$Array$inspect$s5
+            array
+              app
+                Bitwise.$i$Bits$Int64$shiftLeftBy
+                3i32
+                a
+              app
+                Bitwise.$i$Bits$Int64$shiftRightBy
+                1i32
+                b
+              app
+                Bitwise.$i$Bits$Int64$shiftRightZfBy
+                60i32
+                b
+        app
+          Case.row
+          "Int64 conversions"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s4
+              array
+                app
+                  Int64.toInt
+                  a
+                app
+                  Int64.toIntWrap
+                  a
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Inspect.$i$Inspect$Int64$inspect
+                  app
+                    Int64.fromInt
+                    -5i32
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    Inspect.$i$Inspect$Float$inspect
+                    app
+                      Int64.toFloat
+                      a
+        app
+          Case.row
+          "Int64 from floats"
+          app
+            Inspect.$i$Inspect$Array$inspect$s5
+            array
+              app
+                Int64.round
+                2.5f64
+              app
+                Int64.floor
+                app
+                  Basics.$i$Num$Float$negate
+                  2.5f64
+              app
+                Int64.ceiling
+                2.1f64
+              app
+                Int64.truncate
+                app
+                  Basics.$i$Num$Float$negate
+                  2.9f64
+        app
+          Case.row
+          "Int64 from unsigned"
+          app
+            Inspect.$i$Inspect$Array$inspect$s5
+            array
+              app
+                Int64.fromUInt32
+                app
+                  UInt32.fromIntWrap
+                  -1i32
+              app
+                Int64.fromUInt64Wrap
+                app
+                  UInt64.fromIntWrap
+                  -1i32
+
+json : Array.Array String.String
+json =
+  array
+    app
+      Case.row
+      "Json decode"
+      app
+        Inspect.$i$Inspect$Result$inspect$s0
+        app
+          Json.Decode.decodeString
+          app
+            Json.Decode.array
+            Json.Decode.float
+          "[1, 2.5, -3e2]"
+    app
+      Case.row
+      "Json encode"
+      app
+        Json.Encode.encode
+        0i32
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "a"
+              .value =
+                app
+                  Json.Encode.float
+                  0.1f64
+            record
+              .key =
+                "b"
+              .value =
+                app
+                  Json.Encode.string
+                  "é
+"
+    app
+      Case.row
+      "Json value"
+      app
+        Inspect.$i$Inspect$Result$inspect$s1
+        app
+          Basics.apR
+          app
+            Json.Decode.decodeString
+            Json.Decode.value
+            "{"k": [true, null, "\u00e9"]}"
+          app
+            Result.map
+            app
+              Json.Encode.encode
+              0i32
+
+strings : Array.Array String.String
+strings =
+  let
+    s =
+      "héllo, 😃 world"
+  in
+    array
+      app
+        Case.row
+        "String length slice"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            array
+              app
+                String.count
+                s
+              app
+                String.count
+                app
+                  String.slice
+                  1i32
+                  4i32
+                  s
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Inspect.$i$Inspect$String$inspect
+              app
+                String.slice
+                1i32
+                4i32
+                s
+      app
+        Case.row
+        "String append compare"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$String$inspect
+            app
+              String.$i$Appendable$String$append
+              s
+              "!"
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Order$inspect
+                app
+                  String.$i$Ord$String$compare
+                  "a"
+                  "😃"
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Bool$inspect
+                  app
+                    String.$i$Eq$String$eq
+                    "a"
+                    "a"
+      app
+        Case.row
+        "String split join"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s6
+            app
+              String.split
+              ", "
+              s
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Inspect.$i$Inspect$String$inspect
+              app
+                String.join
+                "-"
+                array
+                  "a"
+                  "b"
+      app
+        Case.row
+        "String indices"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s4
+            app
+              String.indices
+              "o"
+              s
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Bool$inspect
+                app
+                  String.startsWith
+                  "hé"
+                  s
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Inspect.$i$Inspect$Maybe$inspect$s2
+                    app
+                      String.firstIndexOf
+                      "o"
+                      s
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        Inspect.$i$Inspect$String$inspect
+                        app
+                          String.replace
+                          "l"
+                          "L"
+                          s
+                      app
+                        String.$i$Appendable$String$append
+                        " "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Inspect.$i$Inspect$Bool$inspect
+                            app
+                              String.contains
+                              "😃"
+                              s
+                          app
+                            String.$i$Appendable$String$append
+                            " "
+                            app
+                              Inspect.$i$Inspect$Bool$inspect
+                              app
+                                String.endsWith
+                                "ld"
+                                s
+      app
+        Case.row
+        "String case"
+        app
+          Inspect.$i$Inspect$Array$inspect$s6
+          array
+            app
+              String.toUpper
+              s
+            app
+              String.toLower
+              "ÉCOLE"
+      app
+        Case.row
+        "String trim words lines"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s6
+            array
+              app
+                String.trim
+                "  x  "
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Array$inspect$s6
+                app
+                  String.words
+                  " a  b "
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Array$inspect$s6
+                  app
+                    String.lines
+                    "a
+b"
+      app
+        Case.row
+        "String ints"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$String$inspect
+            app
+              String.fromInt
+              -42i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Inspect.$i$Inspect$Maybe$inspect$s2
+              app
+                String.toInt
+                "123"
+      app
+        Case.row
+        "String chars"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s1
+            app
+              String.toArray
+              "a😃"
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$String$inspect
+                app
+                  String.fromArray
+                  array
+                    char#120
+                    char#121
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$String$inspect
+                  app
+                    String.fromChar
+                    char#122
+      app
+        Case.row
+        "String folds"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Int$inspect
+            app
+              String.foldl
+              \c, n ->
+                app
+                  Basics.$i$Num$Int$add
+                  n
+                  app
+                    Char.toCode
+                    c
+              0i32
+              "ab"
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Inspect.$i$Inspect$String$inspect
+              app
+                String.foldr
+                \c, acc ->
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      String.fromChar
+                      c
+                    acc
+                ""
+                "ab"
+      app
+        Case.row
+        "String reverse repeat"
+        app
+          Inspect.$i$Inspect$Array$inspect$s6
+          array
+            app
+              String.reverse
+              "a😃b"
+            app
+              String.repeat
+              3i32
+              "ab"
+            app
+              String.pad
+              5i32
+              char#46
+              "x"
+            app
+              String.pushLast
+              char#33
+              "x"
+            app
+              String.takeLast
+              2i32
+              "abc"
+      app
+        Case.row
+        "String graphemes"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s6
+            app
+              String.graphemes
+              "éx"
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$Int$inspect
+                app
+                  String.graphemeLength
+                  "éx"
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Inspect.$i$Inspect$Bool$inspect
+                  app
+                    String.isEmpty
+                    ""
+      app
+        Case.row
+        "String sized ints"
+        app
+          Inspect.$i$Inspect$Array$inspect$s6
+          array
+            app
+              String.fromInt64
+              app
+                Int64.fromInt
+                -1i32
+            app
+              String.fromUInt32
+              app
+                UInt32.fromIntWrap
+                -1i32
+            app
+              String.fromUInt64
+              app
+                UInt64.fromIntWrap
+                -1i32
+      app
+        Case.row
+        "String map keepIf"
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Array$inspect$s6
+            array
+              app
+                String.map
+                \c ->
+                  let
+                    $m0 =
+                      app
+                        Char.$i$Eq$Char$eq
+                        c
+                        char#97
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        char#122
+                      Basics.False#1 ->
+                        c
+
+                "ab"
+              app
+                String.keepIf
+                \c ->
+                  app
+                    Basics.notEqual$s3
+                    c
+                    char#98
+                "abc"
+              app
+                String.trimLeft
+                " x"
+              app
+                String.trimRight
+                "x "
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Inspect.$i$Inspect$Maybe$inspect$s6
+              app
+                String.popFirst
+                "ab"
+
+tasks : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+tasks =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    Task.map2
+                                    \a, b ->
+                                      app
+                                        Basics.$i$Num$Int$add
+                                        a
+                                        b
+                                    app
+                                      Task.succeed
+                                      1i32
+                                    app
+                                      Task.succeed
+                                      2i32
+                                  app
+                                    Task.andThen
+                                    \n ->
+                                      app
+                                        write
+                                        app
+                                          Case.row
+                                          "Task.map2"
+                                          app
+                                            Inspect.$i$Inspect$Int$inspect
+                                            n
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Task.sequence
+                                      array
+                                        app
+                                          Task.succeed
+                                          1i32
+                                        app
+                                          Task.succeed
+                                          2i32
+                              app
+                                Task.andThen
+                                \ns ->
+                                  app
+                                    write
+                                    app
+                                      Case.row
+                                      "Task.sequence"
+                                      app
+                                        Inspect.$i$Inspect$Array$inspect$s4
+                                        ns
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  Task.concurrent
+                                  array
+                                    app
+                                      Task.succeed
+                                      char#97
+                                    app
+                                      Task.succeed
+                                      char#98
+                          app
+                            Task.andThen
+                            \cs ->
+                              app
+                                write
+                                app
+                                  Case.row
+                                  "Task.concurrent"
+                                  app
+                                    Inspect.$i$Inspect$Array$inspect$s1
+                                    cs
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Task.race
+                              app
+                                Task.succeed
+                                "first"
+                              array
+                                app
+                                  Basics.apR
+                                  app
+                                    Process.sleep
+                                    5000.0f64
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      "second"
+                      app
+                        Task.andThen
+                        \r ->
+                          app
+                            write
+                            app
+                              Case.row
+                              "Task.race"
+                              r
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Basics.apR
+                          app
+                            Task.fail
+                            "no"
+                          app
+                            Task.onError
+                            \e ->
+                              app
+                                Task.succeed
+                                app
+                                  String.$i$Appendable$String$append
+                                  "recovered "
+                                  e
+                  app
+                    Task.andThen
+                    \r ->
+                      app
+                        write
+                        app
+                          Case.row
+                          "Task.fail onError"
+                          r
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Process.spawn
+                      app
+                        Process.sleep
+                        5000.0f64
+              app
+                Task.andThen
+                \id ->
+                  app
+                    Process.kill
+                    id
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Process.sleep
+                  0.0f64
+          app
+            Task.andThen
+            \$0 ->
+              app
+                write
+                app
+                  Case.row
+                  "Process spawn sleep kill"
+                  "done"
+        app
+          Task.andThen
+          \$0 ->
+            app
+              Task.bracket
+              Source.new
+              Source.close
+              \src ->
+                app
+                  Task.race
+                  app
+                    Task.succeed
+                    "nothing arrived"
+                  array
+                    app
+                      Basics.apR
+                      app
+                        Source.next
+                        src
+                      app
+                        Task.map
+                        \$0 ->
+                          "an event"
+      app
+        Task.andThen
+        \r ->
+          app
+            write
+            app
+              Case.row
+              "Source new next close"
+              r
+
+uint32 : Array.Array String.String
+uint32 =
+  let
+    a =
+      4000000000u32
+  in
+    let
+      b =
+        7u32
+    in
+      array
+        app
+          Case.row
+          "UInt32 + - * "
+          app
+            Inspect.$i$Inspect$Array$inspect$s7
+            array
+              app
+                Basics.$i$Num$UInt32$add
+                a
+                b
+              app
+                Basics.$i$Num$UInt32$sub
+                a
+                b
+              app
+                Basics.$i$Num$UInt32$mul
+                a
+                b
+              app
+                Basics.$i$Num$UInt32$negate
+                b
+        app
+          Case.row
+          "UInt32 // remainderBy modBy"
+          app
+            Inspect.$i$Inspect$Array$inspect$s7
+            array
+              app
+                Basics.$i$Integral$UInt32$idiv
+                a
+                b
+              app
+                Basics.$i$Integral$UInt32$remainderBy
+                b
+                a
+              app
+                Basics.$i$Integral$UInt32$modBy
+                b
+                a
+        app
+          Case.row
+          "UInt32 == < compare"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s0
+              array
+                app
+                  Basics.$i$Eq$UInt32$eq
+                  a
+                  b
+                app
+                  Basics.lt$s4
+                  a
+                  b
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Order$inspect
+                app
+                  Basics.$i$Ord$UInt32$compare
+                  a
+                  b
+        app
+          Case.row
+          "UInt32 bitwise"
+          app
+            Inspect.$i$Inspect$Array$inspect$s7
+            array
+              app
+                Bitwise.$i$Bits$UInt32$and
+                a
+                b
+              app
+                Bitwise.$i$Bits$UInt32$or
+                a
+                b
+              app
+                Bitwise.$i$Bits$UInt32$xor
+                a
+                b
+              app
+                Bitwise.$i$Bits$UInt32$complement
+                a
+        app
+          Case.row
+          "UInt32 shifts"
+          app
+            Inspect.$i$Inspect$Array$inspect$s7
+            array
+              app
+                Bitwise.$i$Bits$UInt32$shiftLeftBy
+                3i32
+                a
+              app
+                Bitwise.$i$Bits$UInt32$shiftRightBy
+                1i32
+                a
+              app
+                Bitwise.$i$Bits$UInt32$shiftRightZfBy
+                28i32
+                a
+        app
+          Case.row
+          "UInt32 conversions"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s4
+              array
+                app
+                  UInt32.toIntWrap
+                  a
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Inspect.$i$Inspect$Float$inspect
+                  app
+                    UInt32.toFloat
+                    a
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    Inspect.$i$Inspect$UInt32$inspect
+                    app
+                      UInt32.fromInt64Wrap
+                      app
+                        Int64.fromInt
+                        -1i32
+        app
+          Case.row
+          "UInt32 from floats"
+          app
+            Inspect.$i$Inspect$Array$inspect$s7
+            array
+              app
+                UInt32.round
+                2.5f64
+              app
+                UInt32.floor
+                2.5f64
+              app
+                UInt32.ceiling
+                2.1f64
+              app
+                UInt32.truncate
+                2.9f64
+
+uint64 : Array.Array String.String
+uint64 =
+  let
+    a =
+      18000000000000000000u64
+  in
+    let
+      b =
+        7u64
+    in
+      array
+        app
+          Case.row
+          "UInt64 + - * "
+          app
+            Inspect.$i$Inspect$Array$inspect$s8
+            array
+              app
+                Basics.$i$Num$UInt64$add
+                a
+                b
+              app
+                Basics.$i$Num$UInt64$sub
+                a
+                b
+              app
+                Basics.$i$Num$UInt64$mul
+                a
+                b
+              app
+                Basics.$i$Num$UInt64$negate
+                b
+        app
+          Case.row
+          "UInt64 // remainderBy modBy"
+          app
+            Inspect.$i$Inspect$Array$inspect$s8
+            array
+              app
+                Basics.$i$Integral$UInt64$idiv
+                a
+                b
+              app
+                Basics.$i$Integral$UInt64$remainderBy
+                b
+                a
+              app
+                Basics.$i$Integral$UInt64$modBy
+                b
+                a
+        app
+          Case.row
+          "UInt64 == < compare"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s0
+              array
+                app
+                  Basics.$i$Eq$UInt64$eq
+                  a
+                  b
+                app
+                  Basics.lt$s5
+                  a
+                  b
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                Inspect.$i$Inspect$Order$inspect
+                app
+                  Basics.$i$Ord$UInt64$compare
+                  a
+                  b
+        app
+          Case.row
+          "UInt64 bitwise"
+          app
+            Inspect.$i$Inspect$Array$inspect$s8
+            array
+              app
+                Bitwise.$i$Bits$UInt64$and
+                a
+                b
+              app
+                Bitwise.$i$Bits$UInt64$or
+                a
+                b
+              app
+                Bitwise.$i$Bits$UInt64$xor
+                a
+                b
+              app
+                Bitwise.$i$Bits$UInt64$complement
+                a
+        app
+          Case.row
+          "UInt64 shifts"
+          app
+            Inspect.$i$Inspect$Array$inspect$s8
+            array
+              app
+                Bitwise.$i$Bits$UInt64$shiftLeftBy
+                3i32
+                a
+              app
+                Bitwise.$i$Bits$UInt64$shiftRightBy
+                1i32
+                a
+              app
+                Bitwise.$i$Bits$UInt64$shiftRightZfBy
+                60i32
+                a
+        app
+          Case.row
+          "UInt64 conversions"
+          app
+            String.$i$Appendable$String$append
+            app
+              Inspect.$i$Inspect$Array$inspect$s4
+              array
+                app
+                  UInt64.toIntWrap
+                  a
+            app
+              String.$i$Appendable$String$append
+              " "
+              app
+                String.$i$Appendable$String$append
+                app
+                  Inspect.$i$Inspect$Float$inspect
+                  app
+                    UInt64.toFloat
+                    a
+                app
+                  String.$i$Appendable$String$append
+                  " "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Inspect.$i$Inspect$UInt64$inspect
+                      app
+                        UInt64.fromUInt32
+                        Case.b32
+                    app
+                      String.$i$Appendable$String$append
+                      " "
+                      app
+                        Inspect.$i$Inspect$UInt64$inspect
+                        app
+                          UInt64.fromInt64Wrap
+                          app
+                            Int64.fromInt
+                            -1i32
+        app
+          Case.row
+          "UInt64 from floats"
+          app
+            Inspect.$i$Inspect$Array$inspect$s8
+            array
+              app
+                UInt64.round
+                2.5f64
+              app
+                UInt64.floor
+                2.5f64
+              app
+                UInt64.ceiling
+                2.1f64
+              app
+                UInt64.truncate
+                2.9f64
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      rows =
+        app
+          Basics.apR
+          array
+            Case.int
+            Case.int64
+            Case.uint32
+            Case.uint64
+            Case.float
+            Case.float32
+            Case.chars
+            Case.strings
+            Case.arrays
+            Case.bytes
+            Case.json
+          Array.flatten
+    in
+      app
+        Basics.apR
+        app
+          Array.foldl
+          \line, task ->
+            app
+              Basics.apR
+              task
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    write
+                    line
+          app
+            Task.succeed
+            record
+          rows
+        app
+          Task.andThen
+          \$0 ->
+            app
+              Case.tasks
+              write
+

@@ -1,0 +1,399 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Local
+  | 0 Case.Local { on : Basics.Bool, tag : String.String }
+
+
+derived instance Basics.Eq Case.Local
+  eq =
+    Case.$i$Eq$Local$eq
+
+derived instance Basics.Ord Case.Local
+  compare =
+    Case.$i$Ord$Local$compare
+
+derived instance Inspect.Inspect Case.Local
+  inspect =
+    Case.$i$Inspect$Local$inspect
+
+
+$i$Eq$Local$eq : (Case.Local, Case.Local -> Basics.Bool)
+$i$Eq$Local$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Local#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Local#0 $r0) ->
+            let
+              $m0 =
+                app
+                  Basics.$i$Eq$Bool$eq
+                  access .on
+                    $l0
+                  access .on
+                    $r0
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    String.$i$Eq$String$eq
+                    access .tag
+                      $l0
+                    access .tag
+                      $r0
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Local : { eq : (Case.Local, Case.Local -> Basics.Bool) }
+$i$Eq$Local =
+  record
+    .eq =
+      Case.$i$Eq$Local$eq
+
+$i$Inspect$Local$inspect : (Case.Local -> String.String)
+$i$Inspect$Local$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Local#0 $c0) ->
+        app
+          Inspect.ctor
+          "Local"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "on"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Bool$inspect
+                        access .on
+                          $c0
+                  record
+                    .name =
+                      "tag"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$String$inspect
+                        access .tag
+                          $c0
+
+
+$i$Inspect$Local : { inspect : (Case.Local -> String.String) }
+$i$Inspect$Local =
+  record
+    .inspect =
+      Case.$i$Inspect$Local$inspect
+
+$i$Ord$Local$compare : (Case.Local, Case.Local -> Basics.Order)
+$i$Ord$Local$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Local#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Local#0 $r0) ->
+            let
+              $m0 =
+                app
+                  Basics.$i$Ord$Bool$compare
+                  access .on
+                    $l0
+                  access .on
+                    $r0
+            in
+              case
+                $m0
+              of
+                Basics.EQ#1 ->
+                  app
+                    String.$i$Ord$String$compare
+                    access .tag
+                      $l0
+                    access .tag
+                      $r0
+                _ ->
+                  case
+                    $m0
+                  of
+                    $o ->
+                      $o
+
+
+
+
+
+$i$Ord$Local : { compare : (Case.Local, Case.Local -> Basics.Order) }
+$i$Ord$Local =
+  record
+    .compare =
+      Case.$i$Ord$Local$compare
+
+yes : (Basics.Bool -> String.String)
+yes =
+  \answer ->
+    case
+      answer
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "enum, same"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Dot#0
+            Helper.Dot#0
+    record
+      .name =
+        "enum, different"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Dot#0
+            Helper.Line#1
+              1i32
+    record
+      .name =
+        "payload, same"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Line#1
+              3i32
+            Helper.Line#1
+              3i32
+    record
+      .name =
+        "payload, different"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Line#1
+              3i32
+            Helper.Line#1
+              4i32
+    record
+      .name =
+        "record payload, same"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Box#2
+              record
+                .h =
+                  2i32
+                .w =
+                  1i32
+            Helper.Box#2
+              record
+                .h =
+                  2i32
+                .w =
+                  1i32
+    record
+      .name =
+        "record payload, different"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Box#2
+              record
+                .h =
+                  2i32
+                .w =
+                  1i32
+            Helper.Box#2
+              record
+                .h =
+                  3i32
+                .w =
+                  1i32
+    record
+      .name =
+        "recursive, same"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Group#3
+              array
+                Helper.Dot#0
+                Helper.Line#1
+                  1i32
+            Helper.Group#3
+              array
+                Helper.Dot#0
+                Helper.Line#1
+                  1i32
+    record
+      .name =
+        "recursive, different"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Group#3
+              array
+                Helper.Dot#0
+                Helper.Line#1
+                  1i32
+            Helper.Group#3
+              array
+                Helper.Dot#0
+                Helper.Line#1
+                  2i32
+    record
+      .name =
+        "nested recursion"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Shape$eq
+            Helper.Group#3
+              array
+                Helper.Group#3
+                  array
+                    Helper.Dot#0
+            Helper.Group#3
+              array
+                Helper.Group#3
+                  array
+                    Helper.Dot#0
+    record
+      .name =
+        "context, same"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Wrapped$eq$s0
+            Helper.Wrapped#0
+              Helper.Dot#0
+            Helper.Wrapped#0
+              Helper.Dot#0
+    record
+      .name =
+        "context, different"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Wrapped$eq$s0
+            Helper.Wrapped#0
+              Helper.Dot#0
+            Helper.Wrapped#0
+              Helper.Line#1
+                1i32
+    record
+      .name =
+        "context, other constructor"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Wrapped$eq$s0
+            Helper.Wrapped#0
+              Helper.Dot#0
+            Helper.Empty#1
+    record
+      .name =
+        "declared here, same"
+      .value =
+        app
+          Case.yes
+          app
+            Case.$i$Eq$Local$eq
+            Case.Local#0
+              record
+                .on =
+                  Basics.True#0
+                .tag =
+                  "a"
+            Case.Local#0
+              record
+                .on =
+                  Basics.True#0
+                .tag =
+                  "a"
+    record
+      .name =
+        "declared here, different"
+      .value =
+        app
+          Case.yes
+          app
+            Case.$i$Eq$Local$eq
+            Case.Local#0
+              record
+                .on =
+                  Basics.True#0
+                .tag =
+                  "a"
+            Case.Local#0
+              record
+                .on =
+                  Basics.False#1
+                .tag =
+                  "a"
+    record
+      .name =
+        "abstract has no instance"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.sameOpaque
+            app
+              Helper.opaque
+              1i32
+            app
+              Helper.opaque
+              1i32
+

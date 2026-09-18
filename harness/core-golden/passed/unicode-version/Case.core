@@ -1,0 +1,48 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+codes : (String.String -> String.String)
+codes =
+  \s ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          String.toArray
+          s
+        app
+          Array.map
+          \c ->
+            app
+              String.fromInt
+              app
+                Char.toCode
+                c
+      app
+        String.join
+        "+"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Unicode.version"
+      .value =
+        Unicode.version
+    record
+      .name =
+        "the tables agree that U+0085 is whitespace"
+      .value =
+        app
+          Case.codes
+          app
+            String.trim
+            "x"
+

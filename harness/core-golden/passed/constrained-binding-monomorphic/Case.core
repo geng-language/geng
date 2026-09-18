@@ -1,0 +1,220 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+base : { count : Basics.UInt64, seen : Basics.Bool }
+base =
+  record
+    .count =
+      0u64
+    .seen =
+      Basics.True#0
+
+counted : Basics.UInt64
+counted =
+  app
+    Basics.$i$Num$UInt64$add
+    app
+      UInt64.fromInt
+      3i32
+    access .count
+      Case.base
+
+holder : { size : Basics.Int, tag : Array.Array a }
+holder =
+  record
+    .size =
+      0i32
+    .tag =
+      array
+
+isZero : (Basics.UInt64 -> Basics.Bool)
+isZero =
+  \x ->
+    app
+      Basics.$i$Eq$UInt64$eq
+      x
+      access .count
+        Case.base
+
+lessOne : (Basics.UInt64 -> Basics.UInt64)
+lessOne =
+  \x ->
+    let
+      one =
+        1u64
+    in
+      app
+        Basics.$i$Num$UInt64$sub
+        x
+        one
+
+loose : Basics.Int
+loose =
+  1i32
+
+looseFraction : Basics.Float
+looseFraction =
+  0.5f64
+
+plusOne : (Basics.Int -> Basics.Int)
+plusOne =
+  \x ->
+    let
+      one =
+        1i32
+    in
+      app
+        Basics.$i$Num$Int$add
+        x
+        one
+
+shared : Basics.Int64
+shared =
+  1i64
+
+atInt64 : Basics.Int64
+atInt64 =
+  app
+    Basics.$i$Num$Int64$add
+    app
+      Int64.fromInt
+      41i32
+    Case.shared
+
+sized : Basics.Int
+sized =
+  app
+    Basics.$i$Num$Int$add
+    access .size
+      Case.holder
+    1i32
+
+tenthIsTheSingle : Basics.Bool
+tenthIsTheSingle =
+  let
+    tenth =
+      0.1f32
+  in
+    app
+      Basics.$i$Eq$Float32$eq
+      app
+        Float32.fromFloat
+        0.1f64
+      tenth
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "let one = 1, at UInt64"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Case.lessOne
+            app
+              UInt64.fromInt
+              7i32
+    record
+      .name =
+        "let one = 1, at Int"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Case.plusOne
+            41i32
+    record
+      .name =
+        "an unannotated top-level literal, at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          Case.atInt64
+    record
+      .name =
+        "a bare field, at UInt64"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          access .count
+            Case.base
+    record
+      .name =
+        "the field plus three"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          Case.counted
+    record
+      .name =
+        "the field, compared with a UInt64"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Case.isZero
+            app
+              UInt64.fromInt
+              0i32
+    record
+      .name =
+        "a tenth in a let, at Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          Case.tenthIsTheSingle
+    record
+      .name =
+        "nothing pins it"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          Case.loose
+    record
+      .name =
+        "nothing pins it, and it is Fractional"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          Case.looseFraction
+    record
+      .name =
+        "an unconstrained field, at Array Bool"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Array.length
+            app
+              Array.pushLast
+              Basics.True#0
+              access .tag
+                Case.holder
+    record
+      .name =
+        "the same field, at Array String"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Array.length
+            app
+              Array.pushLast
+              "x"
+              access .tag
+                Case.holder
+    record
+      .name =
+        "the constrained field beside it"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          Case.sized
+

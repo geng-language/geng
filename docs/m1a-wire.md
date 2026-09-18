@@ -805,7 +805,8 @@ showing them the same way would be worse than not showing them:
 - **Seven nodes nothing can emit yet.** `EPrim` (D81 keeps `@prim` out of M1a);
   the four specialization nodes (R1 is M1b's); and `EJoin`/`EJump`, which have
   producers — `Core.Pass.Case` and `Core.Pass.TailCall` — but which **a pre-pass
-  dump cannot contain by C11**, whatever `GENG_CORE_PASSES` is set to. The same
+  dump cannot contain by C11**, whatever `GENG_CORE_PASSES` is set to. *Since
+  D343 (§B25) the report has a post-pass column, and they are counted there.* The same
   goes for five of the nine literals: D2's sized integers and `Float32` arrive at
   M1b, so every integer literal in the corpus is an `LIntLegacy` and every float
   an `LFloat`. *`EPrim` left this list on 2026-09-09 (`m1b-int.md` §I10):
@@ -1590,3 +1591,73 @@ refuses 44 malformed files, the new one included, 28 of them refused by the
 Python codec too and 44 by `Geng.Core.Wire.read`; `proto` regenerates `V6.geng`
 and finds it identical; `cache` 119 checked, 0 failed; `run.py`, `core-golden`,
 `fmt`, `repl`, `spike`, `resolve` and `suites` unmoved. `cabal test` 391/0.
+
+## B25 · The Core a backend reads crosses the wire — **D343, 2026-09-18**
+
+`warts.md` X19. Every gate on the wire saw pre-pass Core only. `Generate`
+built a program as `Pass.run <$> programCore`, and `throughWire`, D90's round
+trip, sits inside `programCore`; so `geng-hs-wire`, `wire.py`, `cache.py` and
+`core-golden.py` all held the frontend's Core, and the passes' output reached
+the backend without being encoded. §B12's census said as much: `join` and
+`jump` were `NOT_IN_A_PRE_PASS_DUMP`. That was the right gate for C11's first
+half, since two frontends must agree on pre-pass Core. It is not a gate for the
+second half. At M2 the passes become a Geng program between the wire and both
+backends (C11, D1), and that program has to produce what `Core.Pass` does byte
+for byte. Nothing recorded those bytes.
+
+**D343.** The passes' output goes through the wire and is pinned.
+
+- `Generate.passed` is `Pass.run` and then a second round trip. All three call
+  sites use it: `linkCore`, `linkReplCore` and the C spike. `GENG_WIRE=1` now
+  encodes and decodes each program twice, once before the passes and once
+  after, so `geng-hs-wire` runs the corpus on post-pass Core that has been
+  through the bytes.
+- `GENG_DUMP_PASSED=<dir>` writes the post-pass program, each module as
+  `Pkg.Module.core` and `Pkg.Module.corepb` side by side. The other dumps did
+  not change and are still pre-pass Core.
+- `wire.py` sets it on every case. Checks 1, 2 and 6 now cover the post-pass
+  files as well: they decode with the schema alone, re-encode to the same bytes,
+  and the generated codec and `Geng.Core.Wire.read` read them. `COVERAGE.txt`
+  has a `pre` and a `post` column, and `NOT_IN_A_PRE_PASS_DUMP` is gone.
+  `SIZES.txt` still measures pre-pass Core only, so D92's figures read the same
+  way.
+- `core-golden.py` sets it on the compile that already writes the link.
+  `passed/<case>/<Module>.core` pins each accept case's own modules after the
+  passes. Probes have no `main`, so no passes run over them.
+
+**The post-pass dependency Core is not one set**, and the manifest has a
+different shape because of it. Pre-pass, a dependency module's Core is the same
+in every program, which is what lets `deps.sha256` be one digest per module.
+After the passes it is not: specialization writes each copy into the module that
+declared the generic binding (`m1b-classes.md` §G27), so `core.Array` after the
+passes depends on what the program asked of it. Measured on the corpus: 68
+dependency modules, 34 of which differ between cases, `core.Array` in 19
+versions. `passed/deps.sha256` gives each module the digest most cases share,
+marked `*`, and one line for each other digest, naming the cases that produce
+it: 268 lines. A tie goes to the smaller digest, so the file is a function of
+the mapping. `-f` checks the slice of cases it compiled, and `--update -f`
+rewrites only that slice.
+
+**What it measured.** `geng-hs-wire` passed on all 168 case-runs with the
+second round trip. `wire.py` decoded 205 distinct pre-pass modules and 405
+distinct post-pass ones, re-encoded each to the same bytes, and the generated
+codec read 559 distinct files. `join` is 1,918 and `jump` 5,166 in the post-pass
+column. `ty_lam` and `ty_app` are still 0 and 0: no lowering or pass constructs
+them, since specialization makes copies rather than type abstractions, and their
+note says so now instead of "specialization is M1b's". `wit_lam` and `wit_app`
+still appear after the passes (1,715 and 1,837). This is whole-program Core
+before linking: a generic binding stays beside its copies until the linker drops
+what nothing reaches, and D127 lets a site the pass gives up on keep the witness
+path. `GENG_SPECIALIZE_STRICT` is still the check on the linked program. The
+pre-pass goldens, links and `deps.sha256` did not move. `passed/` is 2.7 MB,
+the same size as `accept/`.
+
+**What it does not do.** It is not the Geng pass program. It is the target that
+program will be held to. `cache.py` still compares pre-pass bytes. The artifact
+cache stores what a module lowers to, and post-pass Core belongs to a program,
+not a module, so it has no cache entry to compare.
+
+Gates: 10 of 10 in 1,317 s. `run.py` 1,008 case-runs, 868 pass, 37 known
+divergences, 103 skips, unmoved; `core-golden` 122 items, with `passed/` new
+and nothing pre-pass moved; `wire` as above; `cache` 122 checked, 0 failed;
+`fmt`, `repl`, `spike`, `proto`, `resolve` and `suites` unmoved.

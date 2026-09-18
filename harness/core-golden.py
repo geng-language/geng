@@ -21,6 +21,8 @@ What it holds, under `harness/core-golden/`:
     link/<case>.txt               what linking that case's program reaches, and
                                   what it refers to that Core cannot supply yet
     deps.sha256                   a digest per dependency module's Core
+    passed/<case>/<Module>.core   an accept case's own modules after Core.Pass
+    passed/deps.sha256            the dependency modules after Core.Pass, per case
 
 The corpus cases come along because they are the programs the project already
 believes in; the probes exist because the interesting orders — a record's
@@ -28,6 +30,20 @@ fields, a module's definitions, a `let` run's bindings — need input that
 distinguishes one order from another, and no corpus case does.
 `docs/m1a-determinism.md` says what each probe is evidence for, and
 `docs/core.md` C14 is the order two of them pin.
+
+**`passed/` is the Core a backend reads** (X19). Everything else here is
+pre-pass Core, which is what C11 says two frontends must agree on. But C11 also
+moves the passes to a Geng program at M2, and that program has to produce what
+`Core.Pass` does byte for byte, so its output is pinned too, from the same
+compile that writes the link. Only accept cases have it: a probe has no `main`,
+so nothing runs the passes over it.
+
+The post-pass dependency modules are not one set, as the pre-pass ones are:
+specialization writes each copy into the module that declared the generic
+binding, so `core.Array` after the passes depends on what the program asked
+of it. `passed/deps.sha256` gives each module the digest most cases share,
+marked `*`, and a line of its own for each other digest naming the cases that
+produce it.
 
 The dependency modules (`gren-lang/core`, `node`, `url` — 46 of them, and far
 more real code than the cases) are held as digests rather than as files: 2MB of
@@ -58,7 +74,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -188,7 +204,13 @@ class Runner:
         self.run(item.root, dump)
 
     def compile_program(
-        self, item: Item, dump: Path, program: Path, link: Path, prims: Path | None = None
+        self,
+        item: Item,
+        dump: Path,
+        program: Path,
+        link: Path,
+        prims: Path | None = None,
+        passed: Path | None = None,
     ) -> None:
         """Compile all the way to JavaScript, so that `Generate` actually runs.
 
@@ -200,12 +222,12 @@ class Runner:
         self.stage(item)
         if item.shape == "main":
             # A case about `main` declares its own (`m1b-source.md` §SO12).
-            self.run(item.root, dump, program, output="app", link=link, prims=prims)
+            self.run(item.root, dump, program, output="app", link=link, prims=prims, passed=passed)
             return
         runner = self.dir / "src" / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
         (runner / "Runner.geng").write_text(self.harness.runner_source(item.shape, item.meta))
-        self.run("Harness.Runner", dump, program, output="app", link=link, prims=prims)
+        self.run("Harness.Runner", dump, program, output="app", link=link, prims=prims, passed=passed)
 
     def stage(self, item: Item) -> None:
         src = self.dir / "src"
@@ -245,8 +267,11 @@ class Runner:
         output: str | None = None,
         link: Path | None = None,
         prims: Path | None = None,
+        passed: Path | None = None,
     ) -> None:
         env = dict(self.env)
+        if passed is not None:
+            env["GENG_DUMP_PASSED"] = str(passed)
         if prims is not None:
             env["GENG_DUMP_PRIMS"] = str(prims)
         if dump is not None:
@@ -310,11 +335,80 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def check_modules(golden_dir: Path, modules: dict[str, bytes], update: bool) -> list[str]:
+    """One item's modules against a directory of goldens, or written into it."""
+    golden_dir.mkdir(parents=True, exist_ok=True)
+    stale = {p.name for p in golden_dir.glob("*.core")}
+    bad: list[str] = []
+    for module, data in sorted(modules.items()):
+        golden = golden_dir / f"{module}.core"
+        stale.discard(golden.name)
+        if update:
+            golden.write_bytes(data)
+        elif not golden.is_file():
+            bad.append(f"{module}: no golden (run --update)")
+        elif golden.read_bytes() != data:
+            bad.append(f"{module}:\n" + diff(golden.read_bytes(), data, str(golden), "emitted"))
+    if update:
+        for name in sorted(stale):
+            (golden_dir / name).unlink()
+    elif stale:
+        bad.append(f"goldens with no module: {', '.join(sorted(stale))}")
+    return bad
+
+
+PASSED_DEPS = GOLDEN / "passed" / "deps.sha256"
+EVERY_OTHER = "*"
+
+
+def render_passed_deps(by_case: dict[str, dict[str, str]]) -> str:
+    """`passed/deps.sha256` from each case's digest per dependency module.
+
+    Per module, the digest the most cases produce is written once and marked
+    `*`, every other case; each other digest gets a line naming its cases. A
+    tie goes to the smaller digest, so the rendering is a function of the
+    mapping alone.
+    """
+    modules = sorted({m for digests in by_case.values() for m in digests})
+    lines = []
+    for module in modules:
+        cases: dict[str, list[str]] = {}
+        for case in sorted(by_case):
+            d = by_case[case].get(module)
+            if d is not None:
+                cases.setdefault(d, []).append(case)
+        common = min(cases, key=lambda d: (-len(cases[d]), d))
+        lines.append(f"{common}  {module}  {EVERY_OTHER}\n")
+        for d in sorted(cases):
+            if d != common:
+                lines.append(f"{d}  {module}  {' '.join(cases[d])}\n")
+    return "".join(lines)
+
+
+def parse_passed_deps(text: str, universe: list[str]) -> dict[str, dict[str, str]]:
+    """`render_passed_deps` backwards, over the cases `universe` names."""
+    explicit: dict[str, dict[str, str]] = {}
+    common: dict[str, str] = {}
+    for line in text.splitlines():
+        digest, module, cases = line.split("  ", 2)
+        if cases == EVERY_OTHER:
+            common[module] = digest
+        else:
+            for case in cases.split():
+                explicit.setdefault(case, {})[module] = digest
+    return {
+        case: {m: explicit.get(case, {}).get(m, common[m]) for m in common}
+        for case in universe
+    }
+
+
 def render_deps(deps: dict[str, bytes]) -> str:
     return "".join(f"{digest(v)}  {k}\n" for k, v in sorted(deps.items()))
 
 
-def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> tuple[str | None, bytes]:
+def check_program(
+    runner: Runner, item: Item, tmp: Path, n: int
+) -> tuple[str | None, bytes, dict[str, bytes], dict[str, bytes]]:
     """What the backend was handed has to be what the frontend lowered.
 
     `Generate` assembles a program's Core from the dependencies' and the
@@ -324,14 +418,16 @@ def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> tuple[str | 
     directories is the whole test.
 
     The same compile writes the link summary, since linking needs a program and
-    a program needs this compile. That comes back for its own golden.
+    a program needs this compile. That comes back for its own golden, and so
+    does the post-pass Core, split as `split` splits the pre-pass.
     """
     lowered_dir = tmp / f"m{n}"
     handed_dir = tmp / f"p{n}"
     link_file = tmp / f"l{n}.txt"
     undeclared = item.meta.get("prims-unreachable")
     prims_file = tmp / f"q{n}.txt" if undeclared is not None else None
-    runner.compile_program(item, lowered_dir, handed_dir, link_file, prims_file)
+    passed_dir = tmp / f"z{n}"
+    runner.compile_program(item, lowered_dir, handed_dir, link_file, prims_file, passed_dir)
     l_own, l_deps = split(lowered_dir)
     h_own, h_deps = split(handed_dir)
     lowered = {**l_own, **l_deps}
@@ -350,7 +446,10 @@ def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> tuple[str | 
         prim_coverage(prims_file, undeclared) if prims_file is not None else "",
     ]
     detail = "; ".join(p for p in parts if p)
-    return detail or None, link_file.read_bytes()
+    p_own, p_deps = split(passed_dir) if passed_dir.is_dir() else ({}, {})
+    if not p_own:
+        detail = "; ".join(p for p in [detail, "no post-pass Core was written"] if p)
+    return detail or None, link_file.read_bytes(), p_own, p_deps
 
 
 def prim_coverage(prims_file: Path, undeclared: list[str]) -> str:
@@ -388,6 +487,8 @@ class Compiled:
     deps: dict[str, bytes]
     link: bytes | None
     error: str | None = None
+    passed_own: dict[str, bytes] = field(default_factory=dict)
+    passed_deps: dict[str, bytes] = field(default_factory=dict)
 
 
 @dataclass
@@ -421,8 +522,10 @@ class Worker:
         own, deps = split(dump)
 
         link: bytes | None = None
+        p_own: dict[str, bytes] = {}
+        p_deps: dict[str, bytes] = {}
         if item.kind == "accept" and not args.no_program:
-            detail, link = check_program(self.first, item, tmp, n)
+            detail, link, p_own, p_deps = check_program(self.first, item, tmp, n)
             if detail:
                 return Compiled(own, deps, link, f"[ FAIL ] {item.id}  ({detail})")
 
@@ -446,7 +549,7 @@ class Worker:
                     own, deps, link,
                     f"[ FAIL ] {item.id}  (not deterministic: {', '.join(unstable[:5])})",
                 )
-        return Compiled(own, deps, link)
+        return Compiled(own, deps, link, passed_own=p_own, passed_deps=p_deps)
 
 
 def main() -> int:
@@ -523,6 +626,7 @@ def main() -> int:
 
     deps_seen: dict[str, bytes] = {}
     deps_owner = ""
+    passed_seen: dict[str, dict[str, str]] = {}
     failures: list[str] = []
 
     with tempfile.TemporaryDirectory() as tmp:
@@ -560,8 +664,6 @@ def main() -> int:
                     )
                     continue
 
-                item.golden_dir.mkdir(parents=True, exist_ok=True)
-                stale = {p.name for p in item.golden_dir.glob("*.core")}
                 bad: list[str] = []
                 if link is not None:
                     golden = GOLDEN / "link" / f"{item.name}.txt"
@@ -572,22 +674,13 @@ def main() -> int:
                         bad.append(f"link: no golden (run --update)")
                     elif golden.read_bytes() != link:
                         bad.append("link:\n" + diff(golden.read_bytes(), link, str(golden), "emitted"))
-                for module, data in sorted(own.items()):
-                    golden = item.golden_dir / f"{module}.core"
-                    stale.discard(golden.name)
-                    if args.update:
-                        golden.write_bytes(data)
-                    elif not golden.is_file():
-                        bad.append(f"{module}: no golden (run --update)")
-                    elif golden.read_bytes() != data:
-                        bad.append(
-                            f"{module}:\n" + diff(golden.read_bytes(), data, str(golden), "emitted")
-                        )
-                if args.update:
-                    for name in sorted(stale):
-                        (item.golden_dir / name).unlink()
-                elif stale:
-                    bad.append(f"goldens with no module: {', '.join(sorted(stale))}")
+                bad += check_modules(item.golden_dir, own, args.update)
+                if done.passed_own:
+                    bad += [
+                        "after the passes, " + b
+                        for b in check_modules(GOLDEN / "passed" / item.name, done.passed_own, args.update)
+                    ]
+                    passed_seen[item.name] = {k: digest(v) for k, v in done.passed_deps.items()}
 
                 if bad:
                     failures.append(item.id)
@@ -613,6 +706,33 @@ def main() -> int:
             print(indent(diff(manifest.read_bytes(), rendered.encode(), str(manifest), "emitted")))
         else:
             print(f"[  ok  ] deps.sha256  ({len(deps_seen)} modules)")
+
+    if passed_seen:
+        # Held to the cases this run compiled, so that `-f` checks a slice of
+        # the manifest and `--update -f` rewrites only that slice of it.
+        every = [i.name for i in collect(harness) if i.kind == "accept"]
+        recorded = (
+            parse_passed_deps(PASSED_DEPS.read_text(), every) if PASSED_DEPS.is_file() else {}
+        )
+        name = "passed/deps.sha256"
+        if args.update:
+            merged = {c: recorded[c] for c in every if c in recorded}
+            merged.update(passed_seen)
+            PASSED_DEPS.parent.mkdir(parents=True, exist_ok=True)
+            PASSED_DEPS.write_text(render_passed_deps(merged))
+            print(f"[update] {name}  ({len(passed_seen)} case(s))")
+        elif not recorded:
+            failures.append(name)
+            print(f"[ FAIL ] {name}  (missing; run --update)")
+        else:
+            want = render_passed_deps({c: recorded[c] for c in passed_seen})
+            got = render_passed_deps(passed_seen)
+            if want != got:
+                failures.append(name)
+                print(f"[ FAIL ] {name}")
+                print(indent(diff(want.encode(), got.encode(), str(PASSED_DEPS), "emitted")))
+            else:
+                print(f"[  ok  ] {name}  ({len(passed_seen)} case(s))")
 
     print()
     verb = "updated" if args.update else "checked"

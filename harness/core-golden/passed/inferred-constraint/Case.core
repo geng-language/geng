@@ -1,0 +1,207 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+firstOver : Basics.Int
+firstOver =
+  app
+    Basics.apR
+    app
+      Array.foldl
+      \item, acc ->
+        let
+          $m0 =
+            app
+              Basics.or
+              app
+                Basics.ge$s1
+                access .found
+                  acc
+                0i32
+              app
+                Basics.lt$s2
+                item
+                6i32
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              update
+                acc
+                .i =
+                  app
+                    Basics.$i$Num$Int$add
+                    access .i
+                      acc
+                    1i32
+            Basics.False#1 ->
+              record
+                .found =
+                  access .i
+                    acc
+                .i =
+                  app
+                    Basics.$i$Num$Int$add
+                    access .i
+                      acc
+                    1i32
+
+      record
+        .found =
+          -1i32
+        .i =
+          0i32
+      array
+        4i32
+        5i32
+        9i32
+        2i32
+    \acc ->
+      let
+        $m1 =
+          app
+            Basics.lt$s2
+            access .found
+              acc
+            0i32
+      in
+        case
+          $m1
+        of
+          Basics.True#0 ->
+            access .i
+              acc
+          Basics.False#1 ->
+            access .found
+              acc
+
+
+show : (Array.Array Basics.Int -> String.String)
+show =
+  \items ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromInt
+        items
+
+showFloats : (Array.Array Basics.Float -> String.String)
+showFloats =
+  \items ->
+    app
+      String.join
+      ","
+      app
+        Array.map
+        String.fromFloat
+        items
+
+sorted : Array.Array Basics.Int
+sorted =
+  app
+    Set.toArray
+    app
+      Set.fromArray$s0
+      array
+        3i32
+        1i32
+        2i32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "inferred, at Int"
+      .value =
+        app
+          Case.show
+          app
+            Helper.countDown$s1
+            4i32
+    record
+      .name =
+        "inferred, at Float"
+      .value =
+        app
+          Case.showFloats
+          app
+            Helper.countDown$s0
+            2.5f64
+    record
+      .name =
+        "inferred, one deep"
+      .value =
+        app
+          Case.show
+          app
+            Helper.countDown$s1
+            1i32
+    record
+      .name =
+        "inferred inside a let"
+      .value =
+        app
+          Case.show
+          app
+            Helper.atLeastOne$s1
+            array
+              3i32
+              1i32
+              2i32
+    record
+      .name =
+        "and at another type"
+      .value =
+        app
+          Case.showFloats
+          app
+            Helper.atLeastOne$s0
+            array
+              0.5f64
+              2.5f64
+    record
+      .name =
+        "a value takes the default"
+      .value =
+        app
+          Case.show
+          Case.sorted
+    record
+      .name =
+        "a value pinned by its use"
+      .value =
+        app
+          String.fromInt
+          Case.firstOver
+    record
+      .name =
+        "and the use agrees"
+      .value =
+        app
+          Case.show
+          app
+            Array.dropFirst
+            Case.firstOver
+            array
+              5i32
+              6i32
+              7i32
+    record
+      .name =
+        "a closed constraint takes it too"
+      .value =
+        app
+          String.fromInt
+          app
+            Basics.$i$Num$Int$add
+            Helper.zero
+            1i32
+

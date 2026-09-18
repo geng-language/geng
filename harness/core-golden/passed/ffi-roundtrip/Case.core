@@ -1,0 +1,302 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+extern pure anything : (a -> a)
+  js "Roundtrip" "same"
+
+extern pure applyTwo : ((Basics.Int, String.String -> String.String), Basics.Int, String.String -> String.String)
+  js "Roundtrip" "applyTwo"
+
+extern pure bool : (Basics.Bool -> Basics.Bool)
+  js "Roundtrip" "same"
+
+extern pure bytes : (Bytes.Bytes -> Bytes.Bytes)
+  js "Roundtrip" "same"
+
+extern pure bytesArray : (Array.Array Bytes.Bytes -> Array.Array Bytes.Bytes)
+  js "Roundtrip" "same"
+
+extern pure char : (Char.Char -> Char.Char)
+  js "Roundtrip" "same"
+
+extern pure describeBytes : (Bytes.Bytes -> String.String)
+  js "Roundtrip" "describeBytes"
+
+extern pure float : (Basics.Float -> Basics.Float)
+  js "Roundtrip" "same"
+
+extern pure float32 : (Basics.Float32 -> Basics.Float32)
+  js "Roundtrip" "same"
+
+extern pure handleLabel : (Extern.Handle -> String.String)
+  js "Roundtrip" "handleLabel"
+
+extern pure int : (Basics.Int -> Basics.Int)
+  js "Roundtrip" "same"
+
+extern pure int64 : (Basics.Int64 -> Basics.Int64)
+  js "Roundtrip" "same"
+
+extern pure ints : (Array.Array Basics.Int -> Array.Array Basics.Int)
+  js "Roundtrip" "same"
+
+extern pure makeHandle : (String.String -> Extern.Handle)
+  js "Roundtrip" "makeHandle"
+
+extern pure nested : (Array.Array (Array.Array String.String) -> Array.Array (Array.Array String.String))
+  js "Roundtrip" "same"
+
+extern pure string : (String.String -> String.String)
+  js "Roundtrip" "same"
+
+extern pure uint32 : (Basics.UInt32 -> Basics.UInt32)
+  js "Roundtrip" "same"
+
+extern pure uint64 : (Basics.UInt64 -> Basics.UInt64)
+  js "Roundtrip" "same"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int max"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Case.int
+            2147483647i32
+    record
+      .name =
+        "Int min"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Case.int
+            -2147483648i32
+    record
+      .name =
+        "UInt32 max"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            Case.uint32
+            UInt32.maxValue
+    record
+      .name =
+        "Int64 max"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Case.int64
+            Int64.maxValue
+    record
+      .name =
+        "Int64 min"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Case.int64
+            Int64.minValue
+    record
+      .name =
+        "UInt64 max"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Case.uint64
+            UInt64.maxValue
+    record
+      .name =
+        "Float"
+      .value =
+        app
+          Inspect.$i$Inspect$Float$inspect
+          app
+            Case.float
+            0.1f64
+    record
+      .name =
+        "Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Basics.$i$Eq$Float32$eq
+            app
+              Case.float32
+              app
+                Float32.fromFloat
+                0.1f64
+            app
+              Float32.fromFloat
+              0.1f64
+    record
+      .name =
+        "Bool"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Case.bool
+            Basics.False#1
+    record
+      .name =
+        "Char astral"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          app
+            Case.char
+            char#128512
+    record
+      .name =
+        "String astral"
+      .value =
+        app
+          Inspect.$i$Inspect$String$inspect
+          app
+            Case.string
+            "a😀b"
+    record
+      .name =
+        "Bytes"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Bytes.$i$Eq$Bytes$eq
+            app
+              Case.bytes
+              app
+                Bytes.fromString
+                "hi"
+            app
+              Bytes.fromString
+              "hi"
+    record
+      .name =
+        "Bytes seen from JavaScript"
+      .value =
+        app
+          Case.describeBytes
+          app
+            Bytes.fromString
+            "hi"
+    record
+      .name =
+        "Array Int"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s2
+          app
+            Case.ints
+            array
+              1i32
+              -2i32
+              3i32
+    record
+      .name =
+        "Array (Array String)"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s0
+          app
+            Case.nested
+            array
+              array
+                "a"
+              array
+              array
+                "b"
+                "c"
+    record
+      .name =
+        "Array Bytes"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Array.$i$Eq$Array$eq$s2
+            app
+              Case.bytesArray
+              array
+                app
+                  Bytes.fromString
+                  "x"
+                Bytes.empty
+            array
+              app
+                Bytes.fromString
+                "x"
+              Bytes.empty
+    record
+      .name =
+        "a type variable at a record"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "x"
+                        .value =
+                          app
+                            Inspect.$i$Inspect$Int$inspect
+                            access .x
+                              $el
+                      record
+                        .name =
+                          "y"
+                        .value =
+                          app
+                            Inspect.$i$Inspect$String$inspect
+                            access .y
+                              $el
+          app
+            Case.anything
+            record
+              .x =
+                1i32
+              .y =
+                "two"
+    record
+      .name =
+        "a handle"
+      .value =
+        app
+          Case.handleLabel
+          app
+            Case.makeHandle
+            "kept"
+    record
+      .name =
+        "a function passed in"
+      .value =
+        app
+          Case.applyTwo
+          \n, s ->
+            app
+              String.repeat
+              n
+              s
+          3i32
+          "ab"
+

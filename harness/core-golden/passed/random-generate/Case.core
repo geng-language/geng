@@ -1,0 +1,262 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+die : Random.Generator Basics.Int
+die =
+  app
+    Random.int
+    1i32
+    6i32
+
+reproducible : Task.Internal.Task Basics.Never String.String
+reproducible =
+  app
+    Basics.apR
+    Random.seedFromEntropy
+    app
+      Task.map
+      \seed ->
+        let
+          three =
+            app
+              Random.array
+              3i32
+              app
+                Random.int
+                0i32
+                1000000i32
+        in
+          let
+            $m0 =
+              app
+                Array.$i$Eq$Array$eq$s1
+                access .value
+                  app
+                    Random.step
+                    three
+                    seed
+                access .value
+                  app
+                    Random.step
+                    three
+                    seed
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                "the same"
+              Basics.False#1 ->
+                "different"
+
+
+rolls : Task.Internal.Task x (Array.Array Basics.Int)
+rolls =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Array.repeat
+        600i32
+        Case.die
+      app
+        Array.map
+        Random.generate
+    Task.sequence
+
+everyFace : Task.Internal.Task Basics.Never String.String
+everyFace =
+  app
+    Basics.apR
+    Case.rolls
+    app
+      Task.map
+      \drawn ->
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Array.range
+              1i32
+              6i32
+            app
+              Array.keepIf
+              \face ->
+                app
+                  Basics.not
+                  app
+                    Array.member$s0
+                    face
+                    drawn
+          \absent ->
+            let
+              $m0 =
+                app
+                  Array.isEmpty
+                  absent
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  "all six"
+                Basics.False#1 ->
+                  app
+                    String.$i$Appendable$String$append
+                    "missing "
+                    app
+                      String.join
+                      ","
+                      app
+                        Array.map
+                        String.fromInt
+                        absent
+
+
+rollsInRange : Task.Internal.Task Basics.Never String.String
+rollsInRange =
+  app
+    Basics.apR
+    Case.rolls
+    app
+      Task.map
+      \drawn ->
+        let
+          $m0 =
+            app
+              Array.all
+              \n ->
+                app
+                  Basics.and
+                  app
+                    Basics.ge$s1
+                    n
+                    1i32
+                  app
+                    Basics.le$s1
+                    n
+                    6i32
+              drawn
+        in
+          case
+            $m0
+          of
+            Basics.True#0 ->
+              app
+                String.$i$Appendable$String$append
+                app
+                  String.fromInt
+                  app
+                    Array.length
+                    drawn
+                " in range"
+            Basics.False#1 ->
+              "out of range"
+
+
+row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Task.map
+      \value ->
+        app
+          String.$i$Appendable$String$append
+          name
+          app
+            String.$i$Appendable$String$append
+            " = "
+            value
+      task
+
+twoDraws : Task.Internal.Task Basics.Never String.String
+twoDraws =
+  let
+    wide =
+      app
+        Random.int
+        0i32
+        2147483647i32
+  in
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Random.generate
+          wide
+        app
+          Task.andThen
+          \a ->
+            app
+              Basics.apR
+              app
+                Random.generate
+                wide
+              app
+                Task.map
+                \b ->
+                  app
+                    Basics.notEqual$s1
+                    a
+                    b
+      app
+        Task.map
+        \differ ->
+          case
+            differ
+          of
+            Basics.True#0 ->
+              "different"
+            Basics.False#1 ->
+              "the same"
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          array
+            app
+              Case.row
+              "600 rolls, each from 1 to 6"
+              Case.rollsInRange
+            app
+              Case.row
+              "every face appears"
+              Case.everyFace
+            app
+              Case.row
+              "two draws from two seeds differ"
+              Case.twoDraws
+            app
+              Case.row
+              "one seed steps the same way twice"
+              Case.reproducible
+          Task.sequence
+        app
+          Task.andThen
+          \lines ->
+            app
+              Task.sequence
+              app
+                Array.map
+                write
+                lines
+      app
+        Task.map
+        \$0 ->
+          record
+

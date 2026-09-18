@@ -1,0 +1,131 @@
+module Helper
+
+-- exports
+  Helper.firstOf
+  Helper.same
+  Helper.twice
+
+-- files
+  0 Helper
+
+firstOf : forall a. (Basics.Eq a) => (Array.Array a, a -> Basics.Bool)
+firstOf =
+  \wit $w2 ->
+    \items, wanted ->
+      let
+        $m0 =
+          app
+            Array.first
+            items
+      in
+        case
+          $m0
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $m0
+            of
+              (Maybe.Just#0 head) ->
+                app
+                  access .eq
+                    $w2
+                  head
+                  wanted
+
+          Maybe.Nothing#1 ->
+            Basics.False#1
+
+
+firstOf$s0 : (Array.Array String.String, String.String -> Basics.Bool)
+firstOf$s0 =
+  \items, wanted ->
+    let
+      $m0 =
+        app
+          Array.first
+          items
+    in
+      case
+        $m0
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $m0
+          of
+            (Maybe.Just#0 head) ->
+              app
+                String.$i$Eq$String$eq
+                head
+                wanted
+
+        Maybe.Nothing#1 ->
+          Basics.False#1
+
+
+same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+same =
+  \wit $w0 ->
+    \x, y ->
+      app
+        access .eq
+          $w0
+        x
+        y
+
+same$s0 : (Basics.Int, Basics.Int -> Basics.Bool)
+same$s0 =
+  \x, y ->
+    app
+      Basics.$i$Eq$Int$eq
+      x
+      y
+
+same$s1 : (Char.Char, Char.Char -> Basics.Bool)
+same$s1 =
+  \x, y ->
+    app
+      Char.$i$Eq$Char$eq
+      x
+      y
+
+same$s2 : (String.String, String.String -> Basics.Bool)
+same$s2 =
+  \x, y ->
+    app
+      String.$i$Eq$String$eq
+      x
+      y
+
+twice : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+twice =
+  \wit $w1 ->
+    \x, y ->
+      app
+        Basics.and
+        app
+          witapp
+            Helper.same
+            $w1
+          x
+          y
+        app
+          witapp
+            Helper.same
+            $w1
+          y
+          x
+
+twice$s0 : (String.String, String.String -> Basics.Bool)
+twice$s0 =
+  \x, y ->
+    app
+      Basics.and
+      app
+        Helper.same$s2
+        x
+        y
+      app
+        Helper.same$s2
+        y
+        x
+

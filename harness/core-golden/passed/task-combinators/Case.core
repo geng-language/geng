@@ -1,0 +1,611 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      blocked =
+        app
+          Basics.apR
+          app
+            Process.sleep
+            5000.0f64
+          app
+            Task.onError
+            Basics.never
+    in
+      let
+        blockedString =
+          app
+            Basics.apR
+            blocked
+            app
+              Task.map
+              \$0 ->
+                "never"
+      in
+        let
+          joined =
+            \parts ->
+              app
+                String.join
+                ","
+                parts
+        in
+          let
+            say =
+              \text ->
+                app
+                  Basics.apR
+                  app
+                    write
+                    text
+                  app
+                    Task.onError
+                    Basics.never
+          in
+            let
+              answer =
+                \task ->
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      task
+                      app
+                        Task.andThen
+                        \text ->
+                          app
+                            say
+                            app
+                              String.$i$Appendable$String$append
+                              "answer: "
+                              text
+                    app
+                      Task.onError
+                      \error ->
+                        app
+                          say
+                          app
+                            String.$i$Appendable$String$append
+                            "caught: "
+                            error
+            in
+              let
+                numbered =
+                  \i ->
+                    let
+                      $m1 =
+                        app
+                          Basics.$i$Eq$Int$eq
+                          i
+                          777i32
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          app
+                            Task.fail
+                            app
+                              String.$i$Appendable$String$append
+                              "task "
+                              app
+                                String.fromInt
+                                i
+                        Basics.False#1 ->
+                          let
+                            $m0 =
+                              app
+                                Basics.ge$s1
+                                i
+                                770i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                app
+                                  Basics.apR
+                                  app
+                                    say
+                                    app
+                                      String.$i$Appendable$String$append
+                                      "ran "
+                                      app
+                                        String.fromInt
+                                        i
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      i
+                              Basics.False#1 ->
+                                app
+                                  Task.succeed
+                                  i
+
+
+              in
+                let
+                  section =
+                    \name, task ->
+                      app
+                        Basics.apR
+                        app
+                          write
+                          app
+                            String.$i$Appendable$String$append
+                            "-- "
+                            name
+                        app
+                          Task.andThen
+                          \$0 ->
+                            task
+                in
+                  let
+                    yield =
+                      app
+                        Basics.apR
+                        app
+                          Process.sleep
+                          0.0f64
+                        app
+                          Task.onError
+                          Basics.never
+                  in
+                    let
+                      kill =
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Process.spawn
+                              app
+                                Basics.apR
+                                blocked
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      say
+                                      "the killed process ran on"
+                            app
+                              Task.andThen
+                              \id ->
+                                app
+                                  Basics.apR
+                                  yield
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        Process.kill
+                                        id
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                say
+                                "kill answered"
+                    in
+                      let
+                        later =
+                          \value ->
+                            app
+                              Basics.apR
+                              yield
+                              app
+                                Task.map
+                                \$0 ->
+                                  value
+                      in
+                        let
+                          andMap =
+                            app
+                              answer
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    Basics.apR
+                                    app
+                                      Basics.apR
+                                      app
+                                        Task.succeed
+                                        \a, b, c, d ->
+                                          app
+                                            joined
+                                            array
+                                              a
+                                              b
+                                              c
+                                              d
+                                      app
+                                        Task.andMap
+                                        app
+                                          later
+                                          "a"
+                                    app
+                                      Task.andMap
+                                      app
+                                        Task.succeed
+                                        "b"
+                                  app
+                                    Task.andMap
+                                    app
+                                      later
+                                      "c"
+                                app
+                                  Task.andMap
+                                  app
+                                    Task.succeed
+                                    "d"
+                        in
+                          let
+                            map2 =
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    Basics.apR
+                                    app
+                                      answer
+                                      app
+                                        Task.map2
+                                        \a, b ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            a
+                                            b
+                                        app
+                                          Task.succeed
+                                          "a"
+                                        app
+                                          Task.succeed
+                                          "b"
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          answer
+                                          app
+                                            Task.map2
+                                            \a, b ->
+                                              app
+                                                joined
+                                                array
+                                                  a
+                                                  b
+                                            app
+                                              later
+                                              "slow"
+                                            app
+                                              Task.succeed
+                                              "fast"
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        answer
+                                        app
+                                          Task.map2
+                                          \a, b ->
+                                            app
+                                              String.$i$Appendable$String$append
+                                              a
+                                              b
+                                          app
+                                            Task.succeed
+                                            "a"
+                                          app
+                                            Task.fail
+                                            "the second failed"
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      answer
+                                      app
+                                        Task.map2
+                                        \a, b ->
+                                          app
+                                            String.$i$Appendable$String$append
+                                            a
+                                            b
+                                        app
+                                          Basics.apR
+                                          app
+                                            later
+                                            "x"
+                                          app
+                                            Task.andThen
+                                            Task.fail
+                                        app
+                                          Task.fail
+                                          "the earlier failure"
+                          in
+                            let
+                              map3 =
+                                app
+                                  Basics.apR
+                                  app
+                                    answer
+                                    app
+                                      Task.map3
+                                      \a, b, c ->
+                                        app
+                                          joined
+                                          array
+                                            a
+                                            b
+                                            c
+                                      app
+                                        later
+                                        "1"
+                                      app
+                                        Task.succeed
+                                        "2"
+                                      app
+                                        later
+                                        "3"
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        answer
+                                        app
+                                          Task.map3
+                                          \a, b, c ->
+                                            app
+                                              joined
+                                              array
+                                                a
+                                                b
+                                                c
+                                          app
+                                            later
+                                            "1"
+                                          blockedString
+                                          app
+                                            Basics.apR
+                                            app
+                                              later
+                                              "3"
+                                            app
+                                              Task.andThen
+                                              Task.fail
+                            in
+                              let
+                                sequence =
+                                  app
+                                    Basics.apR
+                                    app
+                                      Basics.apR
+                                      app
+                                        Basics.apR
+                                        app
+                                          answer
+                                          app
+                                            Basics.apR
+                                            app
+                                              Task.sequence
+                                              array
+                                            app
+                                              Task.map
+                                              \xs ->
+                                                app
+                                                  String.$i$Appendable$String$append
+                                                  "["
+                                                  app
+                                                    String.$i$Appendable$String$append
+                                                    app
+                                                      joined
+                                                      xs
+                                                    "]"
+                                        app
+                                          Task.andThen
+                                          \$0 ->
+                                            app
+                                              answer
+                                              app
+                                                Basics.apR
+                                                app
+                                                  Task.sequence
+                                                  array
+                                                    app
+                                                      Basics.apR
+                                                      app
+                                                        say
+                                                        "one"
+                                                      app
+                                                        Task.map
+                                                        \$0 ->
+                                                          "1"
+                                                    app
+                                                      later
+                                                      "2"
+                                                    app
+                                                      Basics.apR
+                                                      app
+                                                        say
+                                                        "three"
+                                                      app
+                                                        Task.map
+                                                        \$0 ->
+                                                          "3"
+                                                app
+                                                  Task.map
+                                                  joined
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            answer
+                                            app
+                                              Basics.apR
+                                              app
+                                                Task.sequence
+                                                app
+                                                  Array.initialize
+                                                  1001i32
+                                                  0i32
+                                                  Task.succeed
+                                              app
+                                                Task.map
+                                                \xs ->
+                                                  app
+                                                    joined
+                                                    array
+                                                      app
+                                                        String.fromInt
+                                                        app
+                                                          Array.length
+                                                          xs
+                                                      app
+                                                        String.fromInt
+                                                        app
+                                                          Array.foldl
+                                                          Basics.$i$Num$Int$add
+                                                          0i32
+                                                          xs
+                                                      app
+                                                        String.fromInt
+                                                        app
+                                                          Maybe.withDefault
+                                                          -1i32
+                                                          app
+                                                            Array.get
+                                                            0i32
+                                                            xs
+                                                      app
+                                                        String.fromInt
+                                                        app
+                                                          Maybe.withDefault
+                                                          -1i32
+                                                          app
+                                                            Array.get
+                                                            1000i32
+                                                            xs
+                                                      let
+                                                        $m2 =
+                                                          app
+                                                            Array.$i$Eq$Array$eq$s1
+                                                            xs
+                                                            app
+                                                              Array.initialize
+                                                              1001i32
+                                                              0i32
+                                                              Basics.identity
+                                                      in
+                                                        case
+                                                          $m2
+                                                        of
+                                                          Basics.True#0 ->
+                                                            "in order"
+                                                          Basics.False#1 ->
+                                                            "out of order"
+
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          answer
+                                          app
+                                            Basics.apR
+                                            app
+                                              Task.sequence
+                                              app
+                                                Array.initialize
+                                                1001i32
+                                                0i32
+                                                numbered
+                                            app
+                                              Task.map
+                                              \xs ->
+                                                app
+                                                  String.fromInt
+                                                  app
+                                                    Array.length
+                                                    xs
+                              in
+                                let
+                                  spawn =
+                                    app
+                                      Basics.apR
+                                      app
+                                        Basics.apR
+                                        app
+                                          Process.spawn
+                                          app
+                                            say
+                                            "the spawned process ran"
+                                        app
+                                          Task.andThen
+                                          \$0 ->
+                                            yield
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            say
+                                            "main was woken"
+                                in
+                                  app
+                                    Basics.apR
+                                    app
+                                      Basics.apR
+                                      app
+                                        Basics.apR
+                                        app
+                                          Basics.apR
+                                          app
+                                            Basics.apR
+                                            app
+                                              section
+                                              "map2"
+                                              map2
+                                            app
+                                              Task.andThen
+                                              \$0 ->
+                                                app
+                                                  section
+                                                  "map3"
+                                                  map3
+                                          app
+                                            Task.andThen
+                                            \$0 ->
+                                              app
+                                                section
+                                                "andMap"
+                                                andMap
+                                        app
+                                          Task.andThen
+                                          \$0 ->
+                                            app
+                                              section
+                                              "sequence"
+                                              sequence
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            section
+                                            "spawn"
+                                            spawn
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          section
+                                          "kill"
+                                          kill
+

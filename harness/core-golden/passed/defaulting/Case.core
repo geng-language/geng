@@ -1,0 +1,211 @@
+module Case
+
+-- exports
+  Case.results
+  Case.zero
+
+-- files
+  0 Case
+
+locallyLoose : String.String
+locallyLoose =
+  let
+    n =
+      1.0f64
+  in
+    app
+      String.fromFloat
+      app
+        Basics.$i$Num$Float$add
+        n
+        0.5f64
+
+loose : Basics.Float
+loose =
+  0.0f64
+
+same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+same =
+  \wit $w1 ->
+    \x, y ->
+      app
+        access .eq
+          $w1
+        x
+        y
+
+same$s0 : (Basics.Float, Basics.Float -> Basics.Bool)
+same$s0 =
+  \x, y ->
+    app
+      Basics.$i$Eq$Float$eq
+      x
+      y
+
+same$s1 : (Basics.Int, Basics.Int -> Basics.Bool)
+same$s1 =
+  \x, y ->
+    app
+      Basics.$i$Eq$Int$eq
+      x
+      y
+
+same$s2 : (String.String, String.String -> Basics.Bool)
+same$s2 =
+  \x, y ->
+    app
+      String.$i$Eq$String$eq
+      x
+      y
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+whatever : (a -> String.String)
+whatever =
+  \$0 ->
+    app
+      Case.show
+      app
+        Case.same$s1
+        3i32
+        3i32
+
+zero : forall a. (Basics.Num a) => a
+zero =
+  \wit $w0 ->
+    app
+      access .fromInt
+        $w0
+      0i32
+
+zero$s0 : Basics.Float
+zero$s0 =
+  0.0f64
+
+zero$s1 : Basics.Int
+zero$s1 =
+  0i32
+
+bothWays : String.String
+bothWays =
+  app
+    String.$i$Appendable$String$append
+    app
+      String.fromInt
+      app
+        Basics.$i$Num$Int$add
+        Case.zero$s1
+        1i32
+    app
+      String.$i$Appendable$String$append
+      "/"
+      app
+        String.fromFloat
+        app
+          Basics.$i$Num$Float$add
+          Case.zero$s0
+          1.5f64
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "method at a literal"
+      .value =
+        app
+          Case.show
+          app
+            Case.same$s1
+            3i32
+            3i32
+    record
+      .name =
+        "method at a literal, differing"
+      .value =
+        app
+          Case.show
+          app
+            Case.same$s1
+            3i32
+            4i32
+    record
+      .name =
+        "under an annotation with a variable"
+      .value =
+        app
+          Case.whatever
+          record
+    record
+      .name =
+        "an annotated constant stays polymorphic"
+      .value =
+        Case.bothWays
+    record
+      .name =
+        "comparable with nowhere to go"
+      .value =
+        app
+          Case.show
+          app
+            Basics.lt$s2
+            1i32
+            2i32
+    record
+      .name =
+        "a literal array nobody keeps"
+      .value =
+        app
+          String.fromInt
+          app
+            Array.length
+            array
+              1i32
+              2i32
+              3i32
+    record
+      .name =
+        "a float literal needs no rule"
+      .value =
+        app
+          Case.show
+          app
+            Case.same$s0
+            1.5f64
+            1.5f64
+    record
+      .name =
+        "and neither does a string"
+      .value =
+        app
+          Case.show
+          app
+            Case.same$s2
+            "a"
+            "a"
+    record
+      .name =
+        "an unannotated constant takes its use's type"
+      .value =
+        app
+          String.fromFloat
+          app
+            Basics.$i$Num$Float$add
+            Case.loose
+            1.5f64
+    record
+      .name =
+        "an unannotated local binding takes its use's type"
+      .value =
+        Case.locallyLoose
+

@@ -1,0 +1,3374 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Tree
+  | 0 Case.Node (Array.Array Case.Tree)
+
+
+derived instance Basics.Eq Case.Tree
+  eq =
+    Case.$i$Eq$Tree$eq
+
+derived instance Basics.Ord Case.Tree
+  compare =
+    Case.$i$Ord$Tree$compare
+
+derived instance Inspect.Inspect Case.Tree
+  inspect =
+    Case.$i$Inspect$Tree$inspect
+
+
+rec $i$Eq$Tree : { eq : (Case.Tree, Case.Tree -> Basics.Bool) }
+$i$Eq$Tree =
+  record
+    .eq =
+      Case.$i$Eq$Tree$eq
+
+rec $i$Eq$Tree$eq : (Case.Tree, Case.Tree -> Basics.Bool)
+$i$Eq$Tree$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Node#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Node#0 $r0) ->
+            app
+              Array.$i$Eq$Array$eq$s2
+              $l0
+              $r0
+
+
+
+rec $i$Inspect$Tree : { inspect : (Case.Tree -> String.String) }
+$i$Inspect$Tree =
+  record
+    .inspect =
+      Case.$i$Inspect$Tree$inspect
+
+rec $i$Inspect$Tree$inspect : (Case.Tree -> String.String)
+$i$Inspect$Tree$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Node#0 $c0) ->
+        app
+          Inspect.ctor
+          "Node"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$Array$inspect$s0
+                $c0
+
+
+rec $i$Ord$Tree : { compare : (Case.Tree, Case.Tree -> Basics.Order) }
+$i$Ord$Tree =
+  record
+    .compare =
+      Case.$i$Ord$Tree$compare
+
+rec $i$Ord$Tree$compare : (Case.Tree, Case.Tree -> Basics.Order)
+$i$Ord$Tree$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Node#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Node#0 $r0) ->
+            app
+              Array.$i$Ord$Array$compare$s0
+              $l0
+              $r0
+
+
+
+codes : (String.String -> String.String)
+codes =
+  \s ->
+    app
+      String.join
+      ","
+      app
+        String.foldl
+        \c, acc ->
+          app
+            Array.pushLast
+            app
+              String.fromInt
+              app
+                Char.toCode
+                c
+            acc
+        array
+        s
+
+hex : (Basics.Int -> String.String)
+hex =
+  \n ->
+    let
+      digit =
+        \d ->
+          app
+            String.slice
+            d
+            app
+              Basics.$i$Num$Int$add
+              d
+              1i32
+            "0123456789ABCDEF"
+    in
+      let
+        $m0 =
+          app
+            Basics.lt$s2
+            n
+            16i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            app
+              digit
+              n
+          Basics.False#1 ->
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.hex
+                app
+                  Basics.$i$Integral$Int$idiv
+                  n
+                  16i32
+              app
+                digit
+                app
+                  Basics.$i$Num$Int$sub
+                  n
+                  app
+                    Basics.$i$Num$Int$mul
+                    app
+                      Basics.$i$Integral$Int$idiv
+                      n
+                      16i32
+                    16i32
+
+
+flat : (String.String -> String.String)
+flat =
+  \s ->
+    app
+      String.foldl
+      \c, acc ->
+        let
+          code =
+            app
+              Char.toCode
+              c
+        in
+          let
+            $m1 =
+              app
+                Basics.$i$Eq$Int$eq
+                code
+                10i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  "\n"
+              Basics.False#1 ->
+                let
+                  $m0 =
+                    app
+                      Basics.or
+                      app
+                        Basics.lt$s2
+                        code
+                        32i32
+                      app
+                        Basics.or
+                        app
+                          Basics.$i$Eq$Int$eq
+                          code
+                          127i32
+                        app
+                          Basics.or
+                          app
+                            Basics.$i$Eq$Int$eq
+                            code
+                            133i32
+                          app
+                            Basics.or
+                            app
+                              Basics.$i$Eq$Int$eq
+                              code
+                              160i32
+                            app
+                              Basics.or
+                              app
+                                Basics.$i$Eq$Int$eq
+                                code
+                                8232i32
+                              app
+                                Basics.or
+                                app
+                                  Basics.$i$Eq$Int$eq
+                                  code
+                                  8233i32
+                                app
+                                  Basics.$i$Eq$Int$eq
+                                  code
+                                  65279i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      app
+                        String.$i$Appendable$String$append
+                        acc
+                        app
+                          String.$i$Appendable$String$append
+                          "\u{"
+                          app
+                            String.$i$Appendable$String$append
+                            app
+                              Case.hex
+                              code
+                            "}"
+                    Basics.False#1 ->
+                      app
+                        String.pushLast
+                        c
+                        acc
+
+
+      ""
+      s
+
+answer : ((a -> String.String), Result.Result Json.Decode.Error a -> String.String)
+answer =
+  \toText, result ->
+    case
+      result
+    of
+      (Result.Ok#0 _) ->
+        case
+          result
+        of
+          (Result.Ok#0 v) ->
+            app
+              String.$i$Appendable$String$append
+              "Ok "
+              app
+                toText
+                v
+
+      (Result.Err#1 _) ->
+        case
+          result
+        of
+          (Result.Err#1 e) ->
+            app
+              String.$i$Appendable$String$append
+              "Err "
+              app
+                Case.flat
+                app
+                  Json.Decode.errorToString
+                  e
+
+
+
+json : (Json.Value.Value -> String.String)
+json =
+  \v ->
+    app
+      Case.flat
+      app
+        Json.Encode.encode
+        0i32
+        v
+
+row : (String.String, String.String -> { name : String.String, value : String.String })
+row =
+  \name, value ->
+    record
+      .name =
+        name
+      .value =
+        value
+
+show : (String.String -> String.String)
+show =
+  \s ->
+    app
+      String.$i$Appendable$String$append
+      "<"
+      app
+        String.$i$Appendable$String$append
+        app
+          Case.flat
+          s
+        ">"
+
+showBool : (Basics.Bool -> String.String)
+showBool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+showDict : ((a -> String.String), Dict.Dict String.String a -> String.String)
+showDict =
+  \toText, d ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          "|"
+          app
+            Dict.foldl
+            \k, v, acc ->
+              app
+                Array.pushLast
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.show
+                    k
+                  app
+                    String.$i$Appendable$String$append
+                    "="
+                    app
+                      toText
+                      v
+                acc
+            array
+            d
+        "]"
+
+showInts : (Array.Array Basics.Int -> String.String)
+showInts =
+  \ns ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            ns
+        "]"
+
+showMaybe : ((a -> String.String), Maybe.Maybe a -> String.String)
+showMaybe =
+  \toText, m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 v) ->
+            app
+              String.$i$Appendable$String$append
+              "Just "
+              app
+                toText
+                v
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+showPairs : ((a -> String.String), Array.Array { key : String.String, value : a } -> String.String)
+showPairs =
+  \toText, pairs ->
+    app
+      String.$i$Appendable$String$append
+      "["
+      app
+        String.$i$Appendable$String$append
+        app
+          String.join
+          "|"
+          app
+            Array.map
+            \p ->
+              app
+                String.$i$Appendable$String$append
+                app
+                  Case.show
+                  access .key
+                    p
+                app
+                  String.$i$Appendable$String$append
+                  "="
+                  app
+                    toText
+                    access .value
+                      p
+            pairs
+        "]"
+
+str : (Json.Decode.Decoder a, (a -> String.String), String.String -> String.String)
+str =
+  \decoder, toText, text ->
+    app
+      Case.answer
+      toText
+      app
+        Json.Decode.decodeString
+        decoder
+        text
+
+treeDecoder : Json.Decode.Decoder Case.Tree
+treeDecoder =
+  app
+    Json.Decode.map
+    \$0 ->
+      Case.Node#0
+        $0
+    app
+      Json.Decode.array
+      app
+        Json.Decode.lazy
+        \$0 ->
+          Case.treeDecoder
+
+treeSize : (Case.Tree -> Basics.Int)
+treeSize =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Node#0 children) ->
+        app
+          Array.foldl
+          \child, n ->
+            app
+              Basics.$i$Num$Int$add
+              n
+              app
+                Case.treeSize
+                child
+          1i32
+          children
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "string abc"
+      app
+        Case.str
+        Json.Decode.string
+        Case.show
+        ""abc""
+    app
+      Case.row
+      "string empty"
+      app
+        Case.str
+        Json.Decode.string
+        Case.show
+        """"
+    app
+      Case.row
+      "string a😀, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        ""a😀""
+    app
+      Case.row
+      "string escapes, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        ""\"\\\/\b\f\n\r\t\u00e9\u00E9""
+    app
+      Case.row
+      "string surrogate pair escape, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        ""\uD83D\uDE00""
+    app
+      Case.row
+      "string lone high surrogate escape, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        ""\uD834""
+    app
+      Case.row
+      "string lone low surrogate escape, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        ""a\uDD1Eb""
+    app
+      Case.row
+      "string reversed pair escape, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        ""\uDE00\uD83D""
+    app
+      Case.row
+      "string u0000 escape, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        ""\u0000""
+    app
+      Case.row
+      "string of 1"
+      app
+        Case.str
+        Json.Decode.string
+        Case.show
+        "1"
+    app
+      Case.row
+      "string of null"
+      app
+        Case.str
+        Json.Decode.string
+        Case.show
+        "null"
+    app
+      Case.row
+      "bool true"
+      app
+        Case.str
+        Json.Decode.bool
+        Case.showBool
+        "true"
+    app
+      Case.row
+      "bool false"
+      app
+        Case.str
+        Json.Decode.bool
+        Case.showBool
+        "false"
+    app
+      Case.row
+      "bool of 1"
+      app
+        Case.str
+        Json.Decode.bool
+        Case.showBool
+        "1"
+    app
+      Case.row
+      "bool of string true"
+      app
+        Case.str
+        Json.Decode.bool
+        Case.showBool
+        ""true""
+    app
+      Case.row
+      "int 42"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "42"
+    app
+      Case.row
+      "int -0"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "-0"
+    app
+      Case.row
+      "int 1.0"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "1.0"
+    app
+      Case.row
+      "int 1e2"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "1e2"
+    app
+      Case.row
+      "int 1.5"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "1.5"
+    app
+      Case.row
+      "int 1e-400"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "1e-400"
+    app
+      Case.row
+      "int 2147483647"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "2147483647"
+    app
+      Case.row
+      "int -2147483648"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "-2147483648"
+    app
+      Case.row
+      "int 2147483648"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "2147483648"
+    app
+      Case.row
+      "int 2147483648, plus one"
+      app
+        Case.str
+        Json.Decode.int
+        \n ->
+          app
+            String.fromInt
+            app
+              Basics.$i$Num$Int$add
+              n
+              1i32
+        "2147483648"
+    app
+      Case.row
+      "int -2147483649"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "-2147483649"
+    app
+      Case.row
+      "int 4294967296"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "4294967296"
+    app
+      Case.row
+      "int 9007199254740993"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "9007199254740993"
+    app
+      Case.row
+      "int 1e400"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "1e400"
+    app
+      Case.row
+      "int -1e400"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "-1e400"
+    app
+      Case.row
+      "int of string 1"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        ""1""
+    app
+      Case.row
+      "int of null"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "null"
+    app
+      Case.row
+      "float 1"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "1"
+    app
+      Case.row
+      "float 1.5"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "1.5"
+    app
+      Case.row
+      "float -0"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "-0"
+    app
+      Case.row
+      "float -0, is negative zero"
+      app
+        Case.str
+        Json.Decode.float
+        \f ->
+          app
+            Case.showBool
+            app
+              Basics.lt$s0
+              app
+                Basics.$i$Fractional$Float$fdiv
+                1.0f64
+                f
+              0.0f64
+        "-0"
+    app
+      Case.row
+      "float 0.1"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "0.1"
+    app
+      Case.row
+      "float 1E+2"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "1E+2"
+    app
+      Case.row
+      "float 1e400"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "1e400"
+    app
+      Case.row
+      "float -1e400"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "-1e400"
+    app
+      Case.row
+      "float 1e-400"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "1e-400"
+    app
+      Case.row
+      "float 5e-324"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "5e-324"
+    app
+      Case.row
+      "float 9007199254740993"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "9007199254740993"
+    app
+      Case.row
+      "float 2.2250738585072011e-308"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "2.2250738585072011e-308"
+    app
+      Case.row
+      "float of string 1"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        ""1""
+    app
+      Case.row
+      "null 0 of null"
+      app
+        Case.str
+        app
+          Json.Decode.null
+          0i32
+        String.fromInt
+        "null"
+    app
+      Case.row
+      "null 0 of 0"
+      app
+        Case.str
+        app
+          Json.Decode.null
+          0i32
+        String.fromInt
+        "0"
+    app
+      Case.row
+      "null 0 of false"
+      app
+        Case.str
+        app
+          Json.Decode.null
+          0i32
+        String.fromInt
+        "false"
+    app
+      Case.row
+      "nullable int of null"
+      app
+        Case.str
+        app
+          Json.Decode.nullable
+          Json.Decode.int
+        app
+          Case.showMaybe
+          String.fromInt
+        "null"
+    app
+      Case.row
+      "nullable int of 3"
+      app
+        Case.str
+        app
+          Json.Decode.nullable
+          Json.Decode.int
+        app
+          Case.showMaybe
+          String.fromInt
+        "3"
+    app
+      Case.row
+      "nullable int of true"
+      app
+        Case.str
+        app
+          Json.Decode.nullable
+          Json.Decode.int
+        app
+          Case.showMaybe
+          String.fromInt
+        "true"
+    app
+      Case.row
+      "value, re-encoded"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        " { "a" : [ 1 , 2.50 , true , null , "x" ] } "
+    app
+      Case.row
+      "value of a lone surrogate, re-encoded"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        ""\uD834""
+    app
+      Case.row
+      "decodeValue int of float 1.5"
+      app
+        Case.answer
+        String.fromInt
+        app
+          Json.Decode.decodeValue
+          Json.Decode.int
+          app
+            Json.Encode.float
+            1.5f64
+    app
+      Case.row
+      "decodeValue int of float 3.0"
+      app
+        Case.answer
+        String.fromInt
+        app
+          Json.Decode.decodeValue
+          Json.Decode.int
+          app
+            Json.Encode.float
+            3.0f64
+    app
+      Case.row
+      "decodeValue int of float 2147483648"
+      app
+        Case.answer
+        String.fromInt
+        app
+          Json.Decode.decodeValue
+          Json.Decode.int
+          app
+            Json.Encode.float
+            2.147483648e9f64
+    app
+      Case.row
+      "decodeValue int of float infinity"
+      app
+        Case.answer
+        String.fromInt
+        app
+          Json.Decode.decodeValue
+          Json.Decode.int
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Fractional$Float$fdiv
+              1.0f64
+              0.0f64
+    app
+      Case.row
+      "decodeValue int of float nan"
+      app
+        Case.answer
+        String.fromInt
+        app
+          Json.Decode.decodeValue
+          Json.Decode.int
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Fractional$Float$fdiv
+              0.0f64
+              0.0f64
+    app
+      Case.row
+      "decodeValue float of float nan, is nan"
+      app
+        Case.answer
+        \f ->
+          app
+            Case.showBool
+            app
+              Basics.$i$Fractional$Float$isNaN
+              f
+        app
+          Json.Decode.decodeValue
+          Json.Decode.float
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Fractional$Float$fdiv
+              0.0f64
+              0.0f64
+    app
+      Case.row
+      "decodeValue float of float infinity"
+      app
+        Case.answer
+        String.fromFloat
+        app
+          Json.Decode.decodeValue
+          Json.Decode.float
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Fractional$Float$fdiv
+              1.0f64
+              0.0f64
+    app
+      Case.row
+      "decodeValue float of int 3"
+      app
+        Case.answer
+        String.fromFloat
+        app
+          Json.Decode.decodeValue
+          Json.Decode.float
+          app
+            Json.Encode.int
+            3i32
+    app
+      Case.row
+      "decodeValue string of null"
+      app
+        Case.answer
+        Case.show
+        app
+          Json.Decode.decodeValue
+          Json.Decode.string
+          Json.Encode.null
+    app
+      Case.row
+      "decodeValue value, re-encoded"
+      app
+        Case.answer
+        Case.json
+        app
+          Json.Decode.decodeValue
+          Json.Decode.value
+          app
+            Json.Encode.array
+            Json.Encode.int
+            array
+              1i32
+              2i32
+    app
+      Case.row
+      "array int []"
+      app
+        Case.str
+        app
+          Json.Decode.array
+          Json.Decode.int
+        Case.showInts
+        "[]"
+    app
+      Case.row
+      "array int [1,2,3]"
+      app
+        Case.str
+        app
+          Json.Decode.array
+          Json.Decode.int
+        Case.showInts
+        "[1,2,3]"
+    app
+      Case.row
+      "array int [1,x]"
+      app
+        Case.str
+        app
+          Json.Decode.array
+          Json.Decode.int
+        Case.showInts
+        "[1,"x"]"
+    app
+      Case.row
+      "array int {}"
+      app
+        Case.str
+        app
+          Json.Decode.array
+          Json.Decode.int
+        Case.showInts
+        "{}"
+    app
+      Case.row
+      "array int of a string"
+      app
+        Case.str
+        app
+          Json.Decode.array
+          Json.Decode.int
+        Case.showInts
+        ""ab""
+    app
+      Case.row
+      "array int {0:1,length:1}"
+      app
+        Case.str
+        app
+          Json.Decode.array
+          Json.Decode.int
+        Case.showInts
+        "{"0":1,"length":1}"
+    app
+      Case.row
+      "array (array int) inner failure"
+      app
+        Case.str
+        app
+          Json.Decode.array
+          app
+            Json.Decode.array
+            Json.Decode.int
+        \$0 ->
+          ""
+        "[[1],[2,true]]"
+    app
+      Case.row
+      "index 0 [7,8]"
+      app
+        Case.str
+        app
+          Json.Decode.index
+          0i32
+          Json.Decode.int
+        String.fromInt
+        "[7,8]"
+    app
+      Case.row
+      "index 1 [7,8]"
+      app
+        Case.str
+        app
+          Json.Decode.index
+          1i32
+          Json.Decode.int
+        String.fromInt
+        "[7,8]"
+    app
+      Case.row
+      "index 2 [7,8]"
+      app
+        Case.str
+        app
+          Json.Decode.index
+          2i32
+          Json.Decode.int
+        String.fromInt
+        "[7,8]"
+    app
+      Case.row
+      "index -1 [7,8]"
+      app
+        Case.str
+        app
+          Json.Decode.index
+          -1i32
+          Json.Decode.int
+        String.fromInt
+        "[7,8]"
+    app
+      Case.row
+      "index -1 [7,8], value"
+      app
+        Case.str
+        app
+          Json.Decode.index
+          -1i32
+          Json.Decode.value
+        Case.json
+        "[7,8]"
+    app
+      Case.row
+      "index 0 {0:7}"
+      app
+        Case.str
+        app
+          Json.Decode.index
+          0i32
+          Json.Decode.int
+        String.fromInt
+        "{"0":7}"
+    app
+      Case.row
+      "index 0 [true]"
+      app
+        Case.str
+        app
+          Json.Decode.index
+          0i32
+          Json.Decode.int
+        String.fromInt
+        "[true]"
+    app
+      Case.row
+      "oneOrMore []"
+      app
+        Case.str
+        app
+          Json.Decode.oneOrMore
+          \x, xs ->
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                x
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Case.showInts
+                  xs
+          Json.Decode.int
+        Basics.identity
+        "[]"
+    app
+      Case.row
+      "oneOrMore [1]"
+      app
+        Case.str
+        app
+          Json.Decode.oneOrMore
+          \x, xs ->
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                x
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Case.showInts
+                  xs
+          Json.Decode.int
+        Basics.identity
+        "[1]"
+    app
+      Case.row
+      "oneOrMore [1,2,3]"
+      app
+        Case.str
+        app
+          Json.Decode.oneOrMore
+          \x, xs ->
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromInt
+                x
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  Case.showInts
+                  xs
+          Json.Decode.int
+        Basics.identity
+        "[1,2,3]"
+    app
+      Case.row
+      "field a {a:1}"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          Json.Decode.int
+        String.fromInt
+        "{"a":1}"
+    app
+      Case.row
+      "field a {b:1}"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          Json.Decode.int
+        String.fromInt
+        "{"b":1}"
+    app
+      Case.row
+      "field a {a:true}"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          Json.Decode.int
+        String.fromInt
+        "{"a":true}"
+    app
+      Case.row
+      "field a null"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          Json.Decode.int
+        String.fromInt
+        "null"
+    app
+      Case.row
+      "field a [1]"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          Json.Decode.int
+        String.fromInt
+        "[1]"
+    app
+      Case.row
+      "field empty {empty:1}"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          ""
+          Json.Decode.int
+        String.fromInt
+        "{"":1}"
+    app
+      Case.row
+      "field a {a:1,a:2}"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          Json.Decode.int
+        String.fromInt
+        "{"a":1,"a":2}"
+    app
+      Case.row
+      "field length [10,20,30]"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "length"
+          Json.Decode.int
+        String.fromInt
+        "[10,20,30]"
+    app
+      Case.row
+      "field 0 [10,20,30]"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "0"
+          Json.Decode.int
+        String.fromInt
+        "[10,20,30]"
+    app
+      Case.row
+      "oneOf field length, array length, of [10,20,30]"
+      app
+        Case.str
+        app
+          Json.Decode.oneOf
+          array
+            app
+              Json.Decode.field
+              "length"
+              Json.Decode.int
+            app
+              Json.Decode.map
+              Array.length
+              app
+                Json.Decode.array
+                Json.Decode.int
+        String.fromInt
+        "[10,20,30]"
+    app
+      Case.row
+      "field length of a string"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "length"
+          Json.Decode.int
+        String.fromInt
+        ""abc""
+    app
+      Case.row
+      "field constructor {}, succeeds"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "constructor"
+          Json.Decode.value
+        \$0 ->
+          "a value"
+        "{}"
+    app
+      Case.row
+      "field constructor {}, re-encoded"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "constructor"
+          Json.Decode.value
+        Case.json
+        "{}"
+    app
+      Case.row
+      "field toString {}, re-encoded"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "toString"
+          Json.Decode.value
+        Case.json
+        "{}"
+    app
+      Case.row
+      "field __proto__ {}, re-encoded"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "__proto__"
+          Json.Decode.value
+        Case.json
+        "{}"
+    app
+      Case.row
+      "field __proto__ {__proto__:1}"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "__proto__"
+          Json.Decode.int
+        String.fromInt
+        "{"__proto__":1}"
+    app
+      Case.row
+      "field hasOwnProperty {}, int"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "hasOwnProperty"
+          Json.Decode.int
+        String.fromInt
+        "{}"
+    app
+      Case.row
+      "at [a,b] {a:{b:1}}"
+      app
+        Case.str
+        app
+          Json.Decode.at
+          array
+            "a"
+            "b"
+          Json.Decode.int
+        String.fromInt
+        "{"a":{"b":1}}"
+    app
+      Case.row
+      "at [a,b] {a:{c:1}}"
+      app
+        Case.str
+        app
+          Json.Decode.at
+          array
+            "a"
+            "b"
+          Json.Decode.int
+        String.fromInt
+        "{"a":{"c":1}}"
+    app
+      Case.row
+      "at [a,b] {a:{b:true}}"
+      app
+        Case.str
+        app
+          Json.Decode.at
+          array
+            "a"
+            "b"
+          Json.Decode.int
+        String.fromInt
+        "{"a":{"b":true}}"
+    app
+      Case.row
+      "at [] 5"
+      app
+        Case.str
+        app
+          Json.Decode.at
+          array
+          Json.Decode.int
+        String.fromInt
+        "5"
+    app
+      Case.row
+      "field with a space, error path"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a b"
+          Json.Decode.int
+        String.fromInt
+        "{"a b":null}"
+    app
+      Case.row
+      "field 1a, error path"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "1a"
+          app
+            Json.Decode.index
+            0i32
+            Json.Decode.int
+        String.fromInt
+        "{"1a":[null]}"
+    app
+      Case.row
+      "keyValuePairs int {}"
+      app
+        Case.str
+        app
+          Json.Decode.keyValuePairs
+          Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{}"
+    app
+      Case.row
+      "keyValuePairs int order"
+      app
+        Case.str
+        app
+          Json.Decode.keyValuePairs
+          Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"b":1,"2":2,"1":3,"a":4}"
+    app
+      Case.row
+      "keyValuePairs int index-like keys"
+      app
+        Case.str
+        app
+          Json.Decode.keyValuePairs
+          Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"z":0,"01":1,"-1":2,"1.0":3,"4294967295":4,"4294967294":5,"10":6,"9":7}"
+    app
+      Case.row
+      "keyValuePairs int duplicate"
+      app
+        Case.str
+        app
+          Json.Decode.keyValuePairs
+          Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"a":1,"b":2,"a":3}"
+    app
+      Case.row
+      "keyValuePairs int lone surrogate keys that become one, codepoints"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          app
+            Array.map
+            \p ->
+              record
+                .key =
+                  app
+                    Case.codes
+                    access .key
+                      p
+                .value =
+                  access .value
+                    p
+          app
+            Json.Decode.keyValuePairs
+            Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"\ud800":1,"\udc00":2}"
+    app
+      Case.row
+      "keyValuePairs int lone surrogate keys that become one, last in the source wins, codepoints"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          app
+            Array.map
+            \p ->
+              record
+                .key =
+                  app
+                    Case.codes
+                    access .key
+                      p
+                .value =
+                  access .value
+                    p
+          app
+            Json.Decode.keyValuePairs
+            Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"\ud800":1,"\udc00":2,"\ud800":3}"
+    app
+      Case.row
+      "keyValuePairs int lone surrogate key and U+FFFD become one, at the first position, codepoints"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          app
+            Array.map
+            \p ->
+              record
+                .key =
+                  app
+                    Case.codes
+                    access .key
+                      p
+                .value =
+                  access .value
+                    p
+          app
+            Json.Decode.keyValuePairs
+            Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"\udc00":1,"a":0,"\ufffd":2}"
+    app
+      Case.row
+      "keyValuePairs int lone surrogate keys that stay two, codepoints"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          app
+            Array.map
+            \p ->
+              record
+                .key =
+                  app
+                    Case.codes
+                    access .key
+                      p
+                .value =
+                  access .value
+                    p
+          app
+            Json.Decode.keyValuePairs
+            Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"\ud800":1,"\ud800\udc00":2}"
+    app
+      Case.row
+      "keyValuePairs int __proto__"
+      app
+        Case.str
+        app
+          Json.Decode.keyValuePairs
+          Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"__proto__":1}"
+    app
+      Case.row
+      "keyValuePairs int [1]"
+      app
+        Case.str
+        app
+          Json.Decode.keyValuePairs
+          Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "[1]"
+    app
+      Case.row
+      "keyValuePairs int null"
+      app
+        Case.str
+        app
+          Json.Decode.keyValuePairs
+          Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "null"
+    app
+      Case.row
+      "keyValuePairs int {a:1,b:x}"
+      app
+        Case.str
+        app
+          Json.Decode.keyValuePairs
+          Json.Decode.int
+        app
+          Case.showPairs
+          String.fromInt
+        "{"a":1,"b":"x"}"
+    app
+      Case.row
+      "value of an object, re-encoded"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "{"b":1,"2":2,"a":3,"b":4}"
+    app
+      Case.row
+      "dict int order"
+      app
+        Case.str
+        app
+          Json.Decode.dict
+          Json.Decode.int
+        app
+          Case.showDict
+          String.fromInt
+        "{"b":1,"2":2,"1":3,"a":4}"
+    app
+      Case.row
+      "dict int duplicate"
+      app
+        Case.str
+        app
+          Json.Decode.dict
+          Json.Decode.int
+        app
+          Case.showDict
+          String.fromInt
+        "{"a":1,"a":3}"
+    app
+      Case.row
+      "dict int [1]"
+      app
+        Case.str
+        app
+          Json.Decode.dict
+          Json.Decode.int
+        app
+          Case.showDict
+          String.fromInt
+        "[1]"
+    app
+      Case.row
+      "succeed 42 of true"
+      app
+        Case.str
+        app
+          Json.Decode.succeed
+          42i32
+        String.fromInt
+        "true"
+    app
+      Case.row
+      "succeed 42 of text that is not JSON"
+      app
+        Case.str
+        app
+          Json.Decode.succeed
+          42i32
+        String.fromInt
+        "hello"
+    app
+      Case.row
+      "fail boom of 1"
+      app
+        Case.str
+        app
+          Json.Decode.fail
+          "boom"
+        String.fromInt
+        "1"
+    app
+      Case.row
+      "fail empty of [1]"
+      app
+        Case.str
+        app
+          Json.Decode.fail
+          ""
+        String.fromInt
+        "[1]"
+    app
+      Case.row
+      "map"
+      app
+        Case.str
+        app
+          Json.Decode.map
+          \n ->
+            app
+              Basics.$i$Num$Int$mul
+              n
+              2i32
+          Json.Decode.int
+        String.fromInt
+        "21"
+    app
+      Case.row
+      "map2 x y"
+      app
+        Case.str
+        app
+          Json.Decode.map2
+          \x, y ->
+            app
+              Basics.$i$Num$Int$sub
+              x
+              y
+          app
+            Json.Decode.field
+            "x"
+            Json.Decode.int
+          app
+            Json.Decode.field
+            "y"
+            Json.Decode.int
+        String.fromInt
+        "{"x":5,"y":3}"
+    app
+      Case.row
+      "map2, both fail, first reported"
+      app
+        Case.str
+        app
+          Json.Decode.map2
+          \x, y ->
+            app
+              Basics.$i$Num$Int$sub
+              x
+              y
+          app
+            Json.Decode.field
+            "x"
+            Json.Decode.int
+          app
+            Json.Decode.field
+            "y"
+            Json.Decode.int
+        String.fromInt
+        "{}"
+    app
+      Case.row
+      "map8"
+      app
+        Case.str
+        app
+          Json.Decode.map8
+          \a, b, c, d, e, f, g, h ->
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$add
+                          a
+                          b
+                        c
+                      d
+                    e
+                  f
+                g
+              h
+          app
+            Json.Decode.index
+            0i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            1i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            2i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            3i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            4i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            5i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            6i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            7i32
+            Json.Decode.int
+        String.fromInt
+        "[1,2,3,4,5,6,7,8]"
+    app
+      Case.row
+      "map8, the last fails"
+      app
+        Case.str
+        app
+          Json.Decode.map8
+          \a, b, c, d, e, f, g, h ->
+            app
+              Basics.$i$Num$Int$add
+              app
+                Basics.$i$Num$Int$add
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$add
+                    app
+                      Basics.$i$Num$Int$add
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$add
+                          a
+                          b
+                        c
+                      d
+                    e
+                  f
+                g
+              h
+          app
+            Json.Decode.index
+            0i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            1i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            2i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            3i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            4i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            5i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            6i32
+            Json.Decode.int
+          app
+            Json.Decode.index
+            7i32
+            Json.Decode.int
+        String.fromInt
+        "[1,2,3,4,5,6,7]"
+    app
+      Case.row
+      "andThen"
+      app
+        Case.str
+        app
+          Basics.apR
+          app
+            Json.Decode.field
+            "kind"
+            Json.Decode.string
+          app
+            Json.Decode.andThen
+            \k ->
+              let
+                $m0 =
+                  app
+                    String.$i$Eq$String$eq
+                    k
+                    "n"
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    app
+                      Json.Decode.field
+                      "v"
+                      Json.Decode.int
+                  Basics.False#1 ->
+                    app
+                      Json.Decode.fail
+                      app
+                        String.$i$Appendable$String$append
+                        "unknown kind "
+                        k
+
+        String.fromInt
+        "{"kind":"n","v":7}"
+    app
+      Case.row
+      "andThen, the callback fails"
+      app
+        Case.str
+        app
+          Basics.apR
+          app
+            Json.Decode.field
+            "kind"
+            Json.Decode.string
+          app
+            Json.Decode.andThen
+            \k ->
+              let
+                $m1 =
+                  app
+                    String.$i$Eq$String$eq
+                    k
+                    "n"
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    app
+                      Json.Decode.field
+                      "v"
+                      Json.Decode.int
+                  Basics.False#1 ->
+                    app
+                      Json.Decode.fail
+                      app
+                        String.$i$Appendable$String$append
+                        "unknown kind "
+                        k
+
+        String.fromInt
+        "{"kind":"s","v":7}"
+    app
+      Case.row
+      "andMap"
+      app
+        Case.str
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Json.Decode.succeed
+              \x, y ->
+                app
+                  Basics.$i$Num$Int$sub
+                  x
+                  y
+            app
+              Json.Decode.andMap
+              app
+                Json.Decode.field
+                "x"
+                Json.Decode.int
+          app
+            Json.Decode.andMap
+            app
+              Json.Decode.field
+              "y"
+              Json.Decode.int
+        String.fromInt
+        "{"x":5,"y":3}"
+    app
+      Case.row
+      "oneOf []"
+      app
+        Case.str
+        app
+          Json.Decode.oneOf
+          array
+        String.fromInt
+        "1"
+    app
+      Case.row
+      "oneOf [] at a field"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          app
+            Json.Decode.oneOf
+            array
+        String.fromInt
+        "{"a":1}"
+    app
+      Case.row
+      "oneOf [int] of true"
+      app
+        Case.str
+        app
+          Json.Decode.oneOf
+          array
+            Json.Decode.int
+        String.fromInt
+        "true"
+    app
+      Case.row
+      "oneOf [int, null 0] of true"
+      app
+        Case.str
+        app
+          Json.Decode.oneOf
+          array
+            Json.Decode.int
+            app
+              Json.Decode.null
+              0i32
+        String.fromInt
+        "true"
+    app
+      Case.row
+      "oneOf [int, null 0] of true, at a field"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          app
+            Json.Decode.oneOf
+            array
+              Json.Decode.int
+              app
+                Json.Decode.null
+                0i32
+        String.fromInt
+        "{"a":true}"
+    app
+      Case.row
+      "oneOf, the first success wins"
+      app
+        Case.str
+        app
+          Json.Decode.oneOf
+          array
+            app
+              Json.Decode.map
+              \$0 ->
+                1i32
+              Json.Decode.int
+            app
+              Json.Decode.map
+              \$0 ->
+                2i32
+              Json.Decode.float
+        String.fromInt
+        "3"
+    app
+      Case.row
+      "maybe field x, missing"
+      app
+        Case.str
+        app
+          Json.Decode.maybe
+          app
+            Json.Decode.field
+            "x"
+            Json.Decode.int
+        app
+          Case.showMaybe
+          String.fromInt
+        "{}"
+    app
+      Case.row
+      "maybe field x, wrong type"
+      app
+        Case.str
+        app
+          Json.Decode.maybe
+          app
+            Json.Decode.field
+            "x"
+            Json.Decode.int
+        app
+          Case.showMaybe
+          String.fromInt
+        "{"x":true}"
+    app
+      Case.row
+      "field x maybe, missing"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "x"
+          app
+            Json.Decode.maybe
+            Json.Decode.int
+        app
+          Case.showMaybe
+          String.fromInt
+        "{}"
+    app
+      Case.row
+      "lazy, a tree"
+      app
+        Case.str
+        Case.treeDecoder
+        \t ->
+          app
+            String.fromInt
+            app
+              Case.treeSize
+              t
+        "[[],[[],[[]]],[]]"
+    app
+      Case.row
+      "lazy, a tree with a leaf that is not an array"
+      app
+        Case.str
+        Case.treeDecoder
+        \t ->
+          app
+            String.fromInt
+            app
+              Case.treeSize
+              t
+        "[[],[[],[1]]]"
+    app
+      Case.row
+      "parse whitespace around"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        " 	
+1 
+"
+    app
+      Case.row
+      "parse 1E+2 as int"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        "1E+2"
+    app
+      Case.row
+      "parse 1e-2"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        "1e-2"
+    app
+      Case.row
+      "parse escaped solidus, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        ""\/""
+    app
+      Case.row
+      "parse DEL and U+2028 unescaped, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        "" ""
+    app
+      Case.row
+      "parse nested empties"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "[[],{},[{}],{"a":[]}]"
+    app
+      Case.row
+      "parse empty"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        ""
+    app
+      Case.row
+      "parse only whitespace"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "  "
+    app
+      Case.row
+      "parse {a 1}"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "{"a" 1}"
+    app
+      Case.row
+      "parse [1,]"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "[1,]"
+    app
+      Case.row
+      "parse {a:1,}"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "{"a":1,}"
+    app
+      Case.row
+      "parse ["
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "["
+    app
+      Case.row
+      "parse 01"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "01"
+    app
+      Case.row
+      "parse 1."
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "1."
+    app
+      Case.row
+      "parse .5"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        ".5"
+    app
+      Case.row
+      "parse +1"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "+1"
+    app
+      Case.row
+      "parse -"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "-"
+    app
+      Case.row
+      "parse 1e"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "1e"
+    app
+      Case.row
+      "parse NaN"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "NaN"
+    app
+      Case.row
+      "parse Infinity"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "Infinity"
+    app
+      Case.row
+      "parse tru"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "tru"
+    app
+      Case.row
+      "parse 1 2"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "1 2"
+    app
+      Case.row
+      "parse single quotes"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "'a'"
+    app
+      Case.row
+      "parse unknown escape"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        ""\x""
+    app
+      Case.row
+      "parse short u escape"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        ""\u12""
+    app
+      Case.row
+      "parse unescaped tab in a string"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        ""a	b""
+    app
+      Case.row
+      "parse unescaped newline in a string"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        ""a
+b""
+    app
+      Case.row
+      "parse unterminated string"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        ""abc"
+    app
+      Case.row
+      "parse unquoted key"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "{a:1}"
+    app
+      Case.row
+      "parse leading BOM"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "﻿1"
+    app
+      Case.row
+      "parse form feed as whitespace"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "1"
+    app
+      Case.row
+      "parse no-break space as whitespace"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        " 1"
+    app
+      Case.row
+      "parse error after an astral character"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "["😀",x]"
+    app
+      Case.row
+      "parse error on the second line"
+      app
+        Case.str
+        Json.Decode.value
+        Case.json
+        "[1,
+2,
+x]"
+    app
+      Case.row
+      "encode string escapes"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.string
+            ""\/
+	"
+    app
+      Case.row
+      "encode string control characters"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.string
+            " "
+    app
+      Case.row
+      "encode string U+2028 U+2029, codepoints"
+      app
+        Case.codes
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.string
+            "  "
+    app
+      Case.row
+      "encode string a😀é"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.string
+            "a😀é"
+    app
+      Case.row
+      "encode string empty"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.string
+            ""
+    app
+      Case.row
+      "encode int 0"
+      app
+        Case.json
+        app
+          Json.Encode.int
+          0i32
+    app
+      Case.row
+      "encode int -2147483648"
+      app
+        Case.json
+        app
+          Json.Encode.int
+          -2147483648i32
+    app
+      Case.row
+      "encode int 2147483647"
+      app
+        Case.json
+        app
+          Json.Encode.int
+          2147483647i32
+    app
+      Case.row
+      "encode float 100"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          100.0f64
+    app
+      Case.row
+      "encode float 1.5"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          1.5f64
+    app
+      Case.row
+      "encode float -0"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Num$Float$negate
+            0.0f64
+    app
+      Case.row
+      "encode float 0.1 + 0.2"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Num$Float$add
+            0.1f64
+            0.2f64
+    app
+      Case.row
+      "encode float 1e21"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          1.0e21f64
+    app
+      Case.row
+      "encode float 1e20"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          1.0e20f64
+    app
+      Case.row
+      "encode float 123456789012345680000"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          1.2345678901234568e20f64
+    app
+      Case.row
+      "encode float 1e-6"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          1.0e-6f64
+    app
+      Case.row
+      "encode float 1e-7"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          1.0e-7f64
+    app
+      Case.row
+      "encode float 1.5e300"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          1.5e300f64
+    app
+      Case.row
+      "encode float 5e-324"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          5.0e-324f64
+    app
+      Case.row
+      "encode float max"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          1.7976931348623157e308f64
+    app
+      Case.row
+      "encode float nan"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Fractional$Float$fdiv
+            0.0f64
+            0.0f64
+    app
+      Case.row
+      "encode float infinity"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Fractional$Float$fdiv
+            1.0f64
+            0.0f64
+    app
+      Case.row
+      "encode float -infinity"
+      app
+        Case.json
+        app
+          Json.Encode.float
+          app
+            Basics.$i$Fractional$Float$fdiv
+            -1.0f64
+            0.0f64
+    app
+      Case.row
+      "encode bool"
+      app
+        Case.json
+        app
+          Json.Encode.array
+          Json.Encode.bool
+          array
+            Basics.True#0
+            Basics.False#1
+    app
+      Case.row
+      "encode null"
+      app
+        Case.json
+        Json.Encode.null
+    app
+      Case.row
+      "encode array []"
+      app
+        Case.json
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+    app
+      Case.row
+      "encode array [1,2]"
+      app
+        Case.json
+        app
+          Json.Encode.array
+          Json.Encode.int
+          array
+            1i32
+            2i32
+    app
+      Case.row
+      "encode array of floats"
+      app
+        Case.json
+        app
+          Json.Encode.array
+          Json.Encode.float
+          array
+            1.0e21f64
+            1.0e-7f64
+            app
+              Basics.$i$Num$Float$add
+              0.1f64
+              0.2f64
+            100.0f64
+            app
+              Basics.$i$Num$Float$negate
+              0.0f64
+            app
+              Basics.$i$Fractional$Float$fdiv
+              0.0f64
+              0.0f64
+            app
+              Basics.$i$Fractional$Float$fdiv
+              1.0f64
+              0.0f64
+    app
+      Case.row
+      "encode set"
+      app
+        Case.json
+        app
+          Json.Encode.set
+          Json.Encode.int
+          app
+            Set.fromArray$s0
+            array
+              3i32
+              1i32
+              2i32
+              1i32
+    app
+      Case.row
+      "encode object []"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+    app
+      Case.row
+      "encode object order"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "b"
+              .value =
+                app
+                  Json.Encode.int
+                  1i32
+            record
+              .key =
+                "1"
+              .value =
+                app
+                  Json.Encode.int
+                  2i32
+            record
+              .key =
+                "a"
+              .value =
+                app
+                  Json.Encode.int
+                  3i32
+    app
+      Case.row
+      "encode object index-like keys"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "z"
+              .value =
+                app
+                  Json.Encode.int
+                  0i32
+            record
+              .key =
+                "10"
+              .value =
+                app
+                  Json.Encode.int
+                  1i32
+            record
+              .key =
+                "01"
+              .value =
+                app
+                  Json.Encode.int
+                  2i32
+            record
+              .key =
+                "9"
+              .value =
+                app
+                  Json.Encode.int
+                  3i32
+            record
+              .key =
+                "4294967295"
+              .value =
+                app
+                  Json.Encode.int
+                  4i32
+            record
+              .key =
+                "4294967294"
+              .value =
+                app
+                  Json.Encode.int
+                  5i32
+    app
+      Case.row
+      "encode object duplicate"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "a"
+              .value =
+                app
+                  Json.Encode.int
+                  1i32
+            record
+              .key =
+                "b"
+              .value =
+                app
+                  Json.Encode.int
+                  2i32
+            record
+              .key =
+                "a"
+              .value =
+                app
+                  Json.Encode.int
+                  3i32
+    app
+      Case.row
+      "encode object empty key"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                ""
+              .value =
+                Json.Encode.null
+    app
+      Case.row
+      "encode object key needing escapes"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "a"b
+"
+              .value =
+                Json.Encode.null
+    app
+      Case.row
+      "encode object __proto__ int"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "__proto__"
+              .value =
+                app
+                  Json.Encode.int
+                  1i32
+    app
+      Case.row
+      "encode object __proto__ object"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "__proto__"
+              .value =
+                app
+                  Json.Encode.object
+                  array
+                    record
+                      .key =
+                        "x"
+                      .value =
+                        app
+                          Json.Encode.int
+                          1i32
+    app
+      Case.row
+      "encode object toJSON string"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "toJSON"
+              .value =
+                app
+                  Json.Encode.string
+                  "x"
+    app
+      Case.row
+      "encode object constructor"
+      app
+        Case.json
+        app
+          Json.Encode.object
+          array
+            record
+              .key =
+                "constructor"
+              .value =
+                app
+                  Json.Encode.int
+                  1i32
+    app
+      Case.row
+      "encode dict"
+      app
+        Case.json
+        app
+          Json.Encode.dict
+          Basics.identity
+          Json.Encode.int
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                Dict.empty
+                app
+                  Dict.set$s1
+                  "b"
+                  1i32
+              app
+                Dict.set$s1
+                "2"
+                2i32
+            app
+              Dict.set$s1
+              "a"
+              3i32
+    app
+      Case.row
+      "encode dict, keys colliding"
+      app
+        Case.json
+        app
+          Json.Encode.dict
+          \k ->
+            let
+              $m2 =
+                app
+                  Basics.lt$s2
+                  k
+                  3i32
+            in
+              case
+                $m2
+              of
+                Basics.True#0 ->
+                  "low"
+                Basics.False#1 ->
+                  "high"
+
+          Json.Encode.int
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                Dict.empty
+                app
+                  Dict.set$s0
+                  1i32
+                  10i32
+              app
+                Dict.set$s0
+                5i32
+                50i32
+            app
+              Dict.set$s0
+              2i32
+              20i32
+    app
+      Case.row
+      "encode 4 nested"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          4i32
+          app
+            Json.Encode.object
+            array
+              record
+                .key =
+                  "a"
+                .value =
+                  app
+                    Json.Encode.array
+                    Json.Encode.int
+                    array
+                      1i32
+                      2i32
+              record
+                .key =
+                  "b"
+                .value =
+                  app
+                    Json.Encode.object
+                    array
+              record
+                .key =
+                  "c"
+                .value =
+                  app
+                    Json.Encode.array
+                    Json.Encode.int
+                    array
+    app
+      Case.row
+      "encode 1 nested"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          1i32
+          app
+            Json.Encode.array
+            Basics.identity
+            array
+              app
+                Json.Encode.int
+                1i32
+              app
+                Json.Encode.array
+                Json.Encode.int
+                array
+                  2i32
+    app
+      Case.row
+      "encode 12 clamps"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          12i32
+          app
+            Json.Encode.array
+            Json.Encode.int
+            array
+              1i32
+    app
+      Case.row
+      "encode 10"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          10i32
+          app
+            Json.Encode.array
+            Json.Encode.int
+            array
+              1i32
+    app
+      Case.row
+      "encode -1"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          -1i32
+          app
+            Json.Encode.array
+            Json.Encode.int
+            array
+              1i32
+              2i32
+    app
+      Case.row
+      "encode 4 scalar"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          4i32
+          app
+            Json.Encode.string
+            "a"
+    app
+      Case.row
+      "encode 4 empty array"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          4i32
+          app
+            Json.Encode.array
+            Json.Encode.int
+            array
+    app
+      Case.row
+      "encode 4 empty object"
+      app
+        Case.show
+        app
+          Json.Encode.encode
+          4i32
+          app
+            Json.Encode.object
+            array
+    app
+      Case.row
+      "decode an encoded string with every escape, codepoints"
+      app
+        Case.str
+        Json.Decode.string
+        Case.codes
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.string
+            ""\ 
+😀"
+    app
+      Case.row
+      "decode an encoded -2147483648"
+      app
+        Case.str
+        Json.Decode.int
+        String.fromInt
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.int
+            -2147483648i32
+    app
+      Case.row
+      "decode an encoded 0.1 + 0.2, equal"
+      app
+        Case.str
+        Json.Decode.float
+        \f ->
+          app
+            Case.showBool
+            app
+              Basics.$i$Eq$Float$eq
+              f
+              app
+                Basics.$i$Num$Float$add
+                0.1f64
+                0.2f64
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Num$Float$add
+              0.1f64
+              0.2f64
+    app
+      Case.row
+      "decode an encoded nan"
+      app
+        Case.str
+        Json.Decode.float
+        String.fromFloat
+        app
+          Json.Encode.encode
+          0i32
+          app
+            Json.Encode.float
+            app
+              Basics.$i$Fractional$Float$fdiv
+              0.0f64
+              0.0f64
+    app
+      Case.row
+      "errorToString of a failure holding an object"
+      app
+        Case.str
+        app
+          Json.Decode.field
+          "a"
+          app
+            Json.Decode.fail
+            "no"
+        String.fromInt
+        "{"a":{"b":[1,{}]}}"
+

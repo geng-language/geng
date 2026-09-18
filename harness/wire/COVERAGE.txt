@@ -6,13 +6,17 @@ A round-trip that passes says nothing about a node the corpus never built, so
 this is what stops "the round-trip passes" being read as "the codec is
 exercised". The tags of everything below are pinned by the schema either way.
 
+Two columns: `pre` is the Core the frontend lowered, which C11 pins, and
+`post` is the same programs after Core.Pass, which is what a backend reads
+(X19). A module the passes leave unchanged is counted in both.
+
 Three different facts, kept apart:
 
   (blank)  the corpus encoded it
-  ?        nothing in the compiler can emit it yet, and why is said
+  ?        nothing in the compiler can emit it, and why is said
   *        it has a producer and the corpus did not build one
 
-Over 205 modules.
+Over 205 distinct pre-pass modules and 405 distinct post-pass ones.
 
 Everything marked below is round-tripped by hand instead, in the fork's
 tests/Core/WireSpec.hs: a module built in Haskell holding every constructor of
@@ -20,48 +24,51 @@ Expr_, Pattern, Literal and CrashKind, plus Main. That is
 coverage of the codec; this is coverage by the corpus, and they are different
 claims.
 
--- Expr.node: 17 of 21 encoded, 4 the corpus cannot reach ------
+-- Expr.node: 19 of 21 encoded, 2 the corpus cannot reach ------
 
-    var             13839
-    global          21613
-    lit             26522
-    lam              3781
-    app             17940
-    let               564
-    letrec              3
-    case             2811
-    ctor             3510
-    record           3636
-    update            104
-    access           2751
-    array            1616
-    prim              208
-  ? join                0  C15's producer is Core.Pass.Case or Core.Pass.TailCall; C11 dumps pre-pass Core
-  ? jump                0  the same
-  ? ty_lam              0  specialization is M1b's; the frontend emits no type abstraction
-  ? ty_app              0  specialization is M1b's
-    wit_lam           179
-    wit_app          1289
-    crash               2
+                      pre     post
+    var             13839   137021
+    global          21613    78731
+    lit             26522    47553
+    lam              3781    21843
+    app             17940    72588
+    let               564    15713
+    letrec              3       70
+    case             2811    31981
+    ctor             3510    21230
+    record           3636    10885
+    update            104      235
+    access           2751    15900
+    array            1616     4603
+    prim              208     1474
+    join                0     1918  C15's producer is Core.Pass.Case or Core.Pass.TailCall
+    jump                0     5166  the same
+  ? ty_lam              0        0  the frontend emits no type abstraction and specialization copies instead
+  ? ty_app              0        0  the same
+    wit_lam           179     1715
+    wit_app          1289     1837
+    crash               2        2
 
 -- Pattern.pattern: 7 of 7 encoded, 0 the corpus cannot reach ------
 
-    var              2123
-    wild              681
-    lit               155
-    ctor             5393
-    record            275
-    array              30
-    named              11
+                      pre     post
+    var              2123    18649
+    wild              681    15013
+    lit               155      461
+    ctor             5393    48689
+    record            275     3128
+    array              30      193
+    named              11      118
 
 -- Literal.literal: 8 of 8 encoded, 0 the corpus cannot reach ------
 
-    i32             13005
-    i64               155
-    u32                81
-    u64              1417
-    f64               390
-    f32                62
-    char              333
-    str             11234
+                      pre     post
+    i32             13005    24779
+    i64               155      647
+    u32                81      397
+    u64              1417     2138
+    f64               390      630
+    f32                62      142
+    char              333      756
+    str             11234    18525
 

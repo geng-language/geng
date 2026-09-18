@@ -1,0 +1,275 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+extern pure bool : (String.String -> Basics.Bool)
+  js "Normalize" "give"
+
+extern pure bytes : (String.String -> Bytes.Bytes)
+  js "Normalize" "give"
+
+extern pure callWith : ((Basics.Int -> String.String) -> String.String)
+  js "Normalize" "callWith"
+
+extern pure catching : ((String.String -> String.String) -> String.String)
+  js "Normalize" "catching"
+
+extern pure char : (String.String -> Char.Char)
+  js "Normalize" "give"
+
+extern pure float : (String.String -> Basics.Float)
+  js "Normalize" "give"
+
+extern pure float32 : (String.String -> Basics.Float32)
+  js "Normalize" "give"
+
+extern pure int : (String.String -> Basics.Int)
+  js "Normalize" "give"
+
+extern pure int64 : (String.String -> Basics.Int64)
+  js "Normalize" "give"
+
+extern pure ints : (String.String -> Array.Array Basics.Int)
+  js "Normalize" "give"
+
+extern pure string : (String.String -> String.String)
+  js "Normalize" "give"
+
+extern pure uint32 : (String.String -> Basics.UInt32)
+  js "Normalize" "give"
+
+extern pure uint64 : (String.String -> Basics.UInt64)
+  js "Normalize" "give"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, 2^32 + 5"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Case.int
+            "2^32 + 5"
+    record
+      .name =
+        "Int, 1.5"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Case.int
+            "1.5"
+    record
+      .name =
+        "Int, a string"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Int$inspect
+              app
+                Case.int
+                "a string"
+    record
+      .name =
+        "UInt32, -1"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            Case.uint32
+            "-1"
+    record
+      .name =
+        "Int64, 2^63 as a BigInt"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Case.int64
+            "2^63 as a BigInt"
+    record
+      .name =
+        "Int64, 42 as a number"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Case.int64
+            "42 as a number"
+    record
+      .name =
+        "Int64, 2^53 as a number"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Int64$inspect
+              app
+                Case.int64
+                "2^53 as a number"
+    record
+      .name =
+        "UInt64, -1 as a BigInt"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Case.uint64
+            "-1 as a BigInt"
+    record
+      .name =
+        "Float, a string"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Float$inspect
+              app
+                Case.float
+                "a string"
+    record
+      .name =
+        "Float32, 0.1"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          app
+            Case.float32
+            "0.1"
+    record
+      .name =
+        "Bool, 1"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Bool$inspect
+              app
+                Case.bool
+                "1"
+    record
+      .name =
+        "Char, 65"
+      .value =
+        app
+          Inspect.$i$Inspect$Char$inspect
+          app
+            Case.char
+            "65"
+    record
+      .name =
+        "Char, 0xD800"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Char$inspect
+              app
+                Case.char
+                "0xD800"
+    record
+      .name =
+        "Char, 0x110000"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Char$inspect
+              app
+                Case.char
+                "0x110000"
+    record
+      .name =
+        "String, a lone surrogate"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$String$inspect
+              app
+                Case.string
+                "a lone surrogate"
+    record
+      .name =
+        "Bytes, a Buffer"
+      .value =
+        app
+          Bytes.$i$Inspect$Bytes$inspect
+          app
+            Case.bytes
+            "a Buffer"
+    record
+      .name =
+        "Bytes, a plain array"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Bytes.$i$Inspect$Bytes$inspect
+              app
+                Case.bytes
+                "a plain array"
+    record
+      .name =
+        "Array Int, [2^32 + 1]"
+      .value =
+        app
+          Inspect.$i$Inspect$Array$inspect$s1
+          app
+            Case.ints
+            "[2^32 + 1]"
+    record
+      .name =
+        "Array Int, [1, a string]"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Array$inspect$s1
+              app
+                Case.ints
+                "[1, a string]"
+    record
+      .name =
+        "Array Int, not an array"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$Array$inspect$s1
+              app
+                Case.ints
+                "not an array"
+    record
+      .name =
+        "a parameter of a function passed in"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Case.callWith
+              \n ->
+                app
+                  Inspect.$i$Inspect$Int$inspect
+                  n
+

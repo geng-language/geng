@@ -1,0 +1,362 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+extern park : (String.String -> Task.Internal.Task x {  })
+  js "CancelStops" "park"
+
+extern parkShared : Task.Internal.Task x {  }
+  js "CancelStops" "parkShared"
+
+extern wake : Task.Internal.Task x Basics.Int
+  js "CancelStops" "wake"
+
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      say =
+        \text ->
+          app
+            Basics.apR
+            app
+              write
+              text
+            app
+              Task.onError
+              Basics.never
+    in
+      let
+        caught =
+          \task ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                task
+                app
+                  Task.map
+                  \$0 ->
+                    record
+              app
+                Task.onError
+                \error ->
+                  app
+                    say
+                    app
+                      String.$i$Appendable$String$append
+                      "caught: "
+                      error
+      in
+        let
+          section =
+            \name, task ->
+              app
+                Basics.apR
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "-- "
+                    name
+                app
+                  Task.andThen
+                  \$0 ->
+                    task
+        in
+          let
+            yield =
+              app
+                Basics.apR
+                app
+                  Process.sleep
+                  0.0f64
+                app
+                  Task.onError
+                  Basics.never
+          in
+            let
+              wakeAll =
+                app
+                  Basics.apR
+                  Case.wake
+                  app
+                    Task.andThen
+                    \n ->
+                      app
+                        Basics.apR
+                        yield
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              say
+                              app
+                                String.$i$Appendable$String$append
+                                "woke "
+                                app
+                                  String.fromInt
+                                  n
+            in
+              let
+                killed =
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Process.spawn
+                          app
+                            Basics.apR
+                            app
+                              Case.park
+                              "killed"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  say
+                                  "the killed process ran on"
+                        app
+                          Task.andThen
+                          \id ->
+                            app
+                              Basics.apR
+                              yield
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    Process.kill
+                                    id
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            say
+                            "kill answered"
+                    app
+                      Task.andThen
+                      \$0 ->
+                        wakeAll
+              in
+                let
+                  loser =
+                    app
+                      Basics.apR
+                      app
+                        caught
+                        app
+                          Task.race
+                          app
+                            Basics.apR
+                            app
+                              Case.park
+                              "loser"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  say
+                                  "the losing task ran on"
+                          array
+                            app
+                              Basics.apR
+                              yield
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    Task.fail
+                                    "the deadline"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          wakeAll
+                in
+                  let
+                    released =
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Process.spawn
+                              app
+                                Task.bracket
+                                app
+                                  Task.succeed
+                                  record
+                                \$0 ->
+                                  app
+                                    say
+                                    "released"
+                                \$0 ->
+                                  app
+                                    Case.park
+                                    "held"
+                            app
+                              Task.andThen
+                              \id ->
+                                app
+                                  Basics.apR
+                                  yield
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        Process.kill
+                                        id
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                say
+                                "kill answered"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            wakeAll
+                  in
+                    let
+                      shared =
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                Process.spawn
+                                app
+                                  Basics.apR
+                                  Case.parkShared
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        say
+                                        "the killed process ran on"
+                              app
+                                Task.andThen
+                                \first ->
+                                  app
+                                    Basics.apR
+                                    app
+                                      Basics.apR
+                                      app
+                                        Process.spawn
+                                        app
+                                          Basics.apR
+                                          Case.parkShared
+                                          app
+                                            Task.andThen
+                                            \$0 ->
+                                              app
+                                                say
+                                                "the other process finished"
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          yield
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          Process.kill
+                                          first
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  say
+                                  "kill answered"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              wakeAll
+                    in
+                      let
+                        sibling =
+                          app
+                            Basics.apR
+                            app
+                              caught
+                              app
+                                Task.concurrent
+                                array
+                                  app
+                                    Basics.apR
+                                    app
+                                      Case.park
+                                      "sibling"
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          say
+                                          "the cancelled sibling ran on"
+                                  app
+                                    Basics.apR
+                                    yield
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          Task.fail
+                                          "the other task failed"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                wakeAll
+                      in
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                Basics.apR
+                                app
+                                  section
+                                  "killed"
+                                  killed
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      section
+                                      "a sibling failed"
+                                      sibling
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    section
+                                    "lost a race"
+                                    loser
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  section
+                                  "two processes on one node"
+                                  shared
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                section
+                                "killed inside a bracket"
+                                released
+

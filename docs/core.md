@@ -494,7 +494,9 @@ plus solved types, before any Core→Core pass. That is the artifact the two
 frontends must agree on, and it is the narrowest possible gate.
 
 **The passes live in Haskell through M1b, then move to a standalone Geng program
-at M2.**
+at M2.** *Their output is pinned too, since D343 (`m1a-wire.md` §B25): post-pass
+Core goes through the wire under `GENG_WIRE=1`, and `harness/core-golden/passed/`
+is what the Geng port is held to.*
 
 | milestone | passes | language |
 |---|---|---|

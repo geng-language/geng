@@ -1,0 +1,1528 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+failsWith : (String.String, Task.Internal.Task x a -> Task.Internal.Task String.String a)
+failsWith =
+  \what ->
+    app
+      Task.mapError
+      \$0 ->
+        what
+
+hexDigit : (Basics.Int -> String.String)
+hexDigit =
+  \n ->
+    app
+      String.slice
+      n
+      app
+        Basics.$i$Num$Int$add
+        n
+        1i32
+      "0123456789abcdef"
+
+hex : (Bytes.Bytes -> String.String)
+hex =
+  \bytes ->
+    app
+      Basics.apR
+      app
+        Bytes.Decode.decode
+        app
+          Bytes.Decode.loop
+          record
+            .acc =
+              ""
+            .left =
+              app
+                Bytes.length
+                bytes
+          \$0 ->
+            case
+              $0
+            of
+              { acc = acc, left = left } ->
+                let
+                  $m0 =
+                    app
+                      Basics.$i$Eq$Int$eq
+                      left
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      app
+                        Bytes.Decode.succeed
+                        Bytes.Decode.Done#1
+                          acc
+                    Basics.False#1 ->
+                      app
+                        Basics.apR
+                        Bytes.Decode.unsignedInt8
+                        app
+                          Bytes.Decode.map
+                          \n ->
+                            Bytes.Decode.Loop#0
+                              record
+                                .acc =
+                                  app
+                                    String.$i$Appendable$String$append
+                                    acc
+                                    app
+                                      String.$i$Appendable$String$append
+                                      app
+                                        Case.hexDigit
+                                        app
+                                          Basics.$i$Integral$Int$idiv
+                                          n
+                                          16i32
+                                      app
+                                        Case.hexDigit
+                                        app
+                                          Basics.$i$Num$Int$sub
+                                          n
+                                          app
+                                            Basics.$i$Num$Int$mul
+                                            app
+                                              Basics.$i$Integral$Int$idiv
+                                              n
+                                              16i32
+                                            16i32
+                                .left =
+                                  app
+                                    Basics.$i$Num$Int$sub
+                                    left
+                                    1i32
+
+
+        bytes
+      app
+        Maybe.withDefault
+        "?"
+
+hmacBadLength : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+hmacBadLength =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.generateHmacKey
+          context
+          record
+            .extractable =
+              Crypto.CanBeExtracted#0
+            .hash =
+              Crypto.Sha256#0
+            .length =
+              Maybe.Just#0
+                12i32
+        app
+          Task.map
+          \$0 ->
+            "generated"
+      app
+        Task.onError
+        \$0 ->
+          app
+            Task.succeed
+            "HmacLengthNotDivisibleByEight"
+
+hmacKey : (Crypto.SecureContext -> Task.Internal.Task String.String (Crypto.Key Crypto.HmacKey { extractable : Crypto.Extractable, hash : Crypto.DigestAlgorithm, length : Maybe.Maybe Basics.Int }))
+hmacKey =
+  \context ->
+    app
+      Basics.apR
+      app
+        Crypto.importHmacKeyFromRaw
+        context
+        Crypto.CanBeExtracted#0
+        Crypto.Sha256#0
+        Maybe.Nothing#1
+        app
+          Bytes.fromString
+          "key"
+      app
+        Case.failsWith
+        "import"
+
+length : (Bytes.Bytes -> String.String)
+length =
+  \bytes ->
+    app
+      String.fromInt
+      app
+        Bytes.length
+        bytes
+
+generatedAes : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+generatedAes =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Crypto.generateAesCtrKey
+            context
+            record
+              .extractable =
+                Crypto.CanBeExtracted#0
+              .length =
+                Crypto.AesLength192#1
+          app
+            Task.andThen
+            Crypto.exportAesCtrKeyAsRaw
+        app
+          Case.failsWith
+          "export"
+      app
+        Task.map
+        \raw ->
+          app
+            String.$i$Appendable$String$append
+            app
+              Case.length
+              raw
+            " bytes"
+
+message : Bytes.Bytes
+message =
+  app
+    Bytes.fromString
+    "The quick brown fox jumps over the lazy dog"
+
+generatedHmac : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+generatedHmac =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.generateHmacKey
+          context
+          record
+            .extractable =
+              Crypto.CanBeExtracted#0
+            .hash =
+              Crypto.Sha384#1
+            .length =
+              Maybe.Nothing#1
+        app
+          Case.failsWith
+          "generate"
+      app
+        Task.andThen
+        \key ->
+          app
+            Basics.apR
+            app
+              Crypto.signWithHmac
+              key
+              Case.message
+            app
+              Task.andThen
+              \signature ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Crypto.exportHmacKeyAsRaw
+                      key
+                    app
+                      Case.failsWith
+                      "export"
+                  app
+                    Task.map
+                    \raw ->
+                      app
+                        String.$i$Appendable$String$append
+                        "a "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Case.length
+                            signature
+                          app
+                            String.$i$Appendable$String$append
+                            "-byte MAC, a "
+                            app
+                              String.$i$Appendable$String$append
+                              app
+                                Case.length
+                                raw
+                              "-byte key"
+
+hmacJwk : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+hmacJwk =
+  \context ->
+    app
+      Basics.apR
+      app
+        Case.hmacKey
+        context
+      app
+        Task.andThen
+        \key ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Crypto.exportHmacKeyAsJwk
+                key
+              app
+                Case.failsWith
+                "export"
+            app
+              Task.andThen
+              \jwk ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Crypto.importHmacKeyFromJwk
+                        context
+                        Crypto.CanBeExtracted#0
+                        Crypto.Sha256#0
+                        Maybe.Nothing#1
+                        jwk
+                      app
+                        Case.failsWith
+                        "import the JWK"
+                    app
+                      Task.andThen
+                      \again ->
+                        app
+                          Crypto.signWithHmac
+                          again
+                          Case.message
+                  app
+                    Task.map
+                    \signature ->
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Json.Encode.encode
+                          0i32
+                          jwk
+                        app
+                          String.$i$Appendable$String$append
+                          ", signs "
+                          app
+                            Case.hex
+                            signature
+
+randomLengths : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+randomLengths =
+  \$0 ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        array
+          app
+            Crypto.getRandomInt8Values
+            3i32
+          app
+            Crypto.getRandomUInt8Values
+            70000i32
+          app
+            Crypto.getRandomInt16Values
+            3i32
+          app
+            Crypto.getRandomUInt16Values
+            40000i32
+          app
+            Crypto.getRandomInt32Values
+            3i32
+          app
+            Crypto.getRandomUInt32Values
+            -1i32
+        Task.sequence
+      app
+        Task.map
+        \all ->
+          app
+            String.join
+            " "
+            app
+              Array.map
+              Case.length
+              all
+
+row : (String.String, Task.Internal.Task String.String String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        task
+        app
+          Task.map
+          \answer ->
+            app
+              String.$i$Appendable$String$append
+              name
+              app
+                String.$i$Appendable$String$append
+                ": "
+                answer
+      app
+        Task.onError
+        \err ->
+          app
+            Task.succeed
+            app
+              String.$i$Appendable$String$append
+              name
+              app
+                String.$i$Appendable$String$append
+                ": fails, "
+                err
+
+rsaParams : { extractable : Crypto.Extractable, hash : Crypto.DigestAlgorithm, modulusLength : Basics.Int }
+rsaParams =
+  record
+    .extractable =
+      Crypto.CanBeExtracted#0
+    .hash =
+      Crypto.Sha256#0
+    .modulusLength =
+      2048i32
+
+sixteen : Bytes.Bytes
+sixteen =
+  app
+    Bytes.fromString
+    "0123456789abcdef"
+
+aesCbcGarbage : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+aesCbcGarbage =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.importAesCbcKeyFromRaw
+          context
+          Crypto.CanBeExtracted#0
+          Case.sixteen
+        app
+          Case.failsWith
+          "import"
+      app
+        Task.andThen
+        \key ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Crypto.decryptWithAesCbc
+                record
+                  .iv =
+                    Case.sixteen
+                key
+                Case.sixteen
+              app
+                Task.map
+                \$0 ->
+                  "decrypted"
+            app
+              Task.onError
+              \e ->
+                app
+                  Task.succeed
+                  case
+                    e
+                  of
+                    Crypto.AesCbcDecryptionError#1 ->
+                      "AesCbcDecryptionError"
+                    Crypto.AesCtrDecryptionErrorIvTooLong#0 ->
+                      "AesCtrDecryptionErrorIvTooLong"
+
+
+text : (Bytes.Bytes -> String.String)
+text =
+  \bytes ->
+    app
+      Basics.apR
+      app
+        Bytes.toString
+        bytes
+      app
+        Maybe.withDefault
+        "not UTF-8"
+
+aesCbc : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+aesCbc =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.importAesCbcKeyFromRaw
+          context
+          Crypto.CanBeExtracted#0
+          Case.sixteen
+        app
+          Case.failsWith
+          "import"
+      app
+        Task.andThen
+        \key ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Crypto.encryptWithAesCbc
+                record
+                  .iv =
+                    Case.sixteen
+                key
+                Case.message
+              app
+                Case.failsWith
+                "encrypt"
+            app
+              Task.andThen
+              \cipher ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Crypto.decryptWithAesCbc
+                      record
+                        .iv =
+                          Case.sixteen
+                      key
+                      cipher
+                    app
+                      Case.failsWith
+                      "decrypt"
+                  app
+                    Task.map
+                    \plain ->
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.hex
+                          cipher
+                        app
+                          String.$i$Appendable$String$append
+                          ", back: "
+                          app
+                            Case.text
+                            plain
+
+aesCtr : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+aesCtr =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.importAesCtrKeyFromRaw
+          context
+          Crypto.CanBeExtracted#0
+          Case.sixteen
+        app
+          Case.failsWith
+          "import"
+      app
+        Task.andThen
+        \key ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Crypto.encryptWithAesCtr
+                record
+                  .counter =
+                    Case.sixteen
+                  .length =
+                    64i32
+                key
+                Case.message
+              app
+                Case.failsWith
+                "encrypt"
+            app
+              Task.andThen
+              \cipher ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Crypto.decryptWithAesCtr
+                      record
+                        .counter =
+                          Case.sixteen
+                        .length =
+                          64i32
+                      key
+                      cipher
+                    app
+                      Case.failsWith
+                      "decrypt"
+                  app
+                    Task.map
+                    \plain ->
+                      app
+                        String.$i$Appendable$String$append
+                        app
+                          Case.hex
+                          cipher
+                        app
+                          String.$i$Appendable$String$append
+                          ", back: "
+                          app
+                            Case.text
+                            plain
+
+rsaOaep : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+rsaOaep =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.generateRsaOaepKeyPair
+          context
+          Case.rsaParams
+        app
+          Case.failsWith
+          "generate"
+      app
+        Task.andThen
+        \pair ->
+          app
+            Basics.apR
+            app
+              Crypto.encryptWithRsaOaep
+              record
+                .label =
+                  Maybe.Just#0
+                    app
+                      Bytes.fromString
+                      "label"
+              access .publicKey
+                pair
+              Case.message
+            app
+              Task.andThen
+              \cipher ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Crypto.decryptWithRsaOaep
+                      record
+                        .label =
+                          Maybe.Just#0
+                            app
+                              Bytes.fromString
+                              "label"
+                      access .privateKey
+                        pair
+                      cipher
+                    app
+                      Case.failsWith
+                      "decrypt"
+                  app
+                    Task.andThen
+                    \plain ->
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Crypto.decryptWithRsaOaep
+                              record
+                                .label =
+                                  Maybe.Nothing#1
+                              access .privateKey
+                                pair
+                              cipher
+                            app
+                              Task.map
+                              \$0 ->
+                                "decrypts"
+                          app
+                            Task.onError
+                            \$0 ->
+                              app
+                                Task.succeed
+                                "RsaOaepDecryptionError"
+                        app
+                          Task.map
+                          \withoutLabel ->
+                            app
+                              String.$i$Appendable$String$append
+                              "a "
+                              app
+                                String.$i$Appendable$String$append
+                                app
+                                  Case.length
+                                  cipher
+                                app
+                                  String.$i$Appendable$String$append
+                                  "-byte ciphertext, back: "
+                                  app
+                                    String.$i$Appendable$String$append
+                                    app
+                                      Case.text
+                                      plain
+                                    app
+                                      String.$i$Appendable$String$append
+                                      ", without the label: "
+                                      withoutLabel
+
+rsaOaepJwk : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+rsaOaepJwk =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.generateRsaOaepKeyPair
+          context
+          Case.rsaParams
+        app
+          Case.failsWith
+          "generate"
+      app
+        Task.andThen
+        \pair ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Crypto.exportRsaOaepPublicKeyAsJwk
+                      access .publicKey
+                        pair
+                    app
+                      Case.failsWith
+                      "export"
+                  app
+                    Task.andThen
+                    \jwk ->
+                      app
+                        Basics.apR
+                        app
+                          Crypto.importRsaOaepPublicKeyFromJwk
+                          context
+                          record
+                            .hash =
+                              Crypto.Sha256#0
+                          jwk
+                        app
+                          Case.failsWith
+                          "import"
+                app
+                  Task.andThen
+                  \public ->
+                    app
+                      Crypto.encryptWithRsaOaep
+                      record
+                        .label =
+                          Maybe.Nothing#1
+                      public
+                      Case.message
+              app
+                Task.andThen
+                \cipher ->
+                  app
+                    Basics.apR
+                    app
+                      Crypto.decryptWithRsaOaep
+                      record
+                        .label =
+                          Maybe.Nothing#1
+                      access .privateKey
+                        pair
+                      cipher
+                    app
+                      Case.failsWith
+                      "decrypt"
+            app
+              Task.map
+              \plain ->
+                app
+                  String.$i$Appendable$String$append
+                  "encrypts for the private key, back: "
+                  app
+                    Case.text
+                    plain
+
+twelve : Bytes.Bytes
+twelve =
+  app
+    Bytes.fromString
+    "0123456789ab"
+
+aesGcm : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+aesGcm =
+  \context ->
+    let
+      defaults =
+        record
+          .additionalData =
+            Maybe.Nothing#1
+          .iv =
+            Case.twelve
+          .tagLength =
+            Maybe.Nothing#1
+    in
+      let
+        params =
+          record
+            .additionalData =
+              Maybe.Just#0
+                app
+                  Bytes.fromString
+                  "ad"
+            .iv =
+              Case.twelve
+            .tagLength =
+              Maybe.Just#0
+                Crypto.AesGcmTagLength112#2
+      in
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Crypto.importAesGcmKeyFromRaw
+              context
+              Crypto.CanBeExtracted#0
+              Case.sixteen
+            app
+              Case.failsWith
+              "import"
+          app
+            Task.andThen
+            \key ->
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  app
+                    Crypto.encryptWithAesGcm
+                    params
+                    key
+                    Case.message
+                  app
+                    Case.failsWith
+                    "encrypt"
+                app
+                  Task.andThen
+                  \cipher ->
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Crypto.decryptWithAesGcm
+                          params
+                          key
+                          cipher
+                        app
+                          Case.failsWith
+                          "decrypt"
+                      app
+                        Task.andThen
+                        \plain ->
+                          app
+                            Basics.apR
+                            app
+                              Basics.apR
+                              app
+                                Basics.apR
+                                app
+                                  Crypto.decryptWithAesGcm
+                                  defaults
+                                  key
+                                  cipher
+                                app
+                                  Task.map
+                                  \$0 ->
+                                    "decrypts"
+                              app
+                                Task.onError
+                                \$0 ->
+                                  app
+                                    Task.succeed
+                                    "fails"
+                            app
+                              Task.andThen
+                              \withoutAd ->
+                                app
+                                  Basics.apR
+                                  app
+                                    Basics.apR
+                                    app
+                                      Crypto.encryptWithAesGcm
+                                      defaults
+                                      key
+                                      Case.message
+                                    app
+                                      Case.failsWith
+                                      "encrypt with the defaults"
+                                  app
+                                    Task.map
+                                    \defaultCipher ->
+                                      app
+                                        String.$i$Appendable$String$append
+                                        app
+                                          Case.hex
+                                          cipher
+                                        app
+                                          String.$i$Appendable$String$append
+                                          ", back: "
+                                          app
+                                            String.$i$Appendable$String$append
+                                            app
+                                              Case.text
+                                              plain
+                                            app
+                                              String.$i$Appendable$String$append
+                                              ", without the additional data it "
+                                              app
+                                                String.$i$Appendable$String$append
+                                                withoutAd
+                                                app
+                                                  String.$i$Appendable$String$append
+                                                  ", with the defaults: "
+                                                  app
+                                                    Case.hex
+                                                    defaultCipher
+
+unextractableAes : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+unextractableAes =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Crypto.generateAesGcmKey
+            context
+            record
+              .extractable =
+                Crypto.CannotBeExtracted#1
+              .length =
+                Crypto.AesLength128#0
+          app
+            Task.andThen
+            Crypto.exportAesGcmKeyAsRaw
+        app
+          Task.map
+          \$0 ->
+            "exported"
+      app
+        Task.onError
+        \$0 ->
+          app
+            Task.succeed
+            "KeyNotExportable"
+
+uuidShape : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+uuidShape =
+  \context ->
+    app
+      Basics.apR
+      app
+        Crypto.randomUuidV4
+        context
+      app
+        Task.map
+        \uuid ->
+          app
+            String.$i$Appendable$String$append
+            app
+              String.join
+              "-"
+              app
+                Array.map
+                \part ->
+                  app
+                    String.fromInt
+                    app
+                      Array.length
+                      app
+                        String.toArray
+                        part
+                app
+                  String.split
+                  "-"
+                  uuid
+            app
+              String.$i$Appendable$String$append
+              ", version "
+              app
+                String.slice
+                14i32
+                15i32
+                uuid
+
+verified : (Task.Internal.Task {  } Bytes.Bytes -> Task.Internal.Task String.String String.String)
+verified =
+  \task ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        task
+        app
+          Task.map
+          \$0 ->
+            "verifies"
+      app
+        Task.onError
+        \$0 ->
+          app
+            Task.succeed
+            "does not verify"
+
+ecdsa : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+ecdsa =
+  \context ->
+    app
+      Basics.apR
+      app
+        Crypto.generateEcdsaKeyPair
+        context
+        record
+          .extractable =
+            Crypto.CanBeExtracted#0
+          .namedCurve =
+            Crypto.P384#1
+      app
+        Task.andThen
+        \pair ->
+          app
+            Basics.apR
+            app
+              Crypto.signWithEcdsa
+              Crypto.Sha384#1
+              access .privateKey
+                pair
+              Case.message
+            app
+              Task.andThen
+              \signature ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Crypto.exportEcdsaPublicKeyAsRaw
+                      access .publicKey
+                        pair
+                    app
+                      Case.failsWith
+                      "export"
+                  app
+                    Task.andThen
+                    \raw ->
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Crypto.importEcdsaPublicKeyFromRaw
+                              context
+                              Crypto.P384#1
+                              raw
+                            app
+                              Case.failsWith
+                              "import"
+                          app
+                            Task.andThen
+                            \public ->
+                              app
+                                Case.verified
+                                app
+                                  Crypto.verifyWithEcdsa
+                                  Crypto.Sha384#1
+                                  public
+                                  signature
+                                  Case.message
+                        app
+                          Task.map
+                          \v ->
+                            app
+                              String.$i$Appendable$String$append
+                              "a "
+                              app
+                                String.$i$Appendable$String$append
+                                app
+                                  Case.length
+                                  signature
+                                app
+                                  String.$i$Appendable$String$append
+                                  "-byte signature, a "
+                                  app
+                                    String.$i$Appendable$String$append
+                                    app
+                                      Case.length
+                                      raw
+                                    app
+                                      String.$i$Appendable$String$append
+                                      "-byte raw public key, imported it "
+                                      v
+
+hmac : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+hmac =
+  \context ->
+    app
+      Basics.apR
+      app
+        Case.hmacKey
+        context
+      app
+        Task.andThen
+        \key ->
+          app
+            Basics.apR
+            app
+              Crypto.signWithHmac
+              key
+              Case.message
+            app
+              Task.andThen
+              \signature ->
+                app
+                  Basics.apR
+                  app
+                    Case.verified
+                    app
+                      Crypto.verifyWithHmac
+                      key
+                      signature
+                      Case.message
+                  app
+                    Task.andThen
+                    \same ->
+                      app
+                        Basics.apR
+                        app
+                          Case.verified
+                          app
+                            Crypto.verifyWithHmac
+                            key
+                            signature
+                            app
+                              Bytes.fromString
+                              "other"
+                        app
+                          Task.map
+                          \other ->
+                            app
+                              String.$i$Appendable$String$append
+                              app
+                                Case.hex
+                                signature
+                              app
+                                String.$i$Appendable$String$append
+                                ", "
+                                app
+                                  String.$i$Appendable$String$append
+                                  same
+                                  app
+                                    String.$i$Appendable$String$append
+                                    ", another message "
+                                    other
+
+rsaPkcs1 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+rsaPkcs1 =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.generateRsaSsaPkcs1V1_5KeyPair
+          context
+          Case.rsaParams
+        app
+          Case.failsWith
+          "generate"
+      app
+        Task.andThen
+        \pair ->
+          app
+            Basics.apR
+            app
+              Crypto.signWithRsaSsaPkcs1V1_5
+              access .privateKey
+                pair
+              Case.message
+            app
+              Task.andThen
+              \signature ->
+                app
+                  Case.verified
+                  app
+                    Crypto.verifyWithRsaSsaPkcs1V1_5
+                    access .publicKey
+                      pair
+                    signature
+                    app
+                      Bytes.fromString
+                      "other"
+
+rsaPss : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+rsaPss =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.generateRsaPssKeyPair
+          context
+          update
+            Case.rsaParams
+            .extractable =
+              Crypto.CannotBeExtracted#1
+        app
+          Case.failsWith
+          "generate"
+      app
+        Task.andThen
+        \pair ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Crypto.signWithRsaPss
+                  record
+                    .salt =
+                      33i32
+                  access .privateKey
+                    pair
+                  Case.message
+                app
+                  Task.map
+                  \$0 ->
+                    "signed"
+              app
+                Task.onError
+                \e ->
+                  app
+                    Task.succeed
+                    case
+                      e
+                    of
+                      Crypto.RsaPssSigningErrorInvalidSalt#0 ->
+                        "RsaPssSigningErrorInvalidSalt"
+                      Crypto.RsaPssSigningError#1 ->
+                        "RsaPssSigningError"
+
+            app
+              Task.andThen
+              \badSalt ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Crypto.signWithRsaPss
+                        record
+                          .salt =
+                            32i32
+                        access .privateKey
+                          pair
+                        Case.message
+                      app
+                        Case.failsWith
+                        "sign"
+                    app
+                      Task.andThen
+                      \signature ->
+                        app
+                          Case.verified
+                          app
+                            Crypto.verifyWithRsaPss
+                            record
+                              .salt =
+                                32i32
+                            access .publicKey
+                              pair
+                            signature
+                            Case.message
+                  app
+                    Task.andThen
+                    \v ->
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            Basics.apR
+                            app
+                              Crypto.exportRsaPssPrivateKeyAsPkcs8
+                              access .privateKey
+                                pair
+                            app
+                              Task.map
+                              \$0 ->
+                                "exported"
+                          app
+                            Task.onError
+                            \$0 ->
+                              app
+                                Task.succeed
+                                "KeyNotExportable"
+                        app
+                          Task.map
+                          \exported ->
+                            app
+                              String.$i$Appendable$String$append
+                              "salt 33: "
+                              app
+                                String.$i$Appendable$String$append
+                                badSalt
+                                app
+                                  String.$i$Appendable$String$append
+                                  ", salt 32 "
+                                  app
+                                    String.$i$Appendable$String$append
+                                    v
+                                    app
+                                      String.$i$Appendable$String$append
+                                      ", the private key exported: "
+                                      exported
+
+rows : (Crypto.SecureContext -> Array.Array (Task.Internal.Task Basics.Never String.String))
+rows =
+  \context ->
+    array
+      app
+        Case.row
+        "random value lengths"
+        app
+          Case.randomLengths
+          context
+      app
+        Case.row
+        "a v4 UUID's shape"
+        app
+          Case.uuidShape
+          context
+      app
+        Case.row
+        "SHA-256 of abc"
+        app
+          Basics.apR
+          app
+            Crypto.digest
+            context
+            Crypto.Sha256#0
+            app
+              Bytes.fromString
+              "abc"
+          app
+            Task.map
+            Case.hex
+      app
+        Case.row
+        "SHA-512 of nothing, its length"
+        app
+          Basics.apR
+          app
+            Crypto.digest
+            context
+            Crypto.Sha512#2
+            Bytes.empty
+          app
+            Task.map
+            Case.length
+      app
+        Case.row
+        "HMAC-SHA-256"
+        app
+          Case.hmac
+          context
+      app
+        Case.row
+        "HMAC, exported as a JWK and imported again"
+        app
+          Case.hmacJwk
+          context
+      app
+        Case.row
+        "a generated HMAC-SHA-384 key"
+        app
+          Case.generatedHmac
+          context
+      app
+        Case.row
+        "an HMAC length that is not whole bytes"
+        app
+          Case.hmacBadLength
+          context
+      app
+        Case.row
+        "AES-CBC"
+        app
+          Case.aesCbc
+          context
+      app
+        Case.row
+        "AES-CBC, garbage decrypted"
+        app
+          Case.aesCbcGarbage
+          context
+      app
+        Case.row
+        "AES-CTR"
+        app
+          Case.aesCtr
+          context
+      app
+        Case.row
+        "AES-GCM"
+        app
+          Case.aesGcm
+          context
+      app
+        Case.row
+        "a generated AES-192 key, exported"
+        app
+          Case.generatedAes
+          context
+      app
+        Case.row
+        "an AES key that cannot be extracted, exported"
+        app
+          Case.unextractableAes
+          context
+      app
+        Case.row
+        "ECDSA P-384"
+        app
+          Case.ecdsa
+          context
+      app
+        Case.row
+        "RSA-OAEP"
+        app
+          Case.rsaOaep
+          context
+      app
+        Case.row
+        "RSA-OAEP, its public JWK imported again"
+        app
+          Case.rsaOaepJwk
+          context
+      app
+        Case.row
+        "RSA-PSS"
+        app
+          Case.rsaPss
+          context
+      app
+        Case.row
+        "RSASSA-PKCS1-v1_5, a signature of another message"
+        app
+          Case.rsaPkcs1
+          context
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          Crypto.getSecureContext
+          app
+            Task.andThen
+            \context ->
+              app
+                Task.succeed
+                app
+                  Case.rows
+                  context
+        app
+          Task.onError
+          \$0 ->
+            app
+              Task.succeed
+              array
+                app
+                  Task.succeed
+                  "no secure context"
+      app
+        Task.andThen
+        \tasks ->
+          app
+            Array.foldl
+            \task, acc ->
+              app
+                Basics.apR
+                acc
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Basics.apR
+                      task
+                      app
+                        Task.andThen
+                        write
+            app
+              Task.succeed
+              record
+            tasks
+

@@ -1,0 +1,145 @@
+module Helper
+
+-- exports
+  Helper.double
+  Helper.scale
+  Helper.sum
+  Helper.wrap
+
+-- files
+  0 Helper
+
+double : forall a. (Basics.Num a) => (a -> a)
+double =
+  \wit $w1 ->
+    \n ->
+      app
+        access .add
+          $w1
+        n
+        n
+
+double$s0 : (Basics.Float -> Basics.Float)
+double$s0 =
+  \n ->
+    app
+      Basics.$i$Num$Float$add
+      n
+      n
+
+double$s1 : (Basics.Int -> Basics.Int)
+double$s1 =
+  \n ->
+    app
+      Basics.$i$Num$Int$add
+      n
+      n
+
+scale : forall a. (Basics.Num a) => (a, a -> a)
+scale =
+  \wit $w0 ->
+    \factor, n ->
+      app
+        access .mul
+          $w0
+        factor
+        n
+
+scale$s0 : (Basics.Float, Basics.Float -> Basics.Float)
+scale$s0 =
+  \factor, n ->
+    app
+      Basics.$i$Num$Float$mul
+      factor
+      n
+
+scale$s1 : (Basics.Int, Basics.Int -> Basics.Int)
+scale$s1 =
+  \factor, n ->
+    app
+      Basics.$i$Num$Int$mul
+      factor
+      n
+
+sum : forall a. (Basics.Num a) => (Array.Array a, a -> a)
+sum =
+  \wit $w2 ->
+    \items, start ->
+      app
+        Array.foldl
+        \item, acc ->
+          app
+            access .add
+              $w2
+            acc
+            app
+              witapp
+                Helper.double
+                $w2
+              item
+        start
+        items
+
+sum$s0 : (Array.Array Basics.Float, Basics.Float -> Basics.Float)
+sum$s0 =
+  \items, start ->
+    app
+      Array.foldl
+      \item, acc ->
+        app
+          Basics.$i$Num$Float$add
+          acc
+          app
+            Helper.double$s0
+            item
+      start
+      items
+
+sum$s1 : (Array.Array Basics.Int, Basics.Int -> Basics.Int)
+sum$s1 =
+  \items, start ->
+    app
+      Array.foldl
+      \item, acc ->
+        app
+          Basics.$i$Num$Int$add
+          acc
+          app
+            Helper.double$s1
+            item
+      start
+      items
+
+wrap : forall a b. (Basics.Num a, Basics.Num b) => (a, b -> { scaled : b, total : a })
+wrap =
+  \wit $w3, $w4 ->
+    \n, m ->
+      record
+        .scaled =
+          app
+            witapp
+              Helper.scale
+              $w4
+            m
+            m
+        .total =
+          app
+            witapp
+              Helper.double
+              $w3
+            n
+
+wrap$s0 : (Basics.Int, Basics.Float -> { scaled : Basics.Float, total : Basics.Int })
+wrap$s0 =
+  \n, m ->
+    record
+      .scaled =
+        app
+          Helper.scale$s0
+          m
+          m
+      .total =
+        app
+          Helper.double$s1
+          n
+

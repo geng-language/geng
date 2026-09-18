@@ -1,0 +1,154 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+ascii : String.String
+ascii =
+  "A"
+
+astral : String.String
+astral =
+  "𐀀"
+
+bmp : String.String
+bmp =
+  "￾"
+
+codes : (Array.Array String.String -> String.String)
+codes =
+  \strings ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        strings
+        app
+          Array.map
+          \s ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  String.toArray
+                  s
+                app
+                  Array.map
+                  \c ->
+                    app
+                      String.fromInt
+                      app
+                        Char.toCode
+                        c
+              app
+                String.join
+                "+"
+      app
+        String.join
+        ","
+
+order : (Basics.Order -> String.String)
+order =
+  \o ->
+    case
+      o
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+topmost : String.String
+topmost =
+  "􏿿"
+
+unsorted : Array.Array String.String
+unsorted =
+  array
+    Case.astral
+    Case.bmp
+    Case.topmost
+    Case.ascii
+
+asKeys : Dict.Dict String.String Basics.Int
+asKeys =
+  app
+    Array.foldl
+    \key, dict ->
+      app
+        Dict.set$s1
+        key
+        0i32
+        dict
+    Dict.empty
+    Case.unsorted
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "compare U+FFFE U+10000"
+      .value =
+        app
+          Case.order
+          app
+            String.$i$Ord$String$compare
+            Case.bmp
+            Case.astral
+    record
+      .name =
+        "compare U+10000 U+FFFE"
+      .value =
+        app
+          Case.order
+          app
+            String.$i$Ord$String$compare
+            Case.astral
+            Case.bmp
+    record
+      .name =
+        "compare U+0041 U+FFFE"
+      .value =
+        app
+          Case.order
+          app
+            String.$i$Ord$String$compare
+            Case.ascii
+            Case.bmp
+    record
+      .name =
+        "compare "a" "b""
+      .value =
+        app
+          Case.order
+          app
+            String.$i$Ord$String$compare
+            "a"
+            "b"
+    record
+      .name =
+        "sorted"
+      .value =
+        app
+          Case.codes
+          app
+            Array.sort$s0
+            Case.unsorted
+    record
+      .name =
+        "Dict.keys"
+      .value =
+        app
+          Case.codes
+          app
+            Dict.keys
+            Case.asKeys
+

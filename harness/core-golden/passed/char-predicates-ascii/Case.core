@@ -1,0 +1,100 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+row : (String.String, Basics.Bool -> { name : String.String, value : String.String })
+row =
+  \name, flag ->
+    record
+      .name =
+        name
+      .value =
+        case
+          flag
+        of
+          Basics.True#0 ->
+            "True"
+          Basics.False#1 ->
+            "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "isAlpha 'a'"
+      app
+        Char.isAlpha
+        char#97
+    app
+      Case.row
+      "isAlpha 'Z'"
+      app
+        Char.isAlpha
+        char#90
+    app
+      Case.row
+      "isAlpha 'é'"
+      app
+        Char.isAlpha
+        char#233
+    app
+      Case.row
+      "isAlpha 'ａ' (fullwidth)"
+      app
+        Char.isAlpha
+        char#65345
+    app
+      Case.row
+      "isUpper 'Σ'"
+      app
+        Char.isUpper
+        char#931
+    app
+      Case.row
+      "isLower 'π'"
+      app
+        Char.isLower
+        char#960
+    app
+      Case.row
+      "isAlphaNum 'é'"
+      app
+        Char.isAlphaNum
+        char#233
+    app
+      Case.row
+      "isDigit '3'"
+      app
+        Char.isDigit
+        char#51
+    app
+      Case.row
+      "isDigit '٣' (arabic-indic)"
+      app
+        Char.isDigit
+        char#1635
+    app
+      Case.row
+      "isDigit '３' (fullwidth)"
+      app
+        Char.isDigit
+        char#65299
+    app
+      Case.row
+      "isHexDigit 'f'"
+      app
+        Char.isHexDigit
+        char#102
+    app
+      Case.row
+      "isHexDigit 'g'"
+      app
+        Char.isHexDigit
+        char#103
+

@@ -1,0 +1,390 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+computed : (String.String -> Char.Char)
+computed =
+  \s ->
+    app
+      String.foldl
+      \c, $1 ->
+        c
+      char#63
+      s
+
+yes : (Basics.Bool -> String.String)
+yes =
+  \answer ->
+    case
+      answer
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, same"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Int$eq
+            1i32
+            1i32
+    record
+      .name =
+        "Int, different"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Int$eq
+            1i32
+            2i32
+    record
+      .name =
+        "Int, computed"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Int$eq
+            app
+              Basics.$i$Num$Int$add
+              2i32
+              2i32
+            4i32
+    record
+      .name =
+        "Int, negative zero"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Int$eq
+            0i32
+            0i32
+    record
+      .name =
+        "Float, same"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Float$eq
+            1.5f64
+            1.5f64
+    record
+      .name =
+        "Float, different"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Float$eq
+            1.5f64
+            1.75f64
+    record
+      .name =
+        "Float, computed"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Float$eq
+            app
+              Basics.$i$Num$Float$add
+              0.5f64
+              0.25f64
+            0.75f64
+    record
+      .name =
+        "Bool, same"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Bool$eq
+            Basics.True#0
+            Basics.True#0
+    record
+      .name =
+        "Bool, different"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Bool$eq
+            Basics.True#0
+            Basics.False#1
+    record
+      .name =
+        "Bool, computed"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.$i$Eq$Bool$eq
+            app
+              Basics.not
+              Basics.True#0
+            Basics.False#1
+    record
+      .name =
+        "String, same"
+      .value =
+        app
+          Case.yes
+          app
+            String.$i$Eq$String$eq
+            "ab"
+            "ab"
+    record
+      .name =
+        "String, different"
+      .value =
+        app
+          Case.yes
+          app
+            String.$i$Eq$String$eq
+            "ab"
+            "ac"
+    record
+      .name =
+        "String, computed"
+      .value =
+        app
+          Case.yes
+          app
+            String.$i$Eq$String$eq
+            app
+              String.$i$Appendable$String$append
+              "a"
+              "b"
+            "ab"
+    record
+      .name =
+        "String, empty"
+      .value =
+        app
+          Case.yes
+          app
+            String.$i$Eq$String$eq
+            ""
+            ""
+    record
+      .name =
+        "Char, two literals"
+      .value =
+        app
+          Case.yes
+          app
+            Char.$i$Eq$Char$eq
+            char#97
+            char#97
+    record
+      .name =
+        "Char, different"
+      .value =
+        app
+          Case.yes
+          app
+            Char.$i$Eq$Char$eq
+            char#97
+            char#98
+    record
+      .name =
+        "Char, computed and literal"
+      .value =
+        app
+          Case.yes
+          app
+            Char.$i$Eq$Char$eq
+            app
+              Case.computed
+              "a"
+            char#97
+    record
+      .name =
+        "Char, two computed"
+      .value =
+        app
+          Case.yes
+          app
+            Char.$i$Eq$Char$eq
+            app
+              Case.computed
+              "a"
+            app
+              Case.computed
+              "a"
+    record
+      .name =
+        "Char, computed, different"
+      .value =
+        app
+          Case.yes
+          app
+            Char.$i$Eq$Char$eq
+            app
+              Case.computed
+              "a"
+            app
+              Case.computed
+              "b"
+    record
+      .name =
+        "Char, astral"
+      .value =
+        app
+          Case.yes
+          app
+            Char.$i$Eq$Char$eq
+            app
+              Case.computed
+              "😀"
+            app
+              Case.computed
+              "😀"
+    record
+      .name =
+        "Int through a witness"
+      .value =
+        app
+          Case.yes
+          app
+            Array.$i$Eq$Array$eq$s3
+            array
+              1i32
+              2i32
+            array
+              1i32
+              2i32
+    record
+      .name =
+        "Float through a witness"
+      .value =
+        app
+          Case.yes
+          app
+            Array.$i$Eq$Array$eq$s2
+            array
+              1.5f64
+            array
+              1.5f64
+    record
+      .name =
+        "Bool through a witness"
+      .value =
+        app
+          Case.yes
+          app
+            Array.$i$Eq$Array$eq$s1
+            array
+              Basics.True#0
+              Basics.False#1
+            array
+              Basics.True#0
+              Basics.False#1
+    record
+      .name =
+        "String through a witness"
+      .value =
+        app
+          Case.yes
+          app
+            Array.$i$Eq$Array$eq$s8
+            array
+              "ab"
+            array
+              "ab"
+    record
+      .name =
+        "Char through a witness"
+      .value =
+        app
+          Case.yes
+          app
+            Array.$i$Eq$Array$eq$s4
+            array
+              char#97
+              char#98
+            array
+              char#97
+              app
+                Case.computed
+                "b"
+    record
+      .name =
+        "Char through a witness, different"
+      .value =
+        app
+          Case.yes
+          app
+            Array.$i$Eq$Array$eq$s4
+            array
+              char#97
+            array
+              char#98
+    record
+      .name =
+        "Char in a Maybe"
+      .value =
+        app
+          Case.yes
+          app
+            Maybe.$i$Eq$Maybe$eq$s0
+            Maybe.Just#0
+              char#97
+            Maybe.Just#0
+              app
+                Case.computed
+                "a"
+    record
+      .name =
+        "Char in a record"
+      .value =
+        app
+          Case.yes
+          app
+            access .eq
+              record
+                .eq =
+                  \$el, $er ->
+                    app
+                      Char.$i$Eq$Char$eq
+                      access .c
+                        $el
+                      access .c
+                        $er
+            record
+              .c =
+                char#97
+            record
+              .c =
+                app
+                  Case.computed
+                  "a"
+    record
+      .name =
+        "/= at a Char"
+      .value =
+        app
+          Case.yes
+          app
+            Basics.notEqual$s3
+            char#97
+            app
+              Case.computed
+              "a"
+

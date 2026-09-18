@@ -1,0 +1,398 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+extern afterClose : (Source.Source String.String -> Task.Internal.Task x {  })
+  js "Emitter" "afterClose"
+
+extern burst : (Source.Source String.String, String.String, Basics.Int -> Task.Internal.Task x {  })
+  js "Emitter" "burst"
+
+extern later : (Source.Source String.String, String.String -> Task.Internal.Task x {  })
+  js "Emitter" "later"
+
+extern shut : (Source.Source String.String -> Task.Internal.Task x {  })
+  js "Emitter" "shut"
+
+extern wrongType : (Source.Source String.String -> Task.Internal.Task x String.String)
+  js "Emitter" "wrongType"
+
+
+describe : (Maybe.Maybe String.String -> String.String)
+describe =
+  \event ->
+    case
+      event
+    of
+      Maybe.Nothing#1 ->
+        "Nothing"
+      (Maybe.Just#0 _) ->
+        case
+          event
+        of
+          (Maybe.Just#0 value) ->
+            app
+              String.$i$Appendable$String$append
+              "Just "
+              value
+
+
+
+bracketCloses : Task.Internal.Task Basics.Never String.String
+bracketCloses =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \source ->
+          app
+            Basics.apR
+            app
+              Task.bracket
+              app
+                Task.succeed
+                source
+              Source.close
+              \$0 ->
+                app
+                  Task.fail
+                  "the body failed"
+            app
+              Task.onError
+              \$0 ->
+                app
+                  Basics.apR
+                  app
+                    Source.next
+                    source
+                  app
+                    Task.map
+                    Case.describe
+    app
+      Task.onError
+      \$0 ->
+        app
+          Task.succeed
+          "unreachable"
+
+drainHelp : (Source.Source String.String, Array.Array String.String -> Task.Internal.Task x (Array.Array String.String))
+drainHelp =
+  \source, acc ->
+    app
+      Basics.apR
+      app
+        Source.next
+        source
+      app
+        Task.andThen
+        \event ->
+          case
+            event
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                acc
+            (Maybe.Just#0 _) ->
+              case
+                event
+              of
+                (Maybe.Just#0 value) ->
+                  app
+                    Case.drainHelp
+                    source
+                    app
+                      Array.pushLast
+                      value
+                      acc
+
+
+
+drain : (Source.Source String.String -> Task.Internal.Task x (Array.Array String.String))
+drain =
+  \source ->
+    app
+      Case.drainHelp
+      source
+      array
+
+row : (String.String, Task.Internal.Task Basics.Never String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Task.map
+      \value ->
+        app
+          String.$i$Appendable$String$append
+          name
+          app
+            String.$i$Appendable$String$append
+            " = "
+            value
+      task
+
+withSource : ((Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
+withSource =
+  \use ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \source ->
+          app
+            Task.finally
+            app
+              Source.close
+              source
+            app
+              use
+              source
+
+checked : Task.Internal.Task Basics.Never String.String
+checked =
+  app
+    Case.withSource
+    \source ->
+      app
+        Case.wrongType
+        source
+
+closedAfterDrain : Task.Internal.Task Basics.Never String.String
+closedAfterDrain =
+  app
+    Case.withSource
+    \source ->
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Case.burst
+                source
+                "x"
+                1i32
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Case.shut
+                    source
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Source.next
+                  source
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Source.next
+                source
+        app
+          Task.map
+          Case.describe
+
+closedTwice : Task.Internal.Task Basics.Never String.String
+closedTwice =
+  app
+    Case.withSource
+    \source ->
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Source.close
+              source
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Source.close
+                  source
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Source.next
+                source
+        app
+          Task.map
+          Case.describe
+
+droppedAfterClose : Task.Internal.Task Basics.Never String.String
+droppedAfterClose =
+  app
+    Case.withSource
+    \source ->
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Case.afterClose
+            source
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Source.next
+                source
+        app
+          Task.map
+          Case.describe
+
+fanIn : Task.Internal.Task Basics.Never String.String
+fanIn =
+  app
+    Case.withSource
+    \source ->
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Case.burst
+                source
+                "a"
+                2i32
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Case.burst
+                    source
+                    "b"
+                    2i32
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  Case.shut
+                  source
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Case.drain
+                source
+        app
+          Task.map
+          app
+            String.join
+            ","
+
+parked : Task.Internal.Task Basics.Never String.String
+parked =
+  app
+    Case.withSource
+    \source ->
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Case.later
+            source
+            "woken"
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Source.next
+                source
+        app
+          Task.andThen
+          \event ->
+            app
+              Basics.apR
+              app
+                Case.shut
+                source
+              app
+                Task.map
+                \$0 ->
+                  app
+                    Case.describe
+                    event
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            array
+              app
+                Case.row
+                "fan-in: two implementations, one reader, arrival order"
+                Case.fanIn
+              app
+                Case.row
+                "a reader parked before the event exists is woken"
+                Case.parked
+              app
+                Case.row
+                "next after close and drain is Nothing"
+                Case.closedAfterDrain
+              app
+                Case.row
+                "close is idempotent"
+                Case.closedTwice
+              app
+                Case.row
+                "an event emitted after close is dropped"
+                Case.droppedAfterClose
+              app
+                Case.row
+                "emit checks its value, as a returned one is checked"
+                Case.checked
+              app
+                Case.row
+                "a source closed by bracket on the failure path"
+                Case.bracketCloses
+            Task.sequence
+          app
+            Task.andThen
+            \lines ->
+              app
+                Task.sequence
+                app
+                  Array.map
+                  write
+                  lines
+        app
+          Task.map
+          \$0 ->
+            record
+      app
+        Task.onError
+        \$0 ->
+          app
+            Task.succeed
+            record
+

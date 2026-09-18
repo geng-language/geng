@@ -1,0 +1,134 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+d0 : Dict.Dict Basics.Float String.String
+d0 =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Basics.apR
+        Dict.empty
+        app
+          Dict.set$s0
+          1.0f64
+          "one"
+      app
+        Dict.set$s0
+        2.0f64
+        "two"
+    app
+      Dict.set$s0
+      3.0f64
+      "three"
+
+maybe : (Maybe.Maybe String.String -> String.String)
+maybe =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 s) ->
+            app
+              String.$i$Appendable$String$append
+              "Just ""
+              app
+                String.$i$Appendable$String$append
+                s
+                """
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+nan : Basics.Float
+nan =
+  app
+    Basics.$i$Fractional$Float$fdiv
+    0.0f64
+    0.0f64
+
+d1 : Dict.Dict Basics.Float String.String
+d1 =
+  app
+    Dict.set$s0
+    Case.nan
+    "nan"
+    Case.d0
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Dict.count d1"
+      .value =
+        app
+          String.fromInt
+          app
+            Dict.count
+            Case.d1
+    record
+      .name =
+        "Dict.keys d1"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromFloat
+            app
+              Dict.keys
+              Case.d1
+    record
+      .name =
+        "Dict.get 1.0 d1"
+      .value =
+        app
+          Case.maybe
+          app
+            Dict.get$s0
+            1.0f64
+            Case.d1
+    record
+      .name =
+        "Dict.get 2.0 d1"
+      .value =
+        app
+          Case.maybe
+          app
+            Dict.get$s0
+            2.0f64
+            Case.d1
+    record
+      .name =
+        "Dict.get 3.0 d1"
+      .value =
+        app
+          Case.maybe
+          app
+            Dict.get$s0
+            3.0f64
+            Case.d1
+    record
+      .name =
+        "Dict.get nan d1"
+      .value =
+        app
+          Case.maybe
+          app
+            Dict.get$s0
+            Case.nan
+            Case.d1
+

@@ -1157,7 +1157,10 @@ nodes the Geng pass program must emit — join points, jumps, decision-tree
 cases, specialized copies — have never been encoded by any gate, and the port
 would be held to the corpus's observable output alone. The fix is small: a
 roundtrip switch after `Pass.run`, so the wire target covers post-pass Core,
-and a post-pass golden beside the pre-pass one.
+and a post-pass golden beside the pre-pass one. *Built as D343 (`m1a-wire.md`
+§B25): `GENG_WIRE=1` round-trips after the passes as well, `GENG_DUMP_PASSED`
+writes them, `wire.py` checks and counts them, and `core-golden.py` pins them
+under `passed/`.*
 
 **X20 · The driver has no backend seam.** Target selection is validation, not
 dispatch: `Generate.dev` and `prod` check the target and then call

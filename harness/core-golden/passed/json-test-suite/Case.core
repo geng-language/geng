@@ -1,0 +1,359 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+count : (String.String, Basics.Bool -> { name : String.String, value : String.String })
+count =
+  \prefix, accepting ->
+    let
+      files =
+        app
+          Array.keepIf
+          \c ->
+            app
+              String.startsWith
+              prefix
+              access .name
+                c
+          Suite.cases
+    in
+      let
+        accepted =
+          app
+            Basics.apR
+            app
+              Array.keepIf
+              \c ->
+                let
+                  $m0 =
+                    app
+                      Json.Decode.decodeString
+                      Json.Decode.value
+                      access .text
+                        c
+                in
+                  case
+                    $m0
+                  of
+                    (Result.Ok#0 _) ->
+                      Basics.True#0
+                    (Result.Err#1 _) ->
+                      Basics.False#1
+
+              files
+            Array.length
+      in
+        let
+          n =
+            app
+              Array.length
+              files
+        in
+          record
+            .name =
+              app
+                String.$i$Appendable$String$append
+                prefix
+                " files"
+            .value =
+              case
+                accepting
+              of
+                Basics.True#0 ->
+                  app
+                    String.$i$Appendable$String$append
+                    "accepts "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        accepted
+                      app
+                        String.$i$Appendable$String$append
+                        " of "
+                        app
+                          String.fromInt
+                          n
+                Basics.False#1 ->
+                  app
+                    String.$i$Appendable$String$append
+                    "refuses "
+                    app
+                      String.$i$Appendable$String$append
+                      app
+                        String.fromInt
+                        app
+                          Basics.$i$Num$Int$sub
+                          n
+                          accepted
+                      app
+                        String.$i$Appendable$String$append
+                        " of "
+                        app
+                          String.fromInt
+                          n
+
+
+hex : (Basics.Int -> String.String)
+hex =
+  \n ->
+    let
+      digit =
+        \d ->
+          app
+            String.slice
+            d
+            app
+              Basics.$i$Num$Int$add
+              d
+              1i32
+            "0123456789ABCDEF"
+    in
+      let
+        $m0 =
+          app
+            Basics.lt$s2
+            n
+            16i32
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            app
+              digit
+              n
+          Basics.False#1 ->
+            app
+              String.$i$Appendable$String$append
+              app
+                Case.hex
+                app
+                  Basics.$i$Integral$Int$idiv
+                  n
+                  16i32
+              app
+                digit
+                app
+                  Basics.$i$Num$Int$sub
+                  n
+                  app
+                    Basics.$i$Num$Int$mul
+                    app
+                      Basics.$i$Integral$Int$idiv
+                      n
+                      16i32
+                    16i32
+
+
+flat : (String.String -> String.String)
+flat =
+  \s ->
+    app
+      String.foldl
+      \c, acc ->
+        let
+          code =
+            app
+              Char.toCode
+              c
+        in
+          let
+            $m1 =
+              app
+                Basics.$i$Eq$Int$eq
+                code
+                10i32
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                app
+                  String.$i$Appendable$String$append
+                  acc
+                  "\n"
+              Basics.False#1 ->
+                let
+                  $m0 =
+                    app
+                      Basics.or
+                      app
+                        Basics.lt$s2
+                        code
+                        32i32
+                      app
+                        Basics.or
+                        app
+                          Basics.$i$Eq$Int$eq
+                          code
+                          127i32
+                        app
+                          Basics.or
+                          app
+                            Basics.$i$Eq$Int$eq
+                            code
+                            133i32
+                          app
+                            Basics.or
+                            app
+                              Basics.$i$Eq$Int$eq
+                              code
+                              160i32
+                            app
+                              Basics.or
+                              app
+                                Basics.$i$Eq$Int$eq
+                                code
+                                8232i32
+                              app
+                                Basics.or
+                                app
+                                  Basics.$i$Eq$Int$eq
+                                  code
+                                  8233i32
+                                app
+                                  Basics.$i$Eq$Int$eq
+                                  code
+                                  65279i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      app
+                        String.$i$Appendable$String$append
+                        acc
+                        app
+                          String.$i$Appendable$String$append
+                          "\u{"
+                          app
+                            String.$i$Appendable$String$append
+                            app
+                              Case.hex
+                              code
+                            "}"
+                    Basics.False#1 ->
+                      app
+                        String.pushLast
+                        c
+                        acc
+
+
+      ""
+      s
+
+verdict : (String.String -> String.String)
+verdict =
+  \text ->
+    let
+      $m2 =
+        app
+          Json.Decode.decodeString
+          Json.Decode.value
+          text
+    in
+      case
+        $m2
+      of
+        (Result.Ok#0 _) ->
+          case
+            $m2
+          of
+            (Result.Ok#0 v) ->
+              let
+                encoded =
+                  app
+                    Json.Encode.encode
+                    0i32
+                    v
+              in
+                let
+                  again =
+                    let
+                      $m1 =
+                        app
+                          Json.Decode.decodeString
+                          Json.Decode.value
+                          encoded
+                    in
+                      case
+                        $m1
+                      of
+                        (Result.Ok#0 _) ->
+                          case
+                            $m1
+                          of
+                            (Result.Ok#0 w) ->
+                              let
+                                $m0 =
+                                  app
+                                    Json.Value.$i$Eq$Value$eq
+                                    w
+                                    v
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    "parses back equal"
+                                  Basics.False#1 ->
+                                    "parses back as another value"
+
+
+                        (Result.Err#1 _) ->
+                          "does not parse back"
+
+                in
+                  app
+                    String.$i$Appendable$String$append
+                    "accepts, "
+                    app
+                      String.$i$Appendable$String$append
+                      again
+                      app
+                        String.$i$Appendable$String$append
+                        ": "
+                        app
+                          Case.flat
+                          encoded
+
+        (Result.Err#1 _) ->
+          "refuses"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  app
+    Array.$i$Appendable$Array$append
+    array
+      app
+        Case.count
+        "y_"
+        Basics.True#0
+      app
+        Case.count
+        "n_"
+        Basics.False#1
+      app
+        Case.count
+        "i_"
+        Basics.True#0
+    app
+      Array.map
+      \c ->
+        record
+          .name =
+            access .name
+              c
+          .value =
+            app
+              Case.verdict
+              access .text
+                c
+      Suite.cases
+

@@ -4491,12 +4491,14 @@ Geng program between the wire and both backends (X20, corrected).
 Each item is small, and lands as one checkpoint with its documents.
 The next session starts here.
 
-- [ ] **Post-pass Core through the wire, and a post-pass golden** (X19). A
+- [x] **Post-pass Core through the wire, and a post-pass golden** (X19). A
       switch that round-trips after `Pass.run`, so `geng-hs-wire` covers the
       Core a backend actually reads; a golden of post-pass Core beside
       `core-golden`'s pre-pass one, so a Geng port of the passes is held byte
       for byte, which is what C11 claims and does not have. `wire.py`'s
       `NOT_IN_A_PRE_PASS_DUMP` census then empties.
+      *Built as D343 (`m1a-wire.md` §B25), 2026-09-18. `join` 1,918 and `jump`
+      5,166 in the census's post-pass column; `harness/core-golden/passed/`.*
 - [ ] **The driver's backend seam** (X20). Under D1 and C11 every stage after
       the frontend reads the wire, so the driver dispatches on the target
       rather than validating it: `Generate.dev` and `prod` stop returning

@@ -1,0 +1,208 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      say =
+        \text ->
+          app
+            Basics.apR
+            app
+              write
+              text
+            app
+              Task.onError
+              Basics.never
+    in
+      let
+        caught =
+          \task ->
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  task
+                  app
+                    Task.map
+                    \$0 ->
+                      record
+                app
+                  Task.onError
+                  \error ->
+                    app
+                      say
+                      app
+                        String.$i$Appendable$String$append
+                        "caught: "
+                        error
+              app
+                Task.onError
+                Basics.never
+      in
+        let
+          acquireFails =
+            app
+              caught
+              app
+                Task.bracket
+                app
+                  Basics.apR
+                  app
+                    say
+                    "acquiring"
+                  app
+                    Task.andThen
+                    \$0 ->
+                      app
+                        Task.fail
+                        "acquire failed"
+                \$0 ->
+                  app
+                    write
+                    "unreachable: nothing was acquired"
+                \$0 ->
+                  app
+                    say
+                    "unreachable: nothing was acquired"
+        in
+          let
+            cleansUp =
+              app
+                caught
+                app
+                  Task.finally
+                  app
+                    write
+                    "cleanup"
+                  app
+                    Basics.apR
+                    app
+                      say
+                      "body"
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Task.fail
+                          "still the body's error"
+          in
+            let
+              fails =
+                app
+                  caught
+                  app
+                    Basics.apR
+                    app
+                      Task.bracket
+                      app
+                        say
+                        "acquire"
+                      \$0 ->
+                        app
+                          write
+                          "release"
+                      \$0 ->
+                        app
+                          Basics.apR
+                          app
+                            say
+                            "use"
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                Task.fail
+                                "the body's error"
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          say
+                          "unreachable: the body failed"
+            in
+              let
+                section =
+                  \name, task ->
+                    app
+                      Basics.apR
+                      app
+                        write
+                        app
+                          String.$i$Appendable$String$append
+                          "-- "
+                          name
+                      app
+                        Task.andThen
+                        \$0 ->
+                          task
+              in
+                let
+                  succeeds =
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Task.bracket
+                          app
+                            say
+                            "acquire"
+                          \$0 ->
+                            app
+                              write
+                              "release"
+                          \$0 ->
+                            app
+                              say
+                              "use"
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              say
+                              "the body's value"
+                      app
+                        Task.onError
+                        Basics.never
+                in
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          section
+                          "success"
+                          succeeds
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              section
+                              "failure"
+                              fails
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            section
+                            "finally"
+                            cleansUp
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          section
+                          "acquire fails"
+                          acquireFails
+

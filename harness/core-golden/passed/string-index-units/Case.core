@@ -1,0 +1,181 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+clef : String.String
+clef =
+  "𝄞ab"
+
+needleAt : (String.String -> String.String)
+needleAt =
+  \needle ->
+    let
+      $m0 =
+        app
+          String.firstIndexOf
+          needle
+          Case.clef
+    in
+      case
+        $m0
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $m0
+          of
+            (Maybe.Just#0 i) ->
+              app
+                String.slice
+                i
+                app
+                  Basics.$i$Num$Int$add
+                  i
+                  app
+                    String.count
+                    needle
+                Case.clef
+
+        Maybe.Nothing#1 ->
+          "not found"
+
+
+showIndex : (Maybe.Maybe Basics.Int -> String.String)
+showIndex =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 n) ->
+            app
+              String.fromInt
+              n
+
+      Maybe.Nothing#1 ->
+        "-"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "slice at firstIndexOf a"
+      .value =
+        app
+          Case.needleAt
+          "a"
+    record
+      .name =
+        "slice at firstIndexOf b"
+      .value =
+        app
+          Case.needleAt
+          "b"
+    record
+      .name =
+        "slice at firstIndexOf the clef"
+      .value =
+        app
+          Case.needleAt
+          "𝄞"
+    record
+      .name =
+        "firstIndexOf a"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.firstIndexOf
+            "a"
+            Case.clef
+    record
+      .name =
+        "firstIndexOf b"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.firstIndexOf
+            "b"
+            Case.clef
+    record
+      .name =
+        "lastIndexOf b"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.lastIndexOf
+            "b"
+            Case.clef
+    record
+      .name =
+        "indices b"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            app
+              String.indices
+              "b"
+              Case.clef
+    record
+      .name =
+        "indices of a repeated needle"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            app
+              String.indices
+              "𝄞"
+              "𝄞a𝄞"
+    record
+      .name =
+        "slice 1 2"
+      .value =
+        app
+          String.slice
+          1i32
+          2i32
+          Case.clef
+    record
+      .name =
+        "takeFirst 1"
+      .value =
+        app
+          String.takeFirst
+          1i32
+          Case.clef
+    record
+      .name =
+        "dropFirst 1"
+      .value =
+        app
+          String.dropFirst
+          1i32
+          Case.clef
+    record
+      .name =
+        "count"
+      .value =
+        app
+          String.fromInt
+          app
+            String.count
+            Case.clef
+

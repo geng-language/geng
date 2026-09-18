@@ -1,0 +1,215 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "seconds"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inMilliseconds
+            app
+              Time.seconds
+              30i64
+    record
+      .name =
+        "minutes"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inMilliseconds
+            app
+              Time.minutes
+              5i64
+    record
+      .name =
+        "hours"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inMilliseconds
+            app
+              Time.hours
+              25i64
+    record
+      .name =
+        "days"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inMilliseconds
+            app
+              Time.days
+              365i64
+    record
+      .name =
+        "a year of milliseconds is past 2^31"
+      .value =
+        app
+          Inspect.$i$Inspect$Bool$inspect
+          app
+            Basics.gt$s2
+            app
+              Time.inMilliseconds
+              app
+                Time.days
+                365i64
+            2147483647i64
+    record
+      .name =
+        "add an hour to the epoch"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.posixToMillis
+            app
+              Time.add
+              app
+                Time.hours
+                1i64
+              app
+                Time.millisToPosix
+                0i64
+    record
+      .name =
+        "add a duration past 2^31"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.posixToMillis
+            app
+              Time.add
+              app
+                Time.days
+                365i64
+              app
+                Time.millisToPosix
+                1735689600000i64
+    record
+      .name =
+        "diff forwards"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inSeconds
+            app
+              Time.diff
+              app
+                Time.millisToPosix
+                0i64
+              app
+                Time.millisToPosix
+                90000i64
+    record
+      .name =
+        "diff backwards"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inSeconds
+            app
+              Time.diff
+              app
+                Time.millisToPosix
+                90000i64
+              app
+                Time.millisToPosix
+                0i64
+    record
+      .name =
+        "diff in milliseconds"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inMilliseconds
+            app
+              Time.diff
+              app
+                Time.millisToPosix
+                1735689600000i64
+              app
+                Time.millisToPosix
+                2147483648000i64
+    record
+      .name =
+        "add (diff a b) a == b"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.posixToMillis
+            app
+              Time.add
+              app
+                Time.diff
+                app
+                  Time.millisToPosix
+                  1735689600000i64
+                app
+                  Time.millisToPosix
+                  2147483648000i64
+              app
+                Time.millisToPosix
+                1735689600000i64
+    record
+      .name =
+        "inMinutes truncates toward zero"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inMinutes
+            app
+              Time.seconds
+              90i64
+    record
+      .name =
+        "and does so from below too"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inMinutes
+            app
+              Time.seconds
+              -90i64
+    record
+      .name =
+        "inHours of a day"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inHours
+            app
+              Time.days
+              1i64
+    record
+      .name =
+        "inDays of a year"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Time.inDays
+            app
+              Time.days
+              365i64
+

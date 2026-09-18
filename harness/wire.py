@@ -44,10 +44,15 @@ Six checks, and two of them are reports rather than pass/fail:
      a `Type`. It said names were 69% of the file, which is what D92 acted on,
      and it is how D92's own effect is read off.
   5. **What the corpus encoded** (`harness/wire/COVERAGE.txt`). Which of Core's
-     21 expression nodes, 7 pattern forms and 9 literal constructors actually
-     appear. `Core.Lower.Expression` emits no `EPrim` and none of the four
-     specialization nodes, so "the round-trip passes" must not be read as "the
-     codec is exercised" — this report is what stops it being.
+     21 expression nodes, 7 pattern forms and 8 literal constructors actually
+     appear, before the passes and after them. "The round-trip passes" must
+     not be read as "the codec is exercised" — this report is what stops it
+     being.
+
+Since D343 (`docs/m1a-wire.md` §B25) every case is dumped twice: the program as
+the frontend lowered it, and under `passed/` the same program after
+`Core.Pass`, which is what a backend reads. Checks 1, 2, 5 and 6 cover both;
+check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
      gate 1, §Q18, §Q19). A third codec, the one `geng protobuf` writes from
      `v6.proto`, and `Geng.Core.Wire.read` over it, both in
@@ -87,6 +92,9 @@ SCHEMA = REPO / "schema" / "geng" / "core" / "v6.proto"
 CODEC = HERE / "wire-codec"
 OUT = HERE / "wire"
 WORK = Path(tempfile.gettempdir()) / "geng-wire"
+
+# The subdirectory of a case's dump holding its post-pass Core.
+PASSED = "passed"
 
 MAGIC = b"GENGCORE"
 SCHEMA_VERSION = 6
@@ -1354,6 +1362,9 @@ class Compiler:
         env = dict(self.env)
         env["GENG_DUMP_WIRE"] = str(out)
         env["GENG_DUMP_PROGRAM_CORE"] = str(out)
+        # The same program after `Core.Pass`, which is what a backend reads and
+        # the only place join points and jumps occur (X19).
+        env["GENG_DUMP_PASSED"] = str(out / PASSED)
         env.update(extra or {})
         proc = subprocess.run(
             self.target.compile_cmd(case.entry_module, "app"),
@@ -1469,15 +1480,15 @@ def table(counts: dict[str, int], total: int) -> list[str]:
 # build is a different fact from a node nothing in the compiler can emit, and a
 # report that shows them the same way is worse than no report.
 NO_PRODUCER = {
-    "ty_lam": "specialization is M1b's; the frontend emits no type abstraction",
-    "ty_app": "specialization is M1b's",
+    "ty_lam": "the frontend emits no type abstraction and specialization copies instead",
+    "ty_app": "the same",
 }
 
-# Nodes whose producer is a Core->Core pass, which C11 gives M1a none of by
-# default -- and which this report could not see even with them on, because the
-# bytes come from `Generate.programCore` and that is pre-pass Core by C11.
-NOT_IN_A_PRE_PASS_DUMP = {
-    "join": "C15's producer is Core.Pass.Case or Core.Pass.TailCall; C11 dumps pre-pass Core",
+# Nodes only a Core->Core pass produces, so that the pre-pass column is empty
+# by construction. They are counted in the post-pass column since X19 put the
+# passes' output through the wire.
+ONLY_AFTER_THE_PASSES = {
+    "join": "C15's producer is Core.Pass.Case or Core.Pass.TailCall",
     "jump": "the same",
 }
 
@@ -1492,7 +1503,7 @@ CORE_PATTERNS = ["var", "wild", "lit", "ctor", "record", "array", "named"]
 CORE_LITERALS = ["i32", "i64", "u32", "u64", "f64", "f32", "char", "str"]
 
 
-def write_coverage(census: Census, modules: int) -> str:
+def write_coverage(census: Census, modules: int, passed: Census, passed_modules: int) -> str:
     lines = [
         "What the corpus actually encoded.",
         "",
@@ -1502,13 +1513,17 @@ def write_coverage(census: Census, modules: int) -> str:
         "this is what stops \"the round-trip passes\" being read as \"the codec is",
         "exercised\". The tags of everything below are pinned by the schema either way.",
         "",
+        "Two columns: `pre` is the Core the frontend lowered, which C11 pins, and",
+        "`post` is the same programs after Core.Pass, which is what a backend reads",
+        "(X19). A module the passes leave unchanged is counted in both.",
+        "",
         "Three different facts, kept apart:",
         "",
         "  (blank)  the corpus encoded it",
-        "  ?        nothing in the compiler can emit it yet, and why is said",
+        "  ?        nothing in the compiler can emit it, and why is said",
         "  *        it has a producer and the corpus did not build one",
         "",
-        f"Over {modules} modules.",
+        f"Over {modules} distinct pre-pass modules and {passed_modules} distinct post-pass ones.",
         "",
         "Everything marked below is round-tripped by hand instead, in the fork's",
         "tests/Core/WireSpec.hs: a module built in Haskell holding every constructor of",
@@ -1522,33 +1537,29 @@ def write_coverage(census: Census, modules: int) -> str:
         ("Pattern.pattern", "Pattern", CORE_PATTERNS),
         ("Literal.literal", "Literal", CORE_LITERALS),
     ]:
-        seen = census.oneofs.get(message, {})
-        covered = sum(1 for m in member_list if seen.get(m))
-        absent = sum(
-            1
-            for m in member_list
-            if not seen.get(m) and (m in NO_PRODUCER or m in NOT_IN_A_PRE_PASS_DUMP)
-        )
+        pre = census.oneofs.get(message, {})
+        post = passed.oneofs.get(message, {})
+        covered = sum(1 for m in member_list if pre.get(m) or post.get(m))
+        absent = sum(1 for m in member_list if not (pre.get(m) or post.get(m)) and m in NO_PRODUCER)
         lines.append(
             f"-- {title}: {covered} of {len(member_list)} encoded, "
             f"{absent} the corpus cannot reach " + "-" * 6
         )
         lines.append("")
+        lines.append(f"    {'':<12} {'pre':>8} {'post':>8}")
         for m in member_list:
-            n = seen.get(m, 0)
-            if n:
+            n, k = pre.get(m, 0), post.get(m, 0)
+            why = ""
+            if n or k:
                 mark = " "
-                why = ""
-            elif m in NOT_IN_A_PRE_PASS_DUMP:
-                mark = "?"
-                why = "  " + NOT_IN_A_PRE_PASS_DUMP[m]
+                if not n and m in ONLY_AFTER_THE_PASSES:
+                    why = "  " + ONLY_AFTER_THE_PASSES[m]
             elif m in NO_PRODUCER:
                 mark = "?"
                 why = "  " + NO_PRODUCER[m]
             else:
                 mark = "*"
-                why = ""
-            lines.append(f"  {mark} {m:<12} {n:>8}{why}")
+            lines.append(f"  {mark} {m:<12} {n:>8} {k:>8}{why}")
         lines.append("")
     return "\n".join(lines) + "\n"
 
@@ -1606,10 +1617,13 @@ def main() -> int:
         return 2
 
     census = Census()
+    passed_census = Census()
     failures: list[str] = []
     seen_digests: set[str] = set()
+    passed_digests: set[str] = set()
     distinct: list[Path] = []
     modules = 0
+    passed_modules = 0
     text_bytes = 0
 
     # The compiles are independent: each case dumps into a directory of its own,
@@ -1631,36 +1645,62 @@ def main() -> int:
         return out
 
     pool = concurrent.futures.ThreadPoolExecutor(max_workers=workers)
+    def check(case, path: Path, into: Census) -> bool:
+        """Checks 1 and 2 on one file; whether it decoded."""
+        data = path.read_bytes()
+        try:
+            decoded = decode_file(schema, data, into)
+        except Invalid as exc:
+            failures.append(f"{label(path)}: {exc}")
+            return False
+        again = encode_file(schema, decoded)
+        if again != data:
+            failures.append(
+                f"{label(path)}: re-encoding changed {len(data)} bytes into {len(again)}"
+            )
+        return True
+
     for case, out in zip(cases, pool.map(dump, cases)):
 
         for path in sorted(out.glob("*.corepb")):
-            data = path.read_bytes()
-            digest = hashlib.sha256(data).hexdigest()
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
             if digest in seen_digests:
                 continue
             seen_digests.add(digest)
             distinct.append(path)
             modules += 1
-            try:
-                decoded = decode_file(schema, data, census)
-            except Invalid as exc:
-                failures.append(f"{case.name}/{path.name}: {exc}")
+            if check(case, path, census):
+                text = path.with_suffix(".core")
+                if text.exists():
+                    text_bytes += len(text.read_bytes())
+
+        # The post-pass files are counted apart, so that SIZES.txt stays the
+        # measurement of the frontend's Core that D89 and D92 read.
+        passed_files = sorted((out / PASSED).glob("*.corepb"))
+        for path in passed_files:
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            if digest in passed_digests:
                 continue
-            text = path.with_suffix(".core")
-            if text.exists():
-                text_bytes += len(text.read_bytes())
-            again = encode_file(schema, decoded)
-            if again != data:
-                failures.append(
-                    f"{case.name}/{path.name}: re-encoding changed {len(data)} bytes into {len(again)}"
-                )
-        print(f"[  ok  ] {case.name}  ({len(list(out.glob('*.corepb')))} modules)")
+            passed_digests.add(digest)
+            if digest not in seen_digests:
+                distinct.append(path)
+            passed_modules += 1
+            check(case, path, passed_census)
+        if not passed_files:
+            failures.append(f"{case.name}: no post-pass Core was written")
+        print(
+            f"[  ok  ] {case.name}  ({len(list(out.glob('*.corepb')))} modules, "
+            f"{len(passed_files)} after the passes)"
+        )
 
     for why in skipped:
         print(f"[ skip ] {why}")
 
     print()
-    print(f"{modules} distinct modules decoded and re-encoded")
+    print(
+        f"{modules} distinct modules decoded and re-encoded, "
+        f"and {passed_modules} distinct post-pass ones"
+    )
 
 
     # check 3
@@ -1713,7 +1753,7 @@ def main() -> int:
         for path in distinct:
             got = said.get(str(path))
             if got != ACCEPTED:
-                failures.append(f"generated codec: {path.parent.name}/{path.name}: {got}")
+                failures.append(f"generated codec: {label(path)}: {got}")
         for path in malformed:
             want = GENG_SAYS.get(path.stem)
             got = said.get(str(path))
@@ -1731,7 +1771,7 @@ def main() -> int:
     # the reports
     OUT.mkdir(parents=True, exist_ok=True)
     (OUT / "SIZES.txt").write_text(write_sizes(census, modules, text_bytes))
-    (OUT / "COVERAGE.txt").write_text(write_coverage(census, modules))
+    (OUT / "COVERAGE.txt").write_text(write_coverage(census, modules, passed_census, passed_modules))
     print("the reports are in harness/wire/")
 
     if failures:
@@ -1740,6 +1780,13 @@ def main() -> int:
             print(f"[ FAIL ] {f}")
         return 1
     return 0
+
+
+def label(path: Path) -> str:
+    """`case/Module.corepb`, or `case/passed/Module.corepb` after the passes."""
+    if path.parent.name == PASSED:
+        return f"{path.parents[1].name}/{PASSED}/{path.name}"
+    return f"{path.parent.name}/{path.name}"
 
 
 def gren_reads_bytes(path: Path, data: bytes) -> tuple[int, str]:

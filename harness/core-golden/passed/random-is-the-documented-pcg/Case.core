@@ -1,0 +1,203 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+floats : (Random.Seed -> String.String)
+floats =
+  \seed0 ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Array.foldl
+          \$0, acc ->
+            let
+              drawn =
+                app
+                  Random.step
+                  app
+                    Random.float
+                    0.0f64
+                    1.0f64
+                  access .seed
+                    acc
+            in
+              record
+                .out =
+                  app
+                    Array.$i$Appendable$Array$append
+                    access .out
+                      acc
+                    array
+                      app
+                        String.fromFloat
+                        access .value
+                          drawn
+                .seed =
+                  access .seed
+                    drawn
+          record
+            .out =
+              array
+            .seed =
+              seed0
+          array
+            1i32
+            2i32
+            3i32
+        \$r ->
+          access .out
+            $r
+      app
+        String.join
+        " "
+
+ints : (Random.Generator Basics.Int, Random.Seed -> String.String)
+ints =
+  \generator, seed0 ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Array.foldl
+          \$0, acc ->
+            let
+              drawn =
+                app
+                  Random.step
+                  generator
+                  access .seed
+                    acc
+            in
+              record
+                .out =
+                  app
+                    Array.$i$Appendable$Array$append
+                    access .out
+                      acc
+                    array
+                      app
+                        String.fromInt
+                        access .value
+                          drawn
+                .seed =
+                  access .seed
+                    drawn
+          record
+            .out =
+              array
+            .seed =
+              seed0
+          array
+            1i32
+            2i32
+            3i32
+            4i32
+            5i32
+            6i32
+            7i32
+            8i32
+        \$r ->
+          access .out
+            $r
+      app
+        String.join
+        " "
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "d6 from seed 7"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            7u32
+    record
+      .name =
+        "d6 from seed 0"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            0u32
+    record
+      .name =
+        "d6 from a big seed"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            1i32
+            6i32
+          app
+            Random.initialSeed
+            2147483647u32
+    record
+      .name =
+        "power-of-two range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            0i32
+            255i32
+          app
+            Random.initialSeed
+            42u32
+    record
+      .name =
+        "wide range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            -1000000i32
+            1000000i32
+          app
+            Random.initialSeed
+            11u32
+    record
+      .name =
+        "floats"
+      .value =
+        app
+          Case.floats
+          app
+            Random.initialSeed
+            3u32
+    record
+      .name =
+        "the whole Int range"
+      .value =
+        app
+          Case.ints
+          app
+            Random.int
+            Random.minInt
+            Random.maxInt
+          app
+            Random.initialSeed
+            5u32
+

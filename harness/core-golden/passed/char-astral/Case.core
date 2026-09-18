@@ -1,0 +1,96 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+codes : (String.String -> String.String)
+codes =
+  \s ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          String.toArray
+          s
+        app
+          Array.map
+          \c ->
+            app
+              String.fromInt
+              app
+                Char.toCode
+                c
+      app
+        String.join
+        "+"
+
+grin : Char.Char
+grin =
+  char#128512
+
+last : Char.Char
+last =
+  char#1114111
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "toCode of an astral literal"
+      .value =
+        app
+          String.fromInt
+          app
+            Char.toCode
+            Case.grin
+    record
+      .name =
+        "toCode of the last scalar"
+      .value =
+        app
+          String.fromInt
+          app
+            Char.toCode
+            Case.last
+    record
+      .name =
+        "count of one astral char"
+      .value =
+        app
+          String.fromInt
+          app
+            String.count
+            app
+              String.fromChar
+              Case.grin
+    record
+      .name =
+        "toArray of one astral char"
+      .value =
+        app
+          Case.codes
+          app
+            String.fromChar
+            Case.grin
+    record
+      .name =
+        "count of an astral pair"
+      .value =
+        app
+          String.fromInt
+          app
+            String.count
+            app
+              String.$i$Appendable$String$append
+              app
+                String.fromChar
+                Case.grin
+              app
+                String.fromChar
+                Case.last
+

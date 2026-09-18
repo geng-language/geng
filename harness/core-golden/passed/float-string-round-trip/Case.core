@@ -1,0 +1,207 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+infinity : Basics.Float
+infinity =
+  app
+    Basics.$i$Fractional$Float$fdiv
+    1.0f64
+    0.0f64
+
+nan : Basics.Float
+nan =
+  app
+    Basics.$i$Fractional$Float$fdiv
+    0.0f64
+    0.0f64
+
+roundTrip : (Basics.Float -> String.String)
+roundTrip =
+  \x ->
+    let
+      $m3 =
+        app
+          String.toFloat
+          app
+            String.fromFloat
+            x
+    in
+      case
+        $m3
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $m3
+          of
+            (Maybe.Just#0 y) ->
+              let
+                $m2 =
+                  app
+                    Basics.$i$Fractional$Float$isNaN
+                    x
+              in
+                case
+                  $m2
+                of
+                  Basics.True#0 ->
+                    let
+                      $m0 =
+                        app
+                          Basics.$i$Fractional$Float$isNaN
+                          y
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          "NaN back"
+                        Basics.False#1 ->
+                          app
+                            String.$i$Appendable$String$append
+                            "not NaN: "
+                            app
+                              String.fromFloat
+                              y
+
+                  Basics.False#1 ->
+                    let
+                      $m1 =
+                        app
+                          Basics.$i$Eq$Float$eq
+                          y
+                          x
+                    in
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          "same"
+                        Basics.False#1 ->
+                          app
+                            String.$i$Appendable$String$append
+                            "different: "
+                            app
+                              String.fromFloat
+                              y
+
+
+
+        Maybe.Nothing#1 ->
+          "Nothing"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "toFloat "NaN""
+      .value =
+        app
+          Maybe.withDefault
+          "Nothing"
+          app
+            Maybe.map
+            \f ->
+              let
+                $m0 =
+                  app
+                    Basics.$i$Fractional$Float$isNaN
+                    f
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    "Just NaN"
+                  Basics.False#1 ->
+                    "Just a number"
+
+            app
+              String.toFloat
+              "NaN"
+    record
+      .name =
+        "round trip nan"
+      .value =
+        app
+          Case.roundTrip
+          Case.nan
+    record
+      .name =
+        "round trip infinity"
+      .value =
+        app
+          Case.roundTrip
+          Case.infinity
+    record
+      .name =
+        "round trip -infinity"
+      .value =
+        app
+          Case.roundTrip
+          app
+            Basics.$i$Num$Float$negate
+            Case.infinity
+    record
+      .name =
+        "round trip 1.5"
+      .value =
+        app
+          Case.roundTrip
+          1.5f64
+    record
+      .name =
+        "round trip 1.0e21"
+      .value =
+        app
+          Case.roundTrip
+          1.0e21f64
+    record
+      .name =
+        "round trip 5.0e-324"
+      .value =
+        app
+          Case.roundTrip
+          5.0e-324f64
+    record
+      .name =
+        "toFloat "nan""
+      .value =
+        app
+          Maybe.withDefault
+          "Nothing"
+          app
+            Maybe.map
+            String.fromFloat
+            app
+              String.toFloat
+              "nan"
+    record
+      .name =
+        "toFloat "cats""
+      .value =
+        app
+          Maybe.withDefault
+          "Nothing"
+          app
+            Maybe.map
+            String.fromFloat
+            app
+              String.toFloat
+              "cats"
+    record
+      .name =
+        "fromFloat -0.0"
+      .value =
+        app
+          String.fromFloat
+          app
+            Basics.$i$Num$Float$negate
+            0.0f64
+

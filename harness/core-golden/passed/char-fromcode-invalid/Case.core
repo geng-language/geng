@@ -1,0 +1,155 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+codes : (String.String -> String.String)
+codes =
+  \s ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          String.toArray
+          s
+        app
+          Array.map
+          \c ->
+            app
+              String.fromInt
+              app
+                Char.toCode
+                c
+      app
+        String.join
+        "+"
+
+row : (String.String, Maybe.Maybe Char.Char -> { name : String.String, value : String.String })
+row =
+  \name, maybeChar ->
+    record
+      .name =
+        name
+      .value =
+        case
+          maybeChar
+        of
+          (Maybe.Just#0 _) ->
+            case
+              maybeChar
+            of
+              (Maybe.Just#0 c) ->
+                app
+                  String.$i$Appendable$String$append
+                  "Just "
+                  app
+                    String.fromInt
+                    app
+                      Char.toCode
+                      c
+
+          Maybe.Nothing#1 ->
+            "Nothing"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    app
+      Case.row
+      "fromCode 0"
+      app
+        Char.fromCode
+        0i32
+    app
+      Case.row
+      "fromCode 65"
+      app
+        Char.fromCode
+        65i32
+    app
+      Case.row
+      "fromCode 0xD7FF"
+      app
+        Char.fromCode
+        55295i32
+    app
+      Case.row
+      "fromCode 0xD800 (lead surrogate)"
+      app
+        Char.fromCode
+        55296i32
+    app
+      Case.row
+      "fromCode 0xDBFF (lead surrogate)"
+      app
+        Char.fromCode
+        56319i32
+    app
+      Case.row
+      "fromCode 0xDC00 (trail surrogate)"
+      app
+        Char.fromCode
+        56320i32
+    app
+      Case.row
+      "fromCode 0xDFFF (trail surrogate)"
+      app
+        Char.fromCode
+        57343i32
+    app
+      Case.row
+      "fromCode 0xE000"
+      app
+        Char.fromCode
+        57344i32
+    app
+      Case.row
+      "fromCode 0x10FFFF"
+      app
+        Char.fromCode
+        1114111i32
+    app
+      Case.row
+      "fromCode 0x110000 (past the end)"
+      app
+        Char.fromCode
+        1114112i32
+    app
+      Case.row
+      "fromCode -1"
+      app
+        Char.fromCode
+        -1i32
+    record
+      .name =
+        "fromCode 0x1F600, back through a String"
+      .value =
+        let
+          $m0 =
+            app
+              Char.fromCode
+              128512i32
+        in
+          case
+            $m0
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $m0
+              of
+                (Maybe.Just#0 c) ->
+                  app
+                    Case.codes
+                    app
+                      String.fromChar
+                      c
+
+            Maybe.Nothing#1 ->
+              "Nothing"
+
+

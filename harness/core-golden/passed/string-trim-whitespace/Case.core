@@ -1,0 +1,316 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+codes : (String.String -> String.String)
+codes =
+  \s ->
+    let
+      $m0 =
+        app
+          String.isEmpty
+          s
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          "(empty)"
+        Basics.False#1 ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                String.toArray
+                s
+              app
+                Array.map
+                \c ->
+                  app
+                    String.fromInt
+                    app
+                      Char.toCode
+                      c
+            app
+              String.join
+              "+"
+
+
+notWs : (String.String, String.String -> { name : String.String, value : String.String })
+notWs =
+  \name, c ->
+    record
+      .name =
+        app
+          String.$i$Appendable$String$append
+          "keep "
+          name
+      .value =
+        app
+          Case.codes
+          app
+            String.trim
+            app
+              String.$i$Appendable$String$append
+              c
+              app
+                String.$i$Appendable$String$append
+                "x"
+                c
+
+wordsOf : (String.String -> String.String)
+wordsOf =
+  \s ->
+    let
+      $m0 =
+        app
+          String.words
+          s
+    in
+      case
+        $m0
+      of
+        [] ->
+          "(none)"
+        _ ->
+          case
+            $m0
+          of
+            found ->
+              app
+                String.join
+                "|"
+                found
+
+
+
+ws : (String.String, String.String -> { name : String.String, value : String.String })
+ws =
+  \name, c ->
+    record
+      .name =
+        app
+          String.$i$Appendable$String$append
+          "trim "
+          name
+      .value =
+        app
+          Case.codes
+          app
+            String.trim
+            app
+              String.$i$Appendable$String$append
+              c
+              app
+                String.$i$Appendable$String$append
+                "x"
+                c
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "no whitespace"
+      .value =
+        app
+          Case.codes
+          app
+            String.trim
+            "x"
+    app
+      Case.ws
+      "U+0009 TAB"
+      "	"
+    app
+      Case.ws
+      "U+000A LF"
+      "
+"
+    app
+      Case.ws
+      "U+000B VT"
+      ""
+    app
+      Case.ws
+      "U+000C FF"
+      ""
+    app
+      Case.ws
+      "U+000D CR"
+      ""
+    app
+      Case.ws
+      "U+0020 SPACE"
+      " "
+    app
+      Case.ws
+      "U+0085 NEL"
+      ""
+    app
+      Case.ws
+      "U+00A0 NBSP"
+      " "
+    app
+      Case.ws
+      "U+1680 OGHAM SPACE MARK"
+      " "
+    app
+      Case.ws
+      "U+2000 EN QUAD"
+      " "
+    app
+      Case.ws
+      "U+2001 EM QUAD"
+      " "
+    app
+      Case.ws
+      "U+2002 EN SPACE"
+      " "
+    app
+      Case.ws
+      "U+2003 EM SPACE"
+      " "
+    app
+      Case.ws
+      "U+2004 THREE-PER-EM"
+      " "
+    app
+      Case.ws
+      "U+2005 FOUR-PER-EM"
+      " "
+    app
+      Case.ws
+      "U+2006 SIX-PER-EM"
+      " "
+    app
+      Case.ws
+      "U+2007 FIGURE SPACE"
+      " "
+    app
+      Case.ws
+      "U+2008 PUNCTUATION SPACE"
+      " "
+    app
+      Case.ws
+      "U+2009 THIN SPACE"
+      " "
+    app
+      Case.ws
+      "U+200A HAIR SPACE"
+      " "
+    app
+      Case.ws
+      "U+2028 LINE SEPARATOR"
+      " "
+    app
+      Case.ws
+      "U+2029 PARAGRAPH SEPARATOR"
+      " "
+    app
+      Case.ws
+      "U+202F NARROW NBSP"
+      " "
+    app
+      Case.ws
+      "U+205F MEDIUM MATH SPACE"
+      " "
+    app
+      Case.ws
+      "U+3000 IDEOGRAPHIC SPACE"
+      "　"
+    app
+      Case.notWs
+      "U+200B ZERO WIDTH SPACE"
+      "​"
+    app
+      Case.notWs
+      "U+FEFF ZERO WIDTH NO-BREAK SPACE"
+      "﻿"
+    app
+      Case.notWs
+      "U+180E MONGOLIAN VOWEL SEPARATOR"
+      "᠎"
+    app
+      Case.notWs
+      "U+2060 WORD JOINER"
+      "⁠"
+    record
+      .name =
+        "trimLeft keeps the right"
+      .value =
+        app
+          Case.codes
+          app
+            String.trimLeft
+            " x "
+    record
+      .name =
+        "trimRight keeps the left"
+      .value =
+        app
+          Case.codes
+          app
+            String.trimRight
+            " x "
+    record
+      .name =
+        "inner whitespace survives"
+      .value =
+        app
+          Case.codes
+          app
+            String.trim
+            " a b "
+    record
+      .name =
+        "all whitespace trims to nothing"
+      .value =
+        app
+          Case.codes
+          app
+            String.trim
+            "    "
+    record
+      .name =
+        "words"
+      .value =
+        app
+          Case.wordsOf
+          "How are 	 you? 
+ Good?"
+    record
+      .name =
+        "words of nothing"
+      .value =
+        app
+          Case.wordsOf
+          ""
+    record
+      .name =
+        "words of only whitespace"
+      .value =
+        app
+          Case.wordsOf
+          " 　
+ "
+    record
+      .name =
+        "words split at U+0085 NEL"
+      .value =
+        app
+          Case.wordsOf
+          "ab"
+    record
+      .name =
+        "words do not split at U+FEFF"
+      .value =
+        app
+          Case.wordsOf
+          "a﻿b"
+

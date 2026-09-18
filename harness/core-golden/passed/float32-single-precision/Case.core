@@ -1,0 +1,264 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+narrow : Basics.Float32
+narrow =
+  0.1f32
+
+one : Basics.Float32
+one =
+  1.0f32
+
+showBool : (Basics.Bool -> String.String)
+showBool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+shown : (Basics.Float32 -> String.String)
+shown =
+  \f ->
+    app
+      String.fromFloat
+      app
+        Float32.toFloat
+        f
+
+ten : Basics.Float32
+ten =
+  10.0f32
+
+three : Basics.Float32
+three =
+  3.0f32
+
+threeHalves : Basics.Float32
+threeHalves =
+  1.5f32
+
+two : Basics.Float32
+two =
+  2.0f32
+
+twoTenths : Basics.Float32
+twoTenths =
+  0.2f32
+
+zero : Basics.Float32
+zero =
+  0.0f32
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "literal 0.1"
+      .value =
+        app
+          Case.shown
+          Case.narrow
+    record
+      .name =
+        "fromFloat 0.1"
+      .value =
+        app
+          Case.shown
+          app
+            Float32.fromFloat
+            0.1f64
+    record
+      .name =
+        "0.1 + 0.2 at Float"
+      .value =
+        app
+          String.fromFloat
+          app
+            Basics.$i$Num$Float$add
+            0.1f64
+            0.2f64
+    record
+      .name =
+        "0.1 + 0.2 at Float32"
+      .value =
+        app
+          Case.shown
+          app
+            Basics.$i$Num$Float32$add
+            Case.narrow
+            Case.twoTenths
+    record
+      .name =
+        "1 / 3 at Float"
+      .value =
+        app
+          String.fromFloat
+          app
+            Basics.$i$Fractional$Float$fdiv
+            1.0f64
+            3.0f64
+    record
+      .name =
+        "1 / 3 at Float32"
+      .value =
+        app
+          Case.shown
+          app
+            Basics.$i$Fractional$Float32$fdiv
+            Case.one
+            Case.three
+    record
+      .name =
+        "16777217 rounds"
+      .value =
+        app
+          Case.shown
+          app
+            Float32.fromFloat
+            1.6777217e7f64
+    record
+      .name =
+        "largest"
+      .value =
+        app
+          Case.shown
+          app
+            Float32.fromFloat
+            3.4028234663852886e38f64
+    record
+      .name =
+        "1.0e40 overflows"
+      .value =
+        app
+          Case.shown
+          app
+            Float32.fromFloat
+            1.0e40f64
+    record
+      .name =
+        "2 ^ 10"
+      .value =
+        app
+          Case.shown
+          app
+            Basics.$i$Num$Float32$pow
+            Case.two
+            Case.ten
+    record
+      .name =
+        "negate 1.5"
+      .value =
+        app
+          Case.shown
+          app
+            Basics.$i$Num$Float32$negate
+            Case.threeHalves
+    record
+      .name =
+        "isNaN (0 / 0)"
+      .value =
+        app
+          Case.showBool
+          app
+            Basics.$i$Fractional$Float32$isNaN
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              Case.zero
+              Case.zero
+    record
+      .name =
+        "isNaN 1"
+      .value =
+        app
+          Case.showBool
+          app
+            Basics.$i$Fractional$Float32$isNaN
+            Case.one
+    record
+      .name =
+        "isInfinite (1 / 0)"
+      .value =
+        app
+          Case.showBool
+          app
+            Basics.$i$Fractional$Float32$isInfinite
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              Case.one
+              Case.zero
+    record
+      .name =
+        "nan == nan"
+      .value =
+        app
+          Case.showBool
+          app
+            Basics.$i$Eq$Float32$eq
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              Case.zero
+              Case.zero
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              Case.zero
+              Case.zero
+    record
+      .name =
+        "nan == 1"
+      .value =
+        app
+          Case.showBool
+          app
+            Basics.$i$Eq$Float32$eq
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              Case.zero
+              Case.zero
+            Case.one
+    record
+      .name =
+        "nan > 1"
+      .value =
+        app
+          Case.showBool
+          app
+            Basics.gt$s1
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              Case.zero
+              Case.zero
+            Case.one
+    record
+      .name =
+        "-0.0 == 0.0"
+      .value =
+        app
+          Case.showBool
+          app
+            Basics.$i$Eq$Float32$eq
+            app
+              Basics.$i$Num$Float32$negate
+              Case.zero
+            Case.zero
+    record
+      .name =
+        "0.1 < 0.2"
+      .value =
+        app
+          Case.showBool
+          app
+            Basics.lt$s1
+            Case.narrow
+            Case.twoTenths
+

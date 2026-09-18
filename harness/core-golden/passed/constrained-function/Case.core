@@ -1,0 +1,106 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int, equal"
+      .value =
+        app
+          Case.show
+          app
+            Helper.same$s0
+            3i32
+            3i32
+    record
+      .name =
+        "Int, differing"
+      .value =
+        app
+          Case.show
+          app
+            Helper.same$s0
+            3i32
+            4i32
+    record
+      .name =
+        "String, equal"
+      .value =
+        app
+          Case.show
+          app
+            Helper.same$s2
+            "a"
+            "a"
+    record
+      .name =
+        "String, differing"
+      .value =
+        app
+          Case.show
+          app
+            Helper.same$s2
+            "a"
+            "b"
+    record
+      .name =
+        "Char, equal"
+      .value =
+        app
+          Case.show
+          app
+            Helper.same$s1
+            char#120
+            char#120
+    record
+      .name =
+        "passed on, equal"
+      .value =
+        app
+          Case.show
+          app
+            Helper.twice$s0
+            "a"
+            "a"
+    record
+      .name =
+        "passed on, differing"
+      .value =
+        app
+          Case.show
+          app
+            Helper.twice$s0
+            "a"
+            "b"
+    record
+      .name =
+        "not a method call"
+      .value =
+        app
+          Case.show
+          app
+            Helper.firstOf$s0
+            array
+              "a"
+              "b"
+            "a"
+

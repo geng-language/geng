@@ -1,0 +1,95 @@
+module Helper
+
+-- exports
+  Helper.allSame
+
+-- files
+  0 Helper
+
+allSame : forall a. (Basics.Eq a) => (Array.Array a -> Basics.Bool)
+allSame =
+  \wit $w0 ->
+    \items ->
+      let
+        $m0 =
+          app
+            Array.popFirst
+            items
+      in
+        case
+          $m0
+        of
+          Maybe.Nothing#1 ->
+            Basics.True#0
+          (Maybe.Just#0 _) ->
+            case
+              $m0
+            of
+              (Maybe.Just#0 { first = first, rest = rest }) ->
+                app
+                  Array.all
+                  \item ->
+                    app
+                      access .eq
+                        $w0
+                      item
+                      first
+                  rest
+
+
+
+allSame$s0 : (Array.Array { x : Basics.Int, y : Basics.Int } -> Basics.Bool)
+allSame$s0 =
+  \items ->
+    let
+      $m1 =
+        app
+          Array.popFirst
+          items
+    in
+      case
+        $m1
+      of
+        Maybe.Nothing#1 ->
+          Basics.True#0
+        (Maybe.Just#0 _) ->
+          case
+            $m1
+          of
+            (Maybe.Just#0 { first = first, rest = rest }) ->
+              app
+                Array.all
+                \item ->
+                  app
+                    access .eq
+                      record
+                        .eq =
+                          \$el, $er ->
+                            let
+                              $m0 =
+                                app
+                                  Basics.$i$Eq$Int$eq
+                                  access .x
+                                    $el
+                                  access .x
+                                    $er
+                            in
+                              case
+                                $m0
+                              of
+                                Basics.True#0 ->
+                                  app
+                                    Basics.$i$Eq$Int$eq
+                                    access .y
+                                      $el
+                                    access .y
+                                      $er
+                                Basics.False#1 ->
+                                  Basics.False#1
+
+                    item
+                    first
+                rest
+
+
+

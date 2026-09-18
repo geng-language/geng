@@ -1,0 +1,499 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+ed25519Short : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+ed25519Short =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.importEd25519PublicKeyFromRaw
+          context
+          app
+            Bytes.fromString
+            "short"
+        app
+          Task.map
+          \$0 ->
+            "imports"
+      app
+        Task.onError
+        \e ->
+          app
+            Task.succeed
+            case
+              e
+            of
+              Crypto.ImportEd25519KeyError#0 ->
+                "ImportEd25519KeyError"
+              Crypto.ImportEd25519KeyNotSupported#1 ->
+                "ImportEd25519KeyNotSupported"
+
+
+hexDigit : (Basics.Int -> String.String)
+hexDigit =
+  \n ->
+    app
+      String.slice
+      n
+      app
+        Basics.$i$Num$Int$add
+        n
+        1i32
+      "0123456789abcdef"
+
+hex : (Bytes.Bytes -> String.String)
+hex =
+  \bytes ->
+    app
+      Basics.apR
+      app
+        Bytes.Decode.decode
+        app
+          Bytes.Decode.loop
+          record
+            .acc =
+              ""
+            .left =
+              app
+                Bytes.length
+                bytes
+          \$0 ->
+            case
+              $0
+            of
+              { acc = acc, left = left } ->
+                let
+                  $m0 =
+                    app
+                      Basics.$i$Eq$Int$eq
+                      left
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      app
+                        Bytes.Decode.succeed
+                        Bytes.Decode.Done#1
+                          acc
+                    Basics.False#1 ->
+                      app
+                        Basics.apR
+                        Bytes.Decode.unsignedInt8
+                        app
+                          Bytes.Decode.map
+                          \n ->
+                            Bytes.Decode.Loop#0
+                              record
+                                .acc =
+                                  app
+                                    String.$i$Appendable$String$append
+                                    acc
+                                    app
+                                      String.$i$Appendable$String$append
+                                      app
+                                        Case.hexDigit
+                                        app
+                                          Basics.$i$Integral$Int$idiv
+                                          n
+                                          16i32
+                                      app
+                                        Case.hexDigit
+                                        app
+                                          Basics.$i$Num$Int$sub
+                                          n
+                                          app
+                                            Basics.$i$Num$Int$mul
+                                            app
+                                              Basics.$i$Integral$Int$idiv
+                                              n
+                                              16i32
+                                            16i32
+                                .left =
+                                  app
+                                    Basics.$i$Num$Int$sub
+                                    left
+                                    1i32
+
+
+        bytes
+      app
+        Maybe.withDefault
+        "?"
+
+hexValue : (String.String -> Basics.Int)
+hexValue =
+  \digit ->
+    app
+      Basics.apR
+      app
+        String.firstIndexOf
+        digit
+        "0123456789abcdef"
+      app
+        Maybe.withDefault
+        0i32
+
+fromHex : (Basics.Int, String.String -> Bytes.Bytes)
+fromHex =
+  \count, digits ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Array.range
+            0i32
+            app
+              Basics.$i$Num$Int$sub
+              count
+              1i32
+          app
+            Array.map
+            \i ->
+              app
+                Bytes.Encode.unsignedInt8
+                app
+                  Basics.$i$Num$Int$add
+                  app
+                    Basics.$i$Num$Int$mul
+                    app
+                      Case.hexValue
+                      app
+                        String.slice
+                        app
+                          Basics.$i$Num$Int$mul
+                          2i32
+                          i
+                        app
+                          Basics.$i$Num$Int$add
+                          app
+                            Basics.$i$Num$Int$mul
+                            2i32
+                            i
+                          1i32
+                        digits
+                    16i32
+                  app
+                    Case.hexValue
+                    app
+                      String.slice
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          2i32
+                          i
+                        1i32
+                      app
+                        Basics.$i$Num$Int$add
+                        app
+                          Basics.$i$Num$Int$mul
+                          2i32
+                          i
+                        2i32
+                      digits
+        Bytes.Encode.sequence
+      Bytes.Encode.encode
+
+ed25519 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+ed25519 =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Crypto.importEd25519PrivateKeyFromPkcs8
+            context
+            Crypto.CanBeExtracted#0
+            app
+              Case.fromHex
+              48i32
+              app
+                String.$i$Appendable$String$append
+                "302e020100300506032b657004220420"
+                "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"
+          app
+            Task.mapError
+            \$0 ->
+              "import the private key"
+        app
+          Task.andThen
+          \key ->
+            app
+              Crypto.signWithEd25519
+              key
+              Bytes.empty
+      app
+        Task.andThen
+        \signature ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Crypto.importEd25519PublicKeyFromRaw
+                  context
+                  app
+                    Case.fromHex
+                    32i32
+                    "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a"
+                app
+                  Task.mapError
+                  \$0 ->
+                    "import the public key"
+              app
+                Task.andThen
+                \public ->
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Crypto.verifyWithEd25519
+                        public
+                        signature
+                        Bytes.empty
+                      app
+                        Task.map
+                        \$0 ->
+                          "verifies"
+                    app
+                      Task.onError
+                      \$0 ->
+                        app
+                          Task.succeed
+                          "does not verify"
+            app
+              Task.map
+              \verified ->
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Case.hex
+                    signature
+                  app
+                    String.$i$Appendable$String$append
+                    ", "
+                    verified
+
+pbkdf2Error : (Crypto.Pbkdf2DeriveBitsError -> String.String)
+pbkdf2Error =
+  \e ->
+    case
+      e
+    of
+      Crypto.Pbkdf2DeriveBitsErrorSaltTooShort#0 ->
+        "Pbkdf2DeriveBitsErrorSaltTooShort"
+      Crypto.Pbkdf2DeriveBitsErrorIterationsInvalid#1 ->
+        "Pbkdf2DeriveBitsErrorIterationsInvalid"
+      Crypto.Pbkdf2DeriveBitsErrorInvalidLength#2 ->
+        "Pbkdf2DeriveBitsErrorInvalidLength"
+      Crypto.Pbkdf2DeriveBitsError#3 ->
+        "Pbkdf2DeriveBitsError"
+
+
+pbkdf2 : (Crypto.SecureContext -> Task.Internal.Task String.String String.String)
+pbkdf2 =
+  \context ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Crypto.importPbkdf2KeyFromRaw
+          context
+          app
+            Bytes.fromString
+            "password"
+        app
+          Task.mapError
+          \$0 ->
+            "import"
+      app
+        Task.andThen
+        \key ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Crypto.deriveBitsWithPbkdf2
+                record
+                  .hash =
+                    Crypto.Sha256#0
+                  .iterations =
+                    600000i32
+                  .salt =
+                    app
+                      Bytes.fromString
+                      "0123456789abcdef"
+                Maybe.Just#0
+                  128i32
+                key
+              app
+                Task.mapError
+                Case.pbkdf2Error
+            app
+              Task.andThen
+              \bits ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      app
+                        Crypto.deriveBitsWithPbkdf2
+                        record
+                          .hash =
+                            Crypto.Sha256#0
+                          .iterations =
+                            1000i32
+                          .salt =
+                            app
+                              Bytes.fromString
+                              "0123456789abcdef"
+                        Maybe.Nothing#1
+                        key
+                      app
+                        Task.map
+                        \$0 ->
+                          "derived"
+                    app
+                      Task.onError
+                      \e ->
+                        app
+                          Task.succeed
+                          app
+                            Case.pbkdf2Error
+                            e
+                  app
+                    Task.map
+                    \few ->
+                      app
+                        String.$i$Appendable$String$append
+                        "600000 iterations: "
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            Case.hex
+                            bits
+                          app
+                            String.$i$Appendable$String$append
+                            ", 1000 iterations: "
+                            few
+
+row : (String.String, Task.Internal.Task String.String String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, task ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        task
+        app
+          Task.map
+          \answer ->
+            app
+              String.$i$Appendable$String$append
+              name
+              app
+                String.$i$Appendable$String$append
+                ": "
+                answer
+      app
+        Task.onError
+        \err ->
+          app
+            Task.succeed
+            app
+              String.$i$Appendable$String$append
+              name
+              app
+                String.$i$Appendable$String$append
+                ": fails, "
+                err
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          Crypto.getSecureContext
+          app
+            Task.andThen
+            \context ->
+              app
+                Task.succeed
+                array
+                  app
+                    Case.row
+                    "Ed25519, RFC 8032 test 1"
+                    app
+                      Case.ed25519
+                      context
+                  app
+                    Case.row
+                    "Ed25519, a short public key"
+                    app
+                      Case.ed25519Short
+                      context
+                  app
+                    Case.row
+                    "PBKDF2-SHA-256"
+                    app
+                      Case.pbkdf2
+                      context
+        app
+          Task.onError
+          \$0 ->
+            app
+              Task.succeed
+              array
+                app
+                  Task.succeed
+                  "no secure context"
+      app
+        Task.andThen
+        \tasks ->
+          app
+            Array.foldl
+            \task, acc ->
+              app
+                Basics.apR
+                acc
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Basics.apR
+                      task
+                      app
+                        Task.andThen
+                        write
+            app
+              Task.succeed
+              record
+            tasks
+

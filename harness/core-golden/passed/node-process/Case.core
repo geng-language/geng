@@ -1,0 +1,145 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Basics.apR
+                app
+                  Basics.apR
+                  Node.getPlatform
+                  app
+                    Task.andThen
+                    \platform ->
+                      app
+                        write
+                        app
+                          String.$i$Appendable$String$append
+                          "platform is named: "
+                          case
+                            platform
+                          of
+                            (Node.UnknownPlatform#7 _) ->
+                              "False"
+                            _ ->
+                              "True"
+
+                app
+                  Task.andThen
+                  \$0 ->
+                    Node.getCpuArchitecture
+              app
+                Task.andThen
+                \arch ->
+                  app
+                    write
+                    app
+                      String.$i$Appendable$String$append
+                      "architecture is named: "
+                      case
+                        arch
+                      of
+                        (Node.UnknownArchitecture#10 _) ->
+                          "False"
+                        _ ->
+                          "True"
+
+            app
+              Task.andThen
+              \$0 ->
+                Node.getEnvironmentVariables
+          app
+            Task.andThen
+            \env ->
+              app
+                Basics.apR
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "environment is empty: "
+                    let
+                      $m0 =
+                        app
+                          Dict.isEmpty
+                          env
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          "True"
+                        Basics.False#1 ->
+                          "False"
+
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      write
+                      app
+                        String.$i$Appendable$String$append
+                        "PATH holds a directory: "
+                        let
+                          $m2 =
+                            app
+                              Dict.get$s1
+                              "PATH"
+                              env
+                        in
+                          case
+                            $m2
+                          of
+                            (Maybe.Just#0 _) ->
+                              case
+                                $m2
+                              of
+                                (Maybe.Just#0 path) ->
+                                  let
+                                    $m1 =
+                                      app
+                                        String.contains
+                                        "/"
+                                        path
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        "True"
+                                      Basics.False#1 ->
+                                        "False"
+
+
+                            Maybe.Nothing#1 ->
+                              "no PATH"
+
+        app
+          Task.andThen
+          \$0 ->
+            app
+              Node.setExitCode
+              0i32
+      app
+        Task.andThen
+        \$0 ->
+          app
+            write
+            "exit code set"
+

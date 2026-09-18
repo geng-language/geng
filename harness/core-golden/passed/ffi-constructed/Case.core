@@ -1,0 +1,355 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+data Case.Entry
+  | 0 Case.File { name : String.String, size : Basics.Int64 }
+  | 1 Case.Missing String.String
+
+
+derived instance Basics.Eq Case.Entry
+  eq =
+    Case.$i$Eq$Entry$eq
+
+derived instance Basics.Ord Case.Entry
+  compare =
+    Case.$i$Ord$Entry$compare
+
+derived instance Inspect.Inspect Case.Entry
+  inspect =
+    Case.$i$Inspect$Entry$inspect
+
+
+extern pure lookupWith : ((String.String, Basics.Int64 -> entry), (String.String -> entry), String.String -> entry)
+  js "Constructed" "lookup"
+
+extern nowWith : ((Basics.Int64 -> posix) -> Task.Internal.Task x posix)
+  js "Constructed" "nowWith"
+
+
+$i$Eq$Entry$eq : (Case.Entry, Case.Entry -> Basics.Bool)
+$i$Eq$Entry$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.File#0 _) ->
+        case
+          $0
+        of
+          (Case.File#0 $l0) ->
+            case
+              $1
+            of
+              (Case.File#0 _) ->
+                case
+                  $1
+                of
+                  (Case.File#0 $r0) ->
+                    let
+                      $m0 =
+                        app
+                          String.$i$Eq$String$eq
+                          access .name
+                            $l0
+                          access .name
+                            $r0
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            Basics.$i$Eq$Int64$eq
+                            access .size
+                              $l0
+                            access .size
+                              $r0
+                        Basics.False#1 ->
+                          Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.Missing#1 _) ->
+        case
+          $0
+        of
+          (Case.Missing#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Missing#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Missing#1 $r0) ->
+                    app
+                      String.$i$Eq$String$eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Entry : { eq : (Case.Entry, Case.Entry -> Basics.Bool) }
+$i$Eq$Entry =
+  record
+    .eq =
+      Case.$i$Eq$Entry$eq
+
+$i$Inspect$Entry$inspect : (Case.Entry -> String.String)
+$i$Inspect$Entry$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.File#0 _) ->
+        case
+          $0
+        of
+          (Case.File#0 $c0) ->
+            app
+              Inspect.ctor
+              "File"
+              array
+                app
+                  Inspect.arg
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "name"
+                        .value =
+                          app
+                            Inspect.$i$Inspect$String$inspect
+                            access .name
+                              $c0
+                      record
+                        .name =
+                          "size"
+                        .value =
+                          app
+                            Inspect.$i$Inspect$Int64$inspect
+                            access .size
+                              $c0
+
+      (Case.Missing#1 _) ->
+        case
+          $0
+        of
+          (Case.Missing#1 $c0) ->
+            app
+              Inspect.ctor
+              "Missing"
+              array
+                app
+                  Inspect.arg
+                  app
+                    Inspect.$i$Inspect$String$inspect
+                    $c0
+
+
+
+$i$Inspect$Entry : { inspect : (Case.Entry -> String.String) }
+$i$Inspect$Entry =
+  record
+    .inspect =
+      Case.$i$Inspect$Entry$inspect
+
+$i$Ord$Entry$compare : (Case.Entry, Case.Entry -> Basics.Order)
+$i$Ord$Entry$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.File#0 _) ->
+        case
+          $0
+        of
+          (Case.File#0 $l0) ->
+            case
+              $1
+            of
+              (Case.File#0 _) ->
+                case
+                  $1
+                of
+                  (Case.File#0 $r0) ->
+                    let
+                      $m0 =
+                        app
+                          String.$i$Ord$String$compare
+                          access .name
+                            $l0
+                          access .name
+                            $r0
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.EQ#1 ->
+                          app
+                            Basics.$i$Ord$Int64$compare
+                            access .size
+                              $l0
+                            access .size
+                              $r0
+                        _ ->
+                          case
+                            $m0
+                          of
+                            $o ->
+                              $o
+
+
+
+              _ ->
+                Basics.LT#0
+
+
+      (Case.Missing#1 _) ->
+        case
+          $0
+        of
+          (Case.Missing#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Missing#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Missing#1 $r0) ->
+                    app
+                      String.$i$Ord$String$compare
+                      $l0
+                      $r0
+
+              (Case.File#0 _) ->
+                case
+                  $1
+                of
+                  (Case.File#0 $_0) ->
+                    Basics.GT#2
+
+
+
+
+
+$i$Ord$Entry : { compare : (Case.Entry, Case.Entry -> Basics.Order) }
+$i$Ord$Entry =
+  record
+    .compare =
+      Case.$i$Ord$Entry$compare
+
+describe : (Case.Entry -> String.String)
+describe =
+  \entry ->
+    case
+      entry
+    of
+      (Case.File#0 _) ->
+        case
+          entry
+        of
+          (Case.File#0 { name = name, size = size }) ->
+            app
+              String.$i$Appendable$String$append
+              "a file named "
+              app
+                String.$i$Appendable$String$append
+                name
+                app
+                  String.$i$Appendable$String$append
+                  " of "
+                  app
+                    String.$i$Appendable$String$append
+                    app
+                      Inspect.$i$Inspect$Int64$inspect
+                      size
+                    " bytes"
+
+      (Case.Missing#1 _) ->
+        case
+          entry
+        of
+          (Case.Missing#1 name) ->
+            app
+              String.$i$Appendable$String$append
+              "nothing named "
+              name
+
+
+
+lookup : (String.String -> Case.Entry)
+lookup =
+  app
+    Case.lookupWith
+    \name, size ->
+      Case.File#0
+        record
+          .name =
+            name
+          .size =
+            size
+    \$0 ->
+      Case.Missing#1
+        $0
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          app
+            write
+            app
+              Case.describe
+              app
+                Case.lookup
+                "here"
+          app
+            Task.andThen
+            \$0 ->
+              app
+                write
+                app
+                  Case.describe
+                  app
+                    Case.lookup
+                    "gone"
+        app
+          Task.andThen
+          \$0 ->
+            app
+              Case.nowWith
+              Time.millisToPosix
+      app
+        Task.andThen
+        \posix ->
+          app
+            write
+            app
+              String.$i$Appendable$String$append
+              "now: "
+              app
+                Inspect.$i$Inspect$Int64$inspect
+                app
+                  Time.posixToMillis
+                  posix
+

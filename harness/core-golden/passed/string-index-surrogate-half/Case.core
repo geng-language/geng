@@ -1,0 +1,248 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+clef : String.String
+clef =
+  "𝄞ab"
+
+fromJson : (String.String -> String.String)
+fromJson =
+  \escape ->
+    let
+      $m0 =
+        app
+          Json.Decode.decodeString
+          Json.Decode.string
+          app
+            String.$i$Appendable$String$append
+            """
+            app
+              String.$i$Appendable$String$append
+              escape
+              """
+    in
+      case
+        $m0
+      of
+        (Result.Ok#0 _) ->
+          case
+            $m0
+          of
+            (Result.Ok#0 s) ->
+              s
+
+        (Result.Err#1 _) ->
+          "did not decode"
+
+
+leadHalf : String.String
+leadHalf =
+  app
+    Case.fromJson
+    "\uD834"
+
+showBool : (Basics.Bool -> String.String)
+showBool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+showIndex : (Maybe.Maybe Basics.Int -> String.String)
+showIndex =
+  \m ->
+    case
+      m
+    of
+      (Maybe.Just#0 _) ->
+        case
+          m
+        of
+          (Maybe.Just#0 n) ->
+            app
+              String.$i$Appendable$String$append
+              "Just "
+              app
+                String.fromInt
+                n
+
+      Maybe.Nothing#1 ->
+        "Nothing"
+
+
+trailHalf : String.String
+trailHalf =
+  app
+    Case.fromJson
+    "\uDD1E"
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "the halves put together are the clef"
+      .value =
+        app
+          Case.showBool
+          app
+            String.$i$Eq$String$eq
+            app
+              String.$i$Appendable$String$append
+              Case.leadHalf
+              Case.trailHalf
+            "𝄞"
+    record
+      .name =
+        "the lead half, as codepoints"
+      .value =
+        app
+          String.join
+          ","
+          app
+            String.foldl
+            \c, acc ->
+              app
+                Array.pushLast
+                app
+                  String.fromInt
+                  app
+                    Char.toCode
+                    c
+                acc
+            array
+            Case.leadHalf
+    record
+      .name =
+        "firstIndexOf the trail half"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.firstIndexOf
+            Case.trailHalf
+            Case.clef
+    record
+      .name =
+        "firstIndexOf the lead half"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.firstIndexOf
+            Case.leadHalf
+            Case.clef
+    record
+      .name =
+        "lastIndexOf the trail half"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.lastIndexOf
+            Case.trailHalf
+            Case.clef
+    record
+      .name =
+        "indices of the trail half"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            app
+              String.indices
+              Case.trailHalf
+              Case.clef
+    record
+      .name =
+        "contains the trail half"
+      .value =
+        app
+          Case.showBool
+          app
+            String.contains
+            Case.trailHalf
+            Case.clef
+    record
+      .name =
+        "startsWith the lead half"
+      .value =
+        app
+          Case.showBool
+          app
+            String.startsWith
+            Case.leadHalf
+            Case.clef
+    record
+      .name =
+        "endsWith the trail half"
+      .value =
+        app
+          Case.showBool
+          app
+            String.endsWith
+            Case.trailHalf
+            "𝄞"
+    record
+      .name =
+        "firstIndexOf the whole character"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.firstIndexOf
+            "𝄞"
+            Case.clef
+    record
+      .name =
+        "firstIndexOf b"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.firstIndexOf
+            "b"
+            Case.clef
+    record
+      .name =
+        "contains the whole character"
+      .value =
+        app
+          Case.showBool
+          app
+            String.contains
+            "𝄞"
+            Case.clef
+    record
+      .name =
+        "count of the trail half alone"
+      .value =
+        app
+          String.fromInt
+          app
+            String.count
+            Case.trailHalf
+    record
+      .name =
+        "firstIndexOf the trail half in itself"
+      .value =
+        app
+          Case.showIndex
+          app
+            String.firstIndexOf
+            Case.trailHalf
+            Case.trailHalf
+

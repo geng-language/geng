@@ -1,0 +1,106 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+describe : ({ host : String.String, port : Basics.Int } -> String.String)
+describe =
+  \$0 ->
+    case
+      $0
+    of
+      { host = host, port = port } ->
+        app
+          String.$i$Appendable$String$append
+          host
+          app
+            String.$i$Appendable$String$append
+            ":"
+            app
+              String.fromInt
+              port
+
+
+endpoint : { host : String.String, port : Basics.Int }
+endpoint =
+  record
+    .host =
+      "localhost"
+    .port =
+      443i32
+
+nextPort : (Basics.Int -> Basics.Int)
+nextPort =
+  \base ->
+    let
+      port =
+        app
+          Basics.$i$Num$Int$add
+          base
+          1i32
+    in
+      port
+
+withPort : (Basics.Int -> String.String)
+withPort =
+  \port ->
+    app
+      String.fromInt
+      port
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "a value another module exposes"
+      .value =
+        app
+          String.fromInt
+          Server.port
+    record
+      .name =
+        "an argument"
+      .value =
+        app
+          Case.withPort
+          9000i32
+    record
+      .name =
+        "a record field"
+      .value =
+        app
+          String.fromInt
+          access .port
+            Case.endpoint
+    record
+      .name =
+        "a record update"
+      .value =
+        app
+          String.fromInt
+          access .port
+            update
+              Case.endpoint
+              .port =
+                8443i32
+    record
+      .name =
+        "a record pattern"
+      .value =
+        app
+          Case.describe
+          Case.endpoint
+    record
+      .name =
+        "a let binding"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.nextPort
+            8080i32
+

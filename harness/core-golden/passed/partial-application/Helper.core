@@ -1,0 +1,242 @@
+module Helper
+
+-- exports
+  Helper.add2
+  Helper.add3
+  Helper.add4
+  Helper.add5
+  Helper.pair
+  Helper.tag
+
+-- files
+  0 Helper
+
+data Helper.Pair
+  | 0 Helper.Pair { a : Basics.Int, b : Basics.Int }
+
+
+derived instance Basics.Eq Helper.Pair
+  eq =
+    Helper.$i$Eq$Pair$eq
+
+derived instance Basics.Ord Helper.Pair
+  compare =
+    Helper.$i$Ord$Pair$compare
+
+derived instance Inspect.Inspect Helper.Pair
+  inspect =
+    Helper.$i$Inspect$Pair$inspect
+
+
+$i$Eq$Pair$eq : (Helper.Pair, Helper.Pair -> Basics.Bool)
+$i$Eq$Pair$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Pair#0 $r0) ->
+            let
+              $m0 =
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .a
+                    $l0
+                  access .a
+                    $r0
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    Basics.$i$Eq$Int$eq
+                    access .b
+                      $l0
+                    access .b
+                      $r0
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+$i$Eq$Pair : { eq : (Helper.Pair, Helper.Pair -> Basics.Bool) }
+$i$Eq$Pair =
+  record
+    .eq =
+      Helper.$i$Eq$Pair$eq
+
+$i$Inspect$Pair$inspect : (Helper.Pair -> String.String)
+$i$Inspect$Pair$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $c0) ->
+        app
+          Inspect.ctor
+          "Pair"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "a"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .a
+                          $c0
+                  record
+                    .name =
+                      "b"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .b
+                          $c0
+
+
+$i$Inspect$Pair : { inspect : (Helper.Pair -> String.String) }
+$i$Inspect$Pair =
+  record
+    .inspect =
+      Helper.$i$Inspect$Pair$inspect
+
+$i$Ord$Pair$compare : (Helper.Pair, Helper.Pair -> Basics.Order)
+$i$Ord$Pair$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Pair#0 $r0) ->
+            let
+              $m0 =
+                app
+                  Basics.$i$Ord$Int$compare
+                  access .a
+                    $l0
+                  access .a
+                    $r0
+            in
+              case
+                $m0
+              of
+                Basics.EQ#1 ->
+                  app
+                    Basics.$i$Ord$Int$compare
+                    access .b
+                      $l0
+                    access .b
+                      $r0
+                _ ->
+                  case
+                    $m0
+                  of
+                    $o ->
+                      $o
+
+
+
+
+
+$i$Ord$Pair : { compare : (Helper.Pair, Helper.Pair -> Basics.Order) }
+$i$Ord$Pair =
+  record
+    .compare =
+      Helper.$i$Ord$Pair$compare
+
+add2 : (Basics.Int, Basics.Int -> Basics.Int)
+add2 =
+  \a, b ->
+    app
+      Basics.$i$Num$Int$add
+      a
+      b
+
+add3 : (Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+add3 =
+  \a, b, c ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$add
+        a
+        b
+      c
+
+add4 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+add4 =
+  \a, b, c, d ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$add
+        app
+          Basics.$i$Num$Int$add
+          a
+          b
+        c
+      d
+
+add5 : (Basics.Int, Basics.Int, Basics.Int, Basics.Int, Basics.Int -> Basics.Int)
+add5 =
+  \a, b, c, d, e ->
+    app
+      Basics.$i$Num$Int$add
+      app
+        Basics.$i$Num$Int$add
+        app
+          Basics.$i$Num$Int$add
+          app
+            Basics.$i$Num$Int$add
+            a
+            b
+          c
+        d
+      e
+
+pair : (Basics.Int, Basics.Int -> Helper.Pair)
+pair =
+  \a ->
+    \b ->
+      Helper.Pair#0
+        record
+          .a =
+            a
+          .b =
+            b
+
+tag : (Helper.Pair -> String.String)
+tag =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 r) ->
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromInt
+            access .a
+              r
+          app
+            String.$i$Appendable$String$append
+            ":"
+            app
+              String.fromInt
+              access .b
+                r
+
+

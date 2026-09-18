@@ -1,0 +1,356 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Box a
+  | 0 Case.Box a
+
+data Case.Pair a b
+  | 0 Case.Pair { left : a, right : b }
+
+
+derived instance forall a. (Basics.Eq a) => Basics.Eq (Case.Box a)
+  eq =
+    Case.$i$Eq$Box$eq
+
+derived instance forall a b. (Basics.Eq a, Basics.Eq b) => Basics.Eq (Case.Pair a b)
+  eq =
+    Case.$i$Eq$Pair$eq
+
+
+$i$Eq$Box$eq : forall a. (Basics.Eq a) => (Case.Box a, Case.Box a -> Basics.Bool)
+$i$Eq$Box$eq =
+  \wit $w0 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Box#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Box#0 $r0) ->
+              app
+                access .eq
+                  $w0
+                $l0
+                $r0
+
+
+
+$i$Eq$Box : forall a. (Basics.Eq a) => { eq : (Case.Box a, Case.Box a -> Basics.Bool) }
+$i$Eq$Box =
+  \wit $w0 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Box$eq
+          $w0
+
+$i$Eq$Box$eq$s0 : (Case.Box Basics.Int, Case.Box Basics.Int -> Basics.Bool)
+$i$Eq$Box$eq$s0 =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Box#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Box#0 $r0) ->
+            app
+              Basics.$i$Eq$Int$eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Box$eq$s2 : (Case.Box String.String, Case.Box String.String -> Basics.Bool)
+$i$Eq$Box$eq$s2 =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Box#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Box#0 $r0) ->
+            app
+              String.$i$Eq$String$eq
+              $l0
+              $r0
+
+
+
+$i$Eq$Box$s0 : { eq : (Case.Box String.String, Case.Box String.String -> Basics.Bool) }
+$i$Eq$Box$s0 =
+  record
+    .eq =
+      Case.$i$Eq$Box$eq$s2
+
+$i$Eq$Box$eq$s1 : forall a. (Case.Box a, Case.Box a -> Basics.Bool)
+$i$Eq$Box$eq$s1 =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Box#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Box#0 $r0) ->
+            app
+              Case.$i$Eq$Box$eq$s2
+              $l0
+              $r0
+
+
+
+$i$Eq$Pair$eq : forall a b. (Basics.Eq a, Basics.Eq b) => (Case.Pair a b, Case.Pair a b -> Basics.Bool)
+$i$Eq$Pair$eq =
+  \wit $w1, $w2 ->
+    \$0, $1 ->
+      case
+        $0
+      of
+        (Case.Pair#0 $l0) ->
+          case
+            $1
+          of
+            (Case.Pair#0 $r0) ->
+              let
+                $m0 =
+                  app
+                    access .eq
+                      $w1
+                    access .left
+                      $l0
+                    access .left
+                      $r0
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    app
+                      access .eq
+                        $w2
+                      access .right
+                        $l0
+                      access .right
+                        $r0
+                  Basics.False#1 ->
+                    Basics.False#1
+
+
+
+
+$i$Eq$Pair : forall a b. (Basics.Eq a, Basics.Eq b) => { eq : (Case.Pair a b, Case.Pair a b -> Basics.Bool) }
+$i$Eq$Pair =
+  \wit $w0, $w1 ->
+    record
+      .eq =
+        witapp
+          Case.$i$Eq$Pair$eq
+          $w0
+          $w1
+
+$i$Eq$Pair$eq$s0 : (Case.Pair String.String Char.Char, Case.Pair String.String Char.Char -> Basics.Bool)
+$i$Eq$Pair$eq$s0 =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Pair#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Pair#0 $r0) ->
+            let
+              $m0 =
+                app
+                  String.$i$Eq$String$eq
+                  access .left
+                    $l0
+                  access .left
+                    $r0
+            in
+              case
+                $m0
+              of
+                Basics.True#0 ->
+                  app
+                    Char.$i$Eq$Char$eq
+                    access .right
+                      $l0
+                    access .right
+                      $r0
+                Basics.False#1 ->
+                  Basics.False#1
+
+
+
+
+box : (a -> Case.Box a)
+box =
+  \value ->
+    Case.Box#0
+      value
+
+pair : (a, b -> Case.Pair a b)
+pair =
+  \left, right ->
+    Case.Pair#0
+      record
+        .left =
+          left
+        .right =
+          right
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Box String, equal"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Box$eq$s2
+            app
+              Case.box
+              "x"
+            app
+              Case.box
+              "x"
+    record
+      .name =
+        "Box String, differing"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Box$eq$s2
+            app
+              Case.box
+              "x"
+            app
+              Case.box
+              "y"
+    record
+      .name =
+        "Box Int, equal"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Box$eq$s0
+            app
+              Case.box
+              3i32
+            app
+              Case.box
+              3i32
+    record
+      .name =
+        "nested, equal"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Box$eq$s1
+            app
+              Case.box
+              app
+                Case.box
+                "x"
+            app
+              Case.box
+              app
+                Case.box
+                "x"
+    record
+      .name =
+        "nested, differing"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Box$eq$s1
+            app
+              Case.box
+              app
+                Case.box
+                "x"
+            app
+              Case.box
+              app
+                Case.box
+                "y"
+    record
+      .name =
+        "two variables, equal"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Pair$eq$s0
+            app
+              Case.pair
+              "x"
+              char#99
+            app
+              Case.pair
+              "x"
+              char#99
+    record
+      .name =
+        "two variables, first differs"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Pair$eq$s0
+            app
+              Case.pair
+              "x"
+              char#99
+            app
+              Case.pair
+              "y"
+              char#99
+    record
+      .name =
+        "two variables, second differs"
+      .value =
+        app
+          Case.show
+          app
+            Case.$i$Eq$Pair$eq$s0
+            app
+              Case.pair
+              "x"
+              char#99
+            app
+              Case.pair
+              "x"
+              char#100
+

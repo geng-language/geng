@@ -1,0 +1,220 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      blocked =
+        app
+          Basics.apR
+          app
+            Process.sleep
+            5000.0f64
+          app
+            Task.onError
+            Basics.never
+    in
+      let
+        held =
+          \name, body ->
+            app
+              Task.bracket
+              app
+                Task.succeed
+                record
+              \$0 ->
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "released "
+                    name
+              \$0 ->
+                body
+      in
+        let
+          say =
+            \text ->
+              app
+                Basics.apR
+                app
+                  write
+                  text
+                app
+                  Task.onError
+                  Basics.never
+        in
+          let
+            caught =
+              \task ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      task
+                      app
+                        Task.map
+                        \$0 ->
+                          record
+                    app
+                      Task.onError
+                      \error ->
+                        app
+                          say
+                          app
+                            String.$i$Appendable$String$append
+                            "caught: "
+                            error
+                  app
+                    Task.onError
+                    Basics.never
+          in
+            let
+              section =
+                \name, task ->
+                  app
+                    Basics.apR
+                    app
+                      write
+                      app
+                        String.$i$Appendable$String$append
+                        "-- "
+                        name
+                    app
+                      Task.andThen
+                      \$0 ->
+                        task
+            in
+              let
+                uncancelled =
+                  app
+                    caught
+                    app
+                      Basics.apR
+                      app
+                        Task.concurrent
+                        array
+                          app
+                            held
+                            "the only child"
+                            app
+                              say
+                              "used"
+                      app
+                        Task.andThen
+                        \$0 ->
+                          app
+                            say
+                            "concurrent answered"
+              in
+                let
+                  yield =
+                    app
+                      Basics.apR
+                      app
+                        Process.sleep
+                        0.0f64
+                      app
+                        Task.onError
+                        Basics.never
+                in
+                  let
+                    cancelled =
+                      app
+                        caught
+                        app
+                          Task.concurrent
+                          array
+                            app
+                              Task.bracket
+                              app
+                                Task.succeed
+                                record
+                              \$0 ->
+                                app
+                                  Basics.apR
+                                  app
+                                    write
+                                    "released, first line"
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        write
+                                        "released, second line"
+                              \$0 ->
+                                blocked
+                            app
+                              Basics.apR
+                              yield
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    Task.fail
+                                    "the sibling's error"
+                  in
+                    let
+                      nested =
+                        app
+                          caught
+                          app
+                            Task.concurrent
+                            array
+                              app
+                                held
+                                "outer"
+                                app
+                                  Basics.apR
+                                  app
+                                    Task.concurrent
+                                    array
+                                      app
+                                        held
+                                        "inner"
+                                        blocked
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      record
+                              app
+                                Basics.apR
+                                yield
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Task.fail
+                                      "from the top"
+                    in
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            section
+                            "no cancellation"
+                            uncancelled
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                section
+                                "cancelled sibling"
+                                cancelled
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              section
+                              "nested scope"
+                              nested
+

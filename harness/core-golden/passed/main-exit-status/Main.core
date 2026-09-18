@@ -1,0 +1,37 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+main task
+
+
+extern leaveTimerOpen : Task.Internal.Task x {  }
+  js "Timer" "leave"
+
+
+main : Task.Internal.Task x {  }
+main =
+  app
+    Basics.apR
+    app
+      Basics.apR
+      app
+        Console.write
+        "before the timer
+"
+      app
+        Task.andThen
+        \$0 ->
+          Main.leaveTimerOpen
+    app
+      Task.andThen
+      \$0 ->
+        app
+          Console.write
+          "after the timer, and main completes
+"
+

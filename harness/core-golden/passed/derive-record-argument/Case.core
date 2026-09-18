@@ -1,0 +1,329 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+order : (Basics.Order -> String.String)
+order =
+  \o ->
+    case
+      o
+    of
+      Basics.LT#0 ->
+        "LT"
+      Basics.EQ#1 ->
+        "EQ"
+      Basics.GT#2 ->
+        "GT"
+
+
+yes : (Basics.Bool -> String.String)
+yes =
+  \answer ->
+    case
+      answer
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Maybe record, same"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Piece$eq
+            Helper.Break#1
+              record
+                .comment =
+                  Maybe.Just#0
+                    record
+                      .text =
+                        "a"
+                .newline =
+                  Basics.True#0
+            Helper.Break#1
+              record
+                .comment =
+                  Maybe.Just#0
+                    record
+                      .text =
+                        "a"
+                .newline =
+                  Basics.True#0
+    record
+      .name =
+        "Maybe record, different"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Piece$eq
+            Helper.Break#1
+              record
+                .comment =
+                  Maybe.Just#0
+                    record
+                      .text =
+                        "a"
+                .newline =
+                  Basics.True#0
+            Helper.Break#1
+              record
+                .comment =
+                  Maybe.Just#0
+                    record
+                      .text =
+                        "b"
+                .newline =
+                  Basics.True#0
+    record
+      .name =
+        "Maybe record, Nothing"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Piece$eq
+            Helper.Break#1
+              record
+                .comment =
+                  Maybe.Nothing#1
+                .newline =
+                  Basics.False#1
+            Helper.Break#1
+              record
+                .comment =
+                  Maybe.Just#0
+                    record
+                      .text =
+                        "a"
+                .newline =
+                  Basics.False#1
+    record
+      .name =
+        "Array of records, same"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Row$eq
+            Helper.Row#0
+              array
+                record
+                  .key =
+                    "k"
+                  .value =
+                    1i32
+            Helper.Row#0
+              array
+                record
+                  .key =
+                    "k"
+                  .value =
+                    1i32
+    record
+      .name =
+        "Array of records, different"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Row$eq
+            Helper.Row#0
+              array
+                record
+                  .key =
+                    "k"
+                  .value =
+                    1i32
+            Helper.Row#0
+              array
+                record
+                  .key =
+                    "k"
+                  .value =
+                    2i32
+    record
+      .name =
+        "nested, same"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Row$eq
+            Helper.Nested#1
+              Maybe.Just#0
+                record
+                  .outer =
+                    record
+                      .inner =
+                        3i32
+            Helper.Nested#1
+              Maybe.Just#0
+                record
+                  .outer =
+                    record
+                      .inner =
+                        3i32
+    record
+      .name =
+        "nested, different"
+      .value =
+        app
+          Case.yes
+          app
+            Helper.$i$Eq$Row$eq
+            Helper.Nested#1
+              Maybe.Just#0
+                record
+                  .outer =
+                    record
+                      .inner =
+                        3i32
+            Helper.Nested#1
+              Maybe.Just#0
+                record
+                  .outer =
+                    record
+                      .inner =
+                        4i32
+    record
+      .name =
+        "compare by record field"
+      .value =
+        app
+          Case.order
+          app
+            Helper.$i$Ord$Row$compare
+            Helper.Row#0
+              array
+                record
+                  .key =
+                    "k"
+                  .value =
+                    1i32
+            Helper.Row#0
+              array
+                record
+                  .key =
+                    "k"
+                  .value =
+                    2i32
+    record
+      .name =
+        "compare by field order"
+      .value =
+        app
+          Case.order
+          app
+            Helper.$i$Ord$Row$compare
+            Helper.Row#0
+              array
+                record
+                  .key =
+                    "b"
+                  .value =
+                    1i32
+            Helper.Row#0
+              array
+                record
+                  .key =
+                    "a"
+                  .value =
+                    2i32
+    record
+      .name =
+        "compare nested"
+      .value =
+        app
+          Case.order
+          app
+            Helper.$i$Ord$Row$compare
+            Helper.Nested#1
+              Maybe.Just#0
+                record
+                  .outer =
+                    record
+                      .inner =
+                        5i32
+            Helper.Nested#1
+              Maybe.Nothing#1
+    record
+      .name =
+        "inspect Maybe record"
+      .value =
+        app
+          Helper.$i$Inspect$Piece$inspect
+          Helper.Break#1
+            record
+              .comment =
+                Maybe.Just#0
+                  record
+                    .text =
+                      "a"
+              .newline =
+                Basics.True#0
+    record
+      .name =
+        "inspect Array of records"
+      .value =
+        app
+          Helper.$i$Inspect$Row$inspect
+          Helper.Row#0
+            array
+              record
+                .key =
+                  "k"
+                .value =
+                  1i32
+    record
+      .name =
+        "inspect nested"
+      .value =
+        app
+          Helper.$i$Inspect$Row$inspect
+          Helper.Nested#1
+            Maybe.Just#0
+              record
+                .outer =
+                  record
+                    .inner =
+                      3i32
+    record
+      .name =
+        "in an Array of its own"
+      .value =
+        app
+          Case.yes
+          app
+            Array.$i$Eq$Array$eq$s3
+            array
+              Helper.Spaces#0
+                " "
+              Helper.Break#1
+                record
+                  .comment =
+                    Maybe.Nothing#1
+                  .newline =
+                    Basics.True#0
+            array
+              Helper.Spaces#0
+                " "
+              Helper.Break#1
+                record
+                  .comment =
+                    Maybe.Nothing#1
+                  .newline =
+                    Basics.True#0
+

@@ -1,0 +1,196 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      blocked =
+        app
+          Basics.apR
+          app
+            Basics.apR
+            app
+              Process.sleep
+              5000.0f64
+            app
+              Task.onError
+              Basics.never
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Task.fail
+                "unreached: the block expired"
+    in
+      let
+        holding =
+          \name ->
+            app
+              Task.bracket
+              app
+                Task.succeed
+                record
+              \$0 ->
+                app
+                  write
+                  app
+                    String.$i$Appendable$String$append
+                    "released "
+                    name
+              \$0 ->
+                blocked
+      in
+        let
+          say =
+            \text ->
+              app
+                Basics.apR
+                app
+                  write
+                  text
+                app
+                  Task.onError
+                  Basics.never
+        in
+          let
+            caught =
+              \task ->
+                app
+                  Basics.apR
+                  app
+                    Basics.apR
+                    app
+                      Basics.apR
+                      task
+                      app
+                        Task.map
+                        \$0 ->
+                          record
+                    app
+                      Task.onError
+                      \error ->
+                        app
+                          say
+                          app
+                            String.$i$Appendable$String$append
+                            "caught: "
+                            error
+                  app
+                    Task.onError
+                    Basics.never
+          in
+            let
+              alone =
+                app
+                  caught
+                  app
+                    Task.race
+                    app
+                      say
+                      "the only task"
+                    array
+            in
+              let
+                section =
+                  \name, task ->
+                    app
+                      Basics.apR
+                      app
+                        write
+                        app
+                          String.$i$Appendable$String$append
+                          "-- "
+                          name
+                      app
+                        Task.andThen
+                        \$0 ->
+                          task
+              in
+                let
+                  yield =
+                    app
+                      Basics.apR
+                      app
+                        Process.sleep
+                        0.0f64
+                      app
+                        Task.onError
+                        Basics.never
+                in
+                  let
+                    deadlineWins =
+                      app
+                        caught
+                        app
+                          Task.race
+                          app
+                            holding
+                            "the work"
+                          array
+                            app
+                              Basics.apR
+                              yield
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    Task.fail
+                                    "the deadline"
+                  in
+                    let
+                      workWins =
+                        app
+                          caught
+                          app
+                            Basics.apR
+                            app
+                              Task.race
+                              app
+                                Basics.apR
+                                yield
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      say
+                                      "the work's answer"
+                              array
+                                app
+                                  holding
+                                  "the loser"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  say
+                                  "race answered"
+                    in
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          app
+                            section
+                            "the deadline wins"
+                            deadlineWins
+                          app
+                            Task.andThen
+                            \$0 ->
+                              app
+                                section
+                                "the work wins"
+                                workWins
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              section
+                              "one task"
+                              alone
+
