@@ -659,6 +659,19 @@ of it the `Bytes` cascade and the second parser.
 - `accept/prim-coverage` gains the four wraps; `accept/sized-integer-widths`
   does not move; `accept/inspect-format` gains four rows.
 
+***The brief is written, 2026-09-18*** (`m1b-narrow-int.md`), and it corrects
+this section in four places without reversing it. Item 3's four primitives are
+**eight**: `@prim` checks a declared type exactly, so the instances need the
+widening as well as the wrap, which is `Char`'s `char_to_i32`/`i32_to_char`
+shape (§NI2.1, §NI3). Item 4 holds, but `Compile.range` and
+`Literal.converted` are silent at a type they do not list, so both gain rows in
+the same commit (§NI2.2). Item 6's `Bytes.get` does not exist and `toArray` is
+private; the bug class is the encoders', and the cascade is about a dozen lines
+in four packages plus fourteen corpus cases, five of which lose their stock
+oracle (§NI2.3). Item 8's "range check" is F3's mask (§NI2.4). And the second
+parser reads `42i640` as `42i64 0`, a D86 defect already present at the
+existing suffixes, fixed with the new ones (§NI2.5).
+
 ---
 
 ## Still open in O2

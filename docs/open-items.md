@@ -4531,6 +4531,11 @@ The next session starts here.
 - [ ] **D342, narrow integer types** (`arithmetic.md` A12): the brief
       `docs/m1b-narrow-int.md` first, then the build, before the BEAM backend
       writes its primitive table.
+      *The brief is written, 2026-09-18: eight primitives rather than four,
+      `Bytes`' cascade a dozen lines, F3's mask rather than a range check, and
+      a second-parser defect (`42i640` formats to `42i64 0`) fixed with the
+      suffixes. §NI6 has five questions with leanings and §NI7 the three
+      steps.*
 - [ ] **Two questions added to the BEAM survey** (below): D263 on the BEAM
       (X23), and which sections of `gren-beam/prototype.md` are struck before
       it is read (X24).
