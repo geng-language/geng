@@ -4032,6 +4032,28 @@ referenced rather than repeated.
       proposed fix (`gilramir/gren-compiler-common` d72f04f, not on `geng`)
       changes only that call site, so it would not fix this one. #11 would
       benefit from this twelve-line example, which is for Gilbert to post.
+- [ ] **`Int64` as a lo/hi pair on JavaScript wants a program that notices**
+      (`representation.md` R2.1, D329, 2026-09-17). D74 keeps `BigInt`, and
+      D329 amended *why*: the ground it was rejected on — that it is "an object
+      every FFI call has to marshal" — was measured and does not hold, and
+      neither does the unexamined assumption under `js_int64.js`, whose loops
+      never let the value escape. Made to
+      escape, the pair is 3.5× on an `Array` of a million, 1.4× in a record
+      field and 2.8× on equality; the shipped libraries declare twelve 64-bit
+      FFI crossings and every one is a syscall or a timer; and on F3's common
+      inbound path, a host `number`, the pair is *cheaper* than `BigInt`
+      (9.7 ns against 17.2). What holds the decision now is that **nothing measured
+      notices**: protobuf varints showed no difference at all (§Q4), `Time` is
+      cold, and the workloads where the pair wins 3–6× are the LCGs and hashing
+      D2 gave `Int` and `UInt32` for. **What would move it is a profile of a
+      real Geng program with `Int64` arithmetic at the top**, and that program
+      does not exist here. Taking it would amend F2's "marshalling is the
+      identity" and F3's inbound table, rewrite `Prim.hs`'s twenty-five 64-bit
+      cases into emitted helpers, and move the recordings of the four
+      `accept/ffi-*` cases that pin the boundary. It is not the answer to float
+      printing: the same pair is 18.0 ns against `BigInt`'s 78.4 on Ryu's
+      `umul128`, perhaps 3–4× on `String.fromFloat`, where D328 is 7×.
+      `bench/int64-escape.js` is the measurement.
 - [ ] **`String.fromFloat` is about 40 times slower than `Number::toString`
       on JavaScript** (`m1b-json.md` §O4, 2026-09-15). 3.2 µs a float against
       75 ns, measured over 4 million floats in `bench/json`. The time is in

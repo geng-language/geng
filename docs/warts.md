@@ -40,7 +40,7 @@ The ranked list first; the detail follows.
 | # | what | latest measurement | against | record | status |
 |---|---|---|---|---|---|
 | 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns | host `Number::toString` | `m1b-ryu.md` §Y16, `m1b-json.md` §O4, D328 | **decided, not built** |
-| 2 | `Int64` and `UInt64` arithmetic, as `BigInt` | **2.2×** on timestamp-shaped code; **22–33×** in tight loops | stock's float64, which is wrong past 2^53 | `representation.md` R2.1, D74 | accepted |
+| 2 | `Int64` and `UInt64` arithmetic, as `BigInt` | **2.2×** on timestamp-shaped code; **22–33×** in tight loops | stock's float64, which is wrong past 2^53 | `representation.md` R2.1, D74, D329 | accepted, on new grounds |
 | 3 | sorting already-sorted input; `sortBy` | **5.85×**; **6.48×** | old kernel (TimSort) | `m1b-arr-prim.md` §AR16.2, D238 | accepted |
 | 4 | every `Int` comparison is a kernel call | bypassing it took a JSON parse from 1,058 to 700 ms | `i32_lt` written directly | `m1b-json.md` §O12.6 | open, no decision |
 | 5 | Unicode string functions: `trim`, `words`, `toUpper` | **10–20×** | host | `m1b-str.md` §T16.2–§T19.3, U2 | accepted |
@@ -105,6 +105,19 @@ best of 5, in ns per iteration (`representation.md` R2.1):
 
 - **Accepted as** "20–30× on arithmetic-dominated `Int64` loops". A later switch
   to a lo/hi pair is allowed.
+- **Why it is accepted changed on 2026-09-17 (D329), though the answer did
+  not.** R2.1 rejected the pair because it is "an object every FFI call has to
+  marshal", over numbers whose loops never let the value escape.
+  Measured, neither holds: forced to escape — into an `Array` of a million,
+  into a record field, into an equality — the pair is 3.5×, 1.4× and 2.8×
+  `BigInt`; the shipped libraries declare **twelve** 64-bit FFI crossings and
+  every one is a syscall or a timer; and on F3's common inbound path, a host
+  `number`, the pair is *cheaper* than what we do now (9.7 ns against 17.2).
+  What holds the decision now is that **nothing measured notices** — protobuf
+  varints showed no difference at all, and the loops where the pair wins are
+  what `Int` and `UInt32` are for. A profile of a real program with `Int64`
+  arithmetic at the top would move it (`bench/int64-escape.js`,
+  `open-items.md`).
 - **Not everything pays.** Decoding every protobuf varint as a `BigInt` made no
   measurable difference (10,973 against 10,880 ms, `m1b-protobuf.md` §Q4).
 - **It spreads** into float printing (§1.1), float `Bytes` (§1.7) and

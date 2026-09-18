@@ -95,7 +95,7 @@ handle — `prototype.md` §3.3's ambiguity reintroduced on purpose).
 Custom-type constructors are tagged tuples on the BEAM regardless. That is
 idiomatic Erlang and only records were ever in question.
 
-### R2.1 · Scalars, and `Int64` on JS — **DECIDED (D74)**
+### R2.1 · Scalars, and `Int64` on JS — **DECIDED (D74)**, amended (D329)
 
 | | JS | BEAM | native |
 |---|---|---|---|
@@ -142,6 +142,85 @@ Rejected: float64 (D30 already showed it returning wrong answers, and above
 2^53 an `Int64` is wrong by construction); the lo/hi pair (above); `number`
 below 2^53 with `BigInt` above (two representations for one type, and
 whichever one a value has becomes observable at every FFI crossing).
+
+**Amended 2026-09-17 by D329: the decision stands and the argument above does
+not.** Asked whether the internal representation could be a pair with `BigInt`
+only at the boundary — which is the escape hatch two paragraphs up, not a
+reopening — the two claims the pair was rejected on were measured, and neither
+survived. `bench/int64-escape.js`, 1,000,000 iterations, best of seven, node
+22.19.0.
+
+*First, a gap in the measurement rather than a claim R2.1 made.*
+`js_int64.js`'s loops keep the 64-bit value in a local that never escapes, so
+V8's escape analysis may delete the pair's allocation and the numbers R2.1 chose
+from would flatter it — and a Geng `Int64` escapes constantly, into record
+fields, into an `Array Int64`, through any call the specializer did not inline.
+Made to exist:
+
+| the value | `BigInt` | lo/hi pair | |
+|---|---|---|---|
+| accumulated into an `Array` and folded back, a million live | 53.6 ns | **15.1** | 3.5× |
+| in a record field rebuilt each step | 11.7 | **8.3** | 1.4× |
+| compared, over values built before the clock starts | 6.0 | **2.2** | 2.8× |
+
+The pair wins where it was thought to lose. (A first cut of that table said the
+opposite, with `BigInt(i)` conversions inside the timed loops; the file says so,
+because the answer turned on it.)
+
+*Second: "an object every FFI call has to marshal".* Both halves are smaller
+than the sentence. **The shipped libraries declare twelve 64-bit crossings**,
+counted over all 1,306 `.geng` files in the tree — `FileSystem`'s stat, lstat
+and fstat, utimes, lutimes and futimes, truncate and ftruncate, read- and
+write-from-offset, and `core`'s `Time.nowWith` and `Time.everyWith` — and every
+one is a syscall or a timer. (Thirteen more are in `corpus/`, which is a cost
+rather than a comfort: `accept/ffi-roundtrip`, `ffi-normalization`,
+`ffi-constructed` and `ffi-task-shapes` are the cases that pin F2 and F3, and
+every one of their recordings would move.) And the marshalling costs:
+
+| | ns |
+|---|---|
+| pair → `BigInt`, outbound | 4.2 |
+| `BigInt` → pair, inbound | 34.2 |
+| host `number` → `BigInt`, **which is what happens today** | 17.2 |
+| host `number` → pair | **9.7** |
+
+The last two rows are the ones that matter, because F3 says the inbound value
+*is* a `number` — "that is what `Date.now()` and every other JS API hands
+back". On the common path the pair is cheaper than the representation we have.
+The 34 ns is for a host that really hands back a `BigInt`, next to an
+`fs.stat`.
+
+**What survives of the rejection**, and it is not nothing:
+
+- **F2's headline stops being true.** "On JS and the BEAM the representation is
+  shared, so marshalling is the identity" is the load-bearing sentence of the
+  FFI design; it would become "identity except `Int64` and `UInt64` on JS", with
+  a conversion row added to F3's inbound table. D9 permits it. It is still an
+  amendment to a decided section and not merely an implementation change.
+- **User FFI, not the libraries' twelve, is the real surface**: `BigInt64Array`,
+  `DataView.getBigInt64`, `process.hrtime.bigint()`, WebCrypto, a database
+  driver. All cold, all now paying 34 ns they did not.
+- **The compiler bill.** `Generate/CoreJS/Prim.hs`'s `bigint` is about
+  twenty-five one-line cases mapping onto JS operators. A pair needs
+  multi-statement sequences with temporaries, so emitted runtime helpers — the
+  shape `m1b-source.md` §SO24 already uses, under D254's rule that an emitted
+  helper may not name a Geng value — and then literals, `inspect`, `Eq`, `Ord`,
+  `Bytes`' codecs, `Json` and protobuf all touch a 64-bit value.
+
+**So what the decision is held on has changed.** It was held on the FFI
+boundary. It is held now on **nothing measured noticing**: the one real program
+that was tried — decoding every protobuf varint as a `BigInt` — showed no
+difference at all (10,973 ms against 10,880, `m1b-protobuf.md` §Q4); `Time`
+arithmetic is cold; and the workloads where the pair wins by 3–6× are LCGs and
+hashing, which is exactly the code D2 gave `Int` and `UInt32` for. **What would
+move it is a profile of a real Geng program with `Int64` arithmetic at the top
+of it**, and that program does not exist here yet. It is registered in
+`open-items.md`.
+
+It is also **not the answer to float printing**, which is the question that led
+here: §Y16 measured this same pair at 18.0 ns against `BigInt`'s 78.4 for
+Ryu's `umul128`, which would be perhaps 3–4× on `String.fromFloat`, where D328's
+primitive is 7× and is decided (`m1b-ryu.md` §Y16.3).
 
 ## R3 · Extensible records under specialization — **DECIDED**
 

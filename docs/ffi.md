@@ -184,6 +184,18 @@ every host including generated C structs (most ergonomic, but a large per-target
 specification, and closure lifetime becomes a first-class problem on every
 target rather than only where the handle table already solves it).
 
+*The `Int64` row is the one that has been asked about, 2026-09-17.*
+`representation.md` R2.1's D329 re-measured what a Geng-private lo/hi pair with
+`BigInt` only at the boundary would cost, since R2.1 had rejected it on this
+section's identity marshalling. **Nothing here changes** — D74 stands and an
+`Int64` crossing to JS is still a `BigInt`. What the amendment records is that
+if it ever does change, **this is the section that moves**: the quoted sentence
+above becomes "identity except `Int64` and `UInt64` on JS", F3 gains an inbound
+conversion row, and the four `accept/ffi-*` cases that pin both are re-recorded.
+The twelve 64-bit crossings the shipped libraries declare are all syscalls or
+timers, so what the boundary would pay is not what holds the decision; R2.1 says
+what does.
+
 ## F3 · Inbound normalization — **DECIDED**, and the sharp edge
 
 Shared representation means marshalling is free **outbound**. It does not mean
