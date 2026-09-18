@@ -1427,7 +1427,8 @@ printing a wrong row. It passes on all six targets, stock Gren's among them,
 which is the evidence that the lowering matches the language. Under `run.py
 --optimize`, stock Gren refuses the case's `Debug` use. The fork does not, only
 because `Debug.todo` has been an `ECrash` since D335 and `checkForDebugUses`
-looks for `Debug` globals. The case says so. `accept/math-constants` prints the
+looks for `Debug` globals. The case says so. *D346 (`m1a-lowering.md` §L4) makes the fork refuse
+it too, and the case says `"debug": true` so that `run.py --optimize` skips it.* `accept/math-constants` prints the
 five constants and `sqrt` at its edges with `String.fromFloat`. It requires
 `sized-numeric-types`, because stock Gren types `maxSafeInteger` as `Int`, and
 its `expected.txt` is R5 applied to the host's values: node's `Math.PI`,

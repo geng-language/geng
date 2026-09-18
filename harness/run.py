@@ -1043,6 +1043,11 @@ def run_case(ws: Workspace, case: Case, timeout: int) -> Result:
     missing = [f for f in case.requires if f not in target.features]
     if missing:
         return Result(case, target.name, SKIP, f"requires {', '.join(missing)}")
+    if OPTIMIZE and case.meta.get("debug"):
+        # `--optimize` refuses a program that calls `Debug`, on every target:
+        # stock always has, and the fork asks after `Debug.todo` too since D346.
+        # A case whose subject needs a crash says so, rather than failing here.
+        return Result(case, target.name, SKIP, "calls Debug, which --optimize refuses")
 
     if case.packages or case.dependencies or case.application:
         ws = PackagesWorkspace(target, case)

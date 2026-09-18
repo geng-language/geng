@@ -158,6 +158,22 @@ name and a region, and answered a JavaScript function at any type.
   `packages/core-wire`'s `V5.geng` is regenerated and `proto` passes; `fmt`,
   `spike`, `repl`, `cache`, `resolve`, `suites` unmoved; `cabal test` 391/0.
 
+***And `--optimize` refuses it again, 2026-09-18: D346.*** D335 had a side
+effect nobody chose. `--optimize` refuses a module that calls `Debug`, and the
+fork's check, `Nitpick.Debug.hasDebugUses`, looks for an `EGlobal` whose home
+is `Debug`, because canonicalization makes every `Debug` reference one. Once
+`Debug.todo` lowered to an `ECrash` instead, the check stopped seeing it, and
+`--optimize` accepted a program stock refuses. It came to light with
+`accept/bool-short-circuit` (D344), the first case stock runs that calls
+`Debug.todo`. Gilbert: refuse it. `hasDebugUses` now also walks each binding
+for a `Todo` crash. The other crash kinds are the compiler's and are not
+`Debug` uses. The two cases that call `Debug.todo` on purpose, `debug-todo`
+and `bool-short-circuit`, say `"debug": true` in `case.json`, and `run.py
+--optimize` skips them with that reason, where each would otherwise fail on
+every target. Checked by hand:
+before the flag, both failed under `--optimize` on every target with
+stock's `DEBUG REMNANTS` report.
+
 ## L5 · `Gren.String` is not text
 
 `Can.Str` and `Can.Chr` hold `Gren.String`, and a `Gren.String` is **JavaScript

@@ -12,11 +12,8 @@ operand below that must not run is a `Debug.todo`, the one crash every backend
 has (`warts.md` X22), so a backend that evaluates it fails the case rather than
 printing a wrong row.
 
-Under `run.py --optimize` the `stock-gren` target does not compile this: stock
-refuses every `Debug` use under `--optimize`. The fork compiles it, and not by
-decision: `Debug.todo` has lowered to an `ECrash` since D335, and
-`checkForDebugUses` looks for `Debug` globals. `run.py` has no way to excuse a
-target in one mode only, so that run reports it.
+`--optimize` refuses the `Debug.todo`s on every target (D346), so the case says
+`"debug": true` and `run.py --optimize` skips it.
 
 The operators as values are functions, and strict, as every function is:
 `(&&)` passed to `table` evaluates both arguments. The rows that use them hand them values only.
