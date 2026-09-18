@@ -29,6 +29,7 @@ fails, saying so, when it is not there.
 from __future__ import annotations
 
 import argparse
+import json
 import concurrent.futures
 import os
 import re
@@ -67,6 +68,9 @@ class Suite:
     project: str
     runs: list[Run]
     kind: str = "test-runner-node"
+    # Other programs to build first, each (project, module, output) relative to
+    # the repository, for a suite that runs them as child processes.
+    prebuild: list[tuple[str, str, str]] = field(default_factory=list)
 
 
 # `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`
@@ -97,6 +101,59 @@ SUITES = [
         "vendor/gren-lang/compiler-node/integration-tests",
         [Run("Main", {"passed": 10, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
+    ),
+    Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
+    Suite(
+        "node-file-system",
+        "vendor/gren-lang/node/integration-tests/file-system",
+        [Run("Main", {"passed": 13, "failed": 0}, output="bin/app", script="test/requests.mjs")],
+        kind="node-test",
+    ),
+    Suite(
+        "node-child-process",
+        "vendor/gren-lang/node/integration-tests/child-process",
+        [Run("Main", {"passed": 3, "failed": 0}, output="bin/app", script="test/requests.mjs")],
+        kind="node-test",
+    ),
+    Suite(
+        "node-signals",
+        "vendor/gren-lang/node/integration-tests/signals",
+        [Run("Main", {"passed": 3, "failed": 0}, output="bin/app", script="test/requests.mjs")],
+        kind="node-test",
+    ),
+    Suite(
+        "node-http-server",
+        "vendor/gren-lang/node/integration-tests/http-server",
+        [Run("Main", {"passed": 8, "failed": 0}, output="app", script="test/requests.mjs")],
+        kind="node-test",
+    ),
+    Suite(
+        "node-http-client",
+        "vendor/gren-lang/node/integration-tests/http-client",
+        [Run("Tests", {"passed": 17, "failed": 0}, output="tests-app", script="test/requests.mjs")],
+        kind="node-test",
+        prebuild=[("vendor/gren-lang/node/integration-tests/http-client", "TestsServer", "server-app")],
+    ),
+    Suite(
+        "node-websocket",
+        "vendor/gren-lang/node/integration-tests/websocket",
+        [Run("Main", {"passed": 13, "failed": 0}, output="app", script="test/requests.mjs")],
+        kind="node-test",
+    ),
+    Suite(
+        "core-integration",
+        "vendor/gren-lang/core/integration_tests",
+        [Run("Main", {"passed": 1022, "failed": 0})],
+    ),
+    Suite(
+        "argparse",
+        "vendor/gilramir/gren-argparse/tests",
+        [Run("Main", {"passed": 136, "failed": 0})],
+        prebuild=[
+            ("vendor/gilramir/gren-argparse/examples/with-permissions", "Main", "app"),
+            ("vendor/gilramir/gren-argparse/examples/root-with-permissions", "Main", "app"),
+            ("vendor/gilramir/gren-argparse/examples/multiline-error", "Main", "app"),
+        ],
     ),
     Suite(
         "unit-node",
@@ -192,6 +249,21 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
     work.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     ok = True
+    for where, module, output in suite.prebuild:
+        build = subprocess.run(
+            [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={output}"],
+            cwd=REPO / where,
+            env=env(),
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
+        if build.returncode != 0:
+            ok = False
+            lines.append(f"{where} {module}: does not build")
+            lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
+    if not ok:
+        return suite, ok, lines, time.monotonic() - start
     for run in suite.runs:
         exe = project / run.output if run.output else work / run.module
         exe.parent.mkdir(parents=True, exist_ok=True)
@@ -222,7 +294,9 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
                 wrappers.append(wrapper)
             cmd = [str(TOML_TEST), "test", "-toml=1.1.0", f"-decoder={wrappers[0]}", f"-encoder={wrappers[1]}"]
         elif suite.kind == "node-test":
-            if not (project / "node_modules").is_dir():
+            manifest = json.loads((project / "package.json").read_text())
+            needs = manifest.get("dependencies") or manifest.get("devDependencies")
+            if needs and not (project / "node_modules").is_dir():
                 ok = False
                 lines.append(f"{run.module}: {suite.project}/node_modules is missing; run npm ci there once")
                 continue

@@ -326,11 +326,13 @@ missing, to be read before it is committed. It takes about 12 s.
 `./harness/suites.py` builds each ported package's own test suite with the fork
 and runs it (`docs/m1b-test.md` §TS5, §TS7, §TS8): `core`'s, `gren-lang/test`'s,
 `compiler-common`'s and `compiler-node`'s, `compiler-node`'s CLI integration
-tests, `gren-unit-node`'s, `gren-bignum`'s, `gren-civil-time`'s with its slow
+tests, `node`'s unit suite and its six integration suites, `core`'s integration
+tests, `gren-argparse`'s (§TS10), `gren-unit-node`'s, `gren-bignum`'s, `gren-civil-time`'s with its slow
 probe, `gren-toml`'s, and the official toml-test runner against `gren-toml`.
-The integration tests are a `node --test` script over a program built into the
-project's own `bin/app`, and need `npm ci` run there once; the gate fails,
-saying so, when `node_modules` is missing. None of
+An integration suite is a `node --test` script over a program built into the
+project where the script expects it. Where its `package.json` lists
+dependencies it needs `npm ci` run there once, and the gate fails, saying so,
+when `node_modules` is missing: `compiler-node`'s and `node`'s `websocket`. None of
 them is a corpus case, since a library's suite is its own check. What the gate
 holds is that each one builds and reports exactly the count recorded in the
 script, with nothing failing, so a suite that silently loses tests fails as
@@ -349,7 +351,9 @@ own with warm caches, and took 55 s beside the other nine gates.
 
 ## Running the gates together
 
-`./harness/gates.py` runs all of them at once (ten since `suites.py` joined on
+`./harness/gates.py` runs `suites` alone first, since some of the packages'
+suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
+others at once (ten since `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
 `.harness-work/gates/<gate>.log`. `--build` runs `devbox run build` in the fork
 first, `-g` picks gates, and `-j` sets the workers inside each gate that takes

@@ -686,3 +686,145 @@ branches.
 
 Indexing every package the fork builds is what found §TS8.4's two refusals.
 That check is now `fmt.py`'s (`m1a-fmt.md` §F13).
+
+## TS10 · The rest of upstream's runners: `node`, `core/integration_tests`, `gren-argparse`
+
+What §TS8 left of `open-items.md`'s runner item, ported the same way and held
+by `suites.py`. This takes the gate from 10 suites to 19.
+
+| suite | kind | tests |
+|---|---|---|
+| `node/tests` | `test-runner-node` | 36 |
+| `node/integration-tests/file-system` | `node-test` | 13 |
+| `node/integration-tests/child-process` | `node-test` | 3 |
+| `node/integration-tests/signals` | `node-test` | 3 |
+| `node/integration-tests/http-server` | `node-test` | 8 |
+| `node/integration-tests/http-client` | `node-test` | 17 |
+| `node/integration-tests/websocket` | `node-test` | 13 |
+| `core/integration_tests` | `test-runner-node` | 1,022 |
+| `gren-argparse/tests` | `test-runner-node` | 136 |
+
+### TS10.1 · `blaix/gren-effectful-tests`
+
+Two of these suites, and `http-client`'s, were written on a third-party test
+runner for tasks, `blaix/gren-effectful-tests`, which is 500 lines under
+BSD-3-Clause. It is ported into this repository as `packages/effectful-tests`,
+under its own identifier, `github.com/blaix/gren-effectful-tests` 6.0.0, which
+consumers reach through a `[sources]` path. In this repository it is backed up
+with everything else; a `vendor/` fork would have needed a GitHub fork of
+Gilbert's to be backed up to. `upstream-drift.sh` does not watch it. What the
+port changed: `run` is a task and `Program` is `Task Never {}`; the terminal is
+read with `Terminal.describe`, since a package may not mint a capability
+(D258); the seed goes through `UInt32.fromInt64Wrap`, as `test-runner-node`'s
+does; `Debug.toString` is `inspect`, so `await`, `awaitError` and the fuzz
+wrappers carry `Inspect` constraints.
+
+`http-client` was ported first, before the package, with a thirty-line
+`Effectful` module of its own that prints a line per check, which its
+`node --test` script turns into a test each. It is left that way: the script
+gives the gate a count per check, which the package's summary would not.
+
+### TS10.2 · `node`
+
+The unit suite needed only its manifest and a task main. The six integration
+apps were TEA programs (`Node.defineProgram`, `Cmd`, `Sub`), which D271 removed,
+so each is a task main now, and a server is a loop over `Source.next` that
+answers each request in a process of its own (`Process.spawn`), so that
+`/slow` holds up nothing else. Each server takes its port as an argument and
+says when it is listening, and each test script picks a free port and waits
+for it, where upstream used a fixed port and a 100 ms sleep. The scripts run on
+`node:test` rather than mocha, and on node's own `fetch`, `FormData` and
+`child_process` rather than `supertest` and `clet`. Only `websocket` still
+needs a package, `ws`, because its last test writes a malformed frame to the
+raw socket. `suites.py` requires `node_modules` only where `package.json` lists
+dependencies. Three things were not ported as written:
+
+- **`http-client`'s `LegacyStreamTests`** smoke-tested `HttpClient.stream`, the
+  message-based streaming API, which `withStreamBody` and `expectStream`
+  replaced. `Tests` covers a streamed request body and response.
+- **`signals`' only test** was `Node.onEmptyEventLoop`, which went with TEA
+  (D249). Its SIGINT and SIGTERM tests were a TODO upstream, since `clet`
+  could not signal the process; they are written now. The app installs the
+  listener, says `ready`, and is sent the signal, and a third test holds that a
+  task main ends when its task has. The app keeps itself alive with a spawned
+  sleep while it waits, as upstream's did: a signal listener does not keep node
+  running, so a `main` waiting on nothing else is told it cannot complete
+  (`m1b-bracket.md` §E18). Upstream's SIGTERM branch also printed `SIGINT`.
+- **`http-server`'s unknown-method test** stays commented out, for upstream's
+  reason: node's HTTP stack refuses a custom method.
+
+### TS10.3 · `core/integration_tests`
+
+`Test.Crypto` (3,441 lines) and `Test.Task` (321) were written on the older
+`gren-effectful-tests-node` 5.0.0, whose `await` takes the task first. A local
+`Await` module keeps that order over the 6.0.0 port, so the tests read as
+written. The port found four things.
+
+- **Keys were compared with `==`, which tested only their parameters.** A
+  `Crypto.Key` is the WebCrypto `CryptoKey` and its algorithm parameters.
+  Stock's `==` walked both, and a `CryptoKey`'s properties are getters on its
+  prototype, so any two keys compared equal and the parameters decided. A
+  `Key` is opaque and has no `Eq` in Geng, and an `Eq` that compared only the
+  parameters would call two different keys the same. The 42 comparisons export
+  both keys as JWK and compare those (`Await.sameJwk`, `differentJwk`). That is
+  stronger, and still says no where only the hash differs, since a JWK's `alg`
+  names it.
+- **Most `Crypto` tasks cannot fail**, so their error type is a variable nothing
+  fixes. The package's `await` shows a failure with `inspect`, and no instance
+  can be picked for a free variable, so `Await.await` says only that the task
+  failed. `awaitError` does not show an unexpected success, since that is a key.
+- **The random-value bounds were wrong at the ends.** `max = 128` for `int8`,
+  `256` for `uint8` and `2147483648` for `int32` are each one past the type,
+  and `min = -32767` for `int16` is one short. The helper is generic in the
+  element type now, since the 8- and 16-bit decoders answer `Int8`, `UInt8`,
+  `Int16` and `UInt16` (D349), and a literal past its type does not compile.
+- **Time is `Int64`.** `Time.posixToMillis` answers one, so `duration` and
+  `leeway` are `Int64`, where `leeway` was the old magic `number`.
+
+1,022 pass in 45 s on their own, most of it `Test.Task`'s timing rows. Those
+allow 800 ms of leeway, and like `compiler-node-cli`'s lock tests they measure
+wall-clock time.
+
+### TS10.4 · `gren-argparse`
+
+The suite drives three of the package's examples as child processes, so all
+seven examples are ported too: task mains that hand `env` to the
+`Argparse.Program` runners, whose `init` is a task now. The examples and tests
+count `geng.toml` where they counted `gren.json`, as the non-empty file that
+ships beside each example. `Argparse.PrettyPrinter.Document` derives `Eq` and
+`Inspect`, as `compiler-node`'s did (§TS8.5), and one `Expect.equal []` got a
+typed `let`. `suites.py` gains `prebuild`, programs a suite needs built before
+it runs.
+
+### TS10.5 · What is still stock
+
+`gilramir/gren-format`, the standalone formatter for stock Gren, and
+`gren-format-lib/tests`' runner stay `gren.json` applications (D323).
+`fmt.py`'s fifth check holds the fixtures to `geng fmt`. `gren-unit-node`'s
+examples are the other stock sources D323 kept.
+
+### TS10.6 · Tests that measure time, and the gate that runs them
+
+The first run of all ten gates with these suites failed `suites` twice.
+`compiler-node-cli`'s lock-retry test got "Already Locked", and
+`core-integration`'s "large concurrent array of tasks" took 5,448 ms against a
+bound of 2,410. That test is `Task.concurrent` over 1,000,000 ten-millisecond
+sleeps, upstream's own bound. The load average was near 20.
+
+The fork's scheduler is not what was slow. The same million sleeps as a program
+of their own, five runs each on a quiet machine: the fork 1,370 to 1,428 ms,
+stock 0.6.6 1,390 to 1,429 ms. Inside the suite they took 2.4 to 3.3 s even
+with `suites` alone, where one run in three failed, because `Test.Crypto` ran
+first and left a heap of a thousand keys for the collector. Two changes:
+
+- **`core/integration_tests` runs `Task`'s tests before `Crypto`'s**, so the
+  timing rows measure the scheduler. The bound is unchanged.
+- **`gates.py` runs `suites` first, alone** (its `QUIET`), and the other nine
+  after it. The lock tests race two processes on wall-clock time, and no
+  reordering inside them helps against a load of 20. Alone, `suites` takes
+  about 60 s, which is added to the run's total.
+
+After both, `gates.py -g suites` passed 19 of 19 three runs out of three, and
+all ten gates passed in 1,459 s, `suites` 59 s of it alone. `run.py`: 909 pass,
+33 diverge, 114 skip, as at §TS8.6. `fmt.py` now reads `packages/effectful-tests`
+too. The other gates did not move.

@@ -4377,7 +4377,7 @@ referenced rather than repeated.
       Renaming them is an API change in six places and one corpus case
       (`accept/node-http-server`), so it is registered here rather than made in
       passing.
-- [ ] **Upstream's own test runners are `Program`s on published packages**
+- [x] **Upstream's own test runners are `Program`s on published packages**
       (D276, `m1b-source.md` §SO19). `core/integration_tests`,
       `node/integration-tests/*`, `compiler-common/tests`, `compiler-node/tests`,
       `gilramir/gren-format`'s tests and `gren-format-lib/tests` are built by
@@ -4392,6 +4392,10 @@ referenced rather than repeated.
       *2026-09-18: `compiler-common/tests` (403), `compiler-node/tests` (75)
       and `compiler-node/integration-tests` (10) are ported and in
       `suites.py` (`m1b-test.md` §TS8). The first found D351.*
+      *2026-09-18: `node`'s unit suite and six integration suites,
+      `core/integration_tests` and `gren-argparse`'s suite are ported too, on
+      `blaix/gren-effectful-tests` ported into `packages/` (§TS10). What stays
+      stock is `gren-format` and `gren-format-lib`'s runner, by D323.*
 - [x] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two

@@ -22,6 +22,14 @@ saturated either way, so the default is the smaller number: fewer processes and
 less memory for the same time. What is left is CPU work, and 96% of a cold
 compile's CPU is the Haskell backend, which `build_dev_bin.sh` builds `-O0`.
 
+**`suites` runs first, alone** (`m1b-test.md` §TS10.6). Some of the packages'
+own tests measure wall-clock time: `core`'s integration tests hold
+`Task.concurrent` to a bound, and `compiler-node`'s lock tests race two
+processes. At a load average of 20 they failed while the other nine gates ran
+beside them, and passed alone. So the one gate that measures time is given a
+quiet machine, which costs its own minute or so, and the other nine start when
+it is done.
+
 The logs are `.harness-work/gates/<gate>.log`. Each gate's last line is printed
 when it finishes, and the run fails if any gate does.
 """
@@ -59,6 +67,10 @@ GATES = {
     "suites": ["suites.py"],
 }
 TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache", "suites"}
+
+
+# Gates that measure wall-clock time, and so run alone before the rest.
+QUIET = ("suites",)
 
 
 def last_line(path: Path) -> str:
@@ -108,15 +120,22 @@ def main() -> int:
     print(f"running {', '.join(names)}; logs in {LOGS.relative_to(REPO)}/")
     start = time.monotonic()
     failed = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=len(names)) as ex:
-        futures = [ex.submit(run_gate, n, args.jobs) for n in names]
+
+    def report(name: str, code: int, seconds: float) -> None:
+        if code != 0:
+            failed.append(name)
+        status = "  ok  " if code == 0 else " FAIL "
+        print(f"[{status}] {name:12} {seconds:5.0f}s  {last_line(LOGS / f'{name}.log')}")
+        sys.stdout.flush()
+
+    alone = [n for n in names if n in QUIET]
+    together = [n for n in names if n not in QUIET]
+    for name in alone:
+        report(*run_gate(name, args.jobs))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, len(together))) as ex:
+        futures = [ex.submit(run_gate, n, args.jobs) for n in together]
         for future in concurrent.futures.as_completed(futures):
-            name, code, seconds = future.result()
-            if code != 0:
-                failed.append(name)
-            status = "  ok  " if code == 0 else " FAIL "
-            print(f"[{status}] {name:12} {seconds:5.0f}s  {last_line(LOGS / f'{name}.log')}")
-            sys.stdout.flush()
+            report(*future.result())
 
     print(f"\n{len(names) - len(failed)}/{len(names)} gates pass in {time.monotonic() - start:.0f}s")
     if failed:
