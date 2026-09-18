@@ -10,11 +10,16 @@ and what is not right yet:
   M5, the JVM at M6 — inherit from the way M1b was built.
 - **§6:** where the documents describe something other than the tree.
 
-Nothing here is new work. Almost every item is already registered in
+Nothing in §1–§6 is new work. Almost every item is already registered in
 `open-items.md` or accepted by a numbered decision, and each entry cites the
 record. What this document adds is all of them in one place, ranked. The
 exceptions are marked **new**: things found while checking this document against
 the tree at `93feddf`.
+
+**§7 is the decision** taken over the whole document on 2026-09-17: what is
+fixed before M2 (D332), what is deliberately left, and the rule on what has to
+be the same on every platform (D331). A reader who is here to do the work
+starts at §7.
 
 **How to read the numbers.** Every number is copied from the document it cites,
 with the later measurement given where one was re-measured. "Measured" and
@@ -725,3 +730,227 @@ The two **new** rows need a decision rather than an edit. Either D73 and P1 are
 amended to say what `core` does, or `core` changes to match them. Both are
 registered in `open-items.md`. The stale rows are edits to make when their
 documents are next touched.
+
+---
+
+## 7 · What is done before M2, and what is not — **DECIDED** (D331, D332)
+
+Decided 2026-09-17 after the wart-by-wart pass over §1 rows 1–3 (D328, D329,
+D330) and a review of everything from row 4 on. Two decisions. D331 is a rule
+about the language; D332 is the list of work. The list is written so that
+someone who has not read the rest of this document can pick an item up: each
+one says what is wrong, where the record is, what to change, how to measure it,
+and what "done" means. **Do them in the order given**; items 1 and 2 change the
+numbers that the later items are measured against.
+
+### D331 · Values are the same on every platform; resource limits are not
+
+**The rule.** A Geng program's *values* are the same on every backend:
+arithmetic (A1–A8, A10), the digits and layout of a printed float (R5), the
+Unicode tables (U2), string ordering (D164), the order `compare` answers, and
+`inspect`'s rendering (R6). Where a host disagrees with Geng — a libm's last
+bit, an engine's Unicode version, a `float_to_list` layout — Geng carries its
+own implementation and pays for it. This is what `DESIGN.md` §8's differential
+harness rests on, and it is not reopened for floats.
+
+**What the rule does not cover.** *Resource limits* are the platform's:
+recursion depth, memory, time, and the order in which `concurrent`'s children
+run. The corpus holds every backend to a **floor** for each — a depth every
+backend must reach, an order every backend must not depend on — and above the
+floor a backend may fail where another succeeds, and that is not a divergence.
+X8's open question is answered by this: there is no fixed depth limit and no
+non-recursive runtime for every message; there is a floor, and item 2 below
+sets the first one. `Bytes.Decode.guard`'s and `geng/protobuf`'s "stack
+exhausted" answers stay what they are: a backend that has no stack to exhaust
+simply never answers them.
+
+**Why floats stay uniform, in one paragraph.** The 35× on `String.fromFloat`
+was never the price of uniformity. JavaScript, Erlang and Geng's Ryu agree on
+the shortest digits of every one of 3,401,741 doubles (§Y15); they disagree only
+on layout, and D328 keeps the layout in Geng at 385 ns instead of 2,713. What
+uniformity actually costs is A9's transcendentals, estimated and unmeasured,
+and U2's tables at 10–20× on functions no measured program is dominated by.
+What giving it up would cost is the harness's ability to catch a float bug
+without a tolerance, and every `Dict` keyed by a float, every simulation, every
+protobuf-encoded float and every cached Core that assumes a value means one
+thing. The one place the rule is expensive at M2 is `Float32` on the BEAM,
+which has no single-precision type and rounds every operation through a 32-bit
+binary (B4). That cost is accepted.
+
+### D332 · The pre-M2 list
+
+Seven items. Each is small enough to land as one checkpoint, with its
+documents, in the order below. **Nothing else in this document is done before
+M2**; the "left alone" list after the seven says why.
+
+**Item 1 · `Ord` and `Eq` at the primitive types go over their primitives.**
+- *What is wrong.* `a < b` at `Int` compiles to `Basics.lt`'s specialization,
+  which calls `Ord Int`'s `compare`, which is `A2(_Utils_compare, a, b)`: a
+  curried call through an `F2` wrapper, a `typeof` dispatch in `_Utils_cmp`,
+  an `Order` constructor built, then tested. Compiling `bench/ord-cost`'s
+  `LessThan` with `--optimize` shows exactly this (`$core$$Basics$$i$Ord$Int$compare$`
+  is `return A2(_Utils_compare, a, b)`). Writing `Json.Value`'s comparisons
+  over `i32_lt` directly took a parse from 1,058 to 700 ms (`m1b-json.md`
+  §O12.6). Every `Int` comparison in `core` and in every program pays this,
+  on every backend, because it is `core`'s Geng (X9).
+- *Where.* `open-items.md` "Every `Int` comparison is a kernel call";
+  `m1b-json.md` §O12.6; `m1b-classes.md` §G47.5 (`bench/ord-cost`);
+  `m1b-extern.md` §H18.1 for the kernel names.
+- *What to change, step one (no compiler change).* In
+  `vendor/gren-lang/core/src/Basics.geng`, `instance Ord Int` becomes
+  `compareOver ltInt a b` with `@prim("i32_lt") ltInt`, the shape `Ord Int64`,
+  `Ord UInt32` and `Ord UInt64` already have. `Ord Float`'s final branch and
+  `Ord Bool` the same way over `f64_lt` and a Geng `if`; `Ord Char` in
+  `Char.geng` over `i32_lt` (a `Char` is a code point, C8). `Eq Int`, `Eq Bool`
+  and `Eq Float`'s first test go over `i32_eq` / `f64_eq`; `Eq Char` over
+  `i32_eq`. `Core.Prim` has `ILt`, `IEq`, `FLt`, `FEq` at every width
+  (`compiler/src/Core/Prim.hs`), and `Bytes/Decode.geng`, `Array.geng` and
+  `Json/Value.geng` already declare `i32_lt` privately. **`Ord Float`'s NaN
+  branches stay** (A2). `Json.Value`'s four private helpers are deleted once
+  `<` is as fast as they are.
+- *What to change, step two (a design decision, take it only if step one
+  leaves a measured gap).* Comparison methods on `Ord` (`lt`, `le`, `gt`,
+  `ge`) so a specialized `<` at `Int` is the primitive with no `Order` built.
+  `classes.md` has **no default methods** (`m1b-classes.md` "No default
+  methods"), so this means either every instance writes four more methods, or
+  default methods are added to the class system, or a pass rewrites
+  `lt`-at-a-primitive-type. That is a numbered decision in `classes.md`, not a
+  tuning; write the measurement from step one into it.
+- *How to measure.* `bench/ord-cost` (the `LessThan`, `SortInts`, `DictInts`
+  rows, read as a difference per §G47.5) before and after, on a quiet machine,
+  base and candidate interleaved. `bench/json`'s numbers and text parse rows.
+  `bench/unicode-tables`' `words` row, since its profile was `Ord Int` (§1.5).
+- *Done when.* The `<` loop row of §G47.5 moves toward stock or below it, the
+  JSON parse rows move toward §O12.6's 700 ms, `_Utils_compare` and
+  `_Utils_identical` are no longer reachable from `core` (X3 loses two names;
+  `Utils.js` shrinks), every gate passes, and §1.3, §1.5, §1.6 and X3 of this
+  document carry the new numbers. `core-golden` will move; say so.
+
+**Item 2 · A derived `==` on a constructor holding a record runs in constant
+stack.**
+- *What is wrong.* `type Chain = End | Link { rest : Chain, value : Int }`
+  compared with `==` throws `RangeError` at depth 10,000 on the fork; stock
+  0.6.6 answers equal at 100,000 (§3). It is the fork's regression.
+- *Why D241's fix did not reach it.* The recursion is **mutual**: the
+  constructor's derived instance calls the anonymous record's structural
+  instance, which calls the constructor's. The tail-call pass loops
+  self-recursion only. `Link Chain`, where the child is a direct field,
+  compares equal at 100,000 because that call is self-recursion in tail
+  position.
+- *Where.* `open-items.md` "A derived `==` on deeply nested data overflows the
+  stack"; `m1b-classes.md` §G38.4 (record witnesses rebuilt at every use);
+  D241 in `m1b-arr-prim.md`.
+- *What to change.* The derived `Eq` for a constructor whose field is an
+  anonymous record compares that record's fields **inline** — no call to a
+  record witness — with the fields ordered so that the one whose type is the
+  type being derived is compared **last**, as the right operand of a nested
+  `if`, so it is in tail position and the pass makes it a loop. Derived `Ord`
+  gets the same treatment. Inlining the record also stops rebuilding the record
+  witness at each use, which is §1.3's other `Eq` item; measure that too.
+  Mutual recursion between two *named* types (`type A = A B`, `type B = B A`)
+  is not fixed by this and is the case the floor below is for.
+- *How to measure.* A corpus case, `accept/eq-deep-chain`, building the
+  `Chain` above at 100,000 and comparing it, plus the same shape for derived
+  `Ord`, run on every target. `bench/equality` for the witness change.
+- *Done when.* The case passes at 100,000 on `geng-hs`, and `core.md` C12 or
+  `classes.md` §2 records **the floor**: every backend compares a derived
+  structure at least 100,000 deep when the recursion is through a
+  constructor's own record, and D331 says what happens above it. The
+  `open-items.md` entry for protobuf depth is amended to cite D331 instead of
+  asking for a runtime that does not recurse.
+
+**Item 3 · `Debug.todo` crashes.**
+- *What is wrong.* `v : String ; v = Debug.todo "boom"` compiles and runs,
+  printing the source of a JavaScript function. Stock crashes with
+  ``TODO in module `Main` on line 19``. The fork's `todo` is a point-free alias
+  of a two-argument kernel closure, and the lowering passes the message as the
+  first argument (`m1b-extern.md` §H18.4).
+- *What to change.* Lower `Debug.todo` to `ECrash Todo`, which C5 and
+  `m1a-lowering.md` §L4 already name as the one open case. The message, module
+  and region come from the call site. Then delete `_Debug_todo` and what only
+  it reached (`_Debug_crash`, `_Debug_todoCase`, `_Debug_regionToString`; 108
+  lines).
+- *How to measure.* A corpus case `accept/debug-todo` in the shape of
+  `accept/main-crash-exit-status`: `case.json` pins `"exit": 1` and
+  `"stderr-first-line"` to the stock message's first line, and `expected.txt`
+  holds what was printed before the crash.
+- *Done when.* The case passes, `Debug.js` has lost the four names, and §3 and
+  X3 here say so.
+
+**Item 4 · The wire schema version is bumped.**
+- *What is wrong.* The schema is still version 5 after `Module.externs` (15)
+  and `MAIN_KIND_TASK` (3) were added and five tags reserved (X12). It is safe
+  only because every reader is in one binary.
+- *What to change.* Bump the schema version to 6 in the `.proto`, the Haskell
+  codec, `harness/wire.py`'s second codec, and `geng/core-wire`. Reject a
+  version-5 file with a message that names the version. `m1a-wire.md` gets the
+  amendment and the reserved-tag list in one place.
+- *Done when.* `wire.py`, `cache.py` and `core-golden.py` pass, the goldens
+  are regenerated with the version explained in the commit, and X12 here is
+  closed.
+
+**Item 5 · Two corpus cases the documents promise are written.**
+- `accept/prim-coverage`: one call of every one of the 162 live primitives,
+  with an expected output, so a backend that has not implemented a group fails
+  here first (X16). Generate the list from `Core.Prim`, not by hand, and check
+  the count in the case against the table so a new primitive fails the case
+  until it is added.
+- `reject/row-polymorphic-recursion`: R3 says "if the typechecker does not
+  reject it, monomorphization diverges", and nobody has checked (N9). Write the
+  program; **if it is accepted, do not fix the typechecker in this item** —
+  record the finding in `open-items.md` under M3 and stop, because the answer
+  changes M3's plan and is Gilbert's to weigh.
+- *Done when.* Both cases are in the corpus and `run.py` runs them; X16 and N9
+  here say so.
+
+**Item 6 · The documents say what the tree does.**
+- *Two decisions, both amendments rather than code:*
+  - D73 is amended to: an `@externPure` in `core` **must carry a Geng body**
+    that every backend compiles; `core` has two (`Json.Value.parseWith`,
+    `Bytes.Decode.guard`) and that is the rule they keep. `jvm.md` §V5.1 and
+    `open-items.md`'s JVM constraint cite the amendment.
+  - P1 and `core.md` C13 are amended to the host effects `core` has (`Time`'s
+    now, here, every, cancel and zone name; `Process.sleep`; `Random`'s
+    entropy; `Bytes.hostEndianness`; `Console`). `Time.monotonic` is
+    **registered as work**, not built here: one `@extern` on JS
+    (`process.hrtime.bigint`) and an `erlang` row at M2, when a program needs
+    it.
+- *The stale rows of §6*, every one, in a single commit: the
+  `Scheduler.js`/`Array.js:207` pointers, §X13's counts, the eight-kernel-files
+  count, "about 150 primitives", the four named risks, "the three package
+  ports", K10 step 3, `docs/upstream/README.md`'s counts, and `CLAUDE.md`'s
+  "about 7.5 minutes" (nine gates took 989 s, and `suites.py` adds 55).
+- *Done when.* §6's table has no row whose "tree has" column is still true.
+
+**Item 7 · D328 is built.**
+- *What.* The shortest-digits primitive, cut at digits-and-exponent, with
+  `String.Ryu.decimal` as the portable implementation and `String.place`
+  untouched. `m1b-ryu.md` §Y16.6 is the decision and §Y16.7 is the step list;
+  its first step is settling the primitive's signature, which the BEAM has to
+  answer, so this lands before M2's survey and not beside it.
+- *Done when.* §Y16.7's steps are done, `bench/ryu/cost.js` shows about 385 ns
+  a float on node 22, `corpus/accept/inspect-floats` is unchanged, a program
+  printing only a `Float` links no Ryu table (`bench/ryu/size.sh`), and §1.1
+  and §2 here carry the numbers.
+
+**After the seven,** re-measure §1 rows 5 and 6 (they were mostly `Ord Int`),
+and profile the float-free JSON encode once, since it has never been profiled
+and both item 1 and item 7 feed it. Record the numbers here; take no action
+from them without a decision.
+
+### Left alone, and why
+
+| what | why it waits |
+|---|---|
+| §1 row 5, Unicode functions | accepted (U2, D161); re-measure after item 1 |
+| §1 row 6, JSON parse | accepted (D222); the encode is item 7 plus a profile |
+| §1 row 7, float `Bytes` | D232's condition, a profile of M2's backend, still stands; the fix if it comes is width primitives for the two float widths only |
+| §1 rows 8, 9 | accepted (D208, D236–D243); no row asks for an intrinsic |
+| §1 row 10, `Task.map2` | collector-shaped; no program in the tree has the shape |
+| `Array.partition` | not measured; measure before anything |
+| §2 build time, the backend at `-O0` | try an optimized build of the gates binary once; a one-line experiment, not a decision |
+| §3 REPL prints a `Char` as a number; X13 against D69 | the REPL's fate is decided with M4's Geng front end, not here |
+| X3's other names (`i32_clz`, `Basics.not` and friends as values, `Math.js`) | `Math.js` waits on A9; the rest are small and go when a backend needs them |
+| A9, fdlibm | allowed beside M2 (registered); on the day a second backend exists, the transcendental cases go into `divergence.txt` rather than passing by accident |
+| X10, the specializer in Geng; X7, an Erlang FFI shape; X17, `runThunk`; X18 | M2's own work, and M2's survey decides their order |
+| N1–N10, W1–W4, J1–J2 | M3, M5 and M6's |

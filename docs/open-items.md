@@ -4069,6 +4069,23 @@ referenced rather than repeated.
       printing: the same pair is 18.0 ns against `BigInt`'s 78.4 on Ryu's
       `umul128`, perhaps 3–4× on `String.fromFloat`, where D328 is 7×.
       `bench/int64-escape.js` is the measurement.
+- [ ] **The pre-M2 list: seven items, in order** (`warts.md` §7, D332,
+      2026-09-17). Decided over the whole of `warts.md` after rows 1–3 were
+      taken one at a time: (1) `Ord` and `Eq` at `Int`, `Float`, `Bool` and
+      `Char` over `i32_lt`/`f64_lt`/`i32_eq`/`f64_eq`, which closes "Every
+      `Int` comparison is a kernel call" and retires two of X3's names;
+      (2) a derived `==` through a constructor's record in constant stack,
+      which closes "A derived `==` on deeply nested data overflows the stack"
+      and sets the first depth floor under D331; (3) `Debug.todo` as `ECrash
+      Todo`; (4) wire schema version 6; (5) `accept/prim-coverage` and
+      `reject/row-polymorphic-recursion`; (6) D73 and P1/C13 amended to what
+      `core` does, and §6's stale rows; (7) D328 built. Each item in §7 says
+      what to change, how to measure and when it is done. **D331**, decided
+      with it, is the rule the harness rests on: values are the same on every
+      platform and are not reopened for floats; resource limits (depth,
+      memory, time, `concurrent`'s order) are the platform's above a corpus
+      floor, which answers X8. Everything else in `warts.md` waits, and its
+      "Left alone" table says why.
 - [ ] **`String.fromFloat` is about 40 times slower than `Number::toString`
       on JavaScript** (`m1b-json.md` §O4, 2026-09-15). 3.2 µs a float against
       75 ns, measured over 4 million floats in `bench/json`. The time is in
