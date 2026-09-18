@@ -686,7 +686,7 @@ backend may or may not take it. `Core.Low`, the C spike, does not — it emits
 ### The table
 
 Names are `<type>_<op>`. Integer types are `i32`, `i64`, `u32`, `u64`; float
-types are `f64` and `f32`. About 150 primitives in total.
+types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 162 of them live and 8 retired with their codes kept (2026-09-18; `m1b-int.md` §I21 lists the eight live ones no program outside `core` can reach).*
 
 | group | primitives | notes |
 |---|---|---|
@@ -723,6 +723,18 @@ Not primitives, and worth saying so:
   (`time_now`, `time_monotonic`, `entropy_seed`, `console_write`,
   `console_write_err`), because they *do* reach outside the process and each
   runtime supplies them the way it supplies any other extern.
+  *Amended by D339 (2026-09-18, `portable-core.md` P1): what `core` declares is
+  ten `@extern`s — `Time`'s `now`, `here`, `every`, `cancel` and
+  `getZoneName`, `Process.sleep`, `Random`'s `entropy`,
+  `Bytes.hostEndianness`, `Console.write` and `writeErr` — and no monotonic
+  clock. `Time.monotonic` is registered work, not a claim.*
+- **Two `@externPure`s, each with a Geng body (D338).** D73 said `core` has
+  none. It has `Json.Value.parseWith` (D222), JavaScript's `JSON.parse` fast
+  path, and `Bytes.Decode.guard` (D231), which turns V8's stack exhaustion into
+  a decode error. Each has a Geng body, so a backend with no `js` row compiles
+  the body and loses only the speed or the guard. That is the rule now: **an
+  `@externPure` in `core` must carry a Geng body that every backend compiles**,
+  so `core` stays portable by construction, which is what "zero" was for.
 - **`inspect`** on every scalar: `String.fromInt` is a digit loop, floats are
   the Ryu port (R5), strings escape in Geng.
 - **`Bool`**: `&&` and `||` are `ECase`; `not` is Geng; equality is structural

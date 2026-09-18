@@ -20,6 +20,24 @@ Line references are into `vendor/gren-lang/` at the fork point.
 > exactly four effects that every *executing* runtime must implement:
 > the wall clock, a monotonic clock, OS entropy, and standard output/error.**
 
+***Amended by D339, 2026-09-18*** (`warts.md` §6, §7 item 6). As built,
+`core`'s host effects are ten `@extern` declarations, and a monotonic clock is
+not one of them:
+
+| module | effects | P1's category |
+|---|---|---|
+| `Time` | `now`, `here`, `every`, `cancel`, `getZoneName` | the wall clock, and the time zone and timers that go with it |
+| `Process` | `sleep` | a timer |
+| `Random` | `entropy` | OS entropy |
+| `Console` | `write`, `writeErr` | standard output and error |
+| `Bytes` | `hostEndianness` | not in P1's list: a fact about the host, asked once |
+
+This table is the mandate on an executing runtime, and the BEAM's `erlang`
+rows are written against it. **`Time.monotonic` is registered as work, not
+built**: one `@extern` on JavaScript (`process.hrtime.bigint`) and an `erlang`
+row at M2, when a program needs one (`open-items.md`). The reasoning below —
+why a few effects and not zero, why not more — is unchanged.
+
 Everything else that performs an effect — files, directories, environment,
 processes, sockets, terminals, crypto, streams, timers — is a package outside
 `core`, selected by the `runtime` axis.

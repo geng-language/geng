@@ -99,6 +99,7 @@ generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
 `./harness/suites.py` builds the ported packages' own test suites, `core`'s among
 them, and holds each to its count. `./harness/gates.py`
 runs all of them at once, each into
-`.harness-work/gates/<gate>.log`, in about 7.5 minutes instead of 34
+`.harness-work/gates/<gate>.log`, all ten in about 17 minutes (1,038 s on
+2026-09-18) instead of run one after another
 (`harness/README.md`, "Running the gates together"). A change that moves any of them without an explanation in the
 same commit is not finished.

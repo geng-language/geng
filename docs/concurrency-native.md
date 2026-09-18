@@ -27,12 +27,15 @@ or any other backend. D17's "no target-specific syntax" is not an obstacle here;
 it is the reason this stays a package rather than becoming a fork of the
 language.
 
-**The machinery already exists in miniature.** `Gren/Kernel/Scheduler.js` is a
+**The machinery already exists in miniature.** `Gren/Kernel/Scheduler.js` was a
 green-thread interpreter with a run queue and per-process mailboxes —
 `gren-beam/docs/concurrency.md` §2 calls it, correctly, "a small BEAM." A
 `Task` is a reified tree of `SUCCEED` / `FAIL` / `BINDING` / `AND_THEN` /
 `ON_ERROR` / `RECEIVE` nodes stepped by a scheduler. That is the seed of a
-native scheduler, not something to invent.
+native scheduler, not something to invent. *The file is deleted since D246
+(`m1b-source.md` §SO24): the same interpreter is now helpers the JavaScript
+backend emits (`taskHelpers` in `Generate/CoreJS/Prim.hs`), behind the `task_`
+and `source_` primitives, and that is the reference now.*
 
 **D14's trampoline is a preemption point.** Mutual and general tail calls
 already bounce through an indirection, so a scheduler can check a preempt flag
@@ -183,7 +186,9 @@ This is the part that constrains work already scheduled.
 ### 1. The transient must be thread-confined — **the only race Geng could have**
 
 `core.md` C7's transient is the single mutable value in the language, and its
-`finalized` flag is a plain non-atomic write (`Gren/Kernel/Array.js:207-211`).
+`finalized` flag is a plain non-atomic write (`Gren/Kernel/Array.js:207-211`;
+*since D240 the flag is `escaped` on the backend-emitted `_ArrayPrim_Transient`,
+`arrayHelpers` in `Generate/CoreJS/Prim.hs`, and the write is as plain*).
 A transient escaping to another thread is a data race, and it is the *only* one
 available, because every other Geng value is immutable.
 

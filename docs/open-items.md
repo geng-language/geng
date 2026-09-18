@@ -338,17 +338,23 @@ from a run.
 
 ### Named risks
 
-- [ ] **`Source` (D71) at M1b on JS.** `portable-core.md` P3 removed
+- [x] **`Source` (D71) at M1b on JS.** `portable-core.md` P3 removed
       `effect module` and every `Sub`-shaped program now depends on the
       replacement in `ffi.md` F4. The review found F4's first sketch was
       type-broken and replaced it with the pull-based `Source`; it is now
       *specified* but still the least-exercised mechanism in the design, and
       the browser and node TEA packages are its first customers.
-- [ ] **`geng protobuf` and a Geng protobuf runtime, in M1b.** M2's BEAM
+      *Built (`m1b-source.md` §SO24, D245–D252): `source_new`, `source_next`
+      and `source_close` over the scheduler the JS backend emits, with
+      `Time.every` and `node`'s streams on it. Ticked 2026-09-18.*
+- [x] **`geng protobuf` and a Geng protobuf runtime, in M1b.** M2's BEAM
       backend is a Geng program reading serialized Core, and `core.md` C10
       requires its serializer to be byte-identical to Haskell's. Both have to
       exist before M2 starts and neither was scheduled.
-- [ ] **The `@prim` type table** (`core.md` C13), one entry per primitive,
+      *Built (`m1b-protobuf.md`): `geng protobuf` generates `Geng.Core.V6` from
+      the schema and `packages/core-wire` reads Core through it, held by
+      `harness/proto.py` and `harness/wire.py`. Ticked 2026-09-18.*
+- [x] **The `@prim` type table** (`core.md` C13), one entry per primitive,
       checked against `core` at M1b. **Partly done, 2026-09-09** (`m1b-int.md`
       §I10, D143): the mechanism is built and the integer, float and conversion
       groups have entries. What is left is the `str_`, `bytes_`, `arr_`, `tr_`,
@@ -374,14 +380,20 @@ from a run.
       `str_*` and `arr_*` groups are first exercised. It was not:
       `m1a-c-spike.md` §X5 kept `@prim` out on purpose, per D81, and hand-wrote
       the C kernel instead — a spike that first rewrites `core` is not a week.*
+
+      *__Built__: every group has its entries (`Canonicalize.Prim`), 162 live
+      of 170 codes, and `accept/prim-coverage` holds a program to the table
+      (`m1b-int.md` §I21). Ticked 2026-09-18.*
 - [x] **The Unicode table generator** (`unicode.md` U2) and the bundle-size
       measurement of its three tables under R1, at M1b with the `core`
       rewrite. `GraphemeBreakTest.txt` for the pinned version runs in full.
       *Done: the generator and pin are §T16 (D161), the bundle measurement is
       §T18.2 and §T19.2, and `corpus/accept/graphemes` is the test file in full
       (§T19). Ticked 2026-09-13.*
-- [ ] **`geng.lock` and the `name`-against-directory check** (D76) land with
-      the package manager, before the first package is published.
+- [x] **`geng.lock` and the `name`-against-directory check** (D76) land with
+      the package manager, before the first package is published. *Built
+      (`m1b-manifest.md` §MF8, D308–D317), gated by `harness/resolve.py`.
+      Ticked 2026-09-18.*
 - [x] **JS bundle size under R1.** Monomorphizing everywhere is unmeasured until
       M1b ships and may need a fast follow. Accepted knowingly rather than
       mitigated in advance.
@@ -4423,8 +4435,9 @@ referenced rather than repeated.
       checked against the tree, and read before M2 opens. Gilbert asked for it on
       2026-09-14. M2 does not start without it.
 
-Allowed to run beside M2 rather than before it: the three package ports (D23),
-fdlibm (A9), and `geng/regex`'s survey.
+Allowed to run beside M2 rather than before it: what is left of the three
+package ports (D23) — they are ported, except `gren-argparse`'s examples and its
+suite — fdlibm (A9), and `geng/regex`'s survey.
 
 Registered and not scheduled: **TEA as a library, with the browser package**
 (D271, `m1b-source.md` §SO19). `Node.defineProgram` was deleted rather than
@@ -4479,7 +4492,9 @@ Not scheduled work, but constraints on scheduled work.
       awkward to retrofit once transients are in every array-building loop.
 - [ ] **D18's interpreter is a scheduler with one process**, not a direct
       recursive evaluator over `Task`. M:N is then an extension rather than a
-      rewrite, and `Gren/Kernel/Scheduler.js` is the working reference.
+      rewrite, and the scheduler `Generate.CoreJS` emits (`taskHelpers` in
+      `Generate/CoreJS/Prim.hs`, `m1b-source.md` §SO24) is the working
+      reference; `Gren/Kernel/Scheduler.js` was, until D246 deleted it.
 - [ ] **`Task.concurrent`'s sequential order at M3 stays unspecified** — an
       implementation, not a semantics. Nothing in the corpus or the docs may
       assert it, or real concurrency becomes a breaking change (P7).
@@ -4499,19 +4514,25 @@ JVM a target after WASM, so every decision from M2 on is held against a typed,
 host-GC'd target with no tail calls and 64 KB methods, and one that fails says
 so in its own record. The obligations:
 
-- [ ] **`core` stays at zero `@externPure`** (D73): a new `core` function is a
-      primitive or Geng source, never a host file only some backends have.
-      *Not literally true since 2026-09-15 (`warts.md` §6): `core` has two,
+- [ ] **`core` has no `@externPure` without a Geng body** (D73, amended by
+      D338 on 2026-09-18, `core.md` C13): a new `core` function is a primitive
+      or Geng source, never a host file only some backends have. `core` has two,
       `Json.Value.parseWith` (D222) and `Bytes.Decode.guard` (D231), each with a
-      Geng body every backend compiles, which keeps the rule's intent. D73 is not
-      amended; either it is, or the two change shape.*
-- [ ] **`core` has no monotonic clock** (`warts.md` §6, found 2026-09-17). P1
+      Geng body every backend compiles, and that is the rule they keep.
+- [x] **`core` has no monotonic clock** (`warts.md` §6, found 2026-09-17). P1
       names a monotonic clock among the four mandatory effects and C13 lists
       `time_monotonic`, but no `core` module declares one. `core`'s host effects
       are `Time`'s now, here, every, cancel and zone name, `Process.sleep`,
       `Random`'s entropy, `Bytes.hostEndianness` and `Console`. Either P1 and C13
       are amended to that list, or `Time.monotonic` is built, before M2 writes
       the BEAM's `erlang` rows against the list.
+      *Answered 2026-09-18 by D339: P1 and C13 are amended to that list, and
+      the clock is the item below.*
+- [ ] **`Time.monotonic`** (D339, `portable-core.md` P1). One `@extern` on
+      JavaScript, over `process.hrtime.bigint`, answering an `Int64` of
+      nanoseconds, and an `erlang` row at M2 over
+      `erlang:monotonic_time(nanosecond)`. Built when a program needs one; until
+      then P1's table does not list it.
 - [ ] **No semantics rests on guaranteed tail calls or `goto`.** D80's
       tail-position rule for jumps is what keeps Core's control flow
       structured; loosening it breaks this.

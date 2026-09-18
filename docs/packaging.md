@@ -615,7 +615,7 @@ editors.
 the compiler reads `.geng` only, every `geng.toml` project in the tree and the
 corpus are renamed, and the harness renames a case's sources for `stock-gren`.
 A `gren.json` project, which only stock builds, keeps `.gren`: upstream's own
-suites, `gren-format` and the formatter's fixtures.*
+suites and `gren-format`. The formatter's fixtures are `.geng` since D325.*
 
 ### Not renamed
 

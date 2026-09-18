@@ -9,7 +9,7 @@ Governing decisions: **D2/D30/D74** (the integer types), **D8** (per-backend
 `String` encoding), **D14** (trampoline tail calls), **D19/D21** (crash paths),
 **D24** (the runtime axis), **D29** (fdlibm and Ryu in Geng), **D31** (every
 backend monomorphizes), **D42/D77** (the extern language table), **D46**
-(WasmGC), **D73** (`core` has zero `@externPure`).
+(WasmGC), **D73** (`core` has zero `@externPure`; *since D338, none without a Geng body*).
 
 ---
 
@@ -54,7 +54,7 @@ Measured 2026-09-13 against OpenJDK 21.0.12 (`java -version`) with
 | D31 monomorphization | records become generated classes, custom types sealed interfaces over records — idiomatic Java 17+, and it sidesteps erased generics | — |
 | D14 trampoline, D80/D82 join points | **no tail calls**, the same position as C | a self tail call 10⁷ deep and a mutual one both throw `StackOverflowError` |
 | D19/D21 crash paths | easier than C: stack exhaustion is a catchable `Error`, not a signal | `StackOverflowError` caught at depth 23,620 on the default stack, and at 67,102,348 on a thread created with a 1 GiB stack |
-| D73 `core` has zero `@externPure` | **`core` is JVM-portable by construction**: ~150 primitives and Geng source, plus host code for only the four mandatory effects (P1), which every backend supplies anyway | — |
+| D73 `core` has zero `@externPure` (D338: none without a Geng body) | **`core` is JVM-portable by construction**: 162 live primitives and Geng source, plus host code for only `core`'s host effects (P1 as D339 amends it), which every backend supplies anyway; its two `@externPure`s have Geng bodies a JVM compiles | — |
 | P1's four effects, D71 `Source` | `currentTimeMillis`, `nanoTime`, `SecureRandom`, `System.out`/`err`, and a queue | — |
 | D55, §N7 | the Task-as-heap-object scheduler of §N3 carries over; virtual threads (final in JDK 21) are an option, not a need | `Thread.ofVirtual()` runs |
 
@@ -179,9 +179,11 @@ This is what D173 is for. **When a decision is taken for M2 onward, it is held
 against a typed, host-GC'd target with no tail calls and 64 KB methods**, and a
 decision that fails it says so in its own record. Concretely:
 
-1. **`core` stays at zero `@externPure`** (D73). A new `core` function is a
-   primitive with a backend implementation or it is Geng source — never a host
-   file that only some backends have.
+1. **`core` has no `@externPure` without a Geng body** (D73 as D338 amends
+   it). A new `core` function is a primitive with a backend implementation or
+   it is Geng source — never a host file that only some backends have. The
+   two it has, `Json.Value.parseWith` and `Bytes.Decode.guard`, are a host fast
+   path and a host guard over a Geng body.
 2. **No semantics rests on guaranteed tail calls or `goto`.** Tail calls stay a
    backend mechanism (D14 on C, native on WasmGC, a trampoline on the JVM), and
    Core's control flow stays expressible as structured jumps (D80's tail-position

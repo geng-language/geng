@@ -346,7 +346,7 @@ Per runtime:
 
 | runtime | `Source` is |
 |---|---|
-| JS | a queue owned by `Scheduler.js`, read with its existing `RECEIVE` node; `emit` enqueues and wakes the reader. A task `main` left waiting when node's event loop empties has nothing that could wake it, and is reported and exits 1 (D263, `m1b-source.md` §SO15.2) |
+| JS | a queue owned by the scheduler — `Scheduler.js` until D246, now the helpers the backend emits (`m1b-source.md` §SO24) — read with its `RECEIVE` node; `emit` enqueues and wakes the reader. A task `main` left waiting when node's event loop empties has nothing that could wake it, and is reported and exits 1 (D263, `m1b-source.md` §SO15.2) |
 | BEAM | a `make_ref()`; `next` is `receive {geng, Ref, X} -> X end` — the selective receive P3 already describes, and `emit` is `!` |
 | `os` | a queue in the one-process scheduler (P7). At M3 no host thread can emit, so `next` on an empty source with nothing pending is reported as a Geng-shaped crash, "no event source can deliver", rather than a hang |
 | `host` | never executed (D15) |
@@ -375,8 +375,8 @@ compiler-known); keeping `Sub` (D35's reasons stand).
 **The scheduling consequence.** `Source` is needed the day `Cmd` and `Sub`
 leave, because the browser and node packages rebuild TEA on it. That is
 **M1b**, on the JS runtime, not the unscheduled native scheduler of
-`concurrency-native.md` §N6. `Scheduler.js` already has the mailbox and the
-`RECEIVE` node, so the M1b cost is the two runtime functions and the extern
+`concurrency-native.md` §N6. `Scheduler.js` already had the mailbox and the
+`RECEIVE` node (it is backend-emitted helpers since D246), so the M1b cost is the two runtime functions and the extern
 argument convention, not a scheduler.
 
 ## F5 · The embedding ABI — **DECIDED**

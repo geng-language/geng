@@ -828,7 +828,10 @@ groups §H8 step 7 set out to fill. `Gren/Kernel/Array.js`, `String.js`,
 `Json.js` and `Bytes.js` are all gone; what is left of `core`'s kernel is eight
 files and 1,710 lines — `Basics.js`, `Bitwise.js`, `Debug.js`, `Math.js`,
 `Platform.js`, `Scheduler.js`, `Time.js` and `Utils.js` — and those belong to
-§H8 step 8 and to close-out item 4, not here.
+§H8 step 8 and to close-out item 4, not here. *Four files as of 2026-09-18:
+`Platform.js`, `Scheduler.js` and `Time.js` went with the scheduler (§SO24)
+and `Utils.js` with D333 (`m1b-classes.md` §G51); `Basics.js`, `Bitwise.js`,
+`Debug.js` and `Math.js` are left.*
 
 ## AR17 · The sort, revisited — **DECIDED: an ordered array is handed back, and `sortBy` keys once (D330)**
 

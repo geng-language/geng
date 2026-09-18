@@ -737,23 +737,28 @@ will read these documents, so each one is a wrong answer waiting for a reader.
 
 | document says | the tree has | record |
 |---|---|---|
-| D73, `jvm.md` §V5.1 and `open-items.md`'s JVM constraints: "`core` stays at zero `@externPure`" | two, `Json.Value.parseWith` and `Bytes.Decode.guard`, both with Geng bodies (D222, D231). They keep D73's intent — every backend can compile them — but D73 is not amended | **new** |
-| P1 and C13: four mandatory effects, including a monotonic clock (`Time.monotonic`, `time_monotonic`) | no monotonic clock anywhere in `core`. `core`'s host effects are instead `Time`'s now, here, every, cancel and zone name, `Process.sleep`, `Random`'s entropy, `Bytes.hostEndianness` and `Console` | **new** |
-| `concurrency-native.md` §N7.1, §N7.2 and the M3 constraints point at `Gren/Kernel/Scheduler.js` and `Array.js:207`; `ffi.md` F4 says JS's `Source` belongs to `Scheduler.js` | both files are deleted; the scheduler is emitted by the backend (§SO24) | stale |
-| `m1a-c-spike.md` §X13: 17 derived, 2 assumed, 1 absent | `harness/spike/FINDING.txt`: 25, 2, 0 | stale |
-| `m1b-json.md` §O12.7 and `m1b-arr-prim.md` §AR16.4: eight kernel files, `Platform.js`, `Scheduler.js` and `Time.js` among them | five | stale |
-| `core.md` C13 and `jvm.md` §V2: "about 150 primitives" | 170 codes, 162 live | stale |
-| `open-items.md` "Named risks": `Source`, `geng protobuf`, the `@prim` type table and `geng.lock` unchecked | all built | stale |
-| `open-items.md`: "the three package ports (D23)" may run beside M2 | ported, except `gren-argparse`'s examples and suite | stale |
-| `packaging.md` K10 step 3: the formatter's fixtures keep `.gren` | `.geng` since D325 | stale |
-| `docs/upstream/README.md`: 45 reports, 21 waiting | 46, 22 waiting | stale |
-| `CLAUDE.md`: `gates.py` runs them all "in about 7.5 minutes" | that was seven gates; nine took 989 s (§MF10.4) | stale |
+| D73, `jvm.md` §V5.1 and `open-items.md`'s JVM constraints: "`core` stays at zero `@externPure`" | two, `Json.Value.parseWith` and `Bytes.Decode.guard`, both with Geng bodies (D222, D231). They keep D73's intent — every backend can compile them — but D73 is not amended | **new**; *answered by D338: D73 amended, a `core` `@externPure` must carry a Geng body* |
+| P1 and C13: four mandatory effects, including a monotonic clock (`Time.monotonic`, `time_monotonic`) | no monotonic clock anywhere in `core`. `core`'s host effects are instead `Time`'s now, here, every, cancel and zone name, `Process.sleep`, `Random`'s entropy, `Bytes.hostEndianness` and `Console` | **new**; *answered by D339: P1 and C13 amended to that list, `Time.monotonic` registered* |
+| `concurrency-native.md` §N7.1, §N7.2 and the M3 constraints point at `Gren/Kernel/Scheduler.js` and `Array.js:207`; `ffi.md` F4 says JS's `Source` belongs to `Scheduler.js` | both files are deleted; the scheduler is emitted by the backend (§SO24) | *fixed 2026-09-18* |
+| `m1a-c-spike.md` §X13: 17 derived, 2 assumed, 1 absent | `harness/spike/FINDING.txt`: 25, 2, 0 | *fixed 2026-09-18* |
+| `m1b-json.md` §O12.7 and `m1b-arr-prim.md` §AR16.4: eight kernel files, `Platform.js`, `Scheduler.js` and `Time.js` among them | five, four since D333 | *fixed 2026-09-18; §O12.7 had already been amended* |
+| `core.md` C13 and `jvm.md` §V2: "about 150 primitives" | 170 codes, 162 live | *fixed 2026-09-18* |
+| `open-items.md` "Named risks": `Source`, `geng protobuf`, the `@prim` type table and `geng.lock` unchecked | all built | *ticked 2026-09-18* |
+| `open-items.md`: "the three package ports (D23)" may run beside M2 | ported, except `gren-argparse`'s examples and suite | *fixed 2026-09-18* |
+| `packaging.md` K10 step 3: the formatter's fixtures keep `.gren` | `.geng` since D325 | *fixed 2026-09-18* |
+| `docs/upstream/README.md`: 45 reports, 21 waiting | 46, 22 waiting | *not so: the README carries no count, and `state-of-geng.md`'s is 46 and 22 already* |
+| `CLAUDE.md`: `gates.py` runs them all "in about 7.5 minutes" | that was seven gates; nine took 989 s (§MF10.4) | *fixed 2026-09-18: ten gates, 1,038 s* |
 | `open-items.md`: a program writing `hello` is 176 KB, and a shortest-digits primitive would take Ryu "out of every JavaScript bundle" | `hello` is **48,632 bytes** and links no Ryu symbol and no table; Ryu is only in a program that prints a float (`m1b-ryu.md` §Y16.5) | **measured 2026-09-17**, `open-items.md` amended |
 
 The two **new** rows need a decision rather than an edit. Either D73 and P1 are
 amended to say what `core` does, or `core` changes to match them. Both are
 registered in `open-items.md`. The stale rows are edits to make when their
 documents are next touched.
+
+*2026-09-18, §7 item 6: both decisions are taken, as amendments to the
+documents rather than changes to `core` — D338 (`core.md` C13) and D339
+(`portable-core.md` P1) — and every stale row is edited, so no row's "tree has"
+column is contradicted by its document any more.*
 
 ---
 
@@ -946,6 +951,8 @@ is rejected, so the stop-and-ask branch below was not needed.*
   here say so.
 
 **Item 6 · The documents say what the tree does.**
+*Done 2026-09-18: D338 amends D73, D339 amends P1 and C13, and §6's table
+says how each row was closed.*
 - *Two decisions, both amendments rather than code:*
   - D73 is amended to: an `@externPure` in `core` **must carry a Geng body**
     that every backend compiles; `core` has two (`Json.Value.parseWith`,
