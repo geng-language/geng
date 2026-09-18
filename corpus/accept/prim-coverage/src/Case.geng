@@ -1,0 +1,296 @@
+module Case exposing (run)
+
+{-| Every primitive `core` declares, reached from one program and each called
+with an answer written down (D337, `warts.md` X16).
+
+A backend that has not implemented a group of primitives fails here first,
+rather than in whichever case happens to reach one. `core-golden` holds the
+program to the compiler's own table: it asks the backend, through
+`GENG_DUMP_PRIMS`, which live primitives the linked program reaches, and every
+live one must be reached except the eight `case.json` lists as unreachable from
+outside `core`: seven `core` declares nowhere, and `tr_length`, which it
+declares in a module it does not expose and calls from nowhere. A primitive
+appended to `Core.Prim` therefore fails this case until a row here calls it.
+
+The rows are grouped by width and by primitive group. Each prints `inspect` of
+an answer that is the same on every backend (D331).
+-}
+
+import Array.Builder as Builder
+import Bitwise
+import Bytes exposing (Bytes)
+import Bytes.Decode as Decode
+import Bytes.Encode as Encode
+import Char
+import Dict
+import Float32
+import Int64
+import Json.Decode
+import Json.Encode
+import Math
+import Process
+import Source
+import String
+import Task exposing (Task)
+import UInt32
+import UInt64
+
+
+row : String -> String -> String
+row name value =
+    name ++ " = " ++ value
+
+
+int : Array String
+int =
+    let
+        a =
+            7
+
+        b =
+            -3
+    in
+    [ row "Int + - * negate" (inspect [ a + b, a - b, a * b, negate a ])
+    , row "Int // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a, a // 0 ])
+    , row "Int == < compare" (inspect [ a == b, a < b, a > b ] ++ " " ++ inspect (compare a b))
+    , row "Int ^" (inspect (2 ^ 10))
+    , row "Int bitwise" (inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ])
+    , row "Int shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 b, Bitwise.shiftRightZfBy 28 b ])
+    , row "Int countLeadingZeros" (inspect (Bitwise.countLeadingZeros a))
+    , row "Int toFloat" (inspect (toFloat a))
+    ]
+
+
+int64 : Array String
+int64 =
+    let
+        a : Int64
+        a =
+            9000000000
+
+        b : Int64
+        b =
+            -3
+    in
+    [ row "Int64 + - * negate" (inspect [ a + b, a - b, a * b, negate a ])
+    , row "Int64 // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a ])
+    , row "Int64 == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
+    , row "Int64 bitwise" (inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ])
+    , row "Int64 shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 b, Bitwise.shiftRightZfBy 60 b ])
+    , row "Int64 conversions" (inspect [ Int64.toInt a, Int64.toIntWrap a ] ++ " " ++ inspect (Int64.fromInt -5) ++ " " ++ inspect (Int64.toFloat a))
+    , row "Int64 from floats" (inspect [ Int64.round 2.5, Int64.floor -2.5, Int64.ceiling 2.1, Int64.truncate -2.9 ])
+    , row "Int64 from unsigned" (inspect [ Int64.fromUInt32 (UInt32.fromIntWrap -1), Int64.fromUInt64Wrap (UInt64.fromIntWrap -1) ])
+    ]
+
+
+uint32 : Array String
+uint32 =
+    let
+        a : UInt32
+        a =
+            4000000000
+
+        b : UInt32
+        b =
+            7
+    in
+    [ row "UInt32 + - * " (inspect [ a + b, a - b, a * b, negate b ])
+    , row "UInt32 // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a ])
+    , row "UInt32 == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
+    , row "UInt32 bitwise" (inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ])
+    , row "UInt32 shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 a, Bitwise.shiftRightZfBy 28 a ])
+    , row "UInt32 conversions" (inspect [ UInt32.toIntWrap a ] ++ " " ++ inspect (UInt32.toFloat a) ++ " " ++ inspect (UInt32.fromInt64Wrap (Int64.fromInt -1)))
+    , row "UInt32 from floats" (inspect [ UInt32.round 2.5, UInt32.floor 2.5, UInt32.ceiling 2.1, UInt32.truncate 2.9 ])
+    ]
+
+
+uint64 : Array String
+uint64 =
+    let
+        a : UInt64
+        a =
+            18000000000000000000
+
+        b : UInt64
+        b =
+            7
+    in
+    [ row "UInt64 + - * " (inspect [ a + b, a - b, a * b, negate b ])
+    , row "UInt64 // remainderBy modBy" (inspect [ a // b, remainderBy b a, modBy b a ])
+    , row "UInt64 == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
+    , row "UInt64 bitwise" (inspect [ Bitwise.and a b, Bitwise.or a b, Bitwise.xor a b, Bitwise.complement a ])
+    , row "UInt64 shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 a, Bitwise.shiftRightZfBy 60 a ])
+    , row "UInt64 conversions" (inspect [ UInt64.toIntWrap a ] ++ " " ++ inspect (UInt64.toFloat a) ++ " " ++ inspect (UInt64.fromUInt32 b32) ++ " " ++ inspect (UInt64.fromInt64Wrap (Int64.fromInt -1)))
+    , row "UInt64 from floats" (inspect [ UInt64.round 2.5, UInt64.floor 2.5, UInt64.ceiling 2.1, UInt64.truncate 2.9 ])
+    ]
+
+
+b32 : UInt32
+b32 =
+    5
+
+
+float : Array String
+float =
+    let
+        a =
+            7.5
+
+        b =
+            -2.0
+    in
+    [ row "Float + - * negate /" (inspect [ a + b, a - b, a * b, negate a, a / b ])
+    , row "Float == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
+    , row "Float isNaN isInfinite" (inspect [ isNaN (0 / 0), isInfinite (1 / 0) ])
+    , row "Float ^" (inspect (2.0 ^ 0.5))
+    , row "Float to Int" (inspect [ Math.round a, Math.floor b, Math.ceiling a, Math.truncate a ])
+    , row "Float math" (inspect [ Math.abs b, Math.sqrt 2, Math.logBase 2 8, Math.cos 0, Math.sin 0, Math.tan 0, Math.acos 1, Math.asin 0, Math.atan 0, Math.atan2 1 1 ])
+    , row "Float bits" (inspect (Math.toBits a) ++ " " ++ inspect (Math.fromBits (Math.toBits b)))
+    , row "Float strings" (inspect [ String.fromFloat a, String.fromFloat 1.0e21 ] ++ " " ++ inspect (String.toFloat "2.5e3"))
+    ]
+
+
+float32 : Array String
+float32 =
+    let
+        a : Float32
+        a =
+            Float32.fromFloat 7.5
+
+        b : Float32
+        b =
+            Float32.fromFloat -2.0
+    in
+    [ row "Float32 + - * negate /" (inspect [ a + b, a - b, a * b, negate a, a / b ])
+    , row "Float32 == < compare" (inspect [ a == b, a < b ] ++ " " ++ inspect (compare a b))
+    , row "Float32 isNaN isInfinite" (inspect [ isNaN (a / Float32.fromFloat 0 - a / Float32.fromFloat 0), isInfinite (a / Float32.fromFloat 0) ])
+    , row "Float32 conversions" (inspect (Float32.toFloat (Float32.fromFloat 0.1)) ++ " " ++ inspect (Float32.toBits a) ++ " " ++ inspect (Float32.fromBits (Float32.toBits b)))
+    , row "Float32 strings" (String.fromFloat32 (Float32.fromFloat 0.1))
+    ]
+
+
+chars : Array String
+chars =
+    [ row "Char toCode fromCode" (inspect (Char.toCode 'A') ++ " " ++ inspect (Char.fromCode 0x1F603) ++ " " ++ inspect (Char.fromCode 0xD800))
+    , row "Char compare" (inspect [ 'a' == 'b', 'a' < 'b' ])
+    ]
+
+
+strings : Array String
+strings =
+    let
+        s =
+            "héllo, 😃 world"
+    in
+    [ row "String length slice" (inspect [ String.count s, String.count (String.slice 1 4 s) ] ++ " " ++ inspect (String.slice 1 4 s))
+    , row "String append compare" (inspect (s ++ "!") ++ " " ++ inspect (compare "a" "😃") ++ " " ++ inspect ("a" == "a"))
+    , row "String split join" (inspect (String.split ", " s) ++ " " ++ inspect (String.join "-" [ "a", "b" ]))
+    , row "String indices" (inspect (String.indices "o" s) ++ " " ++ inspect (String.startsWith "hé" s) ++ " " ++ inspect (String.firstIndexOf "o" s) ++ " " ++ inspect (String.replace "l" "L" s) ++ " " ++ inspect (String.contains "😃" s) ++ " " ++ inspect (String.endsWith "ld" s))
+    , row "String case" (inspect [ String.toUpper s, String.toLower "ÉCOLE" ])
+    , row "String trim words lines" (inspect [ String.trim "  x  " ] ++ " " ++ inspect (String.words " a  b ") ++ " " ++ inspect (String.lines "a\nb"))
+    , row "String ints" (inspect (String.fromInt -42) ++ " " ++ inspect (String.toInt "123"))
+    , row "String chars" (inspect (String.toArray "a😃") ++ " " ++ inspect (String.fromArray [ 'x', 'y' ]) ++ " " ++ inspect (String.fromChar 'z'))
+    , row "String folds" (inspect (String.foldl (\c n -> n + Char.toCode c) 0 "ab") ++ " " ++ inspect (String.foldr (\c acc -> String.fromChar c ++ acc) "" "ab"))
+    , row "String reverse repeat" (inspect [ String.reverse "a😃b", String.repeat 3 "ab", String.pad 5 '.' "x", String.pushLast '!' "x", String.takeLast 2 "abc" ])
+    , row "String graphemes" (inspect (String.graphemes "e\u{0301}x") ++ " " ++ inspect (String.graphemeLength "e\u{0301}x") ++ " " ++ inspect (String.isEmpty ""))
+    , row "String sized ints" (inspect [ String.fromInt64 (Int64.fromInt -1), String.fromUInt32 (UInt32.fromIntWrap -1), String.fromUInt64 (UInt64.fromIntWrap -1) ])
+    , row "String map keepIf" (inspect [ String.map (\c -> if c == 'a' then 'z' else c) "ab", String.keepIf (\c -> c /= 'b') "abc", String.trimLeft " x", String.trimRight "x " ] ++ " " ++ inspect (String.popFirst "ab"))
+    ]
+
+
+arrays : Array String
+arrays =
+    let
+        xs =
+            [ 3, 1, 2 ]
+    in
+    [ row "Array basics" (inspect [ Array.length xs, Array.get 1 xs |> Maybe.withDefault 0 ] ++ " " ++ inspect (Array.set 0 9 xs))
+    , row "Array build" (inspect (Array.initialize 4 0 (\i -> i * i)) ++ " " ++ inspect (Array.repeat 2 'x') ++ " " ++ inspect (Array.range 1 4))
+    , row "Array map fold" (inspect (Array.map (\x -> x + 1) xs) ++ " " ++ inspect (Array.foldl (+) 0 xs) ++ " " ++ inspect (Array.foldr (\x acc -> acc ++ [ x ]) [] xs))
+    , row "Array slice append" (inspect (Array.slice 1 3 xs) ++ " " ++ inspect (Array.append [ 4 ] xs) ++ " " ++ inspect (Array.pushFirst 0 xs) ++ " " ++ inspect (Array.pushLast 0 xs))
+    , row "Array sort reverse" (inspect (Array.sort xs) ++ " " ++ inspect (Array.reverse xs) ++ " " ++ inspect (Array.sortBy negate xs))
+    , row "Array keep find" (inspect (Array.keepIf (\x -> x > 1) xs) ++ " " ++ inspect (Array.findFirst (\x -> x > 1) xs) ++ " " ++ inspect (Array.partition (\x -> x > 1) xs))
+    , row "Array flatten" (inspect (Array.flatten [ [ 1 ], [ 2, 3 ] ]) ++ " " ++ inspect (Array.mapAndFlatten (\x -> [ x, x ]) xs) ++ " " ++ inspect (Array.intersperse 0 xs))
+    , row "Array remove" (inspect (Array.remove 1 xs) ++ " " ++ inspect (Array.insert 1 7 xs) ++ " " ++ inspect (Array.dropFirst 1 xs) ++ " " ++ inspect (Array.takeLast 2 xs))
+    , row "Array Builder" (inspect (Builder.empty 4 |> Builder.pushLast 1 |> Builder.append [ 2, 3 ] |> Builder.toArray) ++ " " ++ inspect (Builder.fromArray xs |> Builder.toArray))
+    , row "Array == compare" (inspect [ xs == [ 3, 1, 2 ] ] ++ " " ++ inspect (compare xs [ 3, 1 ]))
+    , row "Dict" (inspect (Dict.empty |> Dict.set 2 "b" |> Dict.set 1 "a" |> Dict.keys))
+    ]
+
+
+bytes : Array String
+bytes =
+    let
+        encoded =
+            Encode.encode
+                (Encode.sequence
+                    [ Encode.unsignedInt8 250
+                    , Encode.signedInt16 Bytes.BE -2
+                    , Encode.unsignedInt16 Bytes.LE 65000
+                    , Encode.signedInt32 Bytes.BE -70000
+                    , Encode.unsignedInt32 Bytes.LE 4000000000
+                    , Encode.float32 Bytes.BE 1.5
+                    , Encode.float64 Bytes.LE -0.25
+                    , Encode.bytes (Bytes.fromString "xy")
+                    ]
+                )
+
+        decoder =
+            Decode.map5 (\a b c d e -> inspect [ a, b, c, d ] ++ " " ++ inspect e)
+                Decode.unsignedInt8
+                (Decode.signedInt16 Bytes.BE)
+                (Decode.unsignedInt16 Bytes.LE)
+                (Decode.signedInt32 Bytes.BE)
+                (Decode.unsignedInt32 Bytes.LE)
+
+        rest =
+            Decode.map3 (\f g s -> inspect [ f, g ] ++ " " ++ inspect s)
+                (Decode.float32 Bytes.BE)
+                (Decode.float64 Bytes.LE)
+                (Decode.string 2)
+    in
+    [ row "Bytes length" (inspect (Bytes.length encoded) ++ " " ++ inspect (Bytes.isEmpty Bytes.empty))
+    , row "Bytes decode" (inspect (Decode.decode (Decode.map2 (\x y -> x ++ " " ++ y) decoder rest) encoded))
+    , row "Bytes strings" (inspect (Bytes.toString (Bytes.fromString "hé 😃")) ++ " " ++ inspect (Bytes.flatten [ Bytes.fromString "a", Bytes.fromString "b" ] |> Bytes.length))
+    , row "Bytes ==" (inspect [ Bytes.fromString "a" == Bytes.fromString "a" ])
+    , row "Bytes decode bytes" (inspect (Decode.decode (Decode.bytes 2) (Bytes.fromString "abc") |> Maybe.map Bytes.toString))
+    ]
+
+
+json : Array String
+json =
+    [ row "Json decode" (inspect (Json.Decode.decodeString (Json.Decode.array Json.Decode.float) "[1, 2.5, -3e2]"))
+    , row "Json encode" (Json.Encode.encode 0 (Json.Encode.object [ { key = "a", value = Json.Encode.float 0.1 }, { key = "b", value = Json.Encode.string "é\n" } ]))
+    , row "Json value" (inspect (Json.Decode.decodeString Json.Decode.value "{\"k\": [true, null, \"\\u00e9\"]}" |> Result.map (Json.Encode.encode 0)))
+    ]
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    let
+        rows =
+            [ int, int64, uint32, uint64, float, float32, chars, strings, arrays, bytes, json ]
+                |> Array.flatten
+    in
+    Array.foldl (\line task -> task |> Task.andThen (\_ -> write line)) (Task.succeed {}) rows
+        |> Task.andThen (\_ -> tasks write)
+
+
+tasks : (String -> Task Never {}) -> Task Never {}
+tasks write =
+    Task.map2 (\a b -> a + b) (Task.succeed 1) (Task.succeed 2)
+        |> Task.andThen (\n -> write (row "Task.map2" (inspect n)))
+        |> Task.andThen (\_ -> Task.sequence [ Task.succeed 1, Task.succeed 2 ])
+        |> Task.andThen (\ns -> write (row "Task.sequence" (inspect ns)))
+        |> Task.andThen (\_ -> Task.concurrent [ Task.succeed 'a', Task.succeed 'b' ])
+        |> Task.andThen (\cs -> write (row "Task.concurrent" (inspect cs)))
+        |> Task.andThen (\_ -> Task.race (Task.succeed "first") [ Process.sleep 5000 |> Task.map (\_ -> "second") ])
+        |> Task.andThen (\r -> write (row "Task.race" r))
+        |> Task.andThen (\_ -> Task.fail "no" |> Task.onError (\e -> Task.succeed ("recovered " ++ e)))
+        |> Task.andThen (\r -> write (row "Task.fail onError" r))
+        |> Task.andThen (\_ -> Process.spawn (Process.sleep 5000))
+        |> Task.andThen (\id -> Process.kill id)
+        |> Task.andThen (\_ -> Process.sleep 0)
+        |> Task.andThen (\_ -> write (row "Process spawn sleep kill" "done"))
+        |> Task.andThen (\_ -> Task.bracket Source.new Source.close (\src -> Task.race (Task.succeed "nothing arrived") [ Source.next src |> Task.map (\_ -> "an event") ]))
+        |> Task.andThen (\r -> write (row "Source new next close" r))

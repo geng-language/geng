@@ -1202,6 +1202,10 @@ remove, and `MainTask` is the kind a program has afterwards.*
   net.*
 - `corpus/accept/prim-coverage` — one program per C13 group, so a new backend
   that has not implemented a group fails here before it fails anywhere subtle.
+  *Done 2026-09-17 as one program for every group (D337, `m1b-int.md` §I21):
+  `core-golden` holds it to every live primitive in the compiler's table
+  through `GENG_DUMP_PRIMS`, less eight that no program outside `core` can
+  reach.*
 - `corpus/reject/prim-outside-core` — `@prim` in any package other than
   `core` is rejected. *Done, 2026-09-09.* The second half of this line — a
   `@prim` whose declared type disagrees with the table — **cannot be a corpus

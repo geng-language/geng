@@ -1,0 +1,19 @@
+module Main exposing (main)
+
+-- Polymorphic recursion through a record's row rather than a type parameter
+-- (`representation.md` R3, D337). `wrap` takes any record with an `x`, and calls
+-- itself on a record that holds the one it was given, so each level would be
+-- an instance at a record one field deeper than the last. Monomorphization
+-- would never finish, so the typechecker has to refuse it, as it refuses the
+-- parameter case in `polymorphic-recursion`.
+wrap : Int -> { r | x : Int } -> Int
+wrap n record =
+    if n == 0 then
+        record.x
+
+    else
+        wrap (n - 1) { x = record.x + 1, inner = record }
+
+main : String
+main =
+    String.fromInt (wrap 3 { x = 0 })

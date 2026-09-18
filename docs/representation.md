@@ -240,7 +240,10 @@ exist and say which row variable escaped.
 **Corpus obligation.** D9's evidence is about *term-level* polymorphic recursion.
 Nobody has checked that Gren's typechecker rejects the row-level analogue, and
 if it does not, monomorphization diverges. A `corpus/reject/` entry alongside
-`polymorphic-recursion` establishes it.
+`polymorphic-recursion` establishes it. *Established 2026-09-17
+(`m1b-int.md` §I21.3, D337): stock and the fork both reject it, with the same
+`TYPE MISMATCH`, because an annotation's row variable is rigid in its own body.
+`corpus/reject/row-polymorphic-recursion` holds it.*
 
 ## R4 · Precompiled polymorphic libraries — **DECIDED**
 
@@ -465,7 +468,7 @@ is 48 rows of the two tables above. Four corrections the building made:
 ## R6 · Corpus obligations
 
 - `corpus/reject/row-polymorphic-recursion` — the row-level analogue of D9's
-  evidence (§R3).
+  evidence (§R3). **Written 2026-09-17**, and rejected by both frontends.
 - `corpus/accept/inspect-all-shapes` — one value of every shape in §R5,
   byte-identical on all four backends. **Written 2026-09-09** as
   `corpus/accept/inspect-format` (§G43.4), 48 rows; one backend so far, because

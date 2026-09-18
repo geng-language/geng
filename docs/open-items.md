@@ -4082,6 +4082,16 @@ referenced rather than repeated.
       printing: the same pair is 18.0 ns against `BigInt`'s 78.4 on Ryu's
       `umul128`, perhaps 3–4× on `String.fromFloat`, where D328 is 7×.
       `bench/int64-escape.js` is the measurement.
+- [ ] **Eight live primitives that no program outside `core` can reach**
+      (`m1b-int.md` §I21.2, D337, 2026-09-17). `f64_abs`, `f64_sqrt`,
+      `f32_abs`, `f32_ceil`, `f32_floor`, `f32_sqrt` and `f32_trunc` are typed
+      in the table and declared nowhere in `core`; `tr_length` is declared in
+      the unexposed `Array.Transient` and called by nothing. Every backend owes
+      all eight (X2) and `accept/prim-coverage` lists them as
+      `prims-unreachable`. Either `core` declares them where it would use them
+      — `Math.sqrt` over `f64_sqrt` would take a name off `Math.js` without
+      waiting on A9 — or they are retired, keeping their codes. Taking one off
+      the list is a change to the case's `case.json`, which the check asks for.
 - [ ] **The pre-M2 list: seven items, in order** (`warts.md` §7, D332,
       2026-09-17). Decided over the whole of `warts.md` after rows 1–3 were
       taken one at a time: (1) `Ord` and `Eq` at `Int`, `Float`, `Bool` and

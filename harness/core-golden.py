@@ -187,7 +187,9 @@ class Runner:
         self.stage(item)
         self.run(item.root, dump)
 
-    def compile_program(self, item: Item, dump: Path, program: Path, link: Path) -> None:
+    def compile_program(
+        self, item: Item, dump: Path, program: Path, link: Path, prims: Path | None = None
+    ) -> None:
         """Compile all the way to JavaScript, so that `Generate` actually runs.
 
         `Generate` is where a program's Core is assembled, and it runs only when
@@ -198,12 +200,12 @@ class Runner:
         self.stage(item)
         if item.shape == "main":
             # A case about `main` declares its own (`m1b-source.md` §SO12).
-            self.run(item.root, dump, program, output="app", link=link)
+            self.run(item.root, dump, program, output="app", link=link, prims=prims)
             return
         runner = self.dir / "src" / "Harness"
         runner.mkdir(parents=True, exist_ok=True)
         (runner / "Runner.geng").write_text(self.harness.runner_source(item.shape, item.meta))
-        self.run("Harness.Runner", dump, program, output="app", link=link)
+        self.run("Harness.Runner", dump, program, output="app", link=link, prims=prims)
 
     def stage(self, item: Item) -> None:
         src = self.dir / "src"
@@ -242,8 +244,11 @@ class Runner:
         program: Path | None = None,
         output: str | None = None,
         link: Path | None = None,
+        prims: Path | None = None,
     ) -> None:
         env = dict(self.env)
+        if prims is not None:
+            env["GENG_DUMP_PRIMS"] = str(prims)
         if dump is not None:
             self.cold()
             env["GENG_DUMP_CORE"] = str(dump)
@@ -324,7 +329,9 @@ def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> tuple[str | 
     lowered_dir = tmp / f"m{n}"
     handed_dir = tmp / f"p{n}"
     link_file = tmp / f"l{n}.txt"
-    runner.compile_program(item, lowered_dir, handed_dir, link_file)
+    undeclared = item.meta.get("prims-unreachable")
+    prims_file = tmp / f"q{n}.txt" if undeclared is not None else None
+    runner.compile_program(item, lowered_dir, handed_dir, link_file, prims_file)
     l_own, l_deps = split(lowered_dir)
     h_own, h_deps = split(handed_dir)
     lowered = {**l_own, **l_deps}
@@ -340,9 +347,37 @@ def check_program(runner: Runner, item: Item, tmp: Path, n: int) -> tuple[str | 
         f"never reached the backend: {', '.join(missing[:5])}" if missing else "",
         f"reached it without being lowered: {', '.join(extra[:5])}" if extra else "",
         f"changed on the way: {', '.join(differing[:5])}" if differing else "",
+        prim_coverage(prims_file, undeclared) if prims_file is not None else "",
     ]
     detail = "; ".join(p for p in parts if p)
     return detail or None, link_file.read_bytes()
+
+
+def prim_coverage(prims_file: Path, undeclared: list[str]) -> str:
+    """D337: a case that names `prims-unreachable` must reach every live
+    primitive but those, which are the ones no program outside `core` can reach:
+    declared nowhere in `core`, or declared where nothing exposed calls them.
+
+    `GENG_DUMP_PRIMS` is the backend's own table, read when it links the
+    program, so a primitive appended to `Core.Prim` is unreached here until the
+    case calls it, and one of the listed ones that `core` starts declaring is
+    reached and has to leave the list. Either way the message names it.
+    """
+    unreached: list[str] = []
+    section = ""
+    for line in prims_file.read_text().splitlines():
+        if not line.startswith("  "):
+            section = line.split(" ")[0]
+        elif section == "unreached":
+            unreached.append(line.strip())
+    missed = sorted(set(unreached) - set(undeclared))
+    now_reached = sorted(set(undeclared) - set(unreached))
+    parts = []
+    if missed:
+        parts.append(f"live primitives the program does not reach: {', '.join(missed)}")
+    if now_reached:
+        parts.append(f"listed as unreachable but reached, so take them off the list: {', '.join(now_reached)}")
+    return "; ".join(parts)
 
 
 @dataclass

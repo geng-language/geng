@@ -31,7 +31,10 @@ it found, and §J18 records that there is nothing left to ask it.
 for every accept case, rather than what a program prints, so that a traversal
 order cannot move without a diff (`docs/core.md` C6, `docs/m1a-determinism.md`).
 It shares this file's project shell, which is why it lives here, and its own
-docstring documents the layout under `harness/core-golden/`.
+docstring documents the layout under `harness/core-golden/`. A case whose
+`case.json` lists `prims-unreachable` is also held to the backend's primitive
+table: compiled with `GENG_DUMP_PRIMS`, it must reach every live primitive but
+those (`accept/prim-coverage`, `docs/m1b-int.md` §I21, D337).
 
 `./harness/repl.py` runs the other thing the corpus cannot reach: the **REPL**.
 A corpus case is a program with a `main`, compiled to a file and run; a REPL

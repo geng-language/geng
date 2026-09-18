@@ -2822,3 +2822,72 @@ forgotten:
   means negating the `Double` after reading it. `negate` at a float is exact, so
   this is a size question rather than a correctness one.
 
+
+## I21 · `accept/prim-coverage` — **D337, 2026-09-17**
+
+`warts.md` §7 item 5 (D332), X16, and `core.md` C13's corpus obligation: one
+program that reaches every primitive, so a backend that has not implemented a
+group fails there first rather than in whichever case happens to reach one.
+
+### I21.1 · What it is held to, and by what
+
+A corpus case cannot declare a primitive (`reject/prim-outside-core`), so it
+reaches them the only way a program can, through `core`'s own functions. What
+D332 asked for — "generate the list from `Core.Prim`, and check the count in
+the case against the table so a new primitive fails the case" — is therefore a
+check on the *linked program*, not on the case's source:
+
+- **`GENG_DUMP_PRIMS`** (new) makes the backend write, beside
+  `GENG_DUMP_LINK`'s summary, every **live** primitive in its own table — one
+  with a type in `Canonicalize.Prim`, so not the eight retired codes — as
+  reached or unreached by the linked program's bindings
+  (`Core.Program.renderPrims`, `Core.Refs.primsIn`).
+- **`core-golden`** sets it for a case whose `case.json` has
+  `prims-unreachable`, and fails the case when a live primitive is unreached
+  and not on that list, or on the list and reached. The table is read from the
+  compiler at gate time, so a primitive appended to `Core.Prim` fails the case
+  the day it is added. Both directions were tried by editing the list.
+- **The case** (`corpus/accept/prim-coverage`) is 84 rows grouped by width and
+  group — `Int`, `Int64`, `UInt32`, `UInt64`, `Float`, `Float32`, `Char`,
+  `String`, `Array` and its builder, `Bytes` both ways, `Json`, then the task
+  group run as tasks: `map2`, `sequence`, `concurrent`, `race`, `fail`,
+  `spawn`/`sleep`/`kill`, and a `Source` opened, raced for its next event and
+  closed. Every row prints `inspect` of an answer that is the same on every
+  backend (D331), and each was checked by hand before it was pinned; one draft
+  row caught a decoder asking for more bytes than it was given.
+
+Reached is a link-level fact. A primitive reached only down a branch the rows
+do not take is linked and not run, which is enough for "has this backend
+implemented it" and is not a test of its answer.
+
+### I21.2 · The finding: eight live primitives no program can reach
+
+**154 of the 162 live primitives are reached. The other eight cannot be, by any
+program outside `core`:**
+
+| primitive | why |
+|---|---|
+| `f64_abs`, `f64_sqrt` | typed in the table, declared nowhere in `core`. `Math.abs` is Geng and `Math.sqrt` is still `Math.js` (X3), although `f64_sqrt` is correctly rounded and is not A9's business |
+| `f32_abs`, `f32_ceil`, `f32_floor`, `f32_sqrt`, `f32_trunc` | typed, declared nowhere; `Float32` has no rounding or square root of its own |
+| `tr_length` | declared in `Array.Transient`, which `core` does not expose, and called by nothing in `core` |
+
+So "one call of every one of the 162" was not possible as D332 wrote it, and
+the case lists the eight in `prims-unreachable` rather than pretending. Each
+is a primitive a backend must still implement (X2's table counts it), for
+nothing: `open-items.md` registers the eight, to be declared where `core`
+would use them or retired.
+
+### I21.3 · `reject/row-polymorphic-recursion`
+
+R3: "Nobody has checked that Gren's typechecker rejects the row-level
+analogue [of polymorphic recursion], and if it does not, monomorphization
+diverges." It does reject it. `wrap : Int -> { r | x : Int } -> Int`, calling
+itself on `{ x = record.x + 1, inner = record }`, is a `TYPE MISMATCH` on both
+stock 0.6.6 and the fork, with the same text: an annotation's row variable is
+rigid inside its own body, as a type variable is in `reject/polymorphic-recursion`.
+R3's native-only error for an escaping row variable stays unreachable from a
+monomorphic root, and nothing changes for M3.
+
+Gates: `run.py` runs `prim-coverage` on five fork targets and skips it on
+stock (no classes, sized types, `inspect` or `Source` there);
+`row-polymorphic-recursion` is rejected with the recorded text on all six.

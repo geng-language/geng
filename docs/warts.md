@@ -572,11 +572,12 @@ does nothing.
 
 **X16 · Corpus cases written for new backends do not exist yet.**
 - **Written into the documents, not the corpus:**
-  - `accept/prim-coverage` ("so a new backend that has not implemented a group
-    fails here first");
+  - ~~`accept/prim-coverage`~~ ("so a new backend that has not implemented a group
+    fails here first") — *written, D337; eight live primitives turned out to be
+    unreachable from outside `core` (`m1b-int.md` §I21.2)*;
   - `intrinsic-agreement`, `array-transient-set`, `array-aliasing`,
     `ffi-int64-boundary`, `source-bracket` and `task-concurrent-order`;
-  - `reject/row-polymorphic-recursion`;
+  - ~~`reject/row-polymorphic-recursion`~~ — *written, D337; rejected*;
   - ~~any case for `Debug.todo`~~ — `accept/debug-todo` since D335.
 - **Run on one backend only.** `inspect-format`'s byte-identity claim has run
   on JavaScript and nowhere else (`core.md` C12, `representation.md` R6,
@@ -676,7 +677,8 @@ tests will not run on the BEAM until it has one.
   - **Embedding.** A handle table, D20's global lock, D21's status returns, and
     `.so` exports that are monomorphic and task-free (D7, D15). A Go host under
     `GOGC=1` "should be proved early".
-- **N9 · Row-polymorphic recursion.** Nobody has checked that the typechecker
+- **N9 · Row-polymorphic recursion.** *Checked 2026-09-17 (D337): the
+  typechecker rejects it, on stock and the fork alike.* Nobody had checked that the typechecker
   rejects it: "if it does not, monomorphization diverges" (R3). The reject case
   does not exist.
 - **N10 · A UTF-8 `String` pays for codepoint indexes.** Every index at the
@@ -926,6 +928,10 @@ reserved tags are listed in one place there.*
   closed.
 
 **Item 5 · Two corpus cases the documents promise are written.**
+*Done 2026-09-17 as D337 (`m1b-int.md` §I21). `prim-coverage` reaches 154 of
+162 live primitives, held there by a new `GENG_DUMP_PRIMS` check; the other
+eight cannot be reached from outside `core`, which is registered. The row case
+is rejected, so the stop-and-ask branch below was not needed.*
 - `accept/prim-coverage`: one call of every one of the 162 live primitives,
   with an expected output, so a backend that has not implemented a group fails
   here first (X16). Generate the list from `Core.Prim`, not by hand, and check
