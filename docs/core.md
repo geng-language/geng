@@ -732,7 +732,8 @@ Not primitives, and worth saying so:
   none. It has `Json.Value.parseWith` (D222), JavaScript's `JSON.parse` fast
   path; `Bytes.Decode.guard` (D231), which turns V8's stack exhaustion into
   a decode error; and, since D340, `String.shortestDigits`, the host's
-  shortest float digits over Ryu. Each has a Geng body, so a backend with no `js` row compiles
+  shortest float digits over Ryu, which `Json.Value` declares a second time
+  to reach the same row without `String` exposing it (D341). Each has a Geng body, so a backend with no `js` row compiles
   the body and loses only the speed or the guard. That is the rule now: **an
   `@externPure` in `core` must carry a Geng body that every backend compiles**,
   so `core` stays portable by construction, which is what "zero" was for.

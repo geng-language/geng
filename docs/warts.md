@@ -44,7 +44,7 @@ The ranked list first; the detail follows.
 
 | # | what | latest measurement | against | record | status |
 |---|---|---|---|---|---|
-| 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | was about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns — now **4.5×**, 319 ns; but `Json.Encode.float` still runs Ryu, 31× `Json.js` on numbers | host `Number::toString` | `m1b-ryu.md` §Y16, §Y16.8, `m1b-json.md` §O4, D328, D340, §7 "After the seven, measured" | **built** for `fromFloat` and `inspect` (D340); the encoder missed it, registered |
+| 1 | `String.fromFloat`, and everything that prints a float (`inspect`, `Json.Encode.float`) | was about **35×** on node 22, **86×** on node 18: 2.63 µs a float, against 73 ns — now **4.5×**, 319 ns; the JSON encoder, which D340 missed, 31× `Json.js` on numbers and now 7.2× | host `Number::toString` | `m1b-ryu.md` §Y16, §Y16.8, §Y16.9, `m1b-json.md` §O4, D328, D340, D341 | **built** (D340; the encoder D341) |
 | 2 | `Int64` and `UInt64` arithmetic, as `BigInt` | **2.2×** on timestamp-shaped code; **22–33×** in tight loops | stock's float64, which is wrong past 2^53 | `representation.md` R2.1, D74, D329 | accepted, on new grounds |
 | 3 | sorting already-sorted input; `sortBy` | was **5.85×**; **6.48×** — now **0.54×**; **4.55×** | old kernel (TimSort) | `m1b-arr-prim.md` §AR17, D238, D330 | **fixed in part** (D330) |
 | 4 | every `Int` comparison is a kernel call | was: bypassing it took a JSON parse from 1,058 to 700 ms; now a `<` loop is 0.55× what it was and below stock | `i32_lt` written directly | `m1b-json.md` §O12.6, `m1b-classes.md` §G51, D333 | **fixed** (D333) |
@@ -83,8 +83,9 @@ backend (R5). On JavaScript it takes about 35 times as long as
 - **Who pays.** Every `inspect` of a float and every `Json.Encode.float`. The
   JSON encoder is almost entirely this cost: 11,511 ms against `Json.js`'s 305
   on a float-heavy input (§BY10). *D340 did not reach the encoder:
-  `Json.Value.number` calls `Ryu.decimal` itself, and is 9,034 ms on that
-  input after the seven (§7, "After the seven, measured").*
+  `Json.Value.number` called `Ryu.decimal` itself, and was 9,034 ms on that
+  input after the seven (§7, "After the seven, measured"). D341 moved it onto
+  the same row: 2,092 ms, 7.2× (`m1b-ryu.md` §Y16.9).*
 - **The fix is decided: D328** (`m1b-ryu.md` §Y16.6). A shortest-digits
   primitive, cut at digits-and-exponent so R5's layout stays in Geng, with the
   Ryu port kept as the portable implementation for backends with no host
@@ -269,8 +270,9 @@ body (D222) that walks `JSON.parse`'s answer into Geng values. `m1b-json.md`
 
 - **Parse.** The fast path is within 3–7% of `JSON.parse` plus building a tree
   on numbers and records.
-- **Encode is float printing** (§1.1), and after D340 it still is, because the
-  encoder calls Ryu itself. The text input has no floats and still encodes at
+- **Encode was float printing** (§1.1), and after D340 it still was, because the
+  encoder called Ryu itself; D341 took it onto `shortestDigits`, and numbers
+  encode at 7.2× `Json.js` where they were 31× (`m1b-ryu.md` §Y16.9). The text input has no floats and still encodes at
   about 3× `Json.js`; half of that is V8 flattening the rope the encoder builds
   and the rest a codepoint-at-a-time scan (§7, "After the seven, measured").
 - **The fast path gives up** on:
@@ -1073,7 +1075,9 @@ mantissa and exponent, so it never reaches `String.shortestDigits`. D340 routed
 `shortestDigits` body is Ryu, `Json.Value.number` is the only caller of
 `Ryu.decimal`. Row 1 of §1 and §1.1's "who pays" said the encoder
 was covered; they now say it is not. A program that encodes a float still links
-the Ryu tables. `open-items.md` registers it.
+the Ryu tables. `open-items.md` registers it. *Decided and built the same day
+as D341 (`m1b-ryu.md` §Y16.9): `Json.Value` declares the same extern row
+privately, and encode numbers is 2,092 ms, records 1,143.*
 
 **The float-free encode, profiled for the first time.** The text input has no
 floats and is 3.1× `Json.js`. The benchmark row is `String.count (E.encode 0
@@ -1115,7 +1119,7 @@ The decision is whether either is worth it before a program is seen to pay.
 | what | why it waits |
 |---|---|
 | §1 row 5, Unicode functions | accepted (U2, D161); re-measured after the seven at 5–15×, and what is left of `words` is `String`'s fold, not the table |
-| §1 row 6, JSON parse | accepted (D222); re-measured after the seven, unmoved. The encode's float printing missed D340 and is registered |
+| §1 row 6, JSON parse | accepted (D222); re-measured after the seven, unmoved. The encode's float printing missed D340 and is D341 |
 | §1 row 7, float `Bytes` | D232's condition, a profile of M2's backend, still stands; the fix if it comes is width primitives for the two float widths only |
 | §1 rows 8, 9 | accepted (D208, D236–D243); no row asks for an intrinsic |
 | §1 row 10, `Task.map2` | collector-shaped; no program in the tree has the shape |

@@ -1583,7 +1583,7 @@ program as `_Record_update` is. The JSON encoder of a float-heavy document,
 `Ryu.decimal` itself and never reaches `String.shortestDigits`, which D340 did
 not route, so the encoder is 9,034 ms where `String.fromFloat` of the same
 floats is 1,899 (`warts.md` §7, "After the seven, measured"; registered in
-`open-items.md`).
+`open-items.md`). D341 closed it the same day (§Y16.9).
 
 Gates: `run.py` 1,002 case-runs, 863 pass, 37 known divergences, 102 skips, no
 failures — `float-shortest-digits` passing on all five fork targets, the
@@ -1591,3 +1591,73 @@ bodies target among them. `core-golden` moved 22 links, each by one extern,
 `String.shortestDigits`, and the bindings and fields Ryu took with it; `fmt`
 changed no Core; `wire`, `cache`, `repl`, `spike`, `proto`, `resolve` and
 `suites` unmoved.
+
+### Y16.9 · D341: the JSON encoder takes the same row
+
+Done 2026-09-18, decided the same day. `warts.md` §7's "after the seven"
+found that D340 had reached `String.fromFloat` and not the JSON encoder:
+`Json.Value.number`, which `Json.Encode.float` writes through, called
+`Ryu.decimal` itself and laid out `JSON.stringify`'s form from its mantissa
+and exponent, so encoding 200,000 floats was 9,031 ms where `String.fromFloat`
+of the same floats was 1,911, and a program that encoded a float linked the
+Ryu tables. Gilbert decided to move it onto `shortestDigits`.
+
+**D341: a module reaches another module's extern row by declaring it again.**
+The obvious route was `String` exposing `shortestDigits`, and it would have made
+a function answering `15e-7` public API of an exposed module, for every backend,
+forever. Moving it into the unexposed `String.Ryu` was not possible either: its
+body needs `String.fromUInt64`, and `String` imports `String.Ryu`. But an
+extern row is named by its file and its function, not by the module declaring
+it — `Json.Value.parseWith` is already `@externPure(js, "Json", …)` — so
+`Json.Value` declares `@externPure(js, "String", "shortestDigits")` privately,
+with the same Geng body. What that costs and what it does not:
+
+- **One implementation per backend.** The emitted program has one
+  `shortestDigits` function in `src/Ext/String.js` and two checked wrappers,
+  one per declaration (`_Extern_arity('Json.Value.shortestDigits',
+  'src/Ext/String.js', 'shortestDigits', …)`). An `erlang` row at M2 is
+  written once and serves both.
+- **The Geng body is written twice**, six lines of Ryu over
+  `String.fromUInt64`. Both are compiled by `geng-hs-bodies`, and both are
+  held to the host by a corpus case each, so the two cannot drift apart
+  without one of the cases failing on that target.
+- **The layout stays `Json.Value`'s.** `number` splits `15e-7` at the `e`, as
+  `fromFloat` does, and lays the parts out as `Number::toString` does: `100`,
+  `1e+21`, `1e-7`, zero as `0`, `NaN` and the infinities as `null`. Only where
+  the digits come from changed; the integer fast path below 2^31 is untouched.
+
+**The case.** `corpus/accept/json-encode-floats` is `float-shortest-digits`'
+2,955 values, with JSON's edges added — both zeros, `NaN`, the infinities, the
+integers either side of 2^31, `2^53 + 1`, `12345678901234567890` — 2,967 rows,
+each written through `Json.Encode.float`. Its `expected.txt` is node's
+`JSON.stringify` of each value, generated in JavaScript from the case's own
+source rather than by the fork, so it is also what stock's `Json.js` wrote. It
+passes on all five fork targets, `geng-hs-bodies` among them; stock skips it,
+since the ties are given by their bits (`sized-numeric-types`).
+
+**What it did**, `bench/json/built`, `--optimize`, ms for 20 rounds, medians of
+five, base and candidate interleaved, base being `core` at `51235d7` through
+`GENG_CORE`:
+
+| row | `Json.js` | before | D341 |
+|---|---|---|---|
+| encode numbers | 290 | 9,031 | **2,092** (7.2×) |
+| encode records | 164 | 2,203 | **1,143** (7.0×) |
+| `String.fromFloat` of the numbers | 12,649 | 1,911 | 1,910 |
+| encode text, parse numbers, decode numbers | | 174, 329, 425 | 173, 333, 424 |
+
+A program that writes `String.fromFloat 1.5e-7` and a `Json.Encode.float`
+array is 134,639 bytes before and **87,339** after, and its only mentions of
+Ryu are the comments in `src/Ext/String.js`. What is left of the encoder's 7×
+is the rope and the per-codepoint scan `warts.md` §7 profiled, and the same
+`toExponential()` plus a split that `fromFloat` pays.
+
+Gates: `run.py` 1,008 case-runs, 868 pass, 37 known divergences, 103 skips, no
+failures — `json-encode-floats` passing on all five fork targets. `core-golden`
+moved nine links, each by one extern, `Json.Value.shortestDigits`, and by the
+Ryu bindings and fields it no longer reaches (419 bindings to 364 in
+`core-crypto`); `prim-coverage` still reaches Ryu through `fromFloat32`, so it
+lost ten bindings and gained a field, and its primitive list did not move.
+`deps.sha256` moved for `core.Json.Value`, and the new case has its golden.
+`fmt` failed on the same link diffs before the update and not otherwise;
+`repl`, `spike`, `wire`, `cache`, `proto`, `resolve` and `suites` unmoved.

@@ -4162,7 +4162,7 @@ referenced rather than repeated.
       host, a program printing a `Float` links no Ryu table (114,591 bytes to
       67,374), and `accept/float-shortest-digits` holds the host to Ryu over
       2,955 values, the 2,000 ties among them.*
-- [ ] **`Json.Encode.float` still prints with Ryu** (`warts.md` §7, "After
+- [x] **`Json.Encode.float` still prints with Ryu** (`warts.md` §7, "After
       the seven, measured", 2026-09-18). D340 routed `String.fromFloat` through
       `String.shortestDigits` and nothing else. `Json.Value.number`, which
       `Json.Encode.float` writes through, calls `String.Ryu.decimal` itself and
@@ -4175,6 +4175,13 @@ referenced rather than repeated.
       wants a decision, because it is the one place D340's shape did not reach
       and the layout differs from `fromFloat`'s (zero is `0` and not `0.0`,
       `NaN` and the infinities are `null`).
+      *__Done 2026-09-18 as D341__ (`m1b-ryu.md` §Y16.9): not by exposing it,
+      which would have made `15e-7` public API, but by `Json.Value` declaring
+      `@externPure(js, "String", "shortestDigits")` again, privately, with the
+      same Ryu body — one JavaScript function, two wrappers. Encode numbers
+      9,031 ms to 2,092, records 2,203 to 1,143, and a program encoding a
+      float links no Ryu table; `accept/json-encode-floats` holds 2,967 values
+      to `JSON.stringify` on all five fork targets.*
 - [ ] **The JSON encoder answers a rope** (`warts.md` §7, "After the seven,
       measured", 2026-09-18). The float-free text input encodes at 3.1×
       `Json.js`; about half of that is V8 flattening the cons string
