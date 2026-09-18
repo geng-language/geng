@@ -867,9 +867,10 @@ formatter people may or may not have installed is how styles multiply.
 - **It is written in Geng.** It is `gren-format`'s library
   (`gilramir/gren-format-lib`, a `geng.toml` package) over `compiler-common`'s
   parser, running in the compiler's front-end bundle. That makes it the second
-  parser D86 accepts, and `harness/fmt.py` holds the two parsers to agreement.
-  One disagreement is open: `geng fmt` refuses a `when` whose branches sit at
-  the `when`'s column (`compiler-common#11`).
+  parser D86 accepts, and `harness/fmt.py` holds the two parsers to agreement
+  over the corpus and every package the fork builds. The last known
+  disagreement, a `when`'s branches and a call's arguments at their own column
+  (`compiler-common#11`, `#14`), is fixed as D352 (`m1a-fmt.md` §F13).
 - **Its fixtures are checked.** The library's own runner is still a stock-built
   program no gate runs, but `harness/fmt.py` reproduces all 371 of its fixture
   pairs with `geng fmt` (D325, D326). `gren-format` stays a separate tool for

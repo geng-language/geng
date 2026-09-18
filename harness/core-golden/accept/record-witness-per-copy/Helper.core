@@ -1,0 +1,248 @@
+module Helper
+
+-- exports
+  Helper.boxed
+  Helper.boxedTwice
+  Helper.sameBoxed
+
+-- files
+  0 Helper
+
+data Helper.Pair
+  | 0 Helper.Pair { x : Basics.Int, y : Basics.Int }
+
+
+derived instance Basics.Eq Helper.Pair
+  eq =
+    Helper.$i$Eq$Pair$eq
+
+derived instance Basics.Ord Helper.Pair
+  compare =
+    Helper.$i$Ord$Pair$compare
+
+derived instance Inspect.Inspect Helper.Pair
+  inspect =
+    Helper.$i$Inspect$Pair$inspect
+
+
+$i$Eq$Pair$eq : (Helper.Pair, Helper.Pair -> Basics.Bool)
+$i$Eq$Pair$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Pair#0 $r0) ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                access .x
+                  $l0
+                access .x
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Int$eq
+                  access .y
+                    $l0
+                  access .y
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Pair : { eq : (Helper.Pair, Helper.Pair -> Basics.Bool) }
+$i$Eq$Pair =
+  record
+    .eq =
+      Helper.$i$Eq$Pair$eq
+
+$i$Inspect$Pair$inspect : (Helper.Pair -> String.String)
+$i$Inspect$Pair$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $c0) ->
+        app
+          Inspect.ctor
+          "Pair"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "x"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .x
+                          $c0
+                  record
+                    .name =
+                      "y"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Int$inspect
+                        access .y
+                          $c0
+
+
+$i$Inspect$Pair : { inspect : (Helper.Pair -> String.String) }
+$i$Inspect$Pair =
+  record
+    .inspect =
+      Helper.$i$Inspect$Pair$inspect
+
+$i$Ord$Pair$compare : (Helper.Pair, Helper.Pair -> Basics.Order)
+$i$Ord$Pair$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Helper.Pair#0 $l0) ->
+        case
+          $1
+        of
+          (Helper.Pair#0 $r0) ->
+            case
+              app
+                Basics.$i$Ord$Int$compare
+                access .x
+                  $l0
+                access .x
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  Basics.$i$Ord$Int$compare
+                  access .y
+                    $l0
+                  access .y
+                    $r0
+              $o ->
+                $o
+
+
+
+
+$i$Ord$Pair : { compare : (Helper.Pair, Helper.Pair -> Basics.Order) }
+$i$Ord$Pair =
+  record
+    .compare =
+      Helper.$i$Ord$Pair$compare
+
+same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+same =
+  \wit $w1 ->
+    \x, y ->
+      app
+        access .eq
+          $w1
+        x
+        y
+
+sameBoxed : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
+sameBoxed =
+  \wit $w2 ->
+    \x, y ->
+      app
+        witapp
+          Helper.same
+          record
+            .eq =
+              \$el, $er ->
+                app
+                  access .eq
+                    $w2
+                  access .v
+                    $el
+                  access .v
+                    $er
+        record
+          .v =
+            x
+        record
+          .v =
+            y
+
+shown : forall a. (Inspect.Inspect a) => (a -> String.String)
+shown =
+  \wit $w0 ->
+    \x ->
+      app
+        access .inspect
+          $w0
+        x
+
+boxed : forall a. (Inspect.Inspect a) => (a -> String.String)
+boxed =
+  \wit $w3 ->
+    \x ->
+      app
+        witapp
+          Helper.shown
+          record
+            .inspect =
+              \$el ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "v"
+                      .value =
+                        app
+                          access .inspect
+                            $w3
+                          access .v
+                            $el
+        record
+          .v =
+            x
+
+boxedTwice : forall a. (Inspect.Inspect a) => (a -> String.String)
+boxedTwice =
+  \wit $w4 ->
+    \x ->
+      app
+        String.$i$Appendable$String$append
+        app
+          witapp
+            Helper.boxed
+            $w4
+          x
+        app
+          String.$i$Appendable$String$append
+          " "
+          app
+            witapp
+              Helper.shown
+              record
+                .inspect =
+                  \$el ->
+                    app
+                      Inspect.record
+                      array
+                        record
+                          .name =
+                            "v"
+                          .value =
+                            app
+                              access .inspect
+                                $w4
+                              access .v
+                                $el
+            record
+              .v =
+                x
+

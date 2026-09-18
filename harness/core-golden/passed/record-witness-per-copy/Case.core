@@ -1,0 +1,111 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int"
+      .value =
+        app
+          Helper.boxed$s2
+          1i32
+    record
+      .name =
+        "String"
+      .value =
+        app
+          Helper.boxed$s3
+          "one"
+    record
+      .name =
+        "Char"
+      .value =
+        app
+          Helper.boxed$s1
+          char#99
+    record
+      .name =
+        "Pair"
+      .value =
+        app
+          Helper.boxed$s0
+          Helper.Pair#0
+            record
+              .x =
+                1i32
+              .y =
+                2i32
+    record
+      .name =
+        "nested, Int"
+      .value =
+        app
+          Helper.boxedTwice$s0
+          2i32
+    record
+      .name =
+        "nested, String"
+      .value =
+        app
+          Helper.boxedTwice$s1
+          "two"
+    record
+      .name =
+        "Eq, Int"
+      .value =
+        app
+          Case.show
+          app
+            Helper.sameBoxed$s0
+            1i32
+            1i32
+    record
+      .name =
+        "Eq, String"
+      .value =
+        app
+          Case.show
+          app
+            Helper.sameBoxed$s2
+            "a"
+            "b"
+    record
+      .name =
+        "Eq, Pair"
+      .value =
+        app
+          Case.show
+          app
+            Helper.sameBoxed$s1
+            Helper.Pair#0
+              record
+                .x =
+                  1i32
+                .y =
+                  2i32
+            Helper.Pair#0
+              record
+                .x =
+                  1i32
+                .y =
+                  2i32
+

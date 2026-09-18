@@ -1,0 +1,40 @@
+module Case exposing (results)
+
+import Helper exposing (Pair(..), boxed, boxedTwice, sameBoxed)
+
+{-| `boxed` calls `shown` at `{ v = x }`, so the witness `shown` is handed is
+built from `boxed`'s own: `Inspect { v : a }`, with `a` whatever `boxed` was
+called at. The specializer copies `boxed` once per type below, and each copy's
+call to `shown` needs a copy of `shown` of its own.
+
+It keyed that call by the record's type as the generic body wrote it,
+`{ v : a }`, before the copy's `a` was fixed. So every copy of `boxed` asked for
+the same key, one copy of `shown` was made, and every caller used it: an `Int`
+was inspected as a `String` and threw "s is not iterable", and `sameBoxed`
+compared two equal `Pair`s with `Int`'s equality and said `False`.
+`compiler-common`'s own suite found it, where two test modules each had a
+helper constrained at `Located a` (`m1b-test.md` §TS8).
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int", value = boxed 1 }
+    , { name = "String", value = boxed "one" }
+    , { name = "Char", value = boxed 'c' }
+    , { name = "Pair", value = boxed (Pair { x = 1, y = 2 }) }
+    , { name = "nested, Int", value = boxedTwice 2 }
+    , { name = "nested, String", value = boxedTwice "two" }
+    , { name = "Eq, Int", value = show (sameBoxed 1 1) }
+    , { name = "Eq, String", value = show (sameBoxed "a" "b") }
+    , { name = "Eq, Pair", value = show (sameBoxed (Pair { x = 1, y = 2 }) (Pair { x = 1, y = 2 })) }
+    ]
+
+
+show : Bool -> String
+show value =
+    if value then
+        "True"
+
+    else
+        "False"

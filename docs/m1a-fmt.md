@@ -801,3 +801,87 @@ way out, and `0xffu32` must not come back as `0xFFU32`. `0xFFf32` comes back as
 `0xFFF32`, because `f`, `3` and `2` are hex digits and it never was a `Float32`
 — which the Haskell parser answers by excluding `f32` from what may follow hex
 digits, and this one answers by having eaten them already.
+
+## F13 · The second parser refused its own package's sources — **FIXED 2026-09-18** (D352)
+
+§F12's latent disagreement was invisible because `fmt.py` saw corpus sources
+alone. So was this one, and it was not latent: two of `compiler-common`'s own
+modules, which `geng make` compiles every time the front end is built, did not
+parse with `compiler-common`'s parser. `gren-coverage-node`, ported the same
+day to index packages with that parser (`m1b-test.md` §TS9), refused them:
+
+- `SemanticVersionRange.fromString`, upstream's code since the fork point: an
+  inner `when` that begins a line, with its branches at its own column.
+  `open-items.md` had registered this one since 2026-09-15, found by formatting
+  the file by hand, as upstream's `gren-lang/compiler-common#11`.
+- `Parse.Pattern.topLevelParser`, the fork's own: `withAlias` and then its
+  argument, `(Parser.oneOf …`, on the next line at `withAlias`'s column. That is
+  `gren-lang/compiler-common#14`, which Gilbert filed on 2026-05-10 against
+  stock's `gren-format`.
+
+Both are one rule written differently in each parser. The Haskell parser holds
+an argument to the **enclosing** indentation (`Space.checkIndent`), takes a
+`case`'s indentation from its **first branch** (`withIndent`), and requires every
+later branch **at that column** (`checkAligned`). This parser scoped a call whose
+function is a name, and a whole `when`, to the column **their line began at**
+(`Space.scopeIndentToLineStart`), and then asked `col > indent`. So a branch at
+the `when`'s column failed, and so did an argument at its function's.
+
+The same rule is also #14's mis-parse, where this parser read a different
+program rather than refusing one: in `v = \q ->` followed by `fn one` and `two`
+on two lines at one column, `two` failed `fn`'s line-start test and became an
+argument of the lambda.
+
+**D352 · The second parser takes a `when`'s indentation from its first branch
+and holds an argument to the enclosing indentation, as the first does.**
+`whenParser` reads the first branch's column after `is`, requires it past the
+enclosing indentation (`checkIndent`), scopes the branches to it
+(`Space.scopeIndentToColumn`, new, the Haskell `withIndent`), and takes a later
+branch only at exactly that column (`aligned`, the Haskell `checkAligned`). A
+branch's body is no longer scoped to its own line: the `when`'s column scope is
+the Haskell one, and stricter where the first branch sits on the `is` line. A
+call's arguments are read under whatever indentation encloses them. The
+declaration parser already set a body's indentation to its name's column, so
+the line-start crutch was doing nothing the enclosing scope did not.
+
+Each layout was checked against `geng make` before being written down as a
+test. `compiler-common/tests`' new `Test.Compiler.Parse.Indentation` has
+twelve, six of which fail on the old parser: branches at a line-beginning
+`when`'s column, a first branch on the `is` line setting the column, a first
+branch at column 1 refused (which the old parser *accepted*), an argument at
+its function's column, qualified or not, and #14's lambda. The others hold what
+did not change: an argument to the right, a term at the definition's column that
+is not one, a branch body ending at the next branch, a misaligned branch
+refused, a nested `when` ending at the outer one's branch.
+
+**What stays open upstream:** `compiler-common#37`, a top-level declaration
+accepted at any column where the Haskell parser requires column 1. It is the
+permissive direction and cannot refuse a program `geng make` compiles. With
+#14 fixed it no longer mis-reads a stray row either, since the row is now an
+argument in both parsers.
+
+**Two of the formatter's fixtures pinned the old reading**, and check 5 said
+so. Both were layouts `geng make` reads differently, so each is re-recorded
+rather than excused:
+
+- `Divergence/D31DeclarationOffColumnOne` held a declaration written at column
+  9 with no comment (`noCommentAnywhere`) being normalised to column 1. It was
+  reached only because #14 ended the declaration above it early. Now it is that
+  declaration's argument in both parsers, and the file is refused, as gren
+  0.6.6 refuses it. That half is dropped. The commented half, `{- lead -} foo =`,
+  is #37 alone and stays. `gren-format-lib`'s `elmFormatComparison.md` #31 and
+  `knownLimitations.md` say so.
+- `BracketComments/BlockTailCommentRunEscapes` was written for a comment run
+  trailing an `if` that "something follows", an array read as an argument to
+  the whole `if`. The Haskell grammar cannot apply an `if` without parentheses,
+  and that reading was #14's: the array is `String.join`'s argument. Its
+  `.formatted.geng` had been a different program from the one `geng make`
+  compiles from the same file. The output is re-recorded, a fixed point, and the
+  fixture's header says what it holds now.
+
+**And the gate reads more now** (`fmt.py`'s module docstring). A `packages` tree
+holds every other package the fork builds to checks 1 to 3, as `core` has been
+since `m1b-str.md` §T24: `node`, `test`, `test-runner-node`, `compiler-common`,
+`compiler-node`, this repository's five packages, and the six ported `gilramir`
+libraries with `gren-coverage-node`. Only their `src/`, since a package's tests
+are its suite's to check.

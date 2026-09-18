@@ -566,8 +566,10 @@ both registered:
   §G49.9).
 
 **X11 · Two parsers until M4** (D86). `harness/fmt.py` holds them together:
-- **Open disagreement.** `geng fmt` refuses a `when` whose branches sit at the
-  `when`'s column (`compiler-common#11`).
+- **~~Open disagreement.~~** `geng fmt` refused a `when` whose branches sit at
+  the `when`'s column (`compiler-common#11`), and an argument at its function's
+  (`#14`). *Fixed 2026-09-18 as D352 (`m1a-fmt.md` §F13); `fmt.py` now parses
+  every package the fork builds, which is where it would have been caught.*
 - **Older Unicode.** The formatter's "printable" tables are hand-written at
   Unicode 15.0, against `core`'s generated 17.0.0.
 - **Not using the pinned database.** `Build.hs` and the REPL still ask

@@ -1,0 +1,129 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int"
+      .value =
+        app
+          witapp
+            Helper.boxed
+            Inspect.$i$Inspect$Int
+          1i32
+    record
+      .name =
+        "String"
+      .value =
+        app
+          witapp
+            Helper.boxed
+            Inspect.$i$Inspect$String
+          "one"
+    record
+      .name =
+        "Char"
+      .value =
+        app
+          witapp
+            Helper.boxed
+            Inspect.$i$Inspect$Char
+          char#99
+    record
+      .name =
+        "Pair"
+      .value =
+        app
+          witapp
+            Helper.boxed
+            Helper.$i$Inspect$Pair
+          Helper.Pair#0
+            record
+              .x =
+                1i32
+              .y =
+                2i32
+    record
+      .name =
+        "nested, Int"
+      .value =
+        app
+          witapp
+            Helper.boxedTwice
+            Inspect.$i$Inspect$Int
+          2i32
+    record
+      .name =
+        "nested, String"
+      .value =
+        app
+          witapp
+            Helper.boxedTwice
+            Inspect.$i$Inspect$String
+          "two"
+    record
+      .name =
+        "Eq, Int"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Helper.sameBoxed
+              Basics.$i$Eq$Int
+            1i32
+            1i32
+    record
+      .name =
+        "Eq, String"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Helper.sameBoxed
+              String.$i$Eq$String
+            "a"
+            "b"
+    record
+      .name =
+        "Eq, Pair"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Helper.sameBoxed
+              Helper.$i$Eq$Pair
+            Helper.Pair#0
+              record
+                .x =
+                  1i32
+                .y =
+                  2i32
+            Helper.Pair#0
+              record
+                .x =
+                  1i32
+                .y =
+                  2i32
+

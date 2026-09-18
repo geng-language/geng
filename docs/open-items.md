@@ -4041,7 +4041,7 @@ referenced rather than repeated.
       changed. `type alias` leads the declaration across rows as on one, a
       formatter change. `NegativeHexLiteral` is deleted, and `harness/fmt.py`
       checks all 371 pairs.*
-- [ ] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
+- [x] **`geng fmt` refuses a `when` whose later branches sit at the `when`'s
       column**, which `geng` and stock 0.6.6 both compile: `when … is` with the
       patterns at the column of `when`, and the second pattern `_ ->` is
       "Invalid character in variable name". Found 2026-09-15 formatting
@@ -4058,6 +4058,13 @@ referenced rather than repeated.
       proposed fix (`gilramir/gren-compiler-common` d72f04f, not on `geng`)
       changes only that call site, so it would not fix this one. #11 would
       benefit from this twelve-line example, which is for Gilbert to post.
+      *Fixed 2026-09-18 as D352 (`m1a-fmt.md` §F13), with #14 beside it: the
+      second parser takes a `when`'s indentation from its first branch and
+      holds an argument to the enclosing indentation, as the Haskell parser
+      does. `compiler-common/tests`' `Test.Compiler.Parse.Indentation` holds
+      it, and `fmt.py` now parses every package the fork builds. Upstream's
+      #11 and #14 are still open; #11's examples were added to #14, which
+      Gilbert filed.*
 - [ ] **Run detection in `Array`'s sort, and a random input to weigh it on**
       (`m1b-arr-prim.md` §AR17, D330, 2026-09-17). D330 hands an already
       ordered array back after one scan and keys `sortBy` once — 5.85× the
@@ -4382,6 +4389,9 @@ referenced rather than repeated.
       (`m1b-test.md` §TS7), so nothing blocks these any more. Each is a port on
       `core/tests`' pattern, a `geng.toml` with `[sources]` paths and a task
       main, joining `harness/suites.py` with its count. None is started.*
+      *2026-09-18: `compiler-common/tests` (403), `compiler-node/tests` (75)
+      and `compiler-node/integration-tests` (10) are ported and in
+      `suites.py` (`m1b-test.md` §TS8). The first found D351.*
 - [x] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two

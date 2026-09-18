@@ -69,7 +69,9 @@ and every near-name list that offered it offers something else
 names it is a failure, exactly as it is in the corpus.
 
 `./harness/fmt.py` is the formatter's gate (`docs/m1a-fmt.md` §F6, D86). Four
-checks over the corpus, the `core-golden` probes and the benches: every source
+checks over the corpus, the `core-golden` probes and the benches, and the first
+three over the `src/` of `core` and of every other package the fork builds
+(§F13): every source
 **parses**, `geng fmt --check` **agrees** with what a real run does to it,
 formatting is **idempotent**, and the formatted source compiles to
 **byte-identical Core** — the recorded bytes, not merely the same observable
@@ -322,9 +324,13 @@ missing, to be read before it is committed. It takes about 12 s.
 ## The packages' own suites
 
 `./harness/suites.py` builds each ported package's own test suite with the fork
-and runs it (`docs/m1b-test.md` §TS5, §TS7): `core`'s, `gren-lang/test`'s,
-`gren-unit-node`'s, `gren-bignum`'s, `gren-civil-time`'s with its slow probe,
-`gren-toml`'s, and the official toml-test runner against `gren-toml`. None of
+and runs it (`docs/m1b-test.md` §TS5, §TS7, §TS8): `core`'s, `gren-lang/test`'s,
+`compiler-common`'s and `compiler-node`'s, `compiler-node`'s CLI integration
+tests, `gren-unit-node`'s, `gren-bignum`'s, `gren-civil-time`'s with its slow
+probe, `gren-toml`'s, and the official toml-test runner against `gren-toml`.
+The integration tests are a `node --test` script over a program built into the
+project's own `bin/app`, and need `npm ci` run there once; the gate fails,
+saying so, when `node_modules` is missing. None of
 them is a corpus case, since a library's suite is its own check. What the gate
 holds is that each one builds and reports exactly the count recorded in the
 script, with nothing failing, so a suite that silently loses tests fails as

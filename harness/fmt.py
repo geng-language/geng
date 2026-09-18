@@ -10,7 +10,7 @@ bundle, not the standalone `gren-format` the formatting library also backs. The
 gate predates the subcommand by one commit and ran against the standalone until
 it existed; testing the tool that ships is the point of the gate.
 
-    ./harness/fmt.py                  # every corpus case, probe, bench and core module
+    ./harness/fmt.py                  # every corpus case, probe, bench, and package module
     ./harness/fmt.py -f string        # only sources whose path contains this
     ./harness/fmt.py -v               # show the diffs
     ./harness/fmt.py --fmt-bin PATH   # a different front-end build
@@ -72,6 +72,16 @@ instance, and `core` is the only place the syntax of either is written:
 said so again. Formatting is allowed to change a file, so the modules in `core`
 that are not already formatted are not an obstacle; that it parses, that
 `--check` agrees, and that a second pass changes nothing are what is asked.
+
+**And so does every other package the fork builds** (`m1b-test.md` §TS8.4):
+`node`, this repository's `packages/`, the compiler's own `compiler-common` and
+`compiler-node`, the test framework and runners, and the ported `gilramir`
+libraries. Check 1 is D86's agreement, and until 2026-09-18 it was asked of the
+corpus and `core` only, so two layouts in `compiler-common`'s own sources that
+`geng make` compiles and this parser refused went unseen: branches at the
+column of a `when` that begins a line, and an argument on the next line at its
+function's column. `gren-coverage-node`, which indexes a package with this
+parser, is what found them.
 """
 
 from __future__ import annotations
@@ -95,13 +105,36 @@ WORK = REPO / ".harness-work" / "fmt"
 # build` in that checkout produces it.
 DEFAULT_FMT = REPO / "vendor" / "gren-lang" / "compiler" / "app"
 
-# What gets mirrored and formatted. The first two carry goldens; the other two do
+# What gets mirrored and formatted. The first two carry goldens; the others do
 # not and are here for their syntax.
-TREES = ("corpus", "probe", "bench", "core")
+TREES = ("corpus", "probe", "bench", "core", "packages")
 
 # `core`'s sources: the one tree that may declare a class or an instance, since
 # §8.3's gate makes every corpus case third-party.
 CORE_SRC = REPO / "vendor" / "gren-lang" / "core" / "src"
+
+# Every other package the fork builds, by the name its mirror has, and the
+# directory its sources are in. A package's own tests are its suite's to check
+# (`harness/suites.py`), not the parser's, so it is `src/` only.
+PACKAGE_SRCS = {
+    "node": "vendor/gren-lang/node/src",
+    "test": "vendor/gren-lang/test/src",
+    "test-runner-node": "vendor/gren-lang/test-runner-node/src",
+    "compiler-common": "vendor/gren-lang/compiler-common/src",
+    "compiler-node": "vendor/gren-lang/compiler-node/src",
+    "url": "packages/url/src",
+    "stream": "packages/stream/src",
+    "crypto": "packages/crypto/src",
+    "protobuf": "packages/protobuf/src",
+    "core-wire": "packages/core-wire/src",
+    "gren-argparse": "vendor/gilramir/gren-argparse/src",
+    "gren-bignum": "vendor/gilramir/gren-bignum/src",
+    "gren-civil-time": "vendor/gilramir/gren-civil-time/src",
+    "gren-toml": "vendor/gilramir/gren-toml/src",
+    "gren-unit-node": "vendor/gilramir/gren-unit-node/src",
+    "gren-format-lib": "vendor/gilramir/gren-format-lib/src",
+    "gren-coverage-node": "vendor/gilramir/gren-coverage-node/src",
+}
 
 # The formatter's fixture pairs (check 5).
 FIXTURES = REPO / "vendor" / "gilramir" / "gren-format-lib" / "tests" / "testfiles"
@@ -192,6 +225,9 @@ def mirror(dest: Path) -> dict[str, Path]:
     roots["bench"] = dest / "bench"
     shutil.copytree(CORE_SRC, dest / "core", ignore=shutil.ignore_patterns("*.js"))
     roots["core"] = dest / "core"
+    for name, src in PACKAGE_SRCS.items():
+        shutil.copytree(REPO / src, dest / "packages" / name, ignore=shutil.ignore_patterns("*.js"))
+    roots["packages"] = dest / "packages"
     return roots
 
 

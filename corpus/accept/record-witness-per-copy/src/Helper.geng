@@ -1,0 +1,33 @@
+module Helper exposing (Pair(..), boxed, boxedTwice, sameBoxed)
+
+{-| Each definition here builds a record's witness out of its own class
+parameter, and hands it to another constrained definition. -}
+
+
+type Pair
+    = Pair { x : Int, y : Int }
+
+
+shown : Inspect a => a -> String
+shown x =
+    inspect x
+
+
+boxed : Inspect a => a -> String
+boxed x =
+    shown { v = x }
+
+
+boxedTwice : Inspect a => a -> String
+boxedTwice x =
+    boxed x ++ " " ++ shown { v = x }
+
+
+same : Eq a => a -> a -> Bool
+same x y =
+    x == y
+
+
+sameBoxed : Eq a => a -> a -> Bool
+sameBoxed x y =
+    same { v = x } { v = y }

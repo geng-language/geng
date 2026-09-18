@@ -4085,6 +4085,11 @@ And it is **keyed by its type**: a witness for `Eq { x : Int }` is the same
 witness wherever it is built, so the type determines it and `Core.Type` is
 already `Ord`. The expression rides along for writing back.
 
+*Amended by §G53 (D351), 2026-09-18:* the type determines the witness only once
+the copy's own type variables are fixed. The pass read a copy's sites before
+retyping it, so `{ value : a }` in two generic definitions was one key whatever
+each `a` was.
+
 ### G38.5 · What it does not do
 
 `Ord` and `Inspect` are the other two structural classes and neither has a
@@ -6217,3 +6222,62 @@ has a component mentioning its own type: `Json.Value`, `Json.Decode`,
 `String.Parser.Advanced` among the dependencies, and the two protobuf cases,
 whose `Shape` now compares `children : Array Shape` last. `fmt` changed no Core;
 `spike`, `repl`, `wire`, `cache`, `proto`, `resolve` and `suites` unmoved.
+
+
+## G53 · D351: a record's witness is keyed after the copy's types are fixed — **DONE, 2026-09-18**
+
+`compiler-common`'s own suite, ported the same day (`m1b-test.md` §TS8), threw
+two exceptions in the full run and none when either module ran alone:
+`TypeError: s is not iterable` from `Parse.Pattern`'s tests, and "cannot read
+properties of undefined (reading 'col')" from `Parse.Type`'s. The stacks said
+what: Pattern's `inspect err` ran `Compiler.Parse.Declaration`'s
+`Inspect Error`, and Type's `expectLocatedExpression$s0` compared two `Type_`
+values with `Expression_`'s `Eq`.
+
+### G53.1 · The cause
+
+§G38.4 keys a built witness by its type, which determines it, and
+`Core.Pass.Specialize` read a copy's body for the keys it asks for with
+`substituted`: the witness parameters replaced by the key's witnesses, and the
+body's **types left as the generic definition wrote them**. `retype` ran only
+in `copy`, after `rewrite` had already renamed the sites. So inside
+
+```
+expectLocatedExpression : (Eq a, Inspect a, Inspect e) => Located a -> Result (Array (DeadEnd e)) (Located a) -> Expectation
+```
+
+the call to `Expect.equal` at `Located a` built a witness of type
+`{ end : Position, start : Position, value : a }` in every copy, and every copy
+asked for the same key. One copy of `Expect.equal` was made, the first in key
+order, and every caller used it. Two helpers in two test modules, each
+constrained at `Located a` with the variable named `a`, were enough. So was
+`Run.DeadEnd e` in Pattern's and Declaration's.
+
+It is a wrong answer, not a crash, wherever the instances happen to agree on
+representation: `accept/record-witness-per-copy` on the unfixed pass prints
+`{ v = 0 }` for `boxed "one"`, `{ v = 99 }` for `boxed 'c'`, and `False` for two
+equal `Pair`s compared through `sameBoxed`. That is `geng-hs-spec`, the one
+target the unfixed pass was run on.
+
+### G53.2 · D351
+
+**A copy's body is read after its types are fixed.** `instantiated` is
+`substituted` followed by `retype` with what the key fixed, and it is both what
+`demand` reads for the keys a copy asks for and what `copy` rewrites and emits,
+so the two agree by construction. A built witness inside a copy is then keyed
+by its concrete type, `{ value : Type_ }` in one and `{ value : Expression_ }`
+in the other. Nothing else in the pass changed; `fixed` already computed the
+substitution, and `copy` already applied it, one step too late.
+
+### G53.3 · What holds it
+
+- `corpus/accept/record-witness-per-copy`: `boxed` and `boxedTwice` call a
+  constrained `shown` at `{ v = x }` for `Int`, `String`, `Char` and a custom
+  type, and `sameBoxed` calls `same` at `{ v = x }`. It fails on the unfixed
+  compiler on `geng-hs-spec` as quoted above and passes on all five fork
+  targets.
+- `compiler-common`'s suite, now a gate (`harness/suites.py`), is the program
+  that found it.
+
+Gates: in `m1b-test.md` §TS8.6, with the rest of that checkpoint.
+

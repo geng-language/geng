@@ -522,3 +522,167 @@ assertion answered `passed 207, failed 1`, and each failed the gate.
 
 The toml-test binary is not in the tree. `toml-test/conformance.sh` installs it
 with `go install`, and the gate fails with that instruction when it is missing.
+
+## TS8 · The compiler's own packages' suites
+
+`open-items.md` registered upstream's runners as unbuilt since D131 (§SO19,
+D276): `core/integration_tests`, `node`'s two, `compiler-common/tests`,
+`compiler-node/tests`, and `gren-format`'s. Asked before M2 which tests were
+missing (2026-09-18), these two were first, because M2's backend is a Geng
+program and M4 grows out of `compiler-common`, and the X20 refactor that opens
+M2 is in the driver `compiler-node` tests. Each is a port on §TS7's pattern: a
+`geng.toml` application with `[sources]` paths to the `geng` checkouts, `.geng`
+sources, a task main, and a row in `harness/suites.py` with its count.
+
+### TS8.1 · What was measured
+
+| suite | tests | failed |
+|---|---|---|
+| `compiler-common/tests` | **403** | 0 |
+| `compiler-node/tests` | **75** | 0 |
+| `compiler-node/integration-tests` (`node --test`) | **10** | 0 |
+
+There is no stock count to set beside them. `compiler-common/tests` named
+`core` as `local:../../core`, which has been Geng since D131, so no stock build
+of it has existed since; and `compiler-node/tests` pinned published
+`compiler-common` 3.0.0 and `parser` 6.2.0.
+
+### TS8.2 · What the port of `compiler-common/tests` changed
+
+The suite had not been run since the fork's parser grew classes, suffixes and
+text literals, and nearly every module needed something. Nothing was deleted
+for being unportable.
+
+- **A parse result carried the parser's context, which has no `Eq`.**
+  `String.Parser.Advanced.DeadEnd` holds the payload, and this parser's payload
+  holds its comments as an `Array.Builder`, the transient (D240), which has
+  neither `Eq` nor `Inspect`. So no test comparing a failure could compile.
+  `Test.Compiler.Parse.Run.run` is `Parser.run` with each dead end's payload
+  dropped, and the twelve parser test modules call it.
+- **Two opaque types derive.** `ModuleName` has `@derive(Eq, Inspect)` and
+  `SemanticVersionRange` gained `Inspect`. The rest needed nothing: a type whose
+  constructors are exposed has structural instances already, and the compiler
+  refuses a redundant `@derive` on one.
+- **A number literal is its text** (D153). `Number.Integer 5` is
+  `Number.Integer { text = "5", suffix = Nothing }` throughout, `PInt`'s
+  `value` is `text` and `suffix`, and `Test.Compiler.Parse.Number` gained a
+  `Suffixes` group: the eight suffixes of D154 and D348, a negative literal
+  keeping its suffix, `1.5i64` read (the frontend refuses it), `0xFFu8`,
+  `0xFFf32` as three more hex digits, and `42i640`, `42i32` and `42_` refused
+  (§NI2.5). Upstream's hex rows just below 2^53 tested `hexFolder`'s float
+  rounding. A hex literal no longer folds, so they test `hexParser`, which
+  still does for escapes, inside the 32-bit `Int` (D2).
+- **`PackageName` is K7's.** The `author/name` tests are replaced by the rules
+  `fromString` states for a URL path: `core`, hosts and elements, twenty
+  refusals, `isPrefix`, `hasPrefix` and `dropPrefix` a whole element at a time,
+  `toFileName`'s escapes, and `isCore`.
+- **`Dependencies` is K9's.** Upstream's `solve` went with its solver. The
+  tests are minimal version selection in its three steps: what `wanted` asks
+  for (lower bounds, pins, a passed-over version's requirements, order and no
+  repeats), what `select` chooses (the highest asked for, the pin, reachability
+  through the chosen version, a cycle), and what `check` reports and why.
+- **The AST grew.** `Module` has `prims` and `externs`, `Value` has
+  `capability` (D258).
+- **Smaller things.** `Debug.toString` is `inspect`. One test written for D279
+  called `Result.isOk`, which `Result` does not expose, so it had never compiled.
+  It is `Expect.err`. `(-10)` as a pattern is refused (`m1b-int.md` §I20), and
+  the test that expected a `PInt` of `-10` expects the refusal. A helper that
+  inspects or compares a value of a type variable says `Inspect e =>` or
+  `(Eq a, Inspect a, Inspect e) =>`.
+
+### TS8.3 · It found a specializer defect
+
+The first full run threw in two tests and neither module threw alone: one
+test's `inspect` ran another module's instance. A record's witness was keyed
+by its type before the copy's type variables were fixed, so two generic helpers
+constrained at `Located a` shared one specialized `Expect.equal`. That is
+`m1b-classes.md` §G53, **D351**, with `accept/record-witness-per-copy`.
+
+### TS8.4 · And a parser disagreement, through the coverage tool
+
+`gren-coverage-node` (§TS9) indexes a package with this parser, and it refused
+two of `compiler-common`'s own modules, which `geng make` compiles. That is
+`m1a-fmt.md` §F13, **D352**: upstream's `compiler-common#11` and `#14`, one
+indentation rule written differently in the two parsers. `open-items.md` had
+the `when` half registered. `Test.Compiler.Parse.Indentation` holds the rule, and
+its twelve tests were each checked against `geng make` first. `fmt.py` now reads
+every package the fork builds, which is where it would have been caught.
+
+### TS8.5 · `compiler-node`
+
+Of `compiler-node/tests`' 17 modules, `Main` imported two, `Test.Cli.Parser` and
+`Test.Cli.PrettyPrinter`. The other fourteen were copies of `compiler-common`'s
+tests from before the two packages split, which nothing compiled, and they are
+deleted. `compiler-common`'s own suite is where those tests live. The two that
+ran needed three things. `Cli.PrettyPrinter.Document` is opaque and derives
+`Eq` and `Inspect`, since `CommandParseResult` carries one. A `.geng` file name
+wherever the tests passed a `.gren` one, since `grenFileParser` takes `.geng`
+only (§MF10), and one new test that a `.gren` file is refused. And one
+`Expect.equal []` at an element type nothing fixed, which a typed `let` fixes.
+75 pass.
+
+`compiler-node/integration-tests` was ported at §MF8 and passed 10 of 10 then,
+but no gate ran it. It is a `node --test` script over a built `bin/app`, so
+`suites.py` gains a fourth kind, `node-test`: the program is built into the
+project where the script expects it, the script's `# pass` and `# fail` are
+the counts, and a missing `node_modules` fails the run and says to run
+`npm ci` there, as a missing toml-test binary does. Its three lock tests are
+timing tests. A holder sleeps 1000 ms while a second process retries three
+times at 500 ms. All ten passed on their own, and in one run made while the
+other nine gates were running, at a load average of 20, two of them failed:
+"Already Locked" where the retrying process should have got the lock. That is
+recorded here rather than excused. The gates are run together, and §TS8.6 says
+what this one did there.
+
+### TS8.6 · Gates
+
+10 of 10, run together on 2026-09-18 after D351 and D352, with `fmt.py` run
+again on its own after the two fixtures were re-recorded. `run.py`: 1,056
+case-runs, 909 pass, 33 diverge, 114 skip. The five more passes are
+`accept/record-witness-per-copy` on the fork's five targets, and the one more
+skip is the same case on stock, which lacks `classes`. `core-golden.py`: 128
+items, the new case's goldens recorded and nothing else moved. So D351 changed
+no Core the corpus already had. `wire.py`'s `SIZES.txt` and `COVERAGE.txt` count
+that case's two modules (216, from 214). `fmt.py`: 488 sources parse, format
+and are idempotent, the `packages` tree among them, 371 fixtures reproduced,
+and no Core changed. `suites.py`: 10 of 10, with `compiler-node-cli`'s lock
+tests passing this time beside the other nine gates. `repl`, `spike`, `cache`,
+`proto` and `resolve` unmoved.
+
+## TS9 · Coverage: what the tests run, and what they never do
+
+The differential harness checks exactly the code the corpus runs. A function in
+`core` that no case calls is checked on no backend, and M2's backend will be held
+to the same corpus. So before M2 the question "which tests are missing" is
+asked of the code rather than guessed: `gilramir/gren-coverage-node` joins a
+program's V8 coverage, through its source map, against every function and
+`when`/`if` branch in a package's source, and reports each as hit, never,
+eliminated or absent.
+
+### TS9.1 · The tool, ported
+
+It was a stock `gren.json` application on published `compiler-common` 3.0.0,
+and it measured the fork's output as it stood, with two workarounds, on
+2026-09-18. On `gren-toml`'s own suite, built by the fork with `--sourcemaps`,
+it answered 394 of 416 functions hit, 22 eliminated, and 548 of 712 branches
+hit, 79 never and 85 eliminated. So the fork's source maps carry through Core.
+The workarounds were a stand-in `gren.json` and copies of the sources named
+`.gren`, since `join` discovered a project by neither. The other limit was
+worse: its parser was stock's, which reads none of Geng's own syntax, so
+`Basics`, `Array` and `Int8` did not parse, and `core` could not be measured
+at all.
+
+It is a `vendor/` checkout now (`scripts/vendor-pins.tsv`), ported on its own
+`geng` branch as the other libraries were: a `geng.toml` with `[sources]` paths
+to the `geng` checkouts of `compiler-common`, `compiler-node`, `node` and
+`gren-argparse`, `.geng` sources, and a task main over `Argparse.Program`. It
+finds a project by its `geng.toml`, through `compiler-node`'s outline reader. It
+indexes with the parser `geng fmt` uses, and keeps only `.geng` files from what
+`Outline.findSourceFiles` answers, since the build reads an extern's JavaScript
+with the sources. It labels a number literal by its text and suffix (D153). The
+same `gren-toml` run through the port gives the same numbers without either
+workaround, and all 45 of `core`'s modules index: 1,126 functions and 1,365
+branches.
+
+Indexing every package the fork builds is what found §TS8.4's two refusals.
+That check is now `fmt.py`'s (`m1a-fmt.md` §F13).

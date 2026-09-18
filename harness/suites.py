@@ -32,6 +32,7 @@ import argparse
 import concurrent.futures
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -53,6 +54,11 @@ class Run:
     module: str
     expected: dict[str, int]
     args: list[str] = field(default_factory=list)
+    # Where the build goes, relative to the project, when a `node-test` script
+    # runs the program from there; otherwise `.harness-work/suites/`.
+    output: str | None = None
+    # The `node --test` script a `node-test` run runs.
+    script: str | None = None
 
 
 @dataclass
@@ -65,7 +71,7 @@ class Suite:
 
 # `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`
 # with "OK — N passed" or "FAILED — N passed, N failed, N errored"; toml-test
-# with a line per kind.
+# with a line per kind; `node --test` with "# pass N" and "# fail N".
 SUITES = [
     Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 731, "failed": 0})]),
     Suite(
@@ -75,6 +81,22 @@ SUITES = [
             Run("TestsMain", {"passed": 382, "failed": 0}),
             Run("SeedTestsMain", {"passed": 1, "failed": 0}),
         ],
+    ),
+    Suite(
+        "compiler-common",
+        "vendor/gren-lang/compiler-common/tests",
+        [Run("Main", {"passed": 403, "failed": 0})],
+    ),
+    Suite(
+        "compiler-node",
+        "vendor/gren-lang/compiler-node/tests",
+        [Run("Main", {"passed": 75, "failed": 0})],
+    ),
+    Suite(
+        "compiler-node-cli",
+        "vendor/gren-lang/compiler-node/integration-tests",
+        [Run("Main", {"passed": 10, "failed": 0}, output="bin/app", script="test/commands.mjs")],
+        kind="node-test",
     ),
     Suite(
         "unit-node",
@@ -151,6 +173,11 @@ def counts(kind: str, output: str) -> dict[str, int]:
         if m:
             passed, failed, errored = m[-1]
             found["passed"], found["failed"] = int(passed), int(failed) + int(errored)
+    elif kind == "node-test":
+        for key in ("pass", "fail"):
+            m = re.findall(rf"^# {key} (\d+)$", output, re.M)
+            if m:
+                found[f"{key}ed" if key == "pass" else "failed"] = int(m[-1])
     elif kind == "toml-test":
         for m in re.finditer(r"^\s*(\w+) tests: (\d+) passed,\s+(\d+) failed", output, re.M):
             found[f"{m.group(1)} passed"] = int(m.group(2))
@@ -166,7 +193,8 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
     lines: list[str] = []
     ok = True
     for run in suite.runs:
-        exe = work / run.module
+        exe = project / run.output if run.output else work / run.module
+        exe.parent.mkdir(parents=True, exist_ok=True)
         build = subprocess.run(
             [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", run.module, f"--output={exe}"],
             cwd=project,
@@ -193,6 +221,15 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
                 wrapper.chmod(0o755)
                 wrappers.append(wrapper)
             cmd = [str(TOML_TEST), "test", "-toml=1.1.0", f"-decoder={wrappers[0]}", f"-encoder={wrappers[1]}"]
+        elif suite.kind == "node-test":
+            if not (project / "node_modules").is_dir():
+                ok = False
+                lines.append(f"{run.module}: {suite.project}/node_modules is missing; run npm ci there once")
+                continue
+            exe.chmod(0o755)
+            # A lock directory a killed run left behind makes every test wait on it.
+            shutil.rmtree(project / ".lock", ignore_errors=True)
+            cmd = [str(DEVBOX_BIN / "node"), "--test", run.script]
         else:
             cmd = [str(DEVBOX_BIN / "node"), str(exe), *run.args]
 
