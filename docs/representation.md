@@ -283,6 +283,7 @@ and multi-line values are worse in exactly the places `inspect` output lands.
 | `Int64` | `42i64` | |
 | `UInt32` | `42u32` | |
 | `UInt64` | `42u64` | |
+| `Int8`, `UInt8`, `Int16`, `UInt16` | `42i8`, `42u8`, `42i16`, `42u16` | D342, D348 |
 | `Float` | `1.5`, `1.0`, `-0.0` | bare; always a decimal point |
 | `Float32` | `1.5f32` | the shortest digits that round-trip as a *single*, which are not the double's: `inspect 0.1f32` is `0.1f32`, where the same value widened and printed as a `Float` is `0.10000000149011612`. Built 2026-09-11 (`m1b-ryu.md` §Y14) |
 | `Bool` | `True` / `False` | |

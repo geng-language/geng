@@ -1,0 +1,17 @@
+module Main exposing (main)
+
+-- `42i640` is one malformed number and not `42i64` applied to `0`. The Haskell
+-- parser has always said so; `compiler-common`'s did not, so `geng fmt`
+-- rewrote this file as `f 42i64 0` -- a program that compiles -- until D348
+-- (`docs/m1b-narrow-int.md` §NI2.5). `"parses": false` is what holds the
+-- formatter to it: `harness/fmt.py` fails the day it parses.
+
+
+f : Int64 -> Int -> Int64
+f a b =
+    a
+
+
+main : Int64
+main =
+    f 42i640

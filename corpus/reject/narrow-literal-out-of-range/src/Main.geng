@@ -1,0 +1,48 @@
+module Main exposing (main)
+
+-- D63 at D342's four widths. `Compile.range` answers nothing for a type it does
+-- not list, and a literal it has no range for is accepted, so without the four
+-- rows every line below would have compiled to a value no expression of its
+-- type can produce (`docs/m1b-narrow-int.md` §NI2.2). One row per width, the
+-- three A12 names, an unsuffixed literal at an annotated type, a hex literal
+-- whose bit pattern fits and whose value does not, and a pattern.
+
+
+suffixedInt8 : Int8
+suffixedInt8 =
+    200i8
+
+
+suffixedUInt16 : UInt16
+suffixedUInt16 =
+    70000u16
+
+
+negativeUInt8 : UInt8
+negativeUInt8 =
+    -1u8
+
+
+annotatedInt16 : Int16
+annotatedInt16 =
+    32768
+
+
+hexInt8 : Int8
+hexInt8 =
+    0x80i8
+
+
+inAPattern : UInt8 -> String
+inAPattern n =
+    when n is
+        256 ->
+            "big"
+
+        _ ->
+            "other"
+
+
+main : String
+main =
+    inAPattern 0

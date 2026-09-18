@@ -33,6 +33,8 @@ import Bytes.Encode as Encode
 import Char
 import Dict
 import Float32
+import Int16
+import Int8
 import Int64
 import Json.Decode
 import Json.Encode
@@ -43,6 +45,8 @@ import String
 import Task exposing (Task)
 import UInt32
 import UInt64
+import UInt16
+import UInt8
 
 
 row : String -> String -> String
@@ -131,6 +135,34 @@ uint64 =
     , row "UInt64 shifts" (inspect [ Bitwise.shiftLeftBy 3 a, Bitwise.shiftRightBy 1 a, Bitwise.shiftRightZfBy 60 a ])
     , row "UInt64 conversions" (inspect [ UInt64.toIntWrap a ] ++ " " ++ inspect (UInt64.toFloat a) ++ " " ++ inspect (UInt64.fromUInt32 b32) ++ " " ++ inspect (UInt64.fromInt64Wrap (Int64.fromInt -1)))
     , row "UInt64 from floats" (inspect [ UInt64.round 2.5, UInt64.floor 2.5, UInt64.ceiling 2.1, UInt64.truncate 2.9 ])
+    ]
+
+
+{-| D342's four (`docs/m1b-narrow-int.md` §NI3): each type's widening and its
+wrap are the two primitives it has, and every operation reaches both. -}
+narrow : Array String
+narrow =
+    let
+        i8 : Int8
+        i8 =
+            -100
+
+        u8 : UInt8
+        u8 =
+            200
+
+        i16 : Int16
+        i16 =
+            -30000
+
+        u16 : UInt16
+        u16 =
+            60000
+    in
+    [ row "Int8 + * toInt fromIntWrap" (inspect [ i8 + i8, i8 * 3, Int8.fromIntWrap 200 ] ++ " " ++ inspect (Int8.toInt i8))
+    , row "UInt8 + * toInt fromIntWrap" (inspect [ u8 + u8, u8 * 3, UInt8.fromIntWrap -1 ] ++ " " ++ inspect (UInt8.toInt u8))
+    , row "Int16 + * toInt fromIntWrap" (inspect [ i16 + i16, i16 * 3, Int16.fromIntWrap 40000 ] ++ " " ++ inspect (Int16.toInt i16))
+    , row "UInt16 + * toInt fromIntWrap" (inspect [ u16 + u16, u16 * 3, UInt16.fromIntWrap -1 ] ++ " " ++ inspect (UInt16.toInt u16))
     ]
 
 
@@ -277,7 +309,7 @@ run : (String -> Task Never {}) -> Task Never {}
 run write =
     let
         rows =
-            [ int, int64, uint32, uint64, float, float32, chars, strings, arrays, bytes, json ]
+            [ int, int64, uint32, uint64, narrow, float, float32, chars, strings, arrays, bytes, json ]
                 |> Array.flatten
     in
     Array.foldl (\line task -> task |> Task.andThen (\_ -> write line)) (Task.succeed {}) rows

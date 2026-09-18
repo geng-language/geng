@@ -1,6 +1,6 @@
 # `Int8`, `UInt8`, `Int16`, `UInt16`
 
-Status: **the brief, 2026-09-18.** Nothing is built. §NI1–§NI7 are the survey
+Status: **§NI7 steps 1 and 2 are built (D348, §NI8); step 3, the `Bytes` retyping, is next.** §NI1–§NI7 are the survey
 as written, against `main` at 9129537 and the fork at eea0636a, and they are
 left as written when the work lands below them, as `m1b-int.md` §I1–§I9 were.
 
@@ -335,3 +335,81 @@ cascade and the second parser". Measured, the cascade is about a dozen lines
 in four packages and fourteen corpus cases, and the second parser is four
 tokens and a guard. Step 2 is the bulk of it, and step 3 is smaller than A12
 expected.
+
+---
+
+## NI8 · The types, the primitives and the suffixes — **DONE, 2026-09-18 (D348)**
+
+Gilbert took §NI6's five leanings as they stand, and §NI7's first two steps
+landed together as one checkpoint.
+
+**D348 · D342 is built as eight conversion primitives, a canonical `Int`, and
+Geng.** `Core.Prim.ConvPrim` gains `I8ToI32 U8ToI32 I16ToI32 U16ToI32`, the
+identity on every backend, and `I32ToI8 I32ToU8 I32ToI16 I32ToU16`, the wrap,
+**appended** as codes 171–178 after `i32_clz`, so no earlier code moved. They
+are the whole of what the four types add to C13's table, and everything else
+is Geng. A12 said four, and §NI2.1 explains why it is eight.
+
+What landed, by where it lives:
+
+| where | what |
+|---|---|
+| `Gren.Number`, `Parse.Number` | four `Suffix` constructors. `chompSuffix` tries a three-byte suffix and then a two-byte one, and no suffix is a prefix of another, so the order decides nothing |
+| `compiler-common` `Compiler/Parse/Number.geng` | the same four tokens, and the end-of-number guard refuses a letter, a digit or `_`, which is `isDirtyEnd`'s set |
+| `Type.Class.members` | the four in `Num`, `Integral` and `Bits` |
+| `Compile.range` | D63's four ranges |
+| `Core.Lower.Literal.int` | an `LInt` at the narrow type, **narrowed** through `Int8`, `Word8`, `Int16` or `Word16`, so `converted`'s `fromInt 200` at `Int8` is `-56` |
+| `Canonicalize.Prim`, `Generate.CoreJS.Prim` | the eight types, and `a`, `a << 24 >> 24`, `a & 255`, `a << 16 >> 16`, `a & 65535` |
+| `Core.Extern`, `Generate.CoreJS.Extern` | four scalars, each `_Extern_number` then the wrap (§NI2.4) |
+| `Reporting.Error.Literal` | at a narrow type, the note says how to write a bit pattern (`255u8`, `-1i8`) where the wider types' note says to use a wider type |
+| `core` `Basics.geng` | the four types, and `Num`, `Integral`, `Eq` and `Ord` at each |
+| `core` `Bitwise.geng`, `Inspect.geng` | `Bits` and `Inspect` at each |
+| `core` `Int8.geng`, `UInt8.geng`, `Int16.geng`, `UInt16.geng` | `minValue`, `maxValue`, `toInt`, `fromInt`, `fromIntWrap`, `fromIntChecked`, `toFloat` |
+
+### NI8.1 · Every result wraps, and §NI4's "no wrap" rows were about values
+
+§NI4's table marks `and`, `or`, `xor`, `complement` at a signed type, a
+remainder, an unsigned quotient and both right shifts as needing no wrap. That
+is true of the **value** and not of the **type**. The instance's result has to
+be an `Int8`, and the wrap primitive is the only way into one. So every
+operation ends in the wrap, and on JavaScript an `and` at `UInt8` is `a & b &
+255`. What §NI4 describes is what a backend may fold away, and nothing here
+depends on one doing so. These types exist for fields, not for loops (§NI5).
+
+### NI8.2 · The guard moved, and patterns had none
+
+The end-of-number guard was in `Number.parser`, and `Compiler/Parse/Pattern.geng`
+reads a pattern's number through `Number.zeroOrHigher`, which `parser` wraps.
+**A number in a pattern had no guard at all**, so `when x is 42i640 ->` had the
+same hole as an expression. The guard is now in `zeroOrHigher`, so both paths
+pass through it.
+
+### NI8.3 · The corpus
+
+| case | what it holds |
+|---|---|
+| `accept/narrow-integer-widths` | 28 rows. Bounds and literals at each width, including hex. Wrapping, `negate`, `abs` and `//` at the minimum, and `^`. A3 and A11 at a signed and an unsigned pair. Shifts at 1, 7, 8, 15 and 16 and at `-1`. The logical operations. A10's three names from `Int` at each type. `toInt` and `toFloat`. `fromInt 200` under a type variable at each type, which is the row for `converted`. `compare` and `Array.sort`. A `UInt8` literal pattern |
+| `reject/narrow-literal-out-of-range` | `200i8`, `70000u16` and `-1u8` (A12's three), an unsuffixed `32768` at `Int16`, `0x80i8`, and `256` as a `UInt8` pattern. Six reports |
+| `reject/number-suffix-then-digit` | `42i640`, with `"parses": false`, so `fmt.py` fails if the formatter ever reads it again |
+| `accept/prim-coverage` | four rows, one per type, reaching all eight primitives |
+| `accept/inspect-format` | four rows, at each type's bound |
+| `accept/ffi-normalization` | six rows: a wrap at each of the four, a non-number crashing at `UInt8`, and `Array UInt8` wrapping elementwise |
+
+`sized-numeric-types` covers the four (§NI6 question 4), in `run.py`'s comment
+and `harness/README.md`'s vocabulary. `Geng.Core.Wire.primCount` is 179,
+`wire.py`'s `malformed/no-such-prim` is op 179, and `tests/Core/PrimSpec.hs`
+pins 179 entries with codes 171 and 178 at the ends of the new run.
+`tests/Type/ClassSpec.hs`'s membership lists gain the four. `cabal test` 393/0.
+
+### NI8.4 · What the gates said
+
+10 of 10 in 1,340 s. `run` 1,044 case-runs: 900 pass, 37 diverge (all known)
+and 107 skip. `core-golden` checks 126 items. The three new cases' goldens are
+new. `prim-coverage`, `inspect-format` and `ffi-normalization` moved with their
+rows. The post-pass goldens of `float-to-integer`, `sized-integer-widths` and
+`sized-to-sized-conversions` moved by one name each, `Basics.lt$s3` becoming
+`$s4`: `powIntegral` specializes `lt` at the four new types too, so the copies
+declared in `Basics` are numbered one later. The wire census counts 213
+pre-pass modules and 429 post-pass where it counted 208 and 409, which is the
+four modules and the new case. The C spike's finding did not move. `cabal test`
+393/0.

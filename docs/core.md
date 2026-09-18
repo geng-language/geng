@@ -688,7 +688,7 @@ backend may or may not take it. `Core.Low`, the C spike, does not — it emits
 ### The table
 
 Names are `<type>_<op>`. Integer types are `i32`, `i64`, `u32`, `u64`; float
-types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 162 of them live and 8 retired with their codes kept (2026-09-18; `m1b-int.md` §I21 lists the eight live ones no program outside `core` can reach). 171 and 163 since D345 appended `i32_clz`.*
+types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 162 of them live and 8 retired with their codes kept (2026-09-18; `m1b-int.md` §I21 lists the eight live ones no program outside `core` can reach). 171 and 163 since D345 appended `i32_clz`, and 179 and 171 since D348 appended the eight conversions of D342's narrow types (`m1b-narrow-int.md` §NI3).*
 
 | group | primitives | notes |
 |---|---|---|

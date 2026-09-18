@@ -384,7 +384,7 @@ from a run.
       *__Built__: every group has its entries (`Canonicalize.Prim`), 162 live
       of 170 codes, and `accept/prim-coverage` holds a program to the table
       (`m1b-int.md` §I21). Ticked 2026-09-18. 163 of 171 since D345's
-      `i32_clz`.*
+      `i32_clz`, and 171 of 179 since D348's narrow conversions.*
 - [x] **The Unicode table generator** (`unicode.md` U2) and the bundle-size
       measurement of its three tables under R1, at M1b with the `core`
       rewrite. `GraphemeBreakTest.txt` for the pinned version runs in full.

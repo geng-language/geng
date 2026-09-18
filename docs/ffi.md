@@ -152,6 +152,7 @@ This is not a new design; it falls out of `representation.md` R2. A Geng record
 |---|---|---|---|
 | `Int` | `number` (int32) | `integer()`, masked | `int32_t` |
 | `UInt32` | `number`, kept unsigned via `>>> 0` | `integer()`, masked | `uint32_t` |
+| `Int8`, `UInt8`, `Int16`, `UInt16` (D342) | `number`, sign- or zero-extended from its width | `integer()`, masked | `int8_t`, `uint8_t`, `int16_t`, `uint16_t` |
 | `Int64`, `UInt64` | **`BigInt`**, wrapped with `BigInt.asIntN(64, …)` / `asUintN` (D74, `representation.md` R2) | `integer()`, masked | `int64_t`, `uint64_t` |
 | `Float` | `number` | `float() \| 'nan' \| 'infinity' \| 'neg_infinity'` (A1) | `double` |
 | `Float32` | `number`, always `Math.fround`ed | as above, 32-bit rounded | `float` |
@@ -206,6 +207,7 @@ value ever is. Every extern's generated wrapper normalizes its results.
 |---|---|
 | `Int` | masked to 32 bits, per D2's wrapping rule |
 | `UInt32` | masked to width |
+| `Int8`, `UInt8`, `Int16`, `UInt16` | masked to width, and sign-extended for the signed two (D348, `m1b-narrow-int.md` §NI2.4) |
 | `Int64`, `UInt64` on JS | a `BigInt` is masked to width; a `number` is accepted **only if it is a safe integer** and is converted, because that is what `Date.now()` and every other JS API hands back; anything else is a boundary crash |
 | `Int64`, `UInt64` elsewhere | masked to width |
 | `Float` on BEAM | a bare Erlang `float()` is accepted; the A1 sentinels are accepted; anything else is a boundary crash |

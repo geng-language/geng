@@ -2,7 +2,8 @@ module Case exposing (results)
 
 {-| F3's inbound rules at a `js` extern, one host value per row.
 
-What F3 masks comes back masked: an `Int` or a `UInt32` to its 32 bits, an
+What F3 masks comes back masked: an `Int` or a `UInt32` to its 32 bits, one of
+D342's four to its 8 or 16 (`docs/m1b-narrow-int.md` §NI2.4), an
 `Int64` or a `UInt64` to its 64 whether JavaScript gave a `BigInt` or a safe
 integer, and a `Float32` rounded. `Bytes` takes any `Uint8Array`, so a node
 `Buffer` is one (D202). What no Geng value can be is a crash, and the crash names
@@ -37,6 +38,22 @@ uint64 : String -> UInt64
 
 
 @externPure(js, "Normalize", "give")
+int8 : String -> Int8
+
+
+@externPure(js, "Normalize", "give")
+uint8 : String -> UInt8
+
+
+@externPure(js, "Normalize", "give")
+int16 : String -> Int16
+
+
+@externPure(js, "Normalize", "give")
+uint16 : String -> UInt16
+
+
+@externPure(js, "Normalize", "give")
 float : String -> Float
 
 
@@ -64,6 +81,10 @@ bytes : String -> Bytes
 ints : String -> Array Int
 
 
+@externPure(js, "Normalize", "give")
+octets : String -> Array UInt8
+
+
 @externPure(js, "Normalize", "catching")
 catching : (String -> String) -> String
 
@@ -82,6 +103,11 @@ results =
     , { name = "Int64, 42 as a number", value = inspect (int64 "42 as a number") }
     , { name = "Int64, 2^53 as a number", value = catching (\_ -> inspect (int64 "2^53 as a number")) }
     , { name = "UInt64, -1 as a BigInt", value = inspect (uint64 "-1 as a BigInt") }
+    , { name = "Int8, 200", value = inspect (int8 "200") }
+    , { name = "UInt8, -1", value = inspect (uint8 "-1") }
+    , { name = "UInt8, a string", value = catching (\_ -> inspect (uint8 "a string")) }
+    , { name = "Int16, 2^32 + 5", value = inspect (int16 "2^32 + 5") }
+    , { name = "UInt16, 70000", value = inspect (uint16 "70000") }
     , { name = "Float, a string", value = catching (\_ -> inspect (float "a string")) }
     , { name = "Float32, 0.1", value = inspect (float32 "0.1") }
     , { name = "Bool, 1", value = catching (\_ -> inspect (bool "1")) }
@@ -93,6 +119,7 @@ results =
     , { name = "Bytes, a plain array", value = catching (\_ -> inspect (bytes "a plain array")) }
     , { name = "Array Int, [2^32 + 1]", value = inspect (ints "[2^32 + 1]") }
     , { name = "Array Int, [1, a string]", value = catching (\_ -> inspect (ints "[1, a string]")) }
+    , { name = "Array UInt8, [300, -1]", value = inspect (octets "[300, -1]") }
     , { name = "Array Int, not an array", value = catching (\_ -> inspect (ints "not an array")) }
     , { name = "a parameter of a function passed in", value = catching (\_ -> callWith (\n -> inspect n)) }
     ]

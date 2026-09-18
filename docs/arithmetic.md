@@ -672,6 +672,11 @@ oracle (§NI2.3). Item 8's "range check" is F3's mask (§NI2.4). And the second
 parser reads `42i640` as `42i64 0`, a D86 defect already present at the
 existing suffixes, fixed with the new ones (§NI2.5).
 
+***Built 2026-09-18 as D348*** (`m1b-narrow-int.md` §NI8): the four types,
+the eight conversions as codes 171–178, the six instances at each, the four
+modules, the suffixes in both parsers with the guard, and F3's four rows as
+masks. Item 8 reads "masked to width" in F3's table, not "a range check".
+
 ---
 
 ## Still open in O2

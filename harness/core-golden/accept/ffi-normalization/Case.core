@@ -30,19 +30,34 @@ extern pure float32 : (String.String -> Basics.Float32)
 extern pure int : (String.String -> Basics.Int)
   js "Normalize" "give"
 
+extern pure int16 : (String.String -> Basics.Int16)
+  js "Normalize" "give"
+
 extern pure int64 : (String.String -> Basics.Int64)
+  js "Normalize" "give"
+
+extern pure int8 : (String.String -> Basics.Int8)
   js "Normalize" "give"
 
 extern pure ints : (String.String -> Array.Array Basics.Int)
   js "Normalize" "give"
 
+extern pure octets : (String.String -> Array.Array Basics.UInt8)
+  js "Normalize" "give"
+
 extern pure string : (String.String -> String.String)
+  js "Normalize" "give"
+
+extern pure uint16 : (String.String -> Basics.UInt16)
   js "Normalize" "give"
 
 extern pure uint32 : (String.String -> Basics.UInt32)
   js "Normalize" "give"
 
 extern pure uint64 : (String.String -> Basics.UInt64)
+  js "Normalize" "give"
+
+extern pure uint8 : (String.String -> Basics.UInt8)
   js "Normalize" "give"
 
 
@@ -127,6 +142,54 @@ results =
           app
             Case.uint64
             "-1 as a BigInt"
+    record
+      .name =
+        "Int8, 200"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          app
+            Case.int8
+            "200"
+    record
+      .name =
+        "UInt8, -1"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt8$inspect
+          app
+            Case.uint8
+            "-1"
+    record
+      .name =
+        "UInt8, a string"
+      .value =
+        app
+          Case.catching
+          \$0 ->
+            app
+              Inspect.$i$Inspect$UInt8$inspect
+              app
+                Case.uint8
+                "a string"
+    record
+      .name =
+        "Int16, 2^32 + 5"
+      .value =
+        app
+          Inspect.$i$Inspect$Int16$inspect
+          app
+            Case.int16
+            "2^32 + 5"
+    record
+      .name =
+        "UInt16, 70000"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt16$inspect
+          app
+            Case.uint16
+            "70000"
     record
       .name =
         "Float, a string"
@@ -251,6 +314,17 @@ results =
               app
                 Case.ints
                 "[1, a string]"
+    record
+      .name =
+        "Array UInt8, [300, -1]"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$UInt8
+          app
+            Case.octets
+            "[300, -1]"
     record
       .name =
         "Array Int, not an array"

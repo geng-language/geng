@@ -525,7 +525,8 @@ class GengHaskell(GrenJsTarget):
             # which is a second thing again: a case may need classes without
             # needing a class stock has no module for.
             # `sized-numeric-types` is D2's `Int64`, `UInt32`, `UInt64` and
-            # `Float32` and the four modules beside them (§I13): stock has no
+            # `Float32` and the four modules beside them (§I13), and D342's
+            # four narrow ones with theirs (m1b-narrow-int.md §NI8): stock has no
             # such types, so a case naming one does not compile there at all
             # and a divergence record would have nothing to record.
             # `char-fromcode-maybe` is C8's signature, which the fork has since

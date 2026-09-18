@@ -1,0 +1,803 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+arithmetic : forall a. (Basics.Integral a, Basics.Num a, Inspect.Inspect a) => (a, a -> String.String)
+arithmetic =
+  \wit $w5, $w6, $w7 ->
+    \a, b ->
+      app
+        witapp
+          Inspect.$i$Inspect$Array$inspect
+          $w7
+        array
+          app
+            access .add
+              $w6
+            a
+            b
+          app
+            access .sub
+              $w6
+            a
+            b
+          app
+            access .mul
+              $w6
+            a
+            b
+          app
+            access .idiv
+              $w5
+            a
+            b
+          app
+            access .divFloor
+              $w5
+            b
+            a
+          app
+            access .remainderBy
+              $w5
+            b
+            a
+          app
+            access .modBy
+              $w5
+            b
+            a
+          app
+            access .idiv
+              $w5
+            a
+            app
+              access .fromInt
+                $w6
+              0i32
+          app
+            access .modBy
+              $w5
+            app
+              access .fromInt
+                $w6
+              0i32
+            a
+
+describe : (Basics.UInt8 -> String.String)
+describe =
+  \n ->
+    case
+      n
+    of
+      0i32 ->
+        "the minimum"
+      255i32 ->
+        "the maximum"
+      _ ->
+        "neither"
+
+
+logical : forall a. (Bitwise.Bits a, Inspect.Inspect a) => (a, a -> String.String)
+logical =
+  \wit $w3, $w4 ->
+    \a, b ->
+      app
+        witapp
+          Inspect.$i$Inspect$Array$inspect
+          $w4
+        array
+          app
+            access .and
+              $w3
+            a
+            b
+          app
+            access .or
+              $w3
+            a
+            b
+          app
+            access .xor
+              $w3
+            a
+            b
+          app
+            access .complement
+              $w3
+            a
+
+poly : forall a. (Basics.Num a) => (a -> a)
+poly =
+  \wit $w2 ->
+    \x ->
+      app
+        access .add
+          $w2
+        x
+        app
+          access .fromInt
+            $w2
+          200i32
+
+shifts : forall a. (Bitwise.Bits a, Inspect.Inspect a) => (a -> String.String)
+shifts =
+  \wit $w0, $w1 ->
+    \a ->
+      app
+        witapp
+          Inspect.$i$Inspect$Array$inspect
+          $w1
+        array
+          app
+            access .shiftLeftBy
+              $w0
+            1i32
+            a
+          app
+            access .shiftLeftBy
+              $w0
+            7i32
+            a
+          app
+            access .shiftLeftBy
+              $w0
+            8i32
+            a
+          app
+            access .shiftLeftBy
+              $w0
+            15i32
+            a
+          app
+            access .shiftLeftBy
+              $w0
+            16i32
+            a
+          app
+            access .shiftRightBy
+              $w0
+            1i32
+            a
+          app
+            access .shiftRightBy
+              $w0
+            8i32
+            a
+          app
+            access .shiftRightBy
+              $w0
+            16i32
+            a
+          app
+            access .shiftRightZfBy
+              $w0
+            1i32
+            a
+          app
+            access .shiftRightZfBy
+              $w0
+            16i32
+            a
+          app
+            access .shiftLeftBy
+              $w0
+            -1i32
+            a
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int8 bounds"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int8
+          array
+            Int8.minValue
+            Int8.maxValue
+            -128i32
+            127i32
+            127i32
+    record
+      .name =
+        "UInt8 bounds"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$UInt8
+          array
+            UInt8.minValue
+            UInt8.maxValue
+            0i32
+            255i32
+            255i32
+    record
+      .name =
+        "Int16 bounds"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int16
+          array
+            Int16.minValue
+            Int16.maxValue
+            -32768i32
+            32767i32
+    record
+      .name =
+        "UInt16 bounds"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$UInt16
+          array
+            UInt16.minValue
+            UInt16.maxValue
+            0i32
+            65535i32
+            65535i32
+    record
+      .name =
+        "Int8 wraps"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int8
+          array
+            app
+              Basics.$i$Num$Int8$add
+              127i32
+              1i32
+            app
+              Basics.$i$Num$Int8$sub
+              -128i32
+              1i32
+            app
+              Basics.$i$Num$Int8$mul
+              100i32
+              2i32
+            app
+              Basics.$i$Num$Int8$negate
+              -128i32
+            app
+              witapp
+                Math.abs
+                Basics.$i$Num$Int8
+                Basics.$i$Ord$Int8
+              -128i32
+            app
+              Basics.$i$Integral$Int8$idiv
+              -128i32
+              -1i32
+            app
+              Basics.$i$Num$Int8$pow
+              2i32
+              7i32
+    record
+      .name =
+        "UInt8 wraps"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$UInt8
+          array
+            app
+              Basics.$i$Num$UInt8$add
+              255i32
+              1i32
+            app
+              Basics.$i$Num$UInt8$sub
+              0i32
+              1i32
+            app
+              Basics.$i$Num$UInt8$mul
+              16i32
+              16i32
+            app
+              Basics.$i$Num$UInt8$negate
+              1i32
+            app
+              Basics.$i$Num$UInt8$pow
+              2i32
+              8i32
+    record
+      .name =
+        "Int16 wraps"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int16
+          array
+            app
+              Basics.$i$Num$Int16$add
+              32767i32
+              1i32
+            app
+              Basics.$i$Num$Int16$sub
+              -32768i32
+              1i32
+            app
+              Basics.$i$Num$Int16$mul
+              200i32
+              200i32
+            app
+              Basics.$i$Num$Int16$negate
+              -32768i32
+            app
+              witapp
+                Math.abs
+                Basics.$i$Num$Int16
+                Basics.$i$Ord$Int16
+              -32768i32
+            app
+              Basics.$i$Integral$Int16$idiv
+              -32768i32
+              -1i32
+    record
+      .name =
+        "UInt16 wraps"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$UInt16
+          array
+            app
+              Basics.$i$Num$UInt16$add
+              65535i32
+              1i32
+            app
+              Basics.$i$Num$UInt16$sub
+              0i32
+              1i32
+            app
+              Basics.$i$Num$UInt16$mul
+              256i32
+              256i32
+            app
+              Basics.$i$Num$UInt16$negate
+              1i32
+    record
+      .name =
+        "Int8 -7 and 2"
+      .value =
+        app
+          witapp
+            Case.arithmetic
+            Basics.$i$Integral$Int8
+            Basics.$i$Num$Int8
+            Inspect.$i$Inspect$Int8
+          -7i32
+          2i32
+    record
+      .name =
+        "UInt8 250 and 7"
+      .value =
+        app
+          witapp
+            Case.arithmetic
+            Basics.$i$Integral$UInt8
+            Basics.$i$Num$UInt8
+            Inspect.$i$Inspect$UInt8
+          250i32
+          7i32
+    record
+      .name =
+        "Int16 -7 and 2"
+      .value =
+        app
+          witapp
+            Case.arithmetic
+            Basics.$i$Integral$Int16
+            Basics.$i$Num$Int16
+            Inspect.$i$Inspect$Int16
+          -7i32
+          2i32
+    record
+      .name =
+        "UInt16 65000 and 7"
+      .value =
+        app
+          witapp
+            Case.arithmetic
+            Basics.$i$Integral$UInt16
+            Basics.$i$Num$UInt16
+            Inspect.$i$Inspect$UInt16
+          65000i32
+          7i32
+    record
+      .name =
+        "Int8 shifts of -64"
+      .value =
+        app
+          witapp
+            Case.shifts
+            Bitwise.$i$Bits$Int8
+            Inspect.$i$Inspect$Int8
+          -64i32
+    record
+      .name =
+        "UInt8 shifts of 192"
+      .value =
+        app
+          witapp
+            Case.shifts
+            Bitwise.$i$Bits$UInt8
+            Inspect.$i$Inspect$UInt8
+          192i32
+    record
+      .name =
+        "Int16 shifts of -16384"
+      .value =
+        app
+          witapp
+            Case.shifts
+            Bitwise.$i$Bits$Int16
+            Inspect.$i$Inspect$Int16
+          -16384i32
+    record
+      .name =
+        "UInt16 shifts of 49152"
+      .value =
+        app
+          witapp
+            Case.shifts
+            Bitwise.$i$Bits$UInt16
+            Inspect.$i$Inspect$UInt16
+          49152i32
+    record
+      .name =
+        "Int8 logical"
+      .value =
+        app
+          witapp
+            Case.logical
+            Bitwise.$i$Bits$Int8
+            Inspect.$i$Inspect$Int8
+          -86i32
+          15i32
+    record
+      .name =
+        "UInt8 logical"
+      .value =
+        app
+          witapp
+            Case.logical
+            Bitwise.$i$Bits$UInt8
+            Inspect.$i$Inspect$UInt8
+          170i32
+          15i32
+    record
+      .name =
+        "Int16 logical"
+      .value =
+        app
+          witapp
+            Case.logical
+            Bitwise.$i$Bits$Int16
+            Inspect.$i$Inspect$Int16
+          -21846i32
+          255i32
+    record
+      .name =
+        "UInt16 logical"
+      .value =
+        app
+          witapp
+            Case.logical
+            Bitwise.$i$Bits$UInt16
+            Inspect.$i$Inspect$UInt16
+          43690i32
+          255i32
+    record
+      .name =
+        "Int8 from Int"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$Int8
+            array
+              app
+                Int8.fromInt
+                300i32
+              app
+                Int8.fromInt
+                -300i32
+              app
+                Int8.fromIntWrap
+                300i32
+              app
+                Int8.fromIntWrap
+                -129i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              witapp
+                Inspect.$i$Inspect$Array$inspect
+                witapp
+                  Inspect.$i$Inspect$Maybe
+                  Inspect.$i$Inspect$Int8
+              array
+                app
+                  Int8.fromIntChecked
+                  127i32
+                app
+                  Int8.fromIntChecked
+                  128i32
+    record
+      .name =
+        "UInt8 from Int"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$UInt8
+            array
+              app
+                UInt8.fromInt
+                300i32
+              app
+                UInt8.fromInt
+                -1i32
+              app
+                UInt8.fromIntWrap
+                300i32
+              app
+                UInt8.fromIntWrap
+                -1i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              witapp
+                Inspect.$i$Inspect$Array$inspect
+                witapp
+                  Inspect.$i$Inspect$Maybe
+                  Inspect.$i$Inspect$UInt8
+              array
+                app
+                  UInt8.fromIntChecked
+                  255i32
+                app
+                  UInt8.fromIntChecked
+                  -1i32
+    record
+      .name =
+        "Int16 from Int"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$Int16
+            array
+              app
+                Int16.fromInt
+                40000i32
+              app
+                Int16.fromInt
+                -40000i32
+              app
+                Int16.fromIntWrap
+                40000i32
+              app
+                Int16.fromIntWrap
+                -32769i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              witapp
+                Inspect.$i$Inspect$Array$inspect
+                witapp
+                  Inspect.$i$Inspect$Maybe
+                  Inspect.$i$Inspect$Int16
+              array
+                app
+                  Int16.fromIntChecked
+                  32767i32
+                app
+                  Int16.fromIntChecked
+                  32768i32
+    record
+      .name =
+        "UInt16 from Int"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$UInt16
+            array
+              app
+                UInt16.fromInt
+                70000i32
+              app
+                UInt16.fromInt
+                -1i32
+              app
+                UInt16.fromIntWrap
+                70000i32
+              app
+                UInt16.fromIntWrap
+                -1i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              witapp
+                Inspect.$i$Inspect$Array$inspect
+                witapp
+                  Inspect.$i$Inspect$Maybe
+                  Inspect.$i$Inspect$UInt16
+              array
+                app
+                  UInt16.fromIntChecked
+                  65535i32
+                app
+                  UInt16.fromIntChecked
+                  65536i32
+    record
+      .name =
+        "to Int and Float"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$Int
+            array
+              app
+                Int8.toInt
+                -128i32
+              app
+                UInt8.toInt
+                255i32
+              app
+                Int16.toInt
+                -32768i32
+              app
+                UInt16.toInt
+                65535i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              witapp
+                Inspect.$i$Inspect$Array$inspect
+                Inspect.$i$Inspect$Float
+              array
+                app
+                  Int8.toFloat
+                  -128i32
+                app
+                  UInt16.toFloat
+                  65535i32
+    record
+      .name =
+        "fromInt 200 under a type variable"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            Inspect.$i$Inspect$Int8$inspect
+            app
+              witapp
+                Case.poly
+                Basics.$i$Num$Int8
+              0i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.$i$Appendable$String$append
+              app
+                Inspect.$i$Inspect$UInt8$inspect
+                app
+                  witapp
+                    Case.poly
+                    Basics.$i$Num$UInt8
+                  0i32
+              app
+                String.$i$Appendable$String$append
+                " "
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    Inspect.$i$Inspect$Int16$inspect
+                    app
+                      witapp
+                        Case.poly
+                        Basics.$i$Num$Int16
+                      0i32
+                  app
+                    String.$i$Appendable$String$append
+                    " "
+                    app
+                      Inspect.$i$Inspect$UInt16$inspect
+                      app
+                        witapp
+                          Case.poly
+                          Basics.$i$Num$UInt16
+                        65400i32
+    record
+      .name =
+        "compare"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            witapp
+              Inspect.$i$Inspect$Array$inspect
+              Inspect.$i$Inspect$Order
+            array
+              app
+                Basics.$i$Ord$UInt8$compare
+                200i32
+                100i32
+              app
+                Basics.$i$Ord$Int8$compare
+                -1i32
+                1i32
+              app
+                Basics.$i$Ord$UInt16$compare
+                65535i32
+                0i32
+              app
+                Basics.$i$Ord$Int16$compare
+                -1i32
+                -2i32
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              witapp
+                Inspect.$i$Inspect$Array$inspect
+                Inspect.$i$Inspect$Int8
+              app
+                witapp
+                  Array.sort
+                  Basics.$i$Ord$Int8
+                array
+                  3i32
+                  -128i32
+                  127i32
+                  0i32
+    record
+      .name =
+        "a narrow literal pattern"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$String
+          app
+            Array.map
+            Case.describe
+            array
+              0i32
+              255i32
+              7i32
+
