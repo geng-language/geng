@@ -4481,6 +4481,56 @@ and its siblings are where it is the point, and `state-of-geng.md` §5.3
 sketches it over `Source`. It needs a command type of its own, which is a design
 to check against a browser program, not a node one.
 
+### Pre-M2 gap review — 2026-09-18
+
+Gilbert asked, after the warts pass, whether M1 had left anything M2 would meet
+by surprise. `warts.md` §8 has the findings (X19–X24) with their evidence; this
+is the work, in the order to do it. The first item is a decision and is his.
+Everything else is small, and each lands as one checkpoint with its documents.
+The next session starts here.
+
+- [ ] **Decide the M2 pipeline's shape** (X20). Whether the BEAM backend is
+      Haskell in the fork reading in-process Core, as the C spike does, or a
+      Geng program reading the wire; and where C11's Geng pass program sits
+      relative to it. The driver has no backend seam today — `Generate.dev`
+      and `prod` return `CoreJS.GeneratedResult`, and `Core.ExternJs` is a
+      literal at three call sites — so the first M2 commits are driver
+      refactors either way, and this decides which. The BEAM survey starts
+      from the answer.
+- [ ] **Post-pass Core through the wire, and a post-pass golden** (X19). A
+      switch that round-trips after `Pass.run`, so `geng-hs-wire` covers the
+      Core a backend actually reads; a golden of post-pass Core beside
+      `core-golden`'s pre-pass one, so a Geng port of the passes is held byte
+      for byte, which is what C11 claims and does not have. `wire.py`'s
+      `NOT_IN_A_PRE_PASS_DUMP` census then empties.
+- [ ] **Retire the kernel names that are already primitives or literals**
+      (X21): `Math.js`'s five constants as Geng literals, `sqrt` over
+      `f64_sqrt`, `toFloat` over `i32_to_f64`, `not`/`and`/`or`/`xor` as Geng
+      over `when`, and `i32_clz` for `countLeadingZeros`; delete `Math.js`'s
+      four dead names. What remains, A9's set with `pow`, `log`, `log10` and
+      `Debug.log`, is then the whole kernel a backend owes. `m1b-extern.md`
+      §H18.3's question is answered by this.
+- [ ] **Take JavaScript out of the corpus's pins** (X22): the kernel rows out
+      of `prim-coverage` into a case of their own; `main-crash-exit-status`
+      rebased on `Debug.todo`; a per-target `stderr-first-line`, as `exit` has;
+      a platform entry in the `requires` vocabulary for the seven cases that
+      import `node`, `crypto` or `stream`.
+- [ ] **D342, narrow integer types** (`arithmetic.md` A12): the brief
+      `docs/m1b-narrow-int.md` first, then the build, before the BEAM backend
+      writes its primitive table.
+- [ ] **Two questions added to the BEAM survey** (below): D263 on the BEAM
+      (X23), and which sections of `gren-beam/prototype.md` are struck before
+      it is read (X24).
+- [ ] **`m1b-bracket.md` §E6 rewritten against the emitted scheduler's names**,
+      or replaced by the mechanism specification X5 asks for; and
+      `Core.Extern.arity`'s JavaScript convention noted where `ffi.md` F3
+      states the per-language rule.
+- [ ] **Housekeeping**: rows in `scripts/upstream-seen.tsv` for the seven
+      `node` commits of 2026-09-18 (all `Sqlite`, removed under D284, and a
+      `gren.json` bump); `vendor/gren-lang/test`'s untracked
+      `tests/gren_packages/` ignored or deleted; the dead `_Utils_ap` and
+      `_Utils_cmp` rows in `Generate/CoreJS/Expression.hs` (X6).
+
 ### M2 — the BEAM survey
 
 M2 opens only after the final pre-M2 review session above. It starts the way M1b's pieces did: a survey document that measures before the
@@ -4511,6 +4561,16 @@ and the examples. Added 2026-09-13.
         and R1's whole-program specialization compiles a module's copies into
         its callers, so what reloading a module means has to be stated — even
         if the answer is "not supported".
+      - **A stalled `main` on the BEAM** (X23). D263 exits 1 when node's event
+        loop empties with `main` still parked, and
+        `accept/main-stalled-exit-status` pins it. A BEAM process in a
+        `receive` with nothing left to send is a hang, so the runtime has to
+        know what can still emit — timers, externs holding a cancel, foreign
+        processes — or the case goes to a divergence record with a reason.
+      - **What survives of `gren-beam/prototype.md`** (X24). Its §3.2–§3.5
+        predate D2, D8, D164, D192 and D254 and are struck before the survey
+        reads it; its calling convention, naming, `-spec` emission and
+        verification plan stand.
       The first, third and fourth decide whether a Geng `gen_server` is
       pleasant to write, and are the ones to answer first. Each answer that is
       backend-shaped is held to `jvm.md` §V5 as well (D173).

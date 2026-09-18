@@ -543,6 +543,124 @@ line with a different thing added to it. The identity rows are corpus rows —
 
 ---
 
+## A12 · Narrow integer types: `Int8`, `UInt8`, `Int16`, `UInt16` — **DECIDED (D342)**
+
+Decided 2026-09-18, at the end of the pre-M2 gap review (`warts.md` §8), when
+Gilbert noticed that D2 gave Geng 32- and 64-bit integers and nothing narrower.
+The record had never asked the question: `DESIGN.md` §3.1 took 32 from what
+JavaScript's `|0` and the BEAM's small integers do naturally and 64 from `Time`
+and protobuf, and `Float32` and `UInt32` came for protobuf. So this extends D2
+rather than reopening it, and it is not a D2-sized change if it is shaped the
+way C13 already shapes a value whose operations are another type's.
+
+**What they are for: binary protocols and the FFI**, and nothing else. Gilbert
+named those two. They are not for memory density — on JavaScript a `UInt8` in
+an `Array` is still a number, and only a `Bytes` is packed — and the brief
+below measures nothing on that axis.
+
+**Where the gap shows today.**
+
+- `Bytes.Decode.signedInt8` answers an `Int` by hand-written sign extension,
+  `shr (shl x 24) 24`, and `signedInt16` the same at 16; `unsignedInt8` and
+  `unsignedInt16` answer an `Int` that a program then has to keep in range by
+  itself. `Bytes.Encode.signedInt8 : Int -> Encoder` and its three siblings
+  take an `Int` and truncate silently. That is the bug class D2 fixed at
+  `unsignedInt32` on 2026-09-13 (`m1b-protobuf.md` §Q13), still standing at the
+  two narrower widths.
+- `Bytes.get` and `Bytes.toArray` hand out bytes as `Int`.
+- At M3, M5 and M6 an extern parameter that is a C `uint8_t`, a WASM `load8`
+  or a Java `byte` has no Geng type, so F3's inbound check cannot state a
+  range, and D192's "only the host's own types cross" has no byte to name.
+
+### D342 · The rule
+
+1. **Four types**, `Int8`, `UInt8`, `Int16` and `UInt16`, each declared in
+   `Basics` (D148) with a module of its own in `core` on the pattern of
+   `UInt32.geng`, carrying the six instances (`Num`, `Integral`, `Bits`, `Eq`,
+   `Ord`, `Inspect`).
+2. **Stored as a canonical `Int` on every backend.** An `Int8` is its
+   sign-extended 32-bit value and a `UInt8` its zero-extended one; the same
+   at 16. Arithmetic is `Int`'s primitive followed by one wrap, written in Geng
+   over `i32_*`, which is C13's first corollary applied. `Eq` and `Ord` are
+   `i32_eq` and `i32_lt` as they stand, because two canonical values are equal
+   or ordered exactly when their wide forms are.
+3. **The only new primitives are four wraps**, `Int -> Int8` and the other
+   three, appended to `Core.Prim`'s table under C13's append-only rule (the
+   brief fixes the names; `i32_wrap_i8` is the shape). A4's shift clamp, A6's
+   wrap at the minimum and A11's second division are Geng over these, as they
+   are at the four sized types.
+4. **Literals** carry the suffixes `i8`, `u8`, `i16` and `u16`, with D63's
+   range check at the type, so `200i8` is a compile error. A narrow literal is
+   an in-range `i32`, so it is `LInt` at the narrow type: no new literal
+   constructor and no new wire tag. *To verify in the brief* against
+   `Core/Lower/Literal.hs`, whose `numericType` keys on the `Basics` name.
+5. **Conversions go through `Int` only.** A10 kept the sized types to twelve
+   ordered pairs; eight integer types would be fifty-six, each with three
+   names. The rule that keeps it small is the one A10 already uses for floats,
+   which convert only from `Float`: a narrow type widens losslessly to `Int`
+   in its own module (`Int8.toInt`), and every narrowing is from `Int` in the
+   narrow type's module with A10's three names (`Int8.fromInt` saturating,
+   `Int8.fromIntWrap`, `Int8.fromIntChecked`). There is no `Int8.fromInt64`
+   and no `UInt16.fromUInt32`; a program writes `Int64.toInt` first.
+6. **`Bytes` is retyped.** `get` and `toArray` are over `UInt8`; the sized
+   decoders and encoders at 8 and 16 bits are at their own types, as
+   `unsignedInt32` is at `UInt32` and `signedInt32` at `Int`. This is where the
+   work is: `crypto`, `stream`, `node`'s bodies and the protobuf runtime's
+   `bytes` fields follow. Protobuf's own wire types have no 8- or 16-bit width,
+   so the generated code does not move.
+7. **`inspect` prints the suffix** (R5: suffixes on the non-default types),
+   `42i8` and `200u8`.
+8. **The extern scalar table gains the four** (`Core.Extern.scalar`), and F3's
+   check on each backend is a range check on the host's number, since on
+   JavaScript a `Uint8Array` element already crosses as a number.
+
+**Per backend**, the canonical form is a JavaScript number, a BEAM small
+integer behind a narrower mask, a C `int8_t` or an `int32_t` as `Low` chooses at
+M3 (the value is the same either way), a WASM `i32` with `extend8_s` and
+`extend16_s` for the signed wraps, and a JVM `int` with a `(byte)` or `(short)`
+cast. None needs anything beyond the wrap.
+
+**Rejected.**
+
+- *A full primitive group per width*, as the four sized types have: about 68
+  codes for operations that are `Int`'s plus a wrap, implemented once per
+  backend and once in the JS emitter's shape, and 68 more rows for
+  `prim-coverage` and the C spike. The four wraps are the whole difference.
+- *A literal constructor and wire tag per width*: a narrow literal is an
+  in-range `i32`, and the tag would buy nothing but a schema bump that the
+  first reader outside the Haskell binary, M2's, would meet.
+- *Pairwise conversions among all eight integer types*: fifty-six pairs times
+  three names, for crossings a program spells in two steps through `Int`.
+- *`UInt8` alone.* It carries most of the value, but the lexer, the table, the
+  extern rows and the module pattern cost the same for one type as for four,
+  and the decoders' hand-written sign extension needs `Int8` and `Int16` to
+  go.
+
+**Sequencing.** A brief first, `docs/m1b-narrow-int.md`, on the pattern of
+`m1b-int.md` (survey before code): it verifies item 4, settles the primitive
+names and the lexer's shape — `chompSuffix` reads exactly three bytes and
+`i8`/`u8` are two, and both parsers and `geng fmt` must learn the suffixes
+(D86) — and lists every `Bytes` caller that moves. Then the build, as
+checkpoints: the suffixes in both parsers, the four modules and wraps, the
+`Bytes` retyping and its cascade, the corpus. It is built **before the BEAM
+backend writes its primitive table**, so the wraps are implemented once and
+`prim-coverage` moves while one backend reads it, and it runs beside the M2
+survey rather than before it. Estimated two to four days after the brief, most
+of it the `Bytes` cascade and the second parser.
+
+**Corpus obligations.**
+
+- `accept/narrow-integer-widths`: wrap at each width, `negate` and `abs` at the
+  minimum, shifts at and past 8 and 16, the three conversion names from `Int`
+  at each type, literals at the bounds, and `inspect` at each type.
+- `accept/bytes-narrow-widths`: a round trip through `Bytes` at every width and
+  both endiannesses, and a byte read back as a `UInt8`.
+- `reject/narrow-literal-out-of-range`: `200i8`, `70000u16` and `-1u8`.
+- `accept/prim-coverage` gains the four wraps; `accept/sized-integer-widths`
+  does not move; `accept/inspect-format` gains four rows.
+
+---
+
 ## Still open in O2
 
 - **The `checked*` family has no home** (A6, D147). Nine of its twelve members

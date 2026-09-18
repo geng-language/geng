@@ -459,7 +459,8 @@ second backend will meet first.
 - **`Bitwise.js`.** `countLeadingZeros` has no `i32_clz`.
 - **`Basics.js`.** `not`, `and`, `or`, `xor` and `toFloat` are reached only as
   unsaturated values.
-- **`Debug.js`.** `log`, and a 173-line value walker that only the REPL uses.
+- **`Debug.js`.** `log`, and a value walker of about 130 lines in a 229-line
+  file, which only the REPL uses.
   *`todo` left with D335; it is `ECrash Todo`, which each backend emits itself.*
 
 Until these become primitives or Geng, every backend hand-writes all 26 names (24
@@ -1130,3 +1131,126 @@ The decision is whether either is worth it before a program is seen to pay.
 | A9, fdlibm | allowed beside M2 (registered); on the day a second backend exists, the transcendental cases go into `divergence.txt` rather than passing by accident |
 | X10, the specializer in Geng; X7, an Erlang FFI shape; X17, `runThunk`; X18 | M2's own work, and M2's survey decides their order |
 | N1–N10, W1–W4, J1–J2 | M3, M5 and M6's |
+
+---
+
+## 8 · The gap review, 2026-09-18
+
+Gilbert asked, with §7's seven items built and D341 landed, whether M1 had
+left anything that M2 would meet by surprise. This section is the answer,
+checked against the tree at `0580aec` with all ten gates green (1,131 s) and
+with an audit of the fork for knowledge a second backend needs that Core does
+not carry. §4 and §5 already hold most of it; these are the items they do not.
+The work is registered in `open-items.md`, "Pre-M2 gap review", and one of
+them is a decision rather than work.
+
+**X19 · Post-pass Core has never crossed the wire, and nothing pins it.**
+C11's M2 plan is that the three passes become a Geng program that consumes
+and produces serialized Core, shared by the JS and BEAM backends, and C11 says
+the byte-identical-Core gate covers the port. It does not. The passes run
+*after* the wire roundtrip — `builder/src/Generate.hs` builds with
+`Pass.run <$> programCore`, and `throughWire` sits inside `programCore` — so
+`geng-hs-wire`, `harness/wire.py`, `harness/cache.py` and `harness/core-golden.py`
+all see pre-pass Core only. `wire.py`'s own census says so: `join` and `jump`
+are listed under `NOT_IN_A_PRE_PASS_DUMP`, and `ty_lam` and `ty_app` have no
+producer at all. The C spike consumes post-pass Core, but in-process. So the
+nodes the Geng pass program must emit — join points, jumps, decision-tree
+cases, specialized copies — have never been encoded by any gate, and the port
+would be held to the corpus's observable output alone. The fix is small: a
+roundtrip switch after `Pass.run`, so the wire target covers post-pass Core,
+and a post-pass golden beside the pre-pass one.
+
+**X20 · The driver has no backend seam, and the BEAM backend's language is
+undecided.** Target selection is validation, not dispatch: `Generate.dev` and
+`prod` check the target and then call `CoreJS.generate` unconditionally, their
+result type is `CoreJS.GeneratedResult`, the extern language is the literal
+`Core.ExternJs` at three call sites (`Generate.hs:237`, `:320`, `:436`), and
+`terminal/Make.hs` hardcodes the output wrappers. C11 commits the *passes* to
+Geng at M2 and `state-of-geng.md` says "a Core AST in Geng is M2's", but
+nowhere is it decided whether the BEAM backend is Haskell in the fork reading
+in-process Core, as the C spike does, or a Geng program reading the wire. That
+choice sets what X19 must cover, what the driver refactor is, and how the
+harness runs a two-stage build. It is Gilbert's, and the survey should start
+from it rather than discover it.
+
+**X21 · Twenty-three kernel names are live in `core`, not X3's four.** A
+kernel reference has no Core node: it is an `EGlobal` in a pseudo-package
+named `kernel` (`Core/Lower/Expression.hs:440`), the linker classifies it as
+`MissingKernel`, and the JS backend resolves it by string mangling. A BEAM
+backend receives those link items with nothing to resolve them against. What
+`core`'s Geng still reaches:
+
+| file | live names |
+|---|---|
+| `Math.js` | `pi`, `e`, `maxSafeInteger`, `minSafeInteger`, `maxFloat`, `sqrt`, `log`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` (four more are dead: `round`, `floor`, `ceiling`, `truncate`) |
+| `Basics.js` | `pow`, `toFloat`, `not`, `and`, `or`, `xor` |
+| `Bitwise.js` | `countLeadingZeros` |
+| `Debug.js` | `log`; the file also imports `Dict` and `Set`, which are JS-only link edges |
+
+Most can leave now without waiting for fdlibm: the five constants are Geng
+literals, `sqrt` is `f64_sqrt`, `toFloat` is `i32_to_f64`, the four booleans are
+Geng over `when`, and `countLeadingZeros` is one new primitive. What remains
+after that is A9's set, `pow`, `log`, `log10` and `Debug.log`, which is the
+honest size of what a backend owes the kernel.
+
+**X22 · The corpus pins JavaScript in places a second backend meets on day
+one.**
+- `accept/prim-coverage`, the case built to catch a missing primitive group,
+  has rows for `^`, `countLeadingZeros` and the `Math` functions that reach
+  kernel names. On the BEAM the whole case goes to a divergence record, and
+  then it catches nothing. The kernel rows go into a case of their own.
+- `accept/main-crash-exit-status` crashes by unbounded non-tail recursion and
+  pins V8's `RangeError: Maximum call stack size exceeded` as the first line
+  of stderr. D331 says the BEAM has no stack to exhaust, so that program grows
+  the heap until the VM dies. The only other portable crash is `Debug.todo`;
+  the case is rebased on it.
+- `accept/ffi-arity-mismatch` pins `src/Ext/Arity.js` in its stderr line, and
+  `stderr-first-line` has no per-target form while `exit` has one.
+- Seven cases import `node`, `crypto` or `stream` with no `requires` marker
+  (`core-crypto`, `core-stream`, `node-filepath`, `node-process`,
+  `node-childprocess`, `node-filesystem`, `node-httpclient`). A BEAM target
+  fails them at D320's gate rather than skipping them. The feature vocabulary
+  needs a platform entry.
+
+**X23 · D263 is node's event loop.** A stalled `main` exits 1 because node
+fires `beforeExit`, and `accept/main-stalled-exit-status` pins it. `ffi.md` F4
+defines the rule for the `os` runtime as a one-process scheduler whose queue
+is empty. On the BEAM a process parked in a `receive` with nothing left to
+send is a hang, and detecting it means the runtime counts what can still
+emit: timers, externs holding a cancel, foreign processes. It is not among the
+M2 survey's six questions and belongs beside the exit-signals one.
+
+**X24 · The BEAM prototype's premises have drifted.** `DESIGN.md` §4.2 says
+most of `gren-beam/prototype.md` survives. Its calling convention, naming,
+`-spec` emission, ordinary-`.erl` kernel and verification plan do. Its §3.2
+through §3.5 do not: `Int` as an arbitrary-precision integer (D2), `*Units`
+emulated over UTF-8 (D8 removed the family), an accepted string-order
+divergence (D164 made order uniform), `Err` renamed to `{error, _}` (D254 says
+a primitive never answers a Geng constructor, and D192 found the term-shape
+promise is the survey's B7 question), and an operator table built on kernel
+calls (now Geng over `@prim`). The survey strikes those sections first rather
+than inheriting them. The document lives outside this tree, in
+`~/prj/gren-beam`.
+
+**Smaller, found on the way.**
+- The scheduler's contracts are specified (`m1b-bracket.md` §E2, D103–D110),
+  but §E6's "implementation" is written against `_Scheduler_` and
+  `__1_RELEASE` names that D246 deleted; the queue's drain-and-swap batching,
+  the wait-token identity and `runMain`'s exit protocol exist only as the
+  emitted JavaScript (X5).
+- `Core.Extern.arity` bakes the JavaScript calling convention — the arguments
+  plus `succeed` and `fail` — into the classifier the frontend and backend
+  share.
+- `Generate/CoreJS/Expression.hs` still writes `_Utils_ap` and `_Utils_cmp`
+  rows (X6); `_Utils_ap` is undefined since D333 deleted the file.
+- Upstream drift on 2026-09-18: 7 unseen `node` commits, all `Sqlite` (removed
+  under D284) and a `gren.json` bump; each wants a row in
+  `scripts/upstream-seen.tsv`. `vendor/gren-lang/test` has an untracked
+  `tests/gren_packages/`.
+
+**And one decision that came out of it: D342**, narrow integer types
+(`arithmetic.md` A12). The kernel discussion reminded Gilbert that D2 gave
+Geng 32- and 64-bit integers and nothing narrower, and the record had never
+asked. `Int8`, `UInt8`, `Int16` and `UInt16` are Geng over `Int`'s primitives
+plus four wraps, for binary protocols and the FFI, built before the BEAM
+backend writes its primitive table.
