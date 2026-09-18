@@ -1,5 +1,5 @@
 // The Core IR wire format.
-// generates: packages/core-wire/src/Geng/Core/V5.geng
+// generates: packages/core-wire/src/Geng/Core/V6.geng
 //
 // `docs/core.md` C10 is the decision, `docs/m1a-wire.md` is the brief, and
 // `compiler/src/Core/AST.hs` in the fork is what this describes. Read it beside
@@ -74,7 +74,7 @@
 //     <varint>     the schema version below
 //     <bytes>      one `Module`, to the end of the file
 //
-// SCHEMA VERSION 5. Bumped by hand for any change that is not a pure addition
+// SCHEMA VERSION 6. Bumped by hand for any change that is not a pure addition
 // at an unused tag. Version 1 held its strings, its qualified names, its types
 // and its spans inline; version 2 interned the strings (D92), version 3 the
 // qualified names (D93) and version 4 the types (D94), each changing the type of
@@ -82,6 +82,17 @@
 // renumbers `Expr` instead: the `Span` message is gone, its five fields are
 // inlined into `Expr` and into `Binder` as deltas, and all 21 of `Expr`'s
 // `oneof` members moved up by four tags to make room.
+//
+// Version 6 renumbers nothing (D336, `m1a-wire.md` §B24). It stamps what
+// version 5 absorbed without a bump while every reader was this tree's and the
+// artifact cache's key fingerprinted the writer: tags deleted and reserved
+// (`ModuleName`'s author and project, `Module`'s manager and ports, `Main`'s
+// flags, two `MainKind`s) and fields added (`ModuleName.package`,
+// `Module.externs`, `MAIN_KIND_TASK`, `Crash.message`). A reader outside that
+// binary — M2's, over `V6.geng` — is the first that could meet a file of the
+// other shape, and the stamp is what tells it. The reserved tags stay reserved
+// rather than reused: nothing is gained by renumbering, and a tag reused inside
+// one version's history is the mistake the rule below exists to prevent.
 //
 // __Tags are reused across that bump, and it is not a contradiction of the rule
 // below.__ What that rule protects against is a reader mistaking one version's
@@ -107,7 +118,7 @@
 
 syntax = "proto3";
 
-package geng.core.v5;
+package geng.core.v6;
 
 // NAMES
 
@@ -364,12 +375,14 @@ message Module {
   // an `effect module`'s manager and a module's `port`s. Both left with
   // `Platform`, `Cmd` and `Sub` (`m1b-source.md` §SO19, D274), and the tags are
   // reserved rather than the schema renumbered, as tag 9 of `Literal` was: the
-  // only readers and writers are this tree's, so the version stays 5.
+  // only readers and writers were this tree's, so the version stayed 5 until
+  // version 6 stamped it (D336).
   reserved 12, 13;
   reserved "manager", "ports";
   optional Main main = 14;
   // The `@extern` declarations the module makes, sorted by binder name (D196).
-  // A pure addition at an unused tag, so still version 5 by this file's rule.
+  // A pure addition at an unused tag, so it did not bump version 5; version 6
+  // stamps it (D336).
   repeated Extern externs = 15;
 }
 
@@ -417,7 +430,7 @@ enum MainKind {
 // which is the module's binding of the same name, compiled by a backend with no
 // implementation in its language. A fourth rule, the module's since it needs the
 // bindings: `has_body` is set exactly when `Module.defs` has a binding of the
-// binder's name. A pure addition at an unused tag, so still version 5.
+// binder's name. A pure addition at an unused tag, which version 6 stamps.
 message Extern {
   Binder binder = 1;
   repeated ExternImpl impls = 2;

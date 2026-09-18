@@ -541,7 +541,9 @@ both registered:
 - **Not using the pinned database.** `Build.hs` and the REPL still ask
   Haskell's `Data.Char`.
 
-**X12 · The wire schema is still version 5 with reserved fields.**
+**X12 · The wire schema is still version 5 with reserved fields.** *Closed
+2026-09-17 by D336 (`m1a-wire.md` §B24): version 6 stamps it, and every
+reader refuses version 5 by name.*
 - **Removed and reserved:** `Module.manager` (12), `Module.ports` (13),
   `Main.flags` (2), and two main kinds.
 - **Added without a bump:** `Module.externs` (15) and `MAIN_KIND_TASK` (3)
@@ -910,6 +912,8 @@ the choice was to amend Core rather than refuse or drop one.*
   X3 here say so.
 
 **Item 4 · The wire schema version is bumped.**
+*Done 2026-09-17 as D336 (`m1a-wire.md` §B24). Nothing renumbered; the
+reserved tags are listed in one place there.*
 - *What is wrong.* The schema is still version 5 after `Module.externs` (15)
   and `MAIN_KIND_TASK` (3) were added and five tags reserved (X12). It is safe
   only because every reader is in one binary.

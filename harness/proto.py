@@ -30,8 +30,8 @@ file at `PATH`: `demo.proto` and `edges.proto` name the `Demo` and `Edges`
 modules `accept/protobuf-messages` and `accept/protobuf-edges` run, which were
 written by hand before the generator existed. A refused file is run the way a
 user generates, so a refusal from the mangling (D182) and one from the checker
-look the same. `schema/geng/core/v5.proto` must be accepted and generate
-exactly `packages/core-wire/src/Geng/Core/V5.geng`: that is M2's Core codec,
+look the same. `schema/geng/core/v6.proto` must be accepted and generate
+exactly `packages/core-wire/src/Geng/Core/V6.geng`: that is M2's Core codec,
 checked in so a Geng program can depend on it, and `harness/wire.py` runs it.
 
 Then two things of everything generated: `geng fmt --check` must pass on it, so
@@ -56,7 +56,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 CORPUS = REPO / "corpus" / "proto"
 FORK = REPO / "vendor" / "gren-lang" / "compiler"
-V5 = REPO / "schema" / "geng" / "core" / "v5.proto"
+V6 = REPO / "schema" / "geng" / "core" / "v6.proto"
 DESCRIBE = REPO / "scripts" / "protobuf-survey" / "parser" / "describe.py"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 WORK = REPO / ".harness-work" / "proto"
@@ -251,20 +251,20 @@ def main() -> int:
             else:
                 print(f"[  ok  ] {name}")
 
-    if not args.filter or args.filter in "v5":
+    if not args.filter or args.filter in "v6":
         checked += 1
-        result = geng(["--describe", str(V5)], REPO)
-        made = geng(["--proto-path=schema", f"--output={project / 'src'}", str(V5.relative_to(REPO))], REPO)
-        want = generates(V5)
-        written = project / "src" / "Geng" / "Core" / "V5.geng"
+        result = geng(["--describe", str(V6)], REPO)
+        made = geng(["--proto-path=schema", f"--output={project / 'src'}", str(V6.relative_to(REPO))], REPO)
+        want = generates(V6)
+        written = project / "src" / "Geng" / "Core" / "V6.geng"
         if result.returncode != 0 or made.returncode != 0:
             failures += 1
-            print(f"[ FAIL ] schema/geng/core/v5.proto\n         {result.stderr}{made.stderr}")
+            print(f"[ FAIL ] schema/geng/core/v6.proto\n         {result.stderr}{made.stderr}")
         elif want is None or not want.exists() or want.read_text() != written.read_text():
             failures += 1
-            print(f"[ FAIL ] schema/geng/core/v5.proto\n         the generated module differs from {want}")
+            print(f"[ FAIL ] schema/geng/core/v6.proto\n         the generated module differs from {want}")
         else:
-            print("[  ok  ] schema/geng/core/v5.proto")
+            print("[  ok  ] schema/geng/core/v6.proto")
 
     generated = sorted((project / "src").rglob("*.geng"))
     if generated:

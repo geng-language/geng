@@ -1,7 +1,7 @@
 module Main exposing (main)
 
 {-| `harness/wire.py`'s third codec: the one `geng protobuf` generates from
-`schema/geng/core/v5.proto`, and Core's reader over it (`m1b-protobuf.md` §Q6
+`schema/geng/core/v6.proto`, and Core's reader over it (`m1b-protobuf.md` §Q6
 gate 1, §Q18, §Q19). Both are `geng/core-wire`, in `packages/core-wire`.
 
     node app check FILE...      one line per file
@@ -17,7 +17,7 @@ the same bytes, `re-encoding differs` when it does not, or the refusal. `STRICT`
 is `canonical` when `Protobuf.Decode.canonical` accepts the bytes, or its
 refusal. A refusal's offset counts from the start of the file, header included,
 as `wire.py`'s and the Haskell reader's do. A header that is not `GENGCORE`
-followed by the single byte 5 is `header` for both, since the header is the Core
+followed by the single byte 6 is `header` for both, since the header is the Core
 layer's, not protobuf's. `READ` is `core` when `Geng.Core.Wire.read` accepts
 the whole file, or `Geng.Core.Wire.errorToString` of its refusal.
 
@@ -30,7 +30,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode as D
 import FileSystem
 import FileSystem.Path as Path
-import Geng.Core.V5 as V5
+import Geng.Core.V6 as V6
 import Geng.Core.Wire as Wire
 import Node
 import Protobuf.Decode as Decode
@@ -51,13 +51,13 @@ headerLength =
     9
 
 
-{-| The bytes after the header, when the header is version 5's. -}
+{-| The bytes after the header, when the header is version 6's. -}
 body : Bytes -> Maybe Bytes
 body data =
     D.decode
         (D.map3
             (\magic version rest ->
-                if magic == Bytes.fromString "GENGCORE" && version == 5 then
+                if magic == Bytes.fromString "GENGCORE" && version == 6 then
                     Just rest
 
                 else
@@ -99,9 +99,9 @@ layers data =
         Just bytes ->
             let
                 plain =
-                    when Decode.decode V5.decodeModule bytes is
+                    when Decode.decode V6.decodeModule bytes is
                         Ok value ->
-                            if Encode.encode V5.encodeModule value == bytes then
+                            if Encode.encode V6.encodeModule value == bytes then
                                 "round-trip"
 
                             else
@@ -111,7 +111,7 @@ layers data =
                             refusal error
 
                 strict =
-                    when Decode.canonical V5.decodeModule V5.encodeModule bytes is
+                    when Decode.canonical V6.decodeModule V6.encodeModule bytes is
                         Ok _ ->
                             "canonical"
 
@@ -177,8 +177,8 @@ start env =
                                         bodies =
                                             Array.mapAndKeepJust (\f -> body f.data) files
                                     in
-                                    [ { what = "decode", inputs = bodies, accepts = \b -> isOk (Decode.decode V5.decodeModule b) }
-                                    , { what = "canonical", inputs = bodies, accepts = \b -> isOk (Decode.canonical V5.decodeModule V5.encodeModule b) }
+                                    [ { what = "decode", inputs = bodies, accepts = \b -> isOk (Decode.decode V6.decodeModule b) }
+                                    , { what = "canonical", inputs = bodies, accepts = \b -> isOk (Decode.canonical V6.decodeModule V6.encodeModule b) }
                                     , { what = "read", inputs = Array.map .data files, accepts = \b -> isOk (Wire.read b) }
                                     ]
                                         |> Array.map

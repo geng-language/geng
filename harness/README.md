@@ -148,7 +148,7 @@ remembered.
 independently written frontends produce **byte-identical** Core for the same
 program — and there is one frontend, so that test cannot run. What can run is
 the half of it that does not need a second *frontend*: a second **codec**. So
-this file is one. It parses `schema/geng/core/v5.proto` and drives an encoder
+this file is one. It parses `schema/geng/core/v6.proto` and drives an encoder
 and a decoder from the schema alone, in a different language and to a different
 strategy — the Haskell reader walks the schema's fields in order and takes each
 if it is next, which is how it enforces the profile's ascending-tag rule for
@@ -164,7 +164,7 @@ afterwards. Two implementations that agreed by construction would prove nothing.
 Six checks, and two of them are reports rather than pass/fail:
 
 - **Schema agreement.** Every `.corepb` the fork writes decodes here, from the
-  schema and nothing else. A tag that drifted between `v5.proto` and
+  schema and nothing else. A tag that drifted between `v6.proto` and
   `Core.Wire.Encode` fails here and nowhere else: there is no `protoc` in the
   toolchain and D88 says there will not be one, so this parser is what keeps the
   schema from becoming a document nothing reads.
@@ -194,7 +194,7 @@ Six checks, and two of them are reports rather than pass/fail:
   not read as "the codec is exercised". The ones it cannot reach are covered by
   hand in `tests/Core/WireSpec.hs` in the fork.
 - **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q18,
-  §Q19). A third codec, the module `geng protobuf` writes from `v5.proto`, and
+  §Q19). A third codec, the module `geng protobuf` writes from `v6.proto`, and
   `Geng.Core.Wire.read` over it, both in `packages/core-wire`, compiled with
   `harness/wire-codec/Main.geng`. Every distinct module must decode, encode
   back to the same bytes, pass `canonical` and be read. Each malformed file must
@@ -270,7 +270,7 @@ authored refusals, one line each, `file:line:column: reason`. Every file's
 first line says whether `protoc` accepts it, since some files are refused only
 because `geng protobuf` does not read them yet. `--protoc` checks those lines,
 and each accepted file's description, against `protoc` itself, given a Python
-with `grpcio-tools`; the gate does not need one. `schema/geng/core/v5.proto`
+with `grpcio-tools`; the gate does not need one. `schema/geng/core/v6.proto`
 must be accepted as well.
 
 Every accepted file must also generate a module. A file whose opening comment
@@ -279,8 +279,8 @@ says `// generates: PATH` must generate exactly that file, which is how
 corpus cases run. A refused file is run with `--output`, the way a user
 generates, so D182's mangling refusals sit beside the reader's. Then
 `geng fmt --check` must pass on everything generated (D189), and the generated
-modules, `v5.proto`'s among them, must compile together on `geng-hs`.
-`harness/wire.py`'s sixth check runs the `v5.proto` module over Core itself.
+modules, `v6.proto`'s among them, must compile together on `geng-hs`.
+`harness/wire.py`'s sixth check runs the `v6.proto` module over Core itself.
 
 ```bash
 ./harness/proto.py

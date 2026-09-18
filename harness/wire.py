@@ -10,7 +10,7 @@ written frontends produce **byte-identical** Core for the same program. There is
 one frontend today, so that test cannot run. What can run is the half of it that
 does not need a second *frontend* — a second **codec**.
 
-So this file is one. It parses `schema/geng/core/v5.proto` and drives a
+So this file is one. It parses `schema/geng/core/v6.proto` and drives a
 protobuf encoder and decoder from the schema alone, in a different language,
 written to a different strategy: the Haskell reader walks the schema's fields in
 order and takes each one if it is next (which is how it enforces rule 1 for
@@ -21,7 +21,7 @@ these do not.
 Six checks, and two of them are reports rather than pass/fail:
 
   1. **Schema agreement.** Every `.corepb` the fork writes decodes here, using
-     the schema and nothing else. A tag that drifted between `v5.proto` and
+     the schema and nothing else. A tag that drifted between `v6.proto` and
      `Core.Wire.Encode` fails here and nowhere else — there is no `protoc` in
      the toolchain and D88 says there will not be one, so this parser is what
      keeps the schema from becoming a document nothing reads.
@@ -50,7 +50,7 @@ Six checks, and two of them are reports rather than pass/fail:
      codec is exercised" — this report is what stops it being.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
      gate 1, §Q18, §Q19). A third codec, the one `geng protobuf` writes from
-     `v5.proto`, and `Geng.Core.Wire.read` over it, both in
+     `v6.proto`, and `Geng.Core.Wire.read` over it, both in
      `packages/core-wire`, compiled with `harness/wire-codec/Main.geng` on
      `geng-hs`. Every distinct module must decode, encode back to the same
      bytes, pass `canonical` and be read; each file of check 3 must get the
@@ -83,19 +83,19 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-SCHEMA = REPO / "schema" / "geng" / "core" / "v5.proto"
+SCHEMA = REPO / "schema" / "geng" / "core" / "v6.proto"
 CODEC = HERE / "wire-codec"
 OUT = HERE / "wire"
 WORK = Path(tempfile.gettempdir()) / "geng-wire"
 
 MAGIC = b"GENGCORE"
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 # --------------------------------------------------------------------------
 # the schema
 #
-# A parser for the dialect `v5.proto` uses and no more: message, enum, oneof,
+# A parser for the dialect `v6.proto` uses and no more: message, enum, oneof,
 # optional, repeated, and comments. It is deliberately strict -- an unexpected
 # line is an error rather than something skipped -- because a schema this file
 # silently half-understood would make check 1 a check of nothing.
@@ -841,6 +841,15 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
+        # D336: version 6 stamps what version 5 absorbed without a bump, so a
+        # version-5 file is refused by name rather than read as one it may not
+        # be. The Haskell reader says which version it found and which it reads.
+        "version-five",
+        MAGIC + bytes([5]) + MODULE_NAME_EMPTY,
+        "this Core file is schema version 5 and this compiler reads version 6",
+        BOTH,
+    ),
+    (
         "future-version",
         MAGIC + bytes([SCHEMA_VERSION + 1]) + MODULE_NAME_EMPTY,
         f"schema version {SCHEMA_VERSION + 1}",
@@ -1257,7 +1266,8 @@ ACCEPTED = "round-trip | canonical | core"
 CANONICAL = "round-trip | canonical"
 GENG_SAYS = {
     "bad-magic": "header | header: NotCoreFile",
-    "future-version": "header | header: SchemaVersion 6u64",
+    "version-five": "header | header: SchemaVersion 5u64",
+    "future-version": "header | header: SchemaVersion 7u64",
     "non-minimal-varint": "header | header: VersionNotMinimal",
     "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 16, wireType = 2 } } | byte 11: UnknownField { number = 16, wireType = 2 }",
     "out-of-order": "re-encoding differs | { offset = 15, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 15: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
@@ -1358,7 +1368,7 @@ class Compiler:
 
 
 def build_codec(harness) -> Path:
-    """`geng protobuf`'s codec for `v5.proto`, compiled with the program that
+    """`geng protobuf`'s codec for `v6.proto`, compiled with the program that
     drives it. Check 6."""
     target = harness.TARGETS["geng-hs"]
     project = WORK / "codec"

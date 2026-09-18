@@ -1546,3 +1546,47 @@ about it. This one's largest line is the encoding's own shape and the three
 under it are tables already as small as their content — so this is where C10's
 format stops being worth optimizing, and the next number that matters is not in
 this document. It is what a second frontend produces for the same program.
+
+## B24 · Version 6 is a stamp — **D336, 2026-09-17**
+
+`warts.md` §7 item 4 (D332), X12. Version 5 was stamped by D95 and then
+absorbed eight changes without a bump. Each was argued safe the same way: the
+only writer and the only reader were one binary, and the artifact cache's key
+fingerprints that binary, so no reader could meet a file of the other shape.
+M2's BEAM backend reads Core through `packages/core-wire`, a Geng program
+outside that binary, and it is the first reader the argument does not cover.
+
+**D336.** The schema is version 6. Nothing is renumbered; version 6 is version
+5 as it stood, stamped. `schema/geng/core/v5.proto` is `v6.proto`, its package
+`geng.core.v6`, the module generated from it `Geng.Core.V6`, and all three
+readers refuse any other version by name. The Haskell reader says `this Core
+file is schema version 5 and this compiler reads version 6`; the Python codec
+`schema version 5, expected 6`; `Geng.Core.Wire.read` `SchemaVersion 5`.
+`harness/wire.py`'s `malformed/version-five` holds all three.
+
+**The tags version 6 reserves, in one place.** Each is reserved rather than
+reused, because reusing one inside a version's history is exactly the mistake
+the version stamp exists to prevent, and there is nothing to gain by it:
+
+| message | reserved | was | left with |
+|---|---|---|---|
+| `ModuleName` | 1, 2 (`author`, `project`) | Gren's two-part package name | D295: one `package` string at 4 |
+| `Module` | 12, 13 (`manager`, `ports`) | C17's effect manager and C18's ports | D274, `m1b-source.md` §SO19 |
+| `Main` | 2 (`flags`) | a `Program` main's flags decoder | D273 |
+| `MainKind` | 1, 2 (`MAIN_KIND_HTML`, `MAIN_KIND_PROGRAM`) | `main : Html msg`, `main : Program …` | D273; 0, `MAIN_KIND_UNSPECIFIED`, cannot be reserved in proto3 and is refused |
+| `Literal` | 9 (`int_legacy`) | D91's `LIntLegacy` | reserved since version 4, the one reservation older than version 5 |
+
+**What version 6 adds over version 5 as stamped by D95**, all at unused tags:
+`ModuleName.package` (4, D295), `Module.externs` (15, D196), `MAIN_KIND_TASK`
+(3, D274) and `Crash.message` (3, D335).
+
+**What it did not do.** `jvm.md` §V5 asks for a closed target or language
+enumeration in the schema; that is not this change, and it is still open.
+The artifact cache needed nothing: its key already fingerprints the backend,
+so every cached `.corepb` of version 5 is simply a miss.
+
+Gates: 10 of 10. `wire` reads 202 distinct modules and the Haskell reader
+refuses 44 malformed files, the new one included, 28 of them refused by the
+Python codec too and 44 by `Geng.Core.Wire.read`; `proto` regenerates `V6.geng`
+and finds it identical; `cache` 119 checked, 0 failed; `run.py`, `core-golden`,
+`fmt`, `repl`, `spike`, `resolve` and `suites` unmoved. `cabal test` 391/0.
