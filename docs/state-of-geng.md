@@ -770,7 +770,7 @@ What is left, and where it may run:
 | item | when |
 |---|---|
 | **The final pre-M2 review** | before M2; this document is its input |
-| **the pre-M2 gap review's items** (`open-items.md` "Pre-M2 gap review", `warts.md` §8) | the pipeline-shape decision before the survey; the rest before the BEAM backend's primitive table |
+| **the pre-M2 gap review's items** (`open-items.md` "Pre-M2 gap review", `warts.md` §8) | before the BEAM backend's primitive table |
 | **narrow integer types**, D342 (`arithmetic.md` A12) | a brief, then built beside the M2 survey and before the BEAM primitive table |
 | fdlibm (A9), and with it deleting the kernel splicer | beside M2 |
 | `gren-argparse`'s examples and suite | beside M2 |
@@ -1379,8 +1379,8 @@ measurement. The first review's items are kept with what became of them.
     Either the decisions are amended or `core` changes; M2's survey reads these
     documents.
 11. **New, 2026-09-18: the gap review** (`warts.md` §8). Six things §4 and §5
-    did not have, of which one is yours to decide before the survey: whether
-    the BEAM backend is Haskell reading in-process Core or a Geng program
-    reading the wire (X20). And D342: `Int8`, `UInt8`, `Int16` and `UInt16`,
-    for binary protocols and the FFI, as Geng over `Int` plus four wraps
-    (`arithmetic.md` A12).
+    did not have. X20 first asked you whether the BEAM backend is Haskell or
+    Geng; D1 had already decided it, Geng reading the wire, and you confirmed
+    it, so X20 is now the driver's backend seam. And D342: `Int8`, `UInt8`,
+    `Int16` and `UInt16`, for binary protocols and the FFI, as Geng over
+    `Int` plus four wraps (`arithmetic.md` A12).

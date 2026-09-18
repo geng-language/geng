@@ -1141,8 +1141,7 @@ left anything that M2 would meet by surprise. This section is the answer,
 checked against the tree at `0580aec` with all ten gates green (1,131 s) and
 with an audit of the fork for knowledge a second backend needs that Core does
 not carry. §4 and §5 already hold most of it; these are the items they do not.
-The work is registered in `open-items.md`, "Pre-M2 gap review", and one of
-them is a decision rather than work.
+The work is registered in `open-items.md`, "Pre-M2 gap review".
 
 **X19 · Post-pass Core has never crossed the wire, and nothing pins it.**
 C11's M2 plan is that the three passes become a Geng program that consumes
@@ -1160,18 +1159,23 @@ would be held to the corpus's observable output alone. The fix is small: a
 roundtrip switch after `Pass.run`, so the wire target covers post-pass Core,
 and a post-pass golden beside the pre-pass one.
 
-**X20 · The driver has no backend seam, and the BEAM backend's language is
-undecided.** Target selection is validation, not dispatch: `Generate.dev` and
-`prod` check the target and then call `CoreJS.generate` unconditionally, their
-result type is `CoreJS.GeneratedResult`, the extern language is the literal
-`Core.ExternJs` at three call sites (`Generate.hs:237`, `:320`, `:436`), and
-`terminal/Make.hs` hardcodes the output wrappers. C11 commits the *passes* to
-Geng at M2 and `state-of-geng.md` says "a Core AST in Geng is M2's", but
-nowhere is it decided whether the BEAM backend is Haskell in the fork reading
-in-process Core, as the C spike does, or a Geng program reading the wire. That
-choice sets what X19 must cover, what the driver refactor is, and how the
-harness runs a two-stage build. It is Gilbert's, and the survey should start
-from it rather than discover it.
+**X20 · The driver has no backend seam.** Target selection is validation, not
+dispatch: `Generate.dev` and `prod` check the target and then call
+`CoreJS.generate` unconditionally, their result type is
+`CoreJS.GeneratedResult`, the extern language is the literal `Core.ExternJs`
+at three call sites (`Generate.hs:237`, `:320`, `:436`), and
+`terminal/Make.hs` hardcodes the output wrappers. The pipeline these have to
+open onto is decided: D1 (`DESIGN.md` §5) has M2's BEAM backend written in
+Geng and consuming serialized Core, and C11 has the passes as a Geng program
+between the wire and both backends, the Haskell JS backend included. So the
+driver refactor is a seam at the wire — Haskell frontend, wire, pass program,
+wire, backend — and the harness needs a two-stage build to run it; X19 is its
+first piece.
+
+*Corrected 2026-09-18.* This entry first said the BEAM backend's language was
+undecided and put the choice to Gilbert. It was decided in D1, repeated where
+M1b took on `geng protobuf` because the backend is a Geng program, and built
+on by `packages/core-wire` and D336. Gilbert confirmed D1 stands.
 
 **X21 · Twenty-three kernel names are live in `core`, not X3's four.** A
 kernel reference has no Core node: it is an `EGlobal` in a pseudo-package

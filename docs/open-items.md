@@ -4485,24 +4485,25 @@ to check against a browser program, not a node one.
 
 Gilbert asked, after the warts pass, whether M1 had left anything M2 would meet
 by surprise. `warts.md` §8 has the findings (X19–X24) with their evidence; this
-is the work, in the order to do it. The first item is a decision and is his.
-Everything else is small, and each lands as one checkpoint with its documents.
+is the work, in the order to do it. The pipeline's shape is not among it: D1
+has the BEAM backend in Geng reading serialized Core, and C11 the passes as a
+Geng program between the wire and both backends (X20, corrected).
+Each item is small, and lands as one checkpoint with its documents.
 The next session starts here.
 
-- [ ] **Decide the M2 pipeline's shape** (X20). Whether the BEAM backend is
-      Haskell in the fork reading in-process Core, as the C spike does, or a
-      Geng program reading the wire; and where C11's Geng pass program sits
-      relative to it. The driver has no backend seam today — `Generate.dev`
-      and `prod` return `CoreJS.GeneratedResult`, and `Core.ExternJs` is a
-      literal at three call sites — so the first M2 commits are driver
-      refactors either way, and this decides which. The BEAM survey starts
-      from the answer.
 - [ ] **Post-pass Core through the wire, and a post-pass golden** (X19). A
       switch that round-trips after `Pass.run`, so `geng-hs-wire` covers the
       Core a backend actually reads; a golden of post-pass Core beside
       `core-golden`'s pre-pass one, so a Geng port of the passes is held byte
       for byte, which is what C11 claims and does not have. `wire.py`'s
       `NOT_IN_A_PRE_PASS_DUMP` census then empties.
+- [ ] **The driver's backend seam** (X20). Under D1 and C11 every stage after
+      the frontend reads the wire, so the driver dispatches on the target
+      rather than validating it: `Generate.dev` and `prod` stop returning
+      `CoreJS.GeneratedResult`, the extern language stops being the literal
+      `Core.ExternJs` at three call sites, and the harness gains a two-stage
+      build. The first M2 commits are this refactor; the BEAM survey says
+      what the second backend needs from it.
 - [ ] **Retire the kernel names that are already primitives or literals**
       (X21): `Math.js`'s five constants as Geng literals, `sqrt` over
       `f64_sqrt`, `toFloat` over `i32_to_f64`, `not`/`and`/`or`/`xor` as Geng
