@@ -504,7 +504,13 @@ of what is JavaScript's own.
   on `EUpdate`.
 - **The dead rows.** `Generate.CoreJS.Expression` still writes `_Utils_cmp` and
   `_Utils_ap` rows with no link edge. `_Utils_ap` is no longer defined, so
-  reaching that row would crash.
+  reaching that row would crash. *Deleted 2026-09-18, along with the `lt`, `gt`,
+  `le`, `ge` and `append` rows that wrote them. The rows matched a call to
+  `Basics` with two arguments. `<` and `++` are class methods, so a call to one
+  carries a witness: before the passes it has three arguments, and after them
+  it is a specialized copy under another name. None of the post-pass goldens
+  calls one of those names, and `(<) 3`, `(>=) 3` and `(++) "a"` behave
+  correctly on all five fork targets.*
 
 **X7 · The extern calling convention is JavaScript's, and no other language has
 one.** D192–D203 are decisions about JavaScript:
@@ -1340,11 +1346,12 @@ take. The survey reads the document with this table beside it:
   Its one caller was the JavaScript wrapper. `ffi.md` F1 says the count is
   each language's own.*
 - `Generate/CoreJS/Expression.hs` still writes `_Utils_ap` and `_Utils_cmp`
-  rows (X6); `_Utils_ap` is undefined since D333 deleted the file.
+  rows (X6); `_Utils_ap` is undefined since D333 deleted the file. *Deleted
+  2026-09-18 (X6).*
 - Upstream drift on 2026-09-18: 7 unseen `node` commits, all `Sqlite` (removed
   under D284) and a `gren.json` bump; each wants a row in
   `scripts/upstream-seen.tsv`. `vendor/gren-lang/test` has an untracked
-  `tests/gren_packages/`.
+  `tests/gren_packages/`. *Both done 2026-09-18.*
 
 **And one decision that came out of it: D342**, narrow integer types
 (`arithmetic.md` A12). The kernel discussion reminded Gilbert that D2 gave

@@ -4558,11 +4558,19 @@ The next session starts here.
       function moved as well as being noted: it had one caller, the JavaScript
       wrapper, so it is `Generate.CoreJS.Extern.implementationArity` now.
       Ticked 2026-09-18.*
-- [ ] **Housekeeping**: rows in `scripts/upstream-seen.tsv` for the seven
+- [x] **Housekeeping**: rows in `scripts/upstream-seen.tsv` for the seven
       `node` commits of 2026-09-18 (all `Sqlite`, removed under D284, and a
       `gren.json` bump); `vendor/gren-lang/test`'s untracked
       `tests/gren_packages/` ignored or deleted; the dead `_Utils_ap` and
       `_Utils_cmp` rows in `Generate/CoreJS/Expression.hs` (X6).
+      *Done 2026-09-18. Seven rows, and the `gren.json` one is a re-indent with
+      no change under `-w`, so the drift script lists nothing for `node`. The
+      directory held one stale stock cache, `gren_lang_url__6_0_0.pkg.gz`,
+      from before the suite took `url` as a path, and it is deleted. The
+      dead rows went with the `lt`, `gt`, `le`, `ge` and `append` rows that
+      wrote them (X6). With this the pre-M2 gap review's checklist is done
+      but for X20's driver seam, which is M2's first commits. Ticked
+      2026-09-18.*
 
 ### M2 — the BEAM survey
 
