@@ -452,13 +452,15 @@ second backend will meet first.
 - **`Math.js` and `Basics.pow`** wait on fdlibm (A9), which is allowed to run
   *beside* M2. So the kernel splicer cannot be deleted before A9 lands.
   `Math.sqrt` still goes through the kernel too, although `f64_sqrt` exists and
-  is correctly rounded.
+  is correctly rounded. *`sqrt` is `f64_sqrt` and the five constants are
+  literals since D344 (`m1b-extern.md` §H18.6).*
 - **`Utils.js`** — *deleted by D333* (`m1b-classes.md` §G51). It backed `Ord`
   and `Eq` at `Int`, `Float`, `Bool` and `Char`, which are the primitives now,
   so four kernel files survive, and two of X2's 26 names are gone.
 - **`Bitwise.js`.** `countLeadingZeros` has no `i32_clz`.
 - **`Basics.js`.** `not`, `and`, `or`, `xor` and `toFloat` are reached only as
-  unsaturated values.
+  unsaturated values. *Geng since D344, and the short circuit of `&&` and `||`
+  moved from the JavaScript backend into the lowering (X21).*
 - **`Debug.js`.** `log`, and a value walker of about 130 lines in a 229-line
   file, which only the REPL uses.
   *`todo` left with D335; it is `ECrash Todo`, which each backend emits itself.*
@@ -1127,7 +1129,7 @@ The decision is whether either is worth it before a program is seen to pay.
 | `Array.partition` | not measured; measure before anything |
 | §2 build time, the backend at `-O0` | try an optimized build of the gates binary once; a one-line experiment, not a decision |
 | §3 REPL prints a `Char` as a number; X13 against D69 | the REPL's fate is decided with M4's Geng front end, not here |
-| X3's other names (`i32_clz`, `Basics.not` and friends as values, `Math.js`) | `Math.js` waits on A9; the rest are small and go when a backend needs them |
+| X3's other names (`i32_clz`, `Basics.not` and friends as values, `Math.js`) | `Math.js` waits on A9; the rest are small and go when a backend needs them. *Brought forward by the gap review as X21; `Basics.not` and friends went at D344* |
 | A9, fdlibm | allowed beside M2 (registered); on the day a second backend exists, the transcendental cases go into `divergence.txt` rather than passing by accident |
 | X10, the specializer in Geng; X7, an Erlang FFI shape; X17, `runThunk`; X18 | M2's own work, and M2's survey decides their order |
 | N1–N10, W1–W4, J1–J2 | M3, M5 and M6's |
@@ -1199,6 +1201,16 @@ literals, `sqrt` is `f64_sqrt`, `toFloat` is `i32_to_f64`, the four booleans are
 Geng over `when`, and `countLeadingZeros` is one new primitive. What remains
 after that is A9's set, `pow`, `log`, `log10` and `Debug.log`, which is the
 honest size of what a backend owes the kernel.
+
+*Built as D344 (`m1b-extern.md` §H18.6), all but `countLeadingZeros`, which
+needs a primitive code and is the next checkpoint. Taking the booleans out
+found something this entry did not say: **the short circuit of `&&` and `||`
+was not in Core.** `a && b` lowered to a call to `Basics.and`, and only the
+JavaScript backend's `basicsCall`, which printed that call as JavaScript's `&&`,
+kept `b` from being evaluated. A BEAM backend written from Core would have
+evaluated both, and no corpus case would have noticed. D344 lowers the two
+operators to a `when` on the left operand, and `accept/bool-short-circuit`
+holds it on every target, stock Gren included.*
 
 **X22 · The corpus pins JavaScript in places a second backend meets on day
 one.**

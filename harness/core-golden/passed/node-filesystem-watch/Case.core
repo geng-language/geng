@@ -323,10 +323,14 @@ untilBoth =
   \sawTop, sawDeep, remaining, events ->
     let
       $m2 =
-        app
-          Basics.and
+        case
           sawTop
-          sawDeep
+        of
+          Basics.True#0 ->
+            sawDeep
+          Basics.False#1 ->
+            Basics.False#1
+
     in
       case
         $m2
@@ -373,15 +377,19 @@ untilBoth =
                                 (Maybe.Just#0 (Case.Top#0 e)) ->
                                   app
                                     Case.untilBoth
-                                    app
-                                      Basics.or
+                                    case
                                       sawTop
-                                      app
-                                        String.$i$Eq$String$eq
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.True#0
+                                      Basics.False#1 ->
                                         app
-                                          Case.eventName
-                                          e
-                                        "top.txt"
+                                          String.$i$Eq$String$eq
+                                          app
+                                            Case.eventName
+                                            e
+                                          "top.txt"
+
                                     sawDeep
                                     app
                                       Basics.$i$Num$Int$sub
@@ -397,15 +405,19 @@ untilBoth =
                                   app
                                     Case.untilBoth
                                     sawTop
-                                    app
-                                      Basics.or
+                                    case
                                       sawDeep
-                                      app
-                                        String.$i$Eq$String$eq
+                                    of
+                                      Basics.True#0 ->
+                                        Basics.True#0
+                                      Basics.False#1 ->
                                         app
-                                          Case.eventName
-                                          e
-                                        "deep.txt"
+                                          String.$i$Eq$String$eq
+                                          app
+                                            Case.eventName
+                                            e
+                                          "deep.txt"
+
                                     app
                                       Basics.$i$Num$Int$sub
                                       remaining

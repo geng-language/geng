@@ -1,0 +1,71 @@
+module Case exposing (results)
+
+{-| The short circuit of `&&` and `||`, and the names D344 took out of the
+kernel.
+
+`False && x` does not evaluate `x`: `Basics` documents it, stock Gren does it,
+and until D344 the only thing doing it was the JavaScript backend, which
+printed a saturated call to `Basics.and` as JavaScript's `&&`. Core said "call
+`and`", so a backend reading Core would have evaluated both sides. The
+lowering now makes the operator a `when` on its left operand. Each right
+operand below that must not run is a `Debug.todo`, the one crash every backend
+has (`warts.md` X22), so a backend that evaluates it fails the case rather than
+printing a wrong row.
+
+Under `run.py --optimize` the `stock-gren` target does not compile this: stock
+refuses every `Debug` use under `--optimize`. The fork compiles it, and not by
+decision: `Debug.todo` has lowered to an `ECrash` since D335, and
+`checkForDebugUses` looks for `Debug` globals. `run.py` has no way to excuse a
+target in one mode only, so that run reports it.
+
+The operators as values are functions, and strict, as every function is:
+`(&&)` passed to `table` evaluates both arguments. The rows that use them hand them values only.
+
+The rest are the other `Basics` names D344 took out of the kernel: `not` and
+`xor`, now Geng, and `toFloat`, now `i32_to_f64`. Its row halves what it
+converts so that the answer has a fraction, which stock Gren's `fromFloat`
+prints the way R5 does (a whole `Float` is `7` there and `7.0` here). `Math`'s are
+`accept/math-constants`, which stock Gren cannot compile.
+
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "False && todo", value = showBool (False && Debug.todo "&& evaluated its right operand") }
+    , { name = "True || todo", value = showBool (True || Debug.todo "|| evaluated its right operand") }
+    , { name = "nested", value = showBool (False && (True || Debug.todo "nested") || (True || Debug.todo "nested")) }
+    , { name = "decided by a call", value = showBool (isEmpty [] || Debug.todo "a call on the left") }
+    , { name = "&& table", value = table (\a b -> a && b) }
+    , { name = "|| table", value = table (\a b -> a || b) }
+    , { name = "(&&) table", value = table (&&) }
+    , { name = "(||) table", value = table (||) }
+    , { name = "xor table", value = table xor }
+    , { name = "not", value = showBool (not True) ++ " " ++ showBool (not False) }
+    , { name = "(&&) as a value", value = showBool (Array.foldl (&&) True [ True, True, False ]) }
+    , { name = "(||) as a value", value = showBool (Array.foldl (||) False [ False, True, False ]) }
+    , { name = "toFloat, halved", value = String.fromFloat (toFloat 7 / 2) ++ " " ++ String.fromFloat (toFloat -2147483647 / 2) }
+    ]
+
+
+isEmpty : Array Int -> Bool
+isEmpty array =
+    Array.length array == 0
+
+
+showBool : Bool -> String
+showBool b =
+    if b then
+        "T"
+
+    else
+        "F"
+
+
+{-| The four answers, in the order TT TF FT FF.
+-}
+table : (Bool -> Bool -> Bool) -> String
+table f =
+    [ f True True, f True False, f False True, f False False ]
+        |> Array.map showBool
+        |> String.join ""

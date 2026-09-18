@@ -2867,7 +2867,7 @@ program outside `core`:**
 
 | primitive | why |
 |---|---|
-| `f64_abs`, `f64_sqrt` | typed in the table, declared nowhere in `core`. `Math.abs` is Geng and `Math.sqrt` is still `Math.js` (X3), although `f64_sqrt` is correctly rounded and is not A9's business |
+| `f64_abs`, `f64_sqrt` | typed in the table, declared nowhere in `core`. `Math.abs` is Geng and `Math.sqrt` is still `Math.js` (X3), although `f64_sqrt` is correctly rounded and is not A9's business. *`Math.sqrt` is `f64_sqrt` since D344, which left the case's list* |
 | `f32_abs`, `f32_ceil`, `f32_floor`, `f32_sqrt`, `f32_trunc` | typed, declared nowhere; `Float32` has no rounding or square root of its own |
 | `tr_length` | declared in `Array.Transient`, which `core` does not expose, and called by nothing in `core` |
 

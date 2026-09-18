@@ -4104,6 +4104,7 @@ referenced rather than repeated.
       — `Math.sqrt` over `f64_sqrt` would take a name off `Math.js` without
       waiting on A9 — or they are retired, keeping their codes. Taking one off
       the list is a change to the case's `case.json`, which the check asks for.
+      *`f64_sqrt` left it with D344 (`m1b-extern.md` §H18.6): seven now.*
 - [ ] **The pre-M2 list: seven items, in order** (`warts.md` §7, D332,
       2026-09-17). Decided over the whole of `warts.md` after rows 1–3 were
       taken one at a time: (1) `Ord` and `Eq` at `Int`, `Float`, `Bool` and
@@ -4258,7 +4259,7 @@ referenced rather than repeated.
       `Scheduler.js` showed that nothing had linked `Utils.js` on its account.*
       `Bitwise.js` needs an `i32_clz`, its `countLeadingZeros` being the only
       name D145 left behind. `Basics.js`'s `not`, `and`, `or`, `xor` and
-      `toFloat` are reached only as *unsaturated values*, every saturated call
+      `toFloat` (*Geng since D344, `m1b-extern.md` §H18.6*) are reached only as *unsaturated values*, every saturated call
       being rewritten to a JavaScript operator, so they are a fallback nothing
       in the tree takes. `Debug.js`'s walker is the REPL's printer and nothing
       else — `_Debug_toAnsiString` is emitted in exactly one place,
@@ -4513,6 +4514,9 @@ The next session starts here.
       four dead names. What remains, A9's set with `pow`, `log`, `log10` and
       `Debug.log`, is then the whole kernel a backend owes. `m1b-extern.md`
       §H18.3's question is answered by this.
+      *D344 (`m1b-extern.md` §H18.6), 2026-09-18: all of it but `i32_clz`,
+      and `&&`/`||` now short-circuit in Core rather than in the JavaScript
+      backend alone, which the review had not seen. `i32_clz` is next.*
 - [ ] **Take JavaScript out of the corpus's pins** (X22): the kernel rows out
       of `prim-coverage` into a case of their own; `main-crash-exit-status`
       rebased on `Debug.todo`; a per-target `stderr-first-line`, as `exit` has;

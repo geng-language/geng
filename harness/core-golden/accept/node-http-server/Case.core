@@ -246,19 +246,23 @@ listen =
           of
             (HttpServer.ServerError#0 e) ->
               case
-                app
-                  Basics.and
+                case
                   app
                     String.$i$Eq$String$eq
                     access .code
                       e
                     "EADDRINUSE"
-                  app
-                    witapp
-                      Basics.lt
-                      Basics.$i$Ord$Int
-                    port_
-                    39199i32
+                of
+                  Basics.True#0 ->
+                    app
+                      witapp
+                        Basics.lt
+                        Basics.$i$Ord$Int
+                      port_
+                      39199i32
+                  Basics.False#1 ->
+                    Basics.False#1
+
               of
                 Basics.True#0 ->
                   app

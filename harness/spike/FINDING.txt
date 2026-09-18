@@ -6,7 +6,7 @@ the classifications are made in the compiler, as the lowering runs, so
 that this is a record of what happened rather than of what was
 remembered afterwards.
 
-derived — 25
+derived — 22
   Core carried it. This is what an IR waist is for.
 
   - a datatype whose constructors are all nullary is its tag, unboxed
@@ -21,9 +21,6 @@ derived — 25
   - a join point
       Core.AST.EJoin/EJump, which D80 wrote as a goto in C; Low does not have to discover that a block is joinable
       found by: deep-self-recursion, int-arith
-  - a kernel name had to be monomorphized by representation
-      core's Utils.le is `comparable` and Basics.fdiv is `Float -> Float -> Float` reached through a `number` wrapper, so one Core name is several C functions. The call site's Core types are solved, so Low computes which -- but Core names one function and C needs one per Rep. What used to head this list was Basics.add, and D144 took it off: an EPrim names its width
-      found by: int-arith
   - a mutually-recursive group needed a trampoline
       Core.Program._progRecursive names the group and every binder carries its type, so the bounce's argument union is computed rather than guessed. D14 decided the trampoline; Core said who is in it
       found by: mutual-recursion
@@ -78,12 +75,6 @@ derived — 25
   - the C kernel must supply geng_prim_i32_sub
       Core.AST.EPrim, which names the operation and its width
       found by: deep-self-recursion, int-arith, mutual-recursion
-  - the C kernel must supply kernel:Basics.and
-      Core.Program's missing list, which X5 makes the budget
-      found by: int-arith
-  - the C kernel must supply kernel:Basics.not
-      Core.Program's missing list, which X5 makes the budget
-      found by: int-arith
 
 assumed — 2
   Core is silent and Low chose. A native-side obligation, not a Core gap.

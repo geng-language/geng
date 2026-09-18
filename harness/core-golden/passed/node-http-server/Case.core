@@ -249,21 +249,29 @@ listen =
           of
             (HttpServer.ServerError#0 e) ->
               let
-                $m0 =
-                  app
-                    Basics.and
-                    app
-                      String.$i$Eq$String$eq
-                      access .code
-                        e
-                      "EADDRINUSE"
-                    app
-                      Basics.lt$s2
-                      port_
-                      39199i32
+                $m1 =
+                  let
+                    $m0 =
+                      app
+                        String.$i$Eq$String$eq
+                        access .code
+                          e
+                        "EADDRINUSE"
+                  in
+                    case
+                      $m0
+                    of
+                      Basics.True#0 ->
+                        app
+                          Basics.lt$s2
+                          port_
+                          39199i32
+                      Basics.False#1 ->
+                        Basics.False#1
+
               in
                 case
-                  $m0
+                  $m1
                 of
                   Basics.True#0 ->
                     app

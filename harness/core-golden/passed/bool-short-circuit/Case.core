@@ -1,0 +1,300 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+isEmpty : (Array.Array Basics.Int -> Basics.Bool)
+isEmpty =
+  \array ->
+    app
+      Basics.$i$Eq$Int$eq
+      app
+        Array.length
+        array
+      0i32
+
+showBool : (Basics.Bool -> String.String)
+showBool =
+  \b ->
+    case
+      b
+    of
+      Basics.True#0 ->
+        "T"
+      Basics.False#1 ->
+        "F"
+
+
+table : ((Basics.Bool, Basics.Bool -> Basics.Bool) -> String.String)
+table =
+  \f ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        array
+          app
+            f
+            Basics.True#0
+            Basics.True#0
+          app
+            f
+            Basics.True#0
+            Basics.False#1
+          app
+            f
+            Basics.False#1
+            Basics.True#0
+          app
+            f
+            Basics.False#1
+            Basics.False#1
+        app
+          Array.map
+          Case.showBool
+      app
+        String.join
+        ""
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "False && todo"
+      .value =
+        app
+          Case.showBool
+          let
+            $m0 =
+              Basics.False#1
+          in
+            case
+              $m0
+            of
+              Basics.True#0 ->
+                crash todo "TODO in module `Case` on line 35"
+                  "&& evaluated its right operand"
+              Basics.False#1 ->
+                Basics.False#1
+
+    record
+      .name =
+        "True || todo"
+      .value =
+        app
+          Case.showBool
+          let
+            $m1 =
+              Basics.True#0
+          in
+            case
+              $m1
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                crash todo "TODO in module `Case` on line 36"
+                  "|| evaluated its right operand"
+
+    record
+      .name =
+        "nested"
+      .value =
+        app
+          Case.showBool
+          let
+            $m5 =
+              let
+                $m3 =
+                  Basics.False#1
+              in
+                case
+                  $m3
+                of
+                  Basics.True#0 ->
+                    let
+                      $m2 =
+                        Basics.True#0
+                    in
+                      case
+                        $m2
+                      of
+                        Basics.True#0 ->
+                          Basics.True#0
+                        Basics.False#1 ->
+                          crash todo "TODO in module `Case` on line 37"
+                            "nested"
+
+                  Basics.False#1 ->
+                    Basics.False#1
+
+          in
+            case
+              $m5
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                let
+                  $m4 =
+                    Basics.True#0
+                in
+                  case
+                    $m4
+                  of
+                    Basics.True#0 ->
+                      Basics.True#0
+                    Basics.False#1 ->
+                      crash todo "TODO in module `Case` on line 37"
+                        "nested"
+
+
+    record
+      .name =
+        "decided by a call"
+      .value =
+        app
+          Case.showBool
+          let
+            $m6 =
+              app
+                Case.isEmpty
+                array
+          in
+            case
+              $m6
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                crash todo "TODO in module `Case` on line 38"
+                  "a call on the left"
+
+    record
+      .name =
+        "&& table"
+      .value =
+        app
+          Case.table
+          \a, b ->
+            case
+              a
+            of
+              Basics.True#0 ->
+                b
+              Basics.False#1 ->
+                Basics.False#1
+
+    record
+      .name =
+        "|| table"
+      .value =
+        app
+          Case.table
+          \a, b ->
+            case
+              a
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                b
+
+    record
+      .name =
+        "(&&) table"
+      .value =
+        app
+          Case.table
+          Basics.and
+    record
+      .name =
+        "(||) table"
+      .value =
+        app
+          Case.table
+          Basics.or
+    record
+      .name =
+        "xor table"
+      .value =
+        app
+          Case.table
+          Basics.xor
+    record
+      .name =
+        "not"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            Case.showBool
+            app
+              Basics.not
+              Basics.True#0
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              Case.showBool
+              app
+                Basics.not
+                Basics.False#1
+    record
+      .name =
+        "(&&) as a value"
+      .value =
+        app
+          Case.showBool
+          app
+            Array.foldl
+            Basics.and
+            Basics.True#0
+            array
+              Basics.True#0
+              Basics.True#0
+              Basics.False#1
+    record
+      .name =
+        "(||) as a value"
+      .value =
+        app
+          Case.showBool
+          app
+            Array.foldl
+            Basics.or
+            Basics.False#1
+            array
+              Basics.False#1
+              Basics.True#0
+              Basics.False#1
+    record
+      .name =
+        "toFloat, halved"
+      .value =
+        app
+          String.$i$Appendable$String$append
+          app
+            String.fromFloat
+            app
+              Basics.$i$Fractional$Float$fdiv
+              app
+                Basics.toFloat
+                7i32
+              2.0f64
+          app
+            String.$i$Appendable$String$append
+            " "
+            app
+              String.fromFloat
+              app
+                Basics.$i$Fractional$Float$fdiv
+                app
+                  Basics.toFloat
+                  -2147483647i32
+                2.0f64
+

@@ -41,18 +41,22 @@ twice : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
 twice =
   \wit $w1 ->
     \x, y ->
-      app
-        Basics.and
+      case
         app
           witapp
             Helper.same
             $w1
           x
           y
-        app
-          witapp
-            Helper.same
-            $w1
-          y
-          x
+      of
+        Basics.True#0 ->
+          app
+            witapp
+              Helper.same
+              $w1
+            y
+            x
+        Basics.False#1 ->
+          Basics.False#1
+
 

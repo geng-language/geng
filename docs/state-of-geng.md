@@ -357,10 +357,12 @@ and `bt_` (D229–D235), `arr_` and `tr_` (D236–D243), `source_` (D252) and
 
 Deleted with them: `String.js`, `Json.js`, `Bytes.js`, `Array.js`,
 `Scheduler.js`, `Platform.js`, the kernel `Time.js` and `Process.js`, and every
-one of `node`'s kernel files. **Five kernel files remain, all in `core`**:
-`Basics.js`, `Bitwise.js`, `Debug.js`, `Math.js` and `Utils.js`, 487 lines, 26
-names. The splicer (`Gren/Kernel.hs`) waits on fdlibm for `Math.js` and on four
-names that no step owns (`warts.md` X3).
+one of `node`'s kernel files. **Four kernel files remain, all in `core`**:
+`Basics.js`, `Bitwise.js`, `Debug.js` and `Math.js`, 306 lines. `Utils.js` went
+with D333, and D344 took the constants, `sqrt`, `toFloat` and the four booleans
+out, so what `core`'s Geng reaches is `pow`, the nine transcendentals A9 ports,
+`countLeadingZeros` and `Debug.log` (`warts.md` X21). The splicer
+(`Gren/Kernel.hs`) waits on fdlibm for `Math.js`.
 
 ### 2.8 · Smaller rules
 

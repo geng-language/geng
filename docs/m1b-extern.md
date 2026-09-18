@@ -1308,7 +1308,9 @@ are what `Platform.js` and `Scheduler.js` exist to serve, and they leave with
   one. They are five lines of fallback for a path no source line takes, and they
   need a decision rather than work: either a `bool_` primitive group, or Geng
   bodies over `when`, or leaving the fallback and accepting that `Basics.js`
-  outlives the splicer.
+  outlives the splicer. *Geng bodies over `when`, D344 (§H18.6). The rewrite
+  to `&&` and `||` was also the only place `a && b` short-circuited, which this
+  paragraph described and did not see.*
 - **`Bitwise.js`'s `countLeadingZeros`** is the file's only survivor; D145 took
   the other seven to `Bits` methods over `@prim`. `Core.Prim` has no `i32_clz`.
   One primitive would close the file.
@@ -1380,3 +1382,77 @@ built: the mechanism, Core, the JS backend, `node`'s effects, `core`'s effects
 and all four primitive groups. What is left of `Gren/Kernel.hs` is held open by
 item 4, by A9 and by the four questions in §H18.3, and every one of those is
 registered in `open-items.md`.
+
+### H18.6 · The kernel names that were already primitives or literals — **D344, 2026-09-18**
+
+`warts.md` X21, the pre-M2 gap review. A kernel reference has no Core node:
+it is an `EGlobal` in the pseudo-package `kernel`, the linker lists it as
+missing, and the JavaScript backend resolves it by mangling a name. A second
+backend gets those link items and has nothing to resolve them against. Twenty-
+three were live in `core`, and most of them never needed the kernel at all.
+
+**D344.** What `core` reached in the kernel that was a literal, a primitive or a
+`when` is written that way:
+
+| was | is |
+|---|---|
+| `Math.pi`, `e`, `maxSafeInteger`, `minSafeInteger`, `maxFloat` | `Float` literals, each the shortest decimal that reads back as the host's double; `minSafeInteger` is `-maxSafeInteger`, as `minFloat` was already `-maxFloat` |
+| `Math.sqrt` | `@prim("f64_sqrt")`. IEEE 754 requires it correctly rounded, so it was never A9's business |
+| `Basics.toFloat` | `intToFloat`, the `i32_to_f64` binding `Num Float`'s `fromInt` already used |
+| `Basics.not`, `and`, `or`, `xor` | Geng over `when` |
+| `Math.js`'s `truncate`, `ceiling`, `floor`, `round` | deleted; dead since §I15 |
+
+**And the short circuit moves into Core.** Taking `and` and `or` out found what
+§H18.3 had described and not seen: `a && b` lowered to `EApp Basics.and [a, b]`,
+a call, which evaluates both operands. The only thing that kept `b` from
+running was `Generate.CoreJS.Expression.basicsCall`, which printed a saturated
+call to `Basics.and` as JavaScript's `&&`. So the rule `Basics` documents and
+stock Gren keeps, `False && x` does not evaluate `x`, was a fact about one
+backend. A BEAM backend written from `core.md` would have evaluated both, and
+no corpus case would have failed, since no case had a right operand whose
+evaluation showed. `Core.Lower.Expression.shortCircuit` now lowers `&&` to
+`when left is True -> right; False -> False` and `||` to its mirror, with the
+alternatives in tag order as an `if`'s are. `basicsCall` loses its `and` and `or`
+rows: a call that reaches it is a call to the function, and the function is
+strict. Its `not`, `xor` and `toFloat` rows stay. They are inlinings of what the
+Geng bodies compute, so a backend without them gets the same answer.
+
+`(&&)` as a value is still the function, and still strict. Stock Gren is the
+same: its `Basics.and` is `F2(a && b)`, and both arguments are evaluated before
+the call.
+
+**Two cases.** `accept/bool-short-circuit` puts a `Debug.todo` on each right
+operand that must not run, so a backend that evaluates one crashes rather than
+printing a wrong row. It passes on all six targets, stock Gren's among them,
+which is the evidence that the lowering matches the language. Under `run.py
+--optimize`, stock Gren refuses the case's `Debug` use. The fork does not, only
+because `Debug.todo` has been an `ECrash` since D335 and `checkForDebugUses`
+looks for `Debug` globals. The case says so. `accept/math-constants` prints the
+five constants and `sqrt` at its edges with `String.fromFloat`. It requires
+`sized-numeric-types`, because stock Gren types `maxSafeInteger` as `Int`, and
+its `expected.txt` is R5 applied to the host's values: node's `Math.PI`,
+`Number.MAX_VALUE`, `Math.sqrt(Number.MAX_VALUE)`.
+
+**What moved.**
+- The links: 314 missing kernel references across 119 cases, 12 of them with
+  none, became 29 across 121, 102 with none. What is left is `Basics.pow` in 16
+  cases, `countLeadingZeros` in 4, and the nine transcendentals, which only
+  `prim-coverage` reaches.
+- `deps.sha256`: 18 modules, each one that uses `&&` or `||` or is `Basics` or
+  `Math`.
+- `prim-coverage`: `f64_sqrt` leaves `prims-unreachable`, which is seven now.
+- The C spike: 25 derived items become 22, because `int-arith` no longer
+  reaches `Basics.and` and `Basics.not` as kernel names, and with them goes the
+  item about monomorphizing a kernel name by representation
+  (`m1a-c-spike.md` §X13).
+
+**What is left of the kernel `core` reaches**: `Basics.pow` and `Math`'s nine
+(`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `log`, `log10`), all A9's; `Bitwise.countLeadingZeros`,
+which needs `i32_clz` and is X21's second checkpoint; and `Debug.log`.
+
+Gates: 10 of 10 in 1,366 s. `run.py` 1,020 case-runs, 879 pass, 37 known
+divergences, 104 skips: the two new cases' twelve runs, eleven passes and
+`math-constants` skipped on stock Gren. `core-golden` 124 items, moved as
+above; `cache` 124 checked, 0 failed; `wire`'s reports move with the Core;
+`spike` as above; `fmt`, `repl`, `proto`, `resolve` and `suites` unmoved.
+`cabal test` 391/0.

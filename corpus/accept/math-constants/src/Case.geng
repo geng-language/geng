@@ -1,0 +1,35 @@
+module Case exposing (results)
+
+{-| `Math`'s five constants and `sqrt`, which were kernel JavaScript until D344.
+
+`pi`, `e`, `maxSafeInteger`, `minSafeInteger` and `maxFloat` were
+`Math.PI`, `Math.E` and three `Number` properties; they are `Float` literals
+now, written as the shortest decimals that read back as those doubles, and
+`sqrt` is the `f64_sqrt` primitive where it was `Math.sqrt`. The values below
+are the host's, printed by `String.fromFloat` under `representation.md` R5, so a
+literal that lost a bit on the way through the lexer, Core or a backend's
+printer shows here.
+
+Stock Gren cannot compile this: `maxSafeInteger` and `minSafeInteger` are `Int`
+there, and D2's flag day made them `Float` (`Math.geng` says why).
+
+-}
+
+import Math
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "pi", value = String.fromFloat Math.pi }
+    , { name = "e", value = String.fromFloat Math.e }
+    , { name = "maxSafeInteger", value = String.fromFloat Math.maxSafeInteger }
+    , { name = "minSafeInteger", value = String.fromFloat Math.minSafeInteger }
+    , { name = "maxSafeInteger + 1 + 1", value = String.fromFloat (Math.maxSafeInteger + 1 + 1) }
+    , { name = "maxFloat", value = String.fromFloat Math.maxFloat }
+    , { name = "minFloat", value = String.fromFloat Math.minFloat }
+    , { name = "maxFloat * 2", value = String.fromFloat (Math.maxFloat * 2) }
+    , { name = "sqrt 2", value = String.fromFloat (Math.sqrt 2) }
+    , { name = "sqrt 0 and -0", value = String.fromFloat (Math.sqrt 0) ++ " " ++ String.fromFloat (1 / Math.sqrt -0.0) }
+    , { name = "sqrt -1", value = String.fromFloat (Math.sqrt -1) }
+    , { name = "sqrt maxFloat", value = String.fromFloat (Math.sqrt Math.maxFloat) }
+    ]

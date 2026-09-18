@@ -100,32 +100,48 @@ twice : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
 twice =
   \wit $w1 ->
     \x, y ->
-      app
-        Basics.and
-        app
-          witapp
-            Helper.same
-            $w1
-          x
-          y
-        app
-          witapp
-            Helper.same
-            $w1
-          y
-          x
+      let
+        $m0 =
+          app
+            witapp
+              Helper.same
+              $w1
+            x
+            y
+      in
+        case
+          $m0
+        of
+          Basics.True#0 ->
+            app
+              witapp
+                Helper.same
+                $w1
+              y
+              x
+          Basics.False#1 ->
+            Basics.False#1
+
 
 twice$s0 : (String.String, String.String -> Basics.Bool)
 twice$s0 =
   \x, y ->
-    app
-      Basics.and
-      app
-        Helper.same$s2
-        x
-        y
-      app
-        Helper.same$s2
-        y
-        x
+    let
+      $m0 =
+        app
+          Helper.same$s2
+          x
+          y
+    in
+      case
+        $m0
+      of
+        Basics.True#0 ->
+          app
+            Helper.same$s2
+            y
+            x
+        Basics.False#1 ->
+          Basics.False#1
+
 
