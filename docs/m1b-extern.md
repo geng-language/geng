@@ -1274,7 +1274,7 @@ delete**:
 | `Math.js` | 44 | π, e, the float bounds and the transcendentals | **A9**, the fdlibm port |
 | `Basics.js` | 41 | `pow`, `toFloat`, `not`, `and`, `or`, `xor` | see §H18.3 |
 | `Time.js` | 19 | `_Time_setInterval` | **item 4** (it is `Time`'s subscription) |
-| `Bitwise.js` | 16 | `_Bitwise_countLeadingZeros` | see §H18.3 |
+| `Bitwise.js` | 16 | `_Bitwise_countLeadingZeros` | see §H18.3; *deleted by D345, §H18.7* |
 
 1,710 lines in eight files, from 4,174 in fifteen when this item opened.
 `node`'s is 964 lines in nine files, of which `Sqlite.js` (193) is D204's
@@ -1456,3 +1456,43 @@ divergences, 104 skips: the two new cases' twelve runs, eleven passes and
 above; `cache` 124 checked, 0 failed; `wire`'s reports move with the Core;
 `spike` as above; `fmt`, `repl`, `proto`, `resolve` and `suites` unmoved.
 `cabal test` 391/0.
+
+### H18.7 · `i32_clz`, and `Bitwise.js` is deleted — **D345, 2026-09-18**
+
+X21's second half. `Bitwise.countLeadingZeros` was the last name in
+`Bitwise.js`, `Math.clz32` behind a kernel binding. C13's rule admits it as a
+primitive, since it is an operation on a type whose representation the backend
+owns, and §H18.3 said one primitive would close the file.
+
+**D345.** `Core.Prim` gains `IClz`, and `allPrims` appends `IntOp I32 IClz` as
+code 170, after every existing code, the way D206, D233 and D282 appended theirs.
+**One width only.** The int group's comprehension now stops at `IUshr`,
+because giving `clz` a code at all four widths inside the group would have
+renumbered every code after `i32_ushr`; and nothing wants it at another width.
+`countLeadingZeros` is `@prim("i32_clz")`, the JavaScript backend prints it as
+`Math.clz32`, which reads the two's complement bits so a negative answers 0,
+and `Bitwise.js` is deleted with `Bitwise.geng`'s import of it.
+
+Appending a code is not a schema version: an old reader refuses the new code
+by name (`NoSuchPrim`), which is D336's contract. Each of the three readers
+pins the table's length on purpose, and each moved: `tests/Core/PrimSpec.hs`
+says 171 and that `i32_clz` is 170 with `i64_add` still 15;
+`Geng.Core.Wire.primCount` is 171; and `wire.py`'s `malformed/no-such-prim` is
+op 171, since at 170 the Haskell reader now accepts it, which is the reminder
+that file was written to be.
+
+`accept/prim-coverage`'s row is widened from one value to the edges a
+hand-written `clz` gets wrong: `[7, 0, 1, -1, 2147483647, -2147483648]` answer
+`[29, 32, 31, 0, 1, 0]`, from the definition rather than from a run.
+
+`core`'s kernel is three files now, `Basics.js`, `Debug.js` and `Math.js`,
+290 lines, and what `core`'s Geng reaches in them is `pow`, the nine
+transcendentals and `Debug.log`.
+
+
+Gates: 10 of 10 in 1,305 s. `run.py` 1,020 case-runs, 879 pass, 37 known
+divergences, 104 skips, unmoved; `core-golden` moves `prim-coverage` for its
+widened row, `deps.sha256` for `core.Bitwise` alone, and three `protobuf` links
+that no longer name a kernel; `wire` refuses the moved malformed file in all
+three readers; `cache`, `fmt`, `repl`, `spike`, `proto`, `resolve` and `suites`
+unmoved. `cabal test` 392/0.

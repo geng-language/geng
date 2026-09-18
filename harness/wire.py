@@ -1238,7 +1238,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         HASKELL_ONLY,
     ),
     (
-        # C13: `EPrim.op` 170, one past `Core.Prim.allPrims`, whose length the
+        # C13: `EPrim.op` 171, one past `Core.Prim.allPrims`, whose length the
         # fork's `tests/Core/PrimSpec.hs` pins. Appending a primitive makes the
         # Haskell reader accept this, which fails here, and that is the reminder
         # to raise `primCount` in `Geng.Core.Wire` too.
@@ -1249,8 +1249,8 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         + qual_entry(1)
         + type_var(1)
         + MODULE_NAME_EMPTY
-        + method_body(bytes([0x08, 0x01, 0xA2, 0x01, 0x03, 0x08, 0xAA, 0x01])),
-        "no such primitive: 170",
+        + method_body(bytes([0x08, 0x01, 0xA2, 0x01, 0x03, 0x08, 0xAB, 0x01])),
+        "no such primitive: 171",
         HASKELL_ONLY,
     ),
 ]
@@ -1311,7 +1311,7 @@ GENG_SAYS = {
     "message-without-todo": f"{CANONICAL} | instances[0].methods[0].body.node.crash: MessageWithoutTodo",
     "main-flags-reserved": "round-trip | { offset = 15, rule = UnknownField { number = 2, wireType = 2 } } | byte 15: UnknownField { number = 2, wireType = 2 }",
     "type-index-zero": f"{CANONICAL} | instances[0].methods[0].body.type: NoIndex Types",
-    "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim 170u32",
+    "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim 171u32",
     "valid": ACCEPTED,
     "valid-extern": ACCEPTED,
     "extern-no-implementation": f"{CANONICAL} | externs[0]: NoImplementation",

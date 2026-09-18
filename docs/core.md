@@ -688,7 +688,7 @@ backend may or may not take it. `Core.Low`, the C spike, does not — it emits
 ### The table
 
 Names are `<type>_<op>`. Integer types are `i32`, `i64`, `u32`, `u64`; float
-types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 162 of them live and 8 retired with their codes kept (2026-09-18; `m1b-int.md` §I21 lists the eight live ones no program outside `core` can reach).*
+types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 162 of them live and 8 retired with their codes kept (2026-09-18; `m1b-int.md` §I21 lists the eight live ones no program outside `core` can reach). 171 and 163 since D345 appended `i32_clz`.*
 
 | group | primitives | notes |
 |---|---|---|
@@ -696,6 +696,7 @@ types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 1
 | | `div rem` | truncating; precondition: divisor ≠ 0 and not (`minT`, −1). A3's zero rule and the `minInt // -1` wrap are in the Geng wrapper |
 | | `eq lt` | `compare`, `<=`, `max`, `min` are Geng |
 | | `and or xor not shl shr ushr` | precondition: count in `[0, width)`; A4's clamp is Geng. `shr` (arithmetic) is provided for signed types only — `Bits` on `u32`/`u64` binds both shifts to `ushr` (A11) |
+| | `clz`, **`i32` only** | leading zero bits, 32 at zero. D345: `Bitwise.countLeadingZeros` is the one caller, so one width, appended with the last code |
 | **float arithmetic**, `f64` and `f32` | `add sub mul div neg abs sqrt floor ceil trunc` | IEEE correctly rounded; `f32` through `fround` (A8). `round` is Geng over `floor` (half away from zero); `pow` and every transcendental are the fdlibm port (A9) |
 | | `eq lt` | **IEEE**: NaN is unequal and unordered. A2's lawful `Eq`/`Ord` are Geng over these plus `isnan` |
 | | `isnan isinf` | per-backend by necessity (A1's sentinels on BEAM) |

@@ -2863,7 +2863,9 @@ implemented it" and is not a test of its answer.
 ### I21.2 · The finding: eight live primitives no program can reach
 
 **154 of the 162 live primitives are reached. The other eight cannot be, by any
-program outside `core`:**
+program outside `core`:** *156 of 163 since `m1b-extern.md` §H18.6 and §H18.7:
+D344 made `Math.sqrt` reach `f64_sqrt`, and D345's `i32_clz` is reached by
+`countLeadingZeros`.*
 
 | primitive | why |
 |---|---|

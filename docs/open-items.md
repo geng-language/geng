@@ -383,7 +383,8 @@ from a run.
 
       *__Built__: every group has its entries (`Canonicalize.Prim`), 162 live
       of 170 codes, and `accept/prim-coverage` holds a program to the table
-      (`m1b-int.md` §I21). Ticked 2026-09-18.*
+      (`m1b-int.md` §I21). Ticked 2026-09-18. 163 of 171 since D345's
+      `i32_clz`.*
 - [x] **The Unicode table generator** (`unicode.md` U2) and the bundle-size
       measurement of its three tables under R1, at M1b with the `core`
       rewrite. `GraphemeBreakTest.txt` for the pinned version runs in full.
@@ -4507,7 +4508,7 @@ The next session starts here.
       `Core.ExternJs` at three call sites, and the harness gains a two-stage
       build. The first M2 commits are this refactor; the BEAM survey says
       what the second backend needs from it.
-- [ ] **Retire the kernel names that are already primitives or literals**
+- [x] **Retire the kernel names that are already primitives or literals**
       (X21): `Math.js`'s five constants as Geng literals, `sqrt` over
       `f64_sqrt`, `toFloat` over `i32_to_f64`, `not`/`and`/`or`/`xor` as Geng
       over `when`, and `i32_clz` for `countLeadingZeros`; delete `Math.js`'s
@@ -4516,7 +4517,8 @@ The next session starts here.
       §H18.3's question is answered by this.
       *D344 (`m1b-extern.md` §H18.6), 2026-09-18: all of it but `i32_clz`,
       and `&&`/`||` now short-circuit in Core rather than in the JavaScript
-      backend alone, which the review had not seen. `i32_clz` is next.*
+      backend alone, which the review had not seen. `i32_clz` is D345
+      (§H18.7), and `Bitwise.js` is deleted. Ticked 2026-09-18.*
 - [ ] **Take JavaScript out of the corpus's pins** (X22): the kernel rows out
       of `prim-coverage` into a case of their own; `main-crash-exit-status`
       rebased on `Debug.todo`; a per-target `stderr-first-line`, as `exit` has;

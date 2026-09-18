@@ -457,7 +457,8 @@ second backend will meet first.
 - **`Utils.js`** — *deleted by D333* (`m1b-classes.md` §G51). It backed `Ord`
   and `Eq` at `Int`, `Float`, `Bool` and `Char`, which are the primitives now,
   so four kernel files survive, and two of X2's 26 names are gone.
-- **`Bitwise.js`.** `countLeadingZeros` has no `i32_clz`.
+- **`Bitwise.js`.** `countLeadingZeros` has no `i32_clz`. *D345 appended it and
+  deleted the file.*
 - **`Basics.js`.** `not`, `and`, `or`, `xor` and `toFloat` are reached only as
   unsaturated values. *Geng since D344, and the short circuit of `&&` and `||`
   moved from the JavaScript backend into the lowering (X21).*
@@ -1202,8 +1203,8 @@ Geng over `when`, and `countLeadingZeros` is one new primitive. What remains
 after that is A9's set, `pow`, `log`, `log10` and `Debug.log`, which is the
 honest size of what a backend owes the kernel.
 
-*Built as D344 (`m1b-extern.md` §H18.6), all but `countLeadingZeros`, which
-needs a primitive code and is the next checkpoint. Taking the booleans out
+*Built as D344 (`m1b-extern.md` §H18.6), and `countLeadingZeros` as D345
+(§H18.7), which appended `i32_clz` and deleted `Bitwise.js`. Taking the booleans out
 found something this entry did not say: **the short circuit of `&&` and `||`
 was not in Core.** `a && b` lowered to a call to `Basics.and`, and only the
 JavaScript backend's `basicsCall`, which printed that call as JavaScript's `&&`,
