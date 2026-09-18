@@ -1,0 +1,40 @@
+module Helper exposing (paired, pairedTwice, samePaired)
+
+{-| Each definition here is constrained twice and builds a record's witness out
+of both parameters, so what its first parameter is fixed to is what that
+record's witness is keyed by. -}
+
+
+{-| Recursive, and called at the same witness it was given: a copy of it at one
+key asks for itself at the same key and no other. -}
+shownAfter : Inspect a => Int -> a -> String
+shownAfter n x =
+    if n <= 0 then
+        inspect x
+
+    else
+        shownAfter (n - 1) x
+
+
+paired : (Inspect a, Inspect b) => a -> b -> String
+paired x y =
+    shownAfter 3 { first = x, second = y }
+
+
+pairedTwice : (Inspect a, Inspect b) => a -> b -> String
+pairedTwice x y =
+    paired { first = x, second = y } y
+
+
+sameAfter : Eq a => Int -> a -> a -> Bool
+sameAfter n x y =
+    if n <= 0 then
+        x == y
+
+    else
+        sameAfter (n - 1) x y
+
+
+samePaired : (Eq a, Eq b) => a -> b -> a -> b -> Bool
+samePaired x1 y1 x2 y2 =
+    sameAfter 3 { first = x1, second = y1 } { first = x2, second = y2 }

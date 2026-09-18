@@ -1,0 +1,189 @@
+module Helper
+
+-- exports
+  Helper.paired
+  Helper.pairedTwice
+  Helper.samePaired
+
+-- files
+  0 Helper
+
+sameAfter : forall a. (Basics.Eq a) => (Basics.Int, a, a -> Basics.Bool)
+sameAfter =
+  \wit $w1 ->
+    \n, x, y ->
+      case
+        app
+          witapp
+            Basics.le
+            Basics.$i$Ord$Int
+          n
+          0i32
+      of
+        Basics.True#0 ->
+          app
+            access .eq
+              $w1
+            x
+            y
+        Basics.False#1 ->
+          app
+            witapp
+              Helper.sameAfter
+              $w1
+            app
+              Basics.$i$Num$Int$sub
+              n
+              1i32
+            x
+            y
+
+
+samePaired : forall a b. (Basics.Eq a, Basics.Eq b) => (a, b, a, b -> Basics.Bool)
+samePaired =
+  \wit $w2, $w3 ->
+    \x1, y1, x2, y2 ->
+      app
+        witapp
+          Helper.sameAfter
+          record
+            .eq =
+              \$el, $er ->
+                case
+                  app
+                    access .eq
+                      $w2
+                    access .first
+                      $el
+                    access .first
+                      $er
+                of
+                  Basics.True#0 ->
+                    app
+                      access .eq
+                        $w3
+                      access .second
+                        $el
+                      access .second
+                        $er
+                  Basics.False#1 ->
+                    Basics.False#1
+
+        3i32
+        record
+          .first =
+            x1
+          .second =
+            y1
+        record
+          .first =
+            x2
+          .second =
+            y2
+
+shownAfter : forall a. (Inspect.Inspect a) => (Basics.Int, a -> String.String)
+shownAfter =
+  \wit $w0 ->
+    \n, x ->
+      case
+        app
+          witapp
+            Basics.le
+            Basics.$i$Ord$Int
+          n
+          0i32
+      of
+        Basics.True#0 ->
+          app
+            access .inspect
+              $w0
+            x
+        Basics.False#1 ->
+          app
+            witapp
+              Helper.shownAfter
+              $w0
+            app
+              Basics.$i$Num$Int$sub
+              n
+              1i32
+            x
+
+
+paired : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => (a, b -> String.String)
+paired =
+  \wit $w4, $w5 ->
+    \x, y ->
+      app
+        witapp
+          Helper.shownAfter
+          record
+            .inspect =
+              \$el ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "first"
+                      .value =
+                        app
+                          access .inspect
+                            $w4
+                          access .first
+                            $el
+                    record
+                      .name =
+                        "second"
+                      .value =
+                        app
+                          access .inspect
+                            $w5
+                          access .second
+                            $el
+        3i32
+        record
+          .first =
+            x
+          .second =
+            y
+
+pairedTwice : forall a b. (Inspect.Inspect a, Inspect.Inspect b) => (a, b -> String.String)
+pairedTwice =
+  \wit $w6, $w7 ->
+    \x, y ->
+      app
+        witapp
+          Helper.paired
+          record
+            .inspect =
+              \$el ->
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "first"
+                      .value =
+                        app
+                          access .inspect
+                            $w6
+                          access .first
+                            $el
+                    record
+                      .name =
+                        "second"
+                      .value =
+                        app
+                          access .inspect
+                            $w7
+                          access .second
+                            $el
+          $w7
+        record
+          .first =
+            x
+          .second =
+            y
+        y
+

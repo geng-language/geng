@@ -1,0 +1,125 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Maybe"
+      .value =
+        app
+          witapp
+            Helper.paired
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$Int
+            Inspect.$i$Inspect$Int
+          Maybe.Just#0
+            1i32
+          2i32
+    record
+      .name =
+        "Array"
+      .value =
+        app
+          witapp
+            Helper.paired
+            witapp
+              Inspect.$i$Inspect$Array
+              Inspect.$i$Inspect$Int
+            Inspect.$i$Inspect$String
+          array
+            1i32
+            2i32
+          "x"
+    record
+      .name =
+        "Maybe of Array"
+      .value =
+        app
+          witapp
+            Helper.paired
+            witapp
+              Inspect.$i$Inspect$Maybe
+              witapp
+                Inspect.$i$Inspect$Array
+                Inspect.$i$Inspect$Char
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$String
+          Maybe.Just#0
+            array
+              char#97
+          Maybe.Just#0
+            "b"
+    record
+      .name =
+        "nested"
+      .value =
+        app
+          witapp
+            Helper.pairedTwice
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$Int
+            Inspect.$i$Inspect$Int
+          Maybe.Just#0
+            1i32
+          2i32
+    record
+      .name =
+        "Eq, Maybe"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Helper.samePaired
+              witapp
+                Maybe.$i$Eq$Maybe
+                Basics.$i$Eq$Int
+              Basics.$i$Eq$Int
+            Maybe.Just#0
+              1i32
+            2i32
+            Maybe.Just#0
+              1i32
+            2i32
+    record
+      .name =
+        "Eq, Array"
+      .value =
+        app
+          Case.show
+          app
+            witapp
+              Helper.samePaired
+              witapp
+                Array.$i$Eq$Array
+                Basics.$i$Eq$Int
+              String.$i$Eq$String
+            array
+              1i32
+            "x"
+            array
+              2i32
+            "x"
+

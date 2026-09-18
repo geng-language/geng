@@ -2219,6 +2219,11 @@ whole-program pass can enumerate it. `reject/polymorphic-recursion` says the
 frontend refuses the shape today, so the cap is defensive rather than load-bearing;
 a witness for `Eq (Array (Array Int))` is three deep.
 
+*Amended by §G54 (D353), 2026-09-18:* a free type variable captured by a
+callee's substitution grew a built record witness without any polymorphic
+recursion in the source, and the cap did not see it, because a built witness
+counted as 1 deep. It counts as deep as its type now.
+
 ### G27.4 · "Has this been specialized?" is a question about a program — D127
 
 **D127: `Core.AST.isSpecialized` stays an expression predicate, and the
@@ -6281,3 +6286,91 @@ substitution, and `copy` already applied it, one step too late.
 
 Gates: in `m1b-test.md` §TS8.6, with the rest of that checkpoint.
 
+
+## G54 · D353: an applied instance's witness fixes its caller's variables — **DONE, 2026-09-18**
+
+A build of `github.com/blaix/gren-effectful-tests`' example, the program in
+`vendor/blaix/gren-effectful-tests` that `packages/effectful-tests` was ported
+from (`m1b-test.md` §TS10), passed type checking and then grew until the kernel
+killed it at 52.7 GB resident. It was a loop in `Core.Pass.Specialize`, which
+D351 (§G53) opened, and it reached through nothing but the test package:
+
+| Call | Compiler at D351 |
+|---|---|
+| `Test.fuzz2 int int` | builds, 1.5 s |
+| `Test.fuzz2 int (Fuzz.array int)` | builds, 1.5 s |
+| `Test.fuzz2 (Fuzz.array int) int` | past a 4 GB cap in 11 s |
+| `Test.fuzz2 (Fuzz.maybe int) int` | past a 4 GB cap in 11 s |
+| `Test.fuzz (Fuzz.pair (Fuzz.maybe int) int)` | builds, 1.5 s |
+
+The same `fuzz2 (Fuzz.maybe int) int` builds in 7.5 s with `Specialize.hs` as it
+was before D351 (fork `2396721e`), and in 3.8 s with D353.
+
+### G54.1 · The cause
+
+`fixed` learns what a key fixes by matching each witness parameter's type
+against the type of the witness it was handed. For an instance applied to its
+context, `witType` substitutes the context into the instance table's declared
+type, and that type is quantified: `$i$Inspect$Maybe` is
+`forall a. { inspect : Maybe a -> String }`. `substituteT` respects binding, so
+the substitution never reached `a`, `witType` answered
+`forall a. { inspect : Maybe a -> String }`, and `matchT` of
+`{ inspect : a -> String }` against a `forall` fixes nothing. A copy keyed at
+`Inspect (Maybe Int)` kept its variable free.
+
+Before D351 nothing read a copy's types before emitting it, and a free variable
+in a copy's type cost only what §G26.1 already registered:
+`accept/derive-parameterized`'s copy of `Eq (Box (Box String))` was typed
+`forall a. (Box a, Box a -> Bool)`, which is §G29.8's boxed-parameter finding
+by another route. D351 made the copy's types the key of every record witness
+built in it. So `fuzz2`, keyed at `Inspect (Maybe Int)` and `Inspect Int`,
+built `fuzz`'s witness at `{ first : a, second : Int }` with `a` free. `fuzz`'s
+own variable is also `a`: its copy fixed `a := { first : a, second : Int }`,
+and `instantiated` retypes the whole substituted body, the witness it was
+handed included, so the free `a` in that witness was captured and replaced by
+the record it stood inside. The trace of the demand set:
+
+```
+fuzz              { inspect : { first : a, second : Int } -> String }
+fuzzTest          { inspect : { first : { first : a, … }, … } -> String }
+validatedFuzzTest   … four levels
+fuzzLoop            … eight
+runNTimes           … sixteen, then one more per self-call, without end
+```
+
+The second parameter never looped because no callee names its variable `b`;
+`Fuzz.pair` called directly builds the record in `Main`, where it is concrete.
+`depthCap` did not stop it: `depth` counted a built witness as 1 whatever its
+type, so the cap §G27.3 keeps for polymorphic recursion never saw the growth.
+
+### G54.2 · D353
+
+**An applied instance's witness type is its declared type with the quantifier
+taken off, and a built witness is as deep as its type.** `witType` substitutes
+into `unquantified declared`, which is what `discharged` already did for a
+copy's own type, so `Inspect (Maybe Int)` is
+`{ inspect : Maybe Int -> String }` and a copy keyed at it has `a := Maybe Int`.
+`depth (Built t _)` is `typeDepth t`, so a record witness that does grow is left
+to the witness path at 16, as §G27.3 promises of any witness. The first half is
+the fix; the second holds the next shape like it to a slower program rather
+than a machine out of memory.
+
+### G54.3 · What holds it
+
+- `corpus/accept/record-witness-applied-instance`: `paired` and `samePaired` are
+  constrained twice and hand a recursive constrained helper a record built from
+  both parameters, called at `Maybe Int`, `Array Int` and `Maybe (Array Char)`.
+  On the D351 compiler it passed a 4 GB cap in 12 s on `geng-hs-spec`; it
+  passes on all five fork targets.
+- `core-golden`: `derive-parameterized`'s `$i$Eq$Box$eq$s1` is typed
+  `(Box (Box String), Box (Box String) -> Bool)` now, and `deps.sha256`'s rows
+  for `core.Array`, `core.Dict` and `core.String.Parser.Advanced` move with the
+  copies of their definitions at applied instances, which are typed as
+  concretely.
+- The example builds and its seven tests pass.
+
+Gates: 10 of 10 in 1,465 s on 2026-09-18, the whole run under a 40 GB memory
+cap: run 914 pass, 33 diverge, 115 skip (the new case's five fork targets and
+`stock-gren`'s skip), suites 20 of 20, core-golden 129 items with the moves
+above, and `harness/wire`'s reports counting the new case's two modules. The
+fork's `cabal test` passes.

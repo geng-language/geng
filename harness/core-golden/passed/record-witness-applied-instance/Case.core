@@ -1,0 +1,91 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Maybe"
+      .value =
+        app
+          Helper.paired$s2
+          Maybe.Just#0
+            1i32
+          2i32
+    record
+      .name =
+        "Array"
+      .value =
+        app
+          Helper.paired$s0
+          array
+            1i32
+            2i32
+          "x"
+    record
+      .name =
+        "Maybe of Array"
+      .value =
+        app
+          Helper.paired$s1
+          Maybe.Just#0
+            array
+              char#97
+          Maybe.Just#0
+            "b"
+    record
+      .name =
+        "nested"
+      .value =
+        app
+          Helper.pairedTwice$s0
+          Maybe.Just#0
+            1i32
+          2i32
+    record
+      .name =
+        "Eq, Maybe"
+      .value =
+        app
+          Case.show
+          app
+            Helper.samePaired$s1
+            Maybe.Just#0
+              1i32
+            2i32
+            Maybe.Just#0
+              1i32
+            2i32
+    record
+      .name =
+        "Eq, Array"
+      .value =
+        app
+          Case.show
+          app
+            Helper.samePaired$s0
+            array
+              1i32
+            "x"
+            array
+              2i32
+            "x"
+

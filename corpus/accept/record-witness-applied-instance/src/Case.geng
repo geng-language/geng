@@ -1,0 +1,35 @@
+module Case exposing (results)
+
+import Helper exposing (paired, pairedTwice, samePaired)
+
+{-| `paired` is called with `Inspect (Maybe Int)`, which is `Inspect (Maybe a)`'s
+table applied to `Inspect Int`'s, and the specializer reads what that fixes `a`
+to from the applied table's type. It kept the table's `forall`, so `a` was
+fixed to nothing, and `paired`'s record witness was keyed at
+`{ first : a, second : Int }` with `a` free. `shownAfter`'s own variable is
+also `a`: its copy fixed `a := { first : a, second : Int }`, retyped the witness
+it had been handed with that, and asked for itself at a record one level
+deeper, without end. The compiler grew past 50 GB on
+`github.com/blaix/gren-effectful-tests`' example, through `Test.fuzz2` at
+`Fuzz.maybe`.
+-}
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Maybe", value = paired (Just 1) 2 }
+    , { name = "Array", value = paired [ 1, 2 ] "x" }
+    , { name = "Maybe of Array", value = paired (Just [ 'a' ]) (Just "b") }
+    , { name = "nested", value = pairedTwice (Just 1) 2 }
+    , { name = "Eq, Maybe", value = show (samePaired (Just 1) 2 (Just 1) 2) }
+    , { name = "Eq, Array", value = show (samePaired [ 1 ] "x" [ 2 ] "x") }
+    ]
+
+
+show : Bool -> String
+show value =
+    if value then
+        "True"
+
+    else
+        "False"
