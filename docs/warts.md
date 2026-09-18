@@ -492,6 +492,11 @@ specification.** `Task` and `Process` are Geng over `task_`. The scheduler,
 Two behaviours are open. A kill racing a settle in the same `concurrent` is not
 waited for, and there is the unexplained `map2` slowdown (§1.8).
 
+*Answered 2026-09-18 by D350:* `m1b-bracket.md` §E18 is the mechanism as a
+specification, written from the emitted helpers in terms a backend without
+JavaScript can implement, with the corpus case that pins each rule and a list
+of what is JavaScript's own.
+
 **X6 · Record update is a JS helper, and two dead kernel rows remain.**
 - **Record update.** `_Record_update` is emitted in every program (D288). It
   used to reach `_Utils_update` only through an accidental import chain. Native
@@ -1328,10 +1333,12 @@ take. The survey reads the document with this table beside it:
   but §E6's "implementation" is written against `_Scheduler_` and
   `__1_RELEASE` names that D246 deleted; the queue's drain-and-swap batching,
   the wait-token identity and `runMain`'s exit protocol exist only as the
-  emitted JavaScript (X5).
+  emitted JavaScript (X5). *§E18, D350, 2026-09-18.*
 - `Core.Extern.arity` bakes the JavaScript calling convention — the arguments
   plus `succeed` and `fail` — into the classifier the frontend and backend
-  share.
+  share. *Moved to `Generate.CoreJS.Extern.implementationArity` 2026-09-18.
+  Its one caller was the JavaScript wrapper. `ffi.md` F1 says the count is
+  each language's own.*
 - `Generate/CoreJS/Expression.hs` still writes `_Utils_ap` and `_Utils_cmp`
   rows (X6); `_Utils_ap` is undefined since D333 deleted the file.
 - Upstream drift on 2026-09-18: 7 unseen `node` commits, all `Sqlite` (removed

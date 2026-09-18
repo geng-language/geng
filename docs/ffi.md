@@ -138,6 +138,18 @@ C gets a real static check, Erlang gets an arity check, and JS gets the best
 available — which is more than the kernel splicer offers today, where nothing is
 checked at all.
 
+*Amended 2026-09-18 (`warts.md` X20, `m1b-bracket.md` §E18).* **The arity an
+implementation is checked against is each language's own.** On JavaScript it
+is the declared arguments plus `succeed` and `fail` for a `Task` (D193), since a
+`Task` extern is callback-shaped there, and a pure one is just the arguments.
+An Erlang `Task` extern need not be callback-shaped at all: it might be a call
+that blocks its process, or a message exchange, and which it is belongs to the BEAM survey. So the count
+is not a fact about the declaration. It was `Core.Extern.arity`, in the
+classifier the frontend and every backend share. It is now
+`Generate.CoreJS.Extern.implementationArity`, and a second backend writes its
+own beside its `-export` check. `Core.Extern.classify` stays shared, because
+which types cross is D192's rule and not a calling convention.
+
 ## F2 · Which types cross — **DECIDED**
 
 > **On JS and the BEAM the representation is shared, so marshalling is the

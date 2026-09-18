@@ -212,6 +212,10 @@ that reasoning wrong, and it now skips only what the fork cannot compile.
 
 ## E6 · The implementation
 
+*Superseded by §E18 (D350, 2026-09-18). The names below were the kernel's and
+D246 deleted them. What a backend implements is §E18, which says the same
+thing in terms that are not JavaScript's.*
+
 Three tags where there were two. `__1_BRACKET` is an expression; `__1_RELEASE`
 is a stack frame; the existing frames are tagged `__1_SUCCEED` and `__1_FAIL`,
 and the interpreter's unwind loop pops frames whose tag is not the outcome's.
@@ -586,3 +590,231 @@ scope did not get to reimplement it.
 - A kill racing a settle in the same scope (§E12). Registered.
 - `Console.write` in `core`, which deletes D105's parameter (P1).
 - `reject/no-file-leak`, and the `os` file API it is about.
+
+## E18 · The scheduler's mechanism, as a specification — **D350**
+
+§E6 described `bracket`'s implementation in the kernel's names:
+`__1_RELEASE`, `_Scheduler_releasing`, `proc.__stack`. D246 moved the
+scheduler out of `core` and into the backend (`m1b-source.md` §SO24), and
+those names are gone. What exists is about 500 lines of JavaScript that
+`Generate.CoreJS.Prim.taskHelpers` and `sourceHelpers` emit into every
+program. `warts.md` X5 found that the mechanism's guarantees were specified,
+as D103–D110 and D286, and its **mechanism** was not: the drain-and-swap queue, the wait
+token, cancellation that hands back a task, `runMain`'s exit protocol. A second
+backend could only have learned them by reading the emitted JavaScript.
+
+**D350 · This section is the scheduler's specification.** It is written from
+the emitted helpers as they stand (the fork at `515a8626`), in terms a backend
+without JavaScript can implement. A backend's scheduler is held to it and to
+the corpus cases each rule names. §E6 is superseded, and it is left as
+written, as this document's other superseded sections are. What is
+JavaScript's own is listed at the end so that nobody reproduces it.
+
+### E18.1 · Tasks are values, and a process owns everything that moves
+
+A task is an immutable tree of six kinds of node:
+
+| node | holds | built by |
+|---|---|---|
+| SUCCEED | a value | `task_succeed` |
+| FAIL | an error | `task_fail` |
+| BINDING | a *start* function (§E18.4) | `source_*`, every `Task` extern, `spawn`, `kill`, the scopes |
+| AND_THEN | a continuation and a task | `task_andThen` |
+| ON_ERROR | a continuation and a task | `task_onError` |
+| BRACKET | a release thunk and a task | `task_bracket` |
+
+A node is a value and may be run by any number of processes at once, even
+the same node: an extern with no arguments is one BINDING for the whole
+program. So **no node holds run-time state.** Everything that changes belongs
+to the process running it:
+
+| process field | meaning |
+|---|---|
+| `root` | the task this process is working on, or *nothing* once it is killed or finished |
+| `stack` | a list of frames, innermost first: CONTINUE-SUCCESS *k*, CONTINUE-FAILURE *k*, or RELEASE *r* |
+| `wait` | the identity of the wait in progress, or *nothing* |
+| `cancel` | that wait's cancel function, or *nothing* |
+
+`bracket acquire release use` is `acquire` followed by a BRACKET node over
+`use resource` whose release thunk is `release resource`. So a failed
+acquisition never pushes a frame, which is §E2's clause 3.
+
+### E18.2 · The step
+
+A process advances by repeating, while `root` is not nothing:
+
+1. **SUCCEED or FAIL.** Pop frames until the top is a CONTINUE of the same
+   outcome. A popped RELEASE frame is not discarded. The root becomes "run the
+   release, then this outcome unchanged", `andThen (\_ -> outcome) (release
+   ())`, the frame is popped, and the step continues. A release handler is a
+   `Task Never {}`, so the outcome cannot be replaced by a second failure. If
+   the stack empties first, the process is finished. Otherwise apply the frame's continuation to the value,
+   make the result the root, and pop the frame.
+2. **AND_THEN or ON_ERROR.** Push CONTINUE-SUCCESS or CONTINUE-FAILURE with its
+   continuation. The inner task becomes the root.
+3. **BRACKET.** Push RELEASE with its thunk. The inner task becomes the root.
+4. **BINDING.** Begin a wait (§E18.4) and **stop stepping this process.**
+
+RELEASE matches neither outcome, so both unwinds reach it. That is §E2's
+clauses 1 and 2 as a single control path. `bracket-release-on-failure`
+and `bracket-nested` pin it: innermost first, on both paths out, with the
+body's error surviving its release.
+
+### E18.3 · The run queue
+
+A process is **enqueued** when it is spawned and when a wait answers it. The
+queue is drained in **batches**. The first enqueue while nothing is draining
+starts a drain. The drain takes the whole queue as a batch and replaces it
+with an empty one, steps each process in the batch in order, and repeats until
+the queue is empty. An enqueue during a drain appends to the next batch and
+returns.
+
+What follows, and what a backend must keep:
+
+- **No process steps inside another's step.** A process woken synchronously,
+  by a wait answered inside a BINDING's start function, is stepped in a later
+  batch and not recursively.
+- **FIFO within a batch, batches in order.** `task-combinators` pins the order
+  answers arrive in. P7 leaves the interleaving of `concurrent`'s children
+  unspecified, and this rule is what JavaScript does, not a promise to a
+  program.
+- **One drain at a time.** On JavaScript that is a flag, since there is one
+  thread. A backend with real parallelism needs the same property per process,
+  that a process is never stepped by two threads at once, and §N7 is where
+  that is designed.
+
+### E18.4 · Waits
+
+Stepping a BINDING calls its start function with an **answer** function.
+First the process gets a fresh wait identity (`wait := new token`,
+`cancel := nothing`):
+
+- The start function may call `answer(task)` **before it returns**, which is a
+  synchronous completion, **later**, or **never**. `answer` does anything only
+  while the process's `wait` is still the token it was made for. It then
+  clears `wait` and `cancel`, sets `root` to the task, and enqueues the
+  process. A second answer, or an answer after a kill, finds a different
+  token or none and is ignored. This is D286, and without it a killed process
+  ran on when an operation with no cancel function finished
+  (`m1b-source.md` §SO22.3). `task-cancel-stops` pins both halves.
+- The start function returns a **cancel function** or nothing. It is kept only
+  if the wait is still current when the start function returns, since one
+  that answered synchronously has nothing to cancel.
+- A cancel function returns nothing, or **a task that its own cancellation
+  has left to do**. Only a scope (§E18.6) returns one.
+
+`ffi-task-shapes` pins the three completions and a cancel through `race`.
+
+### E18.5 · Cancellation hands back a task
+
+`rawKill process` answers the task that the cancellation still has to run, or
+nothing if there is nothing left:
+
+1. If the process is waiting, clear `wait` and `cancel` **first**, so that a
+   late answer is ignored whether or not the wait can be cancelled. Then call
+   the cancel function if there was one, and put what it returns first in the
+   list of steps. That orders an inner scope's releases before this process's
+   own.
+2. Walk the stack from the innermost frame. Each RELEASE frame with a thunk
+   adds the thunk to the steps and **clears it**, so that a second kill
+   releases nothing twice.
+3. Set `root` to nothing. **Only `root`**: a kill can come from inside a
+   continuation the step is part-way through running, when a child of a scope
+   fails and its handler cancels the siblings and itself, and the step reads
+   `stack` again after that continuation returns.
+4. Answer the steps in order as one task, each run after the one before, or
+   nothing if there are none.
+
+**Every caller waits for that task and does not merely start it.**
+`Process.kill` answers when the cancellation is finished, and so does a scope
+(§E18.6). That difference is what makes a release handler a guarantee and not
+a hope (D106–D108). `concurrent-cancel-waits` pins it.
+
+### E18.6 · Scopes: `concurrent` and `race`
+
+Both are one scope over a fixed list of children. They differ only in what a
+child's success means:
+
+| | on a child's success | on a child's failure |
+|---|---|---|
+| `concurrent` | record it; answer SUCCEED of all results in argument order when the last arrives | settle with that failure |
+| `race` | settle with that success | settle with that failure |
+
+The first settle wins, on success or failure, which is D109. A timeout that
+fails is what wins a `race` against work. `concurrent []` is SUCCEED `[]`
+without a scope, and `race` cannot be given no tasks (D110). `map2` is
+`concurrent` of two, then the function. `task-race` and `task-combinators` pin
+these.
+
+The scope is a BINDING whose start function spawns one process per child, each
+running the child with the success and failure handlers above. It keeps two
+flags, *settled* and *abandoned*, and it settles **at most once**. To settle:
+
+1. Mark settled.
+2. `rawKill` every child. Killing a finished child costs nothing, and is how the
+   winners are disposed of too. Collect what the kills leave, in child order.
+3. If nothing is left, answer the outcome now. Otherwise spawn a process that
+   runs what is left and then answers the outcome, **unless the scope has been
+   abandoned meanwhile**.
+
+The scope's cancel function marks it abandoned and answers what killing every
+child leaves. So a scope cancelled from outside is waited for like any other
+(§E18.5). This is D107 and D108: a scope does not complete before its
+children, release handlers included (`concurrency-native.md` §N9.3).
+
+### E18.7 · `main`, and how a program ends
+
+`main : Task Never {}` runs in a process of its own (D72). The program ends in
+exactly one of three ways, and each **ends the program**, even if a host
+resource `main` opened would otherwise keep the host running (D257):
+
+| how | report | status |
+|---|---|---|
+| `main` completes | nothing | 0, or what `Node.setExitCode` set |
+| a crash, synchronously while `main` starts or in any later step | the error, on standard error | 1 |
+| `main` is waiting and nothing still running can answer it | `main cannot complete: it is waiting for an event that nothing still running can deliver` | 1 |
+
+Before exiting, **standard output and standard error are written through**,
+since a pipe write is asynchronous on POSIX and exiting drops what is queued
+(§SO12 measured 64 KiB of 8 MiB arriving). `main-exit-status`,
+`main-crash-exit-status` and `main-stalled-exit-status` pin the three rows.
+
+The third row is where a backend must decide something. On JavaScript it is
+node's `beforeExit`, the event loop having emptied. Knowing that nothing can
+answer means knowing everything that can still emit, which is timers, externs
+holding a cancel, and foreign processes. That is `warts.md` X23 and the BEAM
+survey's question, and until a backend answers it, the case is that backend's
+divergence to record with a reason.
+
+### E18.8 · `Source`
+
+D71's mailbox is a queue of values, at most one parked reader and a closed
+flag:
+
+- `emit v`: ignored if closed. Otherwise it answers the parked reader with `[v]`,
+  or appends `v` to the queue if nobody is parked.
+- `next`: answers `[head]` if the queue is not empty, `[]` if closed and
+  drained, and parks otherwise. Its cancel function unparks.
+- `close` (`source_close`, and the `close` an extern is handed): sets closed, and
+  answers a parked reader with `[]` rather than leaving it parked.
+
+`next` answers an array and not a `Maybe`, so that no emitted helper names a
+Geng constructor (D254). Nothing checks that there is only one reader (D245).
+`source-fan-in` and `time-every` pin it.
+
+### E18.9 · What is JavaScript's and is not specified
+
+- The numeric node tags and `$`, which exist for the REPL's printer.
+- `A2` in `map2`, the curried call convention.
+- `process.on("uncaughtException")`, `beforeExit` and the write-callback flush:
+  the JavaScript form of §E18.7's three rows.
+- The identity of a wait being a fresh object. Any value that is unequal to
+  every earlier one will do.
+- The recursion-free drain being a `while` loop over a swapped array. §E18.3's
+  properties are what matter, and a BEAM backend may keep them with
+  processes, as the survey's exit-signals question will decide.
+
+Two behaviours stay open, as X5 said. A kill racing a settle inside the same
+`concurrent` is not waited for (§E12), and `map2` is unexplainedly slow (X5,
+§1.8). A backend that finds either is expected to report it rather than copy
+it.

@@ -4548,10 +4548,16 @@ The next session starts here.
       so every section read off `Opt.*` falls with it. It also struck one
       section too many: §3.3's tuples are C7. `warts.md` X24 now has a
       verdict per section. Ticked 2026-09-18.*
-- [ ] **`m1b-bracket.md` §E6 rewritten against the emitted scheduler's names**,
+- [x] **`m1b-bracket.md` §E6 rewritten against the emitted scheduler's names**,
       or replaced by the mechanism specification X5 asks for; and
       `Core.Extern.arity`'s JavaScript convention noted where `ffi.md` F3
       states the per-language rule.
+      *Replaced, 2026-09-18: §E18 (D350) is the mechanism specification, and
+      §E6 is marked superseded. The per-language arity rule is in F1's "How
+      arity and types are checked", which is where the table is, not F3. The
+      function moved as well as being noted: it had one caller, the JavaScript
+      wrapper, so it is `Generate.CoreJS.Extern.implementationArity` now.
+      Ticked 2026-09-18.*
 - [ ] **Housekeeping**: rows in `scripts/upstream-seen.tsv` for the seven
       `node` commits of 2026-09-18 (all `Sqlite`, removed under D284, and a
       `gren.json` bump); `vendor/gren-lang/test`'s untracked
