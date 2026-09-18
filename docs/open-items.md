@@ -4539,9 +4539,15 @@ The next session starts here.
       *Built 2026-09-18: D348 is the types, the eight primitives and both
       parsers (§NI8); D349 is `Bytes` at its own widths (§NI9). Gilbert took
       §NI6's five leanings as written. Ticked 2026-09-18.*
-- [ ] **Two questions added to the BEAM survey** (below): D263 on the BEAM
+- [x] **Two questions added to the BEAM survey** (below): D263 on the BEAM
       (X23), and which sections of `gren-beam/prototype.md` are struck before
       it is read (X24).
+      *Both were already in the survey's list, written by the review.
+      Checking X24's premise before ticking it found that it struck too
+      little. The prototype's §0 chose the Haskell backend and `AST.Optimized`,
+      so every section read off `Opt.*` falls with it. It also struck one
+      section too many: §3.3's tuples are C7. `warts.md` X24 now has a
+      verdict per section. Ticked 2026-09-18.*
 - [ ] **`m1b-bracket.md` §E6 rewritten against the emitted scheduler's names**,
       or replaced by the mechanism specification X5 asks for; and
       `Core.Extern.arity`'s JavaScript convention noted where `ffi.md` F3
@@ -4588,10 +4594,13 @@ and the examples. Added 2026-09-13.
         `receive` with nothing left to send is a hang, so the runtime has to
         know what can still emit — timers, externs holding a cancel, foreign
         processes — or the case goes to a divergence record with a reason.
-      - **What survives of `gren-beam/prototype.md`** (X24). Its §3.2–§3.5
-        predate D2, D8, D164, D192 and D254 and are struck before the survey
-        reads it; its calling convention, naming, `-spec` emission and
-        verification plan stand.
+      - **What survives of `gren-beam/prototype.md`** (X24). Measured
+        section by section in `warts.md` X24's table: its §0 and §4 chose the
+        Haskell backend over `AST.Optimized`, which D1 and C11 did not, so
+        they are struck with §3.2, §3.4, §3.5, §5.1 and §6.2–§6.5; §3.3's
+        tuples stand, as C7 says; naming, the calling convention, `-spec`
+        emission, §5.2–§5.4, §5.6–§5.8, the escript and the verification plan
+        stand. The survey reads the prototype with that table beside it.
       The first, third and fourth decide whether a Geng `gen_server` is
       pleasant to write, and are the ones to answer first. Each answer that is
       backend-shaped is held to `jvm.md` §V5 as well (D173).

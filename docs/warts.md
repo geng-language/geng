@@ -1288,6 +1288,41 @@ calls (now Geng over `@prim`). The survey strikes those sections first rather
 than inheriting them. The document lives outside this tree, in
 `~/prj/gren-beam`.
 
+*Measured section by section, 2026-09-18, against `gren-beam` at 58888e8, and
+X24 understated it.* The paragraph above strikes §3.2–§3.5, gives no reason for
+§3.3, and says nothing about the sections that choose the pipeline. The
+prototype's first decision is Q0.1, "Fork the Haskell backend", and Q0.2,
+"`AST.Optimized`, plus interfaces", and its option (c), a serialized IR read
+by a code generator written in the language, is what D1 and C11 chose and what
+`m1a-wire.md` built. That was not a detail of §3. Everything read off `Opt.*`,
+`I.Interface` or `FnArgLookup` is built on the pipeline the project did not
+take. The survey reads the document with this table beside it:
+
+| section | verdict | why |
+|---|---|---|
+| §0 Q0.1, Q0.2 | **struck** | D1, C11: the backend is Geng reading serialized Core, which carries types, so "inside the Haskell backend we have both for free" argues for the road not taken. Its "second deliverable", `irRequirements.md`, is `m1a-wire.md` and `core.md` |
+| §0 Q0.3, §1 | **struck** | a Gren fork's distribution question. Geng is its own language and repository |
+| §3.1 names | stands | as X24 says |
+| §3.2 representation | **struck as a table** | `Int` (D2), `Result` renamed (D254, D192), `Debug.toString` (R5). Its rows for `Char`, `String`, `Bytes`, records as maps and constructors as tagged tuples agree with `representation.md` R2 and C8, which are the record |
+| §3.3 `Array` → tuples | **stands** | C7 and `ffi.md` F2 say a tuple, and X24 gave no reason to strike it. Its one cost, `Debug.toString` confusing an array with a constructor, is gone: `inspect` is an instance per type (R5), so nothing inspects a term's shape |
+| §3.4 `*Units` and string order | **struck** | D8 removed the family, and D164 makes order uniform |
+| §3.5 operator table | **struck** | C13's primitives and `core`'s Geng over them. Division by zero, `modBy`, `toFloat`, `==` and ordering are A3, A11, A10, A2 and D333 now, and are not a backend's decisions |
+| §3.6 calling convention | stands | the `f/N` and `f/0` pair, with call sites decided from Core's arities rather than `FnArgLookup` |
+| §3.7 top-level tiers | stands in substance | Core's recursive bindings take `Opt.Cycle`'s place. Literal, memoized and diagnosed-cycle tiers are the backend's call |
+| §3.8 crashes and spans | **half** | the crash payload and `-file` spans stand, since Core carries spans. `Debug.toString` being "honestly imperfect" is struck by R5 |
+| §4 compiler changes | **struck** | a Haskell file list for the pipeline D1 did not take. The platform plumbing is X20's driver seam |
+| §5.1 driver | **struck** | the linked set of Core modules (C11) replaces walking `Opt.GlobalGraph` |
+| §5.2–§5.4 | stands | records as maps, constructors as tuples, a lambda as a chain of `fun/1` |
+| §5.5 `case` | **struck, conclusion kept** | Core's `case` and C15's join points replace `Opt.Chain`, `FanOut` and `Jump`. The finding that a jump target is a closure bound before the decider is what C15's `join` asks for anyway |
+| §5.6 renaming, §5.7 tail calls | stand | backend obligations on any input |
+| §5.8 `-spec` | stands | the types come off the wire rather than `I.Interface` |
+| §6.1 `.erl` kernel | **half** | ordinary Erlang modules stand. `-gren_deps` is struck by D254 and the rule that an emitted helper names no Geng value. What a backend owes is F7's three-module kernel plus `@extern(beam, …)` files, not `Gren.Kernel.*` |
+| §6.2, §6.3 arity and adaptation | **struck, principle kept** | `@extern` (F1) declares the arity, `Core.Extern` checks it, and D194 passes a function as a plain n-ary `fun`. "The kernel author writes ordinary Erlang" is F1 |
+| §6.4 unions at the boundary | **struck** | D192: no custom type crosses. The Geng side builds it with functions it passes in |
+| §6.5 kernel scope | **struck** | D345 leaves `Basics.js`, `Debug.js` and `Math.js`, and everything else is Geng or an extern |
+| §7 build and escript | stands in shape | an escript, content-hash builds and a warm `erlc`, now fed by the Geng backend |
+| §8 verification | stands | its layer 3 is `harness/run.py`. Its list of known divergences (bignums, string order, `//` by zero) is empty now, each by D2, D164 or A3 |
+
 **Smaller, found on the way.**
 - The scheduler's contracts are specified (`m1b-bracket.md` §E2, D103–D110),
   but §E6's "implementation" is written against `_Scheduler_` and

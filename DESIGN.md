@@ -709,6 +709,14 @@ unchanged. Two things get *better* with typed Core: patterns survive, so real
 `case` clauses and multi-clause heads are available in v1 instead of being
 deferred; and types are available at every node, not just at exports.
 
+*Amended 2026-09-18 (`docs/warts.md` X24).* "Most of it survives" was measured
+section by section, and it is fewer sections than this paragraph says. The
+prototype's §0 chose the Haskell backend over `AST.Optimized`, and D1 did not,
+so its §0, §1, §4, §5.1, the reading of `Opt.*` in §5.5 and the kernel
+mechanics of §6.2–§6.5 are struck with the representation rows D2, D8 and D164
+changed. What is listed above does carry over, and so do §3.3's tuples, §5.2–§5.4
+and §7's escript. X24's table is what the M2 survey reads.
+
 ### 4.3 Native — four separate decisions, don't collapse them
 
 **(a) Codegen target. DECIDED: C, with LLVM IR left open as a later addition.**
