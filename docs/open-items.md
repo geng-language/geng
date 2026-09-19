@@ -4802,6 +4802,9 @@ and the examples. Added 2026-09-13.
       type-checked on every build, and the dead one is removed before D320's
       gate. It waits for a library that needs it, because a program that
       branches on it gives different output per platform (D331).
+      *Gilbert, 2026-09-19: it waits until the BEAM backend works, and is
+      designed then against two real platforms (`m2-seam.md` §DS4). The
+      driver seam adds no fold stage for it.*
 - [x] **`Task.race` around `Source.next` loses events, on every backend**
       (`m2-beam.md` §BM5.1). The race's loser can take an event and finish,
       and a loser's result is discarded. The fork's five JavaScript targets
@@ -4820,6 +4823,14 @@ and the examples. Added 2026-09-13.
       carries `giveBack`, `rawKill` calls it, and the step clears it.
       `accept/source-race-give-back` pins it and failed on all five fork
       targets before. §E18.8 is amended.*
+
+### M2 — the driver seam (X20)
+
+- [x] **The seam is surveyed** before any code: `docs/m2-seam.md` §DS1–§DS5,
+      2026-09-19, read against the fork at `b0124d75`.
+- [ ] **§DS5's six commits**: target to extern language, a backend table,
+      stages in `Generate`, a program on the wire (with the D336 question),
+      a staged harness target, and a Geng identity pass program.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

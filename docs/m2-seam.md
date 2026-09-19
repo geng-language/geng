@@ -1,0 +1,198 @@
+# M2 · The driver seam
+
+Status: **survey, written 2026-09-19, before any code.** This is `warts.md`
+X20, which `m2-beam.md` §BM12 put first among M2's steps. It was read
+against the fork at `b0124d75` and `main` at `c3189a7`. Nothing was built or
+run for it: the facts are file and line citations, checked by hand, and the
+proposals in §DS5 are kept apart from them. As with the other surveys, these
+sections stay as written when the work lands below them.
+
+Governing decisions: **D1** (the BEAM backend is Geng reading serialized
+Core), **C11** (`core.md`: the passes become a Geng program between the wire
+and every backend), **D320** (the target gate runs before any backend),
+**D343** (`m1a-wire.md` §B25: post-pass Core round-trips), **D375** (`m2-beam.md`
+§BM14: the BEAM scheduler), **D336** (the wire's version).
+
+`C/` below is `vendor/gren-lang/compiler/`.
+
+---
+
+## DS1 · The pipeline as it stands
+
+`node app make …` runs the Geng frontend (`C/src/Main.geng`). The frontend
+finds the Haskell backend through `GENG_BIN` (:87–126) and hands it one JSON
+command, which `C/terminal/Main.hs` decodes and passes to `Make.run`.
+
+**`C/terminal/Make.hs`.** `runHelp` (:71–145) branches on platform, output
+kind and the number of mains. All seven branches bind
+`CoreJS.GeneratedResult source sourceMap` from `generate`. The wrappers are
+the JS ones, written out: `Html.sandwich` and `Node.sandwich`, plus
+`prepareOutput` for the source map (:260). `data Output = Exe | JS | Html |
+DevNull | DevStdOut` (:52–58) is JavaScript's list of outputs.
+`generate` (:309–314) has the type `Task CoreJS.GeneratedResult`.
+
+**`C/builder/src/Generate.hs`.** `dev` (:58–67) and `prod` (:71–81) run
+`checkTarget`, `kernelChunks`, `dumpCore`, `spikeC` (in `dev` only),
+`linkCore` and `externFiles`, **and then call `CoreJS.generate`
+unconditionally**. `prod` also builds `Mode.Prod (CoreJS.shortenFieldNames
+…)`, so the driver holds JavaScript's field-shortening.
+
+**Target selection is validation, not dispatch.** `checkReached` (:98–106)
+refuses a module that does not serve the target. Past that point the only
+test of the target is `if target == Target.Js then return () else
+Task.throw (Exit.GenerateNoBackend target)`.
+
+**The extern language is a literal** at four sites. X20 recorded three, and
+their line numbers have moved:
+
+| site | what |
+|---|---|
+| `Generate.hs:264` | `linkCore`: `chooseExterns Core.ExternJs` |
+| `:358` | `dumpCore` |
+| `:474` | `linkReplCore` |
+| `:562` | `externFiles`: `ExternImpl Core.ExternJs` |
+
+`:400` is the C spike's `Core.ExternC`. There is a map from language to
+targets (`Core/Target.hs:70–75`, `served`) but none the other way, from a
+backend's target to its extern language, although `Core.ExternErlang` exists
+(`Core/AST.hs:284–287`).
+
+**The link is JavaScript's.** `backendFor` (:233–238) builds
+`Program.Backend` from JS kernel chunks. So `Program.link`, which every
+backend would call, is set up for one backend.
+
+**Core is built three times in a dev build with dumps set.** `linkCore`,
+`dumpCore` (:350–375) and `spikeC` (:394–419) each call `programCore`, which is
+the own and dependency Core union put through `throughWire` (:125–146). The
+last two exist for the harness, but each pays a wire round trip.
+
+**The REPL** (`C/terminal/Repl.hs:412`) calls `Generate.repl` (:448–454),
+which calls `CoreJS.generateForRepl`. `linkReplCore` (:462–475) hardcodes
+`checkReached Target.Js` and `ExternJs`, and the result is piped to `node`.
+Nothing else imports `Generate`.
+
+**The harness's targets are environment switches on one binary.** In
+`harness/run.py`:
+
+| target | line | switch |
+|---|---|---|
+| `GengHaskell` | :497 | none; its `compile_cmd` is `node app make Root --output=app`, at :440 |
+| `GengNoPasses` | :663 | `GENG_CORE_PASSES=none` |
+| `GengSpecialize` | :688 | `GENG_CORE_PASSES=specialize`, `GENG_SPECIALIZE_STRICT=1` |
+| `GengWire` | :742 | `GENG_WIRE=1` |
+| `GengBodies` | :769 | `GENG_EXTERN_BODIES=1` |
+
+Each switch is an `unsafePerformIO` global in `C/compiler/src/Core/Dump.hs`
+(:89–259). `compile_cmd` returns one argument list (:395), and
+`Workspace.sh` runs one command.
+
+## DS2 · What already exists for a seam at the wire
+
+- **The Haskell codec** works per module: `Core.Wire.encode` and `decode`
+  (`Core/Wire.hs:80`, `:107`), `schemaVersion = 6`.
+- **The schema**, `schema/geng/core/v6.proto`, has `Module`, `Main`, `Extern`
+  and `ExternImpl`. **There is no message for a whole program**: nothing
+  carries the roots, the target, the mode or the runtime.
+- **Post-pass Core round-trips** (D343). `passed` (:156–166) runs `Pass.run`,
+  and when `GENG_WIRE=1` it round-trips the result. `GENG_DUMP_PASSED` writes
+  the post-pass Core, `core-golden.py` pins it under `passed/` and `wire.py`
+  checks it. Post-pass dependency Core depends on the program (`core.Array`
+  comes in 19 versions, §B25), so no cache entry holds it.
+- **`Pass.run`** is `Map Canonical Core.Module -> Map Canonical Core.Module`
+  (`Core/Pass.hs:53–59`). It is pure and whole-program: a specialized copy is
+  written into the declaring module, so dependency modules change too. What
+  it runs is set by `GENG_CORE_PASSES`.
+- **The Geng side reads and cannot write.** `packages/core-wire` has
+  `Geng.Core.V6`, 3,683 generated lines with `encode*` functions for the
+  messages, and `Geng.Core.Wire.read`, 1,182 lines, which exposes `read` only.
+  It returns the generated messages with every index still an index. There is
+  no Geng model of Core, and no writer that rebuilds the wire's tables
+  (D92–D94). The only Geng program that reads Core today is
+  `harness/wire-codec/Main.geng`, which `wire.py` builds (:1381).
+
+## DS3 · What the seam is
+
+D1 and C11 fixed its shape, and X20 restated it: **Haskell frontend, wire,
+pass program, wire, backend.** Every stage after the frontend reads and
+writes Core files, so the pass program and the BEAM backend can be Geng
+without the Haskell binary knowing.
+
+A backend's input, from what `Generate` hands `CoreJS.generate` today:
+
+- post-pass Core, **before** `chooseExterns` and `link`, since both depend on
+  the backend: the extern language, and the JS kernel map;
+- the root modules and their mains (`coreRoots`, :330);
+- the target, the mode and the runtime, and the output the build asked for;
+- the extern implementation files for its language;
+- for JavaScript only, the kernel chunks and the field table `--optimize`
+  fills in.
+
+Its output is a list of files, plus a source map where the backend has one.
+Make.hs's wrappers move behind the JavaScript backend, which is where they
+belong.
+
+What stays in the driver: `checkForDebugUses` (:590, D346), the target gate,
+and the `GENG_SPECIALIZE_*` checks (:271–298).
+
+## DS4 · What is not part of the seam: `Platform`
+
+`m2-beam.md` §BM15 registered `Platform.target` and `runtime` as constants
+folded per build. That needs the fold to run before D320's gate, and the gate
+runs first today, on raw Core (`checkTarget`, :93–97). It also walks every
+binding of every module it reaches, whether `main` reaches it or not
+(`Target.reached`, `Core/Target.hs:115–137`). So a dead branch naming an
+`erlang`-only module would refuse a JavaScript build. A package that used
+`Platform` would also need a new answer for the package-level checks
+(`Build.checkDeclaredTarget`, `Build.hs:149–159`, and `Details.targetDrift`,
+`Details.hs:613`): they run with no build target in hand, so they cannot fold.
+
+**Gilbert decided, 2026-09-19, that `Platform` waits until the BEAM backend
+works.** Then two real platforms exist to test ideas against, and before that
+any design is speculation. So the seam does **not** add a fold stage, and the
+gate stays where it is. Once the driver has stages, adding one later is a
+change to one function.
+
+## DS5 · The work, as small commits
+
+These are proposals. Each is meant to leave every gate green.
+
+1. **Target to extern language.** `Target.language :: Target ->
+   ExternLanguage` (`js` for `js` and `wasm`, `erlang` for `beam`, `c` for
+   `native`), threaded through `linkCore`, `dumpCore`, `externFiles` and
+   `linkReplCore` in place of the four literals. Nothing changes behaviour.
+2. **A backend record and a table.** `data Backend` holds the extern
+   language, the link's backend and an `emit` from §DS3's input to files. The
+   table replaces `checkReached`'s `if target == Target.Js`. The JavaScript
+   entry absorbs `GeneratedResult` and Make.hs's wrappers. The existing
+   `backendFor` is renamed, since the name is wanted. *Risk:* the source-map
+   and `leadingLines` plumbing, and Make.hs's per-branch errors.
+3. **Stages in `Generate`.** Front-end Core (once), the gate, the passes,
+   the backend, with `dumpCore` and `spikeC` reading what `linkCore` already
+   built instead of building their own. *Risk:* the gate's error text must not
+   move. It names modules by `ownCore`'s raw keys, and the reject cases pin
+   that text.
+4. **A program on the wire.** A small `Program` message beside `Module`
+   (roots, target, mode, runtime), and two switches: one that stops the build
+   after a stage and writes its Core, and one that starts a build from files.
+   *Decision needed:* whether the message is part of v6 or bumps the version
+   (D336).
+5. **A staged harness target.** Stage one writes front-end Core, stage two
+   runs the Haskell passes from files, and stage three runs the backend from
+   files. It is held to `geng-hs`'s output and to the `passed/` goldens. This
+   proves the seam before any Geng is in it. `run.py`'s `compile_cmd` becomes
+   a sequence, with a failure reported by stage.
+6. **A Geng identity pass program.** It reads Core with `core-wire`, writes it
+   back, and must be byte-identical to its input. This is the first build in
+   two languages. It needs a Geng model of Core and a writer that rebuilds the
+   tables, and the Geng codec's decode speed has not been measured yet.
+
+**The risks that cut across all six:**
+
+- Post-pass Core cannot be cached, so a staged build writes and reads about
+  400 modules each time.
+- The switches in `Dump.hs` are process globals, and they have to reach every
+  stage.
+- The REPL stays JavaScript and node.
+
+Steps 1–3 are ordinary refactoring in the fork. Step 4 has the one decision.
+Steps 5 and 6 are where the BEAM backend's own pipeline starts.

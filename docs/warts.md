@@ -1193,7 +1193,7 @@ Geng and consuming serialized Core, and C11 has the passes as a Geng program
 between the wire and both backends, the Haskell JS backend included. So the
 driver refactor is a seam at the wire — Haskell frontend, wire, pass program,
 wire, backend — and the harness needs a two-stage build to run it; X19 is its
-first piece.
+first piece. *Surveyed 2026-09-19 in `m2-seam.md`.*
 
 *Corrected 2026-09-18.* This entry first said the BEAM backend's language was
 undecided and put the choice to Gilbert. It was decided in D1, repeated where
