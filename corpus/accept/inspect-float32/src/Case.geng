@@ -14,7 +14,7 @@ exponent form is still written `1.0e21`. What changes is the digit generator,
 which is Ryu at 24 bits of mantissa (`docs/m1b-ryu.md` §Y14).
 
 **The row that says why this exists** is "a tenth" against "a tenth, widened".
-`0.1f32` is the binary32 nearest a tenth; widening it is exact, so it is also
+`(0.1 : Float32)` is the binary32 nearest a tenth; widening it is exact, so it is also
 the `Float` `0.10000000149011612`, and printing it through `String.fromFloat`
 says so. Both strings name the same `Float32`. Only one of them is the shortest
 that does, and R5 pins that one — an instance written over the double's digits
@@ -22,18 +22,18 @@ would have pinned the other, which is `m1b-int.md` §I17.4 Q4's reason for
 making this wait.
 
 **A single is not a double, and the rows are chosen where that shows.**
-`0.1f32 + 0.2f32` **is** `0.3f32` — the same single, not one that merely prints
+`(0.1 : Float32) + (0.2 : Float32)` **is** `(0.3 : Float32)` — the same single, not one that merely prints
 the same — where at `Float` the same sum is `0.30000000000000004`: 24 bits is
 few enough that the two roundings meet. A third is eight significant digits
 rather than sixteen. `16777217` is the first integer a
 `Float32` cannot hold, and the smallest subnormal is `1.0e-45` where the double
 that equals it needs `1.401298464324817e-45`.
 
-**The non-finite three carry no suffix** (D156). A suffix is R5's literal read
-back and `nan` is not a literal at any width; A1 gives every backend the same
-three values and no way to write one down. `-0.0f32` does carry it, because it
-is a literal and because telling a narrow zero from a wide one is what the
-suffix was invented for.
+**The non-finite three are not annotated** (D156, which D360 keeps). An
+annotation is R5's literal read back and `nan` is not a literal at any width;
+A1 gives every backend the same three values and no way to write one down.
+`(-0.0 : Float32)` is annotated, because it is a literal and because telling a
+narrow zero from a wide one is what the annotation matters most for.
 
 `String.fromFloat32` answers the same four values differently, for §Y4's
 reason: it writes what a parser reads and `inspect` writes what R5 pins.

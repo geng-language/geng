@@ -120,7 +120,7 @@ The table is the index; each case's `case.json` says what decision it backs.
 | `accept/sized-to-sized-conversions` | D2, A10, D150, D151; `m1b-int.md` §I14 | skipped on stock — needs D2's types |
 | `accept/float-to-integer` | D2, A10, D152; `m1b-int.md` §I15 | skipped on stock — needs D2's types |
 | `accept/float32-single-precision` | D2, A2, A8, A9, D149; `m1b-int.md` §I13 | skipped on stock — needs D2's types |
-| `accept/suffixed-literals` | D63, D154, D86; `syntax.md` S5; `representation.md` R5; `m1b-int.md` §I18 | skipped on stock — needs D2's types, and the suffix is not its syntax |
+| `accept/annotated-literals` | D358, D359, D154, D86; `syntax.md` S5; `representation.md` R5; `expr-annotation.md` §EA12 | skipped on stock — needs D2's types; `accept/suffixed-literals` until D359 |
 | `accept/time-past-2-to-the-31` | D2; `int64-migration.md` M3, M5; `DESIGN.md` §8 item 8; `m1b-int.md` §I19 | skipped on stock — needs D2's types |
 | `accept/duration-arithmetic` | `int64-migration.md` M3, M6; D23; `m1b-int.md` §I19 | skipped on stock — needs D2's types |
 | `accept/float-bits` | A9, D155, C13; `m1b-ryu.md` §Y11 | skipped on stock — needs D2's types |

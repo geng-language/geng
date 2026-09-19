@@ -669,3 +669,92 @@ is unchanged.
 The row labels that still spell a suffix (`FF FF FF FF == 4294967295u32`) are
 the programs' own strings, not `inspect` output. They are left to step 4, with
 the comments.
+
+---
+
+## EA12 · The suffix is deleted — D359, 2026-09-19
+
+Step 4 of §EA8, and the last. `42i64` is no longer a literal in either parser.
+
+**It is refused by name, not by accident.** A letter after a number was always
+refused by the dirty-end guard (§NI2.5), so deleting the suffix alone would have
+made `42i64` the generic `WEIRD NUMBER`, which lists `42`, `3.14`, `6.022e23`
+and `0x002B` and says nothing about types. Both parsers therefore still
+recognize the eight suffixes, and only in order to refuse them:
+
+```
+-- NUMBER SUFFIX ------------------------------------------------- src/Main.geng
+
+A number does not say its type with a suffix any more:
+
+12|     Int64.fromInt 1 + 42i64
+                            ^
+Write the type as an annotation on the number instead:
+
+    (42 : Int64)
+
+In a pattern, leave the suffix off: a literal pattern takes its type from the
+value it is matched against.
+```
+
+The annotation quotes the digits as written, so `0xFFu8` names `(0xFF : UInt8)`
+and `1.5e10f32` names `(1.5e10 : Float32)`. A leading minus is read outside the
+number, so `-7i8` names `(7 : Int8)`, and `-(7 : Int8)` is `(-7 : Int8)`
+(D358). Anything after the suffix is still `WEIRD NUMBER`, since `42i640` was
+never a suffix, so `reject/number-suffix-then-digit`'s recording does not move.
+`0xFFf32` is still the hex number `0xFFF32`.
+
+**What was deleted.** It is §EA4's list:
+
+- **The Haskell side.** `Parse.Number`'s `Number` and `Outcome` lose the
+  `Maybe Suffix`, and `endOfNumber` answers a new `Suffixed` outcome that
+  `number` turns into `E.NumberSuffix`, since only `number` knows where the
+  digits began. `Src.Int`, `Src.Float`, `Src.PInt`, `Can.Int`, `Can.Float` and
+  `Can.PInt` lose the field. `Type.suffixed` and the suffixed arms of
+  `Constrain.Expression` and `Constrain.Pattern` are gone, and every other match
+  site loses an argument. `Gren.Number` keeps the `Suffix` type, now only for the
+  error. `Parse.NumberSpec`'s suffix group becomes six refusals. The suite is
+  394 examples, down 4.
+- **`compiler-common`.** `Number.Suffix`, `suffixToString` and every
+  `suffix` field are gone. `Number.Error` gains
+  `RetiredSuffix { annotation }`. The check after the suffix reads what follows
+  with `chompWhile` rather than a second `oneOf`: that `oneOf`'s failed branch
+  was recorded first, so every refusal reported `NotANumber`. The 16 `Suffixes`
+  tests become 15 `Retired suffixes` tests, so the suite is 408, down 1.
+- **`gren-format-lib`**: `LiteralFormat.suffixText`, its users in
+  `InsertExpressions` and `InsertPatterns`, `Compare`'s suffix comparisons and
+  `Json.encSuffix`. **`gren-coverage-node`**: `written`'s suffix.
+- **`core`**: no code, but 26 lines of doc-comment examples
+  (`Int8.fromInt 42 == 42i8`) and eight sentences naming a type's suffix,
+  which the step 2 census skipped because they are comments.
+
+**The corpus.** `accept/suffixed-literals` held no suffix after §EA10. It is
+renamed `accept/annotated-literals`, with a doc comment and row names that say
+what each row now tests. `reject/number-suffix-retired` is new and holds the
+error above; on the four other fork targets it is rejected with the wording
+unchecked, and `fmt.py` holds `compiler-common` to refusing it.
+`bytes-unsigned-int32`'s six labels and `literal-at-a-type-variable`'s
+`abs 0u32` spell the number as an annotation. `narrow-literal-out-of-range`'s
+two definitions named `suffixed…` are named `inline…`, and comments in seven
+corpus files stop describing suffixes as current. One literal outside the corpus had
+survived step 2, whose census read only the corpus and `core`'s tests:
+`bench/ryu`'s `String.fromFloat32 1.5f32`. `fmt.py` formats `bench/` too and
+found it. It is `(1.5 : Float32)` now, and no `.geng` file outside `vendor/`
+holds a suffix except in prose.
+
+**No Core moved except for strings.** `core-golden` changes
+`bytes-unsigned-int32` and `literal-at-a-type-variable` only in their labels.
+`annotated-literals` is definition for definition the old `suffixed-literals`
+golden once its labels and `annotatedRows` are mapped back. `deps.sha256`
+changes only in the case names beside each hash: no library module's Core
+moved.
+
+`syntax.md` S5's suffixed-literals row says it is retired, D154 and D348's
+suffix row are marked superseded, and open-items ticks the step. The sections
+that record the suffix's history (§I18, §NI2.5, §F12) are left as they were
+written.
+
+10 of 10 gates: nine in 1,246 s, and `fmt` again in 411 s once the bench
+literal was rewritten. `run` gives 955 pass, 33 diverge, 122 skip, which is the
+new reject case's six runs. `suites` is 21 of 21, with `compiler-common` at 408.
+`harness/wire/SIZES.txt` moves by the relabelled strings.

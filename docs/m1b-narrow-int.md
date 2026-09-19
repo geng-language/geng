@@ -354,7 +354,7 @@ What landed, by where it lives:
 
 | where | what |
 |---|---|
-| `Gren.Number`, `Parse.Number` | four `Suffix` constructors. `chompSuffix` tries a three-byte suffix and then a two-byte one, and no suffix is a prefix of another, so the order decides nothing |
+| `Gren.Number`, `Parse.Number` | *(the suffixes are retired by D359, `expr-annotation.md` §EA12; the parsers now recognize them only to refuse them)* four `Suffix` constructors. `chompSuffix` tries a three-byte suffix and then a two-byte one, and no suffix is a prefix of another, so the order decides nothing |
 | `compiler-common` `Compiler/Parse/Number.geng` | the same four tokens, and the end-of-number guard refuses a letter, a digit or `_`, which is `isDirtyEnd`'s set |
 | `Type.Class.members` | the four in `Num`, `Integral` and `Bits` |
 | `Compile.range` | D63's four ranges |

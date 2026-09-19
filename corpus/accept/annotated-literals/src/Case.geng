@@ -1,0 +1,159 @@
+module Case exposing (results)
+
+import Float32
+import Int64
+import UInt32
+import UInt64
+
+
+{-| A literal given its type by `(n : T)`, where no signature reaches it.
+
+These rows were `syntax.md` S5's suffixed literals, `42i64` and `1.5f32`, until
+D359 retired the suffix for D358's annotation (`docs/expr-annotation.md` §EA8,
+§EA12) and a script rewrote each one (§EA10). The suffix was a type ascription
+written on the literal (D154), so every row still asks what it asked, with the
+type written the new way, and `reject/number-suffix-retired` holds the old
+spelling to its error.
+
+  - **An annotation and a signature say the same thing.**
+    `(9223372036854775807 : Int64)` and a `9223372036854775807` under
+    `: Int64` are the same literal, so they render the same. What the
+    annotation buys is the positions a signature cannot reach: an argument,
+    an operand, an array element.
+
+  - **A literal pattern takes its width from the scrutinee** (D154). A pattern
+    takes no annotation (D358); until D154 `Can.PInt` was constrained to `Int`
+    outright, so `when (n : Int64) is 42 ->` was a TYPE MISMATCH.
+
+  - **`inspect` reads back as source.** R5 renders the sized widths as the
+    annotation that would type them (D360), so
+    `inspect (42 : Int64) == "(42 : Int64)"` and the string on the right is a
+    program.
+
+  - **A float annotation narrows at compile time.** `(0.1 : Float32)` is the
+    single-precision value, not the double `0.1` sitting in a `Float32`, which
+    is why its widened rendering is the long one.
+
+  - **`(1.5e10 : Float32)` keeps its exponent through the annotation.** As
+    `1.5e10f32` it was the row where §I17.1 found the two parsers disagreeing.
+
+  - **`0xFFf32` is a hex number.** `f`, `3` and `2` are all hex digits, so
+    `0xFFf32` is `0xFFF32`, the number it has always been; it was never a
+    suffix and it is not refused as one.
+
+`1.5e10` at `Float32` renders as `(15000000000.0 : Float32)`, R5's layout and
+the shortest decimal that reads back as that single, where the exact value it
+holds is `15000000512`. One row keeps the old route on purpose: "narrows at
+compile time" goes through `Float32.toFloat` and prints `0.10000000149011612`,
+because the narrowing is what that row is there to show.
+-}
+results : Array { name : String, value : String }
+results =
+    annotatedRows ++ hexRows ++ floatRows ++ patternRows
+
+
+annotatedRows : Array { name : String, value : String }
+annotatedRows =
+    [ { name = "Int64 maxValue, annotated", value = inspect (9223372036854775807 : Int64) }
+    , { name = "Int64 maxValue, under a signature", value = inspect maxInt64 }
+    , { name = "Int64 negative", value = inspect (-42 : Int64) }
+    , { name = "Int64 zero", value = inspect (0 : Int64) }
+    , { name = "UInt32 maxValue, annotated", value = inspect (4294967295 : UInt32) }
+    , { name = "UInt32 maxValue, under a signature", value = inspect maxUInt32 }
+    , { name = "UInt64 maxValue, annotated", value = inspect (18446744073709551615 : UInt64) }
+    , { name = "UInt64 zero", value = inspect (0 : UInt64) }
+    , { name = "a bare literal still defaults to Int", value = inspect 42 }
+    , { name = "UInt32 arithmetic with no signature anywhere", value = inspect ((4000000000 : UInt32) + (400000000 : UInt32)) }
+    , { name = "Int64 in an argument position", value = inspect (Int64.toInt (42 : Int64)) }
+    , { name = "Int64 in an array, each element annotated", value = inspect [ (1 : Int64), (2 : Int64), (3 : Int64) ] }
+    ]
+
+
+hexRows : Array { name : String, value : String }
+hexRows =
+    [ { name = "hex UInt32", value = inspect (0xFF : UInt32) }
+    , { name = "hex Int64", value = inspect (0xABCDEF : Int64) }
+    , { name = "hex UInt64 mask", value = inspect (0xFFFFFFFFFFFFFFFF : UInt64) }
+    -- Written in lower case on purpose: `geng fmt` upper-cases a hex
+    -- literal's digits, so this row comes back as `0xFFF32` -- which is the
+    -- finding, made visible by the formatter rather than argued about.
+    , { name = "0xFFf32 is the hex number 0xFFF32", value = inspect 0xFFf32 }
+    ]
+
+
+floatRows : Array { name : String, value : String }
+floatRows =
+    [ { name = "Float32 one and a half", value = inspect (1.5 : Float32) }
+    , { name = "Float32 from an integer literal", value = inspect (42 : Float32) }
+    , { name = "Float32 narrows at compile time", value = showFloat32 (0.1 : Float32) }
+    , { name = "Float32 with an exponent", value = inspect (1.5e10 : Float32) }
+    , { name = "Float32 negative", value = inspect (-2.25 : Float32) }
+    , { name = "a bare float literal still defaults to Float", value = inspect 0.1 }
+    ]
+
+
+{-| Literal patterns at a sized type, and one value no `Int` can hold.
+-}
+patternRows : Array { name : String, value : String }
+patternRows =
+    [ { name = "pattern, bare literal at Int64", value = classify (42 : Int64) }
+    , { name = "pattern, a second literal at Int64", value = classify (7 : Int64) }
+    , { name = "pattern, neither", value = classify (99 : Int64) }
+    , { name = "pattern, a UInt64 no Int can hold", value = mask (18446744073709551615 : UInt64) }
+    , { name = "pattern, the same width at zero", value = mask (0 : UInt64) }
+    , { name = "pattern, still Int where nothing says otherwise", value = classifyInt 42 }
+    ]
+
+
+maxInt64 : Int64
+maxInt64 =
+    9223372036854775807
+
+
+maxUInt32 : UInt32
+maxUInt32 =
+    4294967295
+
+
+classify : Int64 -> String
+classify n =
+    when n is
+        42 ->
+            "forty-two"
+
+        7 ->
+            "seven"
+
+        _ ->
+            "other"
+
+
+mask : UInt64 -> String
+mask n =
+    when n is
+        18446744073709551615 ->
+            "all ones"
+
+        0 ->
+            "zero"
+
+        _ ->
+            "something else"
+
+
+classifyInt : Int -> String
+classifyInt n =
+    when n is
+        42 ->
+            "forty-two"
+
+        _ ->
+            "other"
+
+
+{-| A `Float32` through the widening, which is exact, so what it prints is the
+single written out in full as the double it also is.
+-}
+showFloat32 : Float32 -> String
+showFloat32 f =
+    String.fromFloat (Float32.toFloat f)

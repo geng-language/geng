@@ -987,7 +987,8 @@ from a run.
       ***Step 5 is done*** (§I16 and §I18, D153 and D154, 2026-09-11). Both of
       D86's parsers carry a numeric literal exactly, at every value D2 admits,
       which is what had to stand in front of `42i64`; and both read `42i64`,
-      `42u32`, `42u64` and `1.5f32`. **D154 is that a suffix is a type
+      `42u32`, `42u64` and `1.5f32`. *(Superseded by D359, 2026-09-19: the suffix
+      is retired for `(42 : Int64)`, `expr-annotation.md` §EA12.)* **D154 is that a suffix is a type
       ascription written on the literal** — accepted wherever the annotation
       would be, on whatever the literal is written as, with the type checker
       rather than the grammar deciding whether the combination means anything.
@@ -4652,7 +4653,9 @@ four steps, each a checkpoint.
 - [x] **`inspect` as D360**, with `Inspect`'s two new methods.
       *§EA11, 2026-09-19: one new method, `inspectAnnotation`; a second one
       doubled a record's witness at every level of nesting.*
-- [ ] **Delete the suffix** (D359).
+- [x] **Delete the suffix** (D359).
+      *§EA12, 2026-09-19: refused by both parsers with an error naming the
+      annotation; no Core moved but for renamed row labels.*
 
 ### M2 — the BEAM survey
 
