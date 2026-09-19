@@ -1092,3 +1092,50 @@ the whole `fmt` gate passes with no Core moved, and §F14's sweep, with the new
 cases, is clean over 1,348 gaps, and the Haskell front end parses the glued
 outputs.
 
+## F17 · Where a dropped annotation goes after `if`, `when` or `let` — **DECIDED 2026-09-19** (D365)
+
+The last of §F14's layout questions. Every dropped annotation goes at `(`+4,
+and after the three expressions that always break open, that column is
+already taken: by the last branch's body after an `if`, so `2` over `: Int`
+read as annotating the branch, and by the branch patterns after a `when`, so
+`: Int` read as a third branch. After a `let` it sat past the body and read
+well enough.
+
+**D365 · After an `if`, `when` or `let` written directly as the annotated
+expression, the colon goes in the keyword's column**, where `else` and `in`
+already sit, as parts of the whole expression:
+
+```gren
+(if True then
+    1
+
+ else
+    2
+ : Int
+)
+
+
+(when x is
+    A ->
+        1
+
+    B ->
+        2
+ : Int
+)
+```
+
+`let` goes with the other two, one rule for the expressions that always break
+rather than two exceptions, though +4 was clear there. Everything else still
+drops at +4, including an expression that only contains one of the three (a
+record with an `if` field). The annotation is a `BodyBlock`, a new row with no
+step in, instead of an `IndentedBlock`, and the paren renderer's `when` arm
+takes it as it took the `IndentedBlock`. It holds as a call argument, inside a
+`let` body and in an array, and with D364's glued record.
+`ExpressionAnnotation/AnnotationDrops` is re-recorded with two more cases; no
+other pair moved, the whole `fmt` gate passes with no Core moved, §F14's sweep
+is clean over 1,443 gaps, and the Haskell front end parses the outputs.
+
+With this, §F14's three layout questions are decided. What is still open there
+is the parenthesized type in an instance head and the sweep as a gate.
+

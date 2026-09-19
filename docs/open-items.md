@@ -4689,10 +4689,9 @@ sweep itself is not a gate.
       broken signature's type. *D364, `m1a-fmt.md` §F16: a type that starts
       with a record is glued to the colon, `: { x : Int`, with its rows under
       the `{`.*
-- [ ] **A dropped annotation after an `if` or `let`** puts `: Int` at `(`+4,
-      the same column as the last branch's body. Aligning it with the
-      expression's first column is the other choice. Pinned by
-      `ExpressionAnnotation/AnnotationDrops`.
+- [x] **A dropped annotation after an `if` or `let`** puts `: Int` at `(`+4,
+      the same column as the last branch's body. *D365, `m1a-fmt.md` §F17:
+      after an `if`, `when` or `let` it goes in the keyword's column.*
 - [ ] **The comment sweep is not a gate.** `fuzz-idempotency.py` and the other
       python gates drive the stock-built CLI, which reads none of Geng's
       syntax, so nothing re-runs §F14's sweep. Either they learn to drive
