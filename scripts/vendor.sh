@@ -62,7 +62,10 @@ while IFS=$'\t' read -r slug commit backup; do
     # use: ssh, not https. A `gren-lang/*` fork's origin is upstream and is
     # only ever fetched — https is right there, and the pushable remote is the
     # backup in the third column.
-    if [ "$owner" = "gren-lang" ]; then
+    # A fork is a `gren-lang` repository, or any other row with a backup
+    # column: someone else's project, whose `geng` lives in Gilbert's fork of it
+    # (`blaix/gren-effectful-tests` is the first that is not `gren-lang`'s).
+    if [ "$owner" = "gren-lang" ] || [ -n "$backup" ]; then
         origin_url="https://github.com/$owner/$repo.git"
     else
         origin_url="git@github.com:$owner/$repo.git"
@@ -77,7 +80,7 @@ while IFS=$'\t' read -r slug commit backup; do
     # An https origin on a repo the user owns cannot be pushed to; correct it
     # in place rather than only on a fresh clone, since these checkouts predate
     # the rule. A fork's origin is left exactly as it was found.
-    if [ "$owner" != "gren-lang" ] \
+    if [ "$owner" != "gren-lang" ] && [ -z "$backup" ] \
         && [ "$(git -C "$dir" remote get-url origin)" != "$origin_url" ]; then
         echo "==> $slug: origin -> $origin_url"
         git -C "$dir" remote set-url origin "$origin_url"

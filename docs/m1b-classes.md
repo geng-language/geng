@@ -6289,9 +6289,8 @@ Gates: in `m1b-test.md` §TS8.6, with the rest of that checkpoint.
 
 ## G54 · D353: an applied instance's witness fixes its caller's variables — **DONE, 2026-09-18**
 
-A build of `github.com/blaix/gren-effectful-tests`' example, the program in
-`vendor/blaix/gren-effectful-tests` that `packages/effectful-tests` was ported
-from (`m1b-test.md` §TS10), passed type checking and then grew until the kernel
+A build of `github.com/blaix/gren-effectful-tests`' example, in the
+`vendor/blaix/gren-effectful-tests` fork (`m1b-test.md` §TS10.7), passed type checking and then grew until the kernel
 killed it at 52.7 GB resident. It was a loop in `Core.Pass.Specialize`, which
 D351 (§G53) opened, and it reached through nothing but the test package:
 

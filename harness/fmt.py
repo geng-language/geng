@@ -127,7 +127,7 @@ PACKAGE_SRCS = {
     "crypto": "packages/crypto/src",
     "protobuf": "packages/protobuf/src",
     "core-wire": "packages/core-wire/src",
-    "effectful-tests": "packages/effectful-tests/src",
+    "effectful-tests": "vendor/blaix/gren-effectful-tests/src",
     "gren-argparse": "vendor/gilramir/gren-argparse/src",
     "gren-bignum": "vendor/gilramir/gren-bignum/src",
     "gren-civil-time": "vendor/gilramir/gren-civil-time/src",

@@ -147,6 +147,11 @@ SUITES = [
         [Run("Main", {"passed": 1022, "failed": 0})],
     ),
     Suite(
+        "effectful-tests",
+        "vendor/blaix/gren-effectful-tests/example",
+        [Run("Main", {"passed": 7, "failed": 0})],
+    ),
+    Suite(
         "argparse",
         "vendor/gilramir/gren-argparse/tests",
         [Run("Main", {"passed": 136, "failed": 0})],

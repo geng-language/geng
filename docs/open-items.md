@@ -4396,6 +4396,17 @@ referenced rather than repeated.
       `core/integration_tests` and `gren-argparse`'s suite are ported too, on
       `blaix/gren-effectful-tests` ported into `packages/` (§TS10). What stays
       stock is `gren-format` and `gren-format-lib`'s runner, by D323.*
+      *2026-09-18: the effectful port moved to a `vendor/` fork,
+      `vendor/blaix/gren-effectful-tests`, whose example is a suite (D354,
+      `m1b-test.md` §TS10.7).*
+- [ ] **`blaix/gren-effectful-tests` 7.0.** The fork is on 6.0.0, which
+      `core/integration_tests` and `gren-argparse/tests` name. Upstream's 7.0.0
+      (2026-07-17) makes `run` take a `Config` from an `Init`-based
+      `initialize`, which D271 removed, adds `Test.Runner.Browser` over a
+      WebDriver with a new dependency (`blaix/gren-base64`), drops `fuzz2` and
+      `fuzz3`, and has a `tests/` suite against a local server. Taking it means
+      porting `initialize` to a task, deciding whether the browser runner is
+      in scope, and moving both consumers (`m1b-test.md` §TS10.7).
 - [x] **The manifest and package identity** (D174 step 2, with step 3's
       file-extension decision). After `@extern`, because D50 derives `target`
       from it; before the package ports, so they are not ported twice. Two

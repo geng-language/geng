@@ -824,6 +824,10 @@ read with `Terminal.describe`, since a package may not mint a capability
 does; `Debug.toString` is `inspect`, so `await`, `awaitError` and the fuzz
 wrappers carry `Inspect` constraints.
 
+*Superseded by §TS10.7 (D354), 2026-09-18:* the port is a `vendor/` fork now,
+`vendor/blaix/gren-effectful-tests` on `geng`, and `await` and `awaitError` carry
+no constraint.
+
 `http-client` was ported first, before the package, with a thirty-line
 `Effectful` module of its own that prints a line per check, which its
 `node --test` script turns into a test each. It is left that way: the script
@@ -933,3 +937,50 @@ After both, `gates.py -g suites` passed 19 of 19 three runs out of three, and
 all ten gates passed in 1,459 s, `suites` 59 s of it alone. `run.py`: 909 pass,
 33 diverge, 114 skip, as at §TS8.6. `fmt.py` now reads `packages/effectful-tests`
 too. The other gates did not move.
+
+### TS10.7 · D354: `blaix/gren-effectful-tests` is a `vendor/` fork
+
+**D354: the port lives in `vendor/blaix/gren-effectful-tests` on a `geng` branch
+cut at 6.0.0 (`65b652a`), `packages/effectful-tests` is deleted, and its example
+is the package's own suite.** §TS10.1 put it in `packages/` so that it would be
+backed up without a GitHub fork, at the cost of `upstream-drift.sh` never
+seeing upstream; Gilbert chose the fork. `vendor-pins.tsv` names it with a
+backup column, which is what now marks a row as someone else's project forked
+rather than Gilbert's own: `vendor.sh` gives it an https `origin` and leaves it
+alone, `upstream-drift.sh` watches it, and `push.sh` pushes `geng` to the
+backup, as for a `gren-lang` fork.
+
+- **The backup does not exist yet.** `gh repo fork` from the sandbox is refused
+  (HTTP 403 on the token), so `gilramir/gren-effectful-tests` has to be forked
+  on GitHub by hand before `scripts/push.sh` can push `geng`; until then that
+  branch is on this machine only.
+- **Upstream's example is its test** (`just test` runs it), and it joins
+  `suites.py` as `effectful-tests`, 7 passed. Ported: a task `main` in place of
+  `Node.defineSimpleProgram` and `Init`, and nothing else. It was the program
+  that found D353 (`m1b-classes.md` §G54), through `fuzz2` and `fuzz3` at
+  `Fuzz.array`.
+- **`await` and `awaitError` are unconstrained again**, as upstream's are.
+  Upstream prints the failed task's error, or the unexpected success, with
+  `Debug.toString`, which D16 deleted with no replacement for a value of
+  unconstrained type (`classes.md`). §TS10.1's port asked for `Inspect` instead,
+  and the example does not compile that way: it awaits a `FileSystem.Error`,
+  which has no instance, and `Task.succeed "a"` and `Task.fail "failure"`,
+  whose other type nothing fixes. A test that fails now says "the task failed"
+  or "the task succeeded" without the value. Code written against upstream
+  compiles unchanged, and the two consumers lose a constraint, not gain one.
+  The `fuzz` wrappers keep theirs: `Test.fuzz` needs `Inspect` to show a
+  counterexample.
+- **Consumers**: `core/integration_tests` and `gren-argparse/tests` take it by
+  `[sources]` path from the vendor checkout; their counts, 1,022 and 136, did
+  not move. `fmt.py` reads the fork's `src`.
+- **Upstream past the pin** is seven commits, all recorded in
+  `upstream-seen.tsv`: two README fixes and a docstring fix the port had already
+  rewritten, and 7.0.0 to 7.0.2. 7.0.0 moves `run` onto a `Config` made by an
+  `Init`-based `initialize`, which D271 took away, adds `Test.Runner.Browser`
+  over a WebDriver with a dependency on `blaix/gren-base64`, and drops `fuzz2`
+  and `fuzz3`. Taking it is a port of its own, registered in `open-items.md`.
+
+
+Gates: 10 of 10 in 1,557 s on 2026-09-18, under a 40 GB cap: `suites` 21 of
+21, `effectful-tests` the new one at 7; `run.py` 914 pass, 33 diverge, 115 skip,
+as with D353 alone. No other gate moved.

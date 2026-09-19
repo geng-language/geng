@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # List what upstream has committed that the vendored forks have not taken.
 #
-# Every `gren-lang/*` checkout under `vendor/` is a `geng` branch cut from
+# Every forked checkout under `vendor/` (`gren-lang/*`, and any other row with a
+# backup column) is a `geng` branch cut from
 # upstream's `main`. The M1b close-out rewrites upstream's files as it goes
 # (kernel JavaScript becomes `src/Ext` files, `m1b-extern.md` §H16, §H17), and
 # a fix upstream makes to a file the fork has rewritten no longer merges: it has
@@ -53,9 +54,11 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-# The upstream checkouts are PINS' bare names; an owner/repo row is the user's
+# The upstream checkouts are PINS' bare names, which are `gren-lang`'s, and any
+# owner/repo row with a backup column, which is someone else's project forked
+# (`blaix/gren-effectful-tests`). An owner/repo row without one is the user's
 # own repository and has no upstream to drift from.
-mapfile -t all_repos < <(grep -v '^#' "$pins" | cut -f1 | grep -v '/')
+mapfile -t all_repos < <(grep -v '^#' "$pins" | awk -F'\t' '$1 !~ /\// || $3 != "" { print $1 }')
 if [ ${#repos[@]} -eq 0 ]; then
     repos=("${all_repos[@]}")
 fi
@@ -68,7 +71,10 @@ seen_note() {
 
 unseen_total=0
 for repo in "${repos[@]}"; do
-    dir="$root/vendor/gren-lang/$repo"
+    case "$repo" in
+        */*) dir="$root/vendor/$repo" ;;
+        *) dir="$root/vendor/gren-lang/$repo" ;;
+    esac
     if [ ! -d "$dir/.git" ]; then
         printf '== %s: no checkout at %s\n' "$repo" "$dir"
         continue
