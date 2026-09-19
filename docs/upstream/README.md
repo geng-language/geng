@@ -35,6 +35,7 @@ corpus entry changes colour on its own.
 | `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38) |
 | `compiler-common-type-head-column-one.md` | `gren-lang/compiler-common` | — | not yet filed |
+| `compiler-common-lambda-as-argument.md` | `gren-lang/compiler-common` | — | not yet filed |
 | `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152) |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154) |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |

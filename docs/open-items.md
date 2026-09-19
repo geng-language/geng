@@ -4700,14 +4700,18 @@ sweep itself is not a gate.
       syntax, so nothing re-runs §F14's sweep. *§F18: the CLI is built by the
       fork, the fuzzers generate Geng, and `harness/fmt-fuzz.py` is the
       eleventh gate.*
-- [ ] **The second parser applies a block term to an argument the first
+- [x] **The second parser applies a block term to an argument the first
       refuses.** A token pushed left of a `when` branch (a multi-line comment
       does it) becomes an argument of the whole `when` in `compiler-common`,
       where the Haskell grammar cannot apply a bare block. It is the half of
       upstream's `compiler-common#14` that D352 did not reach, and
       `idempotency-known-baseline.json` registers the findings it causes
       (§F18). The permissive direction, so `geng make` compiles no program
-      the formatter changes.
+      the formatter changes. *D366, `m1a-fmt.md` §F19: an `if`, `when`, `let`
+      or lambda is a whole expression or an operator's last operand, never a
+      term, as in the Haskell grammar. The six baseline entries are gone, and
+      a lambda accepted as an argument, the same rule, is reported upstream
+      (`docs/upstream/compiler-common-lambda-as-argument.md`, not yet filed).*
 
 ### M2 — the BEAM survey
 

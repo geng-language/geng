@@ -1234,3 +1234,82 @@ under `@derive`.
 11 of 11 gates, ten in 2,197 s and `suites` again once its expectations
 carried `keyword`: `run` 955 pass, 33 diverge, 122 skip; `fmt` moves no Core;
 `fmt-fuzz` passes its four fuzzers in 35 minutes beside the others.
+
+## F19 · The second parser applied a block to an argument — **FIXED 2026-09-19** (D366)
+
+§F18's re-recorded baseline held six findings labelled `compiler-common#14`, and
+open-items registered what they are: a multi-line comment spliced in front of a
+token pushes it left of a `when`'s branches, and `compiler-common` then reads
+the token as an argument applied to the whole `when`. `geng make` refuses the
+same file. D352 fixed where an argument may sit and did not reach this, because
+the fault is not a column. In the Haskell grammar an `if`, `when`, `let` or
+lambda is never a term (`Parse.Expression.expressionOpen`). It is the whole
+expression, or the last operand of an operator (`chompExprEnd`'s "final term"),
+and nothing reads on after it. `compiler-common`'s `parser` ran its
+argument-and-operator loop after any first term, blocks included, and after a
+block following an operator. So a token the block had refused, because it sat
+left of the block's own scope, came back as the block's argument whenever the
+enclosing scope would take it.
+
+Checked against `geng make` before anything was written down:
+
+| source | `geng make` | `compiler-common` before |
+|---|---|---|
+| a `when`, then `2` at column 4, left of its branches | SYNTAX PROBLEM | `(when …) 2` |
+| `myFunc 1 \b -> b + 1` | SYNTAX PROBLEM | `myFunc 1 (\b -> b + 1)` |
+| `1 + if x then 1 else 2` | compiles | the same |
+| `(if x then identity else identity) 2` | compiles | the same |
+
+The second row is the same rule met from the other side. `compiler-common` has
+the lambda among `term`'s alternatives, so a lambda can be an argument, and
+`-\b -> b` parses as well. Upstream's own suite pins `myFunc a \b -> b + 1` as a
+call with two arguments.
+
+**D366 · The second parser reads a block as the Haskell parser does: an `if`,
+`when`, `let` or lambda is a whole expression, or an operator's last operand,
+and never a term.** `blockParser` is the four. `parser` takes a block alone, or
+a term followed by the loop, and `rightOperand` ends the loop with `Done` when
+an operator's right side is a block. The lambda leaves `term`. On every source
+both parsers accept, the tree is the same as before: the loop only ever ran
+after a block on tokens the block had refused, and an accepted lambda was
+already an operand or a whole expression. The change only refuses.
+
+`compiler-common/tests`' `Test.Compiler.Parse.Indentation` gains nine tests, a
+token left of a `when`'s branches refused as an expression and left unread
+after a declaration, the same after an operator, an `if` and a lambda as an
+operator's last operand, an operator after the `if` going to its `else`, a
+parenthesized block taking an argument, and a lambda refused as an argument
+but taken in parentheses. Four fail on the old parser. Upstream's
+`function calls with lambda` goes, and the suite is 424.
+
+**The formatter's baseline loses its `#14` entries.** Each of the six probes is
+now refused by the parser, `Expected keyword 'else'` for the four where the
+`when` sits in a `then` branch, as `geng make` refuses them, and so falls in
+`fuzz-idempotency.py`'s "skipped (parser)" bucket. `known_upstream_issue`'s
+`#14` signal, a `call` whose function is a bare block, is deleted with them,
+since the fork's parser can no longer build that tree. `knownLimitations.md`
+says so under the comment-reached misparse. That section's own example, `not`
+followed by a comment run and `(isEmpty endpoint)`, now parses with the
+parenthesized term as `not`'s argument.
+
+**The lambda half is new upstream.** `#14` is about an argument's column, and
+its comments show `(\q -> fn one) two`. Nothing in the tracker has a lambda
+accepted as an argument. `docs/upstream/compiler-common-lambda-as-argument.md`
+reports it with a three-row table run against stock `gren` 0.6.6 and
+`compiler-common` 3.0.0. The proposed fix moves `function` from `term` to
+`parserNoArgs`, and was measured against 3.0.0: the table's `bare` row turns to
+`rejects`, and upstream's suite passes 280 and fails only the test that pins
+the old reading. Not yet filed.
+
+**A sweep must not share the CLI with the gate.** The whole-corpus
+`fuzz-idempotency.py` run, started beside `gates.py`, reported four fixtures
+non-idempotent that are clean when run alone. `fmt-fuzz.py` and the
+`format-cli` suite both rebuild `vendor/gilramir/gren-format/app` in place, and
+a probe that runs while the file is being written gets garbage back. One of the
+four came back with "0 skipped (parser)" where the clean run skips one. The
+sweep was stopped and run again alone: no unlabelled finding, the 38
+`compiler-common#35` entries all reproduced, none stale, in 1,753 s.
+
+11 of 11 gates in 2,202 s: `run` 955 pass, 33 diverge, 122 skip; `fmt` moves no
+Core; `fmt-fuzz` passes its four fuzzers; `suites` holds `compiler-common` at
+424.
