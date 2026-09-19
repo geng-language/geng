@@ -1051,3 +1051,44 @@ and `Classes/InstanceAuthorBreaks` are re-recorded; no other pair moved, and
 A parenthesized type broken inside an instance head still hangs, and is not a
 context; `open-items.md` has it.
 
+## F16 · A dropped annotation whose type starts with a record — **DECIDED 2026-09-19** (D364)
+
+The second of §F14's layout questions. A dropped `(e : T)` whose type starts
+with a record written across rows left the colon alone on its row, because
+after a `:` leaf the flow drops a record type below it, as a signature's
+`name :` does:
+
+```gren
+(identity
+    :
+        { x : Int
+        , y : Int
+        } -> { x : Int, y : Int }
+)
+```
+
+**D364 · A dropped annotation's type that starts with a record is glued to the
+colon, with the record's rows under its `{`.**
+
+```gren
+(identity
+    : { x : Int
+      , y : Int
+      } -> { x : Int, y : Int }
+)
+```
+
+The signature precedent does not carry over: a dropped annotation has already
+put its colon at the start of a row, as `|>` is, and an operator-first row
+carries its first operand. A row holding only `:` is a shape no other rule
+produces. The colon is a `PrefixGlue` with a new `PrefixAnnotationColon`
+kind, whose `B.prefix` pads the record's continuation rows by the prefix's
+width, which is what puts them under the `{`. It owns a same-row trailing
+comment, as a unary minus does, since only the `)` follows. A type that starts
+with a name is unchanged: `: Dict String` over a dropped record, by stock's
+rule for arguments. `ExpressionAnnotation/AnnotationDrops` gains a record
+alone, a record after a name and an extensible record; no other pair moved,
+the whole `fmt` gate passes with no Core moved, and §F14's sweep, with the new
+cases, is clean over 1,348 gaps, and the Haskell front end parses the glued
+outputs.
+

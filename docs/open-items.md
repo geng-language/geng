@@ -4684,10 +4684,11 @@ sweep itself is not a gate.
 - [ ] **A parenthesized type the author broke inside an instance head** hangs
       from where it starts, `instance Show (Pair` ⏎ `a` ⏎ `b` ⏎ `) where`, at a
       column no other rule produces. Pinned by `Classes/InstanceAuthorBreaks`.
-- [ ] **A dropped `(e : T)` whose type is written across rows** puts the colon
+- [x] **A dropped `(e : T)` whose type is written across rows** puts the colon
       on a row of its own, `:` ⏎ `{ x : Int` …, the way `name :` sits above a
-      broken signature's type. Gluing the type to the colon is the other
-      choice. Pinned by `ExpressionAnnotation/AnnotationDrops`.
+      broken signature's type. *D364, `m1a-fmt.md` §F16: a type that starts
+      with a record is glued to the colon, `: { x : Int`, with its rows under
+      the `{`.*
 - [ ] **A dropped annotation after an `if` or `let`** puts `: Int` at `(`+4,
       the same column as the last branch's body. Aligning it with the
       expression's first column is the other choice. Pinned by

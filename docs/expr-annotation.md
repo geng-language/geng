@@ -547,6 +547,8 @@ look through it. `gren-coverage-node`'s two walkers do too.
 expression's row only when all of `e : T` was written on one row. A type or
 an expression written across rows, and an `if`, `when` or `let`, drop the type
 too, because the inline layout did not survive its own reparse.
+*And by D364* (`m1a-fmt.md` §F16): a dropped annotation's type that starts
+with a record is glued to the colon, `: { x : Int`, not dropped below it.
 
 **The corpus.** `accept/expression-annotation` has 18 rows:
 
