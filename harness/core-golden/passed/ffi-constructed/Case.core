@@ -22,6 +22,8 @@ derived instance Basics.Ord Case.Entry
 derived instance Inspect.Inspect Case.Entry
   inspect =
     Case.$i$Inspect$Entry$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Entry$inspectAnnotation
 
 
 extern pure lookupWith : ((String.String, Basics.Int64 -> entry), (String.String -> entry), String.String -> entry)
@@ -161,11 +163,18 @@ $i$Inspect$Entry$inspect =
 
 
 
-$i$Inspect$Entry : { inspect : (Case.Entry -> String.String) }
+$i$Inspect$Entry$inspectAnnotation : (Inspect.Proxy Case.Entry -> Maybe.Maybe String.String)
+$i$Inspect$Entry$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Entry : { inspect : (Case.Entry -> String.String), inspectAnnotation : (Inspect.Proxy Case.Entry -> Maybe.Maybe String.String) }
 $i$Inspect$Entry =
   record
     .inspect =
       Case.$i$Inspect$Entry$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Entry$inspectAnnotation
 
 $i$Ord$Entry$compare : (Case.Entry, Case.Entry -> Basics.Order)
 $i$Ord$Entry$compare =

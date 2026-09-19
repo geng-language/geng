@@ -42,14 +42,20 @@ derived instance Basics.Ord Edges.Level
 derived instance Inspect.Inspect Edges.Every
   inspect =
     Edges.$i$Inspect$Every$inspect
+  inspectAnnotation =
+    Edges.$i$Inspect$Every$inspectAnnotation
 
 derived instance Inspect.Inspect Edges.Every_Choice
   inspect =
     Edges.$i$Inspect$Every_Choice$inspect
+  inspectAnnotation =
+    Edges.$i$Inspect$Every_Choice$inspectAnnotation
 
 derived instance Inspect.Inspect Edges.Level
   inspect =
     Edges.$i$Inspect$Level$inspect
+  inspectAnnotation =
+    Edges.$i$Inspect$Level$inspectAnnotation
 
 
 $i$Eq$Level$eq : (Edges.Level, Edges.Level -> Basics.Bool)
@@ -360,6 +366,16 @@ $i$Eq$Every_Choice$eq =
 
 
 
+$i$Inspect$Every$inspectAnnotation : (Inspect.Proxy Edges.Every -> Maybe.Maybe String.String)
+$i$Inspect$Every$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Every_Choice$inspectAnnotation : (Inspect.Proxy Edges.Every_Choice -> Maybe.Maybe String.String)
+$i$Inspect$Every_Choice$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
 $i$Inspect$Level$inspect : (Edges.Level -> String.String)
 $i$Inspect$Level$inspect =
   \$0 ->
@@ -388,17 +404,26 @@ $i$Inspect$Level$inspect =
                 $c0
 
 
-$i$Inspect$Level : { inspect : (Edges.Level -> String.String) }
+$i$Inspect$Level$inspectAnnotation : (Inspect.Proxy Edges.Level -> Maybe.Maybe String.String)
+$i$Inspect$Level$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Level : { inspect : (Edges.Level -> String.String), inspectAnnotation : (Inspect.Proxy Edges.Level -> Maybe.Maybe String.String) }
 $i$Inspect$Level =
   record
     .inspect =
       Edges.$i$Inspect$Level$inspect
+    .inspectAnnotation =
+      Edges.$i$Inspect$Level$inspectAnnotation
 
-rec $i$Inspect$Every : { inspect : (Edges.Every -> String.String) }
+rec $i$Inspect$Every : { inspect : (Edges.Every -> String.String), inspectAnnotation : (Inspect.Proxy Edges.Every -> Maybe.Maybe String.String) }
 $i$Inspect$Every =
   record
     .inspect =
       Edges.$i$Inspect$Every$inspect
+    .inspectAnnotation =
+      Edges.$i$Inspect$Every$inspectAnnotation
 
 rec $i$Inspect$Every$inspect : (Edges.Every -> String.String)
 $i$Inspect$Every$inspect =
@@ -570,11 +595,13 @@ $i$Inspect$Every$inspect =
                           $c0
 
 
-rec $i$Inspect$Every_Choice : { inspect : (Edges.Every_Choice -> String.String) }
+rec $i$Inspect$Every_Choice : { inspect : (Edges.Every_Choice -> String.String), inspectAnnotation : (Inspect.Proxy Edges.Every_Choice -> Maybe.Maybe String.String) }
 $i$Inspect$Every_Choice =
   record
     .inspect =
       Edges.$i$Inspect$Every_Choice$inspect
+    .inspectAnnotation =
+      Edges.$i$Inspect$Every_Choice$inspectAnnotation
 
 rec $i$Inspect$Every_Choice$inspect : (Edges.Every_Choice -> String.String)
 $i$Inspect$Every_Choice$inspect =

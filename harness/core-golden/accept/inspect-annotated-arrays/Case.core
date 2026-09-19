@@ -1,0 +1,473 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Field
+  | 0 Case.Varint Basics.UInt64
+  | 1 Case.Named { tag : Basics.UInt8, weight : Basics.Float32 }
+
+
+derived instance Basics.Eq Case.Field
+  eq =
+    Case.$i$Eq$Field$eq
+
+derived instance Basics.Ord Case.Field
+  compare =
+    Case.$i$Ord$Field$compare
+
+derived instance Inspect.Inspect Case.Field
+  inspect =
+    Case.$i$Inspect$Field$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Field$inspectAnnotation
+
+
+$i$Eq$Field$eq : (Case.Field, Case.Field -> Basics.Bool)
+$i$Eq$Field$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Varint#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Varint#0 $r0) ->
+            app
+              Basics.$i$Eq$UInt64$eq
+              $l0
+              $r0
+          _ ->
+            Basics.False#1
+
+      (Case.Named#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Named#1 $r0) ->
+            case
+              app
+                Basics.$i$Eq$UInt8$eq
+                access .tag
+                  $l0
+                access .tag
+                  $r0
+            of
+              Basics.True#0 ->
+                app
+                  Basics.$i$Eq$Float32$eq
+                  access .weight
+                    $l0
+                  access .weight
+                    $r0
+              Basics.False#1 ->
+                Basics.False#1
+
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Field : { eq : (Case.Field, Case.Field -> Basics.Bool) }
+$i$Eq$Field =
+  record
+    .eq =
+      Case.$i$Eq$Field$eq
+
+$i$Inspect$Field$inspect : (Case.Field -> String.String)
+$i$Inspect$Field$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Varint#0 $c0) ->
+        app
+          Inspect.ctor
+          "Varint"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.$i$Inspect$UInt64$inspect
+                $c0
+      (Case.Named#1 $c0) ->
+        app
+          Inspect.ctor
+          "Named"
+          array
+            app
+              Inspect.arg
+              app
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "tag"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$UInt8$inspect
+                        access .tag
+                          $c0
+                  record
+                    .name =
+                      "weight"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$Float32$inspect
+                        access .weight
+                          $c0
+
+
+$i$Inspect$Field$inspectAnnotation : (Inspect.Proxy Case.Field -> Maybe.Maybe String.String)
+$i$Inspect$Field$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Field : { inspect : (Case.Field -> String.String), inspectAnnotation : (Inspect.Proxy Case.Field -> Maybe.Maybe String.String) }
+$i$Inspect$Field =
+  record
+    .inspect =
+      Case.$i$Inspect$Field$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Field$inspectAnnotation
+
+$i$Ord$Field$compare : (Case.Field, Case.Field -> Basics.Order)
+$i$Ord$Field$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Varint#0 $l0) ->
+        case
+          $1
+        of
+          (Case.Varint#0 $r0) ->
+            app
+              Basics.$i$Ord$UInt64$compare
+              $l0
+              $r0
+          _ ->
+            Basics.LT#0
+
+      (Case.Named#1 $l0) ->
+        case
+          $1
+        of
+          (Case.Named#1 $r0) ->
+            case
+              app
+                Basics.$i$Ord$UInt8$compare
+                access .tag
+                  $l0
+                access .tag
+                  $r0
+            of
+              Basics.EQ#1 ->
+                app
+                  Basics.$i$Ord$Float32$compare
+                  access .weight
+                    $l0
+                  access .weight
+                    $r0
+              $o ->
+                $o
+
+          (Case.Varint#0 $_0) ->
+            Basics.GT#2
+
+
+
+$i$Ord$Field : { compare : (Case.Field, Case.Field -> Basics.Order) }
+$i$Ord$Field =
+  record
+    .compare =
+      Case.$i$Ord$Field$compare
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "an array of UInt8"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$UInt8
+          array
+            1i32
+            2i32
+            3i32
+    record
+      .name =
+        "nested, with an empty inner array"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Array
+              Inspect.$i$Inspect$UInt8
+          array
+            array
+            array
+              1i32
+              2i32
+            array
+              3i32
+    record
+      .name =
+        "three deep"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Array
+              witapp
+                Inspect.$i$Inspect$Array
+                Inspect.$i$Inspect$Float32
+          array
+            array
+              array
+                0.5f32
+    record
+      .name =
+        "an empty array of Int64"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int64
+          array
+    record
+      .name =
+        "an array of empty arrays"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Array
+              Inspect.$i$Inspect$Int16
+          array
+            array
+            array
+    record
+      .name =
+        "negative and extreme"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int8
+          array
+            -128i32
+            127i32
+    record
+      .name =
+        "an array of Int"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Int
+          array
+            1i32
+            2i32
+            3i32
+    record
+      .name =
+        "an array of arrays of Int"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Array
+              Inspect.$i$Inspect$Int
+          array
+            array
+              1i32
+            array
+    record
+      .name =
+        "an array of Maybe"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            witapp
+              Inspect.$i$Inspect$Maybe
+              Inspect.$i$Inspect$UInt8
+          array
+            Maybe.Just#0
+              1i32
+            Maybe.Nothing#1
+    record
+      .name =
+        "a Maybe of an array"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Maybe$inspect
+            witapp
+              Inspect.$i$Inspect$Array
+              Inspect.$i$Inspect$UInt32
+          Maybe.Just#0
+            array
+              1u32
+    record
+      .name =
+        "an array of records"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "a"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int64
+                            access .a
+                              $el
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
+          array
+            record
+              .a =
+                1i64
+            record
+              .a =
+                2i64
+    record
+      .name =
+        "a record holding an array"
+      .value =
+        app
+          access .inspect
+            record
+              .inspect =
+                \$el ->
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "bytes"
+                        .value =
+                          app
+                            access .inspect
+                              witapp
+                                Inspect.$i$Inspect$Array
+                                Inspect.$i$Inspect$UInt8
+                            access .bytes
+                              $el
+                      record
+                        .name =
+                          "count"
+                        .value =
+                          app
+                            access .inspect
+                              Inspect.$i$Inspect$Int
+                            access .count
+                              $el
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
+          record
+            .bytes =
+              array
+                7i32
+                8i32
+            .count =
+              2i32
+    record
+      .name =
+        "a custom type"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Case.$i$Inspect$Field
+          array
+            Case.Varint#0
+              5u64
+            Case.Named#1
+              record
+                .tag =
+                  1i32
+                .weight =
+                  0.25f32
+    record
+      .name =
+        "a Set"
+      .value =
+        app
+          witapp
+            Set.$i$Inspect$Set$inspect
+            Inspect.$i$Inspect$UInt16
+          app
+            witapp
+              Set.fromArray
+              Basics.$i$Ord$UInt16
+            array
+              3i32
+              1i32
+              2i32
+    record
+      .name =
+        "a Dict"
+      .value =
+        app
+          witapp
+            Dict.$i$Inspect$Dict$inspect
+            Inspect.$i$Inspect$UInt32
+            Inspect.$i$Inspect$Int64
+          app
+            witapp
+              Dict.singleton
+              Basics.$i$Ord$UInt32
+            1u32
+            2i64
+    record
+      .name =
+        "non-finite Float32"
+      .value =
+        app
+          witapp
+            Inspect.$i$Inspect$Array$inspect
+            Inspect.$i$Inspect$Float32
+          array
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              0.0f32
+              0.0f32
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              1.0f32
+              0.0f32
+            app
+              Basics.$i$Fractional$Float32$fdiv
+              app
+                Basics.$i$Num$Float32$negate
+                1.0f32
+              0.0f32
+            app
+              Basics.$i$Num$Float32$negate
+              0.0f32
+            1.5f32
+

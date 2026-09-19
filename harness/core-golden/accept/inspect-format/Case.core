@@ -26,10 +26,14 @@ derived instance Basics.Ord Case.Tree
 derived instance Inspect.Inspect Case.Shape
   inspect =
     Case.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Shape$inspectAnnotation
 
 derived instance Inspect.Inspect Case.Tree
   inspect =
     Case.$i$Inspect$Tree$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Tree$inspectAnnotation
 
 
 $i$Eq$Tree$eq : (Case.Tree, Case.Tree -> Basics.Bool)
@@ -106,11 +110,18 @@ $i$Inspect$Shape$inspect =
                           $c0
 
 
-$i$Inspect$Shape : { inspect : (Case.Shape -> String.String) }
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Shape : { inspect : (Case.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String) }
 $i$Inspect$Shape =
   record
     .inspect =
       Case.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Shape$inspectAnnotation
 
 $i$Inspect$Tree$inspect : (Case.Tree -> String.String)
 $i$Inspect$Tree$inspect =
@@ -135,11 +146,18 @@ $i$Inspect$Tree$inspect =
                 $c0
 
 
-$i$Inspect$Tree : { inspect : (Case.Tree -> String.String) }
+$i$Inspect$Tree$inspectAnnotation : (Inspect.Proxy Case.Tree -> Maybe.Maybe String.String)
+$i$Inspect$Tree$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Tree : { inspect : (Case.Tree -> String.String), inspectAnnotation : (Inspect.Proxy Case.Tree -> Maybe.Maybe String.String) }
 $i$Inspect$Tree =
   record
     .inspect =
       Case.$i$Inspect$Tree$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Tree$inspectAnnotation
 
 $i$Ord$Tree$compare : (Case.Tree, Case.Tree -> Basics.Order)
 $i$Ord$Tree$compare =
@@ -500,6 +518,9 @@ d	e"
                               Inspect.$i$Inspect$Int
                             access .y
                               $el
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
           record
             .x =
               1i32
@@ -517,6 +538,9 @@ d	e"
                   app
                     Inspect.record
                     array
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
           record
     record
       .name =
@@ -548,6 +572,9 @@ d	e"
                               Inspect.$i$Inspect$Int
                             access .size
                               $el
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
           record
             .name =
               "a"
@@ -794,6 +821,9 @@ d	e"
                               Inspect.$i$Inspect$Int
                             access .x
                               $el
+              .inspectAnnotation =
+                \$el ->
+                  Inspect.none
           Maybe.Just#0
             record
               .x =

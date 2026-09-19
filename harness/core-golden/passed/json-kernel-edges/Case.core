@@ -21,6 +21,8 @@ derived instance Basics.Ord Case.Tree
 derived instance Inspect.Inspect Case.Tree
   inspect =
     Case.$i$Inspect$Tree$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Tree$inspectAnnotation
 
 
 rec $i$Eq$Tree : { eq : (Case.Tree, Case.Tree -> Basics.Bool) }
@@ -47,11 +49,18 @@ $i$Eq$Tree$eq =
 
 
 
-rec $i$Inspect$Tree : { inspect : (Case.Tree -> String.String) }
+$i$Inspect$Tree$inspectAnnotation : (Inspect.Proxy Case.Tree -> Maybe.Maybe String.String)
+$i$Inspect$Tree$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+rec $i$Inspect$Tree : { inspect : (Case.Tree -> String.String), inspectAnnotation : (Inspect.Proxy Case.Tree -> Maybe.Maybe String.String) }
 $i$Inspect$Tree =
   record
     .inspect =
       Case.$i$Inspect$Tree$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Tree$inspectAnnotation
 
 rec $i$Inspect$Tree$inspect : (Case.Tree -> String.String)
 $i$Inspect$Tree$inspect =

@@ -5,16 +5,16 @@ decode the sample's bytes = True
 canonical, the sample's bytes = True
 encode a child in the oneof and one in the repeated field = Bytes [50, 3, 10, 1, 99, 98, 3, 10, 1, 100]
 decode them = True
-unknown varint, fixed32 and bytes = Ok [Field { number = 100, value = Varint 5u64 }, Field { number = 101, value = Fixed32 1u32 }, Field { number = 102, value = Delimited (Bytes [7, 8]) }]
+unknown varint, fixed32 and bytes = Ok [Field { number = 100, value = Varint (5 : UInt64) }, Field { number = 101, value = Fixed32 (1 : UInt32) }, Field { number = 102, value = Delimited (Bytes [7, 8]) }]
 unknown fields, written back = Ok (Bytes [10, 1, 97, 160, 6, 5, 173, 6, 1, 0, 0, 0, 178, 6, 2, 7, 8])
 an unknown field first is written last = Ok (Bytes [10, 1, 97, 160, 6, 5])
-a string field sent as a varint = Ok [Field { number = 1, value = Varint 5u64 }]
+a string field sent as a varint = Ok [Field { number = 1, value = Varint (5 : UInt64) }]
 a string field sent as a varint, written back = Ok (Bytes [8, 5])
 an enum number the schema does not name = Ok (Color_Unrecognized 7)
 an enum number the schema does not name, written back = Ok (Bytes [16, 7])
 a negative enum number = Ok (Color_Unrecognized -1)
 a negative enum number, written back = Ok (Bytes [16, 255, 255, 255, 255, 255, 255, 255, 255, 255, 1])
-a group = Ok [Field { number = 200, value = Group [Field { number = 1, value = Varint 1u64 }] }]
+a group = Ok [Field { number = 200, value = Group [Field { number = 1, value = Varint (1 : UInt64) }] }]
 a group, written back = Ok (Bytes [195, 12, 8, 1, 196, 12])
 a string twice: the last wins = Ok "b"
 a message twice: merged = Ok (Just (Shape_Point { unknown_fields = [], x = -1, y = 1 }))

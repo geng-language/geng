@@ -22,6 +22,8 @@ derived instance Basics.Ord Case.Chain
 derived instance Inspect.Inspect Case.Chain
   inspect =
     Case.$i$Inspect$Chain$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Chain$inspectAnnotation
 
 
 $i$Eq$Chain$eq : (Case.Chain, Case.Chain -> Basics.Bool)
@@ -112,11 +114,18 @@ $i$Inspect$Chain$inspect =
                           $c0
 
 
-$i$Inspect$Chain : { inspect : (Case.Chain -> String.String) }
+$i$Inspect$Chain$inspectAnnotation : (Inspect.Proxy Case.Chain -> Maybe.Maybe String.String)
+$i$Inspect$Chain$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Chain : { inspect : (Case.Chain -> String.String), inspectAnnotation : (Inspect.Proxy Case.Chain -> Maybe.Maybe String.String) }
 $i$Inspect$Chain =
   record
     .inspect =
       Case.$i$Inspect$Chain$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Chain$inspectAnnotation
 
 $i$Ord$Chain$compare : (Case.Chain, Case.Chain -> Basics.Order)
 $i$Ord$Chain$compare =

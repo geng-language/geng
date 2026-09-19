@@ -40,10 +40,14 @@ derived instance forall a. (Basics.Ord a) => Basics.Ord (Helper.Wrapped a)
 derived instance Inspect.Inspect Helper.Shape
   inspect =
     Helper.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Helper.$i$Inspect$Shape$inspectAnnotation
 
 derived instance forall a. (Inspect.Inspect a) => Inspect.Inspect (Helper.Wrapped a)
   inspect =
     Helper.$i$Inspect$Wrapped$inspect
+  inspectAnnotation =
+    Helper.$i$Inspect$Wrapped$inspectAnnotation
 
 
 rec $i$Eq$Shape : { eq : (Helper.Shape, Helper.Shape -> Basics.Bool) }
@@ -161,11 +165,18 @@ $i$Eq$Wrapped =
           Helper.$i$Eq$Wrapped$eq
           $w0
 
-rec $i$Inspect$Shape : { inspect : (Helper.Shape -> String.String) }
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Helper.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+rec $i$Inspect$Shape : { inspect : (Helper.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Helper.Shape -> Maybe.Maybe String.String) }
 $i$Inspect$Shape =
   record
     .inspect =
       Helper.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Helper.$i$Inspect$Shape$inspectAnnotation
 
 rec $i$Inspect$Shape$inspect : (Helper.Shape -> String.String)
 $i$Inspect$Shape$inspect =
@@ -253,13 +264,23 @@ $i$Inspect$Wrapped$inspect =
             array
 
 
-$i$Inspect$Wrapped : forall a. (Inspect.Inspect a) => { inspect : (Helper.Wrapped a -> String.String) }
+$i$Inspect$Wrapped$inspectAnnotation : forall a. (Inspect.Inspect a) => (Inspect.Proxy (Helper.Wrapped a) -> Maybe.Maybe String.String)
+$i$Inspect$Wrapped$inspectAnnotation =
+  \wit $w3 ->
+    \$0 ->
+      Inspect.none
+
+$i$Inspect$Wrapped : forall a. (Inspect.Inspect a) => { inspect : (Helper.Wrapped a -> String.String), inspectAnnotation : (Inspect.Proxy (Helper.Wrapped a) -> Maybe.Maybe String.String) }
 $i$Inspect$Wrapped =
   \wit $w0 ->
     record
       .inspect =
         witapp
           Helper.$i$Inspect$Wrapped$inspect
+          $w0
+      .inspectAnnotation =
+        witapp
+          Helper.$i$Inspect$Wrapped$inspectAnnotation
           $w0
 
 rec $i$Ord$Shape : { compare : (Helper.Shape, Helper.Shape -> Basics.Order) }

@@ -605,3 +605,67 @@ unchanged. 10 of 10 gates in 1,516 s.
 The rows' `name` strings and the comments that still say "suffixed" are left
 to step 4, when `accept/suffixed-literals` is retired and the names can say
 what their rows now test.
+
+---
+
+## EA11 · `inspect` writes annotations — D360, 2026-09-19
+
+Step 3 of §EA8. `inspect` at a sized type writes `(42 : Int64)`, sign inside,
+and an array of them `([1, 2, 3] : Array UInt8)`. `Int` and `Float` are
+unchanged, and so are `nan` and the infinities at `Float32` (D156).
+
+**`Inspect` gains one method, not the two §EA6's option (e) planned.**
+
+```
+class Inspect a where
+    inspect : a -> String
+    inspectAnnotation : Proxy a -> Maybe String
+```
+
+`inspectAnnotation` is the type-only method (e) described, under the name
+`Proxy` instead of `Witness`, since "witness" already names a class's method
+table everywhere in the fork. The eight sized types answer `Just` their name.
+`Array a` answers `Just ("Array " ++ …)` when `a` does, parenthesized by
+`Inspect.arg`. Everything else answers `Inspect.none`, the `Nothing` that a
+derived instance and a record's witness name instead of building a `Maybe`.
+`Array`'s `inspect` asks its own type. With an answer, it writes the array
+annotated and each element's `inspect` with that element's annotation taken off
+again (`unannotated`). What is left is the digits, the bare inner array, or a
+rendering that was never wrapped (`nan`, `[]`). An empty array is `[]` at any
+type.
+
+**The planned second method, a bare rendering, cost memory exponential in a
+record's depth.** A record has no instance, so its witness is written out at
+every use (§G38), and each method in it that renders the fields names each
+field's witness. With `inspect` and `inspectBare` both rendering, a field that
+is itself a record carried its witness twice, and `accept/record-witness-deep`,
+18 levels, grew to 2^18 copies. The compile passed 52 GB and was killed by the
+kernel. With one rendering method the witness is linear again: the other field,
+`inspectAnnotation`, is `\$el -> Inspect.none` and names nothing. Removing the
+annotation textually is safe because the only instances that answer `Just` are
+`core`'s nine, and each wraps exactly `(… : t)` with the `t` it answers.
+
+**What moved.** 21 accept cases' `expected.txt`, every one as D360 predicts. A
+script applied D360 to each old rendering independently of `core`'s code and
+matched each new output line for line. The two exceptions are not `inspect`
+output: `ffi-normalization`'s extern-check message and a `prim-coverage` string
+the program assembles from `inspect` calls. `accept/inspect-annotated-arrays`
+is new, with 16 rows: widths at three depths, empty arrays inside and alone, `Int`
+arrays unannotated, arrays inside `Maybe`, records and a custom type, `Set`,
+`Dict`, and non-finite `Float32`s in an annotated array. It passes on all five
+fork targets. `core-golden` moves in 93 files, and in every `.core` file the
+change is only the new method, as a table field, a derived binding
+(`$i$Inspect$T$inspectAnnotation`) or a record witness's
+`.inspectAnnotation = \$el -> Inspect.none`.
+`wire.py`'s eight malformed-file expectations quote the generated codec's
+error text, which `inspect` writes, so `NoSuchPrim 179u32` there becomes
+`NoSuchPrim (179 : UInt32)`. `harness/wire/SIZES.txt` counts 222 modules, up
+one for the new case, and 2,088,110 encoded bytes, up 46,973. 10 of 10 gates:
+nine together in 1,604 s, and then `wire` alone, with its expectations
+corrected, in 225 s. `run` gives 949 pass, 33 diverge, 122 skip, which is
+the new case's five passes and one skip; `suites` is 21 of 21, and `core`'s 805
+is unchanged.
+
+The row labels that still spell a suffix (`FF FF FF FF == 4294967295u32`) are
+the programs' own strings, not `inspect` output. They are left to step 4, with
+the comments.

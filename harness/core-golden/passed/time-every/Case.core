@@ -22,6 +22,8 @@ derived instance Basics.Ord Case.Tick
 derived instance Inspect.Inspect Case.Tick
   inspect =
     Case.$i$Inspect$Tick$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Tick$inspectAnnotation
 
 
 $i$Eq$Tick$eq : (Case.Tick, Case.Tick -> Basics.Bool)
@@ -120,11 +122,18 @@ $i$Inspect$Tick$inspect =
 
 
 
-$i$Inspect$Tick : { inspect : (Case.Tick -> String.String) }
+$i$Inspect$Tick$inspectAnnotation : (Inspect.Proxy Case.Tick -> Maybe.Maybe String.String)
+$i$Inspect$Tick$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Tick : { inspect : (Case.Tick -> String.String), inspectAnnotation : (Inspect.Proxy Case.Tick -> Maybe.Maybe String.String) }
 $i$Inspect$Tick =
   record
     .inspect =
       Case.$i$Inspect$Tick$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Tick$inspectAnnotation
 
 $i$Ord$Tick$compare : (Case.Tick, Case.Tick -> Basics.Order)
 $i$Ord$Tick$compare =

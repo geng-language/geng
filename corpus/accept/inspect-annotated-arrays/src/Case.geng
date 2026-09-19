@@ -1,0 +1,56 @@
+module Case exposing (results)
+
+{-| D360: `inspect` writes a number of a sized type as the annotation that would
+type it, and an array of them once.
+
+`expr-annotation.md` §EA11. Every rendering here reads back as source, which is
+the round trip S5 asks of `inspect`.
+
+  - **An array whose element type has a width is annotated once**, at the
+    outermost array whose type has one, and everything inside is bare. The
+    width is read from the type, so an empty inner array does not stop the
+    outer one from being annotated.
+
+  - **An empty array is `[]`** whatever its type: there is no number in it to
+    misread.
+
+  - **A record, a custom type and a `Maybe` are not annotated as a whole**: a
+    type's name does not say its fields' widths, so each number inside is
+    annotated where it sits.
+
+  - **A `Set` renders its members through `Array`**, so it gets the array's
+    rule; a `Dict`'s keys and values are annotated one by one.
+
+  - **`nan` and the infinities are never annotated** (D156): they are not
+    literals at any width.
+
+-}
+
+import Dict
+import Set
+
+
+type Field
+    = Varint UInt64
+    | Named { tag : UInt8, weight : Float32 }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "an array of UInt8", value = inspect ([ 1, 2, 3 ] : Array UInt8) }
+    , { name = "nested, with an empty inner array", value = inspect ([ [], [ 1, 2 ], [ 3 ] ] : Array (Array UInt8)) }
+    , { name = "three deep", value = inspect ([ [ [ 0.5 ] ] ] : Array (Array (Array Float32))) }
+    , { name = "an empty array of Int64", value = inspect ([] : Array Int64) }
+    , { name = "an array of empty arrays", value = inspect ([ [], [] ] : Array (Array Int16)) }
+    , { name = "negative and extreme", value = inspect ([ -128, 127 ] : Array Int8) }
+    , { name = "an array of Int", value = inspect [ 1, 2, 3 ] }
+    , { name = "an array of arrays of Int", value = inspect [ [ 1 ], [] ] }
+    , { name = "an array of Maybe", value = inspect ([ Just 1, Nothing ] : Array (Maybe UInt8)) }
+    , { name = "a Maybe of an array", value = inspect (Just ([ 1 ] : Array UInt32)) }
+    , { name = "an array of records", value = inspect ([ { a = 1 }, { a = 2 } ] : Array { a : Int64 }) }
+    , { name = "a record holding an array", value = inspect { bytes = ([ 7, 8 ] : Array UInt8), count = 2 } }
+    , { name = "a custom type", value = inspect [ Varint 5, Named { tag = 1, weight = 0.25 } ] }
+    , { name = "a Set", value = inspect (Set.fromArray ([ 3, 1, 2 ] : Array UInt16)) }
+    , { name = "a Dict", value = inspect (Dict.singleton (1 : UInt32) (2 : Int64)) }
+    , { name = "non-finite Float32", value = inspect ([ 0.0 / 0.0, 1.0 / 0.0, -1.0 / 0.0, -0.0, 1.5 ] : Array Float32) }
+    ]

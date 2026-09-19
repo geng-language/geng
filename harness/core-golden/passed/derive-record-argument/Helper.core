@@ -31,10 +31,14 @@ derived instance Basics.Ord Helper.Row
 derived instance Inspect.Inspect Helper.Piece
   inspect =
     Helper.$i$Inspect$Piece$inspect
+  inspectAnnotation =
+    Helper.$i$Inspect$Piece$inspectAnnotation
 
 derived instance Inspect.Inspect Helper.Row
   inspect =
     Helper.$i$Inspect$Row$inspect
+  inspectAnnotation =
+    Helper.$i$Inspect$Row$inspectAnnotation
 
 
 $i$Eq$Piece$eq : (Helper.Piece, Helper.Piece -> Basics.Bool)
@@ -225,11 +229,18 @@ $i$Inspect$Piece$inspect =
 
 
 
-$i$Inspect$Piece : { inspect : (Helper.Piece -> String.String) }
+$i$Inspect$Piece$inspectAnnotation : (Inspect.Proxy Helper.Piece -> Maybe.Maybe String.String)
+$i$Inspect$Piece$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Piece : { inspect : (Helper.Piece -> String.String), inspectAnnotation : (Inspect.Proxy Helper.Piece -> Maybe.Maybe String.String) }
 $i$Inspect$Piece =
   record
     .inspect =
       Helper.$i$Inspect$Piece$inspect
+    .inspectAnnotation =
+      Helper.$i$Inspect$Piece$inspectAnnotation
 
 $i$Inspect$Row$inspect : (Helper.Row -> String.String)
 $i$Inspect$Row$inspect =
@@ -269,11 +280,18 @@ $i$Inspect$Row$inspect =
 
 
 
-$i$Inspect$Row : { inspect : (Helper.Row -> String.String) }
+$i$Inspect$Row$inspectAnnotation : (Inspect.Proxy Helper.Row -> Maybe.Maybe String.String)
+$i$Inspect$Row$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Row : { inspect : (Helper.Row -> String.String), inspectAnnotation : (Inspect.Proxy Helper.Row -> Maybe.Maybe String.String) }
 $i$Inspect$Row =
   record
     .inspect =
       Helper.$i$Inspect$Row$inspect
+    .inspectAnnotation =
+      Helper.$i$Inspect$Row$inspectAnnotation
 
 $i$Ord$Piece$compare : (Helper.Piece, Helper.Piece -> Basics.Order)
 $i$Ord$Piece$compare =

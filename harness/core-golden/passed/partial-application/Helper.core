@@ -26,6 +26,8 @@ derived instance Basics.Ord Helper.Pair
 derived instance Inspect.Inspect Helper.Pair
   inspect =
     Helper.$i$Inspect$Pair$inspect
+  inspectAnnotation =
+    Helper.$i$Inspect$Pair$inspectAnnotation
 
 
 $i$Eq$Pair$eq : (Helper.Pair, Helper.Pair -> Basics.Bool)
@@ -104,11 +106,18 @@ $i$Inspect$Pair$inspect =
                           $c0
 
 
-$i$Inspect$Pair : { inspect : (Helper.Pair -> String.String) }
+$i$Inspect$Pair$inspectAnnotation : (Inspect.Proxy Helper.Pair -> Maybe.Maybe String.String)
+$i$Inspect$Pair$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Pair : { inspect : (Helper.Pair -> String.String), inspectAnnotation : (Inspect.Proxy Helper.Pair -> Maybe.Maybe String.String) }
 $i$Inspect$Pair =
   record
     .inspect =
       Helper.$i$Inspect$Pair$inspect
+    .inspectAnnotation =
+      Helper.$i$Inspect$Pair$inspectAnnotation
 
 $i$Ord$Pair$compare : (Helper.Pair, Helper.Pair -> Basics.Order)
 $i$Ord$Pair$compare =

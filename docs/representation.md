@@ -280,18 +280,23 @@ and multi-line values are worse in exactly the places `inspect` output lands.
 | type | rendering | notes |
 |---|---|---|
 | `Int` | `42`, `-42` | bare |
-| `Int64` | `42i64` | |
-| `UInt32` | `42u32` | |
-| `UInt64` | `42u64` | |
-| `Int8`, `UInt8`, `Int16`, `UInt16` | `42i8`, `42u8`, `42i16`, `42u16` | D342, D348 |
+| `Int64` | `(42 : Int64)` | D360; was `42i64` |
+| `UInt32` | `(42 : UInt32)` | D360 |
+| `UInt64` | `(42 : UInt64)` | D360 |
+| `Int8`, `UInt8`, `Int16`, `UInt16` | `(-128 : Int8)`, `(255 : UInt8)`, … | D342, D348, D360 |
 | `Float` | `1.5`, `1.0`, `-0.0` | bare; always a decimal point |
-| `Float32` | `1.5f32` | the shortest digits that round-trip as a *single*, which are not the double's: `inspect 0.1f32` is `0.1f32`, where the same value widened and printed as a `Float` is `0.10000000149011612`. Built 2026-09-11 (`m1b-ryu.md` §Y14) |
+| `Float32` | `(1.5 : Float32)` | the shortest digits that round-trip as a *single*, which are not the double's: `inspect (0.1 : Float32)` is `(0.1 : Float32)`, where the same value widened and printed as a `Float` is `0.10000000149011612`. Built 2026-09-11 (`m1b-ryu.md` §Y14) |
 | `Bool` | `True` / `False` | |
 | `Char` | `'a'`, `'\n'`, `'\u{1F600}'` | single quotes, same escapes as `String` |
 | `String` | `"hi\nthere"` | double quotes; escapes `\\`, `\"`, `\n`, `\r`, `\t`, and any other non-printable as `\u{XXXX}` with uppercase hex and no leading zeros |
 
-**Suffixes on the non-default numeric types only.** `Int` and `Float` print
-bare; the four others are suffixed. Debug output stays readable in the common
+**Annotations on the non-default numeric types only.** `Int` and `Float` print
+bare; the others are written as the annotation that would type them (D360,
+`expr-annotation.md` §EA8, which replaced the suffixes D359 retired). An array
+of them is annotated once, at the outermost array whose type has a width,
+`([[], [1, 2]] : Array (Array UInt8))`; in a record, a custom type or a `Maybe`
+each number is annotated where it sits, since a type's name does not say its
+fields' widths. Debug output stays readable in the common
 case, and a widened value is never mistaken for a narrow one — which matters
 most during the D2 migration itself, the single most likely early debugging
 session in the language.
@@ -307,8 +312,10 @@ Per A1 these exist on every backend, so they must render identically:
 `nan`, `infinity`, `-infinity`. `-0.0` renders as `-0.0`, distinct from `0.0`,
 even though A2 makes them compare equal.
 
-**At `Float32` the three take no suffix** — `nan`, not `nanf32` — while
-`-0.0f32` takes one. **D156**, 2026-09-11: the suffix rule above is this
+**At `Float32` the three are not annotated** — `nan`, not `(nan : Float32)`,
+and inside an annotated array they are written as they are — while
+`(-0.0 : Float32)` is. (D156 was written about suffixes; D360 keeps its rule for
+annotations, for the same reason.) **D156**, 2026-09-11: the suffix rule above is this
 section's rendering read back as a literal, and there is no literal for a
 non-finite value at any width, so a suffix on one would be three characters
 that no parser accepts and that name a width A1 gives the same value at
@@ -426,7 +433,7 @@ digits and not the single's. That row's oracle is exhaustiveness (§Y14.5).
 | constructor, no payload | `Nothing` |
 | constructor, with payload | `Just 1` |
 | nested constructor | parenthesized: `Just (Just 1)` |
-| `Array` | `[1, 2, 3]`, `[]` |
+| `Array` | `[1, 2, 3]`, `[]`; of a sized type, `([1, 2] : Array UInt8)`, and `[]` whatever its type (D360) |
 | abstract type | whatever its module's instance produces (`classes.md` §2.5); `Dict` renders `Dict { "a" = 1 }` and `Set` renders `Set [1, 2]`, replacing the `Gren/Kernel/Debug.js:90-107` special case with an ordinary instance; `Json.Encode.Value` renders its compact JSON text, `{"a":[1,null]}` (D218, `m1b-json.md` §O13) |
 | function | **no instance** — `inspect` on a function is a compile error |
 

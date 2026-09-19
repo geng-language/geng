@@ -24,6 +24,8 @@ derived instance Basics.Ord Case.Shape
 derived instance Inspect.Inspect Case.Shape
   inspect =
     Case.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Shape$inspectAnnotation
 
 
 rec $i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
@@ -101,11 +103,18 @@ $i$Eq$Shape$eq =
 
 
 
-rec $i$Inspect$Shape : { inspect : (Case.Shape -> String.String) }
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+rec $i$Inspect$Shape : { inspect : (Case.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String) }
 $i$Inspect$Shape =
   record
     .inspect =
       Case.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Shape$inspectAnnotation
 
 rec $i$Inspect$Shape$inspect : (Case.Shape -> String.String)
 $i$Inspect$Shape$inspect =

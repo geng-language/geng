@@ -18,6 +18,8 @@ derived instance Basics.Eq Case.Env
 derived instance Inspect.Inspect Case.Env
   inspect =
     Case.$i$Inspect$Env$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Env$inspectAnnotation
 
 
 $i$Eq$Env$eq : (Case.Env, Case.Env -> Basics.Bool)
@@ -84,11 +86,18 @@ $i$Inspect$Env$inspect =
                 $c0
 
 
-$i$Inspect$Env : { inspect : (Case.Env -> String.String) }
+$i$Inspect$Env$inspectAnnotation : (Inspect.Proxy Case.Env -> Maybe.Maybe String.String)
+$i$Inspect$Env$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Env : { inspect : (Case.Env -> String.String), inspectAnnotation : (Inspect.Proxy Case.Env -> Maybe.Maybe String.String) }
 $i$Inspect$Env =
   record
     .inspect =
       Case.$i$Inspect$Env$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Env$inspectAnnotation
 
 ascending : Dict.Dict Basics.Int String.String
 ascending =

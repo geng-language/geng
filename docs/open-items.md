@@ -4649,7 +4649,9 @@ four steps, each a checkpoint.
 - [x] **Rewrite the 215 suffixed literals** by script, never by hand, since 67
       of them compile to a different program with the suffix deleted (§EA1.3).
       *§EA10, 2026-09-19: no Core moved.*
-- [ ] **`inspect` as D360**, with `Inspect`'s two new methods.
+- [x] **`inspect` as D360**, with `Inspect`'s two new methods.
+      *§EA11, 2026-09-19: one new method, `inspectAnnotation`; a second one
+      doubled a record's witness at every level of nesting.*
 - [ ] **Delete the suffix** (D359).
 
 ### M2 — the BEAM survey

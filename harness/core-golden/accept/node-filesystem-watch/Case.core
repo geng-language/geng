@@ -22,6 +22,8 @@ derived instance Basics.Ord Case.Event
 derived instance Inspect.Inspect Case.Event
   inspect =
     Case.$i$Inspect$Event$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Event$inspectAnnotation
 
 
 $i$Eq$Event$eq : (Case.Event, Case.Event -> Basics.Bool)
@@ -90,11 +92,18 @@ $i$Inspect$Event$inspect =
                 $c0
 
 
-$i$Inspect$Event : { inspect : (Case.Event -> String.String) }
+$i$Inspect$Event$inspectAnnotation : (Inspect.Proxy Case.Event -> Maybe.Maybe String.String)
+$i$Inspect$Event$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Event : { inspect : (Case.Event -> String.String), inspectAnnotation : (Inspect.Proxy Case.Event -> Maybe.Maybe String.String) }
 $i$Inspect$Event =
   record
     .inspect =
       Case.$i$Inspect$Event$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Event$inspectAnnotation
 
 $i$Ord$Event$compare : (Case.Event, Case.Event -> Basics.Order)
 $i$Ord$Event$compare =

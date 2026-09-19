@@ -43,6 +43,8 @@ derived instance Basics.Ord Case.Shape
 derived instance Inspect.Inspect Case.Colour
   inspect =
     Case.$i$Inspect$Colour$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Colour$inspectAnnotation
 
 
 $i$Eq$Colour$eq : (Case.Colour, Case.Colour -> Basics.Bool)
@@ -212,11 +214,18 @@ $i$Inspect$Colour$inspect =
           array
 
 
-$i$Inspect$Colour : { inspect : (Case.Colour -> String.String) }
+$i$Inspect$Colour$inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String)
+$i$Inspect$Colour$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Colour : { inspect : (Case.Colour -> String.String), inspectAnnotation : (Inspect.Proxy Case.Colour -> Maybe.Maybe String.String) }
 $i$Inspect$Colour =
   record
     .inspect =
       Case.$i$Inspect$Colour$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Colour$inspectAnnotation
 
 $i$Ord$Colour$compare : (Case.Colour, Case.Colour -> Basics.Order)
 $i$Ord$Colour$compare =

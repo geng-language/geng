@@ -21,6 +21,8 @@ derived instance Basics.Ord Case.Local
 derived instance Inspect.Inspect Case.Local
   inspect =
     Case.$i$Inspect$Local$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Local$inspectAnnotation
 
 
 $i$Eq$Local$eq : (Case.Local, Case.Local -> Basics.Bool)
@@ -95,11 +97,18 @@ $i$Inspect$Local$inspect =
                           $c0
 
 
-$i$Inspect$Local : { inspect : (Case.Local -> String.String) }
+$i$Inspect$Local$inspectAnnotation : (Inspect.Proxy Case.Local -> Maybe.Maybe String.String)
+$i$Inspect$Local$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Local : { inspect : (Case.Local -> String.String), inspectAnnotation : (Inspect.Proxy Case.Local -> Maybe.Maybe String.String) }
 $i$Inspect$Local =
   record
     .inspect =
       Case.$i$Inspect$Local$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Local$inspectAnnotation
 
 $i$Ord$Local$compare : (Case.Local, Case.Local -> Basics.Order)
 $i$Ord$Local$compare =
