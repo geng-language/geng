@@ -999,3 +999,55 @@ is unchanged at 955 pass, 33 diverge, 122 skip.
 **What stays open** is registered in `open-items.md`, "The formatter and Geng's
 syntax": three layouts that are stable but that the author of the rules should
 choose, and a gate that re-runs the sweep.
+
+## F15 · A context across rows where the annotation cannot expand — **DECIDED 2026-09-19** (D363)
+
+The first of §F14's three layout questions (`open-items.md`). An instance
+head, a class method and a `let` annotation stay on one row, and a constraint
+list written across rows hung from where it started, which §G17.1 said the
+formatter does not produce:
+
+```gren
+instance ( Eq k
+         , Eq v
+         ) => Eq (Pair k v) where
+```
+
+The options were to flatten the list, to keep this and amend §G17.1, or to
+expand the whole annotation as the top level does. Flattening is the formatter
+deciding a break, which D62 rules out. Expanding puts every `->` on a row of
+its own in a class method or a `let` annotation, where stock flattens an
+author's broken `->` and that rule is not changing.
+
+**D363 · Where an annotation cannot expand, a context written across rows drops
+below the name at +4, and the rest of the annotation stays on its `)` row.**
+The list keeps the author's rows, and the rest of the annotation keeps its one
+row:
+
+```gren
+instance
+    ( Eq k
+    , Eq v
+    ) => Eq (Pair k v) where
+
+
+class Foldable t where
+    fold :
+        ( Eq a
+        , Ord a
+        ) => a -> t -> a
+```
+
+It is stock's rule for a record type written across rows in a `let`
+annotation (`k :` over `{ x : Int` … `} -> Int`), applied to a context, and it
+uses the same mechanism: `NodeClassify.isDroppingTypeBracket` is a record type
+or a context, and it is what the flow's drop, its glue exclusion and its
+comment pairing ask where they asked `isTypeRecordLiteral`. Stock's rules for
+records and `let` annotations do not move. The top level does not move
+either: a context there always opens its own segment, so it never follows a
+head, and a vertical one still expands the annotation. `Classes/ContextAcrossRows`
+and `Classes/InstanceAuthorBreaks` are re-recorded; no other pair moved, and
+§F14's sweep is clean. The Haskell front end parses the new instance head.
+A parenthesized type broken inside an instance head still hangs, and is not a
+context; `open-items.md` has it.
+

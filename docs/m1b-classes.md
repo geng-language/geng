@@ -780,6 +780,13 @@ constraint's parentheses are still dropped, two or more are still parenthesized,
 and a flat annotation still cannot carry a vertical list, because there is only
 one line to put it on.
 
+*Amended by D363* (`m1a-fmt.md` §F15, 2026-09-19). The last clause is true at
+the top level, where a vertical list expands the annotation. It was not true
+where an annotation cannot expand: an instance head, a class method and a
+`let` annotation hung a vertical list from where it started. There the list now
+drops below the name at +4 and the rest of the annotation stays on its `)` row,
+which is where a record type written across rows goes in a `let` annotation.
+
 ### G17.2 · A class body packs and an instance body spaces — D119
 
 ```gren

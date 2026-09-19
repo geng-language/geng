@@ -4671,16 +4671,19 @@ and the comment sweep behind them are clean. Three layouts are stable and
 pinned, but they are choices for the author of the rules, not bugs, and the
 sweep itself is not a gate.
 
-- [ ] **A constraint list written across rows where the annotation cannot
-      expand.** An instance head, a class method and a `let` annotation hang
+- [x] **A constraint list written across rows where the annotation cannot
+      expand.** *D363, `m1a-fmt.md` §F15: it drops below the name at +4 and
+      the rest of the annotation stays on its `)` row, as a record type does in
+      a `let` annotation. The parenthesized type below is still open.* An instance head, a class method and a `let` annotation hang
       it from where it starts, `instance ( Eq k` ⏎ `, Eq v` ⏎ `) => Eq (Pair
       k v) where`. `m1b-classes.md` §G17.1 says a flat annotation cannot
       carry a vertical list. So either the list flattens there (the formatter
       deciding a break, which D62 says it does not do), or the head expands as
       a top-level annotation does, or §G17.1 is amended to say this shape.
-      A parenthesized type the author broke inside an instance head hangs the
-      same way. Pinned by `Classes/ContextAcrossRows` and
-      `Classes/InstanceAuthorBreaks`.
+      Pinned by `Classes/ContextAcrossRows`.
+- [ ] **A parenthesized type the author broke inside an instance head** hangs
+      from where it starts, `instance Show (Pair` ⏎ `a` ⏎ `b` ⏎ `) where`, at a
+      column no other rule produces. Pinned by `Classes/InstanceAuthorBreaks`.
 - [ ] **A dropped `(e : T)` whose type is written across rows** puts the colon
       on a row of its own, `:` ⏎ `{ x : Int` …, the way `name :` sits above a
       broken signature's type. Gluing the type to the colon is the other
