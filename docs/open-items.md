@@ -4637,6 +4637,19 @@ to the corpus, and these are what it found that a test does not answer.
       `content`) and an unrecognized `MainKind` and `ExternLanguage` are never
       taken; `wire.py`'s malformed table could gain a file for each.
 
+### `(e : T)` and the literal suffix — 2026-09-19
+
+`expr-annotation.md` is the survey. Gilbert decides §EA6's questions. Q7,
+how `inspect` renders a non-default number, is his alone. The work is §EA7's
+steps.
+
+- [ ] **Decide Q1–Q7** (`expr-annotation.md` §EA6).
+- [ ] **Build `(e : T)`** in both parsers, the formatter and `Can`
+      (§EA7 steps 1–3), if Q1 is yes.
+- [ ] **Retire the suffix** (§EA7 step 4), if Q6 is yes: 216 literals
+      rewritten by script, never by hand, since 68 of them compile to a
+      different program with the suffix deleted (§EA1.3).
+
 ### M2 — the BEAM survey
 
 M2 opens only after the final pre-M2 review session above. It starts the way M1b's pieces did: a survey document that measures before the
