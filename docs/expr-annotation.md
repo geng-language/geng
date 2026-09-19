@@ -1,10 +1,11 @@
 # `(e : T)`: an expression annotation, and the literal suffix it could replace
 
-Status: **survey.** §EA1–§EA7 are written against `main` at d96cda3, the fork at
-282ab620 and `compiler-common` at d125933, and are left as written when work lands
-below them, as `m1b-int.md` §I1–§I9 were. Nothing is decided here. §EA6 lists the
-questions with a leaning on each, except Q7, `inspect`'s rendering, which
-Gilbert has kept for himself until he has read this.
+Status: **decided (§EA8: D358, D359, D360), being built.** §EA1–§EA7 are the
+survey, written against `main` at d96cda3, the fork at 282ab620 and
+`compiler-common` at d125933, and left as written when work lands below them,
+as `m1b-int.md` §I1–§I9 were. Nothing in them is decided; §EA6 lists the
+questions with the leanings the survey had, and §EA8 records what Gilbert
+decided.
 
 Governing decisions: `syntax.md` **S5** (suffixed literals, range-checked,
 "`inspect (parse s) == s` for every numeric literal"), **D154** (a suffix is a
@@ -371,6 +372,65 @@ What each option costs:
   render type names, including aliases and type variables. `inspect x` inside
   a larger string would also carry a trailing type. This is new work, not a
   change of spelling.
+- **(e) (b) and (d) together** *(added 2026-09-19, after the survey)*. An
+  `Array` whose element type has a width is annotated once, at the outermost
+  array whose type has a width. Its numbers, and any arrays inside it, are
+  printed bare. Every other non-default number is annotated where it sits, as
+  in (b):
+  ```
+  ([-128, 127, -128, 127, 127] : Array Int8)
+  ([[], [1, 2], [3]] : Array (Array UInt8))
+  Field { number = 100, value = Varint (5 : UInt64) }
+  [Just (1 : UInt8), Nothing]
+  ```
+  (d) annotates records and custom types with their type's name, and that name
+  does not say a field's width, so (e) uses (d) only where every element shares
+  one type. The output reads back as source, because an array literal's
+  elements take their type from the annotation. On the same 224 lines it is
+  11,334 characters, 1.18 times the suffixed length. 53 arrays of one sized type
+  are annotated once each.
+
+  **The width comes from the type, not from a value.** Asking the first
+  element would fail on `[[], [1u8]]`, where the first inner array has no
+  element to ask. So `Inspect` gains a method that takes a phantom
+  `Witness a` and no value, which the eight sized types answer and `Array`
+  answers by asking its element type. A second method renders a value bare,
+  and it passes down the tree unchanged, so any depth works. There are no
+  default methods (`m1b-classes.md` §G15), so every instance and the derive
+  generator supply both methods. For everything except the numeric types and
+  `Array`, that is `Nothing` and `inspect`.
+
+## EA8 · Decided, 2026-09-19
+
+Gilbert, having read §EA1–§EA7 and option (e): *"I like this: the switch to
+this syntax, this change to the inspect output, the nicer Array and nested
+Array syntax. I want to make this change to Geng."*
+
+> **D358. `(e : T)` annotates any parenthesized expression.** Q1–Q5 as they
+> lean: a type variable in the annotation is scoped like one in a `let`
+> signature, no class context, a `Can` node that lowering drops (the
+> negative-literal folds look through it), and no annotation in patterns.
+
+> **D359. The numeric literal suffix is retired.** A literal takes its type
+> from context and, where nothing gives one, from `(e : T)`. `42i64` becomes a
+> syntax error that names `(42 : Int64)`. This supersedes S5's
+> suffixed-literals row and D154, and the suffix half of D348.
+
+> **D360. `inspect` renders a non-default number as option (e).** An array of
+> numbers with a width is annotated once, at the outermost array whose type
+> has a width. Every other such number is written `(n : T)`. `Int` and
+> `Float` stay bare. This amends R5's scalar table and D156, and it keeps S5's
+> round trip, since every rendering is source again.
+
+**The order of the work** is §EA7's with one change: the literals are
+rewritten before `inspect` changes. Each step is a checkpoint that passes the
+gates on its own:
+
+1. `(e : T)`: both parsers, the formatter, coverage, `Can.Annotated`, the hints.
+2. The 216 literals rewritten by script. The Core must be identical except for
+   spans, and `run.py` must not move.
+3. `inspect` as D360. `expected.txt` moves here and only here.
+4. The suffix deleted, with a reject case for its error.
 
 ## EA7 · Steps, if Q1 is yes
 

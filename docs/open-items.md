@@ -4639,16 +4639,17 @@ to the corpus, and these are what it found that a test does not answer.
 
 ### `(e : T)` and the literal suffix — 2026-09-19
 
-`expr-annotation.md` is the survey. Gilbert decides §EA6's questions. Q7,
-how `inspect` renders a non-default number, is his alone. The work is §EA7's
-steps.
+`expr-annotation.md` is the survey and §EA8 the decisions. The work is §EA8's
+four steps, each a checkpoint.
 
-- [ ] **Decide Q1–Q7** (`expr-annotation.md` §EA6).
-- [ ] **Build `(e : T)`** in both parsers, the formatter and `Can`
-      (§EA7 steps 1–3), if Q1 is yes.
-- [ ] **Retire the suffix** (§EA7 step 4), if Q6 is yes: 216 literals
-      rewritten by script, never by hand, since 68 of them compile to a
-      different program with the suffix deleted (§EA1.3).
+- [x] **Decide Q1–Q7** (`expr-annotation.md` §EA6). *§EA8, 2026-09-19: D358,
+      D359, D360.*
+- [ ] **Build `(e : T)`** (D358) in both parsers, the formatter, coverage and
+      `Can`, with the hints.
+- [ ] **Rewrite the 216 suffixed literals** by script, never by hand, since 68
+      of them compile to a different program with the suffix deleted (§EA1.3).
+- [ ] **`inspect` as D360**, with `Inspect`'s two new methods.
+- [ ] **Delete the suffix** (D359).
 
 ### M2 — the BEAM survey
 
