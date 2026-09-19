@@ -1139,3 +1139,98 @@ is clean over 1,443 gaps, and the Haskell front end parses the outputs.
 With this, §F14's three layout questions are decided. What is still open there
 is the parenthesized type in an instance head and the sweep as a gate.
 
+
+## F18 · The formatter's fuzzers read Geng, and the comment sweep is a gate — **DONE 2026-09-19**
+
+§F14's sweep of a comment in every gap was a script in a scratch directory, and
+`gren-format-lib`'s own fuzzers, which do that and much more, could not read a
+line of Geng. Every one of them drives the `gren-format` CLI, and that CLI was
+built by stock Gren against stock `compiler-common`.
+
+**The CLI is built by the fork.** Not `geng fmt` with debugging flags: the
+fuzzers use `--show-first`, `--lpt`, `--decisions`, `--audit-predicates`,
+`--pre-ast` and `--remove-unused-imports`, and D62's zero options keeps all of
+them out of the shipping binary. So `vendor/gilramir/gren-format`'s `geng`
+branch is a `geng.toml` application whose `[sources]` are the vendored
+checkouts, and `build.sh` builds it with the fork. What that took:
+
+- `gilramir/gren-diff`, which the CLI's `--diff` uses, is vendored
+  (`vendor-pins.tsv`) and ported unchanged but for its manifest and file names;
+  its suite passes 10 of 10.
+- `main` is a `Task`, on `gren-argparse`'s Geng API; the project is read from
+  `geng.toml` and its sources are `.geng`.
+- `ShiftPositions` and `RemoveUnusedImports`, which walk the whole AST for
+  `--remove-unused-imports`, cover Geng's: classes, instances, `@prim`,
+  `@extern` with its body, constraint contexts, `@derive` and `(e : T)`. A
+  class named only in a constraint or a `@derive`, or a type named only in an
+  instance head, an extern or an annotation, keeps its import.
+- The CLI's own suite, 92 tests on `gren-unit-node`, runs on Geng. The port and
+  effect-module fixtures are replaced by one that keeps an import used only by
+  each piece of Geng's syntax and shifts a class body and an attribute's
+  comment past the cut.
+- The Geng runtime needs Node 22 (`String.prototype.isWellFormed`), and the
+  fuzzers ran `node` off the PATH, which here is 18. `tests/appcmd.py` names
+  the one they use: `GREN_FORMAT_NODE`, else this repository's devbox node.
+
+**The fuzzers generate Geng.** `gen-random.py` emits constraint contexts on
+signatures, flat and as a segment of their own, `@capability`, `@derive`,
+classes, instances, `@prim`, `@extern` rows with and without a Geng body, and
+`(e : T)` on one row and dropped. `matrix-syntax.py` has three annotated
+constructs, an annotation as an expression context, and seven declaration
+contexts (a constraint's signature, a two-constraint context, a class method,
+an instance head, a `@prim` and an `@extern` signature, an annotation's type),
+none asked about elm-format parity, and `--geng` runs only those cells.
+`fuzz-project.py` builds `geng.toml` projects.
+
+**What they found**, all fixed in `gren-format-lib` with a fixture or a matrix
+cell pinning it:
+
+- A multi-line `{- -}` written after a `{- -}` on its own row in a class body
+  came back in front of it, glued onto the method above: `buildBlockBody`
+  glued a gluing comment to the last member even when the comment it followed
+  was still waiting to lead the next one.
+- Under `@derive(...)` the formatter guessed the `type` keyword was on the row
+  after the attribute, so a `--` on a multi-line comment's closing row sorted
+  after `type` and split the head. The parser records the keyword's position
+  now, `Src.Union.keyword`, in `compiler-common`.
+- A dropped annotation as a pipeline step's argument, `|> fn ({ a = 1 }` over
+  `: { a : Int })`, lost its record's braces or was refused: a paren whose
+  second child is an `IndentedBlock` was taken for a lambda. A lambda is now a
+  paren whose head starts with the `\`-glued parameter
+  (`parenContentIsLambdaHead`), and the whole matrix, 2,872 cells, still
+  passes.
+
+**What ran.** On the build before the lambda fix: `fuzz-idempotency.py` over
+the whole corpus, no unlabelled finding; `gen-random.py` over 5,300 modules,
+all clean; `fuzz-project.py`'s 25 trials; `fuzz-whitespace.py`,
+`audit-predicates.py` and `check-decision-stability.py` over the Geng suites,
+nothing. On the final build: `fuzz-idempotency.py` over the Geng suites, no
+finding; `matrix-syntax.py`, 2,872 of 2,872 cells, and the 423 with Geng in
+them crossed with the comment axis, 14,484 of 14,484 but 10 skipped as
+unparseable; `gen-random.py` over the gate's 300 seeds; and `fmt.py` whole.
+
+**The corpus baseline moved, and one run is unexplained.**
+`idempotency-known-baseline.json` registers findings caused by a known parser
+bug. The first whole-corpus run on the Geng CLI reproduced none of its 44
+entries and called them all stale. The re-record, run next on the same build,
+found 44 again, 8 of them at new places, and two single-file reruns agreed
+with it. So the re-record is what is committed. Why the first run saw none is
+not known. The 8 moved entries include compiler-common#14's shape, which the
+fork's parser still has in one form: a token that a multi-line comment pushes
+left of a `when` branch is taken as an argument applied to the whole `when`,
+which the Haskell grammar cannot express. D352 fixed the argument column for a
+call whose function is a name, not for a block term. `open-items.md` has it.
+
+**The gate.** `harness/fmt-fuzz.py` builds the CLI and runs
+`fuzz-idempotency.py` over the Geng suites, `matrix-syntax.py --geng` with and
+without the comment axis, and `gen-random.py` over 300 fixed seeds. It is the
+eleventh gate. `suites.py` holds `gren-diff`'s 10 and the CLI's 92. What it does
+not run: `fuzzrun.py`'s long sweeps, `corpus-check.py` (its corpus is stock
+Gren packages), and the two pathological probes, none of which reads Geng
+differently. `suites.py` records `compiler-common`'s 416: the `keyword` field
+moved five hand-written expectations, and one test pins it below a comment
+under `@derive`.
+
+11 of 11 gates, ten in 2,197 s and `suites` again once its expectations
+carried `keyword`: `run` 955 pass, 33 diverge, 122 skip; `fmt` moves no Core;
+`fmt-fuzz` passes its four fuzzers in 35 minutes beside the others.

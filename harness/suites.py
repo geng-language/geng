@@ -103,7 +103,7 @@ SUITES = [
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 415, "failed": 0})],
+        [Run("Main", {"passed": 416, "failed": 0})],
     ),
     Suite(
         "compiler-node",
@@ -201,6 +201,21 @@ SUITES = [
         "vendor/gilramir/gren-toml/tests",
         [Run("Main", {"passed": 266, "failed": 0})],
         kind="unit-node",
+    ),
+    Suite(
+        "diff",
+        "vendor/gilramir/gren-diff/tests",
+        [Run("Main", {"passed": 10, "failed": 0})],
+    ),
+    # The formatter's CLI, whose suite spawns the built app as `../app`: the
+    # modes that write files, `--diff`, `--show`, `--remove-unused-imports`
+    # (m1a-fmt.md §F18).
+    Suite(
+        "format-cli",
+        "vendor/gilramir/gren-format/tests",
+        [Run("Main", {"passed": 92, "failed": 0})],
+        kind="unit-node",
+        prebuild=[("vendor/gilramir/gren-format", "Main", "app")],
     ),
     Suite(
         "toml-conformance",

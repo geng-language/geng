@@ -4695,10 +4695,19 @@ sweep itself is not a gate.
 - [x] **A dropped annotation after an `if` or `let`** puts `: Int` at `(`+4,
       the same column as the last branch's body. *D365, `m1a-fmt.md` §F17:
       after an `if`, `when` or `let` it goes in the keyword's column.*
-- [ ] **The comment sweep is not a gate.** `fuzz-idempotency.py` and the other
+- [x] **The comment sweep is not a gate.** `fuzz-idempotency.py` and the other
       python gates drive the stock-built CLI, which reads none of Geng's
-      syntax, so nothing re-runs §F14's sweep. Either they learn to drive
-      `geng fmt`, or `harness/` gains the sweep.
+      syntax, so nothing re-runs §F14's sweep. *§F18: the CLI is built by the
+      fork, the fuzzers generate Geng, and `harness/fmt-fuzz.py` is the
+      eleventh gate.*
+- [ ] **The second parser applies a block term to an argument the first
+      refuses.** A token pushed left of a `when` branch (a multi-line comment
+      does it) becomes an argument of the whole `when` in `compiler-common`,
+      where the Haskell grammar cannot apply a bare block. It is the half of
+      upstream's `compiler-common#14` that D352 did not reach, and
+      `idempotency-known-baseline.json` registers the findings it causes
+      (§F18). The permissive direction, so `geng make` compiles no program
+      the formatter changes.
 
 ### M2 — the BEAM survey
 

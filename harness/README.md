@@ -328,7 +328,9 @@ and runs it (`docs/m1b-test.md` §TS5, §TS7, §TS8): `core`'s, `gren-lang/test`
 `compiler-common`'s and `compiler-node`'s, `compiler-node`'s CLI integration
 tests, `node`'s unit suite and its six integration suites, `core`'s integration
 tests, `gren-argparse`'s (§TS10), `gren-unit-node`'s, `gren-bignum`'s, `gren-civil-time`'s with its slow
-probe, `gren-toml`'s, and the official toml-test runner against `gren-toml`.
+probe, `gren-toml`'s, `gren-diff`'s, the `gren-format` CLI's (`docs/m1a-fmt.md`
+§F18, with the CLI built into its checkout first, since the suite spawns it),
+and the official toml-test runner against `gren-toml`.
 An integration suite is a `node --test` script over a program built into the
 project where the script expects it. Where its `package.json` lists
 dependencies it needs `npm ci` run there once, and the gate fails, saying so,
@@ -353,6 +355,27 @@ own with warm caches, and took 55 s beside the other nine gates.
 ```bash
 ./harness/suites.py
 ./harness/suites.py -s core -v
+```
+
+## The formatter's fuzzers: `fmt-fuzz.py`
+
+`./harness/fmt-fuzz.py` builds the `gren-format` CLI on
+`vendor/gilramir/gren-format`'s `geng` branch, which the fork builds from the
+vendored `gren-format-lib` and `compiler-common`, and runs the library's own
+fuzzers over the syntax Geng added (`docs/m1a-fmt.md` §F18):
+`fuzz-idempotency.py` over the `Classes/`, `Attributes/` and
+`ExpressionAnnotation/` fixture suites, `matrix-syntax.py --geng` and the same
+cells crossed with the comment axis, and `gen-random.py` over 300 fixed seeds
+whose modules hold classes, instances, attributes, contexts and annotations.
+`fmt.py` holds each fixture pair to `geng fmt` once; this perturbs them, which
+is how §F14's comment bugs were found. The whole library corpus, stock syntax
+included, is the library's own `fuzz-idempotency.py` with no arguments, and is
+not a gate: it takes the better part of an hour. On its own at `-j 10` it takes
+about eight minutes; beside the other ten gates at `-j 3` it took 35 minutes on
+2026-09-19, 23 of them the comment axis, and was the last to finish.
+
+```bash
+./harness/fmt-fuzz.py -j 10
 ```
 
 ## What the tests run: `coverage.py`
