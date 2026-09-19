@@ -4732,7 +4732,7 @@ backend is designed. `gren-beam/prototype.md` survives for codegen (`DESIGN
 because it predates D55, D71 and P3. `docs/state-of-geng.md` §5.6 has the shape
 and the examples. Added 2026-09-13.
 
-- [ ] **The BEAM survey is written** before any backend code, answering:
+- [x] **The BEAM survey is written** before any backend code, answering:
       - **Exit signals.** What a Geng fiber sees when a linked foreign Erlang
         process exits abnormally: a failed `Task`, a cancellation, or its own
         process dying. §N9.6 maps scopes onto links and says nothing about a
@@ -4770,6 +4770,23 @@ and the examples. Added 2026-09-13.
       The first, third and fourth decide whether a Geng `gen_server` is
       pleasant to write, and are the ones to answer first. Each answer that is
       backend-shaped is held to `jvm.md` §V5 as well (D173).
+      *Written 2026-09-19 as `docs/m2-beam.md`, measured on OTP 27 with the
+      programs in `bench/beam-survey/`, among them a prototype of §E18 with
+      one Erlang process per Geng process that meets the corpus's scheduler
+      rules. Every question has an answer and a leaning. The decisions are
+      §BM12's eight, below.*
+- [ ] **Gilbert decides the survey's eight** (`m2-beam.md` §BM12): the
+      process mapping, the exit-signal rule, a read with a deadline that cannot
+      lose an event, Geng-to-Geng send, a stable term shape for `beam`
+      packages, supervised tasks as `Task Never {}`, what is written down as
+      not supported, and `main-stalled-exit-status` as a BEAM divergence.
+- [ ] **`Task.race` around `Source.next` loses events, on every backend**
+      (`m2-beam.md` §BM5.1). The race's loser can take an event and finish,
+      and a loser's result is discarded. The fork's five JavaScript targets
+      lose it when one host callback settles the deadline and then emits. The
+      prototype loses about 270 in 2,000 on the BEAM even with the unpark
+      handshake. The case that pins it comes first, then §BM12 item 3's answer.
+      Found 2026-09-19.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

@@ -666,7 +666,9 @@ tests will not run on the BEAM until it has one.
     1.2% of them differently (`m1b-ryu.md` §Y15).
 - **B5 · `Source` is `make_ref()` plus a selective receive** (F4). No arbitrary
   mailbox patterns in v1. P8's `main` inside a `gen_server` under a supervisor
-  is design only.
+  is design only. *The BEAM survey measured it (`m2-beam.md` §BM5): a `make_ref()` cannot
+  be sent to, and an alias reaches only its creator, so a `Source` is a
+  process holding the mailbox.*
 - **B6 · `Json.Value` has no host-value boundary.** The only JavaScript-value
   walk was `Platform.js` (D220), deleted with ports. Nothing designs how an
   Erlang term becomes a `Json.Value`.
@@ -1289,7 +1291,9 @@ defines the rule for the `os` runtime as a one-process scheduler whose queue
 is empty. On the BEAM a process parked in a `receive` with nothing left to
 send is a hang, and detecting it means the runtime counts what can still
 emit: timers, externs holding a cancel, foreign processes. It is not among the
-M2 survey's six questions and belongs beside the exit-signals one.
+M2 survey's six questions and belongs beside the exit-signals one. *Answered by the survey (`m2-beam.md` §BM8): it cannot be counted, since
+nothing tracks who holds a `Source` or an answer function and OTP 27 lists no
+timers, so the leaning is a divergence record with that reason.*
 
 **X24 · The BEAM prototype's premises have drifted.** `DESIGN.md` §4.2 says
 most of `gren-beam/prototype.md` survives. Its calling convention, naming,

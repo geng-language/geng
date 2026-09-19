@@ -361,7 +361,7 @@ Per runtime:
 | runtime | `Source` is |
 |---|---|
 | JS | a queue owned by the scheduler — `Scheduler.js` until D246, now the helpers the backend emits (`m1b-source.md` §SO24) — read with its `RECEIVE` node; `emit` enqueues and wakes the reader. A task `main` left waiting when node's event loop empties has nothing that could wake it, and is reported and exits 1 (D263, `m1b-source.md` §SO15.2) |
-| BEAM | a `make_ref()`; `next` is `receive {geng, Ref, X} -> X end` — the selective receive P3 already describes, and `emit` is `!` |
+| BEAM | a `make_ref()`; `next` is `receive {geng, Ref, X} -> X end` — the selective receive P3 already describes, and `emit` is `!`. *Corrected by the BEAM survey (`m2-beam.md` §BM5): a `make_ref()` cannot be sent to, and an alias, which can, delivers only to its creator, while a `race` child reading its parent's source is an idiom in the corpus. A `Source` is a process holding §E18.8's mailbox, and `emit` is a send to it* |
 | `os` | a queue in the one-process scheduler (P7). At M3 no host thread can emit, so `next` on an empty source with nothing pending is reported as a Geng-shaped crash, "no event source can deliver", rather than a hang |
 | `host` | never executed (D15) |
 

@@ -1326,6 +1326,14 @@ Questions 1, 3 and 4 decide whether a Geng `gen_server` is pleasant or painful t
 write. They are M2's BEAM survey (`open-items.md`, "M2 — the BEAM survey"),
 answered before the backend is designed rather than found in the middle of it.
 
+*Answered with measurements 2026-09-19 in `docs/m2-beam.md`, whose §BM12 lists
+the decisions left for Gilbert.* Two of the answers move this section.
+`Source` on the BEAM is a process of its own, not a `make_ref()` (§BM5). And the
+O(n) cost of question 5 is paid by portable code too: every child of
+`Task.concurrent`, `race` and `map2` copies what it captures (§BM2). The survey
+also found a portable defect: `Task.race` around `Source.next` can take an
+event and discard it, on JavaScript too (§BM5.1).
+
 ## 6 · Where you might disagree
 
 These are the places where the path depends on a judgement, not a
