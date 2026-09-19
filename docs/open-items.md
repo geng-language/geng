@@ -4681,9 +4681,12 @@ sweep itself is not a gate.
       deciding a break, which D62 says it does not do), or the head expands as
       a top-level annotation does, or §G17.1 is amended to say this shape.
       Pinned by `Classes/ContextAcrossRows`.
-- [ ] **A parenthesized type the author broke inside an instance head** hangs
-      from where it starts, `instance Show (Pair` ⏎ `a` ⏎ `b` ⏎ `) where`, at a
-      column no other rule produces. Pinned by `Classes/InstanceAuthorBreaks`.
+- [x] **A parenthesized type the author broke inside an instance head** hangs
+      from where it starts, `instance Show (Pair` ⏎ `a` ⏎ `b` ⏎ `) where`.
+      *Left as it is, 2026-09-19: it is stock's rule for a parenthesized type
+      in an annotation that cannot expand, which a `let` annotation follows in
+      stock `gren-format` and a class method follows too, so it is not a shape
+      only instance heads produce. Pinned by `Classes/InstanceAuthorBreaks`.*
 - [x] **A dropped `(e : T)` whose type is written across rows** puts the colon
       on a row of its own, `:` ⏎ `{ x : Int` …, the way `name :` sits above a
       broken signature's type. *D364, `m1a-fmt.md` §F16: a type that starts
