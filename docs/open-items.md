@@ -4656,6 +4656,13 @@ four steps, each a checkpoint.
 - [x] **Delete the suffix** (D359).
       *§EA12, 2026-09-19: refused by both parsers with an error naming the
       annotation; no Core moved but for renamed row labels.*
+- [ ] **Delete the `NUMBER SUFFIX` error**, later. It is a development aid
+      for catching our own leftover suffixes, not a migration path: Geng has no
+      users but Gilbert, so there is no history to be kind to (2026-09-19).
+      Deleting it means the eight suffix spellings in `Parse.Number` and
+      `compiler-common`'s `retiredSuffix`, `E.NumberSuffix`, `Number.RetiredSuffix`,
+      `Gren.Number` itself, their tests, and `reject/number-suffix-retired`,
+      after which `42i64` is the ordinary `WEIRD NUMBER`.
 
 ### M2 — the BEAM survey
 

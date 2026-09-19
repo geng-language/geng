@@ -704,6 +704,10 @@ number, so `-7i8` names `(7 : Int8)`, and `-(7 : Int8)` is `(-7 : Int8)`
 never a suffix, so `reject/number-suffix-then-digit`'s recording does not move.
 `0xFFf32` is still the hex number `0xFFF32`.
 
+The error is a development aid and is meant to go. Geng has had no users but
+Gilbert, so no one else has a `42i64` to migrate, and open-items registers its
+deletion.
+
 **What was deleted.** It is §EA4's list:
 
 - **The Haskell side.** `Parse.Number`'s `Number` and `Outcome` lose the
