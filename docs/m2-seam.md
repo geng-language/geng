@@ -199,3 +199,29 @@ These are proposals. Each is meant to leave every gate green.
 
 Steps 1–3 are ordinary refactoring in the fork. Step 4 has the one decision.
 Steps 5 and 6 are where the BEAM backend's own pipeline starts.
+
+---
+
+## DS6 · As built
+
+§DS1–§DS5 stay as written. This section records each of §DS5's commits as it
+lands, against the fork's hash.
+
+### DS6.1 · Target to extern language
+
+`Core.Target.language` maps a target to the language its backend reads
+externs in: `js` and `wasm` to `js`, `beam` to `erlang`, `native` to `c`. It
+is `served` the other way round, and total, because each target has one
+language. `linkCore`, `dumpCore` and `externFiles` take the build's target and
+choose rows by `Target.language target`. `linkReplCore`, and the REPL's
+`externFiles`, pass `Target.Js`, which is the only target the REPL is checked
+against. The C spike's `Core.ExternC` stays a literal, because the spike is
+not a target (§X10).
+
+`externFiles` still writes `src/Ext/<Module>.js` into its error, and still
+calls the row a `js` row: only `js` gets past `checkReached`, and the function
+moves behind the JavaScript backend in §DS5's second commit.
+
+Nothing changes behaviour. The fork is at `2b9fd77b`. Ten gates pass, all but
+`fmt-fuzz`, which only a change to Geng's syntax needs: `run` 960 pass, 33
+diverge and 123 skip, as before, and `core-golden` 134 items unchanged.
