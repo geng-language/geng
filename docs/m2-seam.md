@@ -272,3 +272,40 @@ Never {}` as the only `main`, and the browser runtime refuses it (`BAD MAIN
 TYPE`), so `Html.sandwich` is reached by no program the compiler will
 compile. That is where `Platform` comes in (§DS4), and it is why the HTML
 comparison above is of error text.
+
+### DS6.3 · Stages in `Generate`
+
+Built in the fork at `11b862a6`.
+
+`make` is now the build's stages, in order: the target gate, `--optimize`'s
+refusal of `Debug`, the front end's Core through the wire (`programCore`), the
+program-core dump, the passes (`passed`), the C spike on a dev build, and the
+target's backend. Each runs once. `dumpCore`, `spikeC` and `linkCore` each
+called `programCore`, and two of the three called `passed` as well, so a dev
+build with `GENG_DUMP_PROGRAM_CORE` and `GENG_SPIKE_C` set put the program
+through the wire three times and ran `Core.Pass` twice over; the second and
+third answers were thrown away.
+
+The backend is handed `Cores`, which is the front end's Core and the passes'.
+§DS3 gives it the passed Core, before `chooseExterns` and `link`, and that is
+what `linkCore` now takes as an argument. The front end's is there for one
+reason: `GENG_DUMP_LINK` and `GENG_DUMP_PRIMS` report a link made from
+**pre-pass** Core, which is not the link any build emits, and
+`harness/core-golden/link/` pins it. A refactor is the wrong place to re-record
+a golden, so the stages keep the report as it was and open-items registers the
+question.
+
+`dumpCore` is two functions now, because it was two things: `dumpProgramCore`
+writes the front end's Core module by module and is a stage of the build, with
+no backend in it, and `dumpLink` writes the link summary and the primitive
+table, which need the JavaScript kernel map and stay behind the backend.
+`spikeC` is the driver's, beside the passes rather than inside the JavaScript
+backend, and reads the passed Core it used to rebuild.
+
+**The evidence.** The ten output shapes of §DS6.2 are byte-identical again,
+and the ten gates pass unchanged: `core-golden` pins the program-core, passed,
+link and prims dumps, `wire` the round trips, `spike` the C spike's finding and
+`cache` the program-core dump built twice. The gates that set dumps are
+faster, which is the duplicated work leaving: measured over the ten run
+together, `wire` 1,003 s → 771 s, `cache` 1,026 s → 954 s, `core-golden`
+1,442 s → 1,373 s, and the ten together 1,639 s → 1,569 s.

@@ -4831,7 +4831,15 @@ and the examples. Added 2026-09-13.
 - [ ] **§DS5's six commits**: target to extern language, a backend table,
       stages in `Generate`, a program on the wire (version 7, D378),
       a staged harness target, and a Geng identity pass program.
-      *The first two are built (§DS6.1, §DS6.2), 2026-09-19.*
+      *The first three are built (§DS6.1–§DS6.3), 2026-09-19.*
+- [ ] **`GENG_DUMP_LINK` and `GENG_DUMP_PRIMS` report a link no build emits**:
+      they link the front end's Core, before the passes, while every backend
+      reads the passed Core, so the summary and the primitive table describe a
+      program that is not the one emitted whenever a pass changes what is
+      reached. `harness/core-golden/link/` pins the pre-pass report, and
+      §DS6.3's stages kept it rather than re-record a golden inside a
+      refactor. Deciding it means saying which link the report is of, and
+      re-recording `link/` and the prims coverage if it is the emitted one.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
