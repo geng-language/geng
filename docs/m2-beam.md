@@ -698,12 +698,14 @@ outside a scope only as an OTP child whose body runs a `Task Never {}`, so no
 error type is thrown away. D55 is otherwise unchanged.
 
 **D369 · A read with a deadline is a primitive, portable, and built before
-the BEAM backend** (§BM5.1). `race` around `Source.next` can lose an event on
+the BEAM backend** (§BM5.1). *Superseded by D377.* `race` around `Source.next` can lose an event on
 every backend, JavaScript included. The source itself decides between an event
 and the deadline, so there is one reader and nothing to discard. The name and
 signature are the building step's; `Source.nextWithin : Float -> Source msg
 -> Task x (Maybe msg)` is the working shape. Until it exists, `Source.next`
 inside a `race` is documented as able to lose an event.
+
+*D369 is superseded by D377 below, the same day.*
 
 **D370 · Geng-to-Geng send waits until the backend needs it** (§BM5.2). No
 emit Geng can call is added now. §N8's channel question stays open, and a
@@ -750,6 +752,20 @@ every backend. Per-platform code stays where it is: an `@extern` row per
 language, with a Geng body where one serves (F1, D222), and a package's
 declared `runtime` (D24, D320).
 
+**D377 · The lost event is fixed by a scheduler rule, not a primitive.
+Supersedes D369.** *Killing a process that holds an unread `Source` answer
+returns the event to the front of that source's queue.* §BM16 has the
+measurement. D369 rested on "no scheduler can fix it without changing what
+`race` means", which is true only of the mapping D375 rejected. A `Source`
+answer is a node the scheduler can recognize, so `Source.next` inside a `race`
+loses nothing on a scheduler that steps a whole tree, which is JavaScript's and
+D375's. The rule goes into §E18.8 and the JavaScript scheduler, with a corpus
+case in `failThenEmit`'s shape (§BM5.1). `Source.nextWithin` may still come as
+a convenience, but correctness does not need it. What the rule does not cover
+is not a loss: a child that read an event and finished, in a scope that then
+fails, had its result discarded with the rest, as the program's failure
+discards every result.
+
 ## BM15 · `Platform`: registered, not built
 
 Came out of the same discussion. An author may still want a program to choose
@@ -786,3 +802,36 @@ it only to choose between equivalent things". It would be a documented rule,
 as `concurrent`'s interleaving is. So it is **registered, not built**. The first
 library that needs it is the evidence for its shape, and D373 has already
 taken the case that prompted it.
+
+## BM16 · The lost event, taken apart
+
+§BM5.1 counted events lost by `race (Source.next s) [deadline]` and put the
+rest down to what `race` means. Taken apart, the losses are of two kinds:
+
+1. **Answered, not stepped.** The source hands the event to the parked reader,
+   whose wait is answered and who is queued. Before the reader's turn, the
+   deadline settles the `race` and kills it. Nobody read the event. This is
+   the JavaScript case (`failThenEmit`): the deadline's fiber and the reader
+   are woken in one batch, with the deadline first. §BM5.1's handshake covered
+   only the part where the answer had not reached the reader yet.
+2. **Stepped, and discarded.** The reader completes its `next` and finishes on
+   another core while the deadline settles the `race`. The event is in a
+   loser's result, and `race` discards that. Only a mapping that steps one
+   `race`'s children in parallel has this case, and D375 does not: its
+   scheduler kills the reader in the same step that settles the `race`, so
+   the reader is never beyond case 1.
+
+Case 1 is fixed by giving the event back. The source answers with a node of
+its own, `{source_answer, Source, V}`, which a step reads as `Just V`. A kill
+that finds a process whose root is still such a node sends `V` back to the
+front of the source's queue. `geng_gt.erl` and `geng_rt.erl` do this, and
+`survey_demo`'s stress row, with the deadline spread independently of the
+emit:
+
+| | lost | read in the race | read after it |
+|---|---:|---:|---:|
+| one process per fiber, handshake and give-back | 65–70 | 1,409–1,419 | the rest |
+| green threads (D375), handshake and give-back | **0** | 975–990 | the rest |
+
+The first row's losses are all case 2. That mapping was already rejected for
+Q5's cost, and this is a second reason. D377 records the rule.

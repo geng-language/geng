@@ -125,6 +125,7 @@ step(Gid) ->
     end.
 
 step(Gid, P, {succeed, V}, Stack) -> unwind(Gid, P, ok, V, Stack);
+step(Gid, P, {source_answer, _, V}, Stack) -> unwind(Gid, P, ok, {just, V}, Stack);
 step(Gid, P, {fail, E}, Stack) -> unwind(Gid, P, error, E, Stack);
 step(Gid, P, {and_then, K, T}, Stack) -> step(Gid, P, T, [{ok, K} | Stack]);
 step(Gid, P, {on_error, K, T}, Stack) -> step(Gid, P, T, [{error, K} | Stack]);
@@ -164,7 +165,14 @@ outcome(error, E) -> {fail, E}.
 rawkill(Gid) ->
     case get({gp, Gid}) of
         undefined -> none;
-        #{stack := Stack, wait := W, cancel := C} = P ->
+        #{stack := Stack, wait := W, cancel := C, root := Root} = P ->
+            %% Answered by its source but not yet stepped: the event has not
+            %% been read, so it goes back to the front of the source's queue.
+            %% On JavaScript this is the only way §BM5.1's loss can happen.
+            case {W, Root} of
+                {none, {source_answer, Src, V}} -> Src ! {push_front, V};
+                _ -> ok
+            end,
             First = case W of
                         none -> [];
                         _ -> case C of

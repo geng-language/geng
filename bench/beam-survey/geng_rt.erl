@@ -48,6 +48,7 @@ bracket(Acquire, Release, Use) ->
 run(Task) -> step(Task, [], undefined).
 
 step({succeed, V}, Stack, P) -> unwind(ok, V, Stack, P);
+step({source_answer, _, V}, Stack, P) -> unwind(ok, {just, V}, Stack, P);
 step({fail, E}, Stack, P) -> unwind(error, E, Stack, P);
 step({and_then, K, T}, Stack, P) -> step(T, [{ok, K} | Stack], P);
 step({on_error, K, T}, Stack, P) -> step(T, [{error, K} | Stack], P);
@@ -223,11 +224,11 @@ source_loop(Q, Parked, Closed, Last) ->
         {emit, V} ->
             case Parked of
                 none -> source_loop(queue:in(V, Q), none, false, Last);
-                {Ref, Answer} -> Answer({succeed, {just, V}}), source_loop(Q, none, false, {Ref, V})
+                {Ref, Answer} -> Answer({source_answer, self(), V}), source_loop(Q, none, false, {Ref, V})
             end;
         {next, Ref, Answer} ->
             case queue:out(Q) of
-                {{value, V}, Q2} -> Answer({succeed, {just, V}}), source_loop(Q2, Parked, Closed, {Ref, V});
+                {{value, V}, Q2} -> Answer({source_answer, self(), V}), source_loop(Q2, Parked, Closed, {Ref, V});
                 {empty, _} when Closed -> Answer({succeed, nothing}), source_loop(Q, Parked, Closed, Last);
                 {empty, _} -> source_loop(Q, {Ref, Answer}, Closed, Last)
             end;
@@ -237,6 +238,12 @@ source_loop(Q, Parked, Closed, Last) ->
                 {{Ref, _}, _} -> source_loop(Q, none, Closed, Last);
                 {_, {Ref, V}} -> source_loop(queue:in_r(V, Q), Parked, Closed, none);
                 _ -> source_loop(Q, Parked, Closed, Last)
+            end;
+        %% an event handed to a reader that was killed before it read it
+        {push_front, V} ->
+            case Parked of
+                {Ref, Answer} -> Answer({source_answer, self(), V}), source_loop(Q, none, Closed, {Ref, V});
+                none -> source_loop(queue:in_r(V, Q), none, Closed, Last)
             end;
         close ->
             case Parked of

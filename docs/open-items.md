@@ -4808,8 +4808,14 @@ and the examples. Added 2026-09-13.
       lose it when one host callback settles the deadline and then emits. The
       prototype loses about 270 in 2,000 on the BEAM even with the unpark
       handshake. The case that pins it comes first, then §BM12 item 3's answer.
-      Found 2026-09-19. *Item 3 is D369: a read with a deadline, decided by
-      the source, portable, built before the BEAM backend.*
+      Found 2026-09-19. *Item 3 was D369, a read with a deadline decided by
+      the source. D377 supersedes it the same day (`m2-beam.md` §BM16): the
+      loss under a scheduler that steps the whole tree, JavaScript's and
+      D375's, is an answered read killed before it stepped, and the fix is a
+      scheduler rule. Killing a process that holds an unread `Source` answer
+      returns the event to the front of the queue. The work: the case above,
+      the rule in `Generate.CoreJS.Prim`'s scheduler, and §E18.8 amended.
+      The BEAM prototype loses 0 in 2,000 with it.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

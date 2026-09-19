@@ -1332,7 +1332,8 @@ the decisions left for Gilbert.* Two of the answers move this section.
 O(n) cost of question 5 is paid by portable code too: every child of
 `Task.concurrent`, `race` and `map2` copies what it captures (§BM2). The survey
 also found a portable defect: `Task.race` around `Source.next` can take an
-event and discard it, on JavaScript too (§BM5.1). The decisions are in §BM14. Q5's cost led to a second prototype (§BM13):
+event and discard it, on JavaScript too (§BM5.1). The defect is fixed by a scheduler rule, D377 (§BM16). The decisions are in
+§BM14. Q5's cost led to a second prototype (§BM13):
 a tree's fibers as green threads in one Erlang process, with `Task.parallel`
 (D373) the one call that spreads work across cores and pays the copy.
 Gilbert chose it (D375), so "on the BEAM those fibers are real Erlang
