@@ -25,10 +25,10 @@ Each program is also held to what the specializer gave up on in it
 still carry a witness node to `GENG_SPECIALIZE_REPORT`, and the list must be
 exactly the one recorded here, so a pass that newly gives up on a site is as
 visible as a suite that loses a test, and one that stops giving up asks for the
-record to be brought down. Every name on it today comes from a constrained
-definition local to a `let`, which the pass does not specialize
-(`open-items.md`, §G27.6); a program built first for a suite to run must have
-none. The corpus is held to the same thing by `run.py`'s `geng-hs-spec`, which
+record to be brought down. Every list is empty since D357 (§G55), which
+specializes a constrained definition local to a `let`, the one reason any suite
+had a name on it; a program built first for a suite to run must have none too.
+The corpus is held to the same thing by `run.py`'s `geng-hs-spec`, which
 refuses such a program outright.
 
 `toml-conformance` runs toml-test v2.2.0 against `gren-toml`'s two interfaces.
@@ -87,87 +87,37 @@ class Suite:
     prebuild: list[tuple[str, str, str]] = field(default_factory=list)
 
 
-# What the specializer gives up on, by the local constrained definition each
-# comes from (`open-items.md`, §G27.6). `test`'s reporter formats a failure with
-# `Test.Runner.String.Format.escapeUnicodeChars`, whose local `isAsciiChar`
-# calls `Basics.le` and `Array.member`; a fuzzer reaches `Random.weighted`,
-# whose local `normalize` calls `Math.abs`; and `gren-toml`'s `chooseError`
-# has a local `better` over `Basics.gt` and `Basics.notEqual`.
-TEST_REPORTER = [
-    "core:Array.member",
-    "core:Basics.le",
-    "github.com/geng-language/test:Test.Runner.String.Format.escapeUnicodeChars",
-]
-TEST_FUZZ = ["core:Math.abs", "core:Random.weighted"]
-TOML_BETTER = ["core:Basics.gt", "core:Basics.notEqual"]
-
 # `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`
 # with "OK — N passed" or "FAILED — N passed, N failed, N errored"; toml-test
 # with a line per kind; `node --test` with "# pass N" and "# fail N".
 SUITES = [
-    Suite(
-        "core",
-        "vendor/gren-lang/core/tests",
-        [
-            Run(
-                "Main",
-                {"passed": 805, "failed": 0},
-                unspecialized=TEST_REPORTER
-                + TEST_FUZZ
-                + [
-                    "app:Test.Array.testArrayOfN",
-                    "app:Test.Dict.tests",
-                    "app:Test.Random.draws",
-                    "core:Dict.set",
-                    "core:Dict.setHelp",
-                ],
-            )
-        ],
-    ),
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 805, "failed": 0})]),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
         [
-            Run(
-                "TestsMain",
-                {"passed": 382, "failed": 0},
-                unspecialized=TEST_REPORTER
-                + TEST_FUZZ
-                + [
-                    "app:FuzzerTests.fuzzerSpecificationTests",
-                    "app:ShrinkingChallengeTests.deletion",
-                    "core:Array.sortBy",
-                ],
-            ),
-            Run("SeedTestsMain", {"passed": 1, "failed": 0}, unspecialized=TEST_REPORTER + TEST_FUZZ),
+            Run("TestsMain", {"passed": 382, "failed": 0}),
+            Run("SeedTestsMain", {"passed": 1, "failed": 0}),
         ],
     ),
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 403, "failed": 0}, unspecialized=TEST_REPORTER + TEST_FUZZ)],
+        [Run("Main", {"passed": 403, "failed": 0})],
     ),
     Suite(
         "compiler-node",
         "vendor/gren-lang/compiler-node/tests",
-        [Run("Main", {"passed": 75, "failed": 0}, unspecialized=TEST_REPORTER)],
+        [Run("Main", {"passed": 75, "failed": 0})],
     ),
     Suite(
         "compiler-node-cli",
         "vendor/gren-lang/compiler-node/integration-tests",
-        [
-            Run(
-                "Main",
-                {"passed": 10, "failed": 0},
-                output="bin/app",
-                script="test/commands.mjs",
-                unspecialized=TOML_BETTER + ["github.com/gilramir/gren-toml:Toml.chooseError"],
-            )
-        ],
+        [Run("Main", {"passed": 10, "failed": 0}, output="bin/app", script="test/commands.mjs")],
         kind="node-test",
     ),
-    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0}, unspecialized=TEST_REPORTER)]),
-    Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0}, unspecialized=TEST_REPORTER)]),
+    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})]),
+    Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
     Suite(
         "node-file-system",
         "vendor/gren-lang/node/integration-tests/file-system",
@@ -208,17 +158,17 @@ SUITES = [
     Suite(
         "core-integration",
         "vendor/gren-lang/core/integration_tests",
-        [Run("Main", {"passed": 1022, "failed": 0}, unspecialized=TEST_REPORTER)],
+        [Run("Main", {"passed": 1022, "failed": 0})],
     ),
     Suite(
         "effectful-tests",
         "vendor/blaix/gren-effectful-tests/example",
-        [Run("Main", {"passed": 7, "failed": 0}, unspecialized=TEST_REPORTER + TEST_FUZZ)],
+        [Run("Main", {"passed": 7, "failed": 0})],
     ),
     Suite(
         "argparse",
         "vendor/gilramir/gren-argparse/tests",
-        [Run("Main", {"passed": 136, "failed": 0}, unspecialized=TEST_REPORTER)],
+        [Run("Main", {"passed": 136, "failed": 0})],
         prebuild=[
             ("vendor/gilramir/gren-argparse/examples/with-permissions", "Main", "app"),
             ("vendor/gilramir/gren-argparse/examples/root-with-permissions", "Main", "app"),
@@ -234,7 +184,7 @@ SUITES = [
     Suite(
         "bignum",
         "vendor/gilramir/gren-bignum/tests",
-        [Run("Main", {"passed": 208, "failed": 0}, unspecialized=["github.com/gilramir/gren-bignum:BigDecimal.fromFloat"])],
+        [Run("Main", {"passed": 208, "failed": 0})],
         kind="unit-node",
     ),
     Suite(
@@ -249,7 +199,7 @@ SUITES = [
     Suite(
         "toml",
         "vendor/gilramir/gren-toml/tests",
-        [Run("Main", {"passed": 266, "failed": 0}, unspecialized=TOML_BETTER + ["app:Toml.chooseError"])],
+        [Run("Main", {"passed": 266, "failed": 0})],
         kind="unit-node",
     ),
     Suite(
@@ -266,7 +216,6 @@ SUITES = [
                     "invalid passed": 467,
                     "invalid failed": 0,
                 },
-                unspecialized=TOML_BETTER + ["github.com/gilramir/gren-toml:Toml.chooseError"],
             )
         ],
         kind="toml-test",

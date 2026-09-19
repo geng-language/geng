@@ -1,0 +1,153 @@
+module Case exposing (results)
+
+import Math
+
+{-| Each row calls a constrained definition bound in a `let`. The specializer
+indexed only top-level bindings, so every one of them kept its witness lambda
+and every call to it its witness application, and `geng-hs-spec`, which refuses
+a program the pass gave up on, refused this one (§G27.6). Each shape is here
+because the pass has to get it right on its own terms: a local that captures,
+one that calls itself, one that calls another, one inside a generic definition
+whose witnesses are fixed only when that definition is, two `let`s that bind the
+same name, and a record's witness built in a local.
+-}
+
+
+annotated : Int -> Bool
+annotated n =
+    let
+        between : Ord a => a -> a -> a -> Bool
+        between low high v =
+            low <= v && v <= high
+    in
+    between 1 10 n && between 'a' 'z' 'q' && not (between "b" "c" "a")
+
+
+inferred : Int -> Int
+inferred n =
+    let
+        -- No annotation: the literal and `+` make it generalize over `Num`.
+        bump x =
+            x + 1
+    in
+    bump n + Math.round (bump 1.25)
+
+
+captures : Int -> Array Int -> Int
+captures limit values =
+    let
+        below : Ord a => a -> a -> Bool
+        below cap v =
+            v < cap
+
+        countBelow : Int
+        countBelow =
+            values
+                |> Array.keepIf (below limit)
+                |> Array.length
+    in
+    if below 'm' 'c' then
+        countBelow
+
+    else
+        -1
+
+
+recursive : Int -> String
+recursive n =
+    let
+        repeatShown : Inspect a => Int -> a -> String
+        repeatShown count x =
+            if count <= 0 then
+                ""
+
+            else
+                inspect x ++ repeatShown (count - 1) x
+    in
+    repeatShown n n ++ "|" ++ repeatShown 2 'x'
+
+
+siblings : Int -> Bool
+siblings n =
+    let
+        same : Eq a => a -> a -> Bool
+        same x y =
+            x == y
+
+        allSame : Eq a => Array a -> Bool
+        allSame xs =
+            when Array.first xs is
+                Nothing ->
+                    True
+
+                Just first ->
+                    Array.all (same first) xs
+    in
+    allSame [ n, n, n ] && not (allSame [ "a", "b" ])
+
+
+generic : Eq a => a -> Array a -> Int
+generic target xs =
+    let
+        matches : Eq b => b -> b -> Int
+        matches x y =
+            if x == y then
+                1
+
+            else
+                0
+    in
+    Array.foldl (\x acc -> acc + matches target x) 0 xs
+
+
+siblingScopes : Int -> Int
+siblingScopes n =
+    if n > 0 then
+        let
+            go : Num a => a -> a
+            go x =
+                x * 2
+        in
+        go n + Math.round (go 0.2)
+
+    else
+        let
+            go : Num a => a -> a
+            go x =
+                x - 1
+        in
+        go n
+
+
+record : Int -> String
+record n =
+    let
+        boxed : Inspect a => a -> String
+        boxed x =
+            inspect { twice = [ x, x ], value = x }
+    in
+    boxed n ++ " " ++ boxed "s"
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "annotated", value = show (annotated 5) }
+    , { name = "inferred", value = String.fromInt (inferred 41) }
+    , { name = "captures", value = String.fromInt (captures 3 [ 1, 2, 3, 4 ]) }
+    , { name = "recursive", value = recursive 3 }
+    , { name = "siblings", value = show (siblings 7) }
+    , { name = "generic, Int", value = String.fromInt (generic 2 [ 1, 2, 2, 3 ]) }
+    , { name = "generic, String", value = String.fromInt (generic "x" [ "x", "y" ]) }
+    , { name = "sibling scopes, then", value = String.fromInt (siblingScopes 10) }
+    , { name = "sibling scopes, else", value = String.fromInt (siblingScopes (0 - 3)) }
+    , { name = "record", value = record 4 }
+    ]
+
+
+show : Bool -> String
+show value =
+    if value then
+        "True"
+
+    else
+        "False"

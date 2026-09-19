@@ -558,12 +558,14 @@ any backend until a primitive or a rewrite fixes it:
   and `String.fromFloat32` still calls it on every backend (§Y16.4).
 
 **X10 · Specialization is written twice, and moves to Geng at M2.** The Haskell
-`Specialize.hs` is 648 lines, the budget for the port. D169 made all three
-passes default-on, so the port inherits that default. Two gaps travel with it,
-both registered:
-- a local constrained definition is not specialized;
+`Specialize.hs` is 874 lines, the budget for the port (648 before D351, D353,
+D355 and D357). D169 made all three passes default-on, so the port inherits
+that default. One gap travels with it, registered:
 - a witness-abstracted binding's use-site type omits its witnesses (§G27.6,
   §G49.9).
+
+A local constrained definition is specialized since D357 (`m1b-classes.md`
+§G55), so the port has that to carry too.
 
 **X11 · Two parsers until M4** (D86). `harness/fmt.py` holds them together:
 - **~~Open disagreement.~~** `geng fmt` refused a `when` whose branches sit at

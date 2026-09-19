@@ -3076,7 +3076,7 @@ from a run.
       (§G43.3). And R5 needed four corrections, including that its `Cons 1 Nil`
       example is not a program: a Gren constructor takes at most one parameter.
 
-- [ ] **A local constrained definition is not specialized** (§G27.6,
+- [x] **A local constrained definition is not specialized** (§G27.6,
       2026-09-08). `Core.Pass.Specialize` indexes top-level bindings, so a
       `let`-bound annotated definition carrying a constraint keeps its
       `EWitLam` and its call sites keep their `EWitApp`. Correct and slow, per
@@ -3120,6 +3120,12 @@ from a run.
       annotation, and the gap itself is untouched. **What will reach it next is
       unannotated helpers like this one**, in package code written for stock
       Gren, not the annotated definitions this entry was written about.*
+
+      ***Done: D357** (`m1b-classes.md` §G55, 2026-09-18). A local gets one
+      copy per closed witness row in its own group, inside a copy of its
+      enclosing definition too, and is dropped once nothing refers to it.
+      `accept/local-constrained` holds the shapes, and every list `suites.py`
+      records is empty.*
 
 - [ ] **Type-level monomorphization has no producer to erase** (D126, §G27.1,
       2026-09-08). `ETyLam` and `ETyApp` are in C2, in the wire format and in

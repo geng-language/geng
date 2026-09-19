@@ -2293,7 +2293,8 @@ any of those programs carries a witness.
 
 Three things registered rather than fixed:
 
-- **A local constrained definition is not specialized.** The pass indexes
+- **~~A local constrained definition is not specialized.~~** *Done by D357
+  (§G55), 2026-09-18.* The pass indexes
   top-level bindings, so a `let`-bound annotated definition with a constraint
   keeps its `EWitLam`. Nothing in the corpus or in `core` writes one, and
   `GENG_SPECIALIZE_STRICT` is what will say so when something does.
@@ -5831,6 +5832,9 @@ unannotated value is not. D157's two cases are written and skipped, and
 
 ### G49.9 · A local constrained definition is reachable now
 
+*Specialized since D357 (§G55), 2026-09-18, and `accept/literal-at-a-type-variable`
+has the local-function row this section says it left out.*
+
 `open-items.md` registered in §G27.6 that `Specialize` indexes only top-level
 bindings, so a `let`-bound constrained function keeps its witness lambda, and
 added "nothing in the corpus or in `core` writes one". D170 makes one easier to
@@ -6468,4 +6472,89 @@ Measured, 2026-09-18:
 Gates: 10 of 10 in 1,546 s on 2026-09-18, suites 21 of 21 with every list
 matching, run 919 pass, 33 diverge, 116 skip, nothing else moved. `cabal test`
 passes.
+
+## G55 · D357: a local constrained definition is specialized where it is bound — **DONE, 2026-09-18**
+
+§G27.6 registered that `Core.Pass.Specialize` indexes only top-level bindings,
+so a constrained definition bound in a `let` keeps its `EWitLam` and every call
+to it its `EWitApp`. §G54.5 measured what that cost: 14 of the 27 programs
+`suites.py` builds gave up on 1 to 10 bindings each, every one through a local.
+`test`'s reporter has one (`escapeUnicodeChars`'s `isAsciiChar`), `core`'s
+`Random.weighted` has one (`normalize`), and so does anything written for stock
+Gren with an unannotated helper that generalizes, which §G49.9 said is what
+would reach the gap next.
+
+### G55.1 · D357
+
+**A local constrained definition gets one copy per closed witness row, bound in
+its own `let` or `letrec` group; each closed application becomes the copy's
+name; and the local is dropped once nothing refers to it.** It is the top-level
+pass again at the size of one scope, `localize` in `Specialize.hs`:
+
+- **Where the copies go.** Beside the local, in the same group, so whatever the
+  local captured is in scope for its copies and nothing is lifted. In a `let`
+  the copies take the local's place in the sequence; in a `letrec` they join
+  the group, which is how a local that calls itself or a sibling works.
+- **Which rows.** A row is closed by the same test as a top-level key
+  (`closedRow`: no witness parameter, no type variable in a built witness,
+  within `depthCap`), and the rows are read to a fixed point from the scope's
+  body and ordinary bindings and then from each copy.
+- **When a row is closed.** Inside a generic definition a local's row is often
+  the definition's own witness, so `localize` runs twice: over every module's
+  expressions before `demand`, and inside `instantiated`, after a copy's
+  witnesses and types are fixed. `instantiated` is what both `demand` and
+  `copy` read, so they still agree by construction, and what a local's copy
+  calls at the top level, `Basics.le` at `Ord Int` for `isAsciiChar`, is a site
+  `demand` sees like any other.
+- **Names.** `go$s0`, `go$s1`: the local's name, `$s` and a position in the
+  sorted rows, as `assign` names top-level copies. No source name has a `$`,
+  and Gren refuses shadowing, so a local's name is unique in its scope; the
+  walk that finds and rewrites applications (`scopedChildren`) still takes a
+  name out of scope where a binder the lowering invents binds it again.
+- **Dropping.** A local is kept while its scope's body, an ordinary binding, a
+  copy or another kept local refers to it, read to a fixed point; a row that
+  is not closed keeps it, and it runs on the witness path as before.
+
+- **The fold.** `run` returned before folding `table.method` into the method
+  when nothing at the top level was generic, which no real program is, since
+  `core` has generics. A local's copy reads its method out of a known table
+  too, so the fold now runs either way; a unit test with no top-level generic
+  found it.
+
+`Specialize.hs` grows from 690 lines to 874. `tests/Core/PassSpecializeSpec.hs`
+has five cases for it: two rows, two copies and the local dropped; the
+application rewritten and the method folded; a local whose row is a parameter
+kept; the same local specialized in its enclosing definition's copy; a
+recursive local's one copy calling itself. `cabal test`: 398 examples, 0
+failures.
+
+### G55.2 · Measured, 2026-09-18
+
+- **`corpus/accept/local-constrained`** holds the shapes: an annotated local
+  used at three types, an unannotated one that generalizes over `Num`, one that
+  captures, a recursive one, two siblings where one calls the other, one inside
+  a generic definition, two sibling `let`s binding the same name, and one that
+  builds a record's witness. On the compiler before D357 its output was right
+  on the four targets that allow giving up and `geng-hs-spec` refused it,
+  naming 13 bindings; with D357 it passes on all five fork targets. Its
+  post-pass Core has `repeatShown$s0` and `$s1` in one `letrec`, each calling
+  itself, and `generic$s0` binding `matches$s0` over `Eq Int`'s method.
+- **`accept/literal-at-a-type-variable`** gains the local-function row §G49.9
+  left out: `node`'s `numberFor` shape at `Int64`.
+- **Every suite program is specialized completely.** `suites.py`'s recorded
+  lists (§G54.6) all went to empty: the gate failed every program that had
+  names, asking for each record to come down, and every count was unchanged.
+  The lists are empty in the script now, so a local the pass newly leaves
+  behind fails the gate.
+- **`core-golden`**: `deps.sha256` moves for `core.Random` (`weighted`'s local)
+  and `node`'s `FileSystem` (`accessPermissionsToInt`'s `numberFor`, §G49.9),
+  the two library locals the corpus reaches; no case's own Core moves but the
+  two above.
+- **`geng-hs-spec`** over the whole corpus: 175 pass, 4 recorded divergences.
+
+Gates: 10 of 10 in 1,681 s on 2026-09-18: run 924 pass, 33 diverge, 117 skip
+(`local-constrained`'s five fork targets and `stock-gren`'s skip), suites 21 of
+21 with every list empty, core-golden 131 items with the moves above, and
+`harness/wire`'s reports counting the new case's module. `cabal test`: 398
+examples, 0 failures.
 

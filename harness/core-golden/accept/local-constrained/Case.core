@@ -1,0 +1,534 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+annotated : (Basics.Int -> Basics.Bool)
+annotated =
+  \n ->
+    let
+      between =
+        \wit $w10 ->
+          \low, high, v ->
+            case
+              app
+                witapp
+                  Basics.le
+                  $w10
+                low
+                v
+            of
+              Basics.True#0 ->
+                app
+                  witapp
+                    Basics.le
+                    $w10
+                  v
+                  high
+              Basics.False#1 ->
+                Basics.False#1
+
+    in
+      case
+        app
+          witapp
+            between
+            Basics.$i$Ord$Int
+          1i32
+          10i32
+          n
+      of
+        Basics.True#0 ->
+          case
+            app
+              witapp
+                between
+                Char.$i$Ord$Char
+              char#97
+              char#122
+              char#113
+          of
+            Basics.True#0 ->
+              app
+                Basics.not
+                app
+                  witapp
+                    between
+                    String.$i$Ord$String
+                  "b"
+                  "c"
+                  "a"
+            Basics.False#1 ->
+              Basics.False#1
+
+        Basics.False#1 ->
+          Basics.False#1
+
+
+captures : (Basics.Int, Array.Array Basics.Int -> Basics.Int)
+captures =
+  \limit, values ->
+    let
+      below =
+        \wit $w9 ->
+          \cap, v ->
+            app
+              witapp
+                Basics.lt
+                $w9
+              v
+              cap
+    in
+      let
+        countBelow =
+          app
+            Basics.apR
+            app
+              Basics.apR
+              values
+              app
+                Array.keepIf
+                app
+                  witapp
+                    below
+                    Basics.$i$Ord$Int
+                  limit
+            Array.length
+      in
+        case
+          app
+            witapp
+              below
+              Char.$i$Ord$Char
+            char#109
+            char#99
+        of
+          Basics.True#0 ->
+            countBelow
+          Basics.False#1 ->
+            -1i32
+
+
+generic : forall a. (Basics.Eq a) => (a, Array.Array a -> Basics.Int)
+generic =
+  \wit $w7 ->
+    \target, xs ->
+      let
+        matches =
+          \wit $w8 ->
+            \x, y ->
+              case
+                app
+                  access .eq
+                    $w8
+                  x
+                  y
+              of
+                Basics.True#0 ->
+                  1i32
+                Basics.False#1 ->
+                  0i32
+
+      in
+        app
+          Array.foldl
+          \x, acc ->
+            app
+              Basics.$i$Num$Int$add
+              acc
+              app
+                witapp
+                  matches
+                  $w7
+                target
+                x
+          0i32
+          xs
+
+inferred : (Basics.Int -> Basics.Int)
+inferred =
+  \n ->
+    let
+      bump =
+        \wit $w6 ->
+          \x ->
+            app
+              access .add
+                $w6
+              x
+              app
+                access .fromInt
+                  $w6
+                1i32
+    in
+      app
+        Basics.$i$Num$Int$add
+        app
+          witapp
+            bump
+            Basics.$i$Num$Int
+          n
+        app
+          Math.round
+          app
+            witapp
+              bump
+              Basics.$i$Num$Float
+            1.25f64
+
+record : (Basics.Int -> String.String)
+record =
+  \n ->
+    let
+      boxed =
+        \wit $w5 ->
+          \x ->
+            app
+              access .inspect
+                record
+                  .inspect =
+                    \$el ->
+                      app
+                        Inspect.record
+                        array
+                          record
+                            .name =
+                              "twice"
+                            .value =
+                              app
+                                access .inspect
+                                  witapp
+                                    Inspect.$i$Inspect$Array
+                                    $w5
+                                access .twice
+                                  $el
+                          record
+                            .name =
+                              "value"
+                            .value =
+                              app
+                                access .inspect
+                                  $w5
+                                access .value
+                                  $el
+              record
+                .twice =
+                  array
+                    x
+                    x
+                .value =
+                  x
+    in
+      app
+        String.$i$Appendable$String$append
+        app
+          witapp
+            boxed
+            Inspect.$i$Inspect$Int
+          n
+        app
+          String.$i$Appendable$String$append
+          " "
+          app
+            witapp
+              boxed
+              Inspect.$i$Inspect$String
+            "s"
+
+recursive : (Basics.Int -> String.String)
+recursive =
+  \n ->
+    letrec
+      repeatShown =
+        \wit $w4 ->
+          \count, x ->
+            case
+              app
+                witapp
+                  Basics.le
+                  Basics.$i$Ord$Int
+                count
+                0i32
+            of
+              Basics.True#0 ->
+                ""
+              Basics.False#1 ->
+                app
+                  String.$i$Appendable$String$append
+                  app
+                    access .inspect
+                      $w4
+                    x
+                  app
+                    witapp
+                      repeatShown
+                      $w4
+                    app
+                      Basics.$i$Num$Int$sub
+                      count
+                      1i32
+                    x
+
+    in
+      app
+        String.$i$Appendable$String$append
+        app
+          witapp
+            repeatShown
+            Inspect.$i$Inspect$Int
+          n
+          n
+        app
+          String.$i$Appendable$String$append
+          "|"
+          app
+            witapp
+              repeatShown
+              Inspect.$i$Inspect$Char
+            2i32
+            char#120
+
+show : (Basics.Bool -> String.String)
+show =
+  \value ->
+    case
+      value
+    of
+      Basics.True#0 ->
+        "True"
+      Basics.False#1 ->
+        "False"
+
+
+siblingScopes : (Basics.Int -> Basics.Int)
+siblingScopes =
+  \n ->
+    case
+      app
+        witapp
+          Basics.gt
+          Basics.$i$Ord$Int
+        n
+        0i32
+    of
+      Basics.True#0 ->
+        let
+          go =
+            \wit $w2 ->
+              \x ->
+                app
+                  access .mul
+                    $w2
+                  x
+                  app
+                    access .fromInt
+                      $w2
+                    2i32
+        in
+          app
+            Basics.$i$Num$Int$add
+            app
+              witapp
+                go
+                Basics.$i$Num$Int
+              n
+            app
+              Math.round
+              app
+                witapp
+                  go
+                  Basics.$i$Num$Float
+                0.2f64
+      Basics.False#1 ->
+        let
+          go =
+            \wit $w3 ->
+              \x ->
+                app
+                  access .sub
+                    $w3
+                  x
+                  app
+                    access .fromInt
+                      $w3
+                    1i32
+        in
+          app
+            witapp
+              go
+              Basics.$i$Num$Int
+            n
+
+
+siblings : (Basics.Int -> Basics.Bool)
+siblings =
+  \n ->
+    let
+      same =
+        \wit $w0 ->
+          \x, y ->
+            app
+              access .eq
+                $w0
+              x
+              y
+    in
+      let
+        allSame =
+          \wit $w1 ->
+            \xs ->
+              case
+                app
+                  Array.first
+                  xs
+              of
+                Maybe.Nothing#1 ->
+                  Basics.True#0
+                (Maybe.Just#0 first) ->
+                  app
+                    Array.all
+                    app
+                      witapp
+                        same
+                        $w1
+                      first
+                    xs
+
+      in
+        case
+          app
+            witapp
+              allSame
+              Basics.$i$Eq$Int
+            array
+              n
+              n
+              n
+        of
+          Basics.True#0 ->
+            app
+              Basics.not
+              app
+                witapp
+                  allSame
+                  String.$i$Eq$String
+                array
+                  "a"
+                  "b"
+          Basics.False#1 ->
+            Basics.False#1
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "annotated"
+      .value =
+        app
+          Case.show
+          app
+            Case.annotated
+            5i32
+    record
+      .name =
+        "inferred"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.inferred
+            41i32
+    record
+      .name =
+        "captures"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.captures
+            3i32
+            array
+              1i32
+              2i32
+              3i32
+              4i32
+    record
+      .name =
+        "recursive"
+      .value =
+        app
+          Case.recursive
+          3i32
+    record
+      .name =
+        "siblings"
+      .value =
+        app
+          Case.show
+          app
+            Case.siblings
+            7i32
+    record
+      .name =
+        "generic, Int"
+      .value =
+        app
+          String.fromInt
+          app
+            witapp
+              Case.generic
+              Basics.$i$Eq$Int
+            2i32
+            array
+              1i32
+              2i32
+              2i32
+              3i32
+    record
+      .name =
+        "generic, String"
+      .value =
+        app
+          String.fromInt
+          app
+            witapp
+              Case.generic
+              String.$i$Eq$String
+            "x"
+            array
+              "x"
+              "y"
+    record
+      .name =
+        "sibling scopes, then"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.siblingScopes
+            10i32
+    record
+      .name =
+        "sibling scopes, else"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.siblingScopes
+            app
+              Basics.$i$Num$Int$sub
+              0i32
+              3i32
+    record
+      .name =
+        "record"
+      .value =
+        app
+          Case.record
+          4i32
+

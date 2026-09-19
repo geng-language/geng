@@ -8,23 +8,36 @@ module Case
 
 bumpAll : forall a. (Basics.Num a) => (Array.Array a -> Array.Array a)
 bumpAll =
-  \wit $w9 ->
+  \wit $w10 ->
     \values ->
       app
         Array.map
         \v ->
           app
             access .add
-              $w9
+              $w10
             v
             app
               access .fromInt
-                $w9
+                $w10
               10i32
         values
 
 double : forall a. (Basics.Num a) => (a -> a)
 double =
+  \wit $w9 ->
+    \x ->
+      app
+        access .add
+          $w9
+        x
+        app
+          access .fromInt
+            $w9
+          1i32
+
+inc : forall number. (Basics.Num number) => (number -> number)
+inc =
   \wit $w8 ->
     \x ->
       app
@@ -36,56 +49,43 @@ double =
             $w8
           1i32
 
-inc : forall number. (Basics.Num number) => (number -> number)
-inc =
-  \wit $w7 ->
+isOne : forall a. (Basics.Eq a, Basics.Num a) => (a -> Basics.Bool)
+isOne =
+  \wit $w6, $w7 ->
     \x ->
       app
-        access .add
-          $w7
+        access .eq
+          $w6
         x
         app
           access .fromInt
             $w7
           1i32
 
-isOne : forall a. (Basics.Eq a, Basics.Num a) => (a -> Basics.Bool)
-isOne =
-  \wit $w5, $w6 ->
-    \x ->
-      app
-        access .eq
-          $w5
-        x
-        app
-          access .fromInt
-            $w6
-          1i32
-
 isTenth : forall a. (Basics.Eq a, Basics.Fractional a) => (a -> Basics.Bool)
 isTenth =
-  \wit $w3, $w4 ->
+  \wit $w4, $w5 ->
     \x ->
       app
         access .eq
-          $w3
+          $w4
         x
         app
           access .fromFloat
-            $w4
+            $w5
           0.1f64
 
 minusOne : forall a. (Basics.Num a) => (a -> a)
 minusOne =
-  \wit $w2 ->
+  \wit $w3 ->
     \x ->
       app
         access .add
-          $w2
+          $w3
         x
         app
           access .fromInt
-            $w2
+            $w3
           -1i32
 
 nan : Basics.Float
@@ -94,6 +94,42 @@ nan =
     Basics.$i$Fractional$Float$fdiv
     0.0f64
     0.0f64
+
+pickOr : (Basics.Bool, Basics.Int64 -> Basics.Int64)
+pickOr =
+  \flag, n ->
+    let
+      numberFor =
+        \wit $w2 ->
+          \ok, v ->
+            case
+              ok
+            of
+              Basics.True#0 ->
+                v
+              Basics.False#1 ->
+                app
+                  access .fromInt
+                    $w2
+                  0i32
+
+    in
+      app
+        Basics.$i$Num$Int64$add
+        app
+          witapp
+            numberFor
+            Basics.$i$Num$Int64
+          flag
+          n
+        app
+          witapp
+            numberFor
+            Basics.$i$Num$Int64
+          app
+            Basics.not
+            flag
+          n
 
 plusBig : forall a. (Basics.Num a) => (a -> a)
 plusBig =
@@ -252,6 +288,16 @@ results =
             array
               1u64
               2u64
+    record
+      .name =
+        "a local function, at Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            Case.pickOr
+            Basics.True#0
+            5i64
     record
       .name =
         "-1 at UInt32"
