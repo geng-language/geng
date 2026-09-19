@@ -1,8 +1,8 @@
 # M2 · The BEAM survey
 
 Status: **survey, written 2026-09-19, before any backend code; §BM12's
-decisions taken the same day (§BM14), with the process mapping reopened by
-§BM13.** The
+decisions taken the same day (§BM14), the process mapping replaced by §BM13's
+(D375).** The
 questions come from `open-items.md` ("M2 — the BEAM survey") and
 `state-of-geng.md` §5.6. The answers were measured on OTP 27 (erts 15.2, 16
 schedulers), with the programs in `bench/beam-survey/`, against `main` at
@@ -534,8 +534,8 @@ None fails the check.
 8. **`main-stalled-exit-status` is a BEAM divergence** (§BM8). *Leaning: yes,
    recorded with the reason.*
 
-*Answered 2026-09-19: items 3–8 are D367–D372 (§BM14), and items 1 and 2
-are reopened by §BM13's measurements of a second mapping.*
+*Answered 2026-09-19: items 3–8 are D367–D372 (§BM14). Items 1 and 2 were
+replaced after §BM13's measurements by D375 and D376.*
 
 **The steps, in order**, of which only the first is independent of the
 answers:
@@ -652,15 +652,38 @@ as the one place fibers become processes, and §BM3's rule restated for the
 hosting process as above. Portable code then costs on the BEAM what it costs
 on JavaScript, and the O(n) copy is paid only where a program asked for
 cores. Gilbert accepted item 1 before these numbers existed, so this is his to
-confirm (§BM14).
+confirm (§BM14). *He did: D375.*
 
 ## BM14 · The decisions, 2026-09-19
 
 Gilbert's answers to §BM12, and the two that came out of §BM13's discussion:
 
 **§BM12 items 1 and 2**, the process mapping and the exit rule, were accepted
-as written. §BM13 then measured the alternative and recommends replacing them.
-They are not numbered until Gilbert confirms which stands.
+as written. §BM13 then measured the alternative, and Gilbert chose it the same
+day. So items 1 and 2 are D375 and D376 below, and §BM1's "keep it" and §BM3's
+per-fiber rule are superseded. Both sections are left as written.
+
+**D375 · On the BEAM, the Geng processes of one tree are green threads in the
+Erlang process that runs it** (§BM13). That process runs §E18's scheduler as
+JavaScript does: run queue, batches, wait tokens, and cancellation that
+answers a task. `concurrent`, `race` and `map2` copy nothing. An Erlang
+process is started only for a child of `Task.parallel` (D373), which runs a
+scheduler of its own; for a helper that answers a wait; and for a `Source`
+(§BM5). An Erlang `Task` extern answers through its answer function and does
+not block. A blocking call goes through the runtime's helper, which runs it
+in a helper process.
+
+**D376 · Exit signals, per hosting process** (§BM3 restated for D375). The
+Erlang process that hosts a tree traps exits. An exit signal from its parent
+cancels the whole tree, and release handlers run. An abnormal exit signal
+from any other linked process, whether a `parallel` child that crashed or a
+foreign process an extern linked, ends the hosting process with that reason
+and takes its tree with it unreleased, as a crash does on JavaScript. A
+`normal` exit is ignored. A package that wants to watch a foreign process
+monitors it and delivers the `'DOWN'` into a `Source`. A crash ends whatever
+owns the tree: under `main` the program, with status 1; under a `gen_server`
+that server. `exit(Pid, kill)` runs no release handlers, and nothing can
+change that.
 
 **D367 · The BEAM backend promises a stable term shape to `beam`-only
 packages** (§BM5.2, `warts.md` B7). A record is a map keyed by its field names

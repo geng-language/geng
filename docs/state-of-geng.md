@@ -1335,6 +1335,8 @@ also found a portable defect: `Task.race` around `Source.next` can take an
 event and discard it, on JavaScript too (§BM5.1). The decisions are in §BM14. Q5's cost led to a second prototype (§BM13):
 a tree's fibers as green threads in one Erlang process, with `Task.parallel`
 (D373) the one call that spreads work across cores and pays the copy.
+Gilbert chose it (D375), so "on the BEAM those fibers are real Erlang
+processes" above is true of `Task.parallel`'s children, not of `concurrent`'s.
 
 ## 6 · Where you might disagree
 

@@ -4784,12 +4784,14 @@ and the examples. Added 2026-09-13.
       were accepted, then reopened when Gilbert asked whether Q5's cost could
       be cut; that discussion also gave D373 (`Task.parallel`) and D374 (no
       per-platform files).*
-- [ ] **Gilbert confirms the BEAM's process mapping** (`m2-beam.md` §BM13).
+- [x] **Gilbert confirms the BEAM's process mapping** (`m2-beam.md` §BM13).
       The second prototype runs a tree's fibers as green threads in one
       Erlang process, with `Task.parallel` the only fibers that are
       processes. `map2` over a captured 100,000-entry `Dict` goes from 5.6 ms
       to 4.5 µs, and `map2` of two `succeed`s from 4.7–5.3 µs to 1.8–2.0 µs,
       JavaScript's figure. §BM12 items 1 and 2 are numbered once he chooses.
+      *Confirmed 2026-09-19: D375 (the mapping) and D376 (the exit rule per
+      hosting process) replace §BM12 items 1 and 2.*
 - [ ] **`Task.parallel` in `core`** (D373): `concurrent` on JavaScript, a
       primitive the BEAM backend can tell apart, and a corpus case holding it
       to `concurrent`'s contract on every target.

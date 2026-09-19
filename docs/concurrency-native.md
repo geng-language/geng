@@ -345,8 +345,9 @@ Task.race       : Array (Task x a) -> Task x a           -- core; ≡ scope + fi
 > **D373 adds `Task.parallel`** (`m2-beam.md` §BM14), with `concurrent`'s
 > contract and a different promise about cost: on the BEAM its children are
 > processes that may use other cores and copy what they capture, while
-> `concurrent`'s children share one process (§BM13, pending Gilbert's
-> confirmation). Everywhere else it is `concurrent`. 2026-09-19.
+> `concurrent`'s children share one process (§BM13, D375). Everywhere else
+> it is `concurrent`. 2026-09-19. §N9.6's "`scope` maps onto `spawn_link`" is
+> therefore true of `parallel`'s children only.
 
 > **`race` is built, and both halves of that line moved** (D109, D110,
 > `m1b-bracket.md` §E14, §E15). "First result" means the first to **settle**,
