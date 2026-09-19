@@ -29,7 +29,7 @@
          succeed/1, fail/1, and_then/2, on_error/2, map/2, bracket/3,
          sleep/1, concurrent/1, race/1,
          source_new/0, source_next/1, source_close/1, emit/2,
-         steps/1]).
+         steps/1, source_loop_entry/0]).
 
 %% ---- constructors, as core's Geng would build them --------------------------
 
@@ -186,7 +186,7 @@ sleep(Ms) ->
 source_new() ->
     {binding, fun(Answer) ->
         Creator = self(),
-        Pid = spawn(fun() -> monitor(process, Creator), source_loop(queue:new(), none, false) end),
+        Pid = spawn(fun() -> monitor(process, Creator), source_loop_entry() end),
         Answer({succeed, {geng_source, Pid}}),
         none
     end}.
@@ -208,6 +208,8 @@ source_close({geng_source, Pid}) ->
     {binding, fun(Answer) -> Pid ! close, Answer({succeed, {}}), none end}.
 
 emit({geng_source, Pid}, V) -> Pid ! {emit, V}, ok.
+
+source_loop_entry() -> source_loop(queue:new(), none, false).
 
 %% Last is the reader answered most recently and what it was given. Under
 %% structured concurrency a cancelled reader's unpark arrives before any other

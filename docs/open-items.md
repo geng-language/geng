@@ -4775,18 +4775,39 @@ and the examples. Added 2026-09-13.
       one Erlang process per Geng process that meets the corpus's scheduler
       rules. Every question has an answer and a leaning. The decisions are
       §BM12's eight, below.*
-- [ ] **Gilbert decides the survey's eight** (`m2-beam.md` §BM12): the
+- [x] **Gilbert decides the survey's eight** (`m2-beam.md` §BM12): the
       process mapping, the exit-signal rule, a read with a deadline that cannot
       lose an event, Geng-to-Geng send, a stable term shape for `beam`
       packages, supervised tasks as `Task Never {}`, what is written down as
       not supported, and `main-stalled-exit-status` as a BEAM divergence.
+      *Decided 2026-09-19: items 3–8 are D367–D372 (§BM14). Items 1 and 2
+      were accepted, then reopened when Gilbert asked whether Q5's cost could
+      be cut; that discussion also gave D373 (`Task.parallel`) and D374 (no
+      per-platform files).*
+- [ ] **Gilbert confirms the BEAM's process mapping** (`m2-beam.md` §BM13).
+      The second prototype runs a tree's fibers as green threads in one
+      Erlang process, with `Task.parallel` the only fibers that are
+      processes. `map2` over a captured 100,000-entry `Dict` goes from 5.6 ms
+      to 4.5 µs, and `map2` of two `succeed`s from 4.7–5.3 µs to 1.8–2.0 µs,
+      JavaScript's figure. §BM12 items 1 and 2 are numbered once he chooses.
+- [ ] **`Task.parallel` in `core`** (D373): `concurrent` on JavaScript, a
+      primitive the BEAM backend can tell apart, and a corpus case holding it
+      to `concurrent`'s contract on every target.
+- [ ] **D372's divergence record** for `accept/main-stalled-exit-status`,
+      written when the BEAM target exists in the harness.
+- [ ] **`Platform.target` and `Platform.runtime` as folded constants —
+      registered, not built** (`m2-beam.md` §BM15). Both branches are
+      type-checked on every build, and the dead one is removed before D320's
+      gate. It waits for a library that needs it, because a program that
+      branches on it gives different output per platform (D331).
 - [ ] **`Task.race` around `Source.next` loses events, on every backend**
       (`m2-beam.md` §BM5.1). The race's loser can take an event and finish,
       and a loser's result is discarded. The fork's five JavaScript targets
       lose it when one host callback settles the deadline and then emits. The
       prototype loses about 270 in 2,000 on the BEAM even with the unpark
       handshake. The case that pins it comes first, then §BM12 item 3's answer.
-      Found 2026-09-19.
+      Found 2026-09-19. *Item 3 is D369: a read with a deadline, decided by
+      the source, portable, built before the BEAM backend.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

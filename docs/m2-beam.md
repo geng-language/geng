@@ -1,6 +1,8 @@
 # M2 · The BEAM survey
 
-Status: **survey, written 2026-09-19, before any backend code.** The
+Status: **survey, written 2026-09-19, before any backend code; §BM12's
+decisions taken the same day (§BM14), with the process mapping reopened by
+§BM13.** The
 questions come from `open-items.md` ("M2 — the BEAM survey") and
 `state-of-geng.md` §5.6. The answers were measured on OTP 27 (erts 15.2, 16
 schedulers), with the programs in `bench/beam-survey/`, against `main` at
@@ -27,7 +29,7 @@ cd ~/prj/gren-beam && devbox run -- bash -c \
   'cd ~/prj/geng-lang/bench/beam-survey && erlc *.erl && erl -noshell -s msg_cost main'
 ```
 
-`probes` and `survey_demo` run the same way. `dist` needs two named nodes, and
+`probes`, `survey_demo`, `gt_demo` and `compare` run the same way. `dist` needs two named nodes, and
 its header says how. The numbers below are from one run each. The timings are
 steady to within about 10% across the reruns done while writing this.
 
@@ -532,6 +534,9 @@ None fails the check.
 8. **`main-stalled-exit-status` is a BEAM divergence** (§BM8). *Leaning: yes,
    recorded with the reason.*
 
+*Answered 2026-09-19: items 3–8 are D367–D372 (§BM14), and items 1 and 2
+are reopened by §BM13's measurements of a second mapping.*
+
 **The steps, in order**, of which only the first is independent of the
 answers:
 
@@ -554,3 +559,207 @@ answers:
    prototype, so its arity is the arguments plus one answer function (the
    count `ffi.md` F1 leaves to each language).
 5. **The backend proper**, from the post-pass Core X19 put on the wire.
+
+## BM13 · Q5 again: the second mapping, measured
+
+Gilbert accepted §BM12's eight on 2026-09-19 and asked, of Q5, whether the
+cost can be made smaller. It cannot be made smaller while children are
+processes. The BEAM copies anything that reaches another process's heap, and
+nothing in OTP 27 lets two processes share a term, apart from refcounted
+binaries (§BM2). So the lever is how many children are processes at all.
+
+**`bench/beam-survey/geng_gt.erl` is §E18 as JavaScript runs it, once per
+Erlang process.** The Geng processes of one tree are green threads inside the
+Erlang process that runs the tree. It keeps a run queue, drains it in
+batches, parks a wait on a token, and answers a kill with the task the
+cancellation leaves (§E18.3–§E18.6), with the state in the process
+dictionary. An Erlang process is started only for:
+
+- a child of **`Task.parallel`** (§BM14, D373), which is a scheduler of its
+  own;
+- a helper that answers a wait, such as a timer;
+- a `Source` (§BM5).
+
+`gt_demo.erl` is `survey_demo.erl` with the module renamed, so both mappings
+answer the same rows. `compare.erl` runs the same trees through both.
+
+**The corpus's rules hold** on the second mapping as on the first:
+`bracket-release-on-failure`, `concurrent-cancel-waits`, `task-race`,
+`bracket-nested`, `source-fan-in`'s five rows, `prim-coverage`'s `race` child
+and the `gen_server` rows all come out the same. Two rows differ, and in both
+the second mapping behaves as JavaScript does:
+
+| row | one process per fiber | green threads |
+|---|---|---|
+| a foreign crash in one child of a `concurrent` | status 1, **and the sibling's release ran** | status 1, no release ran |
+| a `race` of a 5 ms timeout against a fiber computing for 40 ms | the timeout wins, at 43–49 ms | the busy fiber holds the tree, and its result wins at 49 ms |
+
+**The costs**, in µs unless marked. Each row ran in a fresh process after a
+warm-up, and each figure is the range over two runs:
+
+| | one process per fiber | green threads | JavaScript |
+|---|---:|---:|---:|
+| `map2` of two `succeed`s | 4.7–5.3 | **1.8–2.0** | 1.87 |
+| a child of a 10,000-child `concurrent` | 3.1–3.2 | 1.5–1.6 | — |
+| an `andThen` step | 0.25 | 0.37 | — |
+| `map2` of two lookups into a captured 10-entry `Dict` | 6.8–7.4 | 2.2 | — |
+| `map2` of two lookups into a captured 100,000-entry `Dict` | **5,570–5,700** | **4.4–4.6** | — |
+| the same, each child waiting before its lookup | 5,610 | 5.9–7.1 | — |
+| `Task.parallel` of the two lookups | — | 2,730–2,930 | — |
+| eight children computing 50,000,000 steps each, `concurrent` | 73–86 ms | 435–441 ms | — |
+| the same eight, `Task.parallel` | — | 86–88 ms | — |
+
+**The captured `Dict` is the row that answers the question: 1,200 times
+cheaper**, because nothing leaves the process. The copy has not gone away.
+`Task.parallel` pays it, 2.7–2.9 ms, and eight CPU-bound children gain five
+times over `concurrent` on sixteen schedulers. The difference is that the
+program asked for it at that call. The `andThen` step is slower because the
+prototype keeps its state in the process dictionary. A backend can pass that
+state as arguments instead; this survey does not measure it.
+
+**What the second mapping costs:**
+
+- **No parallelism without `parallel`.** `concurrent`, `race` and `map2`
+  interleave on one scheduler, as they do on JavaScript. No portable program
+  can rely on anything else today, since JavaScript has no parallelism.
+- **A blocking extern blocks its tree.** An Erlang `Task` extern must answer
+  through its answer function, not block: a `gen_server:call` inside one would
+  stop every fiber in the tree. The runtime gives extern authors a helper that
+  runs a blocking call in a helper process, at one copy of its arguments and
+  result. That is F1's "a call that blocks its process" answered as "not in
+  the scheduler's process".
+- **§BM3's exit rule changes unit.** The Erlang process that traps exits is
+  the one hosting a tree, not each fiber. Its parent's exit cancels the whole
+  tree, and an abnormal exit from anything else linked to it ends the whole
+  tree. A foreign crash therefore takes the crashing fiber's siblings with it
+  unreleased, as a crash does on JavaScript (the first row above).
+  `Task.parallel`'s children are linked to their owner, as §BM3's fibers were.
+
+What stays the same: `geng_rt:run`/`geng_gt:run` in a `gen_server` (§BM4),
+supervised `Task Never {}` (§BM6), the `Source` process (§BM5), and every
+answer in §BM7 and §BM8.
+
+**The lost event of §BM5.1 is unchanged in kind.** `survey_demo`'s stress row
+now spreads the deadline independently of the emit, so that both orders
+happen on both schedulers. Before, only the emit was spread, and the first
+mapping's slower setup decided most outcomes. On that spread the first mapping
+loses 69 events in 2,000, and the second 109–113, because an answer that
+arrives while the scheduler is busy joins the batch that settles the `race`.
+The count measures the spread, not a rate. D369's primitive is still the fix.
+
+**Recommendation: the second mapping replaces §BM12 item 1**, with `Task.parallel`
+as the one place fibers become processes, and §BM3's rule restated for the
+hosting process as above. Portable code then costs on the BEAM what it costs
+on JavaScript, and the O(n) copy is paid only where a program asked for
+cores. Gilbert accepted item 1 before these numbers existed, so this is his to
+confirm (§BM14).
+
+## BM14 · The decisions, 2026-09-19
+
+Gilbert's answers to §BM12, and the two that came out of §BM13's discussion:
+
+**§BM12 items 1 and 2**, the process mapping and the exit rule, were accepted
+as written. §BM13 then measured the alternative and recommends replacing them.
+They are not numbered until Gilbert confirms which stands.
+
+**D367 · The BEAM backend promises a stable term shape to `beam`-only
+packages** (§BM5.2, `warts.md` B7). A record is a map keyed by its field names
+as atoms. A constructor is a tuple headed by its name as an atom, or the bare
+atom for a nullary one. The shape is the same in every build. A declaration
+with a `js` row keeps D192's builder shape. F3's custom-type row applies to
+the `erlang` row.
+
+**D368 · A Geng task supervised by OTP is a `Task Never {}`** (§BM6). A
+`beam` package starts foreign processes as it likes. It starts a Geng task
+outside a scope only as an OTP child whose body runs a `Task Never {}`, so no
+error type is thrown away. D55 is otherwise unchanged.
+
+**D369 · A read with a deadline is a primitive, portable, and built before
+the BEAM backend** (§BM5.1). `race` around `Source.next` can lose an event on
+every backend, JavaScript included. The source itself decides between an event
+and the deadline, so there is one reader and nothing to discard. The name and
+signature are the building step's; `Source.nextWithin : Float -> Source msg
+-> Task x (Maybe msg)` is the working shape. Until it exists, `Source.next`
+inside a `race` is documented as able to lose an event.
+
+**D370 · Geng-to-Geng send waits until the backend needs it** (§BM5.2). No
+emit Geng can call is added now. §N8's channel question stays open, and a
+`gen_server` with Geng callbacks does not need one.
+
+**D371 · Written down as not supported on the BEAM:** reloading a single
+module while a program runs, since R1 compiles its specialized copies into
+its callers, and nodes that exchange closures or tasks while running
+different builds (§BM7). A running program is upgraded by replacing the whole
+build.
+
+**D372 · `accept/main-stalled-exit-status` is a BEAM divergence**, recorded
+with §BM8's reason. A stalled `main` hangs on the BEAM.
+
+**D373 · `Task.parallel` joins `core`'s `Task`** beside `concurrent`:
+
+```gren
+Task.parallel : Array (Task x a) -> Task x (Array a)
+```
+
+It has `concurrent`'s contract: results in argument order, the first failure
+cancels the siblings, and nothing answers before every child's release
+handlers have run. It differs only in where the children run, which is a
+promise about cost, not about meaning. On the BEAM each child is a process of
+its own, may use another core, and copies what it captures and what it
+answers. On JavaScript, and on native at M3, it **is** `concurrent`. Purity
+means no program can tell them apart except by timing. So a call site says
+whether it wants cores and accepts the copy. That makes a platform switch
+unnecessary for this choice. A variant that took an options record on
+`concurrent` was rejected: it adds an argument to the common case for the sake
+of the rare one, and it is harder to see when reading the code. The pure
+`Array.parallelMap : (a -> b) -> Array a -> Array b`, split per scheduler and
+not per element, is deferred until a program needs it. It raises a worker's
+crash and the splitting policy, which `Task.parallel` does not. Held to the
+JVM (`jvm.md` §V5): `parallel` is platform threads there, and it holds.
+
+**D374 · No per-platform source files.** Go's `foo_linux.go` convention, as
+`_js.geng` and `_beam.geng`, is not adopted. `ffi.md` F1 rejected a
+sibling-file convention for externs: gating becomes a matter of which files
+exist, and a misspelled suffix fails late or silently. Go adds a reason of its
+own. A file for another platform is not type-checked on this one, so it rots
+where CI does not build it, and Geng's premise is one program checked on
+every backend. Per-platform code stays where it is: an `@extern` row per
+language, with a Geng body where one serves (F1, D222), and a package's
+declared `runtime` (D24, D320).
+
+## BM15 · `Platform`: registered, not built
+
+Came out of the same discussion. An author may still want a program to choose
+by platform where the choice is not about intent, for example a data
+structure tuned for one host. D374 rules out files. The shape that fits the
+rest of the design is **a constant the compiler folds per build**:
+
+```gren
+module Platform exposing (Target, target, isBeam, isJs, Runtime, runtime)
+
+target : Target        -- the build's target, a constant
+runtime : Runtime      -- the build's runtime, on D24's axis
+```
+
+```gren
+when Platform.isBeam is
+    True -> beamShaped
+    False -> portable
+```
+
+Unlike Go's files, **both branches are type-checked on every build**, so
+neither rots, and the one not taken is removed before code generation. The
+dead branch has to go before D320's extern gate, or an `erlang`-only call in
+it would refuse a JavaScript build. That is an ordering constraint on the
+passes, which X20's driver seam defines. `Target` is opaque with predicates,
+not an exhaustive custom type, so a new target breaks no `when`. That is
+`jvm.md` §V5 item 5 applied to a library type.
+
+**What it costs, and why it waits:** D331 says values are the same on every
+platform. A program that prints `Platform.target`, or branches to anything
+that is not equivalent, differs by platform by construction, and the
+differential harness has to be told which cases do. Nothing can enforce "use
+it only to choose between equivalent things". It would be a documented rule,
+as `concurrent`'s interleaving is. So it is **registered, not built**. The first
+library that needs it is the evidence for its shape, and D373 has already
+taken the case that prompted it.

@@ -342,6 +342,12 @@ Task.concurrent : Array (Task x a) -> Task x (Array a)   -- core; ≡ scope + sp
 Task.race       : Array (Task x a) -> Task x a           -- core; ≡ scope + first result
 ```
 
+> **D373 adds `Task.parallel`** (`m2-beam.md` §BM14), with `concurrent`'s
+> contract and a different promise about cost: on the BEAM its children are
+> processes that may use other cores and copy what they capture, while
+> `concurrent`'s children share one process (§BM13, pending Gilbert's
+> confirmation). Everywhere else it is `concurrent`. 2026-09-19.
+
 > **`race` is built, and both halves of that line moved** (D109, D110,
 > `m1b-bracket.md` §E14, §E15). "First result" means the first to **settle**,
 > succeeding or failing — a deadline is what `race` is for and a deadline

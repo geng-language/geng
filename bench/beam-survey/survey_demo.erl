@@ -29,7 +29,7 @@ burst(S, Label, N) -> {binding, fun(A) ->
 later(S, V) -> {binding, fun(A) ->
     spawn(fun() -> timer:sleep(1), geng_rt:emit(S, V) end), A(succeed({})), none end}.
 after_close(S) -> {binding, fun(A) ->
-    geng_rt:run(geng_rt:source_close(S)), geng_rt:emit(S, "ignored"), A(succeed({})), none end}.
+    {geng_source, Pid} = S, Pid ! close, geng_rt:emit(S, "ignored"), A(succeed({})), none end}.
 
 drain(S, Acc) ->
     and_then(fun(nothing) -> succeed(lists:reverse(Acc));
@@ -86,9 +86,10 @@ lost_once(I) ->
     {ok, R} = run(with_source(fun(S) ->
         Emit = {binding, fun(A) ->
             spawn(fun() -> busy((I rem 100) * 4), geng_rt:emit(S, ev) end), A(succeed({})), none end},
-        %% a deadline that fires in the middle of the emitter's spread
+        %% a deadline spread over the same range, independently, so that both
+        %% orders happen whatever the scheduler's own setup costs
         Deadline = {binding, fun(A) ->
-            spawn(fun() -> busy(50), A(fail(deadline)) end), none end},
+            spawn(fun() -> busy(((I * 37) rem 100) * 4), A(fail(deadline)) end), none end},
         then(Emit,
              and_then(fun(Raced) ->
                           then(sleep(2), then(geng_rt:source_close(S),
