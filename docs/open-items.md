@@ -4136,7 +4136,7 @@ referenced rather than repeated.
       waiting on A9 — or they are retired, keeping their codes. Taking one off
       the list is a change to the case's `case.json`, which the check asks for.
       *`f64_sqrt` left it with D344 (`m1b-extern.md` §H18.6): seven now.*
-- [ ] **The pre-M2 list: seven items, in order** (`warts.md` §7, D332,
+- [x] **The pre-M2 list: seven items, in order** (`warts.md` §7, D332,
       2026-09-17). Decided over the whole of `warts.md` after rows 1–3 were
       taken one at a time: (1) `Ord` and `Eq` at `Int`, `Float`, `Bool` and
       `Char` over `i32_lt`/`f64_lt`/`i32_eq`/`f64_eq`, which closes "Every
@@ -4153,6 +4153,8 @@ referenced rather than repeated.
       memory, time, `concurrent`'s order) are the platform's above a corpus
       floor, which answers X8. Everything else in `warts.md` waits, and its
       "Left alone" table says why.
+      *All seven built 2026-09-17/18: D333 (1), D334 (2), D335 (3), D336
+      (4), D337 (5), D338 and D339 (6), D340 (7); `warts.md` §7 has each.*
 - [x] **`String.fromFloat` is about 40 times slower than `Number::toString`
       on JavaScript** (`m1b-json.md` §O4, 2026-09-15). 3.2 µs a float against
       75 ns, measured over 4 million floats in `bench/json`. The time is in
@@ -4514,11 +4516,12 @@ referenced rather than repeated.
       any gate, and nor are `geng package validate`, `bump` and `diff`, which
       stay GitHub-only (D300). `bump`'s write is a line edit of `version =` in
       `[package]` (D314).
-- [ ] **A final pre-M2 review session with Gilbert**, after every item above is
+- [x] **A final pre-M2 review session with Gilbert**, after every item above is
       done and before the BEAM survey starts. It is the same kind of session as
       the 2026-09-13 review (`state-of-geng.md` §6): a whole-picture status,
       checked against the tree, and read before M2 opens. Gilbert asked for it on
       2026-09-14. M2 does not start without it.
+      *Held 2026-09-19. M2 is open; its first code is X20's driver seam.*
 
 Allowed to run beside M2 rather than before it: what is left of the three
 package ports (D23) — they are ported, except `gren-argparse`'s examples and its
