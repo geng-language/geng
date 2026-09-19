@@ -4802,7 +4802,7 @@ and the examples. Added 2026-09-13.
       type-checked on every build, and the dead one is removed before D320's
       gate. It waits for a library that needs it, because a program that
       branches on it gives different output per platform (D331).
-- [ ] **`Task.race` around `Source.next` loses events, on every backend**
+- [x] **`Task.race` around `Source.next` loses events, on every backend**
       (`m2-beam.md` §BM5.1). The race's loser can take an event and finish,
       and a loser's result is discarded. The fork's five JavaScript targets
       lose it when one host callback settles the deadline and then emits. The
@@ -4816,6 +4816,10 @@ and the examples. Added 2026-09-13.
       returns the event to the front of the queue. The work: the case above,
       the rule in `Generate.CoreJS.Prim`'s scheduler, and §E18.8 amended.
       The BEAM prototype loses 0 in 2,000 with it.*
+      *Built 2026-09-19: `_SourcePrim_answer` in `Generate.CoreJS.Prim`
+      carries `giveBack`, `rawKill` calls it, and the step clears it.
+      `accept/source-race-give-back` pins it and failed on all five fork
+      targets before. §E18.8 is amended.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

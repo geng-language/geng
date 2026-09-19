@@ -1,0 +1,96 @@
+module Case exposing (run)
+
+{-| `Source.next` inside a `Task.race` loses no event (D377, geng-lang
+`m2-beam.md` §BM16).
+
+A race kills its losers. When the loser is a reader whose `next` its source has
+already answered, and the kill comes before the reader has run, the reader has
+not read the event, and the kill gives it back to the front of the queue. Each
+row races a read against a failure, then closes the source and reads it again:
+the event turns up exactly once, in the race or after it.
+
+The first row needs an extern to put the deadline ahead of the emit. The second
+is the other order, and it also holds the guard: the reader wins, the race's
+settle kills the winner too, and the event it has read must not come back.
+The third needs no ordering extern: an event already queued answers the read at once, and a sibling
+that fails at once settles the race before the reader steps.
+-}
+
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+@extern(js, "Emitter", "burst")
+burst : Source String -> String -> Task x {}
+
+
+@extern(js, "Emitter", "shut")
+shut : Source String -> Task x {}
+
+
+@extern(js, "Emitter", "failThenEmit")
+failThenEmit : Source String -> String -> Task String String
+
+
+@extern(js, "Emitter", "emitThenFail")
+emitThenFail : Source String -> String -> Task String String
+
+
+run : (String -> Task Never {}) -> Task Never {}
+run write =
+    [ fresh (row "the deadline settles first, the event is emitted after it" (\source -> failThenEmit source "e1"))
+    , fresh (row "the event is read first, the deadline fails after it" (\source -> emitThenFail source "e2"))
+    , withQueued "e3" (row "an event already queued, a sibling that fails at once" (\_ -> Task.fail "deadline"))
+    ]
+        |> Task.sequence
+        |> Task.andThen (\lines -> Task.sequence (Array.map write lines))
+        |> Task.map (\_ -> {})
+
+
+{-| Race a read of a fresh source against `rival`, then close the source and
+drain it. -}
+row : String -> (Source String -> Task String String) -> Source String -> Task Never String
+row name rival source =
+    Task.race (Source.next source |> Task.map describe) [ rival source ]
+        |> Task.onError (\e -> Task.succeed ("failed: " ++ e))
+        |> Task.andThen
+            (\raced ->
+                shut source
+                    |> Task.andThen (\_ -> drain source [])
+                    |> Task.map (\rest -> name ++ " = race " ++ raced ++ ", after [" ++ String.join "," rest ++ "]")
+            )
+
+
+fresh : (Source String -> Task Never String) -> Task Never String
+fresh use =
+    Source.new |> Task.andThen use
+
+
+withQueued : String -> (Source String -> Task Never String) -> Task Never String
+withQueued value use =
+    Source.new
+        |> Task.andThen (\source -> burst source value |> Task.andThen (\_ -> use source))
+
+
+drain : Source String -> Array String -> Task x (Array String)
+drain source acc =
+    Source.next source
+        |> Task.andThen
+            (\event ->
+                when event is
+                    Nothing ->
+                        Task.succeed acc
+
+                    Just value ->
+                        drain source (Array.pushLast value acc)
+            )
+
+
+describe : Maybe String -> String
+describe event =
+    when event is
+        Nothing ->
+            "Nothing"
+
+        Just value ->
+            "Just " ++ value

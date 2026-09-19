@@ -1,0 +1,221 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+extern burst : (Source.Source String.String, String.String -> Task.Internal.Task x {  })
+  js "Emitter" "burst"
+
+extern emitThenFail : (Source.Source String.String, String.String -> Task.Internal.Task String.String String.String)
+  js "Emitter" "emitThenFail"
+
+extern failThenEmit : (Source.Source String.String, String.String -> Task.Internal.Task String.String String.String)
+  js "Emitter" "failThenEmit"
+
+extern shut : (Source.Source String.String -> Task.Internal.Task x {  })
+  js "Emitter" "shut"
+
+
+describe : (Maybe.Maybe String.String -> String.String)
+describe =
+  \event ->
+    case
+      event
+    of
+      Maybe.Nothing#1 ->
+        "Nothing"
+      (Maybe.Just#0 value) ->
+        app
+          String.$i$Appendable$String$append
+          "Just "
+          value
+
+
+drain : (Source.Source String.String, Array.Array String.String -> Task.Internal.Task x (Array.Array String.String))
+drain =
+  \source, acc ->
+    app
+      Basics.apR
+      app
+        Source.next
+        source
+      app
+        Task.andThen
+        \event ->
+          case
+            event
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                acc
+            (Maybe.Just#0 value) ->
+              app
+                Case.drain
+                source
+                app
+                  Array.pushLast
+                  value
+                  acc
+
+
+fresh : ((Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
+fresh =
+  \use ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        use
+
+row : (String.String, (Source.Source String.String -> Task.Internal.Task String.String String.String), Source.Source String.String -> Task.Internal.Task Basics.Never String.String)
+row =
+  \name, rival, source ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Task.race
+          app
+            Basics.apR
+            app
+              Source.next
+              source
+            app
+              Task.map
+              Case.describe
+          array
+            app
+              rival
+              source
+        app
+          Task.onError
+          \e ->
+            app
+              Task.succeed
+              app
+                String.$i$Appendable$String$append
+                "failed: "
+                e
+      app
+        Task.andThen
+        \raced ->
+          app
+            Basics.apR
+            app
+              Basics.apR
+              app
+                Case.shut
+                source
+              app
+                Task.andThen
+                \$0 ->
+                  app
+                    Case.drain
+                    source
+                    array
+            app
+              Task.map
+              \rest ->
+                app
+                  String.$i$Appendable$String$append
+                  name
+                  app
+                    String.$i$Appendable$String$append
+                    " = race "
+                    app
+                      String.$i$Appendable$String$append
+                      raced
+                      app
+                        String.$i$Appendable$String$append
+                        ", after ["
+                        app
+                          String.$i$Appendable$String$append
+                          app
+                            String.join
+                            ","
+                            rest
+                          "]"
+
+withQueued : (String.String, (Source.Source String.String -> Task.Internal.Task Basics.Never String.String) -> Task.Internal.Task Basics.Never String.String)
+withQueued =
+  \value, use ->
+    app
+      Basics.apR
+      Source.new
+      app
+        Task.andThen
+        \source ->
+          app
+            Basics.apR
+            app
+              Case.burst
+              source
+              value
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  use
+                  source
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    app
+      Basics.apR
+      app
+        Basics.apR
+        app
+          Basics.apR
+          array
+            app
+              Case.fresh
+              app
+                Case.row
+                "the deadline settles first, the event is emitted after it"
+                \source ->
+                  app
+                    Case.failThenEmit
+                    source
+                    "e1"
+            app
+              Case.fresh
+              app
+                Case.row
+                "the event is read first, the deadline fails after it"
+                \source ->
+                  app
+                    Case.emitThenFail
+                    source
+                    "e2"
+            app
+              Case.withQueued
+              "e3"
+              app
+                Case.row
+                "an event already queued, a sibling that fails at once"
+                \$0 ->
+                  app
+                    Task.fail
+                    "deadline"
+          Task.sequence
+        app
+          Task.andThen
+          \lines ->
+            app
+              Task.sequence
+              app
+                Array.map
+                write
+                lines
+      app
+        Task.map
+        \$0 ->
+          record
+

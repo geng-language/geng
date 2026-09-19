@@ -802,6 +802,22 @@ flag:
 Geng constructor (D254). Nothing checks that there is only one reader (D245).
 `source-fan-in` and `time-every` pin it.
 
+*Amended by D377, 2026-09-19 (`m2-beam.md` §BM16).* **A kill gives back an
+answer that was never read.** A reader answered with an event (by `emit` or by
+a `next` that found the queue non-empty) is queued to step. If it is killed
+before it steps, which is what a `race` does when a sibling settles it in the
+same batch, the event goes back: to a reader parked on the source since, or to
+the front of the queue. A closed source still delivers it before answering
+`[]`, since it was emitted before the close. Once the reader has begun stepping
+the answer, the event is read, and a kill from inside that step, the race's
+winner killing itself as it settles, gives nothing back. On JavaScript the
+answer is a SUCCEED node carrying a `giveBack` function, which `rawKill`
+calls and the step clears. `source-race-give-back` pins both orders, and a
+race against a sibling that fails at once, which lost the event before D377
+with no extern involved. This rule is why `Source.next` inside a `race` loses
+nothing on a scheduler that steps a whole tree, and D375's BEAM scheduler is
+one.
+
 ### E18.9 · What is JavaScript's and is not specified
 
 - The numeric node tags and `$`, which exist for the REPL's printer.
