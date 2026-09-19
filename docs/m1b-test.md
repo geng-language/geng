@@ -950,10 +950,9 @@ rather than Gilbert's own: `vendor.sh` gives it an https `origin` and leaves it
 alone, `upstream-drift.sh` watches it, and `push.sh` pushes `geng` to the
 backup, as for a `gren-lang` fork.
 
-- **The backup does not exist yet.** `gh repo fork` from the sandbox is refused
-  (HTTP 403 on the token), so `gilramir/gren-effectful-tests` has to be forked
-  on GitHub by hand before `scripts/push.sh` can push `geng`; until then that
-  branch is on this machine only.
+- **The backup was forked by hand.** `gh repo fork` from the sandbox is refused
+  (HTTP 403 on the token), so Gilbert forked `gilramir/gren-effectful-tests` on
+  GitHub, and `scripts/push.sh` has pushed `geng` there (2026-09-18).
 - **Upstream's example is its test** (`just test` runs it), and it joins
   `suites.py` as `effectful-tests`, 7 passed. Ported: a task `main` in place of
   `Node.defineSimpleProgram` and `Init`, and nothing else. It was the program
