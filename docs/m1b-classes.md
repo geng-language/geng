@@ -6435,3 +6435,37 @@ bound that did not measure what grew. Each was looked for again.
   local `go` or helper. Correct on the witness path. The count per program is in
   `open-items.md`.
 
+### G54.6 · D356: the suites are held to what the specializer gives up on
+
+D353's cost to `compiler-common` passed all ten gates: `GENG_SPECIALIZE_STRICT`
+is set only for `geng-hs-spec`, so the corpus was the only thing held to the
+pass being complete, and nothing in the corpus was deep enough. The suites are
+where the large programs are, and strict mode cannot simply be turned on for
+them, since fourteen of their programs give up for the registered reason above
+and still have to run.
+
+**D356: the fork writes the reachable bindings that still carry a witness or
+type-abstraction node to the file `GENG_SPECIALIZE_REPORT` names, one per line
+and sorted, and builds as usual; `harness/suites.py` records each program's
+list beside its count and fails on any difference.** A binding the pass newly
+gives up on fails, and so does one it no longer gives up on, as a suite that
+gains tests does, so the record stays exact. The programs a suite builds first
+to run as child processes must have none. The lists are written as the three
+local definitions they come from (`TEST_REPORTER`, `TEST_FUZZ`,
+`TOML_BETTER`) plus each suite's own. The report is the question
+`Generate.checked` asks for strict mode, answered in the same place, after
+linking; it is not a second rule.
+
+Measured, 2026-09-18:
+
+- All 21 suites pass with the lists recorded, 66 s.
+- Taking a name off `url`'s record fails it ("newly gives up on
+  `core:Array.member`"); adding one fails it ("no longer gives up on …");
+  a compiler without the switch fails it, since no report is written.
+- The D353 compiler with the switch added fails `compiler-common` with
+  exactly the four bindings §G54.4 names.
+
+Gates: 10 of 10 in 1,546 s on 2026-09-18, suites 21 of 21 with every list
+matching, run 919 pass, 33 diverge, 116 skip, nothing else moved. `cabal test`
+passes.
+

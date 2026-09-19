@@ -97,7 +97,8 @@ the same bytes, `./harness/proto.py` holds `geng protobuf`'s reader and
 generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
 `geng.lock` to `corpus/resolve/` against a local git daemon, and
 `./harness/suites.py` builds the ported packages' own test suites, `core`'s among
-them, and holds each to its count. `./harness/gates.py`
+them, and holds each to its count and to the bindings the specializer gives
+up on in it (D356). `./harness/gates.py`
 runs all of them at once, each into
 `.harness-work/gates/<gate>.log`, all ten in about 24 minutes (1,459 s on
 2026-09-18), `suites` alone first because some suites measure wall-clock time

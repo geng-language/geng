@@ -20,6 +20,17 @@ in `~/.cache/geng` are written by rename (D101), so suites in different
 projects build at the same time; two modules of one project are built one after
 the other.
 
+Each program is also held to what the specializer gave up on in it
+(`m1b-classes.md` §G54.6, D356). The fork writes the reachable bindings that
+still carry a witness node to `GENG_SPECIALIZE_REPORT`, and the list must be
+exactly the one recorded here, so a pass that newly gives up on a site is as
+visible as a suite that loses a test, and one that stops giving up asks for the
+record to be brought down. Every name on it today comes from a constrained
+definition local to a `let`, which the pass does not specialize
+(`open-items.md`, §G27.6); a program built first for a suite to run must have
+none. The corpus is held to the same thing by `run.py`'s `geng-hs-spec`, which
+refuses such a program outright.
+
 `toml-conformance` runs toml-test v2.2.0 against `gren-toml`'s two interfaces.
 Its binary is `vendor/gilramir/gren-toml/toml-test/.bin/toml-test`, which
 `toml-test/conformance.sh` installs with `go install` the first time; the gate
@@ -60,6 +71,9 @@ class Run:
     output: str | None = None
     # The `node --test` script a `node-test` run runs.
     script: str | None = None
+    # The reachable bindings the specializer leaves a witness node in, as
+    # `GENG_SPECIALIZE_REPORT` writes them (§G54.6).
+    unspecialized: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -73,37 +87,87 @@ class Suite:
     prebuild: list[tuple[str, str, str]] = field(default_factory=list)
 
 
+# What the specializer gives up on, by the local constrained definition each
+# comes from (`open-items.md`, §G27.6). `test`'s reporter formats a failure with
+# `Test.Runner.String.Format.escapeUnicodeChars`, whose local `isAsciiChar`
+# calls `Basics.le` and `Array.member`; a fuzzer reaches `Random.weighted`,
+# whose local `normalize` calls `Math.abs`; and `gren-toml`'s `chooseError`
+# has a local `better` over `Basics.gt` and `Basics.notEqual`.
+TEST_REPORTER = [
+    "core:Array.member",
+    "core:Basics.le",
+    "github.com/geng-language/test:Test.Runner.String.Format.escapeUnicodeChars",
+]
+TEST_FUZZ = ["core:Math.abs", "core:Random.weighted"]
+TOML_BETTER = ["core:Basics.gt", "core:Basics.notEqual"]
+
 # `test-runner-node` ends with "Passed: N" and "Failed: N"; `gren-unit-node`
 # with "OK — N passed" or "FAILED — N passed, N failed, N errored"; toml-test
 # with a line per kind; `node --test` with "# pass N" and "# fail N".
 SUITES = [
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 805, "failed": 0})]),
+    Suite(
+        "core",
+        "vendor/gren-lang/core/tests",
+        [
+            Run(
+                "Main",
+                {"passed": 805, "failed": 0},
+                unspecialized=TEST_REPORTER
+                + TEST_FUZZ
+                + [
+                    "app:Test.Array.testArrayOfN",
+                    "app:Test.Dict.tests",
+                    "app:Test.Random.draws",
+                    "core:Dict.set",
+                    "core:Dict.setHelp",
+                ],
+            )
+        ],
+    ),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",
         [
-            Run("TestsMain", {"passed": 382, "failed": 0}),
-            Run("SeedTestsMain", {"passed": 1, "failed": 0}),
+            Run(
+                "TestsMain",
+                {"passed": 382, "failed": 0},
+                unspecialized=TEST_REPORTER
+                + TEST_FUZZ
+                + [
+                    "app:FuzzerTests.fuzzerSpecificationTests",
+                    "app:ShrinkingChallengeTests.deletion",
+                    "core:Array.sortBy",
+                ],
+            ),
+            Run("SeedTestsMain", {"passed": 1, "failed": 0}, unspecialized=TEST_REPORTER + TEST_FUZZ),
         ],
     ),
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 403, "failed": 0})],
+        [Run("Main", {"passed": 403, "failed": 0}, unspecialized=TEST_REPORTER + TEST_FUZZ)],
     ),
     Suite(
         "compiler-node",
         "vendor/gren-lang/compiler-node/tests",
-        [Run("Main", {"passed": 75, "failed": 0})],
+        [Run("Main", {"passed": 75, "failed": 0}, unspecialized=TEST_REPORTER)],
     ),
     Suite(
         "compiler-node-cli",
         "vendor/gren-lang/compiler-node/integration-tests",
-        [Run("Main", {"passed": 10, "failed": 0}, output="bin/app", script="test/commands.mjs")],
+        [
+            Run(
+                "Main",
+                {"passed": 10, "failed": 0},
+                output="bin/app",
+                script="test/commands.mjs",
+                unspecialized=TOML_BETTER + ["github.com/gilramir/gren-toml:Toml.chooseError"],
+            )
+        ],
         kind="node-test",
     ),
-    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0})]),
-    Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0})]),
+    Suite("url", "packages/url/tests", [Run("Main", {"passed": 105, "failed": 0}, unspecialized=TEST_REPORTER)]),
+    Suite("node", "vendor/gren-lang/node/tests", [Run("Main", {"passed": 36, "failed": 0}, unspecialized=TEST_REPORTER)]),
     Suite(
         "node-file-system",
         "vendor/gren-lang/node/integration-tests/file-system",
@@ -144,17 +208,17 @@ SUITES = [
     Suite(
         "core-integration",
         "vendor/gren-lang/core/integration_tests",
-        [Run("Main", {"passed": 1022, "failed": 0})],
+        [Run("Main", {"passed": 1022, "failed": 0}, unspecialized=TEST_REPORTER)],
     ),
     Suite(
         "effectful-tests",
         "vendor/blaix/gren-effectful-tests/example",
-        [Run("Main", {"passed": 7, "failed": 0})],
+        [Run("Main", {"passed": 7, "failed": 0}, unspecialized=TEST_REPORTER + TEST_FUZZ)],
     ),
     Suite(
         "argparse",
         "vendor/gilramir/gren-argparse/tests",
-        [Run("Main", {"passed": 136, "failed": 0})],
+        [Run("Main", {"passed": 136, "failed": 0}, unspecialized=TEST_REPORTER)],
         prebuild=[
             ("vendor/gilramir/gren-argparse/examples/with-permissions", "Main", "app"),
             ("vendor/gilramir/gren-argparse/examples/root-with-permissions", "Main", "app"),
@@ -170,7 +234,7 @@ SUITES = [
     Suite(
         "bignum",
         "vendor/gilramir/gren-bignum/tests",
-        [Run("Main", {"passed": 208, "failed": 0})],
+        [Run("Main", {"passed": 208, "failed": 0}, unspecialized=["github.com/gilramir/gren-bignum:BigDecimal.fromFloat"])],
         kind="unit-node",
     ),
     Suite(
@@ -185,7 +249,7 @@ SUITES = [
     Suite(
         "toml",
         "vendor/gilramir/gren-toml/tests",
-        [Run("Main", {"passed": 266, "failed": 0})],
+        [Run("Main", {"passed": 266, "failed": 0}, unspecialized=TOML_BETTER + ["app:Toml.chooseError"])],
         kind="unit-node",
     ),
     Suite(
@@ -202,6 +266,7 @@ SUITES = [
                     "invalid passed": 467,
                     "invalid failed": 0,
                 },
+                unspecialized=TOML_BETTER + ["github.com/gilramir/gren-toml:Toml.chooseError"],
             )
         ],
         kind="toml-test",
@@ -209,13 +274,35 @@ SUITES = [
 ]
 
 
-def env() -> dict[str, str]:
+def env(report: Path | None = None) -> dict[str, str]:
     e = dict(os.environ)
     e["PATH"] = f"{DEVBOX_BIN}{os.pathsep}{e.get('PATH', '')}"
     e["GENG_BIN"] = str(FORK / "geng")
     e["GENG_DEP_ERRORS"] = "1"
     e["NO_COLOR"] = "1"
+    if report is not None:
+        e["GENG_SPECIALIZE_REPORT"] = str(report)
     return e
+
+
+def unspecialized_against(report: Path, recorded: list[str]) -> str | None:
+    """What is wrong with a build's specializer report, or None when it is the record.
+
+    A missing report is wrong too: it is what a compiler without
+    `GENG_SPECIALIZE_REPORT` leaves, and a check that cannot be made is not a pass.
+    """
+    if not report.exists():
+        return f"no specializer report at {report}; is the fork's geng older than D356?"
+    found = set(report.read_text().split())
+    expected = set(recorded)
+    if found == expected:
+        return None
+    parts = []
+    if found - expected:
+        parts.append("the specializer newly gives up on " + ", ".join(sorted(found - expected)))
+    if expected - found:
+        parts.append("it no longer gives up on " + ", ".join(sorted(expected - found)) + " (bring the record down)")
+    return "; ".join(parts)
 
 
 def counts(kind: str, output: str) -> dict[str, int]:
@@ -255,11 +342,13 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
     work.mkdir(parents=True, exist_ok=True)
     lines: list[str] = []
     ok = True
-    for where, module, output in suite.prebuild:
+    for i, (where, module, output) in enumerate(suite.prebuild):
+        report = work / f"prebuild-{i}.unspecialized"
+        report.unlink(missing_ok=True)
         build = subprocess.run(
             [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", module, f"--output={output}"],
             cwd=REPO / where,
-            env=env(),
+            env=env(report),
             capture_output=True,
             text=True,
             timeout=900,
@@ -268,15 +357,22 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             ok = False
             lines.append(f"{where} {module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
+            continue
+        wrong = unspecialized_against(report, [])
+        if wrong:
+            ok = False
+            lines.append(f"{where} {module}: {wrong}")
     if not ok:
         return suite, ok, lines, time.monotonic() - start
     for run in suite.runs:
         exe = project / run.output if run.output else work / run.module
         exe.parent.mkdir(parents=True, exist_ok=True)
+        report = work / f"{run.module}.unspecialized"
+        report.unlink(missing_ok=True)
         build = subprocess.run(
             [str(DEVBOX_BIN / "node"), str(FORK / "app"), "make", run.module, f"--output={exe}"],
             cwd=project,
-            env=env(),
+            env=env(report),
             capture_output=True,
             text=True,
             timeout=900,
@@ -286,6 +382,10 @@ def run_suite(suite: Suite, verbose: bool) -> tuple[Suite, bool, list[str], floa
             lines.append(f"{run.module}: does not build")
             lines += ["    " + l for l in (build.stdout + build.stderr).splitlines()]
             continue
+        wrong = unspecialized_against(report, run.unspecialized)
+        if wrong:
+            ok = False
+            lines.append(f"{run.module}: {wrong}")
 
         if suite.kind == "toml-test":
             if not TOML_TEST.exists():

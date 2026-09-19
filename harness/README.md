@@ -336,7 +336,13 @@ when `node_modules` is missing: `compiler-node`'s and `node`'s `websocket`. None
 them is a corpus case, since a library's suite is its own check. What the gate
 holds is that each one builds and reports exactly the count recorded in the
 script, with nothing failing, so a suite that silently loses tests fails as
-surely as one whose tests fail. `core`'s suite stopped building at D131 and
+surely as one whose tests fail. Each program is also held to the bindings
+the specializer leaves a witness node in, which the fork writes to
+`GENG_SPECIALIZE_REPORT` and the script records beside the count (D356,
+`docs/m1b-classes.md` §G54.6): the corpus is held to that by `geng-hs-spec`,
+and D353 cost `compiler-common`'s suite four specializations with every gate
+passing, because no corpus case had a record deep enough to show it.
+`core`'s suite stopped building at D131 and
 nothing noticed until `m1b-str.md` §T21.4 happened to try it, which is why this
 is a gate and not a script. Builds go to
 `.harness-work/suites/`. The toml-test binary is the one
