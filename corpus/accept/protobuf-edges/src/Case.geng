@@ -140,24 +140,24 @@ long =
 
 results : Array { name : String, value : String }
 results =
-    [ { name = "uint64 2^31", value = write Encode.uint64 2147483648u64 }
-    , { name = "uint64 2^32", value = write Encode.uint64 4294967296u64 }
-    , { name = "uint64 2^35", value = write Encode.uint64 34359738368u64 }
-    , { name = "uint64 2^63", value = write Encode.uint64 9223372036854775808u64 }
-    , { name = "uint64 0x0123456789ABCDEF", value = write Encode.uint64 81985529216486895u64 }
-    , { name = "int64 -2^31 - 1", value = write Encode.int64 -2147483649i64 }
-    , { name = "int64 2^32", value = write Encode.int64 4294967296i64 }
-    , { name = "sint64 2^31", value = write Encode.sint64 2147483648i64 }
-    , { name = "sint64 -2^31 - 1", value = write Encode.sint64 -2147483649i64 }
-    , { name = "sint64 0x0123456789ABCDEF", value = write Encode.sint64 81985529216486895i64 }
-    , { name = "sint64 -0x0123456789ABCDEF", value = write Encode.sint64 -81985529216486895i64 }
-    , { name = "uint32 2^31", value = write Encode.uint32 2147483648u32 }
-    , { name = "fixed32 1", value = write Encode.fixed32 1u32 }
-    , { name = "fixed64 0x0123456789ABCDEF", value = write Encode.fixed64 81985529216486895u64 }
+    [ { name = "uint64 2^31", value = write Encode.uint64 (2147483648 : UInt64) }
+    , { name = "uint64 2^32", value = write Encode.uint64 (4294967296 : UInt64) }
+    , { name = "uint64 2^35", value = write Encode.uint64 (34359738368 : UInt64) }
+    , { name = "uint64 2^63", value = write Encode.uint64 (9223372036854775808 : UInt64) }
+    , { name = "uint64 0x0123456789ABCDEF", value = write Encode.uint64 (81985529216486895 : UInt64) }
+    , { name = "int64 -2^31 - 1", value = write Encode.int64 (-2147483649 : Int64) }
+    , { name = "int64 2^32", value = write Encode.int64 (4294967296 : Int64) }
+    , { name = "sint64 2^31", value = write Encode.sint64 (2147483648 : Int64) }
+    , { name = "sint64 -2^31 - 1", value = write Encode.sint64 (-2147483649 : Int64) }
+    , { name = "sint64 0x0123456789ABCDEF", value = write Encode.sint64 (81985529216486895 : Int64) }
+    , { name = "sint64 -0x0123456789ABCDEF", value = write Encode.sint64 (-81985529216486895 : Int64) }
+    , { name = "uint32 2^31", value = write Encode.uint32 (2147483648 : UInt32) }
+    , { name = "fixed32 1", value = write Encode.fixed32 (1 : UInt32) }
+    , { name = "fixed64 0x0123456789ABCDEF", value = write Encode.fixed64 (81985529216486895 : UInt64) }
     , { name = "sfixed32 -2^31", value = write Encode.sfixed32 -2147483648 }
-    , { name = "sfixed64 -2^63", value = write Encode.sfixed64 -9223372036854775808i64 }
+    , { name = "sfixed64 -2^63", value = write Encode.sfixed64 (-9223372036854775808 : Int64) }
     , { name = "bool False", value = write Encode.bool False }
-    , { name = "float -0.0", value = write Encode.float -0.0f32 }
+    , { name = "float -0.0", value = write Encode.float (-0.0 : Float32) }
     , { name = "string U+1D11E", value = write Encode.string "𝄞" }
     , { name = "string U+FEFF a", value = write Encode.string "\u{FEFF}a" }
 
@@ -201,7 +201,7 @@ results =
     , { name = "packed bools, and 2 is True", value = inspect (field (\(Every m) -> m.flags) [ 26, 3, 1, 0, 2 ]) }
     , { name = "packed enums, one unrecognized", value = inspect (field (\(Every m) -> m.levels) [ 34, 2, 1, 7 ]) }
     , { name = "canonical, packed enums, one unrecognized", value = canonical [ 34, 2, 1, 7 ] }
-    , { name = "packed sint64 either side of 32 bits", value = encodeEdit (\m -> { m | zigzags = [ 2147483648i64, -2147483649i64 ] }) }
+    , { name = "packed sint64 either side of 32 bits", value = encodeEdit (\m -> { m | zigzags = [ (2147483648 : Int64), (-2147483649 : Int64) ] }) }
     , { name = "read them", value = inspect (field (\(Every m) -> m.zigzags) [ 42, 10, 128, 128, 128, 128, 16, 129, 128, 128, 128, 16 ]) }
     , { name = "a packed varint running past its length", value = accepted (decode [ 42, 1, 172, 2 ]) }
     , { name = "a packed field cut short by the input", value = accepted (decode [ 10, 8, 1, 0, 0, 0 ]) }
@@ -210,7 +210,7 @@ results =
 
     -- maps
     , { name = "map<sint32, string> in key order", value = encodeEdit (\m -> { m | bySint = Dict.singleton 1 "b" |> Dict.set -1 "a" }) }
-    , { name = "map<uint64, bool> in unsigned order", value = encodeEdit (\m -> { m | byUint64 = Dict.singleton 9223372036854775808u64 False |> Dict.set 1u64 True }) }
+    , { name = "map<uint64, bool> in unsigned order", value = encodeEdit (\m -> { m | byUint64 = Dict.singleton (9223372036854775808 : UInt64) False |> Dict.set (1 : UInt64) True }) }
     , { name = "map<bool, Every> holding a default message", value = encodeEdit (\m -> { m | byBool = Dict.singleton False Edges.defaultEvery }) }
     , { name = "read the default message back", value = decodesTo (edit (\m -> { m | byBool = Dict.singleton False Edges.defaultEvery })) [ 66, 4, 8, 0, 18, 0 ] }
     , { name = "map<string, int32> in codepoint order, which UTF-16 order is not", value = encodeEdit (\m -> { m | byString = Dict.singleton "\u{1F600}" 2 |> Dict.set "\u{FF61}" 1 }) }
@@ -253,7 +253,7 @@ results =
     , { name = "an optional enum holding its default is written", value = encodeEdit (\m -> { m | level = Just LevelZero }) }
     , { name = "canonical, that", value = canonical [ 80, 0 ] }
     , { name = "an optional enum, unrecognized", value = inspect (field (\(Every m) -> m.level) [ 80, 9 ]) }
-    , { name = "a float of -0.0 is written", value = encodeEdit (\m -> { m | f = -0.0f32 }) }
+    , { name = "a float of -0.0 is written", value = encodeEdit (\m -> { m | f = (-0.0 : Float32) }) }
     , { name = "canonical, next present and empty", value = canonical [ 90, 0 ] }
     , { name = "canonical, an unknown field inside next", value = canonical [ 90, 3, 160, 6, 5 ] }
     , { name = "canonical, a double not packed", value = canonical [ 17, 0, 0, 0, 0, 0, 0, 240, 63 ] }

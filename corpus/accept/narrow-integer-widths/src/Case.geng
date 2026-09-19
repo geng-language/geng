@@ -69,7 +69,7 @@ describe n =
         0 ->
             "the minimum"
 
-        0xFFu8 ->
+        0xFF ->
             "the maximum"
 
         _ ->
@@ -78,32 +78,32 @@ describe n =
 
 results : Array { name : String, value : String }
 results =
-    [ { name = "Int8 bounds", value = inspect [ Int8.minValue, Int8.maxValue, -128i8, 127i8, 0x7Fi8 ] }
-    , { name = "UInt8 bounds", value = inspect [ UInt8.minValue, UInt8.maxValue, 0u8, 255u8, 0xFFu8 ] }
-    , { name = "Int16 bounds", value = inspect [ Int16.minValue, Int16.maxValue, -32768i16, 32767i16 ] }
-    , { name = "UInt16 bounds", value = inspect [ UInt16.minValue, UInt16.maxValue, 0u16, 65535u16, 0xFFFFu16 ] }
-    , { name = "Int8 wraps", value = inspect [ 127i8 + 1, -128i8 - 1, 100i8 * 2, negate -128i8, Math.abs -128i8, -128i8 // -1, 2i8 ^ 7 ] }
-    , { name = "UInt8 wraps", value = inspect [ 255u8 + 1, 0u8 - 1, 16u8 * 16, negate 1u8, 2u8 ^ 8 ] }
-    , { name = "Int16 wraps", value = inspect [ 32767i16 + 1, -32768i16 - 1, 200i16 * 200, negate -32768i16, Math.abs -32768i16, -32768i16 // -1 ] }
-    , { name = "UInt16 wraps", value = inspect [ 65535u16 + 1, 0u16 - 1, 256u16 * 256, negate 1u16 ] }
-    , { name = "Int8 -7 and 2", value = arithmetic -7i8 2 }
-    , { name = "UInt8 250 and 7", value = arithmetic 250u8 7 }
-    , { name = "Int16 -7 and 2", value = arithmetic -7i16 2 }
-    , { name = "UInt16 65000 and 7", value = arithmetic 65000u16 7 }
-    , { name = "Int8 shifts of -64", value = shifts -64i8 }
-    , { name = "UInt8 shifts of 192", value = shifts 192u8 }
-    , { name = "Int16 shifts of -16384", value = shifts -16384i16 }
-    , { name = "UInt16 shifts of 49152", value = shifts 49152u16 }
-    , { name = "Int8 logical", value = logical -86i8 15 }
-    , { name = "UInt8 logical", value = logical 170u8 15 }
-    , { name = "Int16 logical", value = logical -21846i16 255 }
-    , { name = "UInt16 logical", value = logical 43690u16 255 }
+    [ { name = "Int8 bounds", value = inspect [ Int8.minValue, Int8.maxValue, (-128 : Int8), (127 : Int8), (0x7F : Int8) ] }
+    , { name = "UInt8 bounds", value = inspect [ UInt8.minValue, UInt8.maxValue, (0 : UInt8), (255 : UInt8), (0xFF : UInt8) ] }
+    , { name = "Int16 bounds", value = inspect [ Int16.minValue, Int16.maxValue, (-32768 : Int16), (32767 : Int16) ] }
+    , { name = "UInt16 bounds", value = inspect [ UInt16.minValue, UInt16.maxValue, (0 : UInt16), (65535 : UInt16), (0xFFFF : UInt16) ] }
+    , { name = "Int8 wraps", value = inspect [ (127 : Int8) + 1, (-128 : Int8) - 1, (100 : Int8) * 2, negate (-128 : Int8), Math.abs (-128 : Int8), (-128 : Int8) // -1, (2 : Int8) ^ 7 ] }
+    , { name = "UInt8 wraps", value = inspect [ (255 : UInt8) + 1, (0 : UInt8) - 1, (16 : UInt8) * 16, negate (1 : UInt8), (2 : UInt8) ^ 8 ] }
+    , { name = "Int16 wraps", value = inspect [ (32767 : Int16) + 1, (-32768 : Int16) - 1, (200 : Int16) * 200, negate (-32768 : Int16), Math.abs (-32768 : Int16), (-32768 : Int16) // -1 ] }
+    , { name = "UInt16 wraps", value = inspect [ (65535 : UInt16) + 1, (0 : UInt16) - 1, (256 : UInt16) * 256, negate (1 : UInt16) ] }
+    , { name = "Int8 -7 and 2", value = arithmetic (-7 : Int8) 2 }
+    , { name = "UInt8 250 and 7", value = arithmetic (250 : UInt8) 7 }
+    , { name = "Int16 -7 and 2", value = arithmetic (-7 : Int16) 2 }
+    , { name = "UInt16 65000 and 7", value = arithmetic (65000 : UInt16) 7 }
+    , { name = "Int8 shifts of -64", value = shifts (-64 : Int8) }
+    , { name = "UInt8 shifts of 192", value = shifts (192 : UInt8) }
+    , { name = "Int16 shifts of -16384", value = shifts (-16384 : Int16) }
+    , { name = "UInt16 shifts of 49152", value = shifts (49152 : UInt16) }
+    , { name = "Int8 logical", value = logical (-86 : Int8) 15 }
+    , { name = "UInt8 logical", value = logical (170 : UInt8) 15 }
+    , { name = "Int16 logical", value = logical (-21846 : Int16) 255 }
+    , { name = "UInt16 logical", value = logical (43690 : UInt16) 255 }
     , { name = "Int8 from Int", value = inspect [ Int8.fromInt 300, Int8.fromInt -300, Int8.fromIntWrap 300, Int8.fromIntWrap -129 ] ++ " " ++ inspect [ Int8.fromIntChecked 127, Int8.fromIntChecked 128 ] }
     , { name = "UInt8 from Int", value = inspect [ UInt8.fromInt 300, UInt8.fromInt -1, UInt8.fromIntWrap 300, UInt8.fromIntWrap -1 ] ++ " " ++ inspect [ UInt8.fromIntChecked 255, UInt8.fromIntChecked -1 ] }
     , { name = "Int16 from Int", value = inspect [ Int16.fromInt 40000, Int16.fromInt -40000, Int16.fromIntWrap 40000, Int16.fromIntWrap -32769 ] ++ " " ++ inspect [ Int16.fromIntChecked 32767, Int16.fromIntChecked 32768 ] }
     , { name = "UInt16 from Int", value = inspect [ UInt16.fromInt 70000, UInt16.fromInt -1, UInt16.fromIntWrap 70000, UInt16.fromIntWrap -1 ] ++ " " ++ inspect [ UInt16.fromIntChecked 65535, UInt16.fromIntChecked 65536 ] }
-    , { name = "to Int and Float", value = inspect [ Int8.toInt -128i8, UInt8.toInt 255u8, Int16.toInt -32768i16, UInt16.toInt 65535u16 ] ++ " " ++ inspect [ Int8.toFloat -128i8, UInt16.toFloat 65535u16 ] }
-    , { name = "fromInt 200 under a type variable", value = inspect (poly 0i8) ++ " " ++ inspect (poly 0u8) ++ " " ++ inspect (poly 0i16) ++ " " ++ inspect (poly 65400u16) }
-    , { name = "compare", value = inspect [ compare 200u8 100u8, compare -1i8 1i8, compare 65535u16 0u16, compare -1i16 -2i16 ] ++ " " ++ inspect (Array.sort [ 3i8, -128i8, 127i8, 0i8 ]) }
-    , { name = "a narrow literal pattern", value = inspect (Array.map describe [ 0u8, 255u8, 7u8 ]) }
+    , { name = "to Int and Float", value = inspect [ Int8.toInt (-128 : Int8), UInt8.toInt (255 : UInt8), Int16.toInt (-32768 : Int16), UInt16.toInt (65535 : UInt16) ] ++ " " ++ inspect [ Int8.toFloat (-128 : Int8), UInt16.toFloat (65535 : UInt16) ] }
+    , { name = "fromInt 200 under a type variable", value = inspect (poly (0 : Int8)) ++ " " ++ inspect (poly (0 : UInt8)) ++ " " ++ inspect (poly (0 : Int16)) ++ " " ++ inspect (poly (65400 : UInt16)) }
+    , { name = "compare", value = inspect [ compare (200 : UInt8) (100 : UInt8), compare (-1 : Int8) (1 : Int8), compare (65535 : UInt16) (0 : UInt16), compare (-1 : Int16) (-2 : Int16) ] ++ " " ++ inspect (Array.sort [ (3 : Int8), (-128 : Int8), (127 : Int8), (0 : Int8) ]) }
+    , { name = "a narrow literal pattern", value = inspect (Array.map describe [ (0 : UInt8), (255 : UInt8), (7 : UInt8) ]) }
     ]

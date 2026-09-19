@@ -117,30 +117,30 @@ results : Array { name : String, value : String }
 results =
     [ -- ONE BODY, SIX WIDTHS
       { name = "double at Int", value = inspect (double 41) }
-    , { name = "double at Int64", value = inspect (double 41i64) }
-    , { name = "double at UInt32", value = inspect (double 41u32) }
-    , { name = "double at UInt64", value = inspect (double 41u64) }
+    , { name = "double at Int64", value = inspect (double (41 : Int64)) }
+    , { name = "double at UInt32", value = inspect (double (41 : UInt32)) }
+    , { name = "double at UInt64", value = inspect (double (41 : UInt64)) }
     , { name = "double at Float", value = inspect (double 1.5) }
-    , { name = "double at Float32", value = inspect (double 1.5f32) }
+    , { name = "double at Float32", value = inspect (double (1.5 : Float32)) }
 
     -- THE QUIET ONE
-    , { name = "isOne at Int64", value = inspect (isOne 1i64) }
-    , { name = "isOne at UInt64", value = inspect (isOne 1u64) }
-    , { name = "isOne at Float32", value = inspect (isOne 1f32) }
+    , { name = "isOne at Int64", value = inspect (isOne (1 : Int64)) }
+    , { name = "isOne at UInt64", value = inspect (isOne (1 : UInt64)) }
+    , { name = "isOne at Float32", value = inspect (isOne (1 : Float32)) }
 
     -- WHERE THE WITNESS COMES FROM
-    , { name = "an inferred context, at UInt64", value = inspect (inc 41u64) }
-    , { name = "a lambda, at UInt64", value = inspect (bumpAll [ 1u64, 2u64 ]) }
-    , { name = "a local function, at Int64", value = inspect (pickOr True 5i64) }
+    , { name = "an inferred context, at UInt64", value = inspect (inc (41 : UInt64)) }
+    , { name = "a lambda, at UInt64", value = inspect (bumpAll [ (1 : UInt64), (2 : UInt64) ]) }
+    , { name = "a local function, at Int64", value = inspect (pickOr True (5 : Int64)) }
 
     -- WHAT fromInt DOES WITH ITS ARGUMENT
-    , { name = "-1 at UInt32", value = inspect (minusOne 0u32) }
-    , { name = "-1 at UInt64", value = inspect (minusOne 0u64) }
-    , { name = "-1 at Int64", value = inspect (minusOne 0i64) }
-    , { name = "minInt at Int64", value = inspect (plusMinInt 0i64) }
+    , { name = "-1 at UInt32", value = inspect (minusOne (0 : UInt32)) }
+    , { name = "-1 at UInt64", value = inspect (minusOne (0 : UInt64)) }
+    , { name = "-1 at Int64", value = inspect (minusOne (0 : Int64)) }
+    , { name = "minInt at Int64", value = inspect (plusMinInt (0 : Int64)) }
     , { name = "minInt at Float", value = inspect (plusMinInt 0.0) }
-    , { name = "16777217 at Float32", value = inspect (plusBig 0f32) }
-    , { name = "the same, written at Float32", value = inspect 16777217f32 }
+    , { name = "16777217 at Float32", value = inspect (plusBig (0 : Float32)) }
+    , { name = "the same, written at Float32", value = inspect (16777217 : Float32) }
 
     -- fromFloat
     , { name = "0.1 at Float32 is the single", value = inspect (isTenth (Float32.fromFloat 0.1)) }
@@ -154,7 +154,7 @@ results =
     , { name = "abs nan is nan", value = inspect (isNaN (Math.abs nan)) }
     , { name = "abs -5", value = inspect (Math.abs -5) }
     , { name = "abs minInt", value = inspect (Math.abs -2147483648) }
-    , { name = "abs at Int64", value = inspect (Math.abs -5i64) }
-    , { name = "abs UInt64 max", value = inspect (Math.abs 18446744073709551615u64) }
-    , { name = "abs 0u32", value = inspect (Math.abs 0u32) }
+    , { name = "abs at Int64", value = inspect (Math.abs (-5 : Int64)) }
+    , { name = "abs UInt64 max", value = inspect (Math.abs (18446744073709551615 : UInt64)) }
+    , { name = "abs 0u32", value = inspect (Math.abs (0 : UInt32)) }
     ]

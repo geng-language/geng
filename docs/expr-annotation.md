@@ -576,3 +576,32 @@ that `wire`'s coverage report counts the new case's module. `core-golden` and
 recorded. No other golden moved, `deps.sha256` among them. `cabal test`: 398
 examples, 0 failures. `scripts/upstream-drift.sh compiler compiler-common`
 lists nothing.
+
+---
+
+## EA10 · The 215 literals are rewritten — 2026-09-19
+
+Step 2 of §EA8. A script read each file with `census.py`'s blanker (comments
+and strings skipped, and `0xFFf32` left alone) and rewrote every suffixed
+literal as `(n : T)`. A unary minus directly on the literal moved inside the
+annotation, `-42i64` becoming `(-42 : Int64)`, and a literal already alone in
+parentheses reused them. The three literal patterns lost their suffix instead,
+since a pattern takes no annotation (D358) and §EA1.3 measured all three as
+typed by their scrutinee. That is 204 literals in 11 corpus files and 11 in
+`core`'s tests, and the census counts none afterwards.
+
+`reject/literal-out-of-range` then had two identical rows, its suffixed one
+rewritten and the annotated one §EA9 added, so it keeps one. Its recording,
+`narrow-literal-out-of-range`'s and `literal-pattern-at-a-float`'s move only
+where their carets point.
+
+**The rewrite moved no Core.** `core-golden` checked 132 items and found every
+one byte-identical, which is the whole claim: the rewritten corpus is the same
+program. `run.py` gives the same 944 passes, and `suites.py`'s `core` 805.
+`harness/wire/SIZES.txt` grows by 287 encoded bytes, because the wire carries
+spans and the text is longer. Its span-free text size, 3,590,023 bytes, is
+unchanged. 10 of 10 gates in 1,516 s.
+
+The rows' `name` strings and the comments that still say "suffixed" are left
+to step 4, when `accept/suffixed-literals` is retired and the names can say
+what their rows now test.
