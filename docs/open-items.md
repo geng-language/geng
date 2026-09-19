@@ -4831,7 +4831,7 @@ and the examples. Added 2026-09-13.
 - [ ] **§DS5's six commits**: target to extern language, a backend table,
       stages in `Generate`, a program on the wire (version 7, D378),
       a staged harness target, and a Geng identity pass program.
-      *The first is built (§DS6.1), 2026-09-19.*
+      *The first two are built (§DS6.1, §DS6.2), 2026-09-19.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

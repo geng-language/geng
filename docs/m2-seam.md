@@ -225,3 +225,50 @@ moves behind the JavaScript backend in §DS5's second commit.
 Nothing changes behaviour. The fork is at `2b9fd77b`. Ten gates pass, all but
 `fmt-fuzz`, which only a change to Geng's syntax needs: `run` 960 pass, 33
 diverge and 123 skip, as before, and `core-golden` 134 items unchanged.
+
+### DS6.2 · A backend record and a table
+
+Built in the fork at `36ba08f7`.
+
+`Generate.make` is the one entry a build has: the target gate, `--optimize`'s
+refusal of `Debug`, and then the target's backend. `checkReached` no longer
+asks `if target == Target.Js`; it looks the target up in `backendFor ::
+Target -> Maybe Backend` and throws `GenerateNoBackend` when there is none,
+which leaves the refusal's error text and its order — refusals first, then the
+missing backend — as they were. `dev` and `prod` are gone, and with them
+`Make.hs`'s `DesiredMode`; `Generate.Mode` is `Dev` or `Prod`, and the
+build's link-time `Program.Backend` builder, which was also called
+`backendFor`, is `kernelBackend`.
+
+A `Backend` is what it makes of a build that has passed the gate: one `emit`
+from the target, the details, the sources, the artifacts and a `Request` to
+the bytes of a file. The language it reads externs in is not in the record —
+it is the target's, `Target.language` (§DS6.1).
+
+The `Request` is what `Make` knows and a backend cannot work out: the mode,
+the modules' source text when `--sourcemaps` asked for one, and a `Shape`,
+which is the file `Make`'s seven branches chose — `Bare`, `NodeScript main` or
+`HtmlPage main`. So `Node.sandwich`, `Html.sandwich`, `Html.leadingLines`,
+`Node.leadingLines` and `prepareOutput`'s source-map wrapping move into the
+JavaScript backend, which is the only place that knows a bundle is
+JavaScript, and `Make` writes a builder to a file and reports it. The
+per-branch errors stay in `Make`: what has a `main`, what platform it is, and
+whether an output kind fits are questions about the project, not about a
+backend.
+
+`CoreJS.GeneratedResult` stops crossing the seam. It is `CoreJS.generate`'s
+result still, taken apart inside the backend.
+
+**The evidence.** No gate builds with `--sourcemaps`, and none writes an HTML
+page, so the ten gates do not cover the part of this that moved. Ten shapes
+were built with the commit-1 binary and the commit-2 binary and compared
+byte for byte: the default `node` build, `--sourcemaps`, `--output=x.js`,
+that with `--optimize`, `--output=/dev/stdout` and `--output=x.html` on a
+`node` project, and four builds of a `browser` project. All ten agree,
+including the 109 KB source-mapped bundle and the four error reports.
+
+A `browser` project cannot in fact reach `HtmlPage` today: D72 leaves `Task
+Never {}` as the only `main`, and the browser runtime refuses it (`BAD MAIN
+TYPE`), so `Html.sandwich` is reached by no program the compiler will
+compile. That is where `Platform` comes in (§DS4), and it is why the HTML
+comparison above is of error text.
