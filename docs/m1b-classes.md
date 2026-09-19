@@ -2219,10 +2219,11 @@ whole-program pass can enumerate it. `reject/polymorphic-recursion` says the
 frontend refuses the shape today, so the cap is defensive rather than load-bearing;
 a witness for `Eq (Array (Array Int))` is three deep.
 
-*Amended by §G54 (D353), 2026-09-18:* a free type variable captured by a
-callee's substitution grew a built record witness without any polymorphic
+*Amended by §G54 (D353, D355), 2026-09-18:* a free type variable captured by
+a callee's substitution grew a built record witness without any polymorphic
 recursion in the source, and the cap did not see it, because a built witness
-counted as 1 deep. It counts as deep as its type now.
+counts as 1 deep. What stops that growth is not the cap: a built witness whose
+type has a variable in it is not closed, and so is never a key (§G54.4).
 
 ### G27.4 · "Has this been specialized?" is a question about a program — D127
 
@@ -6352,7 +6353,8 @@ copy's own type, so `Inspect (Maybe Int)` is
 `depth (Built t _)` is `typeDepth t`, so a record witness that does grow is left
 to the witness path at 16, as §G27.3 promises of any witness. The first half is
 the fix; the second holds the next shape like it to a slower program rather
-than a machine out of memory.
+than a machine out of memory. *The second half is replaced by D355 (§G54.4): it
+also cut off records that are deep and concrete.*
 
 ### G54.3 · What holds it
 
@@ -6373,3 +6375,63 @@ cap: run 914 pass, 33 diverge, 115 skip (the new case's five fork targets and
 `stock-gren`'s skip), suites 20 of 20, core-golden 129 items with the moves
 above, and `harness/wire`'s reports counting the new case's two modules. The
 fork's `cabal test` passes.
+
+### G54.4 · D355: a built witness is closed when its type is
+
+D353's depth rule was measured afterwards against every program `suites.py`
+builds, 27 of them, with `GENG_SPECIALIZE_STRICT=1`, which only `run.py`'s
+`geng-hs-spec` target sets and so only the corpus had been held to.
+`compiler-common`'s suite, whose parser tests compare syntax trees nested more
+than 16 records deep, gave up on four sites it had specialized before D353
+(`Test.Compiler.Parse.Module.expect$s0`, `Expect.equal`, `Expect.equateWith`,
+`Expect.testWith`). The program was still right, on the witness path, and no
+gate moved, because no corpus case had a record that deep.
+
+**D355: a built witness is closed only if its type has no type variable in it,
+and it counts as 1 deep again.** What grew in the D353 loop was a key whose
+type held a variable nothing had fixed, which a callee's substitution then
+captured. A key with no variable in its type cannot be captured, and it cannot
+grow without polymorphic recursion, which `reject/polymorphic-recursion` has the
+frontend refuse. A record witness with a variable in its type now waits for its
+caller, as one built from a witness parameter always did.
+
+Measured, 2026-09-18:
+
+- The guard alone, `witType` as it was before D353, builds
+  `Test.fuzz2 (Fuzz.maybe int) int` in 6.0 s, and the test passes: D355 would
+  have stopped the 52.7 GB build by itself.
+- `compiler-common` gives up on 5 sites, as on the compiler before D351; every
+  other program of the 27 gives up on the same sites as under D353.
+- `corpus/accept/record-witness-deep` compares and inspects a record 18 deep. On
+  the D353 compiler it fails `geng-hs-spec`, `Case.same` and `Case.results`
+  keeping their witnesses; with D355 it passes on all five fork targets.
+
+Gates: 10 of 10 in 1,745 s on 2026-09-18, under a 40 GB cap: run 919 pass, 33
+diverge, 116 skip (the new case's five fork targets and `stock-gren`'s skip),
+suites 21 of 21, core-golden 130 items with the new case's goldens and nothing
+else moved, `harness/wire`'s reports counting its module. `cabal test` passes.
+
+### G54.5 · The same family, looked for
+
+D353 was three faults together: a substitution that stopped at a quantifier, a
+type variable captured by a substitution applied to code from elsewhere, and a
+bound that did not measure what grew. Each was looked for again.
+
+- **Peak memory and time.** The 27 programs peak at 586 MB (`compiler-common`)
+  and none takes a minute to build. None is near a runaway.
+- **A quantifier in the way.** `witType`'s other branch, a witness with no
+  context, reads the table's type as it is declared; `Appendable (Array a)`,
+  the one instance with a parameter and no context, still fixes `t := Array a`.
+  What remains is looseness: the copy is typed `Array a -> Array a` with `a`
+  free and no `forall` over it. JavaScript does not read it; a typed backend
+  would, and it is registered with §G26.1's looseness.
+- **Capture.** `instantiated` still retypes the witness expressions it
+  substitutes. Since D355 no key holds a type variable, so nothing substituted
+  has one to capture.
+- **Giving up.** Fourteen of the 27 programs fail strict mode, all through the
+  registered gap that a local constrained definition is not specialized
+  (§G27.6): `test`'s `escapeUnicodeChars` and `Random.weighted`'s local
+  `normalize`, reached by everything that uses `test`, and in suites' own code a
+  local `go` or helper. Correct on the witness path. The count per program is in
+  `open-items.md`.
+

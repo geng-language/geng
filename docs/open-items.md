@@ -3094,6 +3094,20 @@ from a run.
       refuses one, and it refuses the same program with `y + y` in place of the
       literal.*
 
+      *__Measured across the suites__ (`m1b-classes.md` §G54.5, 2026-09-18).
+      Every program `suites.py` builds, 27, was built with
+      `GENG_SPECIALIZE_STRICT=1`. Fourteen fail it, every one through a local
+      constrained definition: `test`'s `Test.Runner.String.Format.escapeUnicodeChars`
+      (a local `isAsciiChar`) and `core`'s `Random.weighted` (a local
+      `normalize`) in every program that uses `test`, which is where the 3 to 5
+      bindings in most of them come from, and a local helper in a suite's own
+      code for the rest: `core`'s suite 10, `test`'s 8 and 5, `compiler-common`
+      5, `bignum` 1 (`BigDecimal.fromFloat`'s `go`), `gren-toml`'s two 3 each
+      (`Toml.chooseError`). The thirteen that pass are `node`'s integration
+      programs, `gren-argparse`'s examples, `gren-unit-node`'s and
+      `gren-civil-time`'s. Nothing holds the suites to this list; the corpus is
+      the only thing `geng-hs-spec` builds.*
+
       *__The corpus reached one in `node`__ (`m1b-source.md` §SO15.3,
       2026-09-16). `HttpServer.dictFromPairs` has an unannotated local `mapper`
       that calls `Dict.set`, so it generalizes over the constraint. Its only

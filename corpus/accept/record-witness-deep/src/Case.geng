@@ -1,0 +1,95 @@
+module Case exposing (results)
+
+{-| A record's witness is keyed by its type (§G38), and `Core.Pass.Specialize`
+leaves a site alone when its key is deeper than `depthCap`, 16, which is there
+for polymorphic recursion. D353 counted a built witness as deep as its type, and
+a record nested 18 deep, which any parser's syntax tree can be, went past the
+cap: the pass gave up on the call and the program ran on the witness path.
+`compiler-common`'s suite lost four specializations to it. D355 counts a built
+witness as 1 and keeps it out of a key while its type has a variable in it,
+which is what grew in the D353 loop. On `geng-hs-spec`, which refuses a program
+the pass gave up on, this case failed on the D353 compiler.
+-}
+
+
+type alias Level0 =
+    { depth : Int }
+
+type alias Level1 =
+    { depth : Int, inner : Level0 }
+
+type alias Level2 =
+    { depth : Int, inner : Level1 }
+
+type alias Level3 =
+    { depth : Int, inner : Level2 }
+
+type alias Level4 =
+    { depth : Int, inner : Level3 }
+
+type alias Level5 =
+    { depth : Int, inner : Level4 }
+
+type alias Level6 =
+    { depth : Int, inner : Level5 }
+
+type alias Level7 =
+    { depth : Int, inner : Level6 }
+
+type alias Level8 =
+    { depth : Int, inner : Level7 }
+
+type alias Level9 =
+    { depth : Int, inner : Level8 }
+
+type alias Level10 =
+    { depth : Int, inner : Level9 }
+
+type alias Level11 =
+    { depth : Int, inner : Level10 }
+
+type alias Level12 =
+    { depth : Int, inner : Level11 }
+
+type alias Level13 =
+    { depth : Int, inner : Level12 }
+
+type alias Level14 =
+    { depth : Int, inner : Level13 }
+
+type alias Level15 =
+    { depth : Int, inner : Level14 }
+
+type alias Level16 =
+    { depth : Int, inner : Level15 }
+
+type alias Level17 =
+    { depth : Int, inner : Level16 }
+
+
+deep : Int -> Level17
+deep d =
+    { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d, inner = { depth = d } } } } } } } } } } } } } } } } } }
+
+
+same : Eq a => a -> a -> Bool
+same x y =
+    x == y
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "equal", value = show (same (deep 1) (deep 1)) }
+    , { name = "different", value = show (same (deep 1) (deep 2)) }
+    , { name = "direct", value = show (deep 3 == deep 3) }
+    , { name = "length", value = String.fromInt (String.count (inspect (deep 4))) }
+    ]
+
+
+show : Bool -> String
+show value =
+    if value then
+        "True"
+
+    else
+        "False"
