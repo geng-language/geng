@@ -601,7 +601,9 @@ it, but it was not derivable from the sentence.
 there.
 
 **The file is not a bare message.** A `.corepb` is the eight bytes `GENGCORE`,
-then a varint schema version, then one `Module` to the end of the file. The
+then a varint schema version, then — since version 7 (§B26) — a varint saying
+which message follows, then that message to the end of the file. Until version
+7 the message was always a `Module`, and the format said so. The
 magic is why a wrong file is diagnosable rather than a varint parse error at
 offset 0 — which is the failure `.greni` has today, reporting "Byte Offset: 1 /
 Message: not enough bytes" for a corrupted cache file.
@@ -1661,3 +1663,62 @@ Gates: 10 of 10 in 1,317 s. `run.py` 1,008 case-runs, 868 pass, 37 known
 divergences, 103 skips, unmoved; `core-golden` 122 items, with `passed/` new
 and nothing pre-pass moved; `wire` as above; `cache` 122 checked, 0 failed;
 `fmt`, `repl`, `spike`, `proto`, `resolve` and `suites` unmoved.
+
+## B26 · Version 7 is the whole-program message and a kind — **D378, D379, 2026-09-19**
+
+`m2-seam.md` §DS5 item 4. The driver seam puts a second thing on the wire: what
+a build is, besides its modules. Until now nothing in a `.corepb` carried the
+roots, the target, the mode or the runtime, so a stage outside the Haskell
+binary — the BEAM backend, or C11's Geng pass program — could read every module
+of a build and still not know what the build was for.
+
+**D378: it bumps the schema to version 7.** The message could have been added
+at an unused tag inside version 6, since nothing reads what is not there. D336
+is why it is not: the version is how a reader outside this binary tells a schema
+change, and M2's reader is the first such reader. So every reader refuses a
+version-6 file by name, exactly as version 6's refuse a version-5 one.
+
+**D379: the header says which message the file holds.** `"GENGCORE"`, the
+version, then a kind varint — 0 a `Module`, 1 a `Program` — then that message.
+The alternatives were a second magic per message and a `File` wrapper with a
+`oneof`; the kind varint keeps one header for every stage file the seam will
+write, and costs one byte. It is held to rule 2 like the version, and a kind a
+reader does not know is refused by number, the way a version it does not read
+is. This is what makes the bump a bump rather than an addition: a version-6
+file's first message byte sits where version 7 reads the kind.
+
+**The message.** `Program` carries `roots` (a `Root` each: package, module and
+name written out), `target`, `mode` and `runtime`, with `Target`, `Mode` and
+`Runtime` as enums whose codes are the schema's table. It carries no string,
+name or type table: a program holds a handful of names, each mentioned once, so
+interning them would cost more than writing them out — the measurement D95 made
+for spans. Its strings are therefore the only version-1-shaped string fields
+left in the schema.
+
+**It is not the linked `Core.Program`**, which §B5 says is not serialized and
+still is not. The link is derived from the modules, these roots and a `Backend`,
+and the `Backend` half is the build system's knowledge C16 keeps out of the IR.
+What version 7 carries is the question the link answers from.
+
+**What each reader says.** The Haskell reader: `this Core file is schema version
+6 and this compiler reads version 7`, `this Core file says its kind is 2, and
+this compiler knows 0 (a module) and 1 (a program)`, and
+`this Core file holds a program and this reader wants a module` for a caller
+that asked for the other one. The Python codec: `schema version 6, expected 7`
+and `file kind 2, expected 0 (a module) or 1 (a program)`.
+`Geng.Core.Wire`: `SchemaVersion 6`, `NoSuchKind 2`, and `WantedModule` /
+`WantedProgram`. `harness/wire.py` holds the first two of each in
+`malformed/version-six`, `malformed/kind-unknown`, `malformed/kind-non-minimal`,
+`malformed/kind-ended` and `malformed/kind-says-program`, and a valid program
+file — `valid-program`, two roots and three non-default enums — is read by all
+three readers and re-encoded byte-identically by the Python one.
+
+**What it did not do.** Nothing is renumbered, and no tag is reserved. `jvm.md`
+§V5's closed target or language enumeration is adjacent — `Target` is now in the
+schema — but the question §V5 asks is about a package's declared targets, and it
+is still open. No build writes a program file yet: the switches that write one
+and start a build from one are §DS5's fourth commit's other half, and until then
+`valid-program` is the only one that exists. The wrong-kind refusal is held by
+the fork's `WireSpec` on the Haskell side; `Geng.Core.Wire`'s `WantedModule` and
+`WantedProgram` are reached only through a caller that asks for one message and
+is handed the other, which nothing in the harness drives yet.

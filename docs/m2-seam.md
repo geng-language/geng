@@ -92,7 +92,8 @@ Each switch is an `unsafePerformIO` global in `C/compiler/src/Core/Dump.hs`
   (`Core/Wire.hs:80`, `:107`), `schemaVersion = 6`.
 - **The schema**, `schema/geng/core/v6.proto`, has `Module`, `Main`, `Extern`
   and `ExternImpl`. **There is no message for a whole program**: nothing
-  carries the roots, the target, the mode or the runtime.
+  carries the roots, the target, the mode or the runtime. *(§DS6.4 built one,
+  and the schema is `v7.proto` now; this section stays as surveyed.)*
 - **Post-pass Core round-trips** (D343). `passed` (:156–166) runs `Pass.run`,
   and when `GENG_WIRE=1` it round-trips the result. `GENG_DUMP_PASSED` writes
   the post-pass Core, `core-golden.py` pins it under `passed/` and `wire.py`
@@ -309,3 +310,32 @@ link and prims dumps, `wire` the round trips, `spike` the C spike's finding and
 faster, which is the duplicated work leaving: measured over the ten run
 together, `wire` 1,003 s → 771 s, `cache` 1,026 s → 954 s, `core-golden`
 1,442 s → 1,373 s, and the ten together 1,639 s → 1,569 s.
+
+### DS6.4 · The wire carries a program
+
+Built in the fork at `c92812cb`. This is the first half of §DS5's fourth
+commit: the message and the four readers. The switches that write a program
+file and start a build from one are the second half, and no build writes one
+yet.
+
+`m1a-wire.md` §B26 is the record of the format change, and D378 and D379 are
+its decisions: the schema is version 7, and the file header says which message
+it holds. What the seam gets out of it is the thing §DS3 listed and the wire
+did not have — the roots, the target, the mode and the runtime — in a message a
+Geng backend can read with `core-wire`.
+
+The four readers all learned the header and the message: the fork's
+`Core.Wire` (`encodeProgram`, `decodeProgram`, `kindOfFile`, and `Core.Whole`
+for the record), `harness/wire.py`'s codec built from the schema,
+`Geng.Core.Wire.readProgram` over the regenerated `Geng.Core.V7`, and
+`harness/wire-codec`, which now reads whichever message a file's kind names.
+`GENG_WIRE_READ` does the same, so `wire.py` can feed a program file to the
+Haskell reader as it feeds it modules.
+
+**The evidence.** `wire` and `proto` pass, with `valid-program` — two roots and
+three non-default enums — accepted by all three readers and re-encoded
+byte-identically by the Python one, and five new malformed files held:
+`version-six`, `kind-unknown`, `kind-non-minimal`, `kind-ended` and
+`kind-says-program`. `version-five` is gone, since a version-6 file is now the
+predecessor the bump is about. The fork's `cabal test` gains five cases for the
+file's header and the round trip.

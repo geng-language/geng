@@ -1,7 +1,7 @@
 module Main exposing (main)
 
 {-| `harness/wire.py`'s third codec: the one `geng protobuf` generates from
-`schema/geng/core/v6.proto`, and Core's reader over it (`m1b-protobuf.md` §Q6
+`schema/geng/core/v7.proto`, and Core's reader over it (`m1b-protobuf.md` §Q6
 gate 1, §Q18, §Q19). Both are `geng/core-wire`, in `packages/core-wire`.
 
     node app check FILE...      one line per file
@@ -11,15 +11,19 @@ gate 1, §Q18, §Q19). Both are `geng/core-wire`, in `packages/core-wire`.
 
     NAME PLAIN | STRICT | READ
 
-where `PLAIN` is what `Protobuf.Decode.decode` of `decodeModule` makes of the
-bytes after the file header: `round-trip` when encoding the value gives back
+where `PLAIN` is what `Protobuf.Decode.decode` of the message the file's kind
+names — `decodeModule`, or `decodeProgram` for a program file (D378) — makes of
+the bytes after the file header: `round-trip` when encoding the value gives back
 the same bytes, `re-encoding differs` when it does not, or the refusal. `STRICT`
 is `canonical` when `Protobuf.Decode.canonical` accepts the bytes, or its
 refusal. A refusal's offset counts from the start of the file, header included,
 as `wire.py`'s and the Haskell reader's do. A header that is not `GENGCORE`
-followed by the single byte 6 is `header` for both, since the header is the Core
-layer's, not protobuf's. `READ` is `core` when `Geng.Core.Wire.read` accepts
-the whole file, or `Geng.Core.Wire.errorToString` of its refusal.
+followed by the byte 7 and a kind byte of 0 or 1 is `header` for both, since
+the header is the Core layer's, not protobuf's (D379). `READ` is `core` when
+`Geng.Core.Wire.read` — or `readProgram`, for a program file — accepts the
+whole file, or `Geng.Core.Wire.errorToString` of its refusal.
+
+The timing run reads modules only.
 
 A file that cannot be read is written to stderr, and `wire.py` fails on anything
 there.
@@ -30,7 +34,7 @@ import Bytes exposing (Bytes)
 import Bytes.Decode as D
 import FileSystem
 import FileSystem.Path as Path
-import Geng.Core.V6 as V6
+import Geng.Core.V7 as V7
 import Geng.Core.Wire as Wire
 import Node
 import Protobuf.Decode as Decode
@@ -38,6 +42,7 @@ import Protobuf.Encode as Encode
 import Stream.Log
 import Task
 import Time
+import UInt8
 
 
 main : Task.Task Never {}
@@ -48,22 +53,24 @@ main =
 
 headerLength : Int
 headerLength =
-    9
+    10
 
 
-{-| The bytes after the header, when the header is version 6's. -}
-body : Bytes -> Maybe Bytes
+{-| The bytes after the header, and the kind it says they are, when the header
+is version 7's (D379). -}
+body : Bytes -> Maybe { kind : UInt8, bytes : Bytes }
 body data =
     D.decode
-        (D.map3
-            (\magic version rest ->
-                if magic == Bytes.fromString "GENGCORE" && version == 6 then
-                    Just rest
+        (D.map4
+            (\magic version kind rest ->
+                if magic == Bytes.fromString "GENGCORE" && version == 7 && (kind == UInt8.fromInt 0 || kind == UInt8.fromInt 1) then
+                    Just { kind = kind, bytes = rest }
 
                 else
                     Nothing
             )
             (D.bytes 8)
+            D.unsignedInt8
             D.unsignedInt8
             (D.bytes (Bytes.length data - headerLength))
         )
@@ -79,8 +86,16 @@ refusal error =
 check : { name : String, data : Bytes } -> String
 check file =
     let
+        isProgram =
+            when body file.data is
+                Just b ->
+                    b.kind == UInt8.fromInt 1
+
+                Nothing ->
+                    False
+
         read =
-            when Wire.read file.data is
+            when (if isProgram then Result.map (\_ -> {}) (Wire.readProgram file.data) else Result.map (\_ -> {}) (Wire.read file.data)) is
                 Ok _ ->
                     "core"
 
@@ -96,29 +111,39 @@ layers data =
         Nothing ->
             "header"
 
-        Just bytes ->
-            let
-                plain =
-                    when Decode.decode V6.decodeModule bytes is
-                        Ok value ->
-                            if Encode.encode V6.encodeModule value == bytes then
-                                "round-trip"
+        Just b ->
+            if b.kind == UInt8.fromInt 1 then
+                twoLayers V7.decodeProgram V7.encodeProgram b.bytes
 
-                            else
-                                "re-encoding differs"
+            else
+                twoLayers V7.decodeModule V7.encodeModule b.bytes
 
-                        Err error ->
-                            refusal error
 
-                strict =
-                    when Decode.canonical V6.decodeModule V6.encodeModule bytes is
-                        Ok _ ->
-                            "canonical"
+{-| `decode` and `canonical` of whichever message the file holds. -}
+twoLayers : Decode.Decoder a -> Encode.Encoder a -> Bytes -> String
+twoLayers decoder encoder bytes =
+    let
+        plain =
+            when Decode.decode decoder bytes is
+                Ok value ->
+                    if Encode.encode encoder value == bytes then
+                        "round-trip"
 
-                        Err error ->
-                            refusal error
-            in
-            plain ++ " | " ++ strict
+                    else
+                        "re-encoding differs"
+
+                Err error ->
+                    refusal error
+
+        strict =
+            when Decode.canonical decoder encoder bytes is
+                Ok _ ->
+                    "canonical"
+
+                Err error ->
+                    refusal error
+    in
+    plain ++ " | " ++ strict
 
 
 {-| How many inputs `accepts` took, so a timing run that refused something says so. -}
@@ -175,10 +200,10 @@ start env =
                                             Array.get 3 env.args |> Maybe.andThen String.toInt |> Maybe.withDefault 1
 
                                         bodies =
-                                            Array.mapAndKeepJust (\f -> body f.data) files
+                                            Array.mapAndKeepJust (\f -> Maybe.map .bytes (body f.data)) files
                                     in
-                                    [ { what = "decode", inputs = bodies, accepts = \b -> isOk (Decode.decode V6.decodeModule b) }
-                                    , { what = "canonical", inputs = bodies, accepts = \b -> isOk (Decode.canonical V6.decodeModule V6.encodeModule b) }
+                                    [ { what = "decode", inputs = bodies, accepts = \b -> isOk (Decode.decode V7.decodeModule b) }
+                                    , { what = "canonical", inputs = bodies, accepts = \b -> isOk (Decode.canonical V7.decodeModule V7.encodeModule b) }
                                     , { what = "read", inputs = Array.map .data files, accepts = \b -> isOk (Wire.read b) }
                                     ]
                                         |> Array.map

@@ -10,7 +10,7 @@ written frontends produce **byte-identical** Core for the same program. There is
 one frontend today, so that test cannot run. What can run is the half of it that
 does not need a second *frontend* — a second **codec**.
 
-So this file is one. It parses `schema/geng/core/v6.proto` and drives a
+So this file is one. It parses `schema/geng/core/v7.proto` and drives a
 protobuf encoder and decoder from the schema alone, in a different language,
 written to a different strategy: the Haskell reader walks the schema's fields in
 order and takes each one if it is next (which is how it enforces rule 1 for
@@ -21,7 +21,7 @@ these do not.
 Six checks, and two of them are reports rather than pass/fail:
 
   1. **Schema agreement.** Every `.corepb` the fork writes decodes here, using
-     the schema and nothing else. A tag that drifted between `v6.proto` and
+     the schema and nothing else. A tag that drifted between `v7.proto` and
      `Core.Wire.Encode` fails here and nowhere else — there is no `protoc` in
      the toolchain and D88 says there will not be one, so this parser is what
      keeps the schema from becoming a document nothing reads.
@@ -55,7 +55,7 @@ the frontend lowered it, and under `passed/` the same program after
 check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
      gate 1, §Q18, §Q19). A third codec, the one `geng protobuf` writes from
-     `v6.proto`, and `Geng.Core.Wire.read` over it, both in
+     `v7.proto`, and `Geng.Core.Wire.read` over it, both in
      `packages/core-wire`, compiled with `harness/wire-codec/Main.geng` on
      `geng-hs`. Every distinct module must decode, encode back to the same
      bytes, pass `canonical` and be read; each file of check 3 must get the
@@ -88,7 +88,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-SCHEMA = REPO / "schema" / "geng" / "core" / "v6.proto"
+SCHEMA = REPO / "schema" / "geng" / "core" / "v7.proto"
 CODEC = HERE / "wire-codec"
 OUT = HERE / "wire"
 WORK = Path(tempfile.gettempdir()) / "geng-wire"
@@ -97,13 +97,23 @@ WORK = Path(tempfile.gettempdir()) / "geng-wire"
 PASSED = "passed"
 
 MAGIC = b"GENGCORE"
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
+
+# D379: the header says which message the file holds. Version 6 and before held
+# a `Module` and nothing else.
+KIND_MODULE = 0
+KIND_PROGRAM = 1
+KINDS = {KIND_MODULE: "Module", KIND_PROGRAM: "Program"}
+
+# The header of a module file, which is what every fixture below but the
+# header's own cases starts with.
+HEADER = MAGIC + bytes([SCHEMA_VERSION, KIND_MODULE])
 
 
 # --------------------------------------------------------------------------
 # the schema
 #
-# A parser for the dialect `v6.proto` uses and no more: message, enum, oneof,
+# A parser for the dialect `v7.proto` uses and no more: message, enum, oneof,
 # optional, repeated, and comments. It is deliberately strict -- an unexpected
 # line is an error rather than something skipped -- because a schema this file
 # silently half-understood would make check 1 a check of nothing.
@@ -633,13 +643,20 @@ def read_value(
     )
 
 
-def decode_file(schema: Schema, data: bytes, census: Census) -> dict:
+def decode_file(schema: Schema, data: bytes, census: Census, want: int = KIND_MODULE) -> dict:
     if not data.startswith(MAGIC):
         raise Invalid("byte 0: not a Core file: it does not start with GENGCORE")
     version, i = read_varint(data, len(MAGIC))
     if version != SCHEMA_VERSION:
         raise Invalid(f"byte {len(MAGIC)}: schema version {version}, expected {SCHEMA_VERSION}")
-    return decode_message(schema, "Module", data[i:], i, census)
+    kind, i = read_varint(data, i)
+    if kind not in KINDS:
+        raise Invalid(f"byte {len(MAGIC) + 1}: file kind {kind}, expected 0 (a module) or 1 (a program)")
+    if kind != want:
+        raise Invalid(
+            f"byte {len(MAGIC) + 1}: this file holds a {KINDS[kind]} and a {KINDS[want]} was wanted"
+        )
+    return decode_message(schema, KINDS[kind], data[i:], i, census)
 
 
 # --------------------------------------------------------------------------
@@ -703,8 +720,13 @@ def encode_field(schema: Schema, f: Field, item) -> bytes:
     return key + put_varint(len(payload)) + payload
 
 
-def encode_file(schema: Schema, module: dict) -> bytes:
-    return MAGIC + put_varint(SCHEMA_VERSION) + encode_message(schema, "Module", module)
+def encode_file(schema: Schema, module: dict, kind: int = KIND_MODULE) -> bytes:
+    return (
+        MAGIC
+        + put_varint(SCHEMA_VERSION)
+        + put_varint(kind)
+        + encode_message(schema, KINDS[kind], module)
+    )
 
 
 # --------------------------------------------------------------------------
@@ -738,8 +760,7 @@ def module_with_extern(extern: bytes, defs: bytes = b"") -> bytes:
     with one `Module.externs` (tag 15) entry (D196, m1b-extern.md §H12), and
     `defs` before it, already framed (D222)."""
     return (
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"geng_time", b"now")
         + type_var(2)
         + MODULE_NAME_EMPTY
@@ -758,10 +779,41 @@ def valid_minimum() -> bytes:
     and type tables, each of which has to precede anything indexing into it,
     which rule 1 arranges for free.
     """
-    return MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY
+    return HEADER + MODULE_NAME_EMPTY
 
 
 MODULE_NAME_EMPTY = bytes([0x22, 0x00])  # Module.name = ModuleName{}
+
+
+def valid_program() -> bytes:
+    """A program file (D378): two roots, a target, a mode and a runtime, none of
+    them the enums' zero codes, so every field is actually on the wire.
+
+    A `Program` has no table — it holds a handful of names, each mentioned once
+    — so its strings are written out, which is the version-1 shape of a string
+    field and the only place in this schema that still has one.
+    """
+
+    def root(package: bytes, modul: bytes, name: bytes) -> bytes:
+        body = (
+            bytes([0x0A, len(package)])
+            + package
+            + bytes([0x12, len(modul)])
+            + modul
+            + bytes([0x1A, len(name)])
+            + name
+        )
+        return bytes([0x0A, len(body)]) + body
+
+    return (
+        MAGIC
+        + bytes([SCHEMA_VERSION, KIND_PROGRAM])
+        + root(b"app", b"Main", b"main")
+        + root(b"core", b"Basics", b"add")
+        + bytes([0x10, 0x01])  # target = TARGET_JS
+        + bytes([0x18, 0x01])  # mode = MODE_PROD
+        + bytes([0x20, 0x02])  # runtime = RUNTIME_NODE
+    )
 
 
 def valid_files() -> list[tuple[str, bytes]]:
@@ -849,31 +901,54 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         BOTH,
     ),
     (
-        # D336: version 6 stamps what version 5 absorbed without a bump, so a
-        # version-5 file is refused by name rather than read as one it may not
-        # be. The Haskell reader says which version it found and which it reads.
-        "version-five",
-        MAGIC + bytes([5]) + MODULE_NAME_EMPTY,
-        "this Core file is schema version 5 and this compiler reads version 6",
+        # D336's rule, one version on: a reader tells a schema change by the
+        # version, so the predecessor is refused by name rather than read as a
+        # file it may not be. A version-6 file is the sharp case — its header
+        # has no kind varint, so its first message byte would be read as one.
+        "version-six",
+        MAGIC + bytes([6]) + MODULE_NAME_EMPTY,
+        "this Core file is schema version 6 and this compiler reads version 7",
         BOTH,
     ),
     (
         "future-version",
-        MAGIC + bytes([SCHEMA_VERSION + 1]) + MODULE_NAME_EMPTY,
+        MAGIC + bytes([SCHEMA_VERSION + 1, KIND_MODULE]) + MODULE_NAME_EMPTY,
         f"schema version {SCHEMA_VERSION + 1}",
         BOTH,
     ),
     (
         "non-minimal-varint",
-        MAGIC + bytes([0x80 | SCHEMA_VERSION, 0x00]) + MODULE_NAME_EMPTY,
+        MAGIC + bytes([0x80 | SCHEMA_VERSION, 0x00, KIND_MODULE]) + MODULE_NAME_EMPTY,
         "not minimally encoded",
+        BOTH,
+    ),
+    (
+        # D379's own three: a kind no reader knows, a kind written in more bytes
+        # than it needs, and a file whose kind says program over a module's
+        # bytes — which is what the varint exists to catch, since every reader
+        # here reads whichever message the kind names.
+        "kind-unknown",
+        MAGIC + bytes([SCHEMA_VERSION, 2]) + MODULE_NAME_EMPTY,
+        "this Core file says its kind is 2",
+        BOTH,
+    ),
+    (
+        "kind-non-minimal",
+        MAGIC + bytes([SCHEMA_VERSION, 0x80, 0x00]) + MODULE_NAME_EMPTY,
+        "the kind's varint is not minimally encoded",
+        BOTH,
+    ),
+    (
+        "kind-says-program",
+        MAGIC + bytes([SCHEMA_VERSION, KIND_PROGRAM]) + MODULE_NAME_EMPTY,
+        "Program.runtime: field 4 has the wrong wire type",
         BOTH,
     ),
     (
         # Field 16, whose tag takes two bytes. It was field 15 until D196 gave
         # that tag to `Module.externs` (m1b-extern.md §H12).
         "unknown-field",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x82, 0x01, 0x00]),
+        HEADER + MODULE_NAME_EMPTY + bytes([0x82, 0x01, 0x00]),
         "unknown field 16",
         BOTH,
     ),
@@ -887,8 +962,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # arrives too *early* is simply not there when its turn comes and is
         # reported as missing. Both are refusals, which is what B7 asks for.
         "out-of-order",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + MODULE_NAME_EMPTY
         + bytes([0x72, 0x02, 0x08, 0x03])
         + bytes([0x52, 0x00]),
@@ -897,7 +971,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     ),
     (
         "repeated-singular",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + MODULE_NAME_EMPTY,
+        HEADER + MODULE_NAME_EMPTY + MODULE_NAME_EMPTY,
         "out of order or repeated",
         BOTH,
     ),
@@ -905,50 +979,50 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # ModuleName.package written as index 0, which is the empty string and
         # therefore the default, and therefore must be absent.
         "present-with-default",
-        MAGIC + bytes([SCHEMA_VERSION, 0x22, 0x02, 0x20, 0x00]),
+        HEADER + bytes([0x22, 0x02, 0x20, 0x00]),
         "holding its default",
         BOTH,
     ),
     (
         "wrong-wire-type",
-        MAGIC + bytes([SCHEMA_VERSION, 0x20, 0x00]),
+        HEADER + bytes([0x20, 0x00]),
         "wrong wire type",
         BOTH,
     ),
     (
         "missing-required",
-        MAGIC + bytes([SCHEMA_VERSION]),
+        HEADER,
         "is missing",
         BOTH,
     ),
     (
         "truncated-submessage",
-        MAGIC + bytes([SCHEMA_VERSION, 0x22, 0x04, 0x20, 0x01]),
+        HEADER + bytes([0x22, 0x04, 0x20, 0x01]),
         "bytes",
         BOTH,
     ),
     # D92's string table, and the invariants that make it reproducible.
     (
         "table-out-of-order",
-        MAGIC + bytes([SCHEMA_VERSION]) + strings(b"b", b"a") + MODULE_NAME_EMPTY,
+        HEADER + strings(b"b", b"a") + MODULE_NAME_EMPTY,
         "ascending",
         BOTH,
     ),
     (
         "table-duplicate",
-        MAGIC + bytes([SCHEMA_VERSION]) + strings(b"a", b"a") + MODULE_NAME_EMPTY,
+        HEADER + strings(b"a", b"a") + MODULE_NAME_EMPTY,
         "ascending",
         BOTH,
     ),
     (
         "table-empty-entry",
-        MAGIC + bytes([SCHEMA_VERSION]) + strings(b"") + MODULE_NAME_EMPTY,
+        HEADER + strings(b"") + MODULE_NAME_EMPTY,
         "empty entry",
         BOTH,
     ),
     (
         "index-past-the-table",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_INDEX_1,
+        HEADER + MODULE_NAME_INDEX_1,
         "past the end of the table",
         HASKELL_ONLY,
     ),
@@ -956,8 +1030,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     # table is descending by the first component of D93's key.
     (
         "name-table-out-of-order",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a", b"b")
         + qual_entry(2)
         + qual_entry(1)
@@ -969,8 +1042,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # Module.exports is a packed list of qualified-name indices, and there
         # is no name table behind it.
         "name-index-past-the-table",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + MODULE_NAME_EMPTY
         + bytes([0x5A, 0x01, 0x01]),
         "past the end of the table",
@@ -980,8 +1052,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     # descending by the second component of D94's key.
     (
         "type-table-out-of-order",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a", b"b")
         + type_var(2)
         + type_var(1)
@@ -995,8 +1066,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # ordering by height is what makes it impossible in a well-formed file:
         # a type is taller than everything inside it.
         "type-table-forward-reference",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a")
         + type_fun(2)
         + type_var(1)
@@ -1011,8 +1081,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # submessage of its own; its class name is what the two entries before
         # it are for.
         "type-index-past-the-table",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a")
         + qual_entry(1)
         + MODULE_NAME_EMPTY
@@ -1029,8 +1098,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # perfectly good `sint32` and this codec has no way to know that adding
         # it to something is the point of it.
         "span-delta-before-the-file",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a")
         + qual_entry(1)
         + type_var(1)
@@ -1044,8 +1112,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     # uint32 and must be one packed run.
     (
         "unpacked-repeated-scalar",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + MODULE_NAME_EMPTY
         + rec_group(bytes([0x08, 0x01])),
         "wrong wire type",
@@ -1053,8 +1120,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     ),
     (
         "empty-packed-field",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + MODULE_NAME_EMPTY
         + rec_group(bytes([0x0A, 0x00])),
         "holding its default",
@@ -1068,6 +1134,13 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         "header-ended",
         MAGIC,
         "ends before its schema version",
+        BOTH,
+    ),
+    (
+        # D379: the header is one varint longer, so it has one more way to end.
+        "kind-ended",
+        MAGIC + bytes([SCHEMA_VERSION]),
+        "the file ends before its kind",
         BOTH,
     ),
     (
@@ -1089,29 +1162,28 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     (
         # One Type entry with no member of its `oneof`.
         "oneof-no-member",
-        MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x1A, 0x00]) + MODULE_NAME_EMPTY,
+        HEADER + bytes([0x1A, 0x00]) + MODULE_NAME_EMPTY,
         "has no member set",
         BOTH,
     ),
     (
         # A `TCon` whose name is absent, which is index 0.
         "name-index-zero",
-        MAGIC + bytes([SCHEMA_VERSION]) + bytes([0x1A, 0x02, 0x12, 0x00]) + MODULE_NAME_EMPTY,
+        HEADER + bytes([0x1A, 0x02, 0x12, 0x00]) + MODULE_NAME_EMPTY,
         "(name) is missing",
         HASKELL_ONLY,
     ),
     (
         # A FileEntry with an id and no module name.
         "missing-submessage",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x2A, 0x02, 0x08, 0x01]),
+        HEADER + MODULE_NAME_EMPTY + bytes([0x2A, 0x02, 0x08, 0x01]),
         "(name) is missing",
         BOTH,
     ),
     (
         # Rule 4: file ids 2 then 1.
         "file-table-out-of-order",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + MODULE_NAME_EMPTY
         + bytes([0x2A, 0x04, 0x08, 0x02, 0x12, 0x00])
         + bytes([0x2A, 0x04, 0x08, 0x01, 0x12, 0x00]),
@@ -1124,7 +1196,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # reserved, and C10's profile refuses an enum value the schema does not
         # name, so both codecs refuse it.
         "main-kind-reserved",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x02, 0x08, 0x02]),
+        HEADER + MODULE_NAME_EMPTY + bytes([0x72, 0x02, 0x08, 0x02]),
         "no such main kind: 2",
         BOTH,
     ),
@@ -1132,7 +1204,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # C19: a main with no kind, which is 0, and was MAIN_KIND_STRING. Proto3
         # will not let an enum's zero be reserved, so this is the Core layer's.
         "main-kind-unspecified",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x00]),
+        HEADER + MODULE_NAME_EMPTY + bytes([0x72, 0x00]),
         "no such main kind: 0",
         HASKELL_ONLY,
     ),
@@ -1141,7 +1213,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # Haskell reader says which field it was, since otherwise its tag, below
         # `main`'s, reads as out of order.
         "manager-field-reserved",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x62, 0x00]),
+        HEADER + MODULE_NAME_EMPTY + bytes([0x62, 0x00]),
         "field 12 (manager) was deleted from the schema and is reserved",
         BOTH,
     ),
@@ -1150,7 +1222,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # name D295 made one string and reserved. A producer still writing Gren's
         # shape is told the field was deleted, not that it is out of order.
         "author-field-reserved",
-        MAGIC + bytes([SCHEMA_VERSION]) + strings(b"a") + bytes([0x22, 0x02, 0x08, 0x01]),
+        HEADER + strings(b"a") + bytes([0x22, 0x02, 0x08, 0x01]),
         "field 1 (author) was deleted from the schema and is reserved",
         BOTH,
     ),
@@ -1158,8 +1230,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # A method body that is a Debug.todo crash (kind 0, absent) with no
         # message. `Expr.crash` is field 27, whose tag is two bytes.
         "todo-without-message",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a")
         + qual_entry(1)
         + type_var(1)
@@ -1171,8 +1242,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
     (
         # An incomplete-match crash (kind 1) carrying a message, string 1.
         "message-without-todo",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a")
         + qual_entry(1)
         + type_var(1)
@@ -1220,15 +1290,14 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # A task main (kind 3) carrying an empty `Main.flags` (2), the converter
         # a Program main's flags were decoded with, deleted and reserved (§SO19).
         "main-flags-reserved",
-        MAGIC + bytes([SCHEMA_VERSION]) + MODULE_NAME_EMPTY + bytes([0x72, 0x04, 0x08, 0x03, 0x12, 0x00]),
+        HEADER + MODULE_NAME_EMPTY + bytes([0x72, 0x04, 0x08, 0x03, 0x12, 0x00]),
         "field 2 (flags) was deleted from the schema and is reserved",
         BOTH,
     ),
     (
         # A method body with no type, which is type index 0.
         "type-index-zero",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a")
         + qual_entry(1)
         + type_var(1)
@@ -1243,8 +1312,7 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
         # Haskell reader accept this, which fails here, and that is the reminder
         # to raise `primCount` in `Geng.Core.Wire` too.
         "no-such-prim",
-        MAGIC
-        + bytes([SCHEMA_VERSION])
+        HEADER
         + strings(b"a")
         + qual_entry(1)
         + type_var(1)
@@ -1274,16 +1342,19 @@ ACCEPTED = "round-trip | canonical | core"
 CANONICAL = "round-trip | canonical"
 GENG_SAYS = {
     "bad-magic": "header | header: NotCoreFile",
-    "version-five": "header | header: SchemaVersion (5 : UInt64)",
-    "future-version": "header | header: SchemaVersion (7 : UInt64)",
+    "version-six": "header | header: SchemaVersion (6 : UInt64)",
+    "kind-unknown": "header | header: NoSuchKind (2 : UInt64)",
+    "kind-non-minimal": "header | header: KindNotMinimal",
+    "kind-says-program": "round-trip | { offset = 10, rule = UnknownField { number = 4, wireType = 2 } } | byte 10: UnknownField { number = 4, wireType = 2 }",
+    "future-version": "header | header: SchemaVersion (8 : UInt64)",
     "non-minimal-varint": "header | header: VersionNotMinimal",
-    "unknown-field": "round-trip | { offset = 11, rule = UnknownField { number = 16, wireType = 2 } } | byte 11: UnknownField { number = 16, wireType = 2 }",
-    "out-of-order": "re-encoding differs | { offset = 15, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 15: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
-    "repeated-singular": "re-encoding differs | { offset = 11, rule = NotCanonical (FieldRepeated 4) } | byte 11: NotCanonical (FieldRepeated 4)",
-    "present-with-default": "re-encoding differs | { offset = 11, rule = NotCanonical (DefaultWritten 4) } | byte 11: NotCanonical (DefaultWritten 4)",
-    "wrong-wire-type": "round-trip | { offset = 9, rule = UnknownField { number = 4, wireType = 0 } } | byte 9: UnknownField { number = 4, wireType = 0 }",
+    "unknown-field": "round-trip | { offset = 12, rule = UnknownField { number = 16, wireType = 2 } } | byte 12: UnknownField { number = 16, wireType = 2 }",
+    "out-of-order": "re-encoding differs | { offset = 16, rule = NotCanonical (FieldOutOfOrder { after = 14, number = 10 }) } | byte 16: NotCanonical (FieldOutOfOrder { after = 14, number = 10 })",
+    "repeated-singular": "re-encoding differs | { offset = 12, rule = NotCanonical (FieldRepeated 4) } | byte 12: NotCanonical (FieldRepeated 4)",
+    "present-with-default": "re-encoding differs | { offset = 12, rule = NotCanonical (DefaultWritten 4) } | byte 12: NotCanonical (DefaultWritten 4)",
+    "wrong-wire-type": "round-trip | { offset = 10, rule = UnknownField { number = 4, wireType = 0 } } | byte 10: UnknownField { number = 4, wireType = 0 }",
     "missing-required": f"{CANONICAL} | name: Missing",
-    "truncated-submessage": "{ offset = 13, rule = InputEnded } | { offset = 13, rule = InputEnded } | byte 13: InputEnded",
+    "truncated-submessage": "{ offset = 14, rule = InputEnded } | { offset = 14, rule = InputEnded } | byte 14: InputEnded",
     "table-out-of-order": f"{CANONICAL} | strings[1]: NotAscending",
     "table-duplicate": f"{CANONICAL} | strings[1]: NotAscending",
     "table-empty-entry": f"{CANONICAL} | strings[0]: EmptyString",
@@ -1294,22 +1365,23 @@ GENG_SAYS = {
     "type-table-forward-reference": f"{CANONICAL} | types[0].type.fun.result: PastTheTable {{ index = (2 : UInt32), table = Types }}",
     "type-index-past-the-table": f"{CANONICAL} | instances[0].head: PastTheTable {{ index = (1 : UInt32), table = Types }}",
     "span-delta-before-the-file": f"{CANONICAL} | instances[0].methods[0].body.span_start_row: NotAPosition (-1 : Int64)",
-    "unpacked-repeated-scalar": "re-encoding differs | { offset = 13, rule = NotCanonical (NotPacked 1) } | byte 13: NotCanonical (NotPacked 1)",
-    "empty-packed-field": "re-encoding differs | { offset = 13, rule = NotCanonical (EmptyPacked 1) } | byte 13: NotCanonical (EmptyPacked 1)",
+    "unpacked-repeated-scalar": "re-encoding differs | { offset = 14, rule = NotCanonical (NotPacked 1) } | byte 14: NotCanonical (NotPacked 1)",
+    "empty-packed-field": "re-encoding differs | { offset = 14, rule = NotCanonical (EmptyPacked 1) } | byte 14: NotCanonical (EmptyPacked 1)",
     "header-ended": "header | header: HeaderEnded",
+    "kind-ended": "header | header: HeaderEnded",
     "version-eleven-bytes": "header | header: VersionTooLong",
     "version-overflows": "header | header: VersionTooLong",
     "oneof-no-member": f"{CANONICAL} | types[0].type: NoMember",
     "name-index-zero": f"{CANONICAL} | types[0].type.con.name: NoIndex Names",
     "missing-submessage": f"{CANONICAL} | files[0].name: Missing",
     "file-table-out-of-order": f"{CANONICAL} | files[1]: NotAscending",
-    "main-kind-reserved": "round-trip | { offset = 14, rule = UnrecognizedEnum 2 } | byte 14: UnrecognizedEnum 2",
+    "main-kind-reserved": "round-trip | { offset = 15, rule = UnrecognizedEnum 2 } | byte 15: UnrecognizedEnum 2",
     "main-kind-unspecified": f"{CANONICAL} | main: NoSuchMainKind 0",
-    "manager-field-reserved": "round-trip | { offset = 11, rule = UnknownField { number = 12, wireType = 2 } } | byte 11: UnknownField { number = 12, wireType = 2 }",
-    "author-field-reserved": "round-trip | { offset = 14, rule = UnknownField { number = 1, wireType = 0 } } | byte 14: UnknownField { number = 1, wireType = 0 }",
+    "manager-field-reserved": "round-trip | { offset = 12, rule = UnknownField { number = 12, wireType = 2 } } | byte 12: UnknownField { number = 12, wireType = 2 }",
+    "author-field-reserved": "round-trip | { offset = 15, rule = UnknownField { number = 1, wireType = 0 } } | byte 15: UnknownField { number = 1, wireType = 0 }",
     "todo-without-message": f"{CANONICAL} | instances[0].methods[0].body.node.crash: TodoWithoutMessage",
     "message-without-todo": f"{CANONICAL} | instances[0].methods[0].body.node.crash: MessageWithoutTodo",
-    "main-flags-reserved": "round-trip | { offset = 15, rule = UnknownField { number = 2, wireType = 2 } } | byte 15: UnknownField { number = 2, wireType = 2 }",
+    "main-flags-reserved": "round-trip | { offset = 16, rule = UnknownField { number = 2, wireType = 2 } } | byte 16: UnknownField { number = 2, wireType = 2 }",
     "type-index-zero": f"{CANONICAL} | instances[0].methods[0].body.type: NoIndex Types",
     "no-such-prim": f"{CANONICAL} | instances[0].methods[0].body.node.prim.op: NoSuchPrim (179 : UInt32)",
     "valid": ACCEPTED,
@@ -1318,12 +1390,17 @@ GENG_SAYS = {
     "extern-languages-out-of-order": f"{CANONICAL} | externs[0].impls[1]: NotAscending",
     "extern-names-for-language": f"{CANONICAL} | externs[0].impls[0]: ExternNames {{ got = 2, wanted = 1 }}",
     "valid-extern-body": ACCEPTED,
+    "valid-program": ACCEPTED,
     "extern-body-without-binding": f"{CANONICAL} | externs[0]: BodyWithoutBinding",
     "extern-binding-without-body": f"{CANONICAL} | externs[0]: BindingWithoutBody",
 }
 
 
 VALID = valid_files()
+
+# The files that are not modules, and what each reader must make of them. They
+# are checked the way VALID is, but read as programs (D378, D379).
+VALID_PROGRAMS = [("valid-program", valid_program())]
 
 
 # --------------------------------------------------------------------------
@@ -1379,7 +1456,7 @@ class Compiler:
 
 
 def build_codec(harness) -> Path:
-    """`geng protobuf`'s codec for `v6.proto`, compiled with the program that
+    """`geng protobuf`'s codec for `v7.proto`, compiled with the program that
     drives it. Check 6."""
     target = harness.TARGETS["geng-hs"]
     project = WORK / "codec"
@@ -1718,6 +1795,21 @@ def main() -> int:
         except Invalid as exc:
             failures.append(f"{name}: this reader refused it: {exc}")
 
+    # The other message a file can hold (D378). Read as a program by all three,
+    # and re-encoded here, which is check 2 for the message the corpus cannot
+    # produce: no build writes one yet.
+    for name, data in VALID_PROGRAMS:
+        ok, said = gren_reads_bytes(bad / f"{name}.corepb", data)
+        if ok != 0:
+            failures.append(f"{name}: the Haskell reader refused it: {said}")
+        try:
+            value = decode_file(schema, data, Census(), want=KIND_PROGRAM)
+            again = encode_file(schema, value, KIND_PROGRAM)
+            if again != data:
+                failures.append(f"{name}: this reader re-encoded it differently")
+        except Invalid as exc:
+            failures.append(f"{name}: this reader refused it: {exc}")
+
     both = 0
     for name, data, expected, who in MALFORMED:
         code, said = gren_reads_bytes(bad / f"{name}.corepb", data)
@@ -1748,7 +1840,11 @@ def main() -> int:
     # check 6
     try:
         app = build_codec(harness)
-        malformed = [bad / f"{name}.corepb" for name, _ in VALID] + [bad / f"{name}.corepb" for name, _, _, _ in MALFORMED]
+        malformed = (
+            [bad / f"{name}.corepb" for name, _ in VALID]
+            + [bad / f"{name}.corepb" for name, _ in VALID_PROGRAMS]
+            + [bad / f"{name}.corepb" for name, _, _, _ in MALFORMED]
+        )
         said = codec_says(harness, app, distinct + malformed)
         for path in distinct:
             got = said.get(str(path))

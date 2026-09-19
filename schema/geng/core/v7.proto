@@ -1,5 +1,5 @@
 // The Core IR wire format.
-// generates: packages/core-wire/src/Geng/Core/V6.geng
+// generates: packages/core-wire/src/Geng/Core/V7.geng
 //
 // `docs/core.md` C10 is the decision, `docs/m1a-wire.md` is the brief, and
 // `compiler/src/Core/AST.hs` in the fork is what this describes. Read it beside
@@ -72,9 +72,17 @@
 //     "GENGCORE"   8 bytes, so a wrong file is diagnosable rather than a
 //                  varint parse error at offset 0
 //     <varint>     the schema version below
-//     <bytes>      one `Module`, to the end of the file
+//     <varint>     which message follows: 0 a `Module`, 1 a `Program`
+//     <bytes>      that message, to the end of the file
 //
-// SCHEMA VERSION 6. Bumped by hand for any change that is not a pure addition
+// THE KIND VARINT is version 7's (D379). Version 6 and before held one
+// `Module` and nothing else, so the message was the format; version 7 has a
+// second top-level message and a reader has to be told which it is holding
+// rather than infer it from a file name or from which tags parse. It is held
+// to rule 2 like the version, and a kind this reader does not know is refused
+// by number, the way a version it does not read is.
+//
+// SCHEMA VERSION 7. Bumped by hand for any change that is not a pure addition
 // at an unused tag. Version 1 held its strings, its qualified names, its types
 // and its spans inline; version 2 interned the strings (D92), version 3 the
 // qualified names (D93) and version 4 the types (D94), each changing the type of
@@ -93,6 +101,16 @@
 // other shape, and the stamp is what tells it. The reserved tags stay reserved
 // rather than reused: nothing is gained by renumbering, and a tag reused inside
 // one version's history is the mistake the rule below exists to prevent.
+//
+// Version 7 renumbers nothing either (D378, D379, `m1a-wire.md` §B26). It adds
+// the `Program` message below, which is the first message a `.corepb` can hold
+// that is not a `Module`, and the kind varint that says which one it holds. The
+// header is why it is a bump rather than an addition: every version-6 file is
+// one byte short of a version-7 file's header, and reading one as the other
+// would take the `Module`'s first key byte for the kind. D336 is the rule being
+// followed — a reader outside this tree, the BEAM backend over `V7.geng`, tells
+// a schema change by the version and nothing else — and every reader refuses a
+// version-6 file by name, as it refuses a version-5 one.
 //
 // __Tags are reused across that bump, and it is not a contradiction of the rule
 // below.__ What that rule protects against is a reader mistaking one version's
@@ -118,7 +136,7 @@
 
 syntax = "proto3";
 
-package geng.core.v6;
+package geng.core.v7;
 
 // NAMES
 
@@ -450,6 +468,72 @@ enum ExternLanguage {
   EXTERN_LANGUAGE_JS = 0;
   EXTERN_LANGUAGE_ERLANG = 1;
   EXTERN_LANGUAGE_C = 2;
+}
+
+// THE PROGRAM
+
+// What a build is, besides its modules (D378, `m2-seam.md` §DS5 item 4): the
+// second thing a `.corepb` can hold, and the kind varint says which.
+//
+// A driver hands a backend the modules and this. Until version 7 nothing on
+// the wire carried the roots, the target, the mode or the runtime, so a stage
+// outside the Haskell binary — the BEAM backend, or the Geng pass program —
+// could read every module of a build and still not know what the build was
+// for.
+//
+// __This is not the linked `Core.Program`__, which `m1a-wire.md` §B5 says is
+// not serialized and still is not. The link is derived: a pure function of the
+// modules, these roots and a `Backend`, whose kernel map is the build system's
+// knowledge that C16 keeps out of the IR. What is here is the question the
+// link answers from, not its answer.
+//
+// It carries no string, name or type table. Every other message in this schema
+// indexes into `Module`'s tables (D92, D93, D94), which a `Program` has no
+// access to and no use for: it holds a handful of names, each mentioned once,
+// so interning them would cost more than writing them out — the same
+// measurement D95 made for spans.
+message Program {
+  // The bindings the build starts from, __in the order the build names
+  // them__, which is the order `Core.Program.link` walks and therefore the
+  // order a backend emits in. Not sorted: sorting would silently reorder the
+  // output of a build whose roots were given in another order.
+  repeated Root roots = 1;
+  Target target = 2;
+  Mode mode = 3;
+  Runtime runtime = 4;
+}
+
+// One root: a qualified name written out. `package` is the identifier K7 gives
+// it, as `ModuleName.package` holds it; `module` is the module name with its
+// dots; `name` is the binding.
+message Root {
+  string package = 1;
+  string module = 2;
+  string name = 3;
+}
+
+// The codegen target (`ffi.md` F1, D77). The codes are this table and not the
+// order of any Haskell declaration, as `ExternLanguage`'s are.
+enum Target {
+  TARGET_BEAM = 0;
+  TARGET_JS = 1;
+  TARGET_NATIVE = 2;
+  TARGET_WASM = 3;
+}
+
+// Whether the build is `--optimize`d. What that means is the backend's: for
+// JavaScript it is the shortened field table and a refusal of `Debug`.
+enum Mode {
+  MODE_DEV = 0;
+  MODE_PROD = 1;
+}
+
+// The runtime the application declares (`Gren.Platform`). A package declares
+// `common`, and an application that does not say otherwise is `node`.
+enum Runtime {
+  RUNTIME_COMMON = 0;
+  RUNTIME_BROWSER = 1;
+  RUNTIME_NODE = 2;
 }
 
 // EXPRESSIONS
