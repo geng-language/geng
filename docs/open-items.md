@@ -4829,7 +4829,7 @@ and the examples. Added 2026-09-13.
 - [x] **The seam is surveyed** before any code: `docs/m2-seam.md` §DS1–§DS5,
       2026-09-19, read against the fork at `b0124d75`.
 - [ ] **§DS5's six commits**: target to extern language, a backend table,
-      stages in `Generate`, a program on the wire (with the D336 question),
+      stages in `Generate`, a program on the wire (version 7, D378),
       a staged harness target, and a Geng identity pass program.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable

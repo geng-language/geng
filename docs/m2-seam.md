@@ -175,7 +175,10 @@ These are proposals. Each is meant to leave every gate green.
    (roots, target, mode, runtime), and two switches: one that stops the build
    after a stage and writes its Core, and one that starts a build from files.
    *Decision needed:* whether the message is part of v6 or bumps the version
-   (D336).
+   (D336). *Decided 2026-09-19, D378: **it bumps the wire to version 7.** D336
+   exists so that a reader can tell a schema change from the version number,
+   and the Geng BEAM backend is the first reader outside the Haskell binary.
+   Every reader refuses version 6 by name, as they refuse 5.*
 5. **A staged harness target.** Stage one writes front-end Core, stage two
    runs the Haskell passes from files, and stage three runs the backend from
    files. It is held to `geng-hs`'s output and to the `passed/` goldens. This
