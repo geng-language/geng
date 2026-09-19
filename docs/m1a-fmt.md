@@ -1301,6 +1301,12 @@ reports it with a three-row table run against stock `gren` 0.6.6 and
 `rejects`, and upstream's suite passes 280 and fails only the test that pins
 the old reading. Not yet filed.
 
+**It may be the intended grammar rather than a bug.** `compiler-common` is
+upstream's newer parser, and accepting a lambda as an argument may be a
+deliberate relaxation that Gren's grammar will adopt. D366 follows `geng make`
+as it is today and is expected to be revisited. `open-items.md` registers it,
+and the report asks rather than asserts.
+
 **A sweep must not share the CLI with the gate.** The whole-corpus
 `fuzz-idempotency.py` run, started beside `gates.py`, reported four fixtures
 non-idempotent that are clean when run alone. `fmt-fuzz.py` and the

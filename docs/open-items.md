@@ -4712,6 +4712,14 @@ sweep itself is not a gate.
       term, as in the Haskell grammar. The six baseline entries are gone, and
       a lambda accepted as an argument, the same rule, is reported upstream
       (`docs/upstream/compiler-common-lambda-as-argument.md`, not yet filed).*
+- [ ] **D366 may be the wrong direction for the lambda.** Gilbert suspects
+      `compiler-common` took `f a \b -> b` on purpose, and that the
+      relaxation will become Gren's grammar, with the Haskell parser the one
+      left behind. D366 holds the second parser to today's `geng make` for
+      now; revisit it when upstream says which it meant, and relax both
+      parsers together (D86) if it is the relaxation. The applied block
+      (`(when …) 2` from a token left of the branches) is a different matter
+      and stays refused either way. Registered 2026-09-19.
 
 ### M2 — the BEAM survey
 
