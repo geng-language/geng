@@ -61,16 +61,16 @@ and counts the literals that carry one of the eight suffixes:
 
 | tree | literals | files |
 |---|---:|---:|
-| `corpus/accept` | 199 | 8 |
+| `corpus/accept` | 198 | 8 |
 | `corpus/reject` | 6 | 3 |
 | `vendor/gren-lang/core` — `tests/` only | 11 | 2 |
 | every other package: `core/src`, `node`, `test`, `test-runner-node`, `compiler-common`, `compiler-node`, `packages/*`, `vendor/gilramir/*`, `vendor/blaix/*` | 0 | 0 |
-| **total** | **216** | 13 |
+| **total** | **215** | 13 |
 
-By suffix: `f32` 46, `i64` 35, `u64` 29, `i8` 25, `u8` 23, `u32` 23, `i16` 18,
+By suffix: `f32` 45, `i64` 35, `u64` 29, `i8` 25, `u8` 23, `u32` 23, `i16` 18,
 `u16` 17.
 
-**No library code writes a suffix.** Every one of the 216 is in a program that
+**No library code writes a suffix.** Every one of the 215 is in a program that
 exists to test numbers. That includes `core`'s own `Int64`, `UInt32`,
 `Float32` and narrow-width modules, `Time`'s `Int64` milliseconds, `Random`'s
 `UInt32` state, and `protobuf`'s 64-bit fields: all of them get their widths
@@ -89,18 +89,18 @@ the parsers' own tests**: `compiler-common`'s `Test.Compiler.Parse.Number` has
 `strip.py` removes one suffix at a time from a corpus accept case, replacing
 it with spaces so every column stays where it was. It compiles the result with
 the fork under `GENG_DUMP_CORE` and compares the case's Core byte for byte with
-the unmodified program's. That is 199 compiles, 42 s on 8 workers.
+the unmodified program's. That is 198 compiles, 42 s on 8 workers.
 `core`'s 11 were checked the same way against a scratch copy of its test
 suite, comparing the built program.
 
 | outcome | corpus | `core` tests | what it means |
 |---|---:|---:|---|
 | identical Core | 126 | 9 | the suffix repeats what context already said |
-| **Core differs, no error** | **68** | 0 | the literal silently became an `Int` or `Float` |
+| **Core differs, no error** | **67** | 0 | the literal silently became an `Int` or `Float` |
 | `NUMBER OUT OF RANGE` | 5 | 2 | the literal defaulted to `Int` and does not fit in one |
 
-The 75 that mattered all have **one shape: the literal is the only thing that
-fixes a type variable.** In all 73 of the corpus's it is the argument of a
+The 74 that mattered all have **one shape: the literal is the only thing that
+fixes a type variable.** In all 72 of the corpus's it is the argument of a
 function generic in that position: `inspect 42i64`, `double 41u32`,
 `Math.abs 0u32`, `arithmetic -7i8 2`. `core`'s 2 are
 `0xFFFFFFFFu32 |> Expect.equal 4294967295`, where both sides are literals.
@@ -109,7 +109,7 @@ including all 3 suffixed literal patterns (`0xFFu8 ->`, `7i64 ->`, `0u64 ->`).
 
 **Two findings for the plan:**
 
-- **Deleting a suffix by hand is unsafe.** 68 of the 75 that mattered still
+- **Deleting a suffix by hand is unsafe.** 67 of the 74 that mattered still
   compile after deletion, and compile to a different program. Any migration
   has to be a mechanical rewrite, `42i64` to `(42 : Int64)`, never a deletion.
   After the rewrite the Core must be identical except for source spans, which
@@ -119,6 +119,14 @@ including all 3 suffixed literal patterns (`0xFFu8 ->`, `7i64 ->`, `0u64 ->`).
   identical Core with the bare `0.1`, so the single-precision rounding
   `Core/Lower/Literal.hs` does reads the solved type. An annotation gets it
   for free.
+
+*Corrected 2026-09-19, while writing §EA8's rewrite.* The first count was
+216 and 199, with `f32` at 46 and 68 literals in the silent row. The census
+read `0xFFf32` in `accept/suffixed-literals` as `0xFF` with an `f32` suffix, and
+it is not one: `f`, `3` and `2` are hex digits, so the literal is the number
+`0xFFF32` (D154), and removing its "suffix" had changed the number. With the
+census's pattern taking only integer suffixes after a hex literal, both scripts
+were run again and give the numbers above.
 
 ### EA1.4 · The language has no expression annotation
 
@@ -252,7 +260,7 @@ the first two groups only for the new node.
 | `gren-format-lib` | `LiteralFormat.suffixText` and its users in `InsertExpressions`, `InsertPatterns`, `Compare`; `Json.encSuffix` | deleted |
 | `gren-coverage-node` | `Coverage/Index.geng` `written` appends `suffixToString` (`:539-543`) | deleted |
 | error hints | `Reporting/Error/Literal.hs:64-74`: "a literal can say so with a suffix: 42i64, 42u32, 42u64" and "255u8 is the byte 0xFF, and -1i8 is …" | rewritten to `(42 : Int64)` whichever way Q6 goes |
-| corpus | 216 literals (§EA1.2); `accept/suffixed-literals` (28 rows) and `reject/number-suffix-then-digit` are about the suffix itself | rewritten mechanically; the two suffix cases retired or turned into annotation cases |
+| corpus | 215 literals (§EA1.2); `accept/suffixed-literals` (28 rows) and `reject/number-suffix-then-digit` are about the suffix itself | rewritten mechanically; the two suffix cases retired or turned into annotation cases |
 | documents | S5's row, D154, D348's suffix clause, R5's scalar table, D156 | amended |
 
 These need a case for the new node either way. `compiler-common`: `term`, and
@@ -343,11 +351,11 @@ the corpus are typed by their scrutinee (§EA1.3), and `when (x : Int64) is`
 covers a scrutinee that is not.
 
 **Q6. Retire the suffix?** *Leaning: yes, depending on Q7.* The measurement
-takes away every reason except `inspect`. No library writes one. 141 of the
-216 repeat what context said. The other 75 are one shape that `(e : T)`
+takes away every reason except `inspect`. No library writes one. 135 of the
+209 measured repeat what context said. The other 74 are one shape that `(e : T)`
 covers, and it covers more besides. Keeping both leaves two spellings of one
 annotation, one of which only works on a literal. What retiring costs is §EA4's
-table, and a mechanical rewrite of 216 literals held to Core that is identical
+table, and a mechanical rewrite of 215 literals held to Core that is identical
 except for spans. Once the suffix code is deleted, `42i64` is a syntax error
 through the existing dirty-end guard. It could be given a message that names
 `(42 : Int64)`, since that is the only error a Geng user of today will meet.
@@ -400,6 +408,40 @@ What each option costs:
   generator supply both methods. For everything except the numeric types and
   `Array`, that is `Nothing` and `inspect`.
 
+## EA7 · Steps, if Q1 is yes
+
+1. **The annotation in both parsers and the formatter.** Hooks in
+   `parenthesizedExpr` at both places a parenthesized expression closes, and
+   in `compiler-common`'s `term`. `BadHasType` outside parentheses gets a
+   message naming `(x : T)`. New cases in `gren-format-lib`,
+   `gren-coverage-node` and `Compare`. Parser tests in `compiler-common`.
+   `fmt.py` holds the two parsers together.
+2. **`Can.Annotated`** through the seven modules, with the folds looking
+   through it. Corpus: `accept/expression-annotation` (a literal at each
+   width, a generic call pinned, an empty collection, an annotated lambda,
+   `(e : T).field`, a variable shared with the signature, `(-128 : Int8)` and
+   `-(128 : Int8)`), plus rejects for a mismatch, an out-of-range literal, an
+   unbound variable (not a crash), a context, and `x : T` outside
+   parentheses.
+3. **The hints** in `Reporting/Error/Literal.hs` and `Syntax.hs` name the
+   annotation.
+4. **If Q6 is yes:** rewrite the 215 literals with a script, never by hand
+   (§EA1.3). Check that `core-golden` differs only in spans and that `run.py`
+   is unmoved. Then delete the suffix from both parsers, both ASTs, the
+   checker, the formatter and coverage.
+5. **Q7's rendering**, with `expected.txt` regenerated only if Q7 moves it.
+   The documents in §EA4's last row are amended at the step that makes each
+   one untrue.
+
+### The scripts
+
+`census.py` and `strip.py` were run from the session's scratch directory and
+are described above rather than kept. `strip.py` imports `harness/run.py` for
+the `geng-hs` target and a `GENG_HOME` of its own, as `core-golden.py` does.
+It compiles each variant cold (project cache only) under `GENG_DUMP_CORE`.
+
+---
+
 ## EA8 · Decided, 2026-09-19
 
 Gilbert, having read §EA1–§EA7 and option (e): *"I like this: the switch to
@@ -427,39 +469,110 @@ rewritten before `inspect` changes. Each step is a checkpoint that passes the
 gates on its own:
 
 1. `(e : T)`: both parsers, the formatter, coverage, `Can.Annotated`, the hints.
-2. The 216 literals rewritten by script. The Core must be identical except for
+2. The 215 literals rewritten by script. The Core must be identical except for
    spans, and `run.py` must not move.
 3. `inspect` as D360. `expected.txt` moves here and only here.
 4. The suffix deleted, with a reject case for its error.
 
-## EA7 · Steps, if Q1 is yes
+---
 
-1. **The annotation in both parsers and the formatter.** Hooks in
-   `parenthesizedExpr` at both places a parenthesized expression closes, and
-   in `compiler-common`'s `term`. `BadHasType` outside parentheses gets a
-   message naming `(x : T)`. New cases in `gren-format-lib`,
-   `gren-coverage-node` and `Compare`. Parser tests in `compiler-common`.
-   `fmt.py` holds the two parsers together.
-2. **`Can.Annotated`** through the seven modules, with the folds looking
-   through it. Corpus: `accept/expression-annotation` (a literal at each
-   width, a generic call pinned, an empty collection, an annotated lambda,
-   `(e : T).field`, a variable shared with the signature, `(-128 : Int8)` and
-   `-(128 : Int8)`), plus rejects for a mismatch, an out-of-range literal, an
-   unbound variable (not a crash), a context, and `x : T` outside
-   parentheses.
-3. **The hints** in `Reporting/Error/Literal.hs` and `Syntax.hs` name the
-   annotation.
-4. **If Q6 is yes:** rewrite the 216 literals with a script, never by hand
-   (§EA1.3). Check that `core-golden` differs only in spans and that `run.py`
-   is unmoved. Then delete the suffix from both parsers, both ASTs, the
-   checker, the formatter and coverage.
-5. **Q7's rendering**, with `expected.txt` regenerated only if Q7 moves it.
-   The documents in §EA4's last row are amended at the step that makes each
-   one untrue.
+## EA9 · `(e : T)` is built — D358, 2026-09-19
 
-### The scripts
+Step 1 of §EA8. The suffix is untouched, and `inspect` prints what it did.
 
-`census.py` and `strip.py` were run from the session's scratch directory and
-are described above rather than kept. `strip.py` imports `harness/run.py` for
-the `geng-hs` target and a `GENG_HOME` of its own, as `core-golden.py` does.
-It compiles each variant cold (project cache only) under `GENG_DUMP_CORE`.
+**The Haskell parser** (`Parse/Expression.hs`). A lone `:` now **ends** an
+expression instead of committing to an error. `Symbol.hasTypeEnds` fails
+without consuming anything in front of one, and `chompExprEnd`'s operator
+branch asks it first. Two entry points then decide what the colon means:
+
+- `expressionOpen` leaves it for whatever encloses the expression. A lambda's
+  body, an `else` branch, a `when` branch and a `let`'s `in` use it, since they
+  run to the end of what holds them.
+- `expression` refuses it with `BadHasType`, the error Gren always gave.
+  Everything delimited uses it: a definition's body, a record field, an array
+  element, an `if` condition and its `then`, a `when`'s scrutinee.
+
+So the error outside parentheses is the same error, reported at the same
+place, in the same definition's context. It now carries one more note, naming
+`(x : Int64)`. `parenthesizedExpr` reads the expression open and then
+`closeParenthesized`, which takes `)` or `: type )`. Both places a
+parenthesized expression can end go through it, so `(-1 : Int64)` works
+through the branch that reads a leading `-`. The node is `Src.Annotated`
+inside `Src.Parens`.
+
+**`compiler-common`** needed less, because its `operatorParser` already
+backtracks on a lone `:`, so its expressions already ended there. `term`'s
+parenthesized branch hands the expression to `parenthesizedEnd`, which is
+`closeParenthesized`'s twin. `AST.Annotated { expression, annotation }` sits
+inside `AST.Parens`, as on the Haskell side. Six tests in
+`Test.Compiler.Parse.Expression` take its suite from 403 to 409: a literal with
+every position checked, a negative literal, a lambda, a call across rows, a
+field access after the parenthesis, and a class context refused.
+
+**The type checker.** `Can.Annotated expr annotation`. Its canonicalization is
+`Canonicalize.Type.toAnnotation` with no context, so the variables are
+collected the way a `let` signature's are and the `freeVars !` crash §EA3
+worried about cannot happen. `constrainAnnotated` shares a variable the
+enclosing signatures bound, through `rtv`. With no variable of its own, the
+node is two equalities. With some, the expression is checked against them
+rigidly in a `CLet` with an empty header, and the expected type is equated
+with a fresh flexible instance of the annotation. That is a `let`'s
+generalize-then-instantiate without a binding: no synthetic name for an error
+message to show.
+
+**`-(128 : Int8)`.** The canonicalizer rewrites `Negate (Annotated e)` to
+`Annotated (Negate e)` (`negateInto`), so none of the three folds had to learn
+the node, where §EA3 had expected all three to. `Type.Resolve`,
+`Nitpick.PatternMatches`, `Nitpick.Capability`, `Canonicalize.NodeId` and the
+Core lowering each look straight through it. Nothing reaches Core.
+
+**Errors.** A mismatch is `TYPE MISMATCH` with a context of its own: "This
+expression does not match the type annotation on it", in the shape a
+signature's mismatch has. A bad type inside the parentheses is reported as a
+problem in "the type annotation on this expression". The two out-of-range
+hints in `Reporting/Error/Literal.hs` now write `(42 : Int64)` and
+`(255 : UInt8)` instead of suffixes.
+
+**The formatter** (`gren-format-lib`). `insertAnnotated` flows the expression,
+a colon anchored where the expression ends, and the type across, as a
+signature flows `name : Type`. The author's rows decide the layout, as they do
+for a lambda's body: a type written on a later row than the expression drops
+to an indented line of its own, colon first. The first version put the whole
+annotation on one row and left the `)` alone below it. `Compare` compares the
+node, where its mismatch wildcard would have called two equal annotations
+different, and `Json` encodes it. `exprAlwaysBreaks` and `valueAlwaysBreaks`
+look through it. `gren-coverage-node`'s two walkers do too.
+
+**The corpus.** `accept/expression-annotation` has 18 rows:
+
+- a literal at six widths, including three that `Int` cannot hold;
+- both placements of a negative literal's sign;
+- a generic call pinned by an annotation on the call, and one on the argument;
+- an empty array, a lambda, and a field of an annotated record;
+- a variable the signature binds, and one of the annotation's own;
+- an annotation across rows.
+
+Three reject cases:
+
+- `reject/expression-annotation-mismatch`: a float at `Int64`, and `(1 : a)`,
+  which is rigid.
+- `reject/expression-annotation-context`, which neither parser reads.
+- `reject/expression-annotation-outside-parentheses`, whose error is the old
+  one plus the new note.
+
+`reject/literal-out-of-range` gains an annotated row, and its recording and
+`narrow-literal-out-of-range`'s move with the hints. The new `run.py` feature
+is `expression-annotation`, which stock does not have.
+
+**One rough edge.** `(1 : Num a => a)` is refused by both parsers, but the
+Haskell one says only that it expected a `)`. It does not say that a context
+cannot go there.
+
+**Gates**, 1,604 s. Eight passed on the first run: `run` 944 pass, 33
+diverge, 121 skip; `suites` 21 of 21, with `compiler-common` recorded at 409;
+`cache` 132; `repl`, `wire`, `proto`, `resolve` and `spike` unchanged except
+that `wire`'s coverage report counts the new case's module. `core-golden` and
+`fmt`'s Core check failed only on the new case having no golden, which was
+recorded. No other golden moved, `deps.sha256` among them. `cabal test`: 398
+examples, 0 failures. `scripts/upstream-drift.sh compiler compiler-common`
+lists nothing.

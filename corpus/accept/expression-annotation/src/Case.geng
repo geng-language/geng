@@ -1,0 +1,76 @@
+module Case exposing (results)
+
+{-| D358: `(e : T)` annotates any parenthesized expression.
+
+`expr-annotation.md` §EA8. It is what a literal writes where nothing else gives
+it a type, which before D359 was a suffix, and it is also what any other
+expression writes for the same reason: an empty array, a generic call, a
+lambda.
+
+  - **A literal takes the annotated type**, and the range check reads it, so a
+    literal too big for `Int` is fine at `UInt32` and `Int64`.
+
+  - **A negative literal is one literal on both sides of the parenthesis.**
+    `(-128 : Int8)` has the sign inside; `-(128 : Int8)` has it outside, and
+    the canonicalizer moves it in (§EA3), so neither is `128` at `Int8`, which
+    is out of range.
+
+  - **An annotation pins a type variable.** `double 41` alone is `Int`; the
+    annotation on the call, or on its argument, makes it a `UInt32`.
+
+  - **The colon ends a lambda's body**, so the annotation is on the lambda, as
+    in Haskell.
+
+  - **A type variable the signature binds is that variable** (`keep`), and one
+    it does not bind is the annotation's own, as in a `let` signature:
+    `([] : Array a)` is an empty array of any type, used here at
+    `Int`.
+
+  - **A field access follows the parenthesis**, as it does for any
+    parenthesized expression.
+
+-}
+
+
+double : Num a => a -> a
+double x =
+    x + x
+
+
+keep : a -> a
+keep x =
+    (x : a)
+
+
+anyArray : Array Int
+anyArray =
+    ([] : Array a)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "Int64", value = inspect (42 : Int64) }
+    , { name = "Int64 past Int", value = inspect (9223372036854775807 : Int64) }
+    , { name = "UInt32 past Int", value = inspect (4294967295 : UInt32) }
+    , { name = "UInt64 from hex", value = inspect (0xFFFFFFFFFFFFFFFF : UInt64) }
+    , { name = "Float32", value = inspect (0.1 : Float32) }
+    , { name = "Float32 from an integer literal", value = inspect (42 : Float32) }
+    , { name = "Int8, sign inside", value = inspect (-128 : Int8) }
+    , { name = "Int8, sign outside", value = inspect -(128 : Int8) }
+    , { name = "UInt16", value = inspect (65535 : UInt16) }
+    , { name = "a generic call, annotated", value = inspect (double 41 : UInt32) }
+    , { name = "a generic call's argument, annotated", value = inspect (double (41 : UInt64)) }
+    , { name = "the same call, not annotated", value = inspect (double 41) }
+    , { name = "an empty array", value = inspect (Array.length ([] : Array Int64)) }
+    , { name = "a lambda", value = inspect ((\x -> x * 2 : Int64 -> Int64) 21) }
+    , { name = "a field of an annotated record", value = inspect ({ a = 200 } : { a : UInt8 }).a }
+    , { name = "a variable the signature binds", value = inspect (keep (7 : UInt64)) }
+    , { name = "a variable of the annotation's own", value = inspect (Array.length anyArray) }
+    , { name = "across lines"
+      , value =
+            inspect
+                (7
+                    : Int16
+                )
+      }
+    ]

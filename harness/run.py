@@ -598,6 +598,9 @@ class GengHaskell(GrenJsTarget):
                 # D279: `port` is an ordinary name (m1b-source.md §SO20).
                 # Stock reserves it.
                 "port-not-reserved",
+                # D358: `(e : T)`, an annotation on a parenthesized expression
+                # (expr-annotation.md §EA8). Stock's parser refuses the colon.
+                "expression-annotation",
                 # K7, D297: `core` comes with the compiler, and a manifest that
                 # lists it is refused for that (m1b-manifest.md §MF7). Stock's
                 # `core` is a published package every manifest lists.

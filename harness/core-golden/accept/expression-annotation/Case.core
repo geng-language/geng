@@ -1,0 +1,184 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+anyArray : Array.Array Basics.Int
+anyArray =
+  array
+
+double : forall a. (Basics.Num a) => (a -> a)
+double =
+  \wit $w0 ->
+    \x ->
+      app
+        access .add
+          $w0
+        x
+        x
+
+keep : (a -> a)
+keep =
+  \x ->
+    x
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "Int64"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          42i64
+    record
+      .name =
+        "Int64 past Int"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          9223372036854775807i64
+    record
+      .name =
+        "UInt32 past Int"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          4294967295u32
+    record
+      .name =
+        "UInt64 from hex"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          18446744073709551615u64
+    record
+      .name =
+        "Float32"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          0.1f32
+    record
+      .name =
+        "Float32 from an integer literal"
+      .value =
+        app
+          Inspect.$i$Inspect$Float32$inspect
+          42.0f32
+    record
+      .name =
+        "Int8, sign inside"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          -128i32
+    record
+      .name =
+        "Int8, sign outside"
+      .value =
+        app
+          Inspect.$i$Inspect$Int8$inspect
+          -128i32
+    record
+      .name =
+        "UInt16"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt16$inspect
+          65535i32
+    record
+      .name =
+        "a generic call, annotated"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt32$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$UInt32
+            41u32
+    record
+      .name =
+        "a generic call's argument, annotated"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$UInt64
+            41u64
+    record
+      .name =
+        "the same call, not annotated"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            witapp
+              Case.double
+              Basics.$i$Num$Int
+            41i32
+    record
+      .name =
+        "an empty array"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Array.length
+            array
+    record
+      .name =
+        "a lambda"
+      .value =
+        app
+          Inspect.$i$Inspect$Int64$inspect
+          app
+            \x ->
+              app
+                Basics.$i$Num$Int64$mul
+                x
+                2i64
+            21i64
+    record
+      .name =
+        "a field of an annotated record"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt8$inspect
+          access .a
+            record
+              .a =
+                200i32
+    record
+      .name =
+        "a variable the signature binds"
+      .value =
+        app
+          Inspect.$i$Inspect$UInt64$inspect
+          app
+            Case.keep
+            7u64
+    record
+      .name =
+        "a variable of the annotation's own"
+      .value =
+        app
+          Inspect.$i$Inspect$Int$inspect
+          app
+            Array.length
+            Case.anyArray
+    record
+      .name =
+        "across lines"
+      .value =
+        app
+          Inspect.$i$Inspect$Int16$inspect
+          7i32
+

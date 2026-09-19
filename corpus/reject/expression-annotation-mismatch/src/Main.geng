@@ -1,0 +1,27 @@
+module Main exposing (main)
+
+-- D358 (`expr-annotation.md` §EA3). An annotation on an expression is checked
+-- the way a signature on a definition is.
+--
+-- The first row is the plain case: a float is not an `Int64`. The second is the
+-- scoping rule: `a` is bound by no signature around it, so it is the
+-- annotation's own variable and rigid, as it would be in a `let` signature,
+-- and a number is not every type. Before D358 was built the variable would
+-- have been looked up in a map that did not hold it, which is a crash rather
+-- than a report (`Type/Instantiate.hs`'s `freeVars ! name`), so this is also
+-- the case that says the compiler reports it.
+
+
+notAnInt64 : String
+notAnInt64 =
+    inspect (1.5 : Int64)
+
+
+notEveryType : String
+notEveryType =
+    inspect (1 : a)
+
+
+main : String
+main =
+    notAnInt64 ++ notEveryType

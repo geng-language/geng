@@ -9,7 +9,8 @@ module Main exposing (main)
 -- what the rule is for rather than what it says: a literal *pattern* has no
 -- node of its own and its width comes from the scrutinee, and a suffixed
 -- literal names its own type, so both are places the check could have been
--- forgotten and the error is the same error.
+-- forgotten and the error is the same error. So is an annotation (D358), which
+-- names the type the way a suffix does.
 --
 -- What is *not* here is `-2147483648`. S5 folds a directly enclosing `Negate`
 -- before deciding, so that one compiles and is `Int`'s minimum;
@@ -44,6 +45,11 @@ tooBigForUInt64 =
 suffixed : UInt32
 suffixed =
     5000000000u32
+
+
+annotated : UInt32
+annotated =
+    (5000000000 : UInt32)
 
 
 inAPattern : Int -> String

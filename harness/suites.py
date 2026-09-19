@@ -103,7 +103,7 @@ SUITES = [
     Suite(
         "compiler-common",
         "vendor/gren-lang/compiler-common/tests",
-        [Run("Main", {"passed": 403, "failed": 0})],
+        [Run("Main", {"passed": 409, "failed": 0})],
     ),
     Suite(
         "compiler-node",

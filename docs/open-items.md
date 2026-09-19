@@ -4644,9 +4644,9 @@ four steps, each a checkpoint.
 
 - [x] **Decide Q1–Q7** (`expr-annotation.md` §EA6). *§EA8, 2026-09-19: D358,
       D359, D360.*
-- [ ] **Build `(e : T)`** (D358) in both parsers, the formatter, coverage and
-      `Can`, with the hints.
-- [ ] **Rewrite the 216 suffixed literals** by script, never by hand, since 68
+- [x] **Build `(e : T)`** (D358) in both parsers, the formatter, coverage and
+      `Can`, with the hints. *§EA9, 2026-09-19.*
+- [ ] **Rewrite the 215 suffixed literals** by script, never by hand, since 67
       of them compile to a different program with the suffix deleted (§EA1.3).
 - [ ] **`inspect` as D360**, with `Inspect`'s two new methods.
 - [ ] **Delete the suffix** (D359).
