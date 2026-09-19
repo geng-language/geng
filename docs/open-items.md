@@ -4664,6 +4664,36 @@ four steps, each a checkpoint.
       `Gren.Number` itself, their tests, and `reject/number-suffix-retired`,
       after which `42i64` is the ordinary `WEIRD NUMBER`.
 
+### The formatter and Geng's syntax — 2026-09-19
+
+`m1a-fmt.md` §F14. Every Geng construct has fixture pairs now, and the probes
+and the comment sweep behind them are clean. Three layouts are stable and
+pinned, but they are choices for the author of the rules, not bugs, and the
+sweep itself is not a gate.
+
+- [ ] **A constraint list written across rows where the annotation cannot
+      expand.** An instance head, a class method and a `let` annotation hang
+      it from where it starts, `instance ( Eq k` ⏎ `, Eq v` ⏎ `) => Eq (Pair
+      k v) where`. `m1b-classes.md` §G17.1 says a flat annotation cannot
+      carry a vertical list. So either the list flattens there (the formatter
+      deciding a break, which D62 says it does not do), or the head expands as
+      a top-level annotation does, or §G17.1 is amended to say this shape.
+      A parenthesized type the author broke inside an instance head hangs the
+      same way. Pinned by `Classes/ContextAcrossRows` and
+      `Classes/InstanceAuthorBreaks`.
+- [ ] **A dropped `(e : T)` whose type is written across rows** puts the colon
+      on a row of its own, `:` ⏎ `{ x : Int` …, the way `name :` sits above a
+      broken signature's type. Gluing the type to the colon is the other
+      choice. Pinned by `ExpressionAnnotation/AnnotationDrops`.
+- [ ] **A dropped annotation after an `if` or `let`** puts `: Int` at `(`+4,
+      the same column as the last branch's body. Aligning it with the
+      expression's first column is the other choice. Pinned by
+      `ExpressionAnnotation/AnnotationDrops`.
+- [ ] **The comment sweep is not a gate.** `fuzz-idempotency.py` and the other
+      python gates drive the stock-built CLI, which reads none of Geng's
+      syntax, so nothing re-runs §F14's sweep. Either they learn to drive
+      `geng fmt`, or `harness/` gains the sweep.
+
 ### M2 — the BEAM survey
 
 M2 opens only after the final pre-M2 review session above. It starts the way M1b's pieces did: a survey document that measures before the

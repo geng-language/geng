@@ -885,3 +885,117 @@ since `m1b-str.md` §T24: `node`, `test`, `test-runner-node`, `compiler-common`,
 `compiler-node`, this repository's five packages, and the six ported `gilramir`
 libraries with `gren-coverage-node`. Only their `src/`, since a package's tests
 are its suite's to check.
+
+## F14 · The formatter's fixtures had not caught up with Geng's syntax — **FIXED 2026-09-19** (D361, D362)
+
+The question was whether `gren-format-lib` has a fixture for every piece of
+syntax Geng added, and whether each one holds up when the author breaks it
+across rows wherever the grammar allows. It did not, and it did not.
+
+**What was there.** `Classes/` had four pairs: a constraint context, a class, an
+instance and `@derive`, each written the ordinary way. `@prim`, `@extern` /
+`@externPure`, `@capability` and `(e : T)` (D358, the day before) had none, and
+neither did an integer literal past 2^53, which §F12 was about. The python gates
+could not make up for it, since every one drives the stock-built CLI and that
+parser reads none of this syntax. `harness/fmt.py` check 5 was the only thing
+holding the Geng pairs, and it holds only the pairs that exist.
+
+**The probes.** One file per construct, with a row break at every place the
+grammar allows one (inside an attribute's parentheses, before and after
+`where`, `=>`, `:` and each head variable, and across an annotation's type and
+expression), formatted with `geng fmt` and formatted again. Two things were
+wrong with no comment anywhere:
+
+- `(e : T)` with a type written across rows, or around an `if` whose branches
+  break, was **not stable**: the first format left the colon inline, and the
+  reparse read the result as a type on a later row and dropped it.
+- `(when … : T)` was **refused** (`box: paren when followed by a non-comment
+  sibling`): the paren renderer allowed only comments after a `when`.
+
+**The comment sweep.** Then a `{- -}`, and separately a `--`, in each of the
+probes' 1,098 inter-token gaps, one gap at a time, the axis
+`fuzz-idempotency.py` gives stock syntax. Where `geng fmt` formatted the result,
+it was also compiled with the Haskell front end, and the two parsers' first
+error titles for the input and the output compared. 22 gaps are refused by the
+grammar (between `@` and an attribute's name). The rest found, by cause:
+
+| where the comment was | what happened | cause |
+|---|---|---|
+| anywhere in a class or instance body, `-- equality` above a method included | `box: empty flow`, refused | a member renderer that never expected a comment among the members |
+| beside a body-less `class Marker a` | dropped | the comment was popped as the class's body |
+| inside or after an attribute's parentheses | output that does not parse | the attribute is one leaf; a comment in front of it stopped the peel, and the declaration was joined onto the attribute's row |
+| a `--` inside a class or instance head | output that does not parse | a header's continuation row went in column 1 |
+| a `{- -}` after the last class or instance member | not stable | put on a row of its own, which the reparse took out of the declaration |
+| a `--` after `@capability` | not stable | the annotation's name was anchored at the `@` |
+| a `--` before or after `=>` | not stable | `=>` is anchored zero-width like `->`, but only `->` had the step-back `Comments` gives it |
+| a `--` after the last constraint of a context written across rows | not stable | the list claimed to close where that constraint ends, so the comment fell outside it |
+| a `--` almost anywhere in `(e : T)` | not stable | the colon was anchored at the expression's end, where the dropped layout does not render it |
+
+About two hundred sites in all, from nine causes. A sweep with the stability
+check off (a temporary debugging patch to `Terminal/Format.geng` that printed the
+first pass) reported none of the last five rows; the patch was made opt-in by a
+marker in the source, and the counts are from the run with the check on.
+
+**The column-1 head is a stock bug too.** `type Foo -- c` over a column-1 `a` is
+what stock `gren-format` writes for `type Foo -- c` over an indented `a`, and
+`gren make` 0.6.6 refuses it (`UNFINISHED CUSTOM TYPE`). `compiler-common`
+reads it back without complaint, which is why neither formatter's
+self-check saw it. The fix is on the fork's branch of `gren-format-lib` only.
+
+**D361 · `(e : T)` stays on one row only when all of it was written on one
+row.** Anything else drops the type to its own line at +4, colon first: an
+annotation broken before or after the colon (as D358 had it), and now also a
+type written across rows, an expression written across rows, and an `if`,
+`when` or `let`. The dropped layout is the fixed point, since its type is always
+on a later row than its expression. After a call or a pipeline written across
+rows, the inline colon also read as annotating the last operand:
+`|> g : Int`. The colon is anchored at the type's start when the annotation
+drops and at the expression's end when it does not. This amends §EA9's
+formatter paragraph (`expr-annotation.md`).
+
+**D362 · The second parser holds a declaration's head to the enclosing
+indentation, as the first does.** A type or alias variable, a custom type's or
+alias's `=`, a class variable and a class's `where` are each refused in column
+1, where the Haskell parser refuses them (`UNFINISHED CUSTOM TYPE`,
+`UNFINISHED TYPE ALIAS`, `UNFINISHED CLASS DECLARATION`, `RESERVED WORD`). It
+is the permissive direction, as `compiler-common#37` is, so it could not refuse
+a program `geng make` compiles. But it is the half of the column-1 bug that let
+the formatter's own reparse pass it. `compiler-common/tests`'
+`Indentation` holds seven heads, five refused and two accepted. Upstream's half
+is `docs/upstream/compiler-common-type-head-column-one.md`, not filed.
+
+**What changed, and where** (the fork's `gren-format-lib` unless marked):
+
+- `InsertExpressions.insertAnnotated`: D361's rule and the colon's anchor.
+- `MakeRenderBox`: a `when` in parentheses takes an annotation after it;
+  `buildBlockBody` stacks a leading comment above the member after it and glues
+  a same-row one onto the member before it; a class has no body when it has no
+  body *block*; `peelLeadingRows` peels attributes and the comments among them
+  into rows of their own; `renderHeader` indents a head's continuation +4 and
+  keeps a comment above the keyword as a row of its own.
+- `Comments`: `isBlockMemberFlow` lets a same-row `{- -}` ride a class or
+  instance member, as `isUnionVariantFlow` lets one ride a variant; `=>` is
+  elided as `->` is.
+- `InsertTypes.makeContextNodes`: a context written across rows closes a row
+  below its last constraint, never past the type's start, with `=>` after it.
+- `compiler-common`: `@capability`'s annotation starts at its name, and the
+  module declaration still at the `@`; D362 in `typeArgLoopParser` and
+  `classParser`.
+
+**The fixtures.** 14 new pairs: `Classes/` gains seven (the author's breaks in a
+class, an instance, a context and `@derive`; a context across rows where the
+annotation cannot expand; body comments; a `--` in a head),
+`Attributes/` is new with four (`@prim`, `@extern`, `@capability`, and comments
+in and around all of them), `ExpressionAnnotation/` is new with two (D361's
+inline and dropped layouts), and `PatternsAndLiterals/LargeIntegerLiterals`
+pins §F12. `formatterRules.md` has a section on Geng's declarations and
+annotations, which it did not have, and `testing.md` says which gate the Geng
+pairs reach.
+
+`suites.py` records `compiler-common`'s 415, seven more for D362. 10 of 10
+gates in 1,730 s: `fmt` reproduces all 385 pairs and moves no Core, and `run`
+is unchanged at 955 pass, 33 diverge, 122 skip.
+
+**What stays open** is registered in `open-items.md`, "The formatter and Geng's
+syntax": three layouts that are stable but that the author of the rules should
+choose, and a gate that re-runs the sweep.

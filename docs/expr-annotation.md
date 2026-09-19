@@ -543,6 +543,11 @@ node, where its mismatch wildcard would have called two equal annotations
 different, and `Json` encodes it. `exprAlwaysBreaks` and `valueAlwaysBreaks`
 look through it. `gren-coverage-node`'s two walkers do too.
 
+*Amended by D361* (`m1a-fmt.md` §F14, 2026-09-19): the colon stays on the
+expression's row only when all of `e : T` was written on one row. A type or
+an expression written across rows, and an `if`, `when` or `let`, drop the type
+too, because the inline layout did not survive its own reparse.
+
 **The corpus.** `accept/expression-annotation` has 18 rows:
 
 - a literal at six widths, including three that `Int` cannot hold;

@@ -34,6 +34,7 @@ corpus entry changes colour on its own.
 | `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38) |
+| `compiler-common-type-head-column-one.md` | `gren-lang/compiler-common` | — | not yet filed |
 | `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152) |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154) |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |
@@ -406,3 +407,11 @@ same table, and the two rows that catch this sit beside the two rows that catch
 the whitespace divergence. The runnable reproduction is
 `~/prj/gren-bug-reports/2026-09-12-words-of-nothing`, which names nothing of
 this project.
+
+`compiler-common-type-head-column-one.md` was found by sweeping a comment
+through every gap of the formatter's probes for Geng's syntax
+(`m1a-fmt.md` §F14). Stock `gren-format` writes the column-1 head itself, for
+`type Foo -- c` over an indented `a`, and its reparse passes it because of this
+bug. The fork's parser has D362's check and the fork's formatter no longer
+writes the head there. The runnable reproduction is
+`~/prj/gren-bug-reports/2026-09-19-type-head-column-one`.
