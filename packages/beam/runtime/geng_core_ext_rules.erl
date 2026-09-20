@@ -111,14 +111,36 @@ time_rows() ->
             R
         end),
 
-    %% The fallback's sign is the opposite of `here`'s, which is what
+    %% POSIX lets `TZ` carry a leading colon and means the same zone by it.
+    row("Time.getZoneName strips TZ's optional leading colon",
+        {ok, {name, <<"Europe/Oslo">>}},
+        fun() ->
+            true = os:putenv("TZ", ":Europe/Oslo"),
+            R = call(fun geng_core_time:getZoneName/4,
+                     [fun(N) -> {name, N} end, fun(O) -> {offset, O} end]),
+            true = os:unsetenv("TZ"),
+            R
+        end),
+
+    %% With no `TZ`, the *host* is asked -- `/etc/localtime`'s symlink into the
+    %% zoneinfo tree, then `/etc/timezone` -- which is where
+    %% `Intl.DateTimeFormat().resolvedOptions().timeZone` reads on the other
+    %% backend. So this row cannot state which of the two it gets, because that
+    %% is the host's to decide and `accept/core-time` runs on both kinds. What
+    %% it states is that each answer is well formed: a name is a zone and not a
+    %% path, and the fallback's sign is the opposite of `here`'s, which is what
     %% `ZoneName`'s documentation says.
-    row("Time.getZoneName falls back to the offset, with getTimezoneOffset's sign",
-        {ok, {offset, -offset_minutes()}},
+    row("Time.getZoneName asks the host when TZ is unset, and either answer is well formed",
+        true,
         fun() ->
             true = os:unsetenv("TZ"),
-            call(fun geng_core_time:getZoneName/4,
-                 [fun(N) -> {name, N} end, fun(O) -> {offset, O} end])
+            case call(fun geng_core_time:getZoneName/4,
+                      [fun(N) -> {name, N} end, fun(O) -> {offset, O} end]) of
+                {ok, {name, N}} ->
+                    is_binary(N) andalso byte_size(N) > 0 andalso binary:at(N, 0) =/= $/;
+                {ok, {offset, O}} ->
+                    O =:= -offset_minutes()
+            end
         end),
 
     %% F4 · the extern is handed the two things it may do to a source, and not

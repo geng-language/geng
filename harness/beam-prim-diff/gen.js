@@ -34,6 +34,12 @@ function s(x) {
   return "s" + Array.from(utf8.encode(x), (c) => c.toString(16).padStart(2, "0")).join("");
 }
 
+// An `Array` travels as its elements, already tagged, between braces. On the
+// BEAM it is a flat tuple (C7).
+function A(elems) {
+  return "A" + elems.join(";");
+}
+
 function row(name, args, value) {
   rows.push(name + "\t" + args.join("|") + "\t" + value);
 }
@@ -314,5 +320,103 @@ const DECIMALS = [
   "0.000000000000000000000000001",
 ];
 for (const d of DECIMALS) row("f64_from_decimal", [s(d)], f(Number(d)));
+
+// ---------------------------------------------------------------------------
+// StrOp — the ten whose answer is not an offset.
+//
+// **Eight of the eighteen are not here, and cannot be.** §Z3 makes a
+// `str_` offset *opaque*: a UTF-16 code unit offset on JavaScript and a UTF-8
+// byte offset on the BEAM, so `str_end`, `str_slice`, `str_find`,
+// `str_find_last`, `str_offset_to_index`, `str_next`, `str_prev` and
+// `str_char_at` answer, or take, a different number on the two backends by
+// design. Comparing them here would mean writing the conversion, which is
+// writing the primitive a second time.
+//
+// What pins those eight is `geng_prim_rules`, which states each one's byte
+// offsets, and the corpus — `string-index-units`,
+// `string-index-surrogate-half`, `string-kernel-edges` and
+// `string-compare-codepoint-order` — which compares the *composition* a
+// program can observe, and which is backend-independent for exactly the reason
+// the offsets are not.
+
+const STRINGS = [
+  "", "a", "abc", "ABC", "abcabc", "aaa", "aa",
+  "caf\u00e9", "e\u0301", "\u00e9",
+  "\u65e5\u672c\u8a9e", "\ud83d\ude42", "\ud83d\ude42\ud83d\ude43",
+  "a\ud83d\ude42b", "\ufeffbom", "\u0000", "a\u0000b",
+  "\uffff", "\u10ff", "\u07ff", "\u0800",
+  "z", "\u00ff", "\u0100",
+];
+
+// Two strings differing only past a surrogate boundary: `<` on JavaScript is
+// code unit order and disagrees with codepoint order here, which is what
+// §T13's guarded scan exists for and what UTF-8 gets for nothing.
+STRINGS.push("\ud83d\ude42", "\ufb00", "\uffff\uffff");
+
+const CODEPOINTS = [
+  [], [97], [97, 98, 99], [0], [0x7f], [0x80], [0x7ff], [0x800], [0xffff],
+  [0x10000], [0x10ffff], [0x1f642, 97], [0xfeff, 98],
+];
+
+for (const a of STRINGS) {
+  row("str_length", [s(a)], i([...a].length));
+  row("str_to_utf8", [s(a)], s(a));
+  row("str_from_utf8", [s(a)], s(a));
+  row("str_utf8_valid", [s(a)], b(true));
+  for (const c of STRINGS) {
+    row("str_append", [s(a), s(c)], s(a + c));
+    row("str_eq", [s(a), s(c)], b(a === c));
+    row("str_cmp", [s(a), s(c)], i(strCmp(a, c)));
+  }
+}
+
+for (const cs of CODEPOINTS) {
+  row("str_from_codepoints", [A(cs.map(i))], s(cs.map((c) => String.fromCodePoint(c)).join("")));
+}
+
+// The two folds answer a value and not an offset, so they are comparable. The
+// function is fixed here — the differential passes no closures — so what is
+// compared is the order the characters arrive in and the codepoint each one
+// is, which is the whole of what the primitive decides.
+for (const a of STRINGS) {
+  row("str_foldl", [s(a)], i(foldlSum(a)));
+  row("str_foldr", [s(a)], i(foldrSum(a)));
+}
+
+// `_Str_cmp` from `Generate/CoreJS/Prim.hs`, transcribed.
+function strCmp(a, c) {
+  if (a === c) return 0;
+  if (!/[\uD800-\uDFFF]/.test(a) && !/[\uD800-\uDFFF]/.test(c)) return a < c ? -1 : 1;
+  var n = a.length < c.length ? a.length : c.length, j = 0;
+  while (j < n && a.charCodeAt(j) === c.charCodeAt(j)) j++;
+  if (j === n) return a.length < c.length ? -1 : 1;
+  return a.codePointAt(j) < c.codePointAt(j) ? -1 : 1;
+}
+
+// `_Str_foldl`/`_Str_foldr`'s loops with `f` fixed to a fold that cannot be
+// confused by reordering: `acc * 1000003 + codepoint`, in `Int` arithmetic.
+function foldlSum(str) {
+  var acc = 0;
+  for (var c of str) acc = (Math.imul(acc, 1000003) + c.codePointAt(0)) | 0;
+  return acc;
+}
+function foldrSum(str) {
+  var acc = 0, j = str.length;
+  while (j > 0) {
+    var u = str.charCodeAt(j - 1);
+    var cp = u >= 0xdc00 && u <= 0xdfff && j > 1 && (str.charCodeAt(j - 2) & 0xfc00) === 0xd800
+      ? str.codePointAt(j - 2) : u;
+    j -= cp > 0xffff ? 2 : 1;
+    acc = (Math.imul(acc, 1000003) + cp) | 0;
+  }
+  return acc;
+}
+
+// Bytes that are not valid UTF-8, which `TextDecoder`'s `fatal` mode refuses
+// and D209 keeps out of a `String`: an overlong form, a surrogate encoded as
+// three bytes, a value past U+10FFFF, a lone continuation and a truncated
+// sequence.
+const INVALID = ["c080", "eda080", "f5808080", "80", "e28c", "c3", "fe", "ff", "f0288cbc"];
+for (const h of INVALID) row("str_utf8_valid", ["s" + h], b(false));
 
 process.stdout.write(rows.join("\n") + "\n");

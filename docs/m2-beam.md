@@ -1870,3 +1870,91 @@ are down by 62% and **no case has moved.** That is the shape §BM17.8 predicted
 and it is about to end: what the 46 remaining names are is `StrOp`,
 `BytesOp`, `ArrOp`, `TransientOp` and `TaskOp`, and every one of the 105 cases
 is waiting on at least one of them.
+
+### BM19.8 · `StrOp`: what UTF-8 buys, and the first cases that run
+
+The fourth group, all 18 that are live — `str_to_codepoints` and
+`str_index_of` keep their codes with no type (D206, §Z9) — and **the first
+group that moves the corpus**. Three cases pass where one did.
+
+**Most of the group is cheaper here than on JavaScript, and it is §Z2's
+doing.** A `String` is a UTF-8 binary and `Bytes` is a binary:
+
+- **`str_to_utf8` and `str_from_utf8` are the identity**, where JavaScript
+  pays a `TextEncoder` and a `TextDecoder`. The whole of the cost is the
+  validity test between them, which `core` performs — `str_from_utf8`'s
+  precondition is `str_utf8_valid` and `Bytes.toString` asks first.
+- **`str_cmp` is `memcmp`.** UTF-8's byte order *is* codepoint order, and
+  Erlang's `<` on two binaries is byte order with a prefix sorting first, so
+  D8's rule (§T13) is one comparison. JavaScript needs the guarded scan,
+  its `<` being code unit order: U+1F642's lead surrogate is D83D, so a naive
+  `<` puts it *before* U+FFFF. The differential has that pair.
+- **`str_find` needs no boundary check.** D160's rule is that a match
+  splitting a character is not a match, and `_Str_splitsPair`'s loop enforces
+  it on JavaScript. Here the *types* do: a needle is a `String`, so its first
+  byte is a lead byte, and every non-boundary offset holds a continuation
+  byte. The rules row that says so is the one that nearly went in wrong — the
+  looser claim, *a byte search cannot find a character's bytes inside it*, is
+  **false**: `9F 99 82` is found inside U+1F642 at offset 1. Those three bytes
+  are not a `String`, and that is the whole of the argument. The rows now
+  state both halves.
+
+**The offsets are where the two backends stop agreeing, by design.** §Z3 makes
+a `str_` offset *opaque* — a code unit offset on JavaScript, **a byte offset
+here** — so `str_end("café")` is 5 and not 4. Eight of the eighteen therefore
+cannot be in `beam-prim-diff` at all: comparing them would mean writing the
+conversion, which is writing the primitive a second time. What pins them is
+`geng_prim_rules`, where every row now states the byte offset this backend
+answers, and the corpus, which compares the *composition* a program can
+observe (`string-index-units`, `string-index-surrogate-half`,
+`string-kernel-edges`) and which is backend-independent for exactly the reason
+the offsets are not. `geng_prim_rules` is 190 rows; the differential is
+**37,918 rows over 128 primitives, none disagreed**, with the ten whose answer
+is not an offset in it and the two folds run against a fixed mixing function so
+that a table of text can carry them.
+
+**One real one, in `str_find_last`.** `lastIndexOf` searches **overlapping**
+matches — `"aaa".lastIndexOf("aa", 1)` is 1 — and `binary:matches/2` answers
+non-overlapping ones, so the obvious call would have lost it. It is a forward
+walk that keeps the last match starting at or before the offset and stops as
+soon as one starts past it.
+
+**And then two cases ran and failed, which is what a group landing looks
+like.**
+
+- **`accept/debug-todo`.** `erlang:error({geng_todo, Place, Message})` reached
+  `geng_rt:run_main`'s catch-all, which printed the term with `~p`. §E18.7's
+  second row says *the error, on standard error*, and the corpus pins the
+  words: `Debug.todo` on the other backend is
+  `throw new Error(place + "\n\n" + message)`, which node reports as `Error: `
+  and the place. `crashed/1` classifies the payload now and writes those bytes.
+  Core produces no other `ECrash` (§L4), so the other three tags still fall to
+  `~p`, which names the term rather than inventing a wording nothing pins.
+- **`accept/core-time` said `the zone is named: no, an offset`.** §BM19.2's
+  `getZoneName` asked `TZ` and nothing else, on the reasoning that OTP exposes
+  no tz-database name — which is true of OTP and not of the *host*.
+  `Intl.DateTimeFormat().resolvedOptions().timeZone`, which is what the
+  JavaScript row calls, reads the same place a Unix host keeps it: it asks
+  `/etc/localtime`'s symlink into the zoneinfo tree, then `/etc/timezone`, and
+  falls back to the offset when neither says anything. So does this now. **A
+  divergence record was the wrong answer and was nearly the one taken**: the
+  case passes on the BEAM the moment `TZ` is set, so a record saying *this
+  target answers an offset* would have been a lie on any machine with `TZ`
+  exported, and `run.py` fails loudly on a stale one. The fallback is not dead
+  code — it is what a host with no zoneinfo answers, Windows among them, and
+  it is why `ZoneName` has the constructor. `geng_core_ext_rules`' row states
+  that each answer is well formed rather than which one arrives, because that
+  is the host's to decide.
+
+**What the corpus says.**
+
+| | §BM19.4 | `IntOp` | `FloatOp` | `ConvOp` | `StrOp` |
+|---|---:|---:|---:|---:|---:|
+| `accept` cases passing | 1 | 1 | 1 | 1 | **3** |
+| skipped for a JavaScript-only feature | 25 | 25 | 25 | 25 | 25 |
+| skipped because the backend has no Erlang yet | 105 | 105 | 105 | 105 | **103** |
+| distinct primitives those cases want | 151 | 99 | 77 | 46 | **29** |
+| binding refusals across them | 2,986 | 1,952 | 1,653 | 1,128 | **538** |
+
+The 29 that remain are exactly the four groups left: `ArrOp`'s three,
+`BytesOp`'s eight, `TransientOp`'s seven and `TaskOp`'s eleven.

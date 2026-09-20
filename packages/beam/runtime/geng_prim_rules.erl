@@ -466,8 +466,24 @@ conv_rows() ->
 %% ---- StrOp -------------------------------------------------------------------
 %%
 %% §Z2: a `String` is a UTF-8 binary, so appending is appending bytes -- which
-%% is the operation JavaScript cannot do, since its strings are UTF-16 and it
-%% appends code units.
+%% is the operation JavaScript cannot do, its strings being UTF-16 and its
+%% append being over code units.
+%%
+%% **These rows carry more weight than the other groups' do**, because eight of
+%% the eighteen primitives cannot be in `harness/beam-prim-diff` at all: §Z3
+%% makes a `str_` offset *opaque*, a code unit offset on JavaScript and a byte
+%% offset here, so the two backends answer different numbers by design and
+%% comparing them would mean writing the conversion. What the corpus compares
+%% for those is the composition a program observes
+%% (`accept/string-index-units`, `string-index-surrogate-half`,
+%% `string-kernel-edges`), which is backend-independent for exactly the reason
+%% the offsets are not. What is left to state is **which number this backend
+%% answers**, and that is what is below.
+%%
+%% The two strings every row is written against:
+%%
+%%     "café"  ->  63 61 66 C3 A9         4 characters, 5 bytes
+%%     "a\U0001F642b" ->  61 F0 9F 99 82 62      3 characters, 6 bytes
 
 str_rows() ->
     row("str_append: two binaries", <<"abcdef">>,
@@ -478,6 +494,141 @@ str_rows() ->
     %% normalize: `e` + U+0301 stays two codepoints.
     row("str_append: does not normalize or re-encode", <<"e", 16#CC, 16#81>>,
         fun() -> geng_prim:str_append(<<"e">>, <<16#CC, 16#81>>) end),
+
+    %% Characters, not bytes and not code units. JavaScript's `length` would
+    %% have said 4 for the first and 4 for the second; `str_end` says 5 and 6.
+    row("str_length: counts characters", 4,
+        fun() -> geng_prim:str_length(<<"caf", 16#C3, 16#A9>>) end),
+    row("str_length: an astral character is one", 3,
+        fun() -> geng_prim:str_length(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>) end),
+    row("str_end: is a byte offset and not a length in characters", 5,
+        fun() -> geng_prim:str_end(<<"caf", 16#C3, 16#A9>>) end),
+    row("str_end: an astral character is four bytes", 6,
+        fun() -> geng_prim:str_end(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>) end),
+
+    %% The walk: `str_next` reads the width out of the lead byte, `str_prev`
+    %% steps back over continuation bytes, and `str_char_at` decodes one.
+    row("str_next: over an ASCII byte, then over an astral character", {1, 5, 6},
+        fun() ->
+            S = <<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>,
+            A = geng_prim:str_next(S, 0),
+            B = geng_prim:str_next(S, A),
+            {A, B, geng_prim:str_next(S, B)}
+        end),
+    row("str_prev: is str_next backwards", {5, 1, 0},
+        fun() ->
+            S = <<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>,
+            A = geng_prim:str_prev(S, 6),
+            B = geng_prim:str_prev(S, A),
+            {A, B, geng_prim:str_prev(S, B)}
+        end),
+    row("str_char_at: decodes the sequence at the offset", 16#1F642,
+        fun() -> geng_prim:str_char_at(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>, 1) end),
+    row("str_char_at: an ASCII byte", $a,
+        fun() -> geng_prim:str_char_at(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>, 0) end),
+    %% §Z3's one conversion, and the number D8's public API speaks in.
+    row("str_offset_to_index: counts characters before the offset", 2,
+        fun() -> geng_prim:str_offset_to_index(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>, 5) end),
+    row("str_offset_to_index: of the end is the length", 4,
+        fun() -> geng_prim:str_offset_to_index(<<"caf", 16#C3, 16#A9>>, 5) end),
+
+    %% A byte slice, at offsets that came from the primitives above.
+    row("str_slice: is a byte slice", <<16#F0, 16#9F, 16#99, 16#82>>,
+        fun() -> geng_prim:str_slice(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>, 1, 5) end),
+    row("str_slice: the whole string", <<"abc">>,
+        fun() -> geng_prim:str_slice(<<"abc">>, 0, 3) end),
+    row("str_slice: an empty run", <<>>, fun() -> geng_prim:str_slice(<<"abc">>, 1, 1) end),
+
+    %% **D160 needs no check on a UTF-8 backend**, and these two rows are why.
+    %% D160's rule is that a match splitting a character is not a match, and
+    %% `_Str_splitsPair`'s loop enforces it on JavaScript. Here the *types* do:
+    %% a needle is a `String`, so its first byte is a lead byte, and every
+    %% non-boundary offset in the haystack holds a continuation byte -- so no
+    %% needle can match mid-character, and a match that starts on a boundary is
+    %% a whole number of sequences and ends on one.
+    %%
+    %% The first row is what that rules out: those three bytes *are* found
+    %% inside U+1F642 as a byte search, at offset 1.
+    row("str_find: the bytes inside a character are found as bytes", 1,
+        fun() -> geng_prim:str_find(<<16#F0, 16#9F, 16#99, 16#82>>, <<16#9F, 16#99, 16#82>>, 0) end),
+    %% And the second row is why that can never happen to a `String`: those
+    %% three bytes are not one. A lone continuation byte begins nothing.
+    row("str_find: but they are not a String, which is what makes it moot", false,
+        fun() -> geng_prim:str_utf8_valid(<<16#9F, 16#99, 16#82>>) end),
+    row("str_find: a character is found at its own offset and no other", 1,
+        fun() -> geng_prim:str_find(<<"a", 16#C3, 16#A9, "a">>, <<16#C3, 16#A9>>, 0) end),
+    row("str_find: from an offset past the first match", 3,
+        fun() -> geng_prim:str_find(<<"abcabc">>, <<"abc">>, 1) end),
+    row("str_find: absent is -1", -1, fun() -> geng_prim:str_find(<<"abc">>, <<"d">>, 0) end),
+    %% `"abc".indexOf("", 9)` is 3 and `binary:match/3` raises on an empty
+    %% pattern, so the clamp and the empty needle are both written out.
+    row("str_find: the empty needle is found at the clamped offset", {1, 3},
+        fun() -> {geng_prim:str_find(<<"abc">>, <<>>, 1), geng_prim:str_find(<<"abc">>, <<>>, 9)} end),
+
+    %% `lastIndexOf` answers the last match whose *start* is at or before the
+    %% offset, and the matches it searches **overlap**. `binary:matches/2`
+    %% answers non-overlapping ones, which is why this is a walk and not that
+    %% call: it would have lost the match at offset 1.
+    row("str_find_last: overlapping matches are matches", 1,
+        fun() -> geng_prim:str_find_last(<<"aaa">>, <<"aa">>, 1) end),
+    row("str_find_last: a match may end past the offset", 3,
+        fun() -> geng_prim:str_find_last(<<"abcabc">>, <<"abc">>, 3) end),
+    row("str_find_last: nothing at or before the offset is -1", -1,
+        fun() -> geng_prim:str_find_last(<<"abc">>, <<"c">>, 0) end),
+
+    %% D8/§T13: UTF-8's byte order *is* codepoint order, so this is `memcmp`.
+    %% JavaScript's `<` is code unit order and puts U+1F642 -- whose lead
+    %% surrogate is D83D -- before U+FFFF, which is why it needs a guarded scan
+    %% and this does not.
+    row("str_cmp: is codepoint order and not code unit order", -1,
+        fun() ->
+            geng_prim:str_cmp(<<16#EF, 16#BF, 16#BF>>, <<16#F0, 16#9F, 16#99, 16#82>>)
+        end),
+    row("str_cmp: a prefix sorts first", -1,
+        fun() -> geng_prim:str_cmp(<<"ab">>, <<"abc">>) end),
+    row("str_cmp: equal is nought", 0, fun() -> geng_prim:str_cmp(<<"a">>, <<"a">>) end),
+
+    %% A Geng function of two arguments is applied one at a time (C3).
+    row("str_foldl: left to right, over characters", [$b, 16#1F642, $a],
+        fun() ->
+            geng_prim:str_foldl(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>, [],
+                                fun(C) -> fun(Acc) -> [C | Acc] end end)
+        end),
+    row("str_foldr: right to left", [$a, 16#1F642, $b],
+        fun() ->
+            geng_prim:str_foldr(<<"a", 16#F0, 16#9F, 16#99, 16#82, "b">>, [],
+                                fun(C) -> fun(Acc) -> [C | Acc] end end)
+        end),
+
+    row("str_from_codepoints: an Array Char is a tuple of integers",
+        <<"a", 16#F0, 16#9F, 16#99, 16#82>>,
+        fun() -> geng_prim:str_from_codepoints({$a, 16#1F642}) end),
+    row("str_from_codepoints: the empty array", <<>>,
+        fun() -> geng_prim:str_from_codepoints({}) end),
+
+    %% `Bytes` is a binary and a `String` is a UTF-8 binary, so the two
+    %% conversions are the identity where JavaScript pays a `TextEncoder` and a
+    %% `TextDecoder`. A leading U+FEFF is a character and not a byte-order mark
+    %% (`m1b-protobuf.md` §Q14), which costs nothing when nothing decodes.
+    row("str_to_utf8 and str_from_utf8 are the same binary", true,
+        fun() ->
+            S = <<16#EF, 16#BB, 16#BF, "bom">>,
+            geng_prim:str_from_utf8(geng_prim:str_to_utf8(S)) =:= S
+        end),
+
+    %% Strict UTF-8, which is `TextDecoder`'s `fatal` mode and D209's rule.
+    row("str_utf8_valid: accepts what is valid", true,
+        fun() -> geng_prim:str_utf8_valid(<<"caf", 16#C3, 16#A9>>) end),
+    row("str_utf8_valid: refuses an overlong form", false,
+        fun() -> geng_prim:str_utf8_valid(<<16#C0, 16#80>>) end),
+    row("str_utf8_valid: refuses a surrogate", false,
+        fun() -> geng_prim:str_utf8_valid(<<16#ED, 16#A0, 16#80>>) end),
+    row("str_utf8_valid: refuses a codepoint past U+10FFFF", false,
+        fun() -> geng_prim:str_utf8_valid(<<16#F5, 16#80, 16#80, 16#80>>) end),
+    row("str_utf8_valid: refuses a truncated sequence", false,
+        fun() -> geng_prim:str_utf8_valid(<<16#E2, 16#8C>>) end),
+    row("str_utf8_valid: refuses a lone continuation byte", false,
+        fun() -> geng_prim:str_utf8_valid(<<16#80>>) end),
     ok.
 
 %% ---- ArrOp -------------------------------------------------------------------

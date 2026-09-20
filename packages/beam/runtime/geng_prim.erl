@@ -69,8 +69,17 @@
          i8_to_i32/1, u8_to_i32/1, i16_to_i32/1, u16_to_i32/1,
          i32_to_i8/1, i32_to_u8/1, i32_to_i16/1, i32_to_u16/1]).
 
-%% StrOp, ArrOp.
--export([str_append/2, arr_length/1, arr_get/2, arr_slice/3, arr_append/2]).
+%% StrOp, all 18 that are live. `str_to_codepoints` and `str_index_of` keep
+%% their codes with no type (D206, §Z9), so no `core` declares them and there
+%% is nothing here to call.
+-export([str_length/1, str_append/2, str_slice/3, str_eq/2, str_cmp/2,
+         str_foldl/3, str_foldr/3, str_from_codepoints/1,
+         str_to_utf8/1, str_from_utf8/1, str_utf8_valid/1,
+         str_end/1, str_find/3, str_find_last/3, str_offset_to_index/2,
+         str_next/2, str_prev/2, str_char_at/2]).
+
+%% ArrOp.
+-export([arr_length/1, arr_get/2, arr_slice/3, arr_append/2]).
 
 %% TaskOp: the scheduler's, adapted where Geng's `Array` meets Erlang's list.
 -export([task_succeed/1, task_and_then/2]).
@@ -724,8 +733,169 @@ digits_or_zero(<<>>) -> <<"0">>;
 digits_or_zero(D) -> D.
 
 %% -- StrOp -------------------------------------------------------------------
+%%
+%% §Z2: a `String` is a **UTF-8 binary**, and D206's group takes and gives an
+%% *opaque offset* -- a code unit offset on JavaScript and **a byte offset
+%% here** (§Z3). That is the one place in the whole table where the two
+%% backends do not answer the same number, and it is by design: a codepoint
+%% index exists only at D8's public API, converted once by
+%% `str_offset_to_index`, because counting codepoints on every call is what
+%% §Z2 measured at a minute per 500 KB of Greek.
+%%
+%% What UTF-8 buys, and it is most of this group:
+%%
+%%   * `str_to_utf8` and `str_from_utf8` are the **identity**, where JavaScript
+%%     pays a `TextEncoder` and a `TextDecoder`.
+%%   * `str_cmp` is `memcmp`, because UTF-8's byte order *is* codepoint order --
+%%     where JavaScript needs §T13's guarded scan, its `<` being code unit order
+%%     and the two differing wherever a surrogate is involved.
+%%   * `str_find` needs no boundary check at all. D160's rule is that a match
+%%     splitting a character is not a match, and on a UTF-8 backend the *types*
+%%     enforce it: a needle is a `String`, so its first byte is a lead byte,
+%%     and every non-boundary offset in the haystack holds a continuation byte
+%%     -- so no needle can begin mid-character, and a match that begins on a
+%%     boundary spans whole sequences and so ends on one. The JavaScript
+%%     helper's `_Str_splitsPair` loop has nothing to do here. What is *not*
+%%     true is the looser claim that a byte search cannot find a character's
+%%     bytes inside it: `<<16#9F, 16#99, 16#82>>` is found inside U+1F642 at
+%%     offset 1. It is not a `String`, which is the whole of the argument.
+%%
+%% Every offset a primitive is given came from another primitive in this group
+%% or from `str_end`, so it is on a character boundary by construction, which
+%% is the precondition the decoding ones are written to.
+
+str_length(S) -> codepoints_in(S, 0).
 
 str_append(A, B) -> <<A/binary, B/binary>>.
+
+%% Precondition: `0 =< From =< To =< str_end`, both on character boundaries.
+str_slice(S, From, To) -> binary:part(S, From, To - From).
+
+str_eq(A, B) -> A =:= B.
+
+%% UTF-8's byte order is codepoint order, and Erlang's `<` on two binaries is
+%% byte order with a prefix sorting first -- so D8's rule (`m1b-str.md` §T13)
+%% is `memcmp` here and a scan on the other backend.
+str_cmp(A, B) when A =:= B -> 0;
+str_cmp(A, B) when A < B -> -1;
+str_cmp(_, _) -> 1.
+
+%% A continuation is a Geng function of two arguments, so it is applied one at
+%% a time (C3). `/utf8` in a pattern decodes one character, which is the loop
+%% JavaScript writes as `for (var c of s)`.
+str_foldl(<<>>, Acc, _F) -> Acc;
+str_foldl(<<C/utf8, Rest/binary>>, Acc, F) -> str_foldl(Rest, (F(C))(Acc), F).
+
+str_foldr(S, Acc, F) ->
+    lists:foldr(fun(C, A) -> (F(C))(A) end, Acc, codepoints(S)).
+
+%% An `Array Char` is a tuple of integers (C7, C8).
+str_from_codepoints(A) ->
+    unicode:characters_to_binary(erlang:tuple_to_list(A)).
+
+%% `Bytes` is a binary and a `String` is a UTF-8 binary, so these two are the
+%% identity and the whole of the cost is the validity test between them --
+%% which `core` performs, because `str_from_utf8`'s precondition is
+%% `str_utf8_valid` and `Bytes.toString` asks first.
+str_to_utf8(S) -> S.
+
+str_from_utf8(B) -> B.
+
+%% Strict UTF-8: an overlong form, a surrogate codepoint, a value past
+%% U+10FFFF and a truncated sequence are each invalid, which is what
+%% `TextDecoder`'s `fatal` mode refuses and what D209 keeps out of a `String`.
+%% `unicode:characters_to_binary/3` is that test and answers a tuple rather
+%% than a binary when it fails.
+str_utf8_valid(B) ->
+    case unicode:characters_to_binary(B, utf8, utf8) of
+        Bin when erlang:is_binary(Bin) -> true;
+        _ -> false
+    end.
+
+str_end(S) -> erlang:byte_size(S).
+
+%% -1 when absent, as `indexOf` answers. The offsets are clamped the way
+%% JavaScript clamps them, and an empty needle is found at the clamped offset,
+%% because `"abc".indexOf("", 9)` is 3 and `binary:match/3` raises on an empty
+%% pattern instead.
+str_find(S, Needle, From) ->
+    Len = erlang:byte_size(S),
+    At = clamp(From, Len),
+    case Needle of
+        <<>> ->
+            At;
+        _ ->
+            case binary:match(S, Needle, [{scope, {At, Len - At}}]) of
+                nomatch -> -1;
+                {Found, _} -> Found
+            end
+    end.
+
+%% The last match whose *start* is at or before `From`, which is what
+%% `lastIndexOf` answers and which may end past it. `binary:matches/2` is not
+%% this: it answers non-overlapping matches, so `"aaa"` and `"aa"` would lose
+%% the one at offset 1. This walks forward from the front and keeps the last
+%% one in range, stopping as soon as a match starts past it.
+str_find_last(S, Needle, From) ->
+    Len = erlang:byte_size(S),
+    At = clamp(From, Len),
+    case Needle of
+        <<>> -> At;
+        _ -> last_match(S, Needle, At, Len, 0, -1)
+    end.
+
+last_match(S, Needle, Limit, Len, From, Best) when From =< Len ->
+    case binary:match(S, Needle, [{scope, {From, Len - From}}]) of
+        nomatch -> Best;
+        {Found, _} when Found > Limit -> Best;
+        {Found, _} -> last_match(S, Needle, Limit, Len, Found + 1, Found)
+    end;
+last_match(_S, _Needle, _Limit, _Len, _From, Best) ->
+    Best.
+
+clamp(N, _Len) when N < 0 -> 0;
+clamp(N, Len) when N > Len -> Len;
+clamp(N, _Len) -> N.
+
+%% §Z3's one conversion: an offset to the codepoint index D8's API speaks in.
+%% On JavaScript it counts surrogate pairs; here it counts characters.
+str_offset_to_index(S, Offset) -> codepoints_in(binary:part(S, 0, Offset), 0).
+
+%% The width of the sequence that starts at `Offset`, read from its lead byte.
+%% A byte in `[16#80, 16#BF]` is a continuation and cannot start a sequence, so
+%% the second clause is `[16#C0, 16#DF]` and no guard is needed for it.
+str_next(S, Offset) ->
+    case binary:at(S, Offset) of
+        C when C < 16#80 -> Offset + 1;
+        C when C < 16#E0 -> Offset + 2;
+        C when C < 16#F0 -> Offset + 3;
+        _ -> Offset + 4
+    end.
+
+str_prev(S, Offset) -> back_over_continuations(S, Offset - 1).
+
+back_over_continuations(S, At) ->
+    case binary:at(S, At) band 16#C0 of
+        16#80 -> back_over_continuations(S, At - 1);
+        _ -> At
+    end.
+
+%% The sub-binary is a view and not a copy, so this is the decode and nothing
+%% else.
+str_char_at(S, Offset) ->
+    <<_:Offset/binary, C/utf8, _/binary>> = S,
+    C.
+
+%% A character is one lead byte and zero or more continuation bytes, so
+%% counting characters is counting the bytes that are not continuations --
+%% which needs no decoding and is total on any binary.
+codepoints_in(<<>>, N) -> N;
+codepoints_in(<<C, Rest/binary>>, N) when C band 16#C0 =:= 16#80 ->
+    codepoints_in(Rest, N);
+codepoints_in(<<_, Rest/binary>>, N) -> codepoints_in(Rest, N + 1).
+
+codepoints(<<>>) -> [];
+codepoints(<<C/utf8, Rest/binary>>) -> [C | codepoints(Rest)].
 
 %% -- ArrOp -------------------------------------------------------------------
 %%

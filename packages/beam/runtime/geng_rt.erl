@@ -648,8 +648,26 @@ run_main(Task) ->
         Class:Reason:Stack -> crashed({Class, Reason, Stack})
     end.
 
+%% §E18.7's second row: a crash is reported on standard error and the status
+%% is 1. **The words are JavaScript's, because the corpus pins them**: a Core
+%% `Crash` is `erlang:error/1` with the crash as the payload (`core.md`,
+%% `m2-beam.md` §BM17.3), and on the other backend `Debug.todo` is
+%% `throw new Error(place + "\n\n" + message)`, which node reports with
+%% `Error: ` and the place on the first line. `accept/debug-todo` is that
+%% first line and is the same case on both, so this is where the payload
+%% becomes those bytes rather than an Erlang term.
+%%
+%% Core produces no other `ECrash` today (`m1a-lowering.md` §L4), so the other
+%% three tags and an unclassified exception fall to `~p`, which names the term
+%% and is better than a wording nothing pins.
+crashed({error, {geng_todo, Place, Message}, _Stack})
+  when is_binary(Place), is_binary(Message) ->
+    report([<<"Error: ">>, Place, <<"\n\n">>, Message]);
 crashed(E) ->
-    io:put_chars(standard_error, [io_lib:format("~p", [E]), $\n]),
+    report([io_lib:format("~p", [E])]).
+
+report(Chars) ->
+    io:put_chars(standard_error, [Chars, $\n]),
     1.
 
 %% The standard streams write a Geng `String` — a UTF-8 binary — through byte

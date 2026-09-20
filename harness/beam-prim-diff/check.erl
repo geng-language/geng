@@ -30,12 +30,24 @@ check(Line, {Bad, Names}) ->
     [Name, Args, Want] = binary:split(Line, <<"\t">>, [global]),
     Fun = binary_to_atom(Name, utf8),
     Decoded = [decode(A) || A <- binary:split(Args, <<"|">>, [global])],
-    Got = encode(erlang:apply(geng_prim, Fun, Decoded)),
+    Got = encode(apply_prim(Fun, Decoded)),
     Seen = Names#{Name => true},
     case Got =:= Want of
         true -> {Bad, Seen};
         false -> {[{Name, Args, Want, Got} | Bad], Seen}
     end.
+
+%% The two folds take a Geng function, which a table of text cannot carry, so
+%% the differential fixes one: `acc * 1000003 + codepoint` in `Int`
+%% arithmetic, which no reordering of the characters can answer twice. What is
+%% compared is then the order they arrive in and the codepoint each one is,
+%% which is the whole of what the primitive decides.
+
+apply_prim(str_foldl, [S]) -> geng_prim:str_foldl(S, 0, mix());
+apply_prim(str_foldr, [S]) -> geng_prim:str_foldr(S, 0, mix());
+apply_prim(Fun, Args) -> erlang:apply(geng_prim, Fun, Args).
+
+mix() -> fun(C) -> fun(Acc) -> geng_prim:i32_add(geng_prim:i32_mul(Acc, 1000003), C) end end.
 
 %% The README's tags. A value is tagged so that the two sides cannot disagree
 %% about how a number is printed, which is the one way a differential like this
@@ -45,12 +57,17 @@ decode(<<"i", N/binary>>) -> binary_to_integer(N);
 decode(<<"b1">>) -> true;
 decode(<<"b0">>) -> false;
 decode(<<"f", H:16/binary>>) -> from_bits(binary_to_integer(H, 16));
-decode(<<"s", H/binary>>) -> unhex(H).
+decode(<<"s", H/binary>>) -> unhex(H);
+decode(<<"A">>) -> {};
+decode(<<"A", Elems/binary>>) ->
+    erlang:list_to_tuple([decode(E) || E <- binary:split(Elems, <<";">>, [global])]).
 
 encode(N) when is_integer(N) -> <<"i", (integer_to_binary(N))/binary>>;
 encode(true) -> <<"b1">>;
 encode(false) -> <<"b0">>;
 encode(B) when is_binary(B) -> <<"s", (hex(B))/binary>>;
+encode(T) when is_tuple(T) ->
+    <<"A", (iolist_to_binary(lists:join(<<";">>, [encode(E) || E <- tuple_to_list(T)])))/binary>>;
 encode(F) -> <<"f", (bits16(to_bits(F)))/binary>>.
 
 %% A1's union, as the 64 bits the other side sent. NaN is the one quiet
