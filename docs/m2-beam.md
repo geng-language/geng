@@ -1464,7 +1464,8 @@ erl -noshell -pa .beam-out -pa <runtime> -s geng_main main
 
 `run.py`'s `geng-beam` target is those four lines. It is the first target whose
 runtime is not JavaScript, and the first whose backend is not in the Haskell
-binary at all.
+binary at all. (The last line is how it stood at this commit; §BM22 makes the
+build write an escript and runs that instead.)
 
 **The pieces.**
 
@@ -2253,10 +2254,12 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    line, and it is the cheapest thing on this list. **Done — §BM21**: 28,363
    forms, every one with an attribute, 92.4% of them reporting only rows
    inside the definition they name.
-2. **D384's build output.** `erlc` writes `.beam` files and the build writes an
+2. ~~**D384's build output.**~~ `erlc` writes `.beam` files and the build writes an
    escript beside them. `run.py` runs `erl -noshell -pa … -s geng_main main`
    today, which is neither. The escript is what a *user* runs; the directory is
-   what OTP interop and a release want.
+   what OTP interop and a release want. **Done — §BM22**: the escript is a zip
+   archive carrying the runtime, it is what `run.py` runs on all 186 case-runs,
+   and `beam.py` holds the two artifacts to the same bytes.
 3. **§BM17.5 and D382's end state**: the backend behind
    `geng make --target=beam`, in one process. Today the target is three
    processes the harness spells out, and `Generate.make` answers
@@ -2472,3 +2475,183 @@ The attributes are 12.7% of the emitted text at the median. They make the
 `.beam` 3 KB *smaller*, which was not expected and is not chased here: the line
 table was there either way, and what changed is the numbers in it. `erlc` takes the
 same time, to three runs each.
+
+## BM22 · D384's build outputs: a directory, and an escript that carries the runtime
+
+§BM20.3's second item. `run.py` ran a BEAM program with
+
+```
+erl -noshell -pa .beam-out -pa <the run's ebin> -s geng_main main
+```
+
+— an incantation that names two directories on a machine, which is a thing a
+harness does and not a thing anyone is handed. D384 says a build writes
+`.beam` files into a directory **and** an escript beside them, because neither
+is derivable from the other: the directory is what a release, an `erl -pa` and
+a `gen_server` host load modules out of, and the escript is one file that runs.
+Both exist now, and the escript is what the corpus runs.
+
+### BM22.1 · What the escript is
+
+An escript is a two-line header and then a payload, and the payload may be
+Erlang source, one `.beam`, or a **zip archive**. It is the archive here, so
+the escript is self-contained: the emitted modules and the runtime are both
+inside it, and it runs from a directory holding nothing but itself with no
+`-pa` on the command line. That is the property that makes it an artifact
+rather than a shorthand for the directory beside it.
+
+```
+#!/usr/bin/env escript
+%%!-escript main geng_main
+PK...
+```
+
+`-escript main geng_main` is there because escript enters `Module:main/1` where
+`Module` is named after the escript *file*, and the file is named by whoever is
+building — `app` under the harness, the program's name under `geng make`. The
+emulator argument says which module to enter instead, so the name of the file
+carries no meaning. `geng_main` accordingly emits **both** entries now
+(`Geng.Beam.Emit.mainFile`):
+
+| entry | who calls it |
+|---|---|
+| `main/0` | `erl -s geng_main main`, a release's boot, anything holding the directory |
+| `main/1` | `escript`, and nothing else |
+
+`main/1` drops its argument, which is the escript's command line. A Geng
+program on the BEAM has no way to ask for its arguments — `Node` is a
+JavaScript package and the BEAM's answer to it is M2's second half — so that
+line is where the arguments will be handed over when there is something to hand
+them to, and it is written down rather than left as a silent discard.
+
+**What goes in the archive** is every `.beam` in the directories the build
+names, except the `*_rules` modules: `geng_rt_rules`, `geng_prim_rules` and
+`geng_core_ext_rules` are the gate's, one `main/0` each over §E18's rules and
+D387's calling convention, and no program calls one. `geng_rt_server` does go
+in, at 1,540 bytes, although only the rules call it today — it is §BM4's
+`gen_server` glue and it becomes runtime the moment interop lands, and a second
+exception to unwind is worse than 1.5 KB.
+
+### BM22.2 · Where it is written, and by what
+
+`packages/beam/build/geng_escript.erl`, which is a new directory in the
+package: the Erlang the *build* runs, as `runtime/` is the Erlang the program
+runs. It is Erlang and not Geng because `escript:create/2` is what writes the
+format, and it is in the package and not in the harness because the build that
+calls it is the harness's today and `geng make`'s tomorrow (D382) — §BM20.3's
+item 3 moves the caller and not this.
+
+A build is four processes now:
+
+```
+GENG_STAGE_WRITE=passed:.beam-stage          the front end and the passes
+node beam-backend .beam-stage --emit=.beam-out     Core -> Erlang
+erlc -o .beam-out .beam-out/*.erl                  Erlang -> .beam
+escript geng_escript app .beam-out <ebin>          -> the escript
+```
+
+and `run.py` runs `./app`, by its shebang, because `escript` is in the devbox
+profile and the target already puts that on `PATH`. Nothing in the run command
+names a directory, which is the whole claim.
+
+**It is reproducible.** A zip entry carries a modification time, so the same
+modules would otherwise make a different escript every build; each entry is
+written with a fixed one and the names are sorted, and two writes of the same
+39 modules are byte-identical. A build output that changes when nothing did is
+a determinism wart and this one costs nothing to avoid.
+
+### BM22.3 · What it costs, measured
+
+| | |
+|---|---:|
+| the runtime, 8 modules of `.beam` | 68,904 B |
+| the same, in the archive | 56,043 B |
+| **a small corpus program** (8 emitted modules, 11,864 B of `.beam`) | **64,070 B** |
+| **the largest** (`prim-coverage`, 39 emitted modules) | **230,026 B** |
+| writing one, small / largest | 0.114 s / 0.127 s |
+
+Those are two programs and not a census — the corpus was asked about atom
+lengths in §BM20.1 and is not asked again here, because the shape of the answer
+is already visible in them. The floor is the runtime and it is 56 KB, which is
+what a self-contained artifact costs: `geng_prim` and `geng_rt` are 57 KB of
+the 69 KB before compression, and every program carries both whether or not it
+reaches all of either. Nothing prunes them, and pruning them is a link over the `.beam` import
+tables rather than a rule — not this commit's, and worth nothing until a
+program is small enough for 56 KB to be the story.
+
+Writing the escript costs about **0.12 s a case**, and that is BEAM startup
+rather than work: the largest program in the corpus is 0.013 s more than the
+small one above. Over the corpus it is under 20 s on a `geng-beam` run of about
+four minutes.
+
+**Running it costs 8 ms a start.** Ten runs of `prim-coverage`, three trials
+each, alternating:
+
+| | per run |
+|---|---:|
+| `erl -noshell -pa .beam-out -pa ebin -s geng_main main` | 0.132 s |
+| the escript | **0.140 s** |
+
+That is the archive being opened, it is per process start and not per unit of
+work, and the full corpus target came in at the same 151 pass / 2 diverges / 33
+skip it had before. The eleven gates a non-syntax change needs are 2,325 s
+against §BM21's 2,285 s, `run` 2,265 s against 2,220 s, and the whole corpus is
+unchanged at 1,488 case-runs, 1,297 pass, 35 diverges and 156 skip.
+
+### BM22.4 · What it fixes: a crash says something
+
+The `erl -s` path answered an exception `geng_rt:run_main` does not catch — a
+primitive handed the wrong shape, a `case` with no clause, a missing module —
+by terminating the node *during boot*. Raising one on purpose under each path
+is how the difference was measured; under `erl -s` it reads
+
+```
+Runtime terminating during boot ({{geng_crash,boom},[{geng_main,main,0,...}]})
+Crash dump is being written to: erl_crash.dump...done
+```
+
+with exit status 1 and a 2.4 MB `erl_crash.dump` left in the working directory.
+Three of them, 6.7 MB in all, were sitting in the harness's `geng-beam`
+workspaces from that path. The escript prints a stack trace and exits 127:
+
+```
+escript: exception error: undefined function geng_prim:i32_add/2
+  in function  app@Case:int/0 (app/Case.geng, line 59)
+```
+
+`app/Case.geng, line 59` is §BM21's `-file` attribute arriving where it was
+meant to: the two commits compose, and a defect in the backend now reports the
+Geng line that provoked it rather than a crash dump. Nothing the corpus pins
+changes, because every Geng-level crash goes through `geng_rt:crashed/1` and
+keeps the words and the status the corpus records — `accept/debug-todo` still
+exits 1 with ``Error: TODO in module `Main` on line 37``.
+
+### BM22.5 · The gate
+
+**The escript is gated 151 times a run**, because it is what `run.py` runs; a
+program whose archive is missing a module does not print what the case
+specifies. What that leaves unwatched is the *other* artifact: once the escript
+is what runs, `geng_main:main/0` and the directory are entered by nothing, and
+they would rot.
+
+So `harness/beam.py` runs one program both ways and requires the same bytes and
+the same status: `accept/prim-coverage`, whose Erlang §BM21's check has just
+emitted, compiled with `erlc`, built into an escript, and then run once from a
+directory holding nothing but the escript and once with `erl -pa` over the
+directory. 39 modules, a 224 KB escript, and the two agree. It costs about two
+and a half seconds on top of a check that was already there — 1.1 s of `erlc`
+over the 39 modules, 0.7 s to compile the runtime on its own, and 0.4 s for
+the escript and the two runs.
+
+Three faults were introduced to see that it is not vacuous, and each was named:
+
+| fault | what happened |
+|---|---|
+| the runtime left out of the archive | the escript exited 127 where the directory exited 0 — `undefined function geng_prim:i32_add/2` |
+| no `geng_main.beam` in the directories | refused: `no geng_main.beam: this is not a program` |
+| the same module in two directories | refused, naming both paths |
+
+The third is the one that is not about this corpus: two `[sources]` paths
+offering the same module is exactly the shape §BM20.3's item 3 will make
+possible, and a build that silently shipped one of them would be very hard to
+see.

@@ -104,7 +104,19 @@ emit program =
     }
 
 
-{-| `geng_main`, which is what `erl -s geng_main main` enters.
+{-| `geng_main`, the module both of D384's build outputs enter through.
+
+`main/0` is what `erl -s geng_main main` runs, which is how the `.beam`
+directory is entered — by a release, by an `erl -pa`, by anything that loads
+the modules rather than carrying them. `main/1` is what the escript runs, and
+it exists because `escript` calls `Module:main/1` and nothing else
+(`packages/beam/build/geng_escript.erl` names this module in the emulator
+arguments, since the default is named after the escript file).
+
+The argument is the escript's command line, and it is dropped: a Geng program
+on the BEAM has no way to ask for it yet, because `Node` is a JavaScript
+package and the BEAM's answer to it is M2's second half. This is the line that
+will hand it over when there is something to hand it to.
 
 `geng_rt:run_main/1` answers a status and does not halt, because the process
 that hosts the tree is not always the one that owns the node (§E18.7); here it
@@ -114,7 +126,7 @@ mainFile : Link.Program -> File
 mainFile program =
     { name = "geng_main"
     , text =
-        preamble "geng_main" [ "main/0" ]
+        preamble "geng_main" [ "main/0", "main/1" ]
             ++ "main() ->\n    erlang:halt("
             ++ (when Array.first program.mains is
                     Just found ->
@@ -131,7 +143,7 @@ mainFile program =
                         -- compile.
                         "erlang:error({geng_crash, no_main})"
                )
-            ++ ").\n"
+            ++ ").\n\nmain(_Args) ->\n    main().\n"
     }
 
 

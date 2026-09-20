@@ -133,6 +133,12 @@ LINK = HERE / "core-golden" / "link"
 # Where a staged build leaves its Core, relative to the workspace.
 STAGE = ".beam-stage"
 
+# Where the backend's Erlang goes, relative to the workspace. Two checks read
+# it: `run_file_attrs` reads the `.erl` it emits, and `run_build_outputs`
+# compiles the same directory and builds D384's two artifacts out of it, so
+# the largest program the corpus has is emitted once and asked twice.
+EMIT = ".file-out"
+
 
 def tool(name: str) -> str:
     """`name` from the devbox profile, or from the path if this is not a
@@ -429,6 +435,7 @@ def run_prim_table(app: Path, verbose: bool) -> int:
     ours = sorted(line.strip() for line in section.splitlines() if line.startswith("  "))
     theirs = reached_prims(dump.read_text())
     code = run_file_attrs(app, ws, ws.dir / STAGE / "passed", verbose)
+    code |= run_build_outputs(ws, verbose)
     if ours == theirs:
         print(f"ok   the prim table: {len(ours)} names, each at the code the compiler gave it")
         return code
@@ -475,7 +482,7 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
     off-by-a-thousand would all show here; the drift inside a long form would
     not, and §BM21.3 measures that instead of pinning it.
     """
-    out = ws.dir / ".file-out"
+    out = ws.dir / EMIT
     shutil.rmtree(out, ignore_errors=True)
     out.mkdir(parents=True)
     got = subprocess.run(
@@ -550,6 +557,96 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
         for name in sorted(sources):
             print(f"ok   -file {name}")
     print(f"ok   the -file attributes: {forms} forms over {len(sources)} Geng sources")
+    return 0
+
+
+def run_build_outputs(ws, verbose: bool) -> int:
+    """D384's two build outputs, and that they are one program (§BM22).
+
+    A BEAM build writes a directory of `.beam` files and an escript beside it,
+    because neither is derivable from the other: the directory is what a
+    release, an `erl -pa` and a `gen_server` host load modules out of, and the
+    escript is the single file a user is handed. `run.py`'s `geng-beam` runs
+    the escript on every corpus case, so the escript is gated 151 times a run
+    and the directory is gated by nothing -- `geng_main:main/0`, the entry the
+    directory has and the escript does not, would rot unwatched.
+
+    So this runs the same program both ways and requires the same bytes and
+    the same status. `accept/prim-coverage`, which `run_file_attrs` has just
+    emitted the Erlang for, and which is the largest program the corpus has.
+
+    The escript is run from a directory holding nothing but itself, which is
+    the claim that makes it an artifact rather than a shortcut: the archive
+    carries the runtime, and no `-pa` is on the command line.
+    """
+    out = ws.dir / EMIT
+    sources = sorted(out.glob("*.erl"))
+    compiled = subprocess.run(
+        [tool("erlc"), "-o", str(out), *[str(s) for s in sources]],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    if compiled.returncode != 0:
+        print(f"FAIL the build outputs: erlc refused {len(sources)} emitted modules")
+        sys.stdout.write(compiled.stdout + compiled.stderr)
+        return 1
+
+    # The runtime on its own, because everything in the directory handed to
+    # `geng_escript` goes into the archive and `WORK` holds this gate's own
+    # modules too.
+    ebin = harness.build_beam_runtime(WORK / "escript-ebin")
+    writer = harness.build_escript_writer(WORK / "escript-build")
+
+    alone = WORK / "escript-alone"
+    shutil.rmtree(alone, ignore_errors=True)
+    alone.mkdir(parents=True)
+    program = alone / "prim-coverage"
+    wrote = subprocess.run(
+        [tool("escript"), str(writer), str(program), str(out), str(ebin)],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    if wrote.returncode != 0:
+        print(f"FAIL the build outputs: the escript was not written\n{wrote.stderr}")
+        return 1
+
+    script = subprocess.run(
+        [str(program)],
+        cwd=alone,
+        env=harness.TARGETS["geng-hs"].env(),
+        capture_output=True,
+        timeout=900,
+    )
+    loaded = subprocess.run(
+        [tool("erl"), "-noshell", "-pa", str(out), "-pa", str(ebin), "-s", "geng_main", "main"],
+        cwd=ws.dir,
+        capture_output=True,
+        timeout=900,
+    )
+    if script.returncode != loaded.returncode:
+        print(
+            f"FAIL the build outputs: the escript exited {script.returncode} "
+            f"and the directory {loaded.returncode}"
+        )
+        if verbose:
+            sys.stdout.write(script.stderr.decode("utf-8", "replace"))
+            sys.stdout.write(loaded.stderr.decode("utf-8", "replace"))
+        return 1
+    if script.stdout != loaded.stdout:
+        print("FAIL the build outputs: the escript and the directory print different bytes")
+        print(f"     escript   {len(script.stdout)} bytes")
+        print(f"     directory {len(loaded.stdout)} bytes")
+        return 1
+    if not script.stdout:
+        print("FAIL the build outputs: prim-coverage printed nothing either way")
+        return 1
+    size = program.stat().st_size
+    print(
+        f"ok   D384's build outputs agree on prim-coverage: {len(sources)} modules, "
+        f"a {size // 1024} KB escript that runs with nothing on the code path"
+    )
     return 0
 
 

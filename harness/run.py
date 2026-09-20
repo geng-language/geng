@@ -969,6 +969,9 @@ BEAM_BACKEND = REPO / "harness" / "beam-backend"
 # `core`'s `erlang` extern implementations, where `ffi.md` F1 puts them:
 # ordinary Erlang modules in the `core` checkout, compiled by `erlc`.
 CORE_EXT = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
+# The build-time Erlang: what writes D384's escript out of a directory of
+# `.beam` files (`packages/beam/build/geng_escript.erl`).
+BEAM_BUILD = BEAM_PKG / "build"
 # Where a BEAM build's stage directory and its Erlang go, relative to the
 # workspace. Both are cleared before each case, for the reason `STAGE_DIR` is.
 BEAM_STAGE = ".beam-stage"
@@ -1041,18 +1044,55 @@ def build_beam_runtime(ebin: Path) -> Path:
     return ebin
 
 
+def build_escript_writer(into: Path) -> Path:
+    """`packages/beam/build/geng_escript.erl`, compiled once per run.
+
+    `escript` will run the source directly, and that is what a person reading
+    D384 would type; compiled it is 0.08 s a case cheaper over a corpus, and
+    `+warnings_as_errors` makes the same claim about it that
+    `build_beam_runtime` makes about the runtime -- it is hand-written Erlang,
+    so a warning in it is a defect.
+
+    Its own directory and not the `ebin`, because everything in the `ebin`
+    goes *into* every escript this writes, and a build tool is not part of the
+    program it builds.
+    """
+    shutil.rmtree(into, ignore_errors=True)
+    into.mkdir(parents=True)
+    proc = subprocess.run(
+        [
+            str(devbox_bin() / "erlc"),
+            "+warnings_as_errors",
+            "-o",
+            str(into),
+            str(BEAM_BUILD / "geng_escript.erl"),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if proc.returncode != 0:
+        raise SystemExit("the escript writer does not compile:\n" + proc.stdout + proc.stderr)
+    return into / "geng_escript.beam"
+
+
 class GengBeam(GengHaskell):
     """The fork's front end and passes, and a Geng backend that writes Erlang.
 
     `docs/m2-beam.md` §BM17.8's fourth commit, and the first target whose
-    runtime is not JavaScript. A build is three processes:
+    runtime is not JavaScript. A build is four processes:
 
         GENG_STAGE_WRITE=passed:.beam-stage     the front end and the passes
         node beam-backend .beam-stage --emit=.beam-out    Core -> Erlang
         erlc -o .beam-out .beam-out/*.erl                 Erlang -> .beam
+        escript geng_escript app .beam-out ebin           -> the escript
 
-    and what runs the program is `erl`, with the emitted modules and the
-    runtime on the code path. The compiler writes no output at all: `beam` is
+    and what runs the program is the escript, which is D384's answer to what a
+    user is handed: a single file carrying every module, the runtime with
+    them, which runs from anywhere with nothing on the code path. The
+    directory it was built from stays, because it is the artifact a release,
+    an `erl -pa` and a `gen_server` host want, and `geng_main:main/0` is still
+    how they enter. The compiler writes no output at all: `beam` is
     a target it has no backend for, and `Generate.emit` says so only where a
     backend is needed, so a build that stops at a stage is a build this
     process finishes elsewhere (D382).
@@ -1081,6 +1121,7 @@ class GengBeam(GengHaskell):
         }
         self.app: Path | None = None
         self.ebin: Path | None = None
+        self.escript: Path | None = None
 
     def manifest(
         self,
@@ -1096,7 +1137,7 @@ class GengBeam(GengHaskell):
         base = super().available()
         if base:
             return base
-        for tool in ("erlc", "erl"):
+        for tool in ("erlc", "erl", "escript"):
             if not (devbox_bin() / tool).exists():
                 return f"no {tool} in the devbox profile (`devbox.json` pins erlang@27)"
         return None
@@ -1113,6 +1154,7 @@ class GengBeam(GengHaskell):
         # compiles it has to run somewhere the compiler can already emit for.
         self.app = build_beam_backend(TARGETS["geng-hs"], WORK / self.name / "backend")
         self.ebin = build_beam_runtime(WORK / self.name / "ebin")
+        self.escript = build_escript_writer(WORK / self.name / "build")
 
     def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
         return [
@@ -1133,6 +1175,19 @@ class GengBeam(GengHaskell):
                     "sh",
                     "-c",
                     f'exec "{devbox_bin() / "erlc"}" -o {BEAM_OUT} {BEAM_OUT}/*.erl',
+                ],
+            ),
+            # D384's escript, out of the directory `erlc` just wrote and the
+            # run's shared runtime. `output` is the file a user would run and
+            # `run_cmd` is handed the same name.
+            Step(
+                "escript",
+                [
+                    str(devbox_bin() / "escript"),
+                    str(self.escript),
+                    output or "app",
+                    BEAM_OUT,
+                    str(self.ebin),
                 ],
             ),
         ]
@@ -1159,20 +1214,13 @@ class GengBeam(GengHaskell):
         return f"the backend has no Erlang for {count} bindings: {detail or 'see the log'}"
 
     def run_cmd(self, output: str) -> list[str]:
-        # `-noshell` so that standard input and output are the program's, and
-        # `geng_main:main/0` halts with what `geng_rt:run_main` answered, which
-        # is how an exit status leaves a BEAM node (§E18.7).
-        return [
-            "erl",
-            "-noshell",
-            "-pa",
-            BEAM_OUT,
-            "-pa",
-            str(self.ebin),
-            "-s",
-            "geng_main",
-            "main",
-        ]
+        # The escript, by its shebang, which is how a user runs it: `escript`
+        # is in the devbox profile and `Target.env` puts that on `PATH`.
+        # Nothing here names the build directory, which is the whole claim --
+        # the archive carries the modules. `geng_main:main/1` enters,
+        # `main/0` halts with what `geng_rt:run_main` answered, and that is
+        # how an exit status leaves a BEAM node (§E18.7).
+        return ["./" + output]
 
 
 TARGETS: dict[str, Target] = {

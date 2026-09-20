@@ -5013,6 +5013,29 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       The emitted text grows 39 KB to 46 KB at the median; the `.beam` is 3 KB
       smaller and `erlc` takes the same 0.96 s. The one cost is that `erlc`'s
       own diagnostics now name a Geng row for a defect that is the backend's.*
+- [x] **A build writes `.beam` files and an escript** (D384, §BM20.3 item 2).
+      `run.py` ran `erl -noshell -pa … -s geng_main main`, which is neither of
+      them, and an incantation naming two directories on a machine is not
+      something anyone can be handed.
+      *Built 2026-09-20 (`m2-beam.md` §BM22). The escript is a **zip archive**
+      carrying the runtime beside the emitted modules, so it runs from a
+      directory holding nothing but itself with no `-pa`; `geng_main` emits
+      `main/1` for it beside the `main/0` a release enters, and
+      `-escript main geng_main` in the emulator arguments is why the escript's
+      filename carries no meaning. `packages/beam/build/geng_escript.erl`
+      writes it — the package's first build-time Erlang, there rather than in
+      the harness because `geng make` is the next caller (D382) — with sorted
+      entries and a fixed modification time, so two builds of the same modules
+      are byte-identical. **56 KB of runtime is the floor**, a small corpus
+      program is 64,070 B and `prim-coverage` is 230,026 B; writing one
+      is 0.12 s a case and running one is 8 ms a start more than `erl -pa`.
+      The corpus is unmoved at 151 pass / 2 diverges / 33 skip, and what it
+      fixes is the failure path: an exception `run_main` does not catch used to
+      terminate the node during boot and leave a 2.4 MB `erl_crash.dump`, and
+      now prints a stack trace naming a Geng line (§BM21) and exits 127.
+      `beam.py` runs `prim-coverage` both ways and holds them to the same
+      bytes, because the escript is gated 151 times a run and the directory
+      would otherwise be gated by nothing.*
 - [ ] **A mutually recursive join group, and an `ELetRec` of non-functions,
       are refused** (§BM19.4). Each is named in the backend's `cannot` list
       rather than compiled wrongly. Lambda-lifting the group into module-level
