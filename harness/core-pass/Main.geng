@@ -1,0 +1,170 @@
+module Main exposing (main)
+
+{-| The identity pass, in Geng (`docs/m2-seam.md` §DS6.9, §DS5 item 6).
+
+    node app IN OUT
+
+`IN` is a stage directory as `Core.Stage.write` leaves one: a `.corepb` per
+module and a `program.corepb` beside them (§DS6.6). Every file is read with
+`Geng.Core.Wire` into `Geng.Core` — a value with no tables in it and no span
+deltas — and written back into `OUT`, with D92–D94's tables and D95's deltas
+rebuilt from the content (D381).
+
+**It is an identity pass, so it checks that it is one.** A file whose bytes
+come back different is reported and the process exits 1, which ends the build
+at this stage rather than handing the next one a program nobody compared. A
+real pass would drop the comparison and keep everything else.
+
+`OUT` is cleared of `.corepb` files first, for the reason `Core.Stage.write`
+clears its directory: a module left from an earlier program would enter this
+one's link as an unreachable binding rather than as a mistake.
+
+-}
+
+import Bytes exposing (Bytes)
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Core.Wire as Wire
+import Node
+import Stream.Log
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment |> Task.andThen start
+
+
+{-| The bytes a file should be written back as, or why there are none. -}
+rewrite : { name : String, data : Bytes } -> Result String Bytes
+rewrite file =
+    let
+        checked written =
+            if written == file.data then
+                Ok written
+
+            else
+                Err
+                    (file.name
+                        ++ ": not an identity — read "
+                        ++ String.fromInt (Bytes.length file.data)
+                        ++ " bytes and wrote "
+                        ++ String.fromInt (Bytes.length written)
+                    )
+    in
+    if file.name == programFile then
+        when Wire.readProgram file.data is
+            Err error ->
+                Err (file.name ++ ": " ++ Wire.errorToString error)
+
+            Ok program ->
+                checked (Wire.writeProgram program)
+
+    else
+        when Wire.read file.data is
+            Err error ->
+                Err (file.name ++ ": " ++ Wire.errorToString error)
+
+            Ok m ->
+                when Wire.write m is
+                    Err problem ->
+                        Err (file.name ++ ": " ++ problem)
+
+                    Ok written ->
+                        checked written
+
+
+{-| What `Core.Stage` calls the file holding D378's `Whole.Program`. -}
+programFile : String
+programFile =
+    "program.corepb"
+
+
+isCore : String -> Bool
+isCore name =
+    String.endsWith ".corepb" name
+
+
+start : Node.Environment -> Task Never {}
+start env =
+    Task.await FileSystem.initialize <| \fs ->
+        let
+            problem message =
+                Stream.Log.line env.stderr message
+                    |> Task.onError (\_ -> Task.succeed {})
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+        in
+        when { from = Array.get 2 env.args, to = Array.get 3 env.args } is
+            { from = Just from, to = Just to } ->
+                pass fs (Path.fromPosixString from) (Path.fromPosixString to)
+                    |> Task.andThen
+                        (\count ->
+                            Stream.Log.line env.stdout (String.fromInt count ++ " files")
+                                |> Task.onError (\_ -> Task.succeed {})
+                        )
+                    |> Task.onError problem
+
+            _ ->
+                problem "usage: app IN OUT"
+
+
+{-| Every `.corepb` of the directory, rewritten into the other one. -}
+pass : FileSystem.Permission -> Path -> Path -> Task String Int
+pass fs from to =
+    FileSystem.listDirectory fs from
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\entries ->
+                let
+                    names =
+                        entries
+                            |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                            |> Array.keepIf isCore
+                            |> Array.sort
+                in
+                clear fs to
+                    |> Task.andThen (\_ -> Task.sequence (Array.map (one fs from to) names))
+                    |> Task.map Array.length
+            )
+
+
+{-| The directory, emptied of the `.corepb` files a previous program left. -}
+clear : FileSystem.Permission -> Path -> Task String {}
+clear fs directory =
+    FileSystem.makeDirectory fs { recursive = True } directory
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\_ ->
+                FileSystem.listDirectory fs directory
+                    |> Task.mapError FileSystem.errorToString
+            )
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf isCore
+                    |> Array.map
+                        (\name ->
+                            FileSystem.remove fs { recursive = False } (Path.append (Path.fromPosixString name) directory)
+                                |> Task.mapError FileSystem.errorToString
+                        )
+                    |> Task.sequence
+                    |> Task.map (\_ -> {})
+            )
+
+
+one : FileSystem.Permission -> Path -> Path -> String -> Task String {}
+one fs from to name =
+    FileSystem.readFile fs (Path.append (Path.fromPosixString name) from)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\data ->
+                when rewrite { name = name, data = data } is
+                    Err message ->
+                        Task.fail message
+
+                    Ok written ->
+                        FileSystem.writeFile fs written (Path.append (Path.fromPosixString name) to)
+                            |> Task.mapError FileSystem.errorToString
+                            |> Task.map (\_ -> {})
+            )

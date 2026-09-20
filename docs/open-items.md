@@ -4828,7 +4828,7 @@ and the examples. Added 2026-09-13.
 
 - [x] **The seam is surveyed** before any code: `docs/m2-seam.md` §DS1–§DS5,
       2026-09-19, read against the fork at `b0124d75`.
-- [ ] **§DS5's six commits**: target to extern language, a backend table,
+- [x] **§DS5's six commits**: target to extern language, a backend table,
       stages in `Generate`, a program on the wire (version 7, D378),
       a staged harness target, and a Geng identity pass program.
       *The first five are built (§DS6.1–§DS6.4, §DS6.6, §DS6.7), 2026-09-19:
@@ -4841,9 +4841,14 @@ and the examples. Added 2026-09-13.
       `Geng.Core` is Core as a Geng value, `Geng.Core.Wire.read` gives one back
       instead of the generated value, and `write` rebuilds D92–D94's tables and
       D95's deltas from the content — held by `wire.py`'s new check 7 to a
-      byte-identical round trip on every distinct module of the corpus. What is
-      left of the sixth is the program: a Geng process between two stages of a
-      staged build, which needs no change in the fork.*
+      byte-identical round trip on every distinct module of the corpus. And the
+      sixth's second half with it (§DS6.9): `harness/core-pass` is the identity
+      pass, `geng-hs-staged` is four processes with it between the front end and
+      the passes, and it rewrites 9,835 files a run and refuses to write one
+      whose bytes it did not reproduce. 186 case-runs green the first time; the
+      target is 511 s where it was 410 s. The fork is unchanged — a stage
+      directory is a directory of files, which is the seam being a seam. __All
+      six are built.__*
 - [ ] **`Geng.Core.Wire`'s wrong-kind refusal is untested** (D379). Every
       reader in the harness reads whichever message a file's kind names, so
       `WantedModule` and `WantedProgram` — what a caller gets when it asks for

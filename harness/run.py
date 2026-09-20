@@ -412,11 +412,22 @@ class Target:
         """The processes a build of this target is, in order.
 
         One for every target but `geng-hs-staged`, whose build is cut at the
-        driver seam and is three (`docs/m2-seam.md` §DS5 item 5). A step that
-        fails ends the build and is what the case is judged on, so a refusal
-        reached only in the last stage is still the refusal compared.
+        driver seam and is four (`docs/m2-seam.md` §DS5 items 5 and 6). A step
+        that fails ends the build and is what the case is judged on, so a
+        refusal reached only in the last stage is still the refusal compared.
         """
         return [Step("compile", self.compile_cmd(root_module, output))]
+
+    def prepare(self) -> None:
+        """Anything this target has to build once before any case runs.
+
+        Only `geng-hs-staged` has one: a process of its pipeline is a Geng
+        program, and a Geng program has to be compiled (`docs/m2-seam.md`
+        §DS6.9). It is here rather than in `available()` because a target
+        whose own tooling will not build is a failure and not a reason to
+        skip the corpus.
+        """
+        return None
 
     def run_cmd(self, output: str) -> list[str]:
         raise NotImplementedError
@@ -828,22 +839,34 @@ class GengBodies(GengHaskell):
 
 
 class GengStaged(GengHaskell):
-    """The fork with the driver seam cut: a build is three processes.
+    """The fork with the driver seam cut: a build is four processes, one of
+    them Geng.
 
-    `docs/m2-seam.md` §DS5 item 5, and it is the standing form of what §DS6.6
-    measured once by hand. `Core.Stage`'s two switches make one `geng make`
-    three:
+    `docs/m2-seam.md` §DS5 items 5 and 6, and it is the standing form of what
+    §DS6.6 measured once by hand. `Core.Stage`'s two switches make one `geng
+    make` three, and `harness/core-pass` is the fourth, between the first two:
 
-        GENG_STAGE_WRITE=front:dir                     the front end's Core
-        GENG_STAGE_READ=front:dir  GENG_STAGE_WRITE=passed:dir   the passes
-        GENG_STAGE_READ=passed:dir                     the backend
+        GENG_STAGE_WRITE=front:front                   the front end's Core
+        node core-pass front geng                      the Geng identity pass
+        GENG_STAGE_READ=front:geng  GENG_STAGE_WRITE=passed:passed   the passes
+        GENG_STAGE_READ=passed:passed                  the backend
 
     Each stage after the first takes the program from `.corepb` files a
     different process wrote — a module each, and a `program.corepb` holding
     D378's roots, target, mode and runtime — so what this target answers with
-    is a program that crossed the wire twice as files rather than as bytes in
-    a round trip. `geng-hs-wire` is the round trip (D90); this is the seam
-    C11 and D1 put a Geng pass program and the BEAM backend into.
+    is a program that crossed the wire three times as files rather than as
+    bytes in a round trip. `geng-hs-wire` is the round trip (D90); this is the
+    seam C11 and D1 put a Geng pass program and the BEAM backend into.
+
+    __The Geng process is what makes this a build in two languages.__ It reads
+    the front end's Core into `Geng.Core`, writes it back with D92-D94's
+    tables and D95's deltas rebuilt from the content (D381), and fails if the
+    bytes it wrote are not the bytes it read — so the passes compile a program
+    a Geng program produced, and a divergence ends the build at the stage that
+    caused it rather than surviving into the answer. It is folded into this
+    target rather than given one of its own because a second target would
+    re-run the same three Haskell processes for a claim this one already
+    makes, at four times the cost of the process it is here to add.
 
     __Only accept cases are staged.__ A reject case's subject is a refusal,
     and most refusals come before a program exists at all: the front end never
@@ -858,24 +881,64 @@ class GengStaged(GengHaskell):
     def __init__(self) -> None:
         super().__init__()
         self.name = "geng-hs-staged"
-        self.description = "the geng fork, built as three processes over Core files -> node"
+        self.description = "the geng fork, built as four processes over Core files, one of them Geng -> node"
+        self.pass_app: Path | None = None
 
     def repl_ok(self) -> bool:
         return False
 
+    def prepare(self) -> None:
+        self.pass_app = build_core_pass(self)
+
     def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
         cmd = self.compile_cmd(root_module, output)
         front = f"{STAGE_DIR}/front"
+        rewritten = f"{STAGE_DIR}/geng"
         passed = f"{STAGE_DIR}/passed"
         return [
             Step("front end", cmd, {"GENG_STAGE_WRITE": f"front:{front}"}),
+            Step("geng pass", [str(devbox_bin() / "node"), str(self.pass_app), front, rewritten]),
             Step(
                 "passes",
                 cmd,
-                {"GENG_STAGE_READ": f"front:{front}", "GENG_STAGE_WRITE": f"passed:{passed}"},
+                {"GENG_STAGE_READ": f"front:{rewritten}", "GENG_STAGE_WRITE": f"passed:{passed}"},
             ),
             Step("backend", cmd, {"GENG_STAGE_READ": f"passed:{passed}"}),
         ]
+
+
+CORE_PASS = REPO / "harness" / "core-pass"
+
+
+def build_core_pass(target: Target) -> Path:
+    """`harness/core-pass/Main.geng`, compiled against `packages/core-wire`.
+
+    Its own shell, for the reason `wire.py`'s codec has one: in
+    `LOCAL_PACKAGES` the package would be compiled into every case's workspace
+    and its modules into `core-golden.py`'s `deps.sha256`, for a package no
+    corpus case imports.
+    """
+    project = WORK / "core-pass"
+    shutil.rmtree(project, ignore_errors=True)
+    (project / "src").mkdir(parents=True)
+    target.write_manifest(
+        project, {"github.com/geng-language/core-wire": REPO / "packages" / "core-wire"}
+    )
+    shutil.copyfile(CORE_PASS / "Main.geng", project / "src" / "Main.geng")
+    app = project / "app"
+    proc = subprocess.run(
+        target.compile_cmd("Main", "app"),
+        cwd=project,
+        env=target.env(),
+        capture_output=True,
+        timeout=900,
+    )
+    if proc.returncode != 0:
+        raise SystemExit(
+            "the Geng pass program does not build:\n"
+            + (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        )
+    return app
 
 
 # Where a staged build's stage directories go, relative to the workspace, which
@@ -1528,6 +1591,7 @@ def main() -> int:
     results: list[Result] = []
     for target in targets:
         print(f"\n=== {target.name} — {target.description}")
+        target.prepare()
         workers = max(1, min(args.jobs, len(cases)))
         pool = [Workspace(target, i) for i in range(workers)]
         free: list[Workspace] = list(pool)

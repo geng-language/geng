@@ -625,3 +625,82 @@ stage directory and reads one (§DS6.6), so a Geng program that rewrites one is
 the fourth process of a staged build and needs no change in the fork. That is
 where §DS5 item 6's "first build in two languages" is, and it is the next
 commit.
+
+### DS6.9 · The build is four processes, and one of them is Geng
+
+§DS5's sixth commit, second half, and the end of §DS5. `harness/core-pass` is
+the identity pass:
+
+```
+node app IN OUT
+```
+
+`IN` is a stage directory as `Core.Stage.write` leaves one (§DS6.6). Every
+`.corepb` in it is read into `Geng.Core` with §DS6.8's reader — a value with no
+tables in it and no span deltas — and written back into `OUT` with both rebuilt
+from the content; `program.corepb` goes through `readProgram` and
+`writeProgram` beside them. **It is an identity pass, so it checks that it is
+one**: a file whose bytes come back different is reported and the process exits
+1, which ends the build there rather than handing the next stage a program
+nobody compared. A real pass drops that comparison and keeps everything else.
+
+`geng-hs-staged` is now four processes:
+
+```
+GENG_STAGE_WRITE=front:front                  the front end's Core
+node core-pass front geng                     the Geng identity pass
+GENG_STAGE_READ=front:geng GENG_STAGE_WRITE=passed:passed   the passes
+GENG_STAGE_READ=passed:passed                 the backend
+```
+
+**It is folded into that target rather than given one of its own.** A second
+target would re-run the same three Haskell processes to say a second time what
+§DS6.7 already says, at four times the cost of the one process it exists to
+add: the Geng stage is 101 s of the target's 511 s, and a target of its own
+would have been about 510 s on top of `run`'s 1,733 rather than 101. What is
+lost by folding is the ability to tell "the Haskell seam broke" from "the Geng
+pass broke" without reading which step failed — and the step that failed is
+what `Workspace.compile` reports, so it is written down either way (`at the
+geng pass stage`).
+
+**The fork is unchanged.** `Core.Stage` already writes a stage directory and
+reads one, and a stage directory is a directory of files; a program that
+rewrites one needs nothing from the Haskell binary and gets nothing. That is
+the seam being a seam.
+
+`Target.prepare` is the one new thing in `run.py`: a hook called once per
+target before any case runs, which for this target compiles the pass program
+against `packages/core-wire` in a shell of its own. It is not part of
+`available()`, because a target whose own tooling will not build is a failure
+and not a reason to skip the corpus. The shell is separate for the reason
+`wire.py`'s codec has one: in `LOCAL_PACKAGES` the package would be compiled
+into every case's workspace and its modules into `core-golden.py`'s
+`deps.sha256`, for a package no corpus case imports.
+
+**What the run establishes, and it is stronger than a golden.** Over the 131
+accept cases the pass rewrites **9,835 files** — 9,704 modules and a
+`program.corepb` each — and it refuses to write one whose bytes it did not
+reproduce. So stage 2 is not merely *believed* to see what stage 1 wrote; the
+process between them asserts it, 9,835 times a run, and a divergence would end
+the build rather than reach the answer. §DS6.7's check of stage 2's Core
+against `harness/core-golden/passed/` holds unchanged for that reason.
+
+**The cost.** 186 case-runs, all green, the first time it was run over the
+corpus. `geng-hs-staged` is 511 s at `-j 3` where §DS6.7 left it at 410 s, so
+the Geng process is 101 s — about 0.8 s a case for 75 files, which is the 27 ms
+a module §DS6.8 measured with node's start-up on top. In the gate `run` goes
+from 1,733 s to **1,843 s** and the ten together from 1,793 s to **1,901 s**, so
+the whole of what a Geng process in every build costs the tree is 110 s, 6% of
+the gate. `run` reports what it reported — 1,302 case-runs, 1,146 pass, 33
+diverge, 123 skip — and nothing else moved.
+
+**What this is not.** The pass does nothing, by design — an identity is the
+only pass whose correctness can be stated as a byte comparison, which is what
+makes it the right first one. And a resumed stage still runs the front end
+(§DS6.6), so what has been moved into Geng is the Core between two stages and
+not a stage of the compiler. The stage that runs without the Haskell binary is
+the BEAM backend, and it is M2's next piece.
+
+With this **§DS5's six commits are built**, and the seam C11 and D1 asked for
+exists end to end: a Haskell front end, Core as files, a Geng program, Core as
+files again, and a backend.
