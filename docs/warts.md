@@ -485,6 +485,18 @@ the rest to be Geng, and forbids a backend from substituting libm or Erlang's
 last bits, which is a hole in the differential harness the moment a second
 backend exists. The cost is estimated at 2–5× and never measured (§1.1).
 
+*Measured 2026-09-20 (`m2-beam.md` §BM19.10).* The second backend exists, and
+the hole is **two accept cases**: `float-transcendentals` and
+`float32-single-precision`, which want `Basics.pow` and `Math`'s nine. The BEAM
+backend refuses them by name rather than substituting Erlang's `math` —
+`Geng.Beam.Emit.globalCall` errors on a `kernel` home, which is the rule
+`Geng.Beam.Prim` already applies to a primitive `geng_prim` has not got — so
+the harness reports a skip that says what is missing rather than a divergence
+in the last bits. They are the same two `harness/beam.py`'s link half skips
+(their emitted link names a kernel module), and they are the only two cases in
+the whole accept corpus the BEAM does not run. A9 is now a named,
+two-case debt rather than an unbounded one.
+
 **X5 · The scheduler is emitted JavaScript, and its guarantees are the
 specification.** `Task` and `Process` are Geng over `task_`. The scheduler,
 `runMain`, the program export and `_Record_update` are about 500 lines that

@@ -4282,6 +4282,13 @@ referenced rather than repeated.
       beside M2 rather than before it, so as written the splicer cannot be
       deleted until A9 lands. Either A9 comes forward, or `Math.js` outlives the
       splicer and the splicer's deletion is not what closes `Gren/Kernel.hs`.
+      *Measured 2026-09-20 (`m2-beam.md` §BM19.10): the second backend exists
+      and this is the whole of what it costs. `accept/float-transcendentals`
+      and `accept/float32-single-precision` are the only two accept cases the
+      BEAM backend refuses — `Basics.pow` and `Math`'s nine — and they are the
+      same two `harness/beam.py`'s link half skips. Every other case in the
+      corpus runs there. So A9 is no longer "a hole the moment a second backend
+      exists"; it is two named cases and nothing else.*
 - [ ] **Four kernel names that no step of item 3 or item 4 owns**
       (`m1b-extern.md` §H18.3). `Utils.js` needs an `Ord` primitive at `Int`,
       `Float`, `Bool` and `Char` — its `_Utils_compare` is the one genuine
@@ -4795,6 +4802,19 @@ and the examples. Added 2026-09-13.
 - [ ] **`Task.parallel` in `core`** (D373): `concurrent` on JavaScript, a
       primitive the BEAM backend can tell apart, and a corpus case holding it
       to `concurrent`'s contract on every target.
+- [ ] **Move the `erlang` pin past `erlang/otp#10077`** (`m2-beam.md`
+      §BM19.7). `devbox.json` pins `erlang@27` and the profile has **27.2**,
+      whose `erlc` has an internal error in `ssa_opt_destructive_update` —
+      *no function clause matching
+      `beam_ssa_destructive_update:patch_literal_term(<<"-">>,
+      {self,init_writable}, N)`* — on a helper that answers a literal binary
+      appended to a binary another function built. It is fixed upstream in
+      `af399381`, which adds exactly that clause, and ships from **OTP
+      27.3.4.17**. `geng_prim:f64_from_decimal` carries the workaround (a
+      `case` in place of the helper) and names the issue. The pin is a
+      toolchain bump that every gate runs on, so it is worth doing on purpose
+      and with the twelve gates around it, not in the middle of a group; the
+      nineteen-line reduction is in §BM19.7 so the fix can be checked first.
 - [x] **D372's divergence record** for `accept/main-stalled-exit-status`,
       written when the BEAM target exists in the harness. *Done 2026-09-20
       (`m2-beam.md` §BM19.10): `corpus/accept/main-stalled-exit-status/divergence.txt`,

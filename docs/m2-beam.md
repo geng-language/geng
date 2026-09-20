@@ -2180,3 +2180,112 @@ kernel call emitted as a call to a module that does not exist, and `TZ` being
 the only place the BEAM asked for a time zone. Three of those were latent on
 JavaScript and one was a hole in `core` that JavaScript's indexing rules hid.
 That is what §BM17.6 wanted a second backend for.
+
+## BM20 · What is left, measured — §BM17.8's sixth commit and after
+
+§BM17.8's six commits are five done and one to define. Items 2 and 3 of the
+sixth — D372's divergence record and `geng-beam` joining `gates.py` — landed in
+§BM19.10 and §BM19.4, so what "the rest of §E18" means is the only question,
+and it is smaller than the list it came from. **This section measures every
+piece that is left, so that the next session picks rather than surveys.**
+
+### BM20.1 · D385 is answered: the atom limit is not a problem
+
+D385 said the 255-byte atom limit is **measured before it is worked around**,
+and that the corpus is asked first. It has been. Every accept case the backend
+can emit was compiled to a stage directory, the backend run over it with
+`--emit`, and the `-export` lines of the Erlang it wrote counted:
+
+| | |
+|---|---:|
+| programs emitted | 107 |
+| distinct modules across them | 58 |
+| distinct exported atoms | 1,559 |
+| **longest function atom** | **48 bytes** — `$i$Inspect$CustomTransformationAction$inspect$s0` |
+| **longest module atom** | **52 bytes** — `github_dcom@geng_hlanguage@protobuf@Protobuf@Unknown` |
+| atoms over 64 bytes | **0** |
+
+So `gren-beam/prototype.md` §3.1's truncate-and-hash is **not work this project
+has**. Specialization's `$s<n>` suffix adds three or four bytes and a class
+method's `$i$Class$Type$method` is bounded by the type's own name, so the
+length is the *source's* and not the mangling's — a 255-byte atom needs a
+200-byte type name. The answer to D385 is: nothing to do, and the rule to keep
+is that a name over the limit is a compile error with a clear message rather
+than a silent truncation, which is `erlc`'s behaviour already.
+
+One thing the scan showed on the way past: `Erl.atom` writes a non-ASCII
+identifier as `\x{…}` inside a quoted atom — `name\x{627}\x{644}\x{627}\x{633}\x{645}`
+is in the corpus and compiles. That is the same escape form that was **wrong**
+inside a string (§BM19.9), and it is safe here for a reason worth writing down:
+the characters Erlang's scanner refuses in `\x{…}` are the noncharacters and
+the surrogates, and none of them is a character a Geng identifier may contain.
+It is safe by an argument rather than by a test, which is what this paragraph
+is for.
+
+### BM20.2 · D383's tiering: the number that decides it
+
+A top-level value is an `f/0` that recomputes (D383's first tier). Counted the
+same way, over the same 107 programs, and telling a *value* from a function by
+C3's dual entry — a function exports `f/N` and `f/0`, a value only `f/0`:
+
+| | median | max |
+|---|---:|---:|
+| bindings per program | 102 | 833 (`prim-coverage`) |
+| **top-level values per program** | **8** | **82** (`prim-coverage`) |
+| emitted Erlang per program | 39 KB | 541 KB (`prim-coverage`) |
+
+**Eight values a program is not a memoization problem**, which is the finding.
+D383's second tier — a `persistent_term` memo — is for `core`'s
+`Unicode.Tables` and `String.Ryu.Tables`, and what it needs is not this count
+but the cost of *rebuilding one of those two* against the cost of the global
+scan `persistent_term:put` triggers. That is a measurement of two values, not
+a survey, and it wants a program that reaches them in a loop.
+
+### BM20.3 · The rest, in the order it is worth doing
+
+Each of these is a piece the fifth commit left, with what it is and what it
+would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
+
+1. **The `-file` attributes** (prototype §5.8). A line per top-level form, and
+   the prototype's most reliable finding was six-for-six: every project
+   threaded spans as far as the printer and none shipped the attribute. This
+   has not shipped it either. It is what makes a BEAM stack trace name a Geng
+   line, and it is the cheapest thing on this list.
+2. **D384's build output.** `erlc` writes `.beam` files and the build writes an
+   escript beside them. `run.py` runs `erl -noshell -pa … -s geng_main main`
+   today, which is neither. The escript is what a *user* runs; the directory is
+   what OTP interop and a release want.
+3. **§BM17.5 and D382's end state**: the backend behind
+   `geng make --target=beam`, in one process. Today the target is three
+   processes the harness spells out, and `Generate.make` answers
+   `NO BACKEND FOR THE TARGET` at the `emit` step.
+4. **D386's `-spec` emission**, and `dialyzer` over the result. Core carries
+   every node's type (C2), so the specs are nearly free, and the arity is the
+   graph's and never the arrow count. It is a verification layer over a backend
+   that works, which is what makes it *after* and not before.
+5. **A9's port, which is two cases.** `float-transcendentals` and
+   `float32-single-precision` are the only accept cases the BEAM refuses, and
+   `warts.md` X4 now says so in those words. Until then the refusal is by name
+   — `globalCall` errors on a `kernel` home — rather than a substitution of
+   Erlang's `math`, so the harness reports what is missing instead of a
+   divergence in the last bits.
+6. **Move the `erlang` pin past `erlang/otp#10077`** (§BM19.7). A toolchain
+   bump every gate runs on, worth doing on purpose with the twelve gates around
+   it rather than inside a group.
+7. **The four shapes the emitter refuses by name**, each in `cannot` rather
+   than compiled wrongly, and none of them reached by any corpus case: a
+   mutually recursive join group, an `ELetRec` whose members are not functions,
+   an array pattern with a tail, and an extern with no `erlang` row. The first
+   wants lambda-lifting to module-level functions; the rest want a program that
+   asks.
+8. **`Task.parallel`** (D373), which is `core`'s and portable and is the one
+   place D375 starts an Erlang process. It wants the runtime of §BM19.1 — which
+   exists — and a corpus case holding it to `concurrent`'s contract on every
+   target.
+
+**The half of `geng_rt` no corpus case reaches** is what `geng_rt_rules` is
+for, and it is still doing that job: `Task.parallel`'s remote scheduler, the
+`gen_server` callback (§BM4), `spawn_tree`/`kill_tree` for D368's supervised
+`Task Never {}`, and a foreign process crashing inside a scope. Item 8 is the
+first of those to get a Geng caller; the rest wait for §BM4's interop work,
+which is M2's second half and not this commit's.
