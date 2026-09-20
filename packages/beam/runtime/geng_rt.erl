@@ -25,19 +25,19 @@
 %%
 %% D254 · No helper here names a Geng value. `source_next` answers a list of
 %% nought or one element rather than a `Maybe`, and `task_kill` answers the
-%% empty record as `{}`.
+%% empty record as `#{}`.
 
 -module(geng_rt).
 
 %% The `task_` and `source_` primitives, in `Core.Prim`'s spelling (C13). The
 %% backend emits a call to one of these for each of them.
--export([task_succeed/1, task_fail/1, task_andThen/2, task_onError/2,
+-export([task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2,
          task_bracket/3, task_concurrent/1, task_race/2, task_map2/3,
          task_spawn/1, task_kill/1,
          source_new/0, source_next/1, source_close/1]).
 
 %% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
--export([binding/1, parallel/1, call_blocking/1, source_handle/1, emit/2]).
+-export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, emit/2]).
 
 %% `main`, and how a program ends (§E18.7).
 -export([run_main/1, set_exit_code/1, setup_io/0]).
@@ -69,8 +69,8 @@
 
 task_succeed(V) -> {succeed, V}.
 task_fail(E) -> {fail, E}.
-task_andThen(K, T) -> {and_then, K, T}.
-task_onError(K, T) -> {on_error, K, T}.
+task_and_then(K, T) -> {and_then, K, T}.
+task_on_error(K, T) -> {on_error, K, T}.
 
 %% `bracket acquire release use` is `acquire` followed by a BRACKET over
 %% `use resource`, so a failed acquisition never pushes a frame (§E2 clause 3).
@@ -80,6 +80,38 @@ task_bracket(Acquire, Release, Use) ->
 %% A start function is called with an answer function and returns a cancel
 %% function or the atom `none`.
 binding(Start) -> {binding, Start}.
+
+%% D387 · An `erlang` extern, as a binding.
+%%
+%% `Start` is given the `Succeed` and `Fail` an `@extern` implementation takes
+%% after its arguments, and answers whatever the implementation answered: a
+%% cancel `fun/0`, or anything else, which means there is nothing to cancel.
+%%
+%% The once-only guard is here rather than in the code the backend emits
+%% because it is the same three lines for every extern there will ever be, and
+%% because a second completion may arrive on any process at any time -- D387
+%% says `Succeed` and `Fail` may be called from anywhere, once between them, so
+%% the flag has to be one the scheduler's process does not own. `atomics` is
+%% that flag, at one word per call. The scheduler would drop the second answer
+%% by itself (a wait carries a token, and `deliver` checks it), so this is not
+%% what makes a double completion safe; it is what makes it *reported*, as
+%% `_Extern_twice` reports it on JavaScript, instead of vanishing.
+extern(Label, Start) ->
+    {binding, fun(Answer) ->
+        Once = atomics:new(1, [{signed, false}]),
+        Settle = fun(T) ->
+            case atomics:exchange(Once, 1, 1) of
+                0 -> Answer(T);
+                _ -> erlang:error({geng_extern_twice, Label})
+            end
+        end,
+        Cancel = Start(fun(V) -> Settle({succeed, V}) end,
+                       fun(E) -> Settle({fail, E}) end),
+        case is_function(Cancel, 0) of
+            true -> Cancel;
+            false -> none
+        end
+    end}.
 
 %% ---------------------------------------------------------------------------
 %% §E18.3 · The run queue
@@ -340,10 +372,10 @@ task_kill(Gid) ->
     {binding, fun(Answer) ->
         case rawkill(Gid) of
             none ->
-                Answer({succeed, {}});
+                Answer({succeed, #{}});
             Pending ->
                 new_proc({and_then,
-                          fun(_) -> Answer({succeed, {}}), {succeed, {}} end,
+                          fun(_) -> Answer({succeed, #{}}), {succeed, #{}} end,
                           Pending})
         end,
         none
@@ -388,7 +420,7 @@ scope(Tasks, Mode) ->
 
 child(Sid, I, T, Mode, N, Answer) ->
     {on_error,
-     fun(E) -> settle(Sid, {fail, E}, Answer), {succeed, {}} end,
+     fun(E) -> settle(Sid, {fail, E}, Answer), {succeed, #{}} end,
      {and_then,
       fun(V) ->
           case Mode of
@@ -403,7 +435,7 @@ child(Sid, I, T, Mode, N, Answer) ->
                       _ -> ok
                   end
           end,
-          {succeed, {}}
+          {succeed, #{}}
       end,
       T}}.
 
@@ -424,7 +456,7 @@ settle(Sid, Outcome, Answer) ->
                                       #{abandoned := true} -> ok;
                                       _ -> Answer(Outcome)
                                   end,
-                                  {succeed, {}}
+                                  {succeed, #{}}
                               end,
                               Rest})
             end;
@@ -510,7 +542,7 @@ source_next({geng_source, Pid}) ->
     end}.
 
 source_close({geng_source, Pid}) ->
-    {binding, fun(Answer) -> Pid ! close, Answer({succeed, {}}), none end}.
+    {binding, fun(Answer) -> Pid ! close, Answer({succeed, #{}}), none end}.
 
 %% What an `erlang` extern is handed in place of the source itself: the two
 %% things an implementation may do to one, and not the source (F4).

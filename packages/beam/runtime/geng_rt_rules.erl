@@ -15,7 +15,7 @@
 -module(geng_rt_rules).
 -export([main/0, foreign_crasher/0]).
 
--import(geng_rt, [task_succeed/1, task_fail/1, task_andThen/2, task_onError/2,
+-import(geng_rt, [task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2,
                   task_bracket/3, task_concurrent/1, task_race/2, run/1]).
 
 %% ---- the little framework ---------------------------------------------------
@@ -43,12 +43,12 @@ measured(Name, Fun) ->
 
 %% ---- helpers ------------------------------------------------------------------
 
-then(T1, T2) -> task_andThen(fun(_) -> T2 end, T1).
-map(F, T) -> task_andThen(fun(V) -> task_succeed(F(V)) end, T).
+then(T1, T2) -> task_and_then(fun(_) -> T2 end, T1).
+map(F, T) -> task_and_then(fun(V) -> task_succeed(F(V)) end, T).
 race(Ts) -> task_race(hd(Ts), tl(Ts)).
 sleep(Ms) ->
     geng_rt:binding(fun(Answer) ->
-        Timer = spawn(fun() -> receive cancel -> ok after Ms -> Answer(task_succeed({})) end end),
+        Timer = spawn(fun() -> receive cancel -> ok after Ms -> Answer(task_succeed(#{})) end end),
         fun() -> Timer ! cancel end
     end).
 
@@ -56,10 +56,22 @@ sleep(Ms) ->
 %% is a mailbox rather than a variable because the writers are Geng tasks.
 logger() -> Self = self(), fun(Line) -> Self ! {log, Line} end.
 log_task(L, Line) ->
-    geng_rt:binding(fun(Answer) -> L(Line), Answer(task_succeed({})), none end).
-log_read() -> log_read([]).
-log_read(Acc) ->
-    receive {log, X} -> log_read([X | Acc]) after 50 -> lists:reverse(Acc) end.
+    geng_rt:binding(fun(Answer) -> L(Line), Answer(task_succeed(#{})), none end).
+%% The lines a row expects, waited for, and then a moment longer for one it does
+%% not, so that "these lines and no others" stays a claim.
+%%
+%% Waiting for a *count* and not for a clock is what makes these rows hold on a
+%% machine running the other ten gates beside this one. The first version gave
+%% every row 50 ms, which is generous for a release handler in the same process
+%% and not generous at all for one in a tree whose owner has just exited: under
+%% a load average near 20 the shutdown row read an empty log and failed
+%% (2026-09-20, the run that added the `geng-beam` target).
+log_read(Wanted) -> log_read(Wanted, []).
+
+log_read(Wanted, Acc) when length(Acc) < Wanted ->
+    receive {log, X} -> log_read(Wanted, [X | Acc]) after 5000 -> lists:reverse(Acc) end;
+log_read(_, Acc) ->
+    receive {log, X} -> log_read(0, [X | Acc]) after 50 -> lists:reverse(Acc) end.
 
 %% ---- §E18.8 · `Source` (corpus: source-fan-in, prim-coverage) -----------------
 
@@ -68,14 +80,14 @@ log_read(Acc) ->
 burst(S, Label, N) ->
     geng_rt:binding(fun(A) ->
         [geng_rt:emit(S, Label ++ integer_to_list(I)) || I <- lists:seq(0, N - 1)],
-        A(task_succeed({})),
+        A(task_succeed(#{})),
         none
     end).
 
 later(S, V) ->
     geng_rt:binding(fun(A) ->
         spawn(fun() -> timer:sleep(1), geng_rt:emit(S, V) end),
-        A(task_succeed({})),
+        A(task_succeed(#{})),
         none
     end).
 
@@ -86,18 +98,18 @@ after_close(S) ->
         #{emit := Emit, close := Close} = geng_rt:source_handle(S),
         Close(),
         Emit("ignored"),
-        A(task_succeed({})),
+        A(task_succeed(#{})),
         none
     end).
 
 drain(S, Acc) ->
-    task_andThen(fun([]) -> task_succeed(lists:reverse(Acc));
+    task_and_then(fun([]) -> task_succeed(lists:reverse(Acc));
                     ([V]) -> drain(S, [V | Acc])
                  end,
                  geng_rt:source_next(S)).
 
 with_source(Use) ->
-    task_andThen(fun(S) -> task_bracket(task_succeed(S), fun geng_rt:source_close/1, Use) end,
+    task_and_then(fun(S) -> task_bracket(task_succeed(S), fun geng_rt:source_close/1, Use) end,
                  geng_rt:source_new()).
 
 source_rows() ->
@@ -157,12 +169,12 @@ source_rows() ->
         {ok, {deadline, ["late0"]}},
         fun() ->
             run(with_source(fun(S) ->
-                task_andThen(
+                task_and_then(
                     fun(First) ->
                         then(burst(S, "late", 1),
                              map(fun(Second) -> {First, Second} end, geng_rt:source_next(S)))
                     end,
-                    task_onError(fun(E) -> task_succeed(E) end,
+                    task_on_error(fun(E) -> task_succeed(E) end,
                                  race([geng_rt:source_next(S),
                                        then(sleep(10), task_fail(deadline))])))
             end))
@@ -188,7 +200,7 @@ lost_once(I) ->
         run(with_source(fun(S) ->
             Emit = geng_rt:binding(fun(A) ->
                 spawn(fun() -> busy((I rem 100) * 4), geng_rt:emit(S, ev) end),
-                A(task_succeed({})),
+                A(task_succeed(#{})),
                 none
             end),
             %% The deadline is spread over the same range, independently, so
@@ -198,13 +210,13 @@ lost_once(I) ->
                 none
             end),
             then(Emit,
-                 task_andThen(
+                 task_and_then(
                      fun(Raced) ->
                          then(sleep(2),
                               then(geng_rt:source_close(S),
                                    map(fun(Rest) -> {Raced, Rest} end, drain(S, []))))
                      end,
-                     task_onError(fun(_) -> task_succeed(timed_out) end,
+                     task_on_error(fun(_) -> task_succeed(timed_out) end,
                                   race([geng_rt:source_next(S), Deadline]))))
         end)),
     case R of
@@ -234,7 +246,7 @@ scope_rows() ->
             R = run(task_bracket(task_succeed(r),
                                  fun(R0) -> log_task(L, {released, R0}) end,
                                  fun(_) -> task_fail(body_failed) end)),
-            {R, log_read()}
+            {R, log_read(1)}
         end),
 
     %% concurrent-cancel-waits: the failing child cancels its siblings, and
@@ -242,11 +254,11 @@ scope_rows() ->
     row("concurrent, one child fails: the siblings release before it answers",
         {{error, boom}, [{released, a}, {released, b}, {scope_answered, boom}]},
         fun() ->
-            R = run(task_onError(fun(E) -> then(log_task(L, {scope_answered, E}), task_fail(E)) end,
+            R = run(task_on_error(fun(E) -> then(log_task(L, {scope_answered, E}), task_fail(E)) end,
                                  task_concurrent([hold(L, a),
                                                   then(sleep(10), task_fail(boom)),
                                                   hold(L, b)]))),
-            {R, log_read()}
+            {R, log_read(3)}
         end),
 
     %% task-race: the first to settle wins, a failure included.
@@ -269,10 +281,10 @@ scope_rows() ->
                              fun(X) -> log_task(L, {released, X}) end,
                              fun(_) -> hold(L, {inner, N}) end)
             end,
-            R = run(task_onError(fun(E) -> then(log_task(L, race_answered), task_fail(E)) end,
+            R = run(task_on_error(fun(E) -> then(log_task(L, race_answered), task_fail(E)) end,
                                  race([task_concurrent([Nest(1), Nest(2)]),
                                        then(sleep(20), task_fail(timeout))]))),
-            {R, log_read()}
+            {R, log_read(5)}
         end),
 
     %% concurrent [] is SUCCEED [] without a scope (§E18.6).
@@ -298,9 +310,9 @@ process_rows() ->
     row("kill a spawned fiber: its release ran before kill answered",
         {ok, [{released, held}]},
         fun() ->
-            R = run(task_andThen(fun(Gid) ->
+            R = run(task_and_then(fun(Gid) ->
                                      then(sleep(5),
-                                          map(fun(_) -> log_read() end, geng_rt:task_kill(Gid)))
+                                          map(fun(_) -> log_read(1) end, geng_rt:task_kill(Gid)))
                                  end,
                                  geng_rt:task_spawn(hold(L, held)))),
             R
@@ -315,7 +327,7 @@ process_rows() ->
                 spawn(fun() -> timer:sleep(20), A(task_succeed(too_late)) end),
                 none
             end),
-            run(task_andThen(fun(Gid) ->
+            run(task_and_then(fun(Gid) ->
                                  then(sleep(5), map(fun(_) -> killed end, geng_rt:task_kill(Gid)))
                              end,
                              geng_rt:task_spawn(Slow)))
@@ -325,7 +337,7 @@ process_rows() ->
 
 main_rows() ->
     %% main-exit-status: a `main` that completes ends the program with 0.
-    row("main completes: status 0", 0, fun() -> in_process(fun() -> geng_rt:run_main(task_succeed({})) end) end),
+    row("main completes: status 0", 0, fun() -> in_process(fun() -> geng_rt:run_main(task_succeed(#{})) end) end),
 
     %% Node.setExitCode, read at the end rather than when it was set.
     row("main completes after setExitCode 3: status 3",
@@ -334,7 +346,7 @@ main_rows() ->
             in_process(fun() ->
                 geng_rt:run_main(geng_rt:binding(fun(A) ->
                     geng_rt:set_exit_code(3),
-                    A(task_succeed({})),
+                    A(task_succeed(#{})),
                     none
                 end))
             end)
@@ -383,7 +395,7 @@ exit_rows() ->
                                   fun(N) -> log_task(L, {released, N}) end,
                                   fun(_) -> sleep(1000) end)]))
             end),
-            {Status, log_read()}
+            {Status, log_read(0)}
         end),
 
     %% An OTP-style shutdown: the process that owns a tree exits. The hosting
@@ -396,17 +408,17 @@ exit_rows() ->
                 timer:sleep(20),
                 exit(shutdown)
             end),
-            log_read()
+            log_read(1)
         end),
 
     %% §BM9: a fiber computing in pure code takes its kill at its next wait, so
     %% a race waits for it and the busy fiber wins. This is JavaScript's
     %% behaviour too, and it is why D375's scheduler has no preemption.
     row("race against a fiber busy in pure code: the busy fiber wins",
-        {ok, {}},
+        {ok, #{}},
         fun() ->
             Busy = geng_rt:binding(fun(A) -> A(task_succeed(spin(40000000))), none end),
-            run(race([task_andThen(fun(_) -> sleep(1) end, Busy),
+            run(race([task_and_then(fun(_) -> sleep(1) end, Busy),
                       then(sleep(5), task_fail(timeout))]))
         end).
 
@@ -469,7 +481,7 @@ cost_rows() ->
 %% A chain of N andThen steps, as `Task.sequence` of N succeeds would build.
 steps(N) -> steps(N, task_succeed(0)).
 steps(0, T) -> T;
-steps(N, T) -> steps(N - 1, task_andThen(fun(X) -> task_succeed(X + 1) end, T)).
+steps(N, T) -> steps(N - 1, task_and_then(fun(X) -> task_succeed(X + 1) end, T)).
 
 %% ---- the run --------------------------------------------------------------------
 

@@ -1,0 +1,345 @@
+module Geng.Beam.Erl exposing
+    ( atom
+    , binary
+    , charLiteral
+    , ctorAtom
+    , floatLiteral
+    , isKeyword
+    , moduleAtom
+    , var
+    )
+
+{-| Erlang's lexical rules, and Geng's names written under them
+(`docs/m2-beam.md` §BM17.3).
+
+This module is the whole of the mangling, and it is small on purpose. Erlang
+atoms may hold any characters at all when quoted, and a quoted atom is the same
+atom as the unquoted spelling of it, so **nothing here renames anything**: a
+name that cannot be written bare is written in single quotes and is still the
+name Core gave it. That is what lets an `-spec`, a stack frame and an Erlang
+caller all say what Geng says, and it is what makes `String.$i$Appendable$String$append`
+— which specialization writes and no identifier syntax can spell — an ordinary
+function.
+
+The one place a name is *changed* is a constructor, whose first letter is
+lowercased because an atom may not start uppercase. That map is injective:
+Geng constructors must start with an uppercase letter, so no two of them differ
+only in the case of the first, and a module may not declare two constructors
+with one name.
+
+@docs atom, ctorAtom, moduleAtom, var, isKeyword
+@docs binary, charLiteral, floatLiteral
+
+-}
+
+
+
+{-| Erlang's reserved words. An atom spelled as one of these has to be quoted,
+and `core`'s `Basics` has four of them — `and`, `or`, `xor`, `not`.
+-}
+keywords : Array String
+keywords =
+    [ "after"
+    , "and"
+    , "andalso"
+    , "band"
+    , "begin"
+    , "bnot"
+    , "bor"
+    , "bsl"
+    , "bsr"
+    , "bxor"
+    , "case"
+    , "catch"
+    , "cond"
+    , "div"
+    , "end"
+    , "fun"
+    , "if"
+    , "let"
+    , "maybe"
+    , "not"
+    , "of"
+    , "or"
+    , "orelse"
+    , "receive"
+    , "rem"
+    , "try"
+    , "when"
+    , "xor"
+    ]
+
+
+isKeyword : String -> Bool
+isKeyword name =
+    Array.member name keywords
+
+
+{-| An atom, bare where Erlang's own syntax allows it and single-quoted where
+it does not.
+-}
+atom : String -> String
+atom name =
+    if isBare name then
+        name
+
+    else
+        "'" ++ String.foldl quoteChar "" name ++ "'"
+
+
+isBare : String -> Bool
+isBare name =
+    when String.popFirst name is
+        Nothing ->
+            False
+
+        Just { first, rest } ->
+            Char.isLower first
+                && Char.isAlpha first
+                && String.all bareChar rest
+                && not (isKeyword name)
+
+
+bareChar : Char -> Bool
+bareChar c =
+    Char.isAlphaNum c || c == '_' || c == '@'
+
+
+{-| Inside `'…'`: a backslash and a quote are escaped, and anything outside
+printable ASCII is written as a codepoint so that the emitted file is ASCII and
+needs no `%% coding:` line.
+-}
+quoteChar : Char -> String -> String
+quoteChar c acc =
+    let
+        code =
+            Char.toCode c
+    in
+    acc
+        ++ (if c == '\\' then
+                "\\\\"
+
+            else if c == '\'' then
+                "\\'"
+
+            else if code >= 0x20 && code < 0x7F then
+                String.fromChar c
+
+            else
+                "\\x{" ++ hex code ++ "}"
+           )
+
+
+{-| A constructor's atom: the name with its first letter lowercased (R2, D367).
+`True` and `False` become Erlang's own `true` and `false` by this rule and not
+by a special case, which is why a Geng `Bool` is an Erlang boolean and a guard
+may test one.
+-}
+ctorAtom : String -> String
+ctorAtom name =
+    when String.popFirst name is
+        Nothing ->
+            atom name
+
+        Just { first, rest } ->
+            atom (String.fromChar (lowerAscii first) ++ rest)
+
+
+{-| `A`..`Z` and nothing else. A Geng constructor's first character is an ASCII
+uppercase letter — `ascii-module-names` and the same rule for a type — so this
+is the whole of the map, and writing it out is what makes it visibly injective.
+-}
+lowerAscii : Char -> Char
+lowerAscii c =
+    let
+        code =
+            Char.toCode c
+    in
+    if code >= 0x41 && code <= 0x5A then
+        Maybe.withDefault c (Char.fromCode (code + 32))
+
+    else
+        c
+
+
+{-| The Erlang module a Geng module is emitted as: the package's escaped
+segments and the module path, joined with `@`.
+
+    core          + Basics          ->  core@Basics
+    app           + Harness.Runner  ->  app@Harness@Runner
+    github.com/geng-language/node + FileSystem.Path
+                                    ->  github_dcom@geng_hlanguage@node@FileSystem@Path
+
+`Gren.Package.escapedSegments` is where the escaping comes from — `_` to `_u`,
+`.` to `_d`, `-` to `_h`, split on `/` — and `Core.Dump.baseName` already joins
+the same segments with dashes to name a `.corepb`. It is injective because that
+escaping is, and because neither an escaped segment nor a module name holds an
+`@`. A package name starts with a lowercase letter, so the result is a bare
+atom and is never quoted; `atom` is applied anyway, so that a package name that
+one day is not cannot produce an unparsable file.
+-}
+moduleAtom : { package : String, module_ : String } -> String
+moduleAtom home =
+    atom
+        (String.join "@" (Array.map escapeSegment (String.split "/" home.package))
+            ++ "@"
+            ++ String.join "@" (String.split "." home.module_)
+        )
+
+
+escapeSegment : String -> String
+escapeSegment segment =
+    segment
+        |> String.replace "_" "_u"
+        |> String.replace "." "_d"
+        |> String.replace "-" "_h"
+
+
+{-| An Erlang variable for a Core binder.
+
+`path` is where in the expression tree the binder stands, and it is there
+because Erlang variables are single-assignment and function-scoped: two sibling
+`let`s that both bound `V_x` would be a rebinding, and the second would be a
+match against the first rather than a binding. A path is unique by
+construction, so no counter has to be threaded through the emitter. The Core
+name is kept on the end because generated Erlang is read by hand when it is
+wrong.
+-}
+var : String -> String -> String
+var path name =
+    "V" ++ path ++ "_" ++ String.foldl safeChar "" name
+
+
+safeChar : Char -> String -> String
+safeChar c acc =
+    if Char.isAlphaNum c || c == '_' then
+        acc ++ String.fromChar c
+
+    else
+        acc ++ "z" ++ hex (Char.toCode c)
+
+
+{-| A Geng `String` is a UTF-8 binary (§Z2), and this is one written as Erlang
+source. Printable ASCII goes through as itself; everything else is a `\x{…}`
+codepoint escape, which the `/utf8` on the end turns into its UTF-8 bytes. So
+the emitted file is ASCII whatever the string holds, and a combining mark, an
+astral-plane character and a NUL all survive it.
+-}
+binary : String -> String
+binary text =
+    "<<\"" ++ String.foldl binaryChar "" text ++ "\"/utf8>>"
+
+
+binaryChar : Char -> String -> String
+binaryChar c acc =
+    let
+        code =
+            Char.toCode c
+    in
+    acc
+        ++ (if c == '\\' then
+                "\\\\"
+
+            else if c == '"' then
+                "\\\""
+
+            else if code >= 0x20 && code < 0x7F then
+                String.fromChar c
+
+            else
+                "\\x{" ++ hex code ++ "}"
+           )
+
+
+{-| A `Char` is its codepoint (C8), so a character literal is an integer and
+nothing else. `$a` would say the same thing and would stop saying it at the
+first character Erlang's escape rules spell differently.
+-}
+charLiteral : Int -> String
+charLiteral code =
+    String.fromInt code
+
+
+{-| A `Float` written as an Erlang float, with A1's three sentinels.
+
+Erlang has no infinity and no NaN in its float type, so `arithmetic.md` A1
+makes a Geng `Float` an `float() | nan | infinity | neg_infinity` and every
+primitive classify. A finite one is written through `String.fromFloat`, which
+is Ryu's shortest round-tripping decimal (D328) — the same digits that would be
+written on JavaScript — with the `.0` Erlang's literal syntax insists on put
+back where Ryu leaves it out.
+-}
+floatLiteral : Float -> String
+floatLiteral f =
+    if f /= f then
+        "nan"
+
+    else if f == inf then
+        "infinity"
+
+    else if f == -inf then
+        "neg_infinity"
+
+    else
+        erlangFloat (String.fromFloat f)
+
+
+inf : Float
+inf =
+    1 / 0
+
+
+{-| `1` and `1e30` are integers to Erlang; `1.0` and `1.0e30` are floats. -}
+erlangFloat : String -> String
+erlangFloat digits =
+    when String.firstIndexOf "e" digits is
+        Just at ->
+            let
+                mantissa =
+                    String.takeFirst at digits
+
+                exponent =
+                    String.dropFirst at digits
+            in
+            withPoint mantissa ++ exponent
+
+        Nothing ->
+            withPoint digits
+
+
+withPoint : String -> String
+withPoint digits =
+    if String.contains "." digits then
+        digits
+
+    else
+        digits ++ ".0"
+
+
+hex : Int -> String
+hex code =
+    if code == 0 then
+        "0"
+
+    else
+        hexHelp code ""
+
+
+hexHelp : Int -> String -> String
+hexHelp code acc =
+    if code == 0 then
+        acc
+
+    else
+        hexHelp (code // 16)
+            (String.fromChar (hexDigit (code - (code // 16) * 16)) ++ acc)
+
+
+hexDigit : Int -> Char
+hexDigit n =
+    when Array.get n (String.toArray "0123456789ABCDEF") is
+        Just c ->
+            c
+
+        Nothing ->
+            '0'

@@ -92,7 +92,7 @@ WORK = REPO / ".harness-work" / "beam"
 DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
 # Each module whose `main/0` runs a set of rows and halts with the verdict.
-RULES = ("geng_rt_rules", "geng_core_ext_rules")
+RULES = ("geng_rt_rules", "geng_prim_rules", "geng_core_ext_rules")
 
 # What `geng_core_ext_rules:console/0` writes, byte for byte: a combining
 # mark, a two-byte character, an astral-plane one, and a NUL. A Geng `String`
@@ -197,36 +197,10 @@ def run_console(verbose: bool) -> int:
 def build_backend() -> Path:
     """`harness/beam-backend/Main.geng`, compiled against `packages/beam`.
 
-    Its own shell, for the reason `wire.py`'s codec and `run.py`'s pass
-    program have one: in `LOCAL_PACKAGES` these packages would be compiled
-    into every corpus case's workspace and their modules into
-    `core-golden.py`'s `deps.sha256`, for packages no case imports.
+    `run.py`'s, because `geng-beam` builds the same program for the same
+    reason and two copies of the incantation would drift.
     """
-    target = harness.TARGETS["geng-hs"]
-    project = REPO / ".harness-work" / "beam" / "backend"
-    shutil.rmtree(project, ignore_errors=True)
-    (project / "src").mkdir(parents=True)
-    target.write_manifest(
-        project,
-        {
-            "github.com/geng-language/beam": BEAM_PKG,
-            "github.com/geng-language/core-wire": WIRE_PKG,
-        },
-    )
-    shutil.copyfile(BACKEND / "Main.geng", project / "src" / "Main.geng")
-    proc = subprocess.run(
-        target.compile_cmd("Main", "app"),
-        cwd=project,
-        env=target.env(),
-        capture_output=True,
-        timeout=900,
-    )
-    if proc.returncode != 0:
-        raise SystemExit(
-            "the BEAM backend's driver does not build:\n"
-            + (proc.stdout + proc.stderr).decode("utf-8", "replace")
-        )
-    return project / "app"
+    return harness.build_beam_backend(harness.TARGETS["geng-hs"], WORK / "backend")
 
 
 def emitted_half(case: str) -> str | None:
@@ -314,7 +288,8 @@ def link_one(ws, app: Path, case, timeout: int) -> tuple[str, str | None]:
     if got.returncode != 0:
         return case.name, f"the backend exited {got.returncode}:\n{got.stderr}"
 
-    mine = normalize_report(got.stdout)
+    link, _, _ = got.stdout.partition("\nprims ")
+    mine = normalize_report(link)
     theirs = normalize_report(golden)
     if mine == theirs:
         return case.name, None
@@ -322,6 +297,95 @@ def link_one(ws, app: Path, case, timeout: int) -> tuple[str, str | None]:
         f"    - {a}" if a else "" for a in theirs if a not in mine
     ] + [f"    + {b}" for b in mine if b not in theirs]
     return case.name, "the two linkers disagree:\n" + "\n".join(diff)
+
+
+def reached_prims(text: str) -> list[str]:
+    """The names under `reached` in the half of a `GENG_DUMP_PRIMS` file the
+    build emits (D380)."""
+    if "== as emitted\n" in text:
+        text = text.split("== as emitted\n", 1)[1]
+    names: list[str] = []
+    section = ""
+    for line in text.splitlines():
+        if not line.startswith("  "):
+            section = line.split(" ")[0]
+        elif section == "reached":
+            names.append(line.strip())
+    return sorted(names)
+
+
+def run_prim_table(app: Path, verbose: bool) -> int:
+    """`Geng.Core.Prim` against `Core.Prim.allPrims`, on one program.
+
+    `EPrim.op` is an index into the fork's `allPrims` and the schema says the
+    list is append-only, because inserting into the middle silently
+    reinterprets every module ever serialized. Nothing outside the compiler
+    needed the name behind the number until a backend did, so
+    `Geng.Core.Prim` is that list written out in Geng -- and this is what holds
+    it to the original.
+
+    One case does it. The compiler writes which primitives a linked program
+    reaches from its own table, by name; the backend answers the same question
+    about the same program by looking each `EPrim`'s code up in the Geng table.
+    `accept/prim-coverage` reaches every live primitive but the seven `core`
+    declares nowhere reachable (D337, its `prims-unreachable` list), so those
+    two lists being equal pins **164** names to their exact codes, and a name
+    one row out of place is two disagreements rather than none. The seven, and
+    the eight with no type at all that no program outside `core` can reach, are
+    pinned by the table's length, which `Geng.Core.Wire` already refuses a code
+    past.
+
+    It costs two compiles of one case rather than one, because the two things
+    being compared come from different builds: `GENG_DUMP_PRIMS` is written
+    where the backend emits, and a build that stops at a stage never gets
+    there.
+    """
+    target = harness.TARGETS["geng-hs"]
+    cases = [c for c in harness.load_cases(["accept"]) if c.name == "prim-coverage"]
+    if not cases:
+        print("FAIL the prim table: there is no accept/prim-coverage to ask")
+        return 1
+    case = cases[0]
+    ws = harness.Workspace(target, 0, WORK / "prims")
+    ws.stage(case)
+
+    shutil.rmtree(ws.dir / STAGE, ignore_errors=True)
+    staged = ws.sh(
+        target.compile_cmd(case.entry_module, "app"),
+        900,
+        {"GENG_STAGE_WRITE": f"passed:{STAGE}/passed"},
+    )
+    dump = ws.dir / "prims.txt"
+    emitted = ws.sh(target.compile_cmd(case.entry_module, "app"), 900, {"GENG_DUMP_PRIMS": str(dump)})
+    if staged.returncode != 0 or emitted.returncode != 0:
+        print("FAIL the prim table: accept/prim-coverage did not compile")
+        return 1
+
+    got = subprocess.run(
+        target.run_cmd(str(app)) + [str(ws.dir / STAGE / "passed"), "--language=js"],
+        env=target.env(),
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    if got.returncode != 0:
+        print(f"FAIL the prim table: the backend exited {got.returncode}\n{got.stderr}")
+        return 1
+
+    _, _, section = got.stdout.partition("\nprims ")
+    ours = sorted(line.strip() for line in section.splitlines() if line.startswith("  "))
+    theirs = reached_prims(dump.read_text())
+    if ours == theirs:
+        print(f"ok   the prim table: {len(ours)} names, each at the code the compiler gave it")
+        return 0
+    print("FAIL Geng.Core.Prim disagrees with Core.Prim.allPrims:")
+    for name in ours:
+        if name not in theirs:
+            print(f"     + {name} (the Geng table's)")
+    for name in theirs:
+        if name not in ours:
+            print(f"     - {name} (the compiler's)")
+    return 1
 
 
 def run_link(jobs: int, pattern: str | None, verbose: bool) -> int:
@@ -373,7 +437,7 @@ def run_link(jobs: int, pattern: str | None, verbose: bool) -> int:
         f"link: {agreed} of {len(cases)} programs, "
         f"{len(skipped)} skipped, {len(failed)} failed"
     )
-    return 1 if failed else 0
+    return (1 if failed else 0) | run_prim_table(app, verbose)
 
 
 def main() -> int:

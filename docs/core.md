@@ -1222,7 +1222,13 @@ remove, and `MainTask` is the kind a program has afterwards.*
   *Done 2026-09-17 as one program for every group (D337, `m1b-int.md` §I21):
   `core-golden` holds it to every live primitive in the compiler's table
   through `GENG_DUMP_PRIMS`, less eight that no program outside `core` can
-  reach.*
+  reach. Since 2026-09-20 it does a second job (`m2-beam.md` §BM19.4): the
+  table is written out in Geng as `Geng.Core.Prim`, because a backend outside
+  the Haskell binary needs the name behind an `EPrim`'s number, and
+  `harness/beam.py` compares the names this case reaches through that table
+  with the names the compiler wrote from `allPrims`. 164 of the 179 are pinned
+  to their exact codes by that one comparison; the rest are held by the
+  table's length, which the wire already refuses a code past.*
 - `corpus/reject/prim-outside-core` — `@prim` in any package other than
   `core` is rejected. *Done, 2026-09-09.* The second half of this line — a
   `@prim` whose declared type disagrees with the table — **cannot be a corpus

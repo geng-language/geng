@@ -123,6 +123,17 @@ argument is a plain n-ary `fun` (D194); a `Source` argument is F4's
 `#{emit, close}` handle; and an implementation may not block the scheduler's
 process (D375).
 
+*And by what the BEAM backend emits around one, 2026-09-20 (`m2-beam.md`
+§BM19.4).* The `Succeed` and `Fail` an implementation is handed are the
+wrapper's and not the scheduler's: `geng_rt:extern/2` holds D387's once-only
+guard, on an `atomics` flag because either may be called from any process, and
+a second completion raises `{geng_extern_twice, Label}` where JavaScript
+throws from `_Extern_twice`. What the implementation *returns* is the cancel
+when it is a `fun/0` and nothing to cancel otherwise, so a row need not write
+`none` to mean none. And D203 is the wrapper's too: an extern whose success
+type is the empty record succeeds with the empty record — `#{}` on the BEAM,
+since a record is a map — whatever the implementation passed to `Succeed`.
+
 *Amended by D198 (`m1b-extern.md` §H13.1, §H14).* The `js` file is a **plain
 script**, not an ES module. The program the JS backend writes is one classic
 script, and an ES module's `export` is a syntax error inside it (measured on node

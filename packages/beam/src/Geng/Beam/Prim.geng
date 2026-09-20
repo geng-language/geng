@@ -1,0 +1,68 @@
+module Geng.Beam.Prim exposing (call)
+
+{-| An `EPrim` as an Erlang call (`docs/m2-beam.md` §BM19.4).
+
+Every primitive is a call to `geng_prim`, a hand-written Erlang module beside
+the runtime, and nothing is inlined. That is the prototype's rule for a first
+implementation and the reason it gives is the one that matters: *the inlined
+fast path and the fallback must agree, or there is no fast path*, and the way
+to have them agree is to have one of them. `i32_div` is where that bites — Geng
+truncates and Erlang's `div` raises on a zero divisor — and it is also where
+the JavaScript backend has the bug the prototype names.
+
+So this module is a name and nothing else: `Geng.Core.Prim` says what the code
+on the wire means, and the meaning is the function of that name in `geng_prim`.
+A primitive with no implementation yet is refused here rather than emitted, so
+that the backend's `cannot` list names it and the program is not compiled into
+a runtime `undef`.
+
+@docs call
+
+-}
+
+import Geng.Core.Prim as CorePrim
+
+
+call : UInt32 -> Array String -> Result String String
+call op args =
+    when CorePrim.name op is
+        Nothing ->
+            Err ("primitive " ++ String.fromUInt32 op ++ ", which is past the table")
+
+        Just name ->
+            if Array.member name implemented then
+                Ok ("geng_prim:" ++ name ++ "(" ++ String.join ", " args ++ ")")
+
+            else
+                Err ("the primitive " ++ name ++ ", which geng_prim does not implement yet")
+
+
+{-| The primitives `geng_prim` exports.
+
+It is a list here as well as an `-export` there because a backend that emitted
+a call to a function the runtime does not have would build a program that dies
+with `undef` at the moment the primitive is first reached — a failure whose
+message names neither Geng nor the primitive. Refusing to emit it names both,
+in the `cannot` list, before anything is compiled.
+
+The list is short on purpose: §BM17.8's fourth commit is `console-write` and
+these are what it reaches, less nothing. The commit after it is the other 166,
+by group, and each group arrives here and in `geng_prim.erl` together.
+-}
+implemented : Array String
+implemented =
+    [ -- What `accept/console-write` reaches (§BM17.6).
+      "i32_add"
+    , "i32_div"
+    , "i32_eq"
+    , "i32_lt"
+    , "i32_and"
+    , "i32_ushr"
+    , "str_append"
+    , "arr_length"
+    , "arr_get"
+    , "arr_slice"
+    , "arr_append"
+    , "task_succeed"
+    , "task_and_then"
+    ]

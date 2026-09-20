@@ -429,6 +429,20 @@ class Target:
         """
         return None
 
+    def unbuilt(self, built: "Compile") -> str | None:
+        """A compile failure that is this target being unfinished rather than
+        the program being wrong, as the reason to skip the case.
+
+        Only `geng-beam` has one, and it is a *measured* skip rather than a
+        list of cases: the backend refuses a program holding something it has
+        no Erlang for, by name, and a case is skipped for exactly as long as
+        that is true of it. `docs/m2-beam.md` §BM17.8's fifth commit shortens
+        the list by implementing primitive groups, and nothing has to be
+        edited here when it does. A failure of any other kind is still a failure, which is what
+        keeps the target honest about the cases it does run.
+        """
+        return None
+
     def run_cmd(self, output: str) -> list[str]:
         raise NotImplementedError
 
@@ -947,6 +961,220 @@ def build_core_pass(target: Target) -> Path:
 STAGE_DIR = ".geng-stage"
 
 
+# THE BEAM TARGET (`docs/m2-beam.md` §BM19.4)
+
+BEAM_PKG = REPO / "packages" / "beam"
+WIRE_PKG = REPO / "packages" / "core-wire"
+BEAM_BACKEND = REPO / "harness" / "beam-backend"
+# `core`'s `erlang` extern implementations, where `ffi.md` F1 puts them:
+# ordinary Erlang modules in the `core` checkout, compiled by `erlc`.
+CORE_EXT = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
+# Where a BEAM build's stage directory and its Erlang go, relative to the
+# workspace. Both are cleared before each case, for the reason `STAGE_DIR` is.
+BEAM_STAGE = ".beam-stage"
+BEAM_OUT = ".beam-out"
+
+
+def build_beam_backend(target: Target, project: Path) -> Path:
+    """`harness/beam-backend/Main.geng`, compiled against `packages/beam`.
+
+    Its own shell, for the reason `build_core_pass`'s is: in `LOCAL_PACKAGES`
+    these packages would be compiled into every corpus case's workspace and
+    their modules into `core-golden.py`'s `deps.sha256`, for packages no case
+    imports.
+
+    `project` is the caller's, and it is an argument because two callers want
+    one: this target, and `harness/beam.py`, which builds the same driver to
+    compare the Geng linker with the compiler's. Sharing the directory meant
+    that when `gates.py` ran them together, one deleted the other's `app`
+    between its build and its use -- `harness/README.md`'s rule for running the
+    gates together, broken the same way twice in one day.
+    """
+    shutil.rmtree(project, ignore_errors=True)
+    (project / "src").mkdir(parents=True)
+    target.write_manifest(
+        project,
+        {
+            "github.com/geng-language/beam": BEAM_PKG,
+            "github.com/geng-language/core-wire": WIRE_PKG,
+        },
+    )
+    shutil.copyfile(BEAM_BACKEND / "Main.geng", project / "src" / "Main.geng")
+    proc = subprocess.run(
+        target.compile_cmd("Main", "app"),
+        cwd=project,
+        env=target.env(),
+        capture_output=True,
+        timeout=900,
+    )
+    if proc.returncode != 0:
+        raise SystemExit(
+            "the BEAM backend's driver does not build:\n"
+            + (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        )
+    return project / "app"
+
+
+def build_beam_runtime(ebin: Path) -> Path:
+    """The Erlang every BEAM program calls, compiled once per run.
+
+    The scheduler (`packages/beam/runtime`) and `core`'s `erlang` extern
+    implementations are the same modules for every case, so they are compiled
+    into one directory the programs are run with rather than into each case's.
+    `+warnings_as_errors` because they are written by hand: a warning in them
+    is a defect, which is the claim `harness/beam.py` makes about the same
+    files. `ebin` is the caller's, for the reason `build_beam_backend`'s
+    `project` is.
+    """
+    shutil.rmtree(ebin, ignore_errors=True)
+    ebin.mkdir(parents=True)
+    sources = sorted((BEAM_PKG / "runtime").glob("*.erl")) + sorted(CORE_EXT.glob("*.erl"))
+    proc = subprocess.run(
+        [str(devbox_bin() / "erlc"), "+warnings_as_errors", "+debug_info", "-o", str(ebin)]
+        + [str(s) for s in sources],
+        capture_output=True,
+        text=True,
+        timeout=600,
+    )
+    if proc.returncode != 0:
+        raise SystemExit("the BEAM runtime does not compile:\n" + proc.stdout + proc.stderr)
+    return ebin
+
+
+class GengBeam(GengHaskell):
+    """The fork's front end and passes, and a Geng backend that writes Erlang.
+
+    `docs/m2-beam.md` §BM17.8's fourth commit, and the first target whose
+    runtime is not JavaScript. A build is three processes:
+
+        GENG_STAGE_WRITE=passed:.beam-stage     the front end and the passes
+        node beam-backend .beam-stage --emit=.beam-out    Core -> Erlang
+        erlc -o .beam-out .beam-out/*.erl                 Erlang -> .beam
+
+    and what runs the program is `erl`, with the emitted modules and the
+    runtime on the code path. The compiler writes no output at all: `beam` is
+    a target it has no backend for, and `Generate.emit` says so only where a
+    backend is needed, so a build that stops at a stage is a build this
+    process finishes elsewhere (D382).
+
+    **The gate is the compiler's, not this target's.** D320's check — every
+    extern a build reaches serves the target it is built for — runs in the
+    first process, against `target = "beam"`, so a program naming a
+    JavaScript-only extern is refused there and with the compiler's wording.
+    That is why the feature set below drops `extern-js`, `node`, `stream` and
+    `crypto`: those 25 cases are about JavaScript, and a case the corpus marks
+    for a feature this target does not have is skipped rather than failed
+    (§BM17.6).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-beam"
+        self.description = "the geng fork, Core emitted as Erlang by a Geng backend -> erlc -> the BEAM"
+        self.features = self.features - {
+            "extern-js",
+            "node",
+            "stream",
+            "crypto",
+            "crypto-unreleased",
+            "filehandle-metadata",
+        }
+        self.app: Path | None = None
+        self.ebin: Path | None = None
+
+    def manifest(
+        self,
+        packages: dict[str, Path] | None = None,
+        dependencies: dict[str, str] | None = None,
+        application: dict[str, str] | None = None,
+    ) -> tuple[str, str]:
+        return super().manifest(
+            packages, dependencies, {"target": "beam", **(application or {})}
+        )
+
+    def available(self) -> str | None:
+        base = super().available()
+        if base:
+            return base
+        for tool in ("erlc", "erl"):
+            if not (devbox_bin() / tool).exists():
+                return f"no {tool} in the devbox profile (`devbox.json` pins erlang@27)"
+        return None
+
+    def repl_ok(self) -> bool:
+        # The REPL's assembly calls the backend directly, and this target's is
+        # not in the compiler.
+        return False
+
+    def prepare(self) -> None:
+        # The driver is a node program that reads a stage directory, so it is
+        # built by the JavaScript target and not by this one: `target = "beam"`
+        # is what the *corpus case* is compiled for, and the backend that
+        # compiles it has to run somewhere the compiler can already emit for.
+        self.app = build_beam_backend(TARGETS["geng-hs"], WORK / self.name / "backend")
+        self.ebin = build_beam_runtime(WORK / self.name / "ebin")
+
+    def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
+        return [
+            Step(
+                "front end and passes",
+                self.compile_cmd(root_module, output),
+                {"GENG_STAGE_WRITE": f"passed:{BEAM_STAGE}"},
+            ),
+            Step(
+                "backend",
+                [str(devbox_bin() / "node"), str(self.app), BEAM_STAGE, f"--emit={BEAM_OUT}"],
+            ),
+            # A shell, for the glob: which modules a program is depends on the
+            # program, so the file list does not exist when this list is built.
+            Step(
+                "erlc",
+                [
+                    "sh",
+                    "-c",
+                    f'exec "{devbox_bin() / "erlc"}" -o {BEAM_OUT} {BEAM_OUT}/*.erl',
+                ],
+            ),
+        ]
+
+    # What the backend writes when it will not emit a program (`--emit`'s
+    # refusal in `harness/beam-backend/Main.geng`).
+    UNBUILT = "the BEAM backend has no Erlang for "
+
+    def unbuilt(self, built: "Compile") -> str | None:
+        if built.stage != "backend":
+            return None
+        text = built.proc.stdout + built.proc.stderr
+        if self.UNBUILT not in text:
+            return None
+        missing = sorted(
+            {
+                line.split(": the ", 1)[1].split(",", 1)[0]
+                for line in text.splitlines()
+                if ": the " in line
+            }
+        )
+        count = text.split(self.UNBUILT, 1)[1].split(" ", 1)[0]
+        detail = ", ".join(missing[:3]) + ("…" if len(missing) > 3 else "")
+        return f"the backend has no Erlang for {count} bindings: {detail or 'see the log'}"
+
+    def run_cmd(self, output: str) -> list[str]:
+        # `-noshell` so that standard input and output are the program's, and
+        # `geng_main:main/0` halts with what `geng_rt:run_main` answered, which
+        # is how an exit status leaves a BEAM node (§E18.7).
+        return [
+            "erl",
+            "-noshell",
+            "-pa",
+            BEAM_OUT,
+            "-pa",
+            str(self.ebin),
+            "-s",
+            "geng_main",
+            "main",
+        ]
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
@@ -957,6 +1185,7 @@ TARGETS: dict[str, Target] = {
         GengWire(),
         GengBodies(),
         GengStaged(),
+        GengBeam(),
     ]
 }
 
@@ -1347,6 +1576,9 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
 
     proc = built.proc
     if proc.returncode != 0:
+        unbuilt = ws.target.unbuilt(built)
+        if unbuilt is not None:
+            return Result(case, ws.target.name, SKIP, unbuilt)
         return Result(
             case,
             ws.target.name,

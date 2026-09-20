@@ -361,9 +361,10 @@ own with warm caches, and took 55 s beside the other nine gates.
 
 `./harness/beam.py` compiles `packages/beam/runtime/` with `erlc
 +warnings_as_errors` and runs its rules (`docs/m2-beam.md` §BM17.4, §BM19).
-The runtime is the Erlang every program the BEAM backend emits will call:
+The runtime is the Erlang every program the BEAM backend emits calls:
 `m1b-bracket.md` §E18's scheduler as D375 runs it, with D377's give-back, the
-`Source` process and `main`'s endings. It is an ordinary module rather than
+`Source` process and `main`'s endings, and `geng_prim`, which is `Core.Prim`'s
+179 primitives under their own names. Both are ordinary modules rather than
 emitted code, so `erlc`'s warnings are about hand-written code and are worth
 failing on.
 
@@ -372,11 +373,16 @@ demonstration into a test: 26 rows, each stating the answer it must have and
 naming the corpus case that pins the same rule on JavaScript. Three more rows
 measure instead of asserting, because they are cost.
 
-The rules alone are 8 s and have no compiler in them. When the backend runs
-the corpus, `run.py` grows a `geng-beam` target and this keeps the half of the
-runtime no corpus program reaches: `Task.parallel`'s remote scheduler, a
-`gen_server` whose callback is Geng, and a foreign process crashing inside a
-scope.
+`geng_prim_rules` does the same for the primitives, and what its rows state
+is the *edge*: where a 32-bit add wraps, which way a truncating divide rounds
+a negative, what a zero-fill right shift does to one, that `arr_get` is
+0-based. A corpus program reaches those by accident if at all.
+
+The rules alone are 9 s and have no compiler in them. `run.py`'s `geng-beam`
+target runs the corpus; these keep the half of the runtime no corpus program
+reaches — `Task.parallel`'s remote scheduler, a `gen_server` whose callback is
+Geng, a foreign process crashing inside a scope — and the arithmetic edges no
+corpus program happens to land on.
 
 **The link agrees with the compiler's.** `Geng.Beam.Link` is
 `Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
@@ -391,6 +397,16 @@ the `js` link, not the `erlang` one, so that what is compared is the linker
 and not the extern choice — the two are different programs where an
 `@externPure` has a `js` row and a Geng body (§BM19.3). That half is 202 s at
 `-j 4`; `--no-link` leaves it out.
+
+**And `Geng.Core.Prim` agrees with `Core.Prim.allPrims`.** An `EPrim`'s `op`
+is an index into the fork's append-only list, and nothing outside the compiler
+needed the name behind the number until a backend did. So
+`accept/prim-coverage` — which reaches every live primitive but the seven
+`core` declares nowhere reachable (D337) — is compiled twice, once to a stage
+directory and once with `GENG_DUMP_PRIMS`, and the names the backend answers
+through the Geng table are compared with the names the compiler wrote from its
+own. 164 names, each pinned to its exact code; a name one row out of place is
+two disagreements rather than none.
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
 `erlang@27`, and `erl`, `erlc`, `escript` and `dialyzer` are in
@@ -532,12 +548,13 @@ A target is a (compiler, backend, runtime) triple, not just a backend.
 | `geng-hs-wire` | The same again with `GENG_WIRE=1`: every module is encoded to the C10 wire format, decoded back, and the backend is handed what came out. D90 is why it exists — a codec that nothing calls is a codec whose bugs are found at M2 — and it fails the way the corpus fails, on a program computing a different answer rather than on an assertion. `wire.py` is the other half. |
 | `geng-hs-bodies` | `geng-hs` with `GENG_EXTERN_BODIES=1`: every extern that has a Geng body (D222) is compiled as its body, even where JavaScript has an implementation. On every other target the implementation wins, so this is the only place a body runs until a backend without a `js` row exists, and D225 makes it a target over the whole corpus so that an implementation and its body are held to the same answers. `accept/ffi-extern-body`'s `path` row is the one recorded difference, and it is there to show the setting is on. |
 | `geng-hs-staged` | `geng-hs` built as four processes over Core files, one of them Geng, which is `docs/m2-seam.md` §DS3's seam cut (§DS5 items 5 and 6). `Core.Stage`'s two switches make one `geng make` three — the front end writes its Core to a directory, the passes read a directory and write theirs, and the backend reads that one — and `harness/core-pass` is the fourth, between the first two: a Geng program that reads the front end's Core into `Geng.Core`, writes it back with D92–D94's tables and D95's deltas rebuilt from the content (D381), and fails if the bytes are not the ones it read. A directory is a `.corepb` per module beside a `program.corepb` holding D378's roots, target, mode and runtime. `geng-hs-wire` puts Core through the bytes inside one process; this puts it through files between four, one of which is not the Haskell binary. **Reject cases are compiled in one process here**: most refusals come before a program exists, so there would be no directory for a second process to read, and a build that failed for that reason is indistinguishable from one that refused the case. A failure names the stage that ended the build, `geng pass` among them. |
+| `geng-beam` | The fork's front end and passes, and then a **Geng** backend that writes Erlang: three processes, `GENG_STAGE_WRITE=passed:` to a stage directory, `harness/beam-backend` over it with `--emit`, and `erlc`. What runs the program is `erl` with the emitted modules and `packages/beam/runtime` on the code path, and `geng_main:main/0` halts with what `geng_rt:run_main` answered. It is the first target whose runtime is not JavaScript, and the first whose backend is not in the Haskell binary at all (D382): the compiler builds for `target = "beam"`, has no backend for it, and says so only where a backend is needed, so a build that stops at a stage is one this target finishes elsewhere. **A case the backend has no Erlang for yet is a skip, and the skip says what is missing** — `harness/run.py`'s `Target.unbuilt` — so the corpus measures how far the backend has got rather than being kept to a list. |
 
 The `geng-hs*` targets need `devbox run build` in that checkout first;
 `--list-targets` says so when it is missing. `scripts/vendor.sh` sets the
 checkouts up.
 
-The BEAM, native and WASM targets join the table as they are written. Each one
+The native and WASM targets join the table as they are written. Each one
 needs its own runner — the wrapper that turns a case's `results`, or drives its
 `run`, into bytes on stdout — which is why the corpus source contains no
 runtime code at all.
@@ -672,12 +689,12 @@ The vocabulary so far:
 | `ascii-module-names` | D171: a module name, and an `import … as` alias, is ASCII letters and digits after a capital, refused at parse time by both parsers (`m1b-str.md` §T25). Stock's parser takes `_` in an alias | `reject/module-name-not-ascii` | `geng-*` since 2026-09-13 |
 | `constrained-binding-monomorphic` | D157 (`classes.md` §0.3) — an unannotated value binding does not generalize a constrained variable, so a bare literal takes the width of its use site rather than being lowered as an `Int` | `accept/constrained-binding-monomorphic`, `reject/binding-used-at-two-widths` | every `geng-*` target (`m1b-classes.md` §G50) |
 | `extern` | `@extern` and `@externPure`: the attribute, its rows and the checks every backend shares (D196, D320). *Until D347 this row said "compiled for JavaScript" and the cases needing a JavaScript implementation said nothing more; they say `extern-js` now* | the `ffi-*` cases, and the rejects about the attribute and about targets | `geng-*` since 2026-09-14 |
-| `extern-js` | an extern implemented in **JavaScript**: the case ships `src/Ext/*.js` (F3, D198), or is about the `js` row's own rules, such as its module naming a file or what may cross it (D347, `warts.md` X22). A backend with another extern language declares its own and skips these | the six `ffi-*` cases; `main-exit-status`, `source-fan-in`, `task-cancel-stops`, `node-http-server` and `node-signals`, whose JavaScript is scaffolding for a portable subject; five `reject/extern-*` | `geng-*` since 2026-09-18 |
-| `node` | the program runs under **node**: the `node` package, and node's and V8's own behaviour, such as a stack limit ending in `RangeError` (D347). D331 leaves resource limits to the platform, so a case pinning one is a platform case | the ten `node-*` cases, `main-crash-exit-status`, `reject/capability-in-a-dependency` | every target here, stock's included |
-| `stream` | the `Stream` module: the `stream` package on a fork target (P2), `core`'s on stock. Its externs are JavaScript only (D347) | `core-stream`, `inspect-core-types` and three `node-*` cases | every target here |
-| `crypto` | the `Crypto` module: the `crypto` package on a fork target, `core`'s on stock; JavaScript only, as `stream` (D347) | `core-crypto`, `core-crypto-unreleased`, `inspect-core-types` | every target here |
-| `filehandle-metadata` | `FileHandle.metadata : ReadableFileHandle a -> Task Error Metadata`, the fork's `node` annotation since the port to `@extern` (`m1b-extern.md` §H16.4). Stock's annotation says the task answers a file handle, so a program reading the metadata does not compile there | `accept/node-filehandle-metadata` | `geng-*` since 2026-09-14 |
-| `crypto-unreleased` | `Crypto`'s Ed25519 and PBKDF2, which are on `gren-lang/core`'s `main` and in the fork's `core` but in no release, so stock's `core` 7.4.2 has neither module function (`m1b-extern.md` §H17). The expected output is RFC 8032's signature and node's `crypto.pbkdf2Sync` | `accept/core-crypto-unreleased` | `geng-*` since 2026-09-15 |
+| `extern-js` | an extern implemented in **JavaScript**: the case ships `src/Ext/*.js` (F3, D198), or is about the `js` row's own rules, such as its module naming a file or what may cross it (D347, `warts.md` X22). A backend with another extern language declares its own and skips these | the six `ffi-*` cases; `main-exit-status`, `source-fan-in`, `task-cancel-stops`, `node-http-server` and `node-signals`, whose JavaScript is scaffolding for a portable subject; five `reject/extern-*` | `geng-hs*` since 2026-09-18; **not `geng-beam`**, whose extern language is `erlang` |
+| `node` | the program runs under **node**: the `node` package, and node's and V8's own behaviour, such as a stack limit ending in `RangeError` (D347). D331 leaves resource limits to the platform, so a case pinning one is a platform case | the ten `node-*` cases, `main-crash-exit-status`, `reject/capability-in-a-dependency` | every JavaScript target, stock's included; **not `geng-beam`** |
+| `stream` | the `Stream` module: the `stream` package on a fork target (P2), `core`'s on stock. Its externs are JavaScript only (D347) | `core-stream`, `inspect-core-types` and three `node-*` cases | every JavaScript target; **not `geng-beam`** |
+| `crypto` | the `Crypto` module: the `crypto` package on a fork target, `core`'s on stock; JavaScript only, as `stream` (D347) | `core-crypto`, `core-crypto-unreleased`, `inspect-core-types` | every JavaScript target; **not `geng-beam`** |
+| `filehandle-metadata` | `FileHandle.metadata : ReadableFileHandle a -> Task Error Metadata`, the fork's `node` annotation since the port to `@extern` (`m1b-extern.md` §H16.4). Stock's annotation says the task answers a file handle, so a program reading the metadata does not compile there | `accept/node-filehandle-metadata` | `geng-hs*` since 2026-09-14; **not `geng-beam`**, which the `node` package does not serve |
+| `crypto-unreleased` | `Crypto`'s Ed25519 and PBKDF2, which are on `gren-lang/core`'s `main` and in the fork's `core` but in no release, so stock's `core` 7.4.2 has neither module function (`m1b-extern.md` §H17). The expected output is RFC 8032's signature and node's `crypto.pbkdf2Sync` | `accept/core-crypto-unreleased` | `geng-hs*` since 2026-09-15; **not `geng-beam`** |
 | `source` | D71's pull-based mailbox, `core`'s `Source` over the `source_` primitives (`m1b-source.md` §SO11); stock has no such module | `accept/source-fan-in`, `accept/time-every`, `accept/node-filesystem-watch`, `accept/node-http-server`, `accept/node-signals`, `accept/main-stalled-exit-status` (`m1b-source.md` §SO15) | `geng-*` since 2026-09-16 |
 | `task-main` | D72's `main : Task Never {}` (`m1b-source.md` §SO12). It also picks the runner templates: a target with it gets `RUNNERS`, a task `main` over `Console`, and one without gets `STOCK_RUNNERS`, `Node.defineSimpleProgram` over `Stream` | `accept/main-exit-status`, `accept/main-crash-exit-status`, `reject/main-error-type` | `geng-*` since 2026-09-16 |
 | `console` | `core`'s `Console`, `write` and `writeErr` (D259, §SO13) | `accept/console-write` | `geng-*` since 2026-09-16 |

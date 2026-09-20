@@ -1446,3 +1446,172 @@ were this gate's doing — `harness/README.md`'s first rule for running the
 gates together is a work directory per gate, and it had just been broken.
 `Workspace` takes its root as an argument now, and `beam.py` passes
 `.harness-work/beam/ws`.
+
+### BM19.4 · `console-write` runs on the BEAM
+
+§BM17.8's fourth commit, and the tracer bullet of §BM17.6: a corpus program
+compiled by the fork's front end, linked and turned into Erlang by a Geng
+backend, compiled by `erlc`, and run by `erl` — with the same bytes on standard
+output, the same bytes on standard error, and the same exit status the
+JavaScript target answers.
+
+```
+geng make Main                 GENG_STAGE_WRITE=passed:.beam-stage
+node beam-backend .beam-stage  --emit=.beam-out
+erlc -o .beam-out .beam-out/*.erl
+erl -noshell -pa .beam-out -pa <runtime> -s geng_main main
+```
+
+`run.py`'s `geng-beam` target is those four lines. It is the first target whose
+runtime is not JavaScript, and the first whose backend is not in the Haskell
+binary at all.
+
+**The pieces.**
+
+- **`Geng.Beam.Erl`** is the whole of the mangling, and it is 345 lines
+  because Erlang's quoted atoms mean almost nothing has to be renamed.
+  `String.$i$Appendable$String$append` — which specialization writes and no
+  identifier syntax can spell — is `'String.$i$Appendable$String$append'` and
+  is still that name to a stack frame and to an Erlang caller. The one name
+  that *changes* is a constructor's, whose first letter is lowercased because
+  an atom may not start uppercase; that map is injective because a Geng
+  constructor must start uppercase and a module may not declare two with one
+  name, and it is what makes a Geng `Bool` Erlang's own `true` and `false`
+  without a special case anywhere.
+- **`Geng.Beam.Emit`** is Core to Erlang, 1,377 lines, one `.erl` per Geng
+  module plus `geng_main`. Two choices in it are worth naming. **A local
+  variable is named for where it stands in the tree**, not for a counter:
+  Erlang variables are single-assignment and function-scoped, so two sibling
+  `let`s that chose one name would be a rebinding and the second would be a
+  *match* against the first — a path is unique by construction and no state
+  has to be threaded through an emitter written in a pure language. And **the
+  Erlang is text rather than a syntax tree that is printed**, because almost
+  every node is a call or a literal: `begin … end`, `case`, `fun` and a map
+  update are the only syntax with any precedence in it, and each carries its
+  own delimiters.
+- **`geng_prim.erl`** is `Core.Prim` on the BEAM, one exported function per
+  primitive under the primitive's own name, so an emitted `EPrim` is a call
+  with that name on it and the backend needs no table. **Nothing is inlined**,
+  which is the prototype's rule and the reason it gives is the one that
+  matters: the inlined fast path and the fallback have to agree or there is no
+  fast path, and the way to have them agree is to have one of them.
+  `geng_prim_rules.erl` is 35 rows, and what they state is the *edge* — where
+  a 32-bit add wraps, that `-7 div 2` is `-3` as `(-7 / 2) | 0` is, that
+  `i32_ushr(-1, 0)` is `-1` and `i32_ushr(-1, 1)` is `2147483647`, that
+  `arr_get` is 0-based. A corpus program reaches those by accident if at all.
+- **`Geng.Core.Prim`** is the 179 names in `allPrims` order, in
+  `packages/core-wire`, because the meaning of an `EPrim`'s `op` is the IR's
+  and not a backend's. `Geng.Core.Wire`'s `primCount` is that list's length
+  now rather than a literal `179`.
+
+**The compiler changed in one place, and it is the seam.** `Generate.make`
+looked a backend up for the build's target *before* anything else, so a `beam`
+build could not even write a stage directory: it answered `NO BACKEND FOR THE
+TARGET` and stopped. A build that stops at a stage never reaches a backend and
+has no business asking for one, so `checkTarget` now answers a
+`Maybe Backend` and `emit` — the one step that needs one — is where the
+refusal is raised. **D320's gate still runs in that process**, against
+`target = "beam"`, which is exactly what makes the `geng-beam` target honest:
+`accept/node-http-server` is refused by the compiler with the compiler's
+wording, and not by a list in the harness.
+
+**Two things writing it found.**
+
+- **`geng_rt` spelled two primitives in camelCase.** §BM19.1 claimed the
+  runtime's exports are `Core.Prim`'s own spelling, so that emitting a
+  `TaskOp` is a call with the primitive's name on it. They were
+  `task_andThen/2` and `task_onError/2`; `Core.Prim.primName` says
+  `task_and_then` and `task_on_error`. The claim is true now.
+- **The empty record was the empty tuple.** `geng_rt` answered `{}` where a
+  Geng value was wanted — `task_kill`, `source_close` — while §BM17.3 says a
+  record is a map keyed by its fields' atoms, which makes the empty record
+  `#{}`. An empty tuple is also what an empty `Array` is, so the two rules had
+  one term meaning two things. A record is a map, with no exception, and the
+  runtime says `#{}`. Nothing measured moved: the first program that *builds*
+  a Geng record on the BEAM is what made the two rules meet.
+
+**D203 is implemented, and it is the only inbound check.** An extern whose
+success type is the empty record succeeds with the empty record, whatever the
+implementation handed back — `fun(_) -> Succeed(#{}) end` in the wrapper — so
+`geng_core_console:write` calling `Succeed({})` is right by construction and
+not by luck. The scalar checks JavaScript makes beside it (`_Extern_Int`'s
+`| 0`, `_Extern_String`'s well-formedness test) are about what a host language
+can hand back that Geng's types do not allow, and they wait for an extern with
+a scalar result to hand one to. The once-only guard is `geng_rt:extern/2`,
+which is the same three lines for every extern there will ever be and needs an
+`atomics` flag because D387 lets `Succeed` and `Fail` be called from any
+process. The scheduler would drop the second answer by itself — a wait carries
+a token — so that guard is not what makes a double completion *safe*; it is
+what makes it reported, as `_Extern_twice` reports it.
+
+**What the corpus says, which is the measurement this commit is for.**
+
+| | |
+|---|---:|
+| accept cases | 131 |
+| skipped for a JavaScript-only feature (§BM17.6) | **25** |
+| `accept/console-write`, passing | **1** |
+| skipped because the backend has no Erlang for them yet | **105** |
+| distinct primitives those 105 want | **151** |
+| binding refusals across them | 2,986 |
+| of those refusals that are **not** a missing primitive | **0** |
+
+That last row is the finding. Every one of the 2,986 is *the primitive `x`,
+which `geng_prim` does not implement yet* — not one is an expression form, a
+pattern, a literal or a name this emitter cannot write. The expression
+language is done on the first program; what is left is §BM17.8's fifth commit,
+which is 166 more rows of `geng_prim.erl` and 166 more names in
+`Geng.Beam.Prim`'s `implemented` list.
+
+**A case the backend cannot build is a skip that says why**, and it is
+*measured* rather than listed. `Target.unbuilt` in `run.py` is the hook: a
+compile that failed at the backend step with the backend's own refusal is
+reported as `skip`, naming the count and the first three primitives, and a
+failure of any other kind is still a failure. So the list shortens by itself
+as the fifth commit lands groups, and nothing in the harness has to be edited
+when it does. The whole accept half is 2 minutes 48 seconds at `-j 4`.
+
+**What is not done, and is written here so it is refused rather than
+forgotten.**
+
+- **§3.7's tiering.** A top-level value is an `f/0` that recomputes. Geng is
+  pure, so that is a cost and not a wrong answer, and the tier that matters —
+  a `persistent_term` memo for `core`'s `Unicode.Tables` and
+  `String.Ryu.Tables` — wants a program to measure before it is written.
+- **The `-file` attributes.** The prototype's most reliable finding was
+  six-for-six: every project threaded spans as far as the printer and none
+  shipped the attribute. This has not shipped it either. It is a line per
+  top-level form and it belongs with the commit that makes a BEAM stack trace
+  readable.
+- **A mutually recursive join group**, and an `ELetRec` whose members are not
+  functions. Each is refused by name in `cannot` rather than compiled wrongly;
+  lambda-lifting the group to module-level functions is what would make the
+  first work, and nothing in the corpus has asked.
+- **An array pattern with a tail.** The frontend has no syntax for one and the
+  JavaScript backend errors on it; this refuses it in `cannot`.
+
+**Two things the gate run found, both about running the gates together.**
+
+- **`run` and `beam` shared a work directory again.** Both build
+  `harness/beam-backend`'s driver — the target to compile the corpus, the gate
+  to compare the Geng linker with the compiler's — and both built it into
+  `.harness-work/beam/backend`, so one deleted the other's `app` between its
+  build and its use and `beam` reported two cases as *the backend exited 1*.
+  That is `harness/README.md`'s first rule for running the gates together,
+  broken the same way as on 2026-09-19 and in the same commit's neighbourhood.
+  `build_beam_backend` and `build_beam_runtime` take the directory as an
+  argument now.
+- **A runtime row waited for a clock rather than for the event.**
+  `geng_rt_rules`' log reader gave every row 50 ms, which is generous for a
+  release handler in the same process and not generous at all for one in a
+  tree whose owner has just exited: with the `geng-beam` target making `run`
+  heavier, *the owner of a tree shuts down* read an empty log at a load
+  average near 20 and failed. It waits for the count of lines the row expects
+  now, and then 50 ms more for a line it does not, so "these lines and no
+  others" is still the claim. Nothing about the runtime changed.
+
+**The gates.** Eleven green. `run` is **2,263 s** with the eighth target in it
+and **1,488 case-runs** where seven targets were 1,302 — 1,196 pass, 33
+diverges, 259 skip, and the 33 diverges are the same 33. The eleven together
+are **2,328 s** where §BM19.3 measured 2,067. `beam` grew the prim-table check
+and is 871 s.

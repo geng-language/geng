@@ -4947,13 +4947,45 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       Asked for the `erlang` link instead of the `js` one, 47 cases differ by
       1 to 68 more bindings, which is D222's four `@externPure` bodies. The
       gate is 202 s at `-j 4`.*
-- [ ] **`accept/console-write` runs on the BEAM** (§BM17.8 commit 4): 36
+- [x] **`accept/console-write` runs on the BEAM** (§BM17.8 commit 4): 36
       bindings, one extern, one string literal, and `main`'s first ending, as a
       `geng-beam` target in `run.py`.
+      *Built 2026-09-20 (`m2-beam.md` §BM19.4). `Geng.Beam.Erl` is the
+      mangling, `Geng.Beam.Emit` is Core to Erlang, `geng_prim.erl` is
+      `Core.Prim` on the BEAM with nothing inlined, and `Geng.Core.Prim` is the
+      179 names in `allPrims` order. The compiler changed in one place:
+      `Generate` demands a backend where it emits rather than before the build,
+      so a `beam` build can stop at a stage — and D320's gate still runs in
+      that process, so a JavaScript-only extern is refused by the compiler and
+      not by a list in the harness. **The measurement is that of 2,986 binding
+      refusals across the other 105 accept cases, not one is an expression
+      form**: every one is a primitive `geng_prim` does not implement yet, 151
+      of them distinct. Writing it found two things wrong in the runtime: two
+      primitives spelled camelCase where `Core.Prim` spells them snake_case,
+      and the empty record answered as `{}`, which is also what an empty
+      `Array` is, where §BM17.3 makes a record a map.*
+- [ ] **A top-level value recomputes on every reference** (§BM19.4, prototype
+      §3.7). `f/0` is the value and there is no tier 2: `core`'s
+      `Unicode.Tables` and `String.Ryu.Tables` are the values that make a
+      `persistent_term` memo matter, and §BM17.3 wants a program to measure
+      before one is written.
+- [ ] **No `-file` attribute on an emitted form** (§BM19.4). The prototype's
+      most reliable finding was six-for-six — every project threaded spans as
+      far as the printer and none shipped the attribute — and this has not
+      shipped it either. It is a line per top-level form, and it belongs with
+      the commit that makes a BEAM stack trace readable.
+- [ ] **A mutually recursive join group, and an `ELetRec` of non-functions,
+      are refused** (§BM19.4). Each is named in the backend's `cannot` list
+      rather than compiled wrongly. Lambda-lifting the group into module-level
+      functions is what would make the first work; nothing in the corpus has
+      asked.
 - [ ] **The 179 primitives, by group** (§BM17.8 commit 5): `IntOp` 59,
       `FloatOp` 28, `ConvOp` 31, `StrOp` 20, `BytesOp` 12, `ArrOp` 7,
-      `TransientOp` 7, `TaskOp` 14, `DebugLog` 1. A commit per group, measured
-      by the corpus's pass count and by the backend's "cannot emit" report.
+      `TransientOp` 7, `TaskOp` 14, `DebugLog` 1. Thirteen are implemented
+      (§BM19.4) and the corpus names the 151 the remaining 105 accept cases
+      want. A commit per group, in `geng_prim.erl` with its rows and in
+      `Geng.Beam.Prim`'s `implemented` list, measured by the corpus: a case
+      stops being a measured skip and starts passing, with no list to edit.
 - [ ] **`geng-beam` is the eleventh gate** when it passes the 106, and `geng
       make` drives it: `backendFor Target.Beam` stops being `Nothing` and
       becomes a handoff, with the front end — which is Geng — reading the stage

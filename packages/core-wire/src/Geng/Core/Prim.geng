@@ -1,0 +1,262 @@
+module Geng.Core.Prim exposing
+    ( count
+    , name
+    , names
+    )
+
+{-| The primitive table: what an `EPrim`'s `op` means (`docs/core.md` C13).
+
+`Core/Prim.hs`'s `allPrims` in the fork is this list, and a primitive's wire
+code is its index in it — `schema/geng/core/v7.proto` says so and says the list
+is append-only, because inserting into the middle renumbers everything after it
+and silently reinterprets every module ever serialized. So the order here is
+not a convenience: it *is* the meaning of the number on the wire.
+
+`Geng.Core.Wire` reads the code and holds it to [`count`](#count); nothing
+before the BEAM backend needed the name behind it. A backend does, because
+what it emits for `arr_get` and what it emits for `str_append` are different
+things.
+
+**How this is held to the fork's list.** Not by a golden file: by the corpus.
+`harness/beam.py` compiles `accept/prim-coverage` with `GENG_DUMP_PRIMS`, which
+makes the compiler write the primitives the linked program reaches, by name,
+from its own table — and compares that with the names the BEAM backend's walk
+answers for the same program, through this table. That case reaches every live
+primitive but the seven `core` declares nowhere reachable (D337), so **164** of
+these names are pinned to their exact codes by one comparison, and a name one
+row out of place is two disagreements rather than none. The rest are held by
+[`count`](#count) alone, which is what the wire's own refusal already enforces.
+
+@docs names, name, count
+
+-}
+
+import UInt32
+
+
+{-| The table, in code order. Read it beside `Core/Prim.hs`'s `allPrims`: the
+groups are that list's, in its order, with the comment naming the decision that
+appended each block after the first nine.
+-}
+names : Array String
+names =
+
+    -- `IntOp t p`, every signed/unsigned width, `add` through `ushr`; `shr` is signed only (A11) (0..)
+    [ "i32_add"
+    , "i32_sub"
+    , "i32_mul"
+    , "i32_neg"
+    , "i32_div"
+    , "i32_rem"
+    , "i32_eq"
+    , "i32_lt"
+    , "i32_and"
+    , "i32_or"
+    , "i32_xor"
+    , "i32_not"
+    , "i32_shl"
+    , "i32_shr"
+    , "i32_ushr"
+    , "i64_add"
+    , "i64_sub"
+    , "i64_mul"
+    , "i64_neg"
+    , "i64_div"
+    , "i64_rem"
+    , "i64_eq"
+    , "i64_lt"
+    , "i64_and"
+    , "i64_or"
+    , "i64_xor"
+    , "i64_not"
+    , "i64_shl"
+    , "i64_shr"
+    , "i64_ushr"
+    , "u32_add"
+    , "u32_sub"
+    , "u32_mul"
+    , "u32_neg"
+    , "u32_div"
+    , "u32_rem"
+    , "u32_eq"
+    , "u32_lt"
+    , "u32_and"
+    , "u32_or"
+    , "u32_xor"
+    , "u32_not"
+    , "u32_shl"
+    , "u32_ushr"
+    , "u64_add"
+    , "u64_sub"
+    , "u64_mul"
+    , "u64_neg"
+    , "u64_div"
+    , "u64_rem"
+    , "u64_eq"
+    , "u64_lt"
+    , "u64_and"
+    , "u64_or"
+    , "u64_xor"
+    , "u64_not"
+    , "u64_shl"
+    , "u64_ushr"
+
+    -- `FloatOp t p`, both widths, every operation (58..)
+    , "f64_add"
+    , "f64_sub"
+    , "f64_mul"
+    , "f64_div"
+    , "f64_neg"
+    , "f64_abs"
+    , "f64_sqrt"
+    , "f64_floor"
+    , "f64_ceil"
+    , "f64_trunc"
+    , "f64_eq"
+    , "f64_lt"
+    , "f64_isnan"
+    , "f64_isinf"
+    , "f32_add"
+    , "f32_sub"
+    , "f32_mul"
+    , "f32_div"
+    , "f32_neg"
+    , "f32_abs"
+    , "f32_sqrt"
+    , "f32_floor"
+    , "f32_ceil"
+    , "f32_trunc"
+    , "f32_eq"
+    , "f32_lt"
+    , "f32_isnan"
+    , "f32_isinf"
+
+    -- `ConvOp`, through `i32_to_char` (86..)
+    , "i32_to_i64"
+    , "u32_to_i64"
+    , "u32_to_u64"
+    , "i64_to_i32"
+    , "u64_to_u32"
+    , "i32_as_u32"
+    , "u32_as_i32"
+    , "i64_as_u64"
+    , "u64_as_i64"
+    , "i32_to_f64"
+    , "i64_to_f64"
+    , "u64_to_f64"
+    , "f64_to_i32_trunc"
+    , "f64_to_i64_trunc"
+    , "f32_to_f64"
+    , "f64_to_f32"
+    , "f64_bits"
+    , "f64_from_bits"
+    , "f32_bits"
+    , "f32_from_bits"
+    , "char_to_i32"
+    , "i32_to_char"
+
+    -- `StrOp`, through `utf8_valid` (108..)
+    , "str_length"
+    , "str_append"
+    , "str_slice"
+    , "str_eq"
+    , "str_cmp"
+    , "str_foldl"
+    , "str_foldr"
+    , "str_to_codepoints"
+    , "str_from_codepoints"
+    , "str_index_of"
+    , "str_to_utf8"
+    , "str_from_utf8"
+    , "str_utf8_valid"
+
+    -- `BytesOp`, through `bt_to_bytes` (121..)
+    , "bytes_length"
+    , "bytes_get_u8"
+    , "bytes_slice"
+    , "bytes_append"
+    , "bytes_eq"
+    , "bytes_cmp"
+    , "bytes_to_array"
+    , "bytes_from_array"
+    , "bt_new"
+    , "bt_set_u8"
+    , "bt_to_bytes"
+
+    -- `ArrOp`, all of it (132..)
+    , "arr_length"
+    , "arr_get"
+    , "arr_set"
+    , "arr_slice"
+    , "arr_append"
+    , "arr_insert"
+    , "arr_remove"
+
+    -- `TransientOp`, all of it (139..)
+    , "tr_new"
+    , "tr_from_array"
+    , "tr_push"
+    , "tr_set"
+    , "tr_get"
+    , "tr_length"
+    , "tr_to_array"
+
+    -- `TaskOp`, through `source_close` (146..)
+    , "task_succeed"
+    , "task_fail"
+    , "task_and_then"
+    , "task_on_error"
+    , "task_concurrent"
+    , "task_race"
+    , "task_bracket"
+    , "task_finally"
+    , "source_new"
+    , "source_next"
+    , "source_close"
+
+    -- `DebugLog` (157..)
+    , "debug_log"
+
+    -- appended by D206 and D210 (m1b-str-prim.md Z9) (158..)
+    , "str_end"
+    , "str_find"
+    , "str_find_last"
+    , "str_offset_to_index"
+    , "str_next"
+    , "str_prev"
+    , "str_char_at"
+    , "f64_from_decimal"
+
+    -- appended by D233 (m1b-bytes-prim.md BY12) (166..)
+    , "bt_set_bytes"
+
+    -- appended by D282 and D283 (m1b-source.md SO22.9) (167..)
+    , "task_map2"
+    , "task_spawn"
+    , "task_kill"
+
+    -- appended by D345 (m1b-extern.md H18.7) (170..)
+    , "i32_clz"
+
+    -- appended by D348 (m1b-narrow-int.md NI3) (171..)
+    , "i8_to_i32"
+    , "u8_to_i32"
+    , "i16_to_i32"
+    , "u16_to_i32"
+    , "i32_to_i8"
+    , "i32_to_u8"
+    , "i32_to_i16"
+    , "i32_to_u16"
+    ]
+
+
+{-| How many there are. `Geng.Core.Wire` refuses a code at or past this. -}
+count : Int
+count =
+    Array.length names
+
+
+{-| The name of a primitive code, or `Nothing` if there is no such primitive. -}
+name : UInt32 -> Maybe String
+name op =
+    Array.get (UInt32.toInt op) names

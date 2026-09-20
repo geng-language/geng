@@ -1,34 +1,43 @@
 module Main exposing (main)
 
-{-| The BEAM backend's driver, in Geng (`docs/m2-beam.md` §BM19.3).
+{-| The BEAM backend's driver, in Geng (`docs/m2-beam.md` §BM19.3, §BM19.4).
 
     node app IN [OUT] [--language=js|erlang]
+    node app IN --emit=DIR
 
 `IN` is a stage directory as `Core.Stage.write` leaves one: a `.corepb` per
 module and a `program.corepb` beside them (`m2-seam.md` §DS6.6). Every file is
 read with `Geng.Core.Wire` into `Geng.Core`, the externs are resolved for the
-extern language, and the roots the program file names are linked. What it
-writes is the link summary in `Core/Program.hs`'s own format, to `OUT` or to
-standard output — not Erlang, which is the commit after this one.
+extern language, and the roots the program file names are linked.
 
-The language is `erlang`, which is what a BEAM build links, and `js` is there
-so that the harness can compare this link with the compiler's own on the same
-program (§BM19.3). The two are *different programs* where an `@externPure` has
-a `js` row and a Geng body: JavaScript calls the row, and every other backend
-compiles the body (D222). `core` has four such declarations, and on 47 of the
-corpus's 131 cases they are why the BEAM's link has more bindings than
-JavaScript's.
+**Without `--emit` it reports.** The link summary in `Core/Program.hs`'s own
+format, so that it can be compared with what the compiler wrote for the same
+program, and then the primitives the program reaches, by name, so that
+`Geng.Core.Prim`'s table can be compared with `GENG_DUMP_PRIMS`. The language
+is `erlang`, which is what a BEAM build links, and `js` is there for those two
+comparisons. The two are *different programs* where an `@externPure` has a `js`
+row and a Geng body: JavaScript calls the row, and every other backend compiles
+the body (D222). `core` has four such declarations, and on 47 of the corpus's
+131 cases they are why the BEAM's link has more bindings than JavaScript's.
+
+**With `--emit` it is the backend.** One `.erl` per Geng module into `DIR`,
+plus `geng_main.erl`, which is what `erl -s geng_main main` enters. A program
+holding something this backend has no Erlang for is refused, by name and with
+the reason, and nothing is written — a half program that compiles is worse than
+one that does not.
 
 It is here rather than in `packages/beam` because a Geng package cannot also be
 an application, and because this is the harness's way of invoking the backend
 until `geng make` does (D382). `harness/core-pass/Main.geng` is here for the
 same reason.
+
 -}
 
 import Bytes exposing (Bytes)
 import Console
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
+import Geng.Beam.Emit as Emit
 import Geng.Beam.Link as Link
 import Geng.Core as Core
 import Geng.Core.Wire as Wire
@@ -78,15 +87,38 @@ start env =
 
                 else
                     Core.ExternErlang
+
+            into =
+                Array.mapAndKeepJust
+                    (\flag ->
+                        if String.startsWith "--emit=" flag then
+                            Just (String.dropFirst 7 flag)
+
+                        else
+                            Nothing
+                    )
+                    flags
         in
         when Array.get 0 positional is
             Just from ->
-                report fs language (Path.fromPosixString from)
-                    |> Task.andThen (write fs (Array.get 1 positional))
-                    |> Task.onError problem
+                let
+                    directory =
+                        Path.fromPosixString from
+                in
+                when Array.first into is
+                    Just found ->
+                        linked fs Core.ExternErlang directory
+                            |> Task.andThen (emit fs (Path.fromPosixString found))
+                            |> Task.onError problem
+
+                    Nothing ->
+                        linked fs language directory
+                            |> Task.map report
+                            |> Task.andThen (write fs (Array.get 1 positional))
+                            |> Task.onError problem
 
             Nothing ->
-                problem "usage: app IN [OUT] [--language=js|erlang]"
+                problem "usage: app IN [OUT] [--language=js|erlang] [--emit=DIR]"
 
 
 write : FileSystem.Permission -> Maybe String -> String -> Task String {}
@@ -101,9 +133,98 @@ write fs out text =
             Console.write text
 
 
-{-| The stage directory read, linked, and rendered. -}
-report : FileSystem.Permission -> Core.ExternLanguage -> Path -> Task String String
-report fs language directory =
+
+-- THE REPORT
+
+
+{-| The link, and then what the program asks of a backend. -}
+report : Link.Program -> String
+report program =
+    let
+        prims =
+            Emit.reached program
+    in
+    Link.render program
+        ++ "\nprims "
+        ++ String.fromInt (Array.length prims)
+        ++ "\n"
+        ++ Array.foldl (\name acc -> acc ++ "  " ++ name ++ "\n") "" prims
+
+
+
+-- THE BACKEND
+
+
+{-| The Erlang, written out, or a refusal naming every binding it has none for.
+
+The directory is cleared of `.erl` and `.beam` files first, for the reason
+`harness/core-pass` clears its own: one work directory serves every case a
+worker runs, and a module left from an earlier program would be compiled into
+this one.
+-}
+emit : FileSystem.Permission -> Path -> Link.Program -> Task String {}
+emit fs directory program =
+    let
+        out =
+            Emit.emit program
+    in
+    if Array.length out.cannot /= 0 then
+        Task.fail
+            ("the BEAM backend has no Erlang for "
+                ++ String.fromInt (Array.length out.cannot)
+                ++ " of this program's bindings:\n"
+                ++ Array.foldl
+                    (\c acc -> acc ++ "  " ++ c.name ++ ": " ++ c.why ++ "\n")
+                    ""
+                    out.cannot
+            )
+
+    else
+        FileSystem.makeDirectory fs { recursive = True } directory
+            |> Task.mapError FileSystem.errorToString
+            |> Task.andThen (\_ -> clear fs directory)
+            |> Task.andThen
+                (\_ ->
+                    out.files
+                        |> Array.map
+                            (\file ->
+                                FileSystem.writeFile fs
+                                    (Bytes.fromString file.text)
+                                    (Path.append (Path.fromPosixString (file.name ++ ".erl")) directory)
+                                    |> Task.mapError FileSystem.errorToString
+                            )
+                        |> Task.sequence
+                )
+            |> Task.map (\_ -> {})
+
+
+clear : FileSystem.Permission -> Path -> Task String {}
+clear fs directory =
+    FileSystem.listDirectory fs directory
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf (\name -> String.endsWith ".erl" name || String.endsWith ".beam" name)
+                    |> Array.map
+                        (\name ->
+                            FileSystem.remove fs
+                                { recursive = False }
+                                (Path.append (Path.fromPosixString name) directory)
+                                |> Task.mapError FileSystem.errorToString
+                        )
+                    |> Task.sequence
+            )
+        |> Task.map (\_ -> {})
+
+
+
+-- THE STAGE DIRECTORY, LINKED
+
+
+linked : FileSystem.Permission -> Core.ExternLanguage -> Path -> Task String Link.Program
+linked fs language directory =
     FileSystem.listDirectory fs directory
         |> Task.mapError FileSystem.errorToString
         |> Task.andThen
@@ -117,9 +238,9 @@ report fs language directory =
             )
         |> Task.andThen
             (\files ->
-                when linked language files is
-                    Ok text ->
-                        Task.succeed text
+                when link language files is
+                    Ok program ->
+                        Task.succeed program
 
                     Err problem ->
                         Task.fail problem
@@ -145,8 +266,8 @@ The roots come from the program file, which is what D378 put on the wire for
 exactly this: a stage outside the compiler can read every module of a build and
 otherwise not know what it was for.
 -}
-linked : Core.ExternLanguage -> Array File -> Result String String
-linked language files =
+link : Core.ExternLanguage -> Array File -> Result String Link.Program
+link language files =
     let
         modules =
             files
@@ -164,10 +285,7 @@ linked language files =
                     Err (programFile ++ ": a stage directory has one and this has none")
     in
     Result.map2
-        (\ms p ->
-            Link.render
-                (Link.link (Link.chooseExterns language False ms) (Array.map root p.roots))
-        )
+        (\ms p -> Link.link (Link.chooseExterns language False ms) (Array.map root p.roots))
         modules
         program
 

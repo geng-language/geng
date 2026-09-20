@@ -1,0 +1,1393 @@
+module Geng.Beam.Emit exposing
+    ( File
+    , Output
+    , emit
+    , reached
+    )
+
+{-| Core to Erlang (`docs/m2-beam.md` §BM17.3, §BM19.4).
+
+What comes in is [`Geng.Beam.Link.Program`](Geng-Beam-Link#Program) — the
+reachable bindings, the externs the target serves, and the data declarations —
+and what goes out is one `.erl` file per Geng module, plus `geng_main.erl`,
+which is the module `erl -s` enters.
+
+**The representations are §BM17.3's, and they are not decided here.** A record
+is a map keyed by its fields' own atoms; a constructor is a tuple headed by its
+name as an atom, and a bare atom when it has no fields, which makes a `Bool`
+Erlang's own `true` and `false`; an `Array` is a flat tuple; a `String` is a
+UTF-8 binary; a `Char` is its codepoint. What this module decides is how an
+expression is written down.
+
+**Three things about the Erlang.** It is emitted as text rather than built as a
+syntax tree and printed, because almost every node is a function call or a
+literal: the only syntax with any precedence in it is `begin … end`, `case`,
+`fun` and a map update, and each of those is written with its own delimiters.
+Every BIF is written fully qualified — `erlang:element/2`, not `element/2` —
+because the preamble carries `no_auto_import`, which removes *every*
+auto-import and not only the colliding ones. And every local variable is named
+for where it stands in the tree rather than for a counter: Erlang variables are
+single-assignment and function-scoped, so two sibling `let`s that chose the
+same name would be a rebinding, and a path is unique with no state to thread.
+
+**The calling convention is the JavaScript backend's, argument for argument.**
+A binding whose body is a lambda of *n* parameters is `f/n`, holding the body,
+and `f/0`, answering the curried chain of `fun/1`s that C3 says a function
+*value* is. A call to a known global with at least its arity's worth of
+arguments is a direct call to `f/n` and the rest applied one at a time;
+anything else goes through `f/0`. Arity is the outermost `ELam`'s parameter
+count and nothing else — a binding that still carries a witness lambda has no
+arity and is called as a value — which is `Generate/CoreJS.hs`'s rule exactly,
+so that the two backends make the same program out of the same Core.
+
+@docs Output, File, emit
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Beam.Erl as Erl
+import Geng.Beam.Link as Link
+import Geng.Beam.Prim as Prim
+import Geng.Core as Core
+import Float32
+import Geng.Core.Prim as CorePrim
+import Set exposing (Set)
+
+
+{-| One emitted file: the Erlang module's name, without the extension, and its
+source.
+-}
+type alias File =
+    { name : String
+    , text : String
+    }
+
+
+{-| What came out, and what did not.
+
+`cannot` is the list this backend shortens as it grows: a binding it has no
+Erlang for is named here with the reason, and the file it would have gone in is
+emitted without it, so that the rest can still be compiled and read. A program
+whose `cannot` is not empty is one the target cannot run, and `harness/run.py`
+is told so rather than being handed a half program.
+-}
+type alias Output =
+    { files : Array File
+    , cannot : Array { name : String, why : String }
+    }
+
+
+
+-- THE PROGRAM
+
+
+emit : Link.Program -> Output
+emit program =
+    let
+        ctx =
+            context program
+
+        homes =
+            program.bindings
+                |> Array.map (\b -> b.name.home)
+                |> Array.prepend (Array.map (\e -> e.home) program.externs)
+                |> distinctHomes
+
+        emitted =
+            Array.map (module_ ctx program) homes
+    in
+    { files =
+        Array.map (\m -> m.file) emitted
+            |> Array.pushLast (mainFile program)
+    , cannot = Array.foldl (\m acc -> acc ++ m.cannot) [] emitted
+    }
+
+
+{-| `geng_main`, which is what `erl -s geng_main main` enters.
+
+`geng_rt:run_main/1` answers a status and does not halt, because the process
+that hosts the tree is not always the one that owns the node (§E18.7); here it
+is, so this halts with what it answered.
+-}
+mainFile : Link.Program -> File
+mainFile program =
+    { name = "geng_main"
+    , text =
+        preamble "geng_main" [ "main/0" ]
+            ++ "main() ->\n    erlang:halt("
+            ++ (when Array.first program.mains is
+                    Just found ->
+                        "geng_rt:run_main("
+                            ++ Erl.moduleAtom found.home
+                            ++ ":"
+                            ++ Erl.atom "main"
+                            ++ "())"
+
+                    Nothing ->
+                        -- A program with no `main` is not a program a runtime
+                        -- can enter. `Core.Program` allows the shape, so this
+                        -- says so rather than emitting a file that will not
+                        -- compile.
+                        "erlang:error({geng_crash, no_main})"
+               )
+            ++ ").\n"
+    }
+
+
+distinctHomes : Array Core.ModuleName -> Array Core.ModuleName
+distinctHomes homes =
+    homes
+        |> Array.foldl
+            (\home acc ->
+                if Array.member (Erl.moduleAtom home) acc.seen then
+                    acc
+
+                else
+                    { seen = Array.pushLast (Erl.moduleAtom home) acc.seen
+                    , kept = Array.pushLast home acc.kept
+                    }
+            )
+            { seen = [], kept = [] }
+        |> .kept
+
+
+
+-- WHICH PRIMITIVES A PROGRAM REACHES
+
+
+{-| The primitives the linked program's bindings name, by the table's name for
+them, sorted.
+
+This is what a backend has to implement for one program, and it is also how
+`Geng.Core.Prim`'s 179 names are held to the fork's `allPrims`: the compiler
+writes the same list from its own table under `GENG_DUMP_PRIMS`, and
+`harness/beam.py` compares the two on `accept/prim-coverage`, which reaches
+every live primitive but the seven `core` declares nowhere reachable. So one
+comparison pins 164 names to their exact codes, and a name that had drifted one
+row would be two disagreements rather than none.
+-}
+reached : Link.Program -> Array String
+reached program =
+    program.bindings
+        |> Array.foldl (\b acc -> primsIn b.bind.value acc) Set.empty
+        |> Set.toArray
+        |> Array.mapAndKeepJust CorePrim.name
+        |> Array.sort
+
+
+primsIn : Core.Expr -> Set UInt32 -> Set UInt32
+primsIn e found =
+    let
+        each =
+            Array.foldl primsIn
+
+        binds =
+            Array.foldl (\b acc -> primsIn b.value acc)
+    in
+    when e.node is
+        Core.EPrim p ->
+            each (Set.set p.op found) p.args
+
+        Core.EVar _ ->
+            found
+
+        Core.EGlobal _ ->
+            found
+
+        Core.ELit _ ->
+            found
+
+        Core.ELam l ->
+            primsIn l.body found
+
+        Core.EApp a ->
+            each (primsIn a.fn found) a.args
+
+        Core.ELet l ->
+            primsIn l.body (binds found l.binds)
+
+        Core.ELetRec l ->
+            primsIn l.body (binds found l.binds)
+
+        Core.ECase c ->
+            Array.foldl (\alt acc -> primsIn alt.body acc)
+                (when c.fallback is
+                    Just f ->
+                        primsIn f (primsIn c.scrutinee found)
+
+                    Nothing ->
+                        primsIn c.scrutinee found
+                )
+                c.alts
+
+        Core.ECtor c ->
+            each found c.args
+
+        Core.ERecord r ->
+            Array.foldl (\f acc -> primsIn f.value acc) found r.fields
+
+        Core.EUpdate u ->
+            Array.foldl (\f acc -> primsIn f.value acc) (primsIn u.base found) u.fields
+
+        Core.EAccess a ->
+            primsIn a.base found
+
+        Core.EArray a ->
+            each found a.items
+
+        Core.EJoin j ->
+            primsIn j.body (binds found j.binds)
+
+        Core.EJump j ->
+            each found j.args
+
+        Core.ETyLam t ->
+            primsIn t.body found
+
+        Core.ETyApp t ->
+            primsIn t.fn found
+
+        Core.EWitLam w ->
+            primsIn w.body found
+
+        Core.EWitApp w ->
+            each (primsIn w.fn found) w.args
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    primsIn todo.message found
+
+                _ ->
+                    found
+
+
+
+-- CONTEXT
+
+
+{-| What an expression needs to know about the rest of the program: how many
+arguments a global takes, and which globals are externs rather than bindings.
+-}
+type alias Ctx =
+    { arity : Dict Link.Key Int
+    , externs : Dict Link.Key Ext
+    }
+
+
+type alias Ext =
+    { home : Core.ModuleName
+    , name : String
+    , module_ : String
+    , fn : String
+    , args : Array Core.Type
+    , type_ : Core.Type
+    , pure : Bool
+    }
+
+
+context : Link.Program -> Ctx
+context program =
+    let
+        fromBindings =
+            Array.foldl
+                (\b acc ->
+                    when b.bind.value.node is
+                        Core.ELam l ->
+                            Dict.set (Link.key b.name) (Array.length l.binders) acc
+
+                        _ ->
+                            acc
+                )
+                Dict.empty
+                program.bindings
+
+        externs =
+            Array.foldl
+                (\e acc ->
+                    when erlangRow e.extern is
+                        Just row ->
+                            Dict.set
+                                (Link.key { home = e.home, name = e.extern.binder.name })
+                                { home = e.home
+                                , name = e.extern.binder.name
+                                , module_ = row.module_
+                                , fn = row.fn
+                                , args = arguments e.extern.binder.type_
+                                , type_ = e.extern.binder.type_
+                                , pure = e.extern.pure
+                                }
+                                acc
+
+                        Nothing ->
+                            acc
+                )
+                Dict.empty
+                program.externs
+    in
+    { arity =
+        Dict.foldl
+            (\name ext acc -> Dict.set name (Array.length ext.args) acc)
+            fromBindings
+            externs
+    , externs = externs
+    }
+
+
+{-| The `erlang` row of an `@extern`: its module and its function (F1, D387).
+-}
+erlangRow : Core.Extern -> Maybe { module_ : String, fn : String }
+erlangRow ext =
+    ext.impls
+        |> Array.findFirst (\impl -> impl.language == Core.ExternErlang)
+        |> Maybe.andThen
+            (\found ->
+                when { m = Array.get 0 found.value.names, f = Array.get 1 found.value.names } is
+                    { m = Just m, f = Just f } ->
+                        Just { module_ = m, fn = f }
+
+                    _ ->
+                        Nothing
+            )
+
+
+{-| An extern's declared arguments, which is what its Erlang arity is counted
+from (`Core.Extern.arity`): the type's own, not a lambda's, because an extern
+has no body to take binders off.
+-}
+arguments : Core.Type -> Array Core.Type
+arguments type_ =
+    when type_ is
+        Core.TForall f ->
+            arguments f.body
+
+        Core.TFun f ->
+            f.args
+
+        _ ->
+            []
+
+
+
+-- A MODULE
+
+
+module_ : Ctx -> Link.Program -> Core.ModuleName -> { file : File, cannot : Array { name : String, why : String } }
+module_ ctx program home =
+    let
+        name =
+            Erl.moduleAtom home
+
+        bindings =
+            program.bindings
+                |> Array.keepIf (\b -> Erl.moduleAtom b.name.home == name)
+                |> Array.map (\b -> { name = b.name.name, result = definition ctx b.bind })
+
+        externs =
+            program.externs
+                |> Array.keepIf (\e -> Erl.moduleAtom e.home == name)
+                |> Array.map
+                    (\e ->
+                        { name = e.extern.binder.name
+                        , result =
+                            when Dict.get (Link.key { home = e.home, name = e.extern.binder.name }) ctx.externs is
+                                Just ext ->
+                                    externDefinition ext
+
+                                Nothing ->
+                                    Err "no erlang row, and the linker kept it as an extern"
+                        }
+                    )
+
+        all =
+            bindings ++ externs
+
+        good =
+            Array.mapAndKeepJust
+                (\d ->
+                    when d.result is
+                        Ok fns ->
+                            Just { name = d.name, fns = fns }
+
+                        Err _ ->
+                            Nothing
+                )
+                all
+    in
+    { file =
+        { name = name
+        , text =
+            preamble name (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.spec) d.fns) [] good)
+                ++ String.join "\n" (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.text) d.fns) [] good)
+        }
+    , cannot =
+        Array.mapAndKeepJust
+            (\d ->
+                when d.result is
+                    Err why ->
+                        Just { name = home.package ++ ":" ++ home.module_ ++ "." ++ d.name, why = why }
+
+                    Ok _ ->
+                        Nothing
+            )
+            all
+    }
+
+
+{-| Every emitted module opens with the same four lines.
+
+`no_auto_import` is one line and removes the whole question of a Geng module
+defining `length`, `map`, `size`, `round`, `abs` or `element`. It removes every
+auto-import and not only the colliding ones, which is why every BIF below is
+written `erlang:…`. The `nowarn_*` set is what lets the gate compile with
+`+warnings_as_errors` and have that mean something: a warning `erlc` still
+gives about generated code is then a defect in this module.
+-}
+preamble : String -> Array String -> String
+preamble name exports =
+    "-module("
+        ++ name
+        ++ ").\n"
+        ++ "-compile([no_auto_import]).\n"
+        ++ "-compile([nowarn_unused_vars, nowarn_shadow_vars, nowarn_unused_function]).\n"
+        ++ "-export(["
+        ++ String.join ", " exports
+        ++ "]).\n\n"
+
+
+
+-- A DEFINITION
+
+
+type alias Fn =
+    { spec : String
+    , text : String
+    }
+
+
+{-| A top-level binding: the direct entry that holds the body, and the value
+entry that answers the curried chain (§3.6 of the prototype, §BM17.3).
+
+`f/0` and `f/n` cannot collide, because Erlang keys a function on its name
+*and* its arity, so nothing is renamed and both are the name Core gave.
+
+**What is not here is §3.7's tiering.** `f/0` recomputes its value on every
+reference. Geng is pure, so that is a cost and not a wrong answer, and the
+tier that matters — a `persistent_term` memo for `core`'s `Unicode.Tables` and
+`String.Ryu.Tables` — wants a program to measure before it is written
+(§BM17.3).
+-}
+definition : Ctx -> Core.Bind -> Result String (Array Fn)
+definition ctx bind =
+    let
+        name =
+            Erl.atom bind.binder.name
+    in
+    when bind.value.node is
+        Core.ELam l ->
+            let
+                params =
+                    Array.indexedMap (\i b -> Erl.var ("a" ++ String.fromInt i) b.name) l.binders
+
+                env =
+                    { vars =
+                        Array.indexedMap (\i b -> { key = b.name, value = Erl.var ("a" ++ String.fromInt i) b.name }) l.binders
+                            |> Array.foldl (\pair acc -> Dict.set pair.key pair.value acc) Dict.empty
+                    , joins = Dict.empty
+                    , path = ""
+                    }
+            in
+            expr ctx env l.body
+                |> Result.map
+                    (\body ->
+                        [ { spec = name ++ "/" ++ String.fromInt (Array.length params)
+                          , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
+                          }
+                        , { spec = name ++ "/0"
+                          , text = name ++ "() ->\n    " ++ curried name (Array.length params) ++ ".\n"
+                          }
+                        ]
+                    )
+
+        _ ->
+            expr ctx emptyEnv bind.value
+                |> Result.map
+                    (\body ->
+                        [ { spec = name ++ "/0"
+                          , text = name ++ "() ->\n    " ++ body ++ ".\n"
+                          }
+                        ]
+                    )
+
+
+emptyEnv : Env
+emptyEnv =
+    { vars = Dict.empty, joins = Dict.empty, path = "" }
+
+
+{-| `f/0`: the curried chain that ends in a direct call to `f/n`. An arity of
+one degrades to a reference rather than a lambda, which is the same function
+and one less closure.
+-}
+curried : String -> Int -> String
+curried name count =
+    if count == 1 then
+        "fun " ++ name ++ "/1"
+
+    else
+        let
+            args =
+                Array.initialize count 0 (\i -> "C" ++ String.fromInt i)
+        in
+        Array.foldr (\arg acc -> "fun(" ++ arg ++ ") -> " ++ acc ++ " end")
+            (name ++ "(" ++ String.join ", " args ++ ")")
+            args
+
+
+
+-- AN EXTERN
+
+
+{-| An `@extern` with an `erlang` row, wrapped so that D387's convention meets
+the scheduler's.
+
+A `Task` extern is a start function: its Erlang arity is its Geng arguments
+then a `Succeed` and a `Fail`, and it answers a cancel `fun/0` or `none`.
+`geng_rt:extern/2` is where the once-only guard lives, because that guard is
+the same three lines for every extern there will ever be and because a second
+completion may arrive on any process.
+
+An `@externPure` is its arguments and answers the value.
+-}
+externDefinition : Ext -> Result String (Array Fn)
+externDefinition ext =
+    let
+        name =
+            Erl.atom ext.name
+
+        count =
+            Array.length ext.args
+
+        params =
+            Array.indexedMap (\i _ -> Erl.var ("a" ++ String.fromInt i) "x") ext.args
+
+        label =
+            Erl.binary (ext.home.package ++ ":" ++ ext.home.module_ ++ "." ++ ext.name)
+
+        marshalled =
+            Array.map2 (\type_ param -> outbound type_ param) ext.args params
+    in
+    collect marshalled
+        |> Result.map
+            (\out ->
+                let
+                    body =
+                        if ext.pure then
+                            ext.module_ ++ ":" ++ Erl.atom ext.fn ++ "(" ++ String.join ", " out ++ ")"
+
+                        else
+                            "geng_rt:extern("
+                                ++ label
+                                ++ ", fun(Succeed, Fail) -> "
+                                ++ ext.module_
+                                ++ ":"
+                                ++ Erl.atom ext.fn
+                                ++ "("
+                                ++ String.join ", " (out ++ [ inboundSucceed ext, "Fail" ])
+                                ++ ") end)"
+                in
+                if count == 0 then
+                    [ { spec = name ++ "/0"
+                      , text = name ++ "() ->\n    " ++ body ++ ".\n"
+                      }
+                    ]
+
+                else
+                    [ { spec = name ++ "/" ++ String.fromInt count
+                      , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
+                      }
+                    , { spec = name ++ "/0"
+                      , text = name ++ "() ->\n    " ++ curried name count ++ ".\n"
+                      }
+                    ]
+            )
+
+
+{-| D203: an extern whose success type is the empty record succeeds with the
+empty record, whatever the implementation handed back.
+
+It is the one inbound check this backend makes, and it is the one that costs
+nothing to make: `Console.write`'s implementation calls `Succeed` with
+something because it has to call it with something, and what Geng gets is the
+value its type says. JavaScript's wrapper does the same substitution for the
+same reason. The scalar checks beside it there — `_Extern_Int`'s `| 0`,
+`_Extern_String`'s well-formedness test — are about what a host language can
+hand back that Geng's types do not allow, and what Erlang can hand back is a
+question for the commit that has externs with scalar results to hand to.
+-}
+inboundSucceed : Ext -> String
+inboundSucceed ext =
+    if isUnit (Maybe.withDefault (Core.TVar "?") (okType ext.type_)) then
+        "fun(_) -> Succeed(#{}) end"
+
+    else
+        "Succeed"
+
+
+{-| The `ok` of an extern's `Task err ok`, past its arguments. -}
+okType : Core.Type -> Maybe Core.Type
+okType type_ =
+    when type_ is
+        Core.TForall f ->
+            okType f.body
+
+        Core.TFun f ->
+            okType f.result
+
+        Core.TCon c ->
+            Array.get 1 c.args
+
+        _ ->
+            Nothing
+
+
+isUnit : Core.Type -> Bool
+isUnit type_ =
+    when type_ is
+        Core.TRecord r ->
+            Array.length r.fields == 0 && r.row == Nothing
+
+        _ ->
+            False
+
+
+{-| An argument on its way out to the host (D387, D194, F4).
+
+A `Source` crosses as F4's handle and never as the source itself. A function
+crosses as a plain n-ary `fun`: a Geng *value* is curried (C3), and an argument
+the wrapper marshals is not. Everything else is the value, because the two
+runtimes hold it the same way.
+-}
+outbound : Core.Type -> String -> Result String String
+outbound type_ value =
+    when type_ is
+        Core.TFun f ->
+            let
+                args =
+                    Array.indexedMap (\i _ -> "H" ++ String.fromInt i) f.args
+            in
+            Ok
+                ("fun("
+                    ++ String.join ", " args
+                    ++ ") -> "
+                    ++ Array.foldl (\arg acc -> "(" ++ acc ++ ")(" ++ arg ++ ")") value args
+                    ++ " end"
+                )
+
+        Core.TCon c ->
+            if c.name.home.package == "core" && c.name.home.module_ == "Source" && c.name.name == "Source" then
+                Ok ("geng_rt:source_handle(" ++ value ++ ")")
+
+            else
+                Ok value
+
+        _ ->
+            Ok value
+
+
+
+-- EXPRESSIONS
+
+
+type alias Env =
+    { vars : Dict String String
+    , joins : Dict String String
+    , path : String
+    }
+
+
+down : String -> Env -> Env
+down step env =
+    { env | path = env.path ++ step }
+
+
+expr : Ctx -> Env -> Core.Expr -> Result String String
+expr ctx env e =
+    when e.node is
+        Core.EVar name ->
+            when Dict.get name env.vars is
+                Just found ->
+                    Ok found
+
+                Nothing ->
+                    Err ("a local `" ++ name ++ "` that nothing binds")
+
+        Core.EGlobal q ->
+            Ok (globalValue ctx q)
+
+        Core.ELit lit ->
+            literal lit
+
+        Core.ELam l ->
+            lambda ctx env l.binders l.body
+
+        Core.EWitLam l ->
+            -- R1: a witness is a record, so abstracting over one is a function
+            -- and applying one is a call. The nodes are separate only because
+            -- specialization erases exactly them.
+            lambda ctx env l.binders l.body
+
+        Core.ETyLam l ->
+            expr ctx env l.body
+
+        Core.EApp _ ->
+            application ctx env e
+
+        Core.EWitApp _ ->
+            application ctx env e
+
+        Core.ETyApp _ ->
+            application ctx env e
+
+        Core.ELet l ->
+            letBlock ctx env l.binds l.body
+
+        Core.ELetRec l ->
+            letRec ctx env l.binds l.body
+
+        Core.ECase c ->
+            caseOf ctx env c.scrutinee c.alts c.fallback
+
+        Core.ECtor c ->
+            collect (Array.indexedMap (\i arg -> expr ctx (down ("t" ++ String.fromInt i) env) arg) c.args)
+                |> Result.map
+                    (\args ->
+                        if Array.length args == 0 then
+                            Erl.ctorAtom c.name.name
+
+                        else
+                            "{" ++ String.join ", " (Array.pushFirst (Erl.ctorAtom c.name.name) args) ++ "}"
+                    )
+
+        Core.ERecord r ->
+            collect (Array.indexedMap (\i f -> Result.map (\v -> Erl.atom f.field ++ " => " ++ v) (expr ctx (down ("r" ++ String.fromInt i) env) f.value)) r.fields)
+                |> Result.map (\fields -> "#{" ++ String.join ", " fields ++ "}")
+
+        Core.EUpdate u ->
+            Result.map2
+                (\base fields -> "(" ++ base ++ ")#{" ++ String.join ", " fields ++ "}")
+                (expr ctx (down "ub" env) u.base)
+                (collect (Array.indexedMap (\i f -> Result.map (\v -> Erl.atom f.field ++ " := " ++ v) (expr ctx (down ("u" ++ String.fromInt i) env) f.value)) u.fields))
+
+        Core.EAccess a ->
+            expr ctx (down "g" env) a.base
+                |> Result.map (\base -> "maps:get(" ++ Erl.atom a.field ++ ", " ++ base ++ ")")
+
+        Core.EArray a ->
+            collect (Array.indexedMap (\i item -> expr ctx (down ("v" ++ String.fromInt i) env) item) a.items)
+                |> Result.map (\items -> "{" ++ String.join ", " items ++ "}")
+
+        Core.EPrim p ->
+            collect (Array.indexedMap (\i arg -> expr ctx (down ("p" ++ String.fromInt i) env) arg) p.args)
+                |> Result.andThen (\args -> Prim.call p.op args)
+
+        Core.EJoin j ->
+            joinBlock ctx env j.binds j.body
+
+        Core.EJump j ->
+            when Dict.get j.join env.joins is
+                Just target ->
+                    collect (Array.indexedMap (\i arg -> expr ctx (down ("j" ++ String.fromInt i) env) arg) j.args)
+                        |> Result.map (\args -> target ++ "(" ++ String.join ", " args ++ ")")
+
+                Nothing ->
+                    Err ("a jump to `" ++ j.join ++ "`, which is not a join point in scope")
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    expr ctx (down "k" env) todo.message
+                        |> Result.map
+                            (\message ->
+                                "erlang:error({geng_todo, " ++ Erl.binary todo.todo ++ ", " ++ message ++ "})"
+                            )
+
+                Core.IncompleteMatch ->
+                    Ok "erlang:error({geng_crash, incomplete_match})"
+
+                Core.StackExhausted ->
+                    Ok "erlang:error({geng_crash, stack_exhausted})"
+
+                Core.Unreachable ->
+                    Ok "erlang:error({geng_crash, unreachable})"
+
+
+{-| A function *value*: the curried chain of `fun/1`s C3 says one is. -}
+lambda : Ctx -> Env -> Array Core.Binder -> Core.Expr -> Result String String
+lambda ctx env binders body =
+    let
+        named =
+            Array.indexedMap
+                (\i b -> { core = b.name, erl = Erl.var (env.path ++ "f" ++ String.fromInt i) b.name })
+                binders
+
+        inner =
+            { env
+                | vars = Array.foldl (\n acc -> Dict.set n.core n.erl acc) env.vars named
+                , path = env.path ++ "f"
+            }
+    in
+    expr ctx inner body
+        |> Result.map
+            (\text ->
+                Array.foldr (\n acc -> "fun(" ++ n.erl ++ ") -> " ++ acc ++ " end") text named
+            )
+
+
+{-| A call, with every `EApp`, `EWitApp` and `ETyApp` layer peeled off first.
+
+Core writes `f @t d x` as three nested nodes, and emitting them as three
+applications would curry a call that has all its arguments. The spine is what
+the JavaScript backend gets for free from `call` recursing on the head.
+-}
+application : Ctx -> Env -> Core.Expr -> Result String String
+application ctx env e =
+    let
+        sp =
+            spine e
+
+        args =
+            Array.indexedMap (\i arg -> expr ctx (down ("x" ++ String.fromInt i) env) arg) sp.args
+    in
+    collect args
+        |> Result.andThen
+            (\out ->
+                when sp.head.node is
+                    Core.EGlobal q ->
+                        let
+                            wanted =
+                                Maybe.withDefault 0 (Dict.get (Link.key q) ctx.arity)
+                        in
+                        if wanted > 0 && Array.length out >= wanted then
+                            Ok
+                                (applyOne
+                                    (globalCall ctx q (Array.takeFirst wanted out))
+                                    (Array.dropFirst wanted out)
+                                )
+
+                        else
+                            Ok (applyOne (globalValue ctx q) out)
+
+                    _ ->
+                        expr ctx (down "h" env) sp.head
+                            |> Result.map (\head -> applyOne head out)
+            )
+
+
+applyOne : String -> Array String -> String
+applyOne head args =
+    Array.foldl (\arg acc -> "(" ++ acc ++ ")(" ++ arg ++ ")") head args
+
+
+globalCall : Ctx -> Core.QualName -> Array String -> String
+globalCall _ q args =
+    Erl.moduleAtom q.home ++ ":" ++ Erl.atom q.name ++ "(" ++ String.join ", " args ++ ")"
+
+
+globalValue : Ctx -> Core.QualName -> String
+globalValue ctx q =
+    globalCall ctx q []
+
+
+type alias Spine =
+    { head : Core.Expr
+    , args : Array Core.Expr
+    }
+
+
+spine : Core.Expr -> Spine
+spine e =
+    when e.node is
+        Core.EApp a ->
+            let
+                inner =
+                    spine a.fn
+            in
+            { inner | args = inner.args ++ a.args }
+
+        Core.EWitApp a ->
+            let
+                inner =
+                    spine a.fn
+            in
+            { inner | args = inner.args ++ a.args }
+
+        Core.ETyApp a ->
+            spine a.fn
+
+        _ ->
+            { head = e, args = [] }
+
+
+{-| `let` is a `begin … end` with one match per bind. The binds are sequential:
+each one's value is emitted in the scope before it, which is what `ELet` means
+and what makes `ELetRec` a different node.
+-}
+letBlock : Ctx -> Env -> Array Core.Bind -> Core.Expr -> Result String String
+letBlock ctx env binds body =
+    Array.indexedFoldl
+        (\i bind acc ->
+            Result.andThen
+                (\state ->
+                    let
+                        step =
+                            "l" ++ String.fromInt i
+
+                        name =
+                            Erl.var (env.path ++ step) bind.binder.name
+                    in
+                    expr ctx (down step state.env) bind.value
+                        |> Result.map
+                            (\value ->
+                                { env = { state.env | vars = Dict.set bind.binder.name name state.env.vars }
+                                , stmts = Array.pushLast (name ++ " = " ++ value) state.stmts
+                                }
+                            )
+                )
+                acc
+        )
+        (Ok { env = env, stmts = [] })
+        binds
+        |> Result.andThen
+            (\state ->
+                expr ctx (down "lb" state.env) body
+                    |> Result.map (\text -> "begin " ++ String.join ", " (Array.pushLast text state.stmts) ++ " end")
+            )
+
+
+{-| A recursive group of local bindings.
+
+Every member has to be a function, which is what the frontend's rejection of
+value cycles leaves, and each is a *named* `fun` so that it can call itself:
+JavaScript gets this for free from `var` hoisting and Erlang does not.
+-}
+letRec : Ctx -> Env -> Array Core.Bind -> Core.Expr -> Result String String
+letRec ctx env binds body =
+    let
+        named =
+            Array.indexedMap
+                (\i bind ->
+                    { core = bind.binder.name
+                    , erl = Erl.var (env.path ++ "n" ++ String.fromInt i) bind.binder.name
+                    , step = "n" ++ String.fromInt i
+                    , value = bind.value
+                    }
+                )
+                binds
+
+        scope =
+            { env | vars = Array.foldl (\n acc -> Dict.set n.core n.erl acc) env.vars named }
+    in
+    collect
+        (Array.indexedMap
+            (\index n ->
+                when n.value.node is
+                    Core.ELam l ->
+                        -- Inside a member's own body its name is the *named*
+                        -- fun's, so that it can call itself; a member declared
+                        -- after it names a variable that is not bound yet, and
+                        -- `EVar` refuses it here rather than letting `erlc`
+                        -- say so about a generated name. A group that is
+                        -- genuinely mutual wants the same lambda lifting a
+                        -- mutual join group does (§BM19.4).
+                        lambda ctx
+                            { scope
+                                | path = scope.path ++ n.step
+                                , vars =
+                                    Array.foldl (\m acc -> Dict.remove m.core acc)
+                                        (Dict.set n.core (n.erl ++ "S") scope.vars)
+                                        (Array.dropFirst (index + 1) named)
+                            }
+                            l.binders
+                            l.body
+                            |> Result.map (\text -> n.erl ++ " = " ++ named_ n.erl text)
+
+                    _ ->
+                        Err
+                            ("a recursive local `"
+                                ++ n.core
+                                ++ "` whose value is not a function, which Erlang has no cell for"
+                            )
+            )
+            named
+        )
+        |> Result.andThen
+            (\stmts ->
+                expr ctx (down "nb" scope) body
+                    |> Result.map (\text -> "begin " ++ String.join ", " (Array.pushLast text stmts) ++ " end")
+            )
+
+
+{-| `fun(X) -> … end` with a name on it, so the body can reach itself. -}
+named_ : String -> String -> String
+named_ name text =
+    if String.startsWith "fun(" text then
+        "fun " ++ name ++ "S" ++ String.dropFirst 3 text
+
+    else
+        text
+
+
+caseOf : Ctx -> Env -> Core.Expr -> Array Core.Alt -> Maybe Core.Expr -> Result String String
+caseOf ctx env scrutinee alts fallback =
+    let
+        clauses =
+            Array.indexedMap
+                (\i alt ->
+                    let
+                        step =
+                            "c" ++ String.fromInt i
+
+                        p =
+                            pattern (down step env) (env.path ++ step) alt.pattern
+                    in
+                    p
+                        |> Result.andThen
+                            (\pat ->
+                                expr ctx (down (step ++ "b") pat.env) alt.body
+                                    |> Result.map
+                                        (\body ->
+                                            "        "
+                                                ++ pat.text
+                                                ++ guardsOf pat.guards
+                                                ++ " ->\n            "
+                                                ++ withBinds pat.binds body
+                                        )
+                            )
+                )
+                alts
+
+        tail =
+            when fallback is
+                Just f ->
+                    expr ctx (down "cf" env) f
+                        |> Result.map (\body -> [ "        _ ->\n            " ++ body ])
+
+                Nothing ->
+                    Ok []
+    in
+    Result.map3
+        (\head body rest ->
+            "case "
+                ++ head
+                ++ " of\n"
+                ++ String.join ";\n" (body ++ rest)
+                ++ "\n    end"
+        )
+        (expr ctx (down "cs" env) scrutinee)
+        (collect clauses)
+        tail
+
+
+guardsOf : Array String -> String
+guardsOf guards =
+    if Array.length guards == 0 then
+        ""
+
+    else
+        " when " ++ String.join ", " guards
+
+
+withBinds : Array String -> String -> String
+withBinds binds body =
+    if Array.length binds == 0 then
+        body
+
+    else
+        "begin " ++ String.join ", " (Array.pushLast body binds) ++ " end"
+
+
+{-| A join point is a local function and a jump is a call to it, which is the
+whole of it on a runtime that has tail calls. `Generate/CoreJS.hs` needs two
+labels and a `while (true)` for the same node, because JavaScript has no
+`goto` and no tail call.
+-}
+joinBlock : Ctx -> Env -> Array Core.Bind -> Core.Expr -> Result String String
+joinBlock ctx env binds body =
+    let
+        named =
+            Array.indexedMap
+                (\i bind ->
+                    { core = bind.binder.name
+                    , erl = Erl.var (env.path ++ "j" ++ String.fromInt i) bind.binder.name
+                    , step = "j" ++ String.fromInt i
+                    , value = bind.value
+                    }
+                )
+                binds
+
+        scope =
+            { env | joins = Array.foldl (\n acc -> Dict.set n.core n.erl acc) env.joins named }
+    in
+    collect
+        (Array.indexedMap
+            (\index n ->
+                let
+                    split =
+                        when n.value.node is
+                            Core.ELam l ->
+                                { binders = l.binders, body = l.body }
+
+                            _ ->
+                                { binders = [], body = n.value }
+
+                    -- Inside a join's own body its name is the *named*
+                    -- fun's, so that a jump to itself is a call it can make;
+                    -- a jump to a join declared after it names a variable
+                    -- that is not bound yet, and `EJump` refuses it here
+                    -- rather than letting `erlc` say so about a generated
+                    -- name. Lambda-lifting the group into module-level
+                    -- functions is what would make a mutually recursive one
+                    -- work, and nothing in the corpus has asked yet.
+                    inner =
+                        { scope
+                            | path = scope.path ++ n.step
+                            , joins =
+                                Array.foldl (\m acc -> Dict.remove m.core acc)
+                                    (Dict.set n.core (n.erl ++ "S") scope.joins)
+                                    (Array.dropFirst (index + 1) named)
+                        }
+
+                    params =
+                        Array.indexedMap
+                            (\i b -> { core = b.name, erl = Erl.var (inner.path ++ "p" ++ String.fromInt i) b.name })
+                            split.binders
+                in
+                expr ctx
+                    { inner | vars = Array.foldl (\p acc -> Dict.set p.core p.erl acc) inner.vars params }
+                    split.body
+                    |> Result.map
+                        (\text ->
+                            n.erl
+                                ++ " = fun "
+                                ++ n.erl
+                                ++ "S("
+                                ++ String.join ", " (Array.map (\p -> p.erl) params)
+                                ++ ") -> "
+                                ++ text
+                                ++ " end"
+                        )
+            )
+            named
+        )
+        |> Result.andThen
+            (\stmts ->
+                expr ctx (down "jb" scope) body
+                    |> Result.map (\text -> "begin " ++ String.join ", " (Array.pushLast text stmts) ++ " end")
+            )
+
+
+
+-- PATTERNS
+
+
+type alias Pat =
+    { text : String
+    , guards : Array String
+    , binds : Array String
+    , env : Env
+    }
+
+
+pattern : Env -> String -> Core.Pattern -> Result String Pat
+pattern env path p =
+    when p is
+        Core.PWild ->
+            Ok { text = "_", guards = [], binds = [], env = env }
+
+        Core.PVar binder ->
+            let
+                name =
+                    Erl.var path binder.name
+            in
+            Ok
+                { text = name
+                , guards = []
+                , binds = []
+                , env = { env | vars = Dict.set binder.name name env.vars }
+                }
+
+        Core.PAs a ->
+            pattern env (path ++ "i") a.pattern
+                |> Result.map
+                    (\inner ->
+                        let
+                            name =
+                                Erl.var path a.binder.name
+                        in
+                        { inner
+                            | text = name ++ " = " ++ inner.text
+                            , env = { env | vars = Dict.set a.binder.name name inner.env.vars }
+                        }
+                    )
+
+        Core.PLit lit ->
+            patternLiteral lit
+                |> Result.map (\text -> { text = text, guards = [], binds = [], env = env })
+
+        Core.PCtor c ->
+            subPatterns env path "s" c.args
+                |> Result.map
+                    (\sub ->
+                        { sub
+                            | text =
+                                if Array.length c.args == 0 then
+                                    Erl.ctorAtom c.name.name
+
+                                else
+                                    "{" ++ String.join ", " (Array.pushFirst (Erl.ctorAtom c.name.name) sub.texts) ++ "}"
+                        }
+                            |> asPat
+                    )
+
+        Core.PRecord r ->
+            -- A map pattern matches a map with at least these keys, which is
+            -- exactly what a structurally typed record pattern asks for.
+            Array.indexedFoldl
+                (\i field acc ->
+                    Result.andThen
+                        (\state ->
+                            pattern state.env (path ++ "m" ++ String.fromInt i) field.pattern
+                                |> Result.map
+                                    (\inner ->
+                                        { state
+                                            | env = inner.env
+                                            , texts = Array.pushLast (Erl.atom field.field ++ " := " ++ inner.text) state.texts
+                                            , guards = state.guards ++ inner.guards
+                                            , binds = state.binds ++ inner.binds
+                                        }
+                                    )
+                        )
+                        acc
+                )
+                (Ok { env = env, text = "", texts = [], guards = [], binds = [] })
+                r.fields
+                |> Result.map (\state -> asPat { state | text = "#{" ++ String.join ", " state.texts ++ "}" })
+
+        Core.PArray a ->
+            when a.tail is
+                Just _ ->
+                    Err "an array pattern with a tail, which nothing in the frontend produces"
+
+                Nothing ->
+                    subPatterns env path "e" a.items
+                        |> Result.map (\sub -> asPat { sub | text = "{" ++ String.join ", " sub.texts ++ "}" })
+
+
+type alias Subs =
+    { text : String
+    , texts : Array String
+    , guards : Array String
+    , binds : Array String
+    , env : Env
+    }
+
+
+asPat : Subs -> Pat
+asPat s =
+    { text = s.text, guards = s.guards, binds = s.binds, env = s.env }
+
+
+subPatterns : Env -> String -> String -> Array Core.Pattern -> Result String Subs
+subPatterns env path tag items =
+    Array.indexedFoldl
+        (\i item acc ->
+            Result.andThen
+                (\state ->
+                    pattern state.env (path ++ tag ++ String.fromInt i) item
+                        |> Result.map
+                            (\inner ->
+                                { state
+                                    | env = inner.env
+                                    , texts = Array.pushLast inner.text state.texts
+                                    , guards = state.guards ++ inner.guards
+                                    , binds = state.binds ++ inner.binds
+                                }
+                            )
+                )
+                acc
+        )
+        (Ok { text = "", texts = [], guards = [], binds = [], env = env })
+        items
+
+
+
+-- LITERALS
+
+
+literal : Core.Literal -> Result String String
+literal lit =
+    when lit is
+        Core.LInt n ->
+            Ok (String.fromInt n)
+
+        Core.LInt64 n ->
+            Ok (String.fromInt64 n)
+
+        Core.LUInt32 n ->
+            Ok (String.fromUInt32 n)
+
+        Core.LUInt64 n ->
+            Ok (String.fromUInt64 n)
+
+        Core.LFloat f ->
+            Ok (Erl.floatLiteral f)
+
+        Core.LFloat32 f ->
+            Ok (Erl.floatLiteral (Float32.toFloat f))
+
+        Core.LChar c ->
+            Ok (Erl.charLiteral c)
+
+        Core.LString s ->
+            Ok (Erl.binary s)
+
+
+{-| The same literals, in a pattern. A float is not one of them, and the
+frontend refuses a float pattern for the same reason: A1's sentinels are not
+floats, and `nan` matches nothing including itself.
+-}
+patternLiteral : Core.Literal -> Result String String
+patternLiteral lit =
+    when lit is
+        Core.LFloat _ ->
+            Err "a float pattern, which the frontend refuses"
+
+        Core.LFloat32 _ ->
+            Err "a float pattern, which the frontend refuses"
+
+        _ ->
+            literal lit
+
+
+
+-- ARRAYS OF RESULTS
+
+
+collect : Array (Result String a) -> Result String (Array a)
+collect =
+    Array.foldl
+        (\next acc ->
+            when acc is
+                Err e ->
+                    Err e
+
+                Ok kept ->
+                    when next is
+                        Err e ->
+                            Err e
+
+                        Ok value ->
+                            Ok (Array.pushLast value kept)
+        )
+        (Ok [])
