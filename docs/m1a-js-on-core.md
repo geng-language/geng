@@ -160,7 +160,9 @@ group while a self-recursive binding is not a group at all.
 `GENG_DUMP_LINK=<file>` writes the summary, and
 `harness/core-golden/link/<case>.txt` keeps one per corpus case. The interesting
 column is what the linker cannot resolve, because that is a measurement of §J3
-items 3 and 5 rather than an opinion about them. For
+items 3 and 5 rather than an opinion about them. *(Since D380 the file holds
+two summaries, the front end's and the one the build emits — `m2-seam.md`
+§DS6.5. The numbers below are the front end's, as they were measured.)* For
 `accept/string-literal-codepoints` — a program of `Case`, the harness runner,
 `core` and `node`:
 

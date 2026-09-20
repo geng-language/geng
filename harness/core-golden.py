@@ -19,7 +19,8 @@ What it holds, under `harness/core-golden/`:
     probe/<name>/src/*.geng       programs written only to pin a Core shape
     probe/<name>/<Module>.core    their Core
     link/<case>.txt               what linking that case's program reaches, and
-                                  what it refers to that Core cannot supply yet
+                                  what it refers to that Core cannot supply yet,
+                                  twice: before the passes and as emitted (D380)
     deps.sha256                   a digest per dependency module's Core
     passed/<case>/<Module>.core   an accept case's own modules after Core.Pass
     passed/deps.sha256            the dependency modules after Core.Pass, per case
@@ -461,10 +462,20 @@ def prim_coverage(prims_file: Path, undeclared: list[str]) -> str:
     program, so a primitive appended to `Core.Prim` is unreached here until the
     case calls it, and one of the listed ones that `core` starts declaring is
     reached and has to leave the list. Either way the message names it.
+
+    **The table read is the emitted one** (D380). The file holds two, the front
+    end's and the one the build emits, and the question this asks is which
+    primitives a backend has to implement -- so it is the second. The two
+    agreed on every case the day D380 was measured; what would make them differ
+    is a pass removing a primitive's last use.
     """
     unreached: list[str] = []
     section = ""
-    for line in prims_file.read_text().splitlines():
+    text = prims_file.read_text()
+    marker = "== as emitted\n"
+    if marker in text:
+        text = text.split(marker, 1)[1]
+    for line in text.splitlines():
         if not line.startswith("  "):
             section = line.split(" ")[0]
         elif section == "unreached":

@@ -339,3 +339,45 @@ byte-identically by the Python one, and five new malformed files held:
 `kind-says-program`. `version-five` is gone, since a version-6 file is now the
 predecessor the bump is about. The fork's `cabal test` gains five cases for the
 file's header and the round trip.
+
+### DS6.5 · The link reports describe both links — **D380, 2026-09-19**
+
+Built in the fork at `6a633f19`.
+
+§DS6.3 left a question rather than answering it: `GENG_DUMP_LINK` and
+`GENG_DUMP_PRIMS` linked the front end's Core, before the passes, while every
+backend reads the passed Core. Measured before deciding, by pointing the dump
+at the emitted link and running `core-golden` against the existing goldens:
+
+| counter | cases moved | post-pass − pre-pass |
+|---|---|---|
+| `fields` | 117 | −1 to −21, always fewer |
+| `bindings` | 110 | −29 to +35, median −1 |
+| `kernels` | 16 | −1 |
+| `missing` | 16 | −1 |
+| `recursive-groups` | 13 | −1 to −4 |
+
+**122 of the 131 link goldens differed**, so the report described a program no
+build emits on 93% of the corpus. The sharpest case is `missing`, which §X5
+reads as the C kernel's budget and §J3 item 3 read for the kernel decision. In
+`accept/closed-class-constraint` the front end's link says the program needs
+the `Basics` kernel and cannot resolve `kernel:Basics.pow <- core:Basics.powFloat`;
+the emitted program needs neither, because the passes removed the only path to
+it. On 16 cases the budget was overstated by an entry no backend ever sees.
+
+**D380, Gilbert's decision: report both.** One file per case, `== before the
+passes` and `== as emitted`. The front end's link is what two frontends must
+agree on (C10) and is stable across pass work; the emitted one is what a
+backend is handed. Keeping both in one file means a pass's effect on a program
+is visible in the diff, which is what no report showed before. The cost is that
+the second section moves whenever a pass changes, which is the point.
+
+**D337's prim coverage moves to the emitted table.** The question it asks is
+which primitives a backend has to implement, and a primitive no backend is
+handed is one nothing implements. It cost no list change: the measurement run
+produced no prim-coverage failure, so the two tables agree on every corpus case
+today. What would separate them is a pass removing a primitive's last use.
+
+Re-recording is purely additive — every old golden is now its file's first
+section — so the 131 files gained 2,307 lines and lost two. `core-golden` 134
+items, and the other nine gates unmoved.

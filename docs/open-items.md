@@ -4843,7 +4843,7 @@ and the examples. Added 2026-09-13.
       gates drive. The fork's `WireSpec` holds the Haskell side of it. It wants
       a caller: §DS5's fifth commit, whose stages read a program file and a
       module directory, is the first one that has one.
-- [ ] **`GENG_DUMP_LINK` and `GENG_DUMP_PRIMS` report a link no build emits**:
+- [x] **`GENG_DUMP_LINK` and `GENG_DUMP_PRIMS` report a link no build emits**:
       they link the front end's Core, before the passes, while every backend
       reads the passed Core, so the summary and the primitive table describe a
       program that is not the one emitted whenever a pass changes what is
@@ -4851,6 +4851,10 @@ and the examples. Added 2026-09-13.
       §DS6.3's stages kept it rather than re-record a golden inside a
       refactor. Deciding it means saying which link the report is of, and
       re-recording `link/` and the prims coverage if it is the emitted one.
+      *D380, 2026-09-19 (`m2-seam.md` §DS6.5): both, in one file per case, with
+      the prims check moved to the emitted table. Measured first — 122 of 131
+      goldens differed, and on 16 the emitted `missing` list is empty where the
+      front end's is not.*
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
