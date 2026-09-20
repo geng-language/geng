@@ -723,7 +723,7 @@ expr ctx env e =
                     Err ("a local `" ++ name ++ "` that nothing binds")
 
         Core.EGlobal q ->
-            Ok (globalValue ctx q)
+            globalValue ctx q
 
         Core.ELit lit ->
             literal lit
@@ -869,14 +869,12 @@ application ctx env e =
                                 Maybe.withDefault 0 (Dict.get (Link.key q) ctx.arity)
                         in
                         if wanted > 0 && Array.length out >= wanted then
-                            Ok
-                                (applyOne
-                                    (globalCall ctx q (Array.takeFirst wanted out))
-                                    (Array.dropFirst wanted out)
-                                )
+                            globalCall ctx q (Array.takeFirst wanted out)
+                                |> Result.map (\head -> applyOne head (Array.dropFirst wanted out))
 
                         else
-                            Ok (applyOne (globalValue ctx q) out)
+                            globalValue ctx q
+                                |> Result.map (\head -> applyOne head out)
 
                     _ ->
                         expr ctx (down "h" env) sp.head
@@ -889,12 +887,36 @@ applyOne head args =
     Array.foldl (\arg acc -> "(" ++ acc ++ ")(" ++ arg ++ ")") head args
 
 
-globalCall : Ctx -> Core.QualName -> Array String -> String
+{-| A call to a top-level binding, or a refusal when that binding is a kernel
+module's.
+
+`ffi.md` F7: there is no BEAM kernel and no kernel splicer. What JavaScript
+reaches through a kernel chunk, the BEAM reaches through a primitive, a Geng
+body or an `erlang` extern — except where nobody has written the Geng body yet,
+which is A9's `Math.js` port and `warts.md` X4's hole. `Basics.pow` is the one
+the corpus reaches, in `accept/float-transcendentals` and
+`accept/float32-single-precision`.
+
+Emitting the call anyway would build a program that dies with `undef` at the
+moment the kernel is first reached, naming an Erlang module that does not exist
+and nothing else — which is the failure `Geng.Beam.Prim` refuses for a missing
+primitive, for the same reason. So this refuses it, `cannot` names it, and
+`run.py` reports the case as a skip that says what is missing.
+-}
+globalCall : Ctx -> Core.QualName -> Array String -> Result String String
 globalCall _ q args =
-    Erl.moduleAtom q.home ++ ":" ++ Erl.atom q.name ++ "(" ++ String.join ", " args ++ ")"
+    if q.home.package == "kernel" then
+        Err
+            ("the kernel module "
+                ++ q.home.module_
+                ++ ", which a BEAM program has none of (`ffi.md` F7; A9 and `warts.md` X4 are the port)"
+            )
+
+    else
+        Ok (Erl.moduleAtom q.home ++ ":" ++ Erl.atom q.name ++ "(" ++ String.join ", " args ++ ")")
 
 
-globalValue : Ctx -> Core.QualName -> String
+globalValue : Ctx -> Core.QualName -> Result String String
 globalValue ctx q =
     globalCall ctx q []
 

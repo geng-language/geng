@@ -1958,3 +1958,121 @@ like.**
 
 The 29 that remain are exactly the four groups left: `ArrOp`'s three,
 `BytesOp`'s eight, `TransientOp`'s seven and `TaskOp`'s eleven.
+
+### BM19.9 · `ArrOp`, `BytesOp` and `TransientOp`: 95 of the corpus runs
+
+The fifth commit's fifth group, and the one that turns the target on: **95
+accept cases pass, one diverges, and the only ten the backend still refuses
+want `TaskOp`.**
+
+**`ArrOp` and `BytesOp`'s readers are one call each.** An `Array` is a flat
+tuple, so `arr_set` is `setelement/3` and — the pleasant surprise —
+`arr_insert` and `arr_remove` are `erlang:insert_element/3` and
+`erlang:delete_element/2`, which the BEAM has as BIFs where JavaScript has
+`toSpliced`. A `Bytes` is a binary, so `bytes_slice` is a sub-binary and O(1)
+as a `DataView` is, and **`bytes_eq` is `=:=`**: content and not identity, for
+nothing, where JavaScript writes the loop over two views at different offsets
+(core#137).
+
+**The two transients are the only representations in the table that had to be
+designed, and both were measured before they were written down.**
+
+JavaScript's transient is a mutable buffer with an `escaped` flag: it writes in
+place when it owns the buffer and copies when it does not, so the *type* is
+persistent even though the common use is linear. An immutable structure is that
+contract for nothing; the question was which one.
+
+- **The bytes transient is the written prefix**, `{geng_bt, Size, Filled}`, and
+  `bt_to_bytes` pads to `Size` — `bt_new`'s zero fill arriving at the end
+  rather than at the beginning. A write at `byte_size(Filled)` is
+  `<<Filled/binary, Chunk/binary>>`, which the emulator does in place and grows
+  geometrically, and that is every write `core` makes: `Bytes.Encode.write`
+  works each offset out from the widths before it. **Measured: 0.03 µs a byte,
+  flat from 10,000 bytes to 1,000,000** — so the append optimization is engaged
+  through the tuple and the thing is linear.
+- **The array transient is stdlib's `array`**, `{geng_tr, Live, array()}`, with
+  `Live` beside the tree because `tr_set` may write past it and must not move
+  it, which is what `Array.sort` does and what JavaScript's `trSet` also leaves
+  alone. **Measured: 0.10 to 0.19 µs an element for push-and-convert from
+  10,000 to 1,000,000, and 2.2 µs an element for `Array.sort`'s shape at
+  100,000** — log n, as the tree says.
+- **A flat tuple was the obvious choice and is wrong, which is why it was
+  measured rather than argued.** `erlang:append_element/2` and `setelement/3`
+  both copy: push-and-convert is **91 µs an element at 100,000, 650× the
+  `array`**, and the merge-pass shape is **893 µs an element, 400×**. Both are
+  quadratic and both are what `Array.map` and `Array.sort` do.
+
+The differential grew the containers, and two of its names are **compositions
+and say so**: a transient is a `DataView` on one backend and a tagged tuple on
+the other, so what travels is the pipeline each exists for — `bt_build` is
+`bt_new`, a run of writes and `bt_to_bytes`, and `tr_build`/`tr_reverse` are
+the loops in `Array`. The write plans include the three shapes `core` never
+makes — a gap, an overwrite, and a write ending past what was written — and all
+three agree with the `DataView`. **38,252 rows over 142 primitives, none
+disagreed**; `geng_prim_rules` is 217 rows.
+
+**Then 91 cases ran at once, and seven failed. Every one was a real defect.**
+
+- **A string literal did not compile, four times.** `Erl.binary` wrote the
+  whole string as one quoted Erlang string with `\x{…}` escapes. Erlang's
+  *scanner* refuses a `\x{…}` naming a noncharacter — `\x{FFFE}` is
+  `illegal character` — and `\x{0}` runs the string on past its closing quote.
+  A literal is a run of segments now: printable ASCII as a quoted run and every
+  other character as `16#XXXX/utf8`, which is the binary syntax's own encoder
+  and is an integer the scanner never reads as a character. `"café"` is
+  `<<"caf", 16#E9/utf8>>`.
+- **`core`'s JSON parser indexed inside a character.** `Json.Value`'s
+  `stringProblem` scans from `open + 1`, which is right where `open` is a
+  string's opening quote — and it is also reached where an object key is *not*
+  quoted, `closing` being -1 for that reason rather than for an unterminated
+  string. There `open` is whatever character was there, and `open + 1` is
+  inside it wherever an offset is a byte. `{🇨🇭}` is
+  `n_object_emoji.json` in JSONTestSuite, and `str_char_at` had nothing to
+  decode at offset 2. It is `primNext s open` now. **JavaScript hid it**:
+  indexing a lone surrogate half is defined there, so the wrong offset produced
+  a scan that was discarded anyway. Nothing observable changes on any backend —
+  the answer on that path is thrown away and `keyProblem` writes the message —
+  and `json-test-suite`'s 268 files and `json-test-suite-messages` pass on the
+  BEAM.
+- **A kernel call was emitted as a call to a module that does not exist.**
+  `ffi.md` F7: there is no BEAM kernel. `Basics.pow` and `Math`'s
+  transcendentals are still `Math.js`, which is A9's port and `warts.md` X4's
+  hole, and the backend emitted `kernel@Basics:pow(…)` and built a program that
+  died with `undef`. `globalCall` refuses a `gren/kernel` home now — which is
+  the same rule `Geng.Beam.Prim` applies to a primitive `geng_prim` has not
+  got, for the same reason — so the two cases are a measured skip naming *the
+  kernel module Basics*. They are the same two `beam.py`'s link half skips.
+  `Link.classify` tested `q.home.package == "gren/kernel"` and the package is
+  spelled `kernel`, so that branch had never fired; it is right now and the 129
+  compared links are unchanged.
+- **`accept/bytes-widths` is a divergence, and it is A1's.** Four of its 110
+  rows decode a NaN whose payload is not the quiet one and ask for the bits
+  back. JavaScript keeps them, because a `Float64Array` and a `BigUint64Array`
+  over one buffer move bytes and not values. **Erlang cannot hold a non-finite
+  float at all, so A1's `nan` is one value with no payload**, and the round
+  trip writes back `7ff8…`. Every other row, the finite floats and the
+  infinities included, is the same on both. A2 is why this costs nothing else:
+  every NaN is one equivalence class, so no Geng program can tell two apart
+  except by their bits, which is this case and nothing in `core`. Recorded in
+  `corpus/accept/bytes-widths/divergence.txt` with `resolved-by: nothing`.
+
+**What the corpus says.**
+
+| | §BM19.4 | `IntOp` | `FloatOp` | `ConvOp` | `StrOp` | containers |
+|---|---:|---:|---:|---:|---:|---:|
+| `accept` cases passing | 1 | 1 | 1 | 1 | 3 | **95** |
+| diverging | 0 | 0 | 0 | 0 | 0 | **1** |
+| skipped for a JavaScript-only feature | 25 | 25 | 25 | 25 | 25 | 25 |
+| skipped because the backend has no Erlang yet | 105 | 105 | 105 | 105 | 103 | **10** |
+| distinct primitives those cases want | 151 | 99 | 77 | 46 | 29 | **11** |
+| binding refusals across them | 2,986 | 1,952 | 1,653 | 1,128 | 538 | **46** |
+
+The eleven are `TaskOp`'s: `task_fail`, `task_on_error`, `task_concurrent`,
+`task_race`, `task_bracket`, `task_map2`, `task_spawn`, `task_kill`,
+`source_new`, `source_next` and `source_close`. Every one of them is already
+written — they are `geng_rt`'s, and §BM19.1's gate has held them since the
+first commit — so the sixth group is the door and not the room. The eight
+cases behind it are `bracket-nested`, `bracket-release-on-failure`,
+`concurrent-cancel-waits`, `main-stalled-exit-status`, `prim-coverage`,
+`task-combinators`, `task-race` and `time-every`, which is where §E18 stops
+being a runtime with a gate of its own and starts being what the corpus runs.

@@ -641,6 +641,8 @@ arr_rows() ->
     row("arr_length: the empty array", 0, fun() -> geng_prim:arr_length({}) end),
     row("arr_get: is 0-based", 10, fun() -> geng_prim:arr_get({10, 20, 30}, 0) end),
     row("arr_get: the last element", 30, fun() -> geng_prim:arr_get({10, 20, 30}, 2) end),
+    row("arr_set: is 0-based too", {10, 99, 30},
+        fun() -> geng_prim:arr_set({10, 20, 30}, 1, 99) end),
 
     row("arr_slice: a middle run", {20, 30},
         fun() -> geng_prim:arr_slice({10, 20, 30, 40}, 1, 3) end),
@@ -658,6 +660,132 @@ arr_rows() ->
     %% This row is here so that the cost is stated rather than discovered.
     row("arr_append: a one-element array is a one-element tuple", {7},
         fun() -> geng_prim:arr_append({}, {7}) end),
+
+    %% `toSpliced(i, 0, v)` and `toSpliced(i, 1)`, which the BEAM has as BIFs.
+    row("arr_insert: before the index", {1, 99, 2, 3},
+        fun() -> geng_prim:arr_insert({1, 2, 3}, 1, 99) end),
+    row("arr_insert: at the end", {1, 2, 99},
+        fun() -> geng_prim:arr_insert({1, 2}, 2, 99) end),
+    row("arr_insert: into the empty array", {99},
+        fun() -> geng_prim:arr_insert({}, 0, 99) end),
+    row("arr_remove: takes one out", {1, 3}, fun() -> geng_prim:arr_remove({1, 2, 3}, 1) end),
+    row("arr_remove: the last one", {}, fun() -> geng_prim:arr_remove({7}, 0) end),
+    ok.
+
+%% ---- BytesOp -----------------------------------------------------------------
+%%
+%% D233's group. A `Bytes` is a binary, so equality is content and not
+%% identity for nothing -- a sub-binary of one buffer and a fresh copy compare
+%% equal, where JavaScript writes the loop over two `DataView`s (core#137) --
+%% and `bytes_slice` is O(1) on both, an Erlang sub-binary being a view.
+%%
+%% The transient is the one place the two representations part. JavaScript
+%% mutates a `DataView`; the BEAM has no mutable binary, so this is the prefix
+%% that has been written, with the declared size beside it, and a write at the
+%% end is the emulator's in-place append. These rows are the three shapes that
+%% are *not* that append, which `Bytes.Encode` never makes and a transient
+%% being a value allows.
+
+bytes_rows() ->
+    row("bytes_length: counts bytes", 3, fun() -> geng_prim:bytes_length(<<1, 2, 3>>) end),
+    row("bytes_get_u8: is 0-based and unsigned", 255,
+        fun() -> geng_prim:bytes_get_u8(<<0, 255>>, 1) end),
+    row("bytes_slice: a middle run", <<2, 3>>,
+        fun() -> geng_prim:bytes_slice(<<1, 2, 3, 4>>, 1, 3) end),
+    row("bytes_eq: is content and not identity", true,
+        fun() ->
+            Slice = geng_prim:bytes_slice(<<9, 1, 2, 9>>, 1, 3),
+            geng_prim:bytes_eq(Slice, <<1, 2>>)
+        end),
+    row("bytes_eq: different lengths", false,
+        fun() -> geng_prim:bytes_eq(<<1, 2>>, <<1, 2, 3>>) end),
+
+    %% `bt_new` is a zero-filled buffer on JavaScript; here the zeroes arrive
+    %% at `bt_to_bytes` instead, which is the same `Bytes` and one allocation
+    %% fewer when every byte is written.
+    row("bt_new then bt_to_bytes with nothing written is zeroes", <<0, 0, 0, 0>>,
+        fun() -> geng_prim:bt_to_bytes(geng_prim:bt_new(4)) end),
+    row("bt_set_u8: the append, which is every write core makes", <<1, 2, 3>>,
+        fun() ->
+            T = geng_prim:bt_new(3),
+            geng_prim:bt_to_bytes(
+              geng_prim:bt_set_u8(geng_prim:bt_set_u8(geng_prim:bt_set_u8(T, 0, 1), 1, 2), 2, 3))
+        end),
+    row("bt_set_u8: a gap is zero-filled", <<0, 0, 7, 0>>,
+        fun() -> geng_prim:bt_to_bytes(geng_prim:bt_set_u8(geng_prim:bt_new(4), 2, 7)) end),
+    row("bt_set_u8: an overwrite keeps what is after it", <<1, 9, 3, 4>>,
+        fun() ->
+            T = geng_prim:bt_set_bytes(geng_prim:bt_new(4), 0, <<1, 2, 3, 4>>),
+            geng_prim:bt_to_bytes(geng_prim:bt_set_u8(T, 1, 9))
+        end),
+    row("bt_set_bytes: a write that ends past what was written", <<1, 9, 9, 9>>,
+        fun() ->
+            T = geng_prim:bt_set_bytes(geng_prim:bt_new(4), 0, <<1, 2>>),
+            geng_prim:bt_to_bytes(geng_prim:bt_set_bytes(T, 1, <<9, 9, 9>>))
+        end),
+    %% A transient is a value (D240), so holding one and writing to it twice
+    %% answers two `Bytes` and not one -- which is the contract JavaScript pays
+    %% a copy for and an immutable prefix gives away.
+    row("a transient is a value: two writes to one transient are two answers",
+        {<<7, 0>>, <<8, 0>>},
+        fun() ->
+            T = geng_prim:bt_new(2),
+            {geng_prim:bt_to_bytes(geng_prim:bt_set_u8(T, 0, 7)),
+             geng_prim:bt_to_bytes(geng_prim:bt_set_u8(T, 0, 8))}
+        end),
+    ok.
+
+%% ---- TransientOp -------------------------------------------------------------
+%%
+%% C7's transient, D236's seven. It is `{geng_tr, Live, array()}`: stdlib's
+%% 10-ary tree rather than a flat tuple, because `setelement/3` copies and
+%% `Array.sort`'s merge passes are `tr_get` and `tr_set` over the whole array
+%% log n times. That choice was measured and not assumed (§BM19.9).
+
+tr_rows() ->
+    row("tr_new then push then to_array", {1, 2, 3},
+        fun() ->
+            T = geng_prim:tr_new(3),
+            geng_prim:tr_to_array(
+              geng_prim:tr_push(geng_prim:tr_push(geng_prim:tr_push(T, 1), 2), 3))
+        end),
+    %% `Array.flatten` passes 0 and then pushes, so the argument is a capacity
+    %% hint and not a size.
+    row("tr_new: its argument is a hint and pushing past it is ordinary", {1, 2},
+        fun() ->
+            geng_prim:tr_to_array(geng_prim:tr_push(geng_prim:tr_push(geng_prim:tr_new(0), 1), 2))
+        end),
+    row("tr_from_array then to_array is the array", {10, 20, 30},
+        fun() -> geng_prim:tr_to_array(geng_prim:tr_from_array({10, 20, 30})) end),
+    row("tr_get: is 0-based", 20,
+        fun() -> geng_prim:tr_get(geng_prim:tr_from_array({10, 20, 30}), 1) end),
+    row("tr_length: is what has been pushed and not the capacity", 1,
+        fun() -> geng_prim:tr_length(geng_prim:tr_push(geng_prim:tr_new(8), 1)) end),
+    %% **`tr_set` does not move `live`.** `Array.sort` writes a whole merge
+    %% pass into a transient with `tr_set` and reads `tr_length` afterwards, and
+    %% JavaScript's `trSet` leaves `live` alone; so does this.
+    row("tr_set: writes without moving the length", {10, 99, 30},
+        fun() ->
+            T = geng_prim:tr_from_array({10, 20, 30}),
+            geng_prim:tr_to_array(geng_prim:tr_set(T, 1, 99))
+        end),
+    row("tr_set: the length is untouched", 3,
+        fun() -> geng_prim:tr_length(geng_prim:tr_set(geng_prim:tr_from_array({1, 2, 3}), 0, 9)) end),
+    %% `tr_to_array` takes `live` elements and not the tree's size, which is
+    %% what JavaScript's `array.slice(0, t.live)` does.
+    row("tr_to_array: takes the live prefix", {1},
+        fun() -> geng_prim:tr_to_array(geng_prim:tr_push(geng_prim:tr_new(4), 1)) end),
+    row("tr_to_array: of an empty transient", {},
+        fun() -> geng_prim:tr_to_array(geng_prim:tr_new(4)) end),
+    %% The same contract the bytes transient has, and the one JavaScript's
+    %% `escaped` flag pays a copy for.
+    row("a transient is a value: two pushes onto one are two arrays",
+        {{1, 7}, {1, 8}},
+        fun() ->
+            T = geng_prim:tr_push(geng_prim:tr_new(2), 1),
+            {geng_prim:tr_to_array(geng_prim:tr_push(T, 7)),
+             geng_prim:tr_to_array(geng_prim:tr_push(T, 8))}
+        end),
     ok.
 
 %% ---- TaskOp ------------------------------------------------------------------
@@ -694,6 +822,8 @@ main() ->
     conv_rows(),
     str_rows(),
     arr_rows(),
+    bytes_rows(),
+    tr_rows(),
     task_rows(),
     {Ok, Bad} = get(?ROWS),
     io:format("~n~p rows: ~p held, ~p failed~n", [Ok + Bad, Ok, Bad]),

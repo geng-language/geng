@@ -419,4 +419,84 @@ function foldrSum(str) {
 const INVALID = ["c080", "eda080", "f5808080", "80", "e28c", "c3", "fe", "ff", "f0288cbc"];
 for (const h of INVALID) row("str_utf8_valid", ["s" + h], b(false));
 
+// ---------------------------------------------------------------------------
+// ArrOp and BytesOp's readers, then the two transients as compositions.
+//
+// A transient is a `DataView` on one backend and a tagged tuple on the other,
+// and neither can travel as a row. What *can* is the pipeline each exists for:
+// `Bytes.Encode.encode` is `bt_new`, a run of writes and `bt_to_bytes`, and
+// `Array.map` is `tr_new`, a run of pushes and `tr_to_array`. So the last two
+// names below are compositions and say so, and the JavaScript beside them is
+// `arrayHelpers` and `bytesHelpers` transcribed.
+
+const ARRAYS = [[], [1], [1, 2], [1, 2, 3], [1, 2, 3, 4, 5], [7, 7, 7]];
+
+for (const a of ARRAYS) {
+  const ia = A(a.map(i));
+  row("arr_length", [ia], i(a.length));
+  for (let j = 0; j < a.length; j++) {
+    row("arr_get", [ia, i(j)], i(a[j]));
+    row("arr_set", [ia, i(j), i(99)], A(a.with(j, 99).map(i)));
+    row("arr_insert", [ia, i(j), i(99)], A(a.toSpliced(j, 0, 99).map(i)));
+    row("arr_remove", [ia, i(j)], A(a.toSpliced(j, 1).map(i)));
+  }
+  row("arr_insert", [ia, i(a.length), i(99)], A(a.toSpliced(a.length, 0, 99).map(i)));
+  for (let j = 0; j <= a.length; j++) {
+    for (let k = j; k <= a.length; k++) row("arr_slice", [ia, i(j), i(k)], A(a.slice(j, k).map(i)));
+  }
+  for (const c of ARRAYS) row("arr_append", [ia, A(c.map(i))], A(a.concat(c).map(i)));
+}
+
+const BYTES = ["", "00", "0102030405", "ff00ff", "deadbeef", "00000000000000ff"];
+const hexBytes = (h) => h.match(/../g) || [];
+for (const h of BYTES) {
+  const n = hexBytes(h).length;
+  row("bytes_length", ["s" + h], i(n));
+  for (let j = 0; j < n; j++) row("bytes_get_u8", ["s" + h, i(j)], i(parseInt(h.slice(j * 2, j * 2 + 2), 16)));
+  for (let j = 0; j <= n; j++) {
+    for (let k = j; k <= n; k++) row("bytes_slice", ["s" + h, i(j), i(k)], "s" + h.slice(j * 2, k * 2));
+  }
+  for (const g of BYTES) row("bytes_eq", ["s" + h, "s" + g], b(h === g));
+}
+
+// `bt_new(size)`, a run of `{offset, bytes}` writes, `bt_to_bytes`. The write
+// plans are the one `core` makes — ascending and contiguous from 0 — and the
+// three it does not: a gap, an overwrite, and a write that ends past what has
+// been written. Only the first is reachable from `Bytes.Encode`; the others
+// are here because a transient is a value and nothing checks how it is used.
+const PLANS = [
+  { size: 0, writes: [] },
+  { size: 4, writes: [[0, "01"], [1, "02"], [2, "03"], [3, "04"]] },
+  { size: 6, writes: [[0, "0102"], [2, "0304"], [4, "0506"]] },
+  { size: 4, writes: [[0, "01"]] },
+  { size: 4, writes: [[2, "ff"]] },
+  { size: 4, writes: [[0, "01020304"], [1, "ff"]] },
+  { size: 4, writes: [[0, "01020304"], [3, "ffff".slice(0, 2)]] },
+  { size: 6, writes: [[0, "0102"], [1, "aabbcc"]] },
+  { size: 8, writes: [[4, "01"], [5, "02"]] },
+];
+for (const plan of PLANS) {
+  row("bt_build", [i(plan.size), ...plan.writes.map((w) => A([i(w[0]), "s" + w[1]]))], "s" + btBuild(plan));
+}
+
+// `_ArrayPrim_trNew` then a run of `_ArrayPrim_trPush` then
+// `_ArrayPrim_trToArray`, which is every loop in `Array`.
+for (const a of ARRAYS) row("tr_build", [A(a.map(i))], A(a.map(i)));
+
+// `_ArrayPrim_trFromArray`, then `trSet` of `trGet` from the other end, then
+// `trToArray`: a reversal in place, which is the shape `Array.sort`'s merge
+// passes have and the one that made a flat tuple the wrong structure.
+for (const a of ARRAYS) row("tr_reverse", [A(a.map(i))], A([...a].reverse().map(i)));
+
+function btBuild(plan) {
+  var view = new DataView(new ArrayBuffer(plan.size));
+  for (const [at, hex] of plan.writes) {
+    const bs = hexBytes(hex);
+    for (let j = 0; j < bs.length; j++) view.setUint8(at + j, parseInt(bs[j], 16));
+  }
+  var out = "";
+  for (let j = 0; j < plan.size; j++) out += view.getUint8(j).toString(16).padStart(2, "0");
+  return out;
+}
+
 process.stdout.write(rows.join("\n") + "\n");

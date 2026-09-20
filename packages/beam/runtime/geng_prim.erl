@@ -78,8 +78,16 @@
          str_end/1, str_find/3, str_find_last/3, str_offset_to_index/2,
          str_next/2, str_prev/2, str_char_at/2]).
 
-%% ArrOp.
--export([arr_length/1, arr_get/2, arr_slice/3, arr_append/2]).
+%% ArrOp, all 7, and BytesOp's 8 live of 12: `bytes_append`, `bytes_cmp`,
+%% `bytes_to_array` and `bytes_from_array` keep their codes with no type.
+-export([arr_length/1, arr_get/2, arr_set/3, arr_slice/3, arr_append/2,
+         arr_insert/3, arr_remove/2]).
+-export([bytes_length/1, bytes_get_u8/2, bytes_slice/3, bytes_eq/2,
+         bt_new/1, bt_set_u8/3, bt_set_bytes/3, bt_to_bytes/1]).
+
+%% TransientOp, all 7.
+-export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
+         tr_length/1, tr_to_array/1]).
 
 %% TaskOp: the scheduler's, adapted where Geng's `Array` meets Erlang's list.
 -export([task_succeed/1, task_and_then/2]).
@@ -901,11 +909,17 @@ codepoints(<<C/utf8, Rest/binary>>) -> [C | codepoints(Rest)].
 %%
 %% `core.md` publishes the JavaScript cost model for `Array`, and an Erlang
 %% tuple reproduces it: `element/2` is O(1), building a new one is O(n).
+%% D239 puts every bound in Geng, so an index here is in range and a splice
+%% bound is clamped already.
 
 arr_length(A) -> erlang:tuple_size(A).
 
 %% Precondition: `0 =< I < length`.
 arr_get(A, I) -> erlang:element(I + 1, A).
+
+%% `Array.with(i, v)`. Core's indices are 0-based and Erlang's are 1-based,
+%% which is the whole of the translation.
+arr_set(A, I, V) -> erlang:setelement(I + 1, A, V).
 
 %% Precondition: `0 =< From =< To =< length`.
 arr_slice(A, From, To) ->
@@ -913,6 +927,132 @@ arr_slice(A, From, To) ->
 
 arr_append(A, B) ->
     erlang:list_to_tuple(erlang:tuple_to_list(A) ++ erlang:tuple_to_list(B)).
+
+%% `toSpliced(i, 0, v)` and `toSpliced(i, 1)`, which the BEAM has as BIFs of
+%% its own -- one more thing a flat tuple gets for nothing.
+arr_insert(A, I, V) -> erlang:insert_element(I + 1, A, V).
+
+arr_remove(A, I) -> erlang:delete_element(I + 1, A).
+
+%% -- BytesOp -----------------------------------------------------------------
+%%
+%% D233's group (`m1b-bytes-prim.md` §BY4). A `Bytes` is a binary, where
+%% JavaScript needs a `DataView` over its own slice of a buffer, so five of the
+%% eight are one call each and `bytes_slice` is O(1) in both -- an Erlang
+%% sub-binary is a view, as a `DataView` is.
+%%
+%% Equality is content and not identity, which a binary gives for nothing:
+%% `=:=` compares two sub-binaries of different buffers by their bytes, and
+%% JavaScript has to write the loop (core#137).
+%%
+%% Four of the twelve codes are retired with no type -- `bytes_append`,
+%% `bytes_cmp`, `bytes_to_array`, `bytes_from_array` -- so no `core` declares
+%% them and there is nothing here to call.
+
+bytes_length(B) -> erlang:byte_size(B).
+
+%% Precondition: `0 =< I < length`.
+bytes_get_u8(B, I) -> binary:at(B, I).
+
+%% Precondition: `0 =< From =< To =< length`.
+bytes_slice(B, From, To) -> binary:part(B, From, To - From).
+
+bytes_eq(A, B) -> A =:= B.
+
+%% THE BYTES TRANSIENT.
+%%
+%% JavaScript's is a `DataView` it mutates in place. The BEAM has no mutable
+%% binary, and a splice per byte would make `Bytes.Encode.encode` quadratic, so
+%% this is **a binary holding the prefix that has been written**, with the
+%% declared size carried beside it:
+%%
+%%     {geng_bt, Size, Filled}
+%%
+%% A write at `byte_size(Filled)` is `<<Filled/binary, Chunk/binary>>`, which
+%% the emulator does in place and grows geometrically -- the same amortized
+%% O(1) an append to a `DataView` would be. A write before the end splices and
+%% a write past it pads with zeroes first, both O(n), and neither is what
+%% `core` does: `Bytes.Encode.write` works each write's offset out from the
+%% widths before it, so the offsets arrive in order and contiguous, and
+%% `Bytes.flatten` walks its pieces the same way. The other two shapes are here
+%% because a transient is a value and nothing checks how it is used (D240), not
+%% because anything reaches them.
+%%
+%% `bt_to_bytes` pads to `Size`, which is `bt_new`'s zero-filled buffer arriving
+%% at the end rather than at the beginning. A `Filled` longer than `Size` is a
+%% precondition violation and raises here rather than answering a `Bytes` of
+%% the wrong length.
+
+bt_new(Size) -> {geng_bt, Size, <<>>}.
+
+bt_set_u8({geng_bt, Size, Filled}, I, V) -> {geng_bt, Size, poke(Filled, I, <<V>>)}.
+
+bt_set_bytes({geng_bt, Size, Filled}, I, B) -> {geng_bt, Size, poke(Filled, I, B)}.
+
+bt_to_bytes({geng_bt, Size, Filled}) when erlang:byte_size(Filled) =:= Size ->
+    Filled;
+bt_to_bytes({geng_bt, Size, Filled}) ->
+    <<Filled/binary, 0:((Size - erlang:byte_size(Filled)) * 8)>>.
+
+poke(Filled, I, Chunk) ->
+    End = erlang:byte_size(Filled),
+    if
+        %% The append, which is every write `core` makes.
+        I =:= End ->
+            <<Filled/binary, Chunk/binary>>;
+        I > End ->
+            <<Filled/binary, 0:((I - End) * 8), Chunk/binary>>;
+        true ->
+            Over = I + erlang:byte_size(Chunk),
+            Head = binary:part(Filled, 0, I),
+            case Over < End of
+                true ->
+                    Tail = binary:part(Filled, Over, End - Over),
+                    <<Head/binary, Chunk/binary, Tail/binary>>;
+                false ->
+                    <<Head/binary, Chunk/binary>>
+            end
+    end.
+
+%% -- TransientOp -------------------------------------------------------------
+%%
+%% C7's transient, D236's seven. JavaScript's is a JS array it mutates when it
+%% owns it and copies when the transient has escaped, so the type is
+%% *persistent* even though the common use is linear -- a transient read after
+%% being passed on answers what it held, at the cost of a copy.
+%%
+%% An immutable structure is that contract for nothing, and the question is
+%% only which one. A flat tuple is wrong: `setelement/3` copies, so
+%% `Array.sort`'s merge passes, which are `tr_get` and `tr_set` over the whole
+%% array log n times, would be O(n^2 log n). `array` is stdlib's 10-ary tree
+%% and is O(log n) for both, so this is
+%%
+%%     {geng_tr, Live, array()}
+%%
+%% with `Live` beside the tree because `tr_set` may write past it and must not
+%% move it -- which is exactly what `Array.sort` does, writing a merge pass into
+%% a transient whose `live` JavaScript also leaves alone.
+%%
+%% The array is extensible rather than sized to `tr_new`'s argument, because
+%% that argument is a capacity hint on JavaScript and `Array.flatten` passes 0
+%% and then pushes.
+
+tr_new(_Capacity) -> {geng_tr, 0, array:new()}.
+
+tr_from_array(A) ->
+    {geng_tr, erlang:tuple_size(A), array:from_list(erlang:tuple_to_list(A))}.
+
+tr_push({geng_tr, Live, A}, V) -> {geng_tr, Live + 1, array:set(Live, V, A)}.
+
+%% `Live` is unchanged, as JavaScript's `trSet` leaves it.
+tr_set({geng_tr, Live, A}, I, V) -> {geng_tr, Live, array:set(I, V, A)}.
+
+tr_get({geng_tr, _Live, A}, I) -> array:get(I, A).
+
+tr_length({geng_tr, Live, _A}) -> Live.
+
+tr_to_array({geng_tr, Live, A}) ->
+    erlang:list_to_tuple(array:to_list(array:resize(Live, A))).
 
 %% -- TaskOp ------------------------------------------------------------------
 %%

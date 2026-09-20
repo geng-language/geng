@@ -43,6 +43,26 @@ check(Line, {Bad, Names}) ->
 %% compared is then the order they arrive in and the codepoint each one is,
 %% which is the whole of what the primitive decides.
 
+%% `bt_build` and `tr_build`/`tr_reverse` are compositions and not primitives,
+%% because a transient is a `DataView` on one backend and a tagged tuple on the
+%% other and neither travels as a row. What travels is the pipeline each one
+%% exists for.
+
+apply_prim(bt_build, [Size | Writes]) ->
+    geng_prim:bt_to_bytes(
+      lists:foldl(fun({At, Chunk}, T) -> geng_prim:bt_set_bytes(T, At, Chunk) end,
+                  geng_prim:bt_new(Size), Writes));
+apply_prim(tr_build, [A]) ->
+    geng_prim:tr_to_array(
+      lists:foldl(fun(V, T) -> geng_prim:tr_push(T, V) end,
+                  geng_prim:tr_new(erlang:tuple_size(A)),
+                  erlang:tuple_to_list(A)));
+apply_prim(tr_reverse, [A]) ->
+    N = erlang:tuple_size(A),
+    T = geng_prim:tr_from_array(A),
+    geng_prim:tr_to_array(
+      lists:foldl(fun(I, Acc) -> geng_prim:tr_set(Acc, I, geng_prim:tr_get(T, N - 1 - I)) end,
+                  T, lists:seq(0, N - 1)));
 apply_prim(str_foldl, [S]) -> geng_prim:str_foldl(S, 0, mix());
 apply_prim(str_foldr, [S]) -> geng_prim:str_foldr(S, 0, mix());
 apply_prim(Fun, Args) -> erlang:apply(geng_prim, Fun, Args).
