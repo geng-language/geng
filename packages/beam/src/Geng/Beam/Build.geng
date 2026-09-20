@@ -1,0 +1,135 @@
+module Geng.Beam.Build exposing
+    ( File
+    , programFile
+    , isCore
+    , link
+    , emit
+    )
+
+{-| A stage directory's bytes, linked and turned into Erlang.
+
+This is everything a BEAM build does between reading files and writing them,
+and it is here rather than in a driver because there are two drivers: `geng
+make` for a `beam` target, which runs it in the process that ran the front end
+(D382, `m2-beam.md` §BM23), and `harness/beam-backend`, which runs it over a
+directory and is what `harness/beam.py` gates. A rule that held in one and not
+the other would be a rule the corpus does not state.
+
+It reads and writes nothing, which is what keeps this package's
+`runtime = "any"` honest: bytes in, text out, and the file system belongs to
+whoever called.
+
+@docs File, programFile, isCore, link, emit
+
+-}
+
+import Bytes exposing (Bytes)
+import Geng.Beam.Emit as Emit
+import Geng.Beam.Link as Link
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+
+
+{-| One file of a stage directory, by the name it has in it.
+-}
+type alias File =
+    { name : String
+    , data : Bytes
+    }
+
+
+{-| What `Core.Stage` calls the file holding D378's `Whole.Program`.
+-}
+programFile : String
+programFile =
+    "program.corepb"
+
+
+{-| Whether a stage directory's entry is one of its files.
+-}
+isCore : String -> Bool
+isCore name =
+    String.endsWith ".corepb" name
+
+
+{-| The link, out of the files a stage directory holds.
+
+The roots come from the program file, which is what D378 put on the wire for
+exactly this: a stage outside the compiler can read every module of a build and
+otherwise not know what it was for.
+-}
+link : Core.ExternLanguage -> Array File -> Result String Link.Program
+link language files =
+    let
+        modules =
+            files
+                |> Array.keepIf (\f -> f.name /= programFile)
+                |> Array.map (\f -> Result.mapError (\e -> f.name ++ ": " ++ Wire.errorToString e) (Wire.read f.data))
+                |> collect
+
+        program =
+            when Array.findFirst (\f -> f.name == programFile) files is
+                Just found ->
+                    Wire.readProgram found.value.data
+                        |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
+
+                Nothing ->
+                    Err (programFile ++ ": a stage directory has one and this has none")
+    in
+    Result.map2
+        (\ms p -> Link.link (Link.chooseExterns language False ms) (Array.map root p.roots))
+        modules
+        program
+
+
+{-| The Erlang, as a file name and its text, or a refusal naming every binding
+this backend has no Erlang for.
+
+**A program it cannot emit in full is emitted not at all**, which is why this
+answers a `Result` rather than the `cannot` list beside the files it did
+manage: a half program that compiles is worse than one that does not, and the
+caller would have to remember to check.
+-}
+emit : Link.Program -> Result String (Array { name : String, text : String })
+emit program =
+    let
+        out =
+            Emit.emit program
+    in
+    if Array.length out.cannot /= 0 then
+        Err
+            ("the BEAM backend has no Erlang for "
+                ++ String.fromInt (Array.length out.cannot)
+                ++ " of this program's bindings:\n"
+                ++ Array.foldl
+                    (\c acc -> acc ++ "  " ++ c.name ++ ": " ++ c.why ++ "\n")
+                    ""
+                    out.cannot
+            )
+
+    else
+        Ok out.files
+
+
+root : Core.Root -> Core.QualName
+root r =
+    { home = { package = r.package, module_ = r.module_ }, name = r.name }
+
+
+collect : Array (Result String a) -> Result String (Array a)
+collect =
+    Array.foldl
+        (\next acc ->
+            when acc is
+                Err e ->
+                    Err e
+
+                Ok kept ->
+                    when next is
+                        Err e ->
+                            Err e
+
+                        Ok value ->
+                            Ok (Array.pushLast value kept)
+        )
+        (Ok [])

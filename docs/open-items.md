@@ -4955,8 +4955,9 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `erlang` row is checked for nothing but its arity of two, so a module
       string that is not an Erlang atom, or a function that is not an Erlang
       function name, is found by `erlc` at the end of a build rather than by
-      the front end. The mirror of `reject/extern-target-gating` — a `beam`
-      build of a module whose only row is `js` — belongs in the same commit.
+      the front end. *The mirror of `reject/extern-target-gating` — a `beam`
+      build of a module whose only row is `js` — was the other half of this
+      item and is built: `reject/extern-target-gating-beam` (§BM23.5).*
 - [x] **The backend reads a stage directory and links** (§BM17.8 commit 3).
       *Built 2026-09-20 (`m2-beam.md` §BM19.3). `packages/beam` is a package
       with `Geng.Beam.Link` in it, `Core/Program.hs`'s `link` and
@@ -5048,10 +5049,29 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       want. A commit per group, in `geng_prim.erl` with its rows and in
       `Geng.Beam.Prim`'s `implemented` list, measured by the corpus: a case
       stops being a measured skip and starts passing, with no list to edit.
-- [ ] **`geng-beam` is the eleventh gate** when it passes the 106, and `geng
-      make` drives it: `backendFor Target.Beam` stops being `Nothing` and
-      becomes a handoff, with the front end — which is Geng — reading the stage
-      directory the Haskell driver wrote.
+- [x] **`geng make` drives a BEAM build**, with the front end — which is Geng
+      — reading the stage directory the Haskell driver wrote.
+      *Built 2026-09-20 (`m2-beam.md` §BM23). `backendFor Target.Beam` did not
+      have to stop being `Nothing`: §BM19.4 had already moved the refusal to
+      the `emit` step, so a `beam` build stops after the passes on its own and
+      the compiler binary is untouched. What was missing was `RunOptions`
+      gaining an `environment` field in `compiler-node` — the one reason the
+      commit spans three checkouts — two `[sources]` rows in the fork, and
+      `Terminal.Beam`. D388: a build writes `<output>` and `<output>.ebin/`,
+      the stage under it removed on success and left on failure. It cost the
+      front-end bundle 521 KB, 22%, which is the backend and the Core reader
+      compiled into the compiler. It found `reject/extern-target-gating`
+      passing on `geng-beam` because every build there was refused for having
+      no backend, not because of the gate the case is about; the case pins its
+      own `js` target now and `reject/extern-target-gating-beam` holds F8's own
+      direction, which the corpus could not state before.*
+- [ ] **`geng make` finishes the artifact**: `erlc` and D384's escript from
+      inside the build, which wants the runtime Erlang and `geng_escript.erl`
+      carried the way a backend carries its kernel, and the toolchain paths —
+      `erlc` and `escript` found on `PATH` with an override, since a compiler
+      that only builds where they are on the path has an undocumented
+      dependency. `geng run` on a `beam` project waits for it: there is nothing
+      to run until there is an artifact.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

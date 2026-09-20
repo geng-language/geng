@@ -635,9 +635,13 @@ here.
 - `corpus/reject/extern-target-gating` — a BEAM build importing a `js`-only
   module fails at resolution, naming the module and the missing target.
   *Built 2026-09-17 (`m1b-manifest.md` §MF9, D320) as the same check made by a
-  `js` build of a module with only an `erlang` row, since a BEAM build is
+  `js` build of a module with only an `erlang` row, since a BEAM build was
   refused for `core`'s `js`-only externs first;
-  `reject/application-target-mismatch` is the BEAM direction.*
+  `reject/application-target-mismatch` is the BEAM direction at the package
+  level. `corpus/reject/extern-target-gating-beam` is this bullet as written,
+  added 2026-09-20 (`m2-beam.md` §BM23.5) once `core` had `erlang` rows and a
+  BEAM build had a backend: until then a BEAM build was refused whatever the
+  module said, so the case would have passed without testing anything.*
 - `corpus/accept/embed-crash` — `Debug.todo` inside an exported entry returns
   `GENG_CRASH` and never aborts the host (D21).
 - `corpus/accept/embed-reentrant` — a call made from inside a Geng callback

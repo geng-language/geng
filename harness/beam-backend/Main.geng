@@ -28,9 +28,14 @@ the reason, and nothing is written — a half program that compiles is worse tha
 one that does not.
 
 It is here rather than in `packages/beam` because a Geng package cannot also be
-an application, and because this is the harness's way of invoking the backend
-until `geng make` does (D382). `harness/core-pass/Main.geng` is here for the
-same reason.
+an application, and `harness/core-pass/Main.geng` is here for the same reason.
+
+**`geng make` invokes the backend itself now** (D382, `m2-beam.md` §BM23), and
+this driver stays because it is what `harness/beam.py` runs: a build that goes
+through the compiler cannot be asked for the `js` link, and that comparison is
+how the Geng linker is held to the compiler's. The two share
+`Geng.Beam.Build`, so what they disagree about is only which directory they
+read and write.
 
 -}
 
@@ -38,10 +43,10 @@ import Bytes exposing (Bytes)
 import Console
 import FileSystem
 import FileSystem.Path as Path exposing (Path)
+import Geng.Beam.Build as Build
 import Geng.Beam.Emit as Emit
 import Geng.Beam.Link as Link
 import Geng.Core as Core
-import Geng.Core.Wire as Wire
 import Node
 import Stream.Log
 import Task exposing (Task)
@@ -50,17 +55,6 @@ import Task exposing (Task)
 main : Task Never {}
 main =
     Node.getEnvironment |> Task.andThen start
-
-
-{-| What `Core.Stage` calls the file holding D378's `Whole.Program`. -}
-programFile : String
-programFile =
-    "program.corepb"
-
-
-isCore : String -> Bool
-isCore name =
-    String.endsWith ".corepb" name
 
 
 start : Node.Environment -> Task Never {}
@@ -165,38 +159,27 @@ this one.
 -}
 emit : FileSystem.Permission -> Path -> Link.Program -> Task String {}
 emit fs directory program =
-    let
-        out =
-            Emit.emit program
-    in
-    if Array.length out.cannot /= 0 then
-        Task.fail
-            ("the BEAM backend has no Erlang for "
-                ++ String.fromInt (Array.length out.cannot)
-                ++ " of this program's bindings:\n"
-                ++ Array.foldl
-                    (\c acc -> acc ++ "  " ++ c.name ++ ": " ++ c.why ++ "\n")
-                    ""
-                    out.cannot
-            )
+    when Build.emit program is
+        Err refusal ->
+            Task.fail refusal
 
-    else
-        FileSystem.makeDirectory fs { recursive = True } directory
-            |> Task.mapError FileSystem.errorToString
-            |> Task.andThen (\_ -> clear fs directory)
-            |> Task.andThen
-                (\_ ->
-                    out.files
-                        |> Array.map
-                            (\file ->
-                                FileSystem.writeFile fs
-                                    (Bytes.fromString file.text)
-                                    (Path.append (Path.fromPosixString (file.name ++ ".erl")) directory)
-                                    |> Task.mapError FileSystem.errorToString
-                            )
-                        |> Task.sequence
-                )
-            |> Task.map (\_ -> {})
+        Ok files ->
+            FileSystem.makeDirectory fs { recursive = True } directory
+                |> Task.mapError FileSystem.errorToString
+                |> Task.andThen (\_ -> clear fs directory)
+                |> Task.andThen
+                    (\_ ->
+                        files
+                            |> Array.map
+                                (\file ->
+                                    FileSystem.writeFile fs
+                                        (Bytes.fromString file.text)
+                                        (Path.append (Path.fromPosixString (file.name ++ ".erl")) directory)
+                                        |> Task.mapError FileSystem.errorToString
+                                )
+                            |> Task.sequence
+                    )
+                |> Task.map (\_ -> {})
 
 
 clear : FileSystem.Permission -> Path -> Task String {}
@@ -232,14 +215,14 @@ linked fs language directory =
             (\entries ->
                 entries
                     |> Array.map (\entry -> Path.filenameWithExtension entry.path)
-                    |> Array.keepIf isCore
+                    |> Array.keepIf Build.isCore
                     |> Array.sort
                     |> Array.map (one fs directory)
                     |> Task.sequence
             )
         |> Task.andThen
             (\files ->
-                when link language files is
+                when Build.link language files is
                     Ok program ->
                         Task.succeed program
 
@@ -248,68 +231,8 @@ linked fs language directory =
             )
 
 
-type alias File =
-    { name : String
-    , data : Bytes
-    }
-
-
-one : FileSystem.Permission -> Path -> String -> Task String File
+one : FileSystem.Permission -> Path -> String -> Task String Build.File
 one fs directory name =
     FileSystem.readFile fs (Path.append (Path.fromPosixString name) directory)
         |> Task.mapError FileSystem.errorToString
         |> Task.map (\data -> { name = name, data = data })
-
-
-{-| The link, out of the files a stage directory holds.
-
-The roots come from the program file, which is what D378 put on the wire for
-exactly this: a stage outside the compiler can read every module of a build and
-otherwise not know what it was for.
--}
-link : Core.ExternLanguage -> Array File -> Result String Link.Program
-link language files =
-    let
-        modules =
-            files
-                |> Array.keepIf (\f -> f.name /= programFile)
-                |> Array.map (\f -> Result.mapError (\e -> f.name ++ ": " ++ Wire.errorToString e) (Wire.read f.data))
-                |> collect
-
-        program =
-            when Array.findFirst (\f -> f.name == programFile) files is
-                Just found ->
-                    Wire.readProgram found.value.data
-                        |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
-
-                Nothing ->
-                    Err (programFile ++ ": a stage directory has one and this has none")
-    in
-    Result.map2
-        (\ms p -> Link.link (Link.chooseExterns language False ms) (Array.map root p.roots))
-        modules
-        program
-
-
-root : Core.Root -> Core.QualName
-root r =
-    { home = { package = r.package, module_ = r.module_ }, name = r.name }
-
-
-collect : Array (Result String a) -> Result String (Array a)
-collect =
-    Array.foldl
-        (\next acc ->
-            when acc is
-                Err e ->
-                    Err e
-
-                Ok kept ->
-                    when next is
-                        Err e ->
-                            Err e
-
-                        Ok value ->
-                            Ok (Array.pushLast value kept)
-        )
-        (Ok [])

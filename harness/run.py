@@ -972,11 +972,6 @@ CORE_EXT = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
 # The build-time Erlang: what writes D384's escript out of a directory of
 # `.beam` files (`packages/beam/build/geng_escript.erl`).
 BEAM_BUILD = BEAM_PKG / "build"
-# Where a BEAM build's stage directory and its Erlang go, relative to the
-# workspace. Both are cleared before each case, for the reason `STAGE_DIR` is.
-BEAM_STAGE = ".beam-stage"
-BEAM_OUT = ".beam-out"
-
 
 def build_beam_backend(target: Target, project: Path) -> Path:
     """`harness/beam-backend/Main.geng`, compiled against `packages/beam`.
@@ -1080,22 +1075,24 @@ class GengBeam(GengHaskell):
     """The fork's front end and passes, and a Geng backend that writes Erlang.
 
     `docs/m2-beam.md` §BM17.8's fourth commit, and the first target whose
-    runtime is not JavaScript. A build is four processes:
+    runtime is not JavaScript. The backend is a Geng package the compiler's
+    own front end imports (D382), so the first of these steps is a build and
+    not a stage: `geng make` runs the binary with `GENG_STAGE_WRITE` set,
+    reads back the passed Core and writes the Erlang beside the output it was
+    asked for. A build is three processes:
 
-        GENG_STAGE_WRITE=passed:.beam-stage     the front end and the passes
-        node beam-backend .beam-stage --emit=.beam-out    Core -> Erlang
-        erlc -o .beam-out .beam-out/*.erl                 Erlang -> .beam
-        escript geng_escript app .beam-out ebin           -> the escript
+        geng make Main --output=app       -> app.ebin/*.erl
+        erlc -o app.ebin app.ebin/*.erl   Erlang -> .beam
+        escript geng_escript app app.ebin ebin   -> the escript
 
-    and what runs the program is the escript, which is D384's answer to what a
+    and the last two are what §BM24 moves into the first.
+
+    What runs the program is the escript, which is D384's answer to what a
     user is handed: a single file carrying every module, the runtime with
     them, which runs from anywhere with nothing on the code path. The
     directory it was built from stays, because it is the artifact a release,
     an `erl -pa` and a `gen_server` host want, and `geng_main:main/0` is still
-    how they enter. The compiler writes no output at all: `beam` is
-    a target it has no backend for, and `Generate.emit` says so only where a
-    backend is needed, so a build that stops at a stage is a build this
-    process finishes elsewhere (D382).
+    how they enter.
 
     **The gate is the compiler's, not this target's.** D320's check — every
     extern a build reaches serves the target it is built for — runs in the
@@ -1119,7 +1116,6 @@ class GengBeam(GengHaskell):
             "crypto-unreleased",
             "filehandle-metadata",
         }
-        self.app: Path | None = None
         self.ebin: Path | None = None
         self.escript: Path | None = None
 
@@ -1143,30 +1139,26 @@ class GengBeam(GengHaskell):
         return None
 
     def repl_ok(self) -> bool:
-        # The REPL's assembly calls the backend directly, and this target's is
-        # not in the compiler.
+        # The REPL's assembly is in the compiler binary and calls a backend
+        # there directly, and this target's backend is a Geng package outside
+        # it that only `geng make` reaches (D382).
         return False
 
     def prepare(self) -> None:
-        # The driver is a node program that reads a stage directory, so it is
-        # built by the JavaScript target and not by this one: `target = "beam"`
-        # is what the *corpus case* is compiled for, and the backend that
-        # compiles it has to run somewhere the compiler can already emit for.
-        self.app = build_beam_backend(TARGETS["geng-hs"], WORK / self.name / "backend")
+        # The backend itself is in `geng make` now (D382), so nothing here
+        # builds it. What is left is the two pieces of Erlang a build needs
+        # and the compiler does not carry: the runtime every program calls,
+        # and the escript writer.
         self.ebin = build_beam_runtime(WORK / self.name / "ebin")
         self.escript = build_escript_writer(WORK / self.name / "build")
 
     def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
+        # `<output>.ebin` is the compiler's own choice of where a BEAM build's
+        # modules go (`Terminal.Beam.paths`), not this harness's: `geng make`
+        # writes the `.erl` there and everything after it reads that directory.
+        ebin = (output or "app") + ".ebin"
         return [
-            Step(
-                "front end and passes",
-                self.compile_cmd(root_module, output),
-                {"GENG_STAGE_WRITE": f"passed:{BEAM_STAGE}"},
-            ),
-            Step(
-                "backend",
-                [str(devbox_bin() / "node"), str(self.app), BEAM_STAGE, f"--emit={BEAM_OUT}"],
-            ),
+            Step("compile", self.compile_cmd(root_module, output)),
             # A shell, for the glob: which modules a program is depends on the
             # program, so the file list does not exist when this list is built.
             Step(
@@ -1174,7 +1166,7 @@ class GengBeam(GengHaskell):
                 [
                     "sh",
                     "-c",
-                    f'exec "{devbox_bin() / "erlc"}" -o {BEAM_OUT} {BEAM_OUT}/*.erl',
+                    f'exec "{devbox_bin() / "erlc"}" -o {ebin} {ebin}/*.erl',
                 ],
             ),
             # D384's escript, out of the directory `erlc` just wrote and the
@@ -1186,18 +1178,18 @@ class GengBeam(GengHaskell):
                     str(devbox_bin() / "escript"),
                     str(self.escript),
                     output or "app",
-                    BEAM_OUT,
+                    ebin,
                     str(self.ebin),
                 ],
             ),
         ]
 
-    # What the backend writes when it will not emit a program (`--emit`'s
-    # refusal in `harness/beam-backend/Main.geng`).
+    # What the compiler writes when it will not emit a program
+    # (`Terminal.Beam.emit`, verbatim on standard error).
     UNBUILT = "the BEAM backend has no Erlang for "
 
     def unbuilt(self, built: "Compile") -> str | None:
-        if built.stage != "backend":
+        if built.stage != "compile":
             return None
         text = built.proc.stdout + built.proc.stderr
         if self.UNBUILT not in text:

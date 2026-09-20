@@ -1,14 +1,19 @@
 module Main exposing (main)
 
--- `ffi.md` F8's case, the other way round. F8 writes it as a BEAM build that
--- imports a `js`-only module, and a BEAM build today is refused for `core`'s
--- own `js`-only externs before anything else, so this is a `js` build that
--- uses a module whose one extern has only an `erlang` row. The module is
--- refused by name, with the declaration and the language it has, before any
--- backend is asked, and whether the program calls `now` does not matter: it is
--- the module that does not build for the target (`m1b-manifest.md` §MF9,
--- D320). Until then this was half of `extern-no-implementation`, refused at
--- link time because `now` was reached and had no `js` row.
+-- `ffi.md` F8's case, the other way round: a `js` build that uses a module
+-- whose one extern has only an `erlang` row. The module is refused by name,
+-- with the declaration and the language it has, before any backend is asked,
+-- and whether the program calls `now` does not matter: it is the module that
+-- does not build for the target (`m1b-manifest.md` §MF9, D320). Until then
+-- this was half of `extern-no-implementation`, refused at link time because
+-- `now` was reached and had no `js` row.
+--
+-- **The `js` target is the case's own** (`case.json`), and it has to be: this
+-- program builds for `beam` and there it is no rejection at all, since the
+-- extern serves that target. It read as one until `geng make --target=beam`
+-- had a backend, because until then every `beam` build was refused for having
+-- none (`m2-beam.md` §BM23). F8's own direction is
+-- `reject/extern-target-gating-beam`.
 
 import Clock
 import Console

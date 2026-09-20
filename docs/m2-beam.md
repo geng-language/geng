@@ -2260,10 +2260,12 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    what OTP interop and a release want. **Done — §BM22**: the escript is a zip
    archive carrying the runtime, it is what `run.py` runs on all 186 case-runs,
    and `beam.py` holds the two artifacts to the same bytes.
-3. **§BM17.5 and D382's end state**: the backend behind
-   `geng make --target=beam`, in one process. Today the target is three
-   processes the harness spells out, and `Generate.make` answers
-   `NO BACKEND FOR THE TARGET` at the `emit` step.
+3. ~~**§BM17.5 and D382's end state**~~: the backend behind
+   `geng make --target=beam`, in one process. **Done — §BM23**: the compiler
+   binary did not change at all — `backendFor Target.Beam` is still `Nothing`
+   — and what was missing was one field in `compiler-node`, two `[sources]`
+   rows and `Terminal.Beam` in the fork. `erlc` and the escript are still the
+   harness's, which is item 3b and §BM24.
 4. **D386's `-spec` emission**, and `dialyzer` over the result. Core carries
    every node's type (C2), so the specs are nearly free, and the arity is the
    graph's and never the arrow count. It is a verification layer over a backend
@@ -2655,3 +2657,182 @@ The third is the one that is not about this corpus: two `[sources]` paths
 offering the same module is exactly the shape §BM20.3's item 3 will make
 possible, and a build that silently shipped one of them would be very hard to
 see.
+
+## BM23 · `geng make` is the whole build, and the backend is behind it
+
+§BM20.3's third item, and D382's end state: a `beam` build is one command. It
+was four processes a person had to know the shape of —
+
+```
+GENG_STAGE_WRITE=passed:.beam-stage geng make Main
+node beam-backend .beam-stage --emit=.beam-out
+erlc -o .beam-out .beam-out/*.erl
+escript geng_escript app .beam-out <ebin>
+```
+
+— and the first two are now `geng make Main`. The last two are §BM24's.
+
+**The compiler binary did not change.** Not a line of Haskell moved for this,
+because §BM19.4's commit had already done that half: `Generate.emit` demands a
+backend where a backend is needed rather than before the build, so a `beam`
+build stops after the passes and writes its Core wherever `GENG_STAGE_WRITE`
+says. `backendFor Target.Beam` is still `Nothing` and stays that way — the
+handoff §BM17.5 predicted turns out to need nothing on that side at all. What
+was missing was on the Geng side of the seam, and it was three things.
+
+### BM23.1 · The three things, and the third checkout
+
+**One field in `compiler-node`.** `Compiler.Backend.run` spawns the binary with
+`MergeWithEnvironmentVariables` over a colour variable it makes up itself, and
+`RunOptions` had no way for the caller to add to that. It has `environment`
+now, a `Dict String String` that wins over the colour variable on a collision,
+and it is the only reason this commit touches a third checkout. The alternative
+was a `stage` field on the `Make` command's JSON, which would have put a
+developer's switch into the protocol and made the REPL and `geng run` carry it;
+`Core.Stage`'s switches are environment variables and stay that way, which is
+what §BM17.5 meant by "no change to the seam".
+
+**Two rows in the fork's manifest** — three, with `protobuf` under `core-wire`.
+`packages/beam` and `packages/core-wire` are `[sources]` paths beside
+`packages/stream` and `packages/url`, which have been there since M1a, so
+D382's "cycle in the checkouts if not in the build" is one this file already
+had.
+
+**`src/Terminal/Beam.geng` in the fork**, 273 lines, and a dispatch in
+`Main.geng`: when the outline says `target = "beam"` and the command names an
+entry point, the build runs the binary with `GENG_STAGE_WRITE=passed:<dir>`,
+reads that directory back with `Geng.Beam`, and writes the Erlang. Everything
+else about `make` is untouched — `resolveProject`, `verifyMakeFlags` and the
+JSON command are the same for both paths, so what the two builds disagree about
+is only what happens after the binary exits.
+
+### BM23.2 · What a build leaves, and where
+
+**D388 · A BEAM build writes `<output>` and `<output>.ebin/`.** `--output`
+names the file a person runs, defaulting to `app` as it does for the Node
+platform, and the modules go in a directory named after it beside it. The
+directory is named after the output rather than being a fixed `ebin/` because
+two programs built into one directory would otherwise share it, and a module
+of one would end up in the other's archive — a collision that `--output` exists
+to avoid and that a fixed name would reintroduce. It holds the `.erl` as well
+as the `.beam` — all it holds today, since `erlc` is still the harness's step:
+the generated Erlang is what a person reads when §BM21's `-file` attribute
+points a stack frame at a Geng line, and keeping it costs a directory listing.
+
+The passed Core goes in `<output>.ebin/geng-stage/`, **and it is removed once
+the Erlang is written and left where it is when the build fails**, so a build
+that the backend refused hands back the exact directory
+`harness/beam-backend` takes as its argument. It is 75 files and 1.3 MB for a
+corpus program against a 230 KB escript, which is the whole reason it does not
+stay.
+
+**The output directory is emptied of `.erl` and `.beam` before the build**, for
+the reason the harness's driver empties its own: a module left from a different
+program is a module that compiles into this one.
+
+### BM23.3 · The three refusals
+
+| what | what happens |
+|---|---|
+| `GENG_STAGE_WRITE` or `GENG_STAGE_READ` already set | refused, naming it |
+| `--output=/dev/stdout`, `--output=x.js`, `--output=x.html` | refused, naming what a BEAM program is instead |
+| `--output=/dev/null` | the ordinary build: it asks for no output, and the binary serves that by never reaching a backend |
+
+The first is the one worth the code. A `beam` build sets `GENG_STAGE_WRITE`
+itself, and silently overriding a value the person set would send a staged run
+somewhere it did not ask for. `Core.Stage`'s switch is a developer's as much as
+this build's, and the two cannot both have it.
+
+### BM23.4 · What is shared, and what is written twice
+
+`Geng.Beam.Build` is new in the package: `link`, `emit`, and the stage
+directory's two file-name rules. It is the whole of what happens between
+reading bytes and writing them, and it is in the package because there are two
+drivers now — `geng make` and `harness/beam-backend`, which is what
+`harness/beam.py` gates against the compiler's own linker. A rule that held in
+one and not the other would be a rule the corpus does not state.
+
+What is *not* shared is the file system around it, about 25 lines in each: the
+package is `runtime = "any"` and reads and writes nothing, which is the
+boundary that keeps a backend from being a build tool. The two callers want
+different directories anyway.
+
+**A shape the backend has no Erlang for is written verbatim on standard error**
+rather than as one of the compiler's reports. It is not a problem with the
+program — it is this backend being unfinished (§BM20.3's item 7) — and the
+report machinery reflows text to the terminal width, which would wrap a list of
+specialized binding names into something neither a person nor `run.py` can
+read.
+
+### BM23.5 · What it found: a reject case that passed for the wrong reason
+
+`reject/extern-target-gating` is a program whose one extern has only an
+`erlang` row, and it passed on `geng-beam` before this commit. It should not
+have. The extern serves `beam`, so on that target the program is no rejection
+at all; what rejected it was the compiler answering `NO BACKEND FOR THE TARGET`,
+which it would have answered for any program whatsoever. Every reject case on
+that target was being asked a question one step too early, and this is the one
+case where the answer differed.
+
+So the case pins `"application": {"target": "js"}` now, which is what its title
+always said it was about, and every target asks it the same question.
+
+**And its mirror exists for the first time.** `ffi.md` F8 writes the rule as a
+BEAM build importing a `js`-only module, and the corpus could not hold that
+direction while every BEAM build was refused for having no backend.
+`reject/extern-target-gating-beam` is F8 as F8 writes it, and the refusal is
+the one F8 specifies:
+
+```
+-- EXTERNS DO NOT SERVE THE TARGET ---------------------------------------------
+
+This program is built for the beam target, and these modules it is made of have
+externs with no implementation for it:
+
+    the application
+        Clock: now (js)
+```
+
+That is the value of moving the backend behind the command: the corpus had a
+gate it could only test in one direction, and it was passing in the other for a
+reason that had nothing to do with the gate.
+
+### BM23.6 · What it costs
+
+| | |
+|---|---:|
+| the front-end bundle, before | 2,326,089 B |
+| the front-end bundle, after | 2,847,335 B |
+
+**The compiler is 521 KB bigger**, 22%, and that is `packages/beam` and
+`packages/core-wire` compiled into it — the backend and the Core reader are the
+compiler's now in the literal sense. It is the cost D382 named and took.
+
+`harness/run.py`'s `geng-beam` target is three steps where it was four, and the
+step that went was a whole `node` process start per case.
+
+**Twelve gates green in 2,625 s.** `run` is 1,496 case-runs where §BM22 left it
+at 1,488: the eight are the new reject case, one per target, seven of which run
+it and one of which — `stock-gren` — skips it for having no externs at all.
+1,304 pass, 35 diverges and 157 skip, and the 35 are the same 35. `geng-beam`
+itself is 187 case-runs at 152 pass, 2 diverges and 33 skip.
+
+### BM23.7 · What is left
+
+`erlc` and the escript, which is §BM24, and with them the toolchain paths: a
+build finds `erlc` and `escript` on `PATH` and takes an override, because a
+compiler that can only build where those are on the path is a compiler with an
+undocumented dependency.
+
+**`geng make --help` still says JS.** Its summary is "compiles Gren code into
+JS or HTML" and `--output`'s is "the name of the resulting JS file", which are
+stock's words and are now wrong for a project this compiler builds. They wait
+for §BM24 rather than being half-corrected here: what `--output` names for a
+`beam` build is not finished until it names an escript.
+
+**`geng run` on a `beam` project still answers `NO BACKEND FOR THE TARGET`**,
+because it builds through `Terminal.Run` and not through this, and what it
+would run is an escript rather than `node`. It waits for §BM24 for the same
+reason: there is nothing to run until there is an artifact. The REPL is not
+waiting for anything — its assembly is in the binary and calls a backend there
+directly, so a `beam` REPL is a different piece of work.

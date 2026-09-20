@@ -2,7 +2,9 @@
 
 D382: the BEAM backend is a Geng package in this repository, with the program
 that drives it beside it, and it moves behind `geng make` when it compiles the
-corpus. `docs/m2-beam.md` §BM17 is the plan and §BM19 records each commit.
+corpus. It has: the fork's `geng.toml` takes this package as a `[sources]`
+path and its `Terminal.Beam` is the second driver (`docs/m2-beam.md` §BM23).
+§BM17 is the plan and §BM19 records each commit.
 
 ## `src/`
 
@@ -11,10 +13,17 @@ ported onto `Geng.Core`, because a Geng backend outside the Haskell binary
 cannot call the compiler's. What it is not is the whole of `Core.Program` —
 there is no emission order to compute (Erlang functions may be defined in any
 order), no field table to shorten (a record is a map keyed by its own atoms),
-and no kernel to walk. `harness/beam-backend/Main.geng` is the driver that
-reads a stage directory and calls it, and `harness/beam.py` holds what it
-answers to the compiler's own link on 129 of the corpus's 131 accept cases
-(§BM19.3).
+and no kernel to walk. `harness/beam.py` holds what it answers to the
+compiler's own link on 129 of the corpus's 131 accept cases (§BM19.3).
+
+`Geng.Beam.Build` is everything between reading a stage directory's bytes and
+writing Erlang text: the link, the emit, and the two file-name rules a stage
+directory has. It exists because there are two drivers — `Terminal.Beam` in
+the fork, which is what `geng make` runs, and `harness/beam-backend`, which is
+what `harness/beam.py` gates — and a rule that held in one and not the other
+would be a rule the corpus does not state. It reads and writes nothing, which
+is what keeps this package's `runtime = "any"` honest; the file system is the
+caller's, about 25 lines in each.
 
 ## `runtime/`
 

@@ -1,0 +1,22 @@
+module Main exposing (main)
+
+-- `ffi.md` F8 as F8 writes it: a BEAM build that imports a `js`-only module.
+-- `reject/extern-target-gating` is the mirror, and was the only direction the
+-- corpus could hold while a `beam` build was refused for having no backend at
+-- all -- a rejection that would have happened whatever the module said
+-- (`m2-beam.md` §BM23). The module is refused by name, with the declaration
+-- and the language it has, and the program never calls `now`: it is the
+-- module that does not build for the target (`m1b-manifest.md` §MF9, D320).
+--
+-- **The `beam` target is the case's own** (`case.json`), so every target asks
+-- the same question of the same program, and the refusal is the compiler's
+-- rather than a backend's.
+
+import Clock
+import Console
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Console.write Clock.name
