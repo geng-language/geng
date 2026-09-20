@@ -428,9 +428,10 @@ def run_prim_table(app: Path, verbose: bool) -> int:
     _, _, section = got.stdout.partition("\nprims ")
     ours = sorted(line.strip() for line in section.splitlines() if line.startswith("  "))
     theirs = reached_prims(dump.read_text())
+    code = run_file_attrs(app, ws, ws.dir / STAGE / "passed", verbose)
     if ours == theirs:
         print(f"ok   the prim table: {len(ours)} names, each at the code the compiler gave it")
-        return 0
+        return code
     print("FAIL Geng.Core.Prim disagrees with Core.Prim.allPrims:")
     for name in ours:
         if name not in theirs:
@@ -439,6 +440,117 @@ def run_prim_table(app: Path, verbose: bool) -> int:
         if name not in ours:
             print(f"     - {name} (the compiler's)")
     return 1
+
+
+# A `-file` attribute, as `Geng.Beam.Emit` writes one.
+FILE_ATTR = re.compile(r'^-file\("([^"]+)", (\d+)\)\.$')
+
+# Where a package's sources are, so that the row an attribute points at can be
+# looked at. The attribute names a package and a module and not a path, which
+# is C5's rule (`m2-beam.md` §BM21.1), so this is the other half of the map --
+# and it is here rather than in the backend because it is *this checkout's*
+# answer and not a property of the program.
+SOURCE_ROOTS = {
+    "core": REPO / "vendor" / "gren-lang" / "core" / "src",
+    "github.com/geng-language/node": REPO / "vendor" / "gren-lang" / "node" / "src",
+    "github.com/geng-language/crypto": REPO / "packages" / "crypto" / "src",
+    "github.com/geng-language/protobuf": REPO / "packages" / "protobuf" / "src",
+    "github.com/geng-language/stream": REPO / "packages" / "stream" / "src",
+    "github.com/geng-language/url": REPO / "packages" / "url" / "src",
+}
+
+
+def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
+    """Every emitted form carries a `-file` attribute, and it points at a real
+    Geng row (`m2-beam.md` §BM21).
+
+    The same staged program `run_prim_table` just compiled, asked for Erlang
+    instead of a report. `accept/prim-coverage` is the largest program the
+    corpus has -- 39 modules, every emission path a corpus case reaches -- so
+    one emit covers both halves of `definition` and both of `externDefinition`.
+
+    Three claims, and the third is the one that needs this checkout: the file
+    the attribute names exists, and the row the *head* lands on is a line of
+    it. A lost span table, a file id resolved against the wrong module, or an
+    off-by-a-thousand would all show here; the drift inside a long form would
+    not, and §BM21.3 measures that instead of pinning it.
+    """
+    out = ws.dir / ".file-out"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    got = subprocess.run(
+        harness.TARGETS["geng-hs"].run_cmd(str(app)) + [str(stage), f"--emit={out}"],
+        env=harness.TARGETS["geng-hs"].env(),
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    if got.returncode != 0:
+        print(f"FAIL the -file attributes: the backend exited {got.returncode}\n{got.stderr}")
+        return 1
+
+    sources: dict[str, list[str] | None] = {}
+
+    def rows(name: str) -> list[str] | None:
+        if name not in sources:
+            sources[name] = None
+            if name.startswith("app/"):
+                path = ws.dir / "src" / name[len("app/") :]
+            else:
+                path = None
+                for package, root in SOURCE_ROOTS.items():
+                    if name.startswith(package + "/"):
+                        path = root / name[len(package) + 1 :]
+                        break
+            if path is not None and path.is_file():
+                sources[name] = path.read_text().split("\n")
+        return sources[name]
+
+    forms = 0
+    problems: list[str] = []
+    for module in sorted(out.glob("*.erl")):
+        # `geng_main` is the one emitted module with no Geng source behind it.
+        if module.name == "geng_main.erl":
+            continue
+        lines = module.read_text().split("\n")
+        index = 0
+        while index < len(lines):
+            if not lines[index].strip():
+                index += 1
+                continue
+            # The preamble -- `-module`, two `-compile`s and `-export` -- is
+            # the one block that is not a form.
+            if lines[index].startswith("-module("):
+                while index < len(lines) and lines[index].strip():
+                    index += 1
+                continue
+            attr = FILE_ATTR.match(lines[index])
+            if attr is None:
+                problems.append(f"{module.name}: a form with no -file: {lines[index][:60]}")
+                while index < len(lines) and lines[index].strip():
+                    index += 1
+                continue
+            forms += 1
+            name, head = attr.group(1), int(attr.group(2)) + 1
+            source = rows(name)
+            if source is None:
+                problems.append(f"{module.name}: -file names {name}, which is not a file here")
+            elif not (1 <= head <= len(source) and source[head - 1].strip()):
+                problems.append(f"{module.name}: {name}:{head} is not a line of it")
+            index += 1
+            while index < len(lines) and lines[index].strip():
+                index += 1
+
+    if problems:
+        print(f"FAIL the -file attributes, on {len(problems)} of {forms} form(s):")
+        for problem in problems[:10]:
+            print(f"     {problem}")
+        return 1
+    if verbose:
+        for name in sorted(sources):
+            print(f"ok   -file {name}")
+    print(f"ok   the -file attributes: {forms} forms over {len(sources)} Geng sources")
+    return 0
 
 
 def run_link(jobs: int, pattern: str | None, verbose: bool) -> int:

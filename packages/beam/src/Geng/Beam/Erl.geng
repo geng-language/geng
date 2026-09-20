@@ -6,6 +6,7 @@ module Geng.Beam.Erl exposing
     , floatLiteral
     , isKeyword
     , moduleAtom
+    , sourceName
     , var
     )
 
@@ -27,7 +28,7 @@ Geng constructors must start with an uppercase letter, so no two of them differ
 only in the case of the first, and a module may not declare two constructors
 with one name.
 
-@docs atom, ctorAtom, moduleAtom, var, isKeyword
+@docs atom, ctorAtom, moduleAtom, sourceName, var, isKeyword
 @docs binary, charLiteral, floatLiteral
 
 -}
@@ -193,6 +194,33 @@ escapeSegment segment =
         |> String.replace "_" "_u"
         |> String.replace "." "_d"
         |> String.replace "-" "_h"
+
+
+{-| The name a `-file` attribute carries for a Geng module.
+
+    core                          + Basics           ->  core/Basics.geng
+    app                           + Harness.Runner   ->  app/Harness/Runner.geng
+    github.com/geng-language/node + FileSystem.Path
+                             ->  github.com/geng-language/node/FileSystem/Path.geng
+
+**It is a name and not a path**, and that is C5's rule rather than this
+module's shortcut: a `FileEntry` keeps a module name because a path is where a
+machine happened to keep the source, and byte-identical Core cannot survive
+one. So nothing here can say `src/`, or which checkout a package was resolved
+into — what it says is the package the module belongs to and the module's own
+path under it, which is enough to find the file by hand and is the same string
+on every machine.
+
+Nothing is escaped, because nothing can need it: an Erlang string literal ends
+at a `"` or a `\`, a package name is `[a-z0-9./_-]` and a module name is
+`[A-Za-z0-9._]`.
+-}
+sourceName : { package : String, module_ : String } -> String
+sourceName home =
+    home.package
+        ++ "/"
+        ++ String.join "/" (String.split "." home.module_)
+        ++ ".geng"
 
 
 {-| An Erlang variable for a Core binder.

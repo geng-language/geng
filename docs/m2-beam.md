@@ -2246,11 +2246,13 @@ a survey, and it wants a program that reaches them in a loop.
 Each of these is a piece the fifth commit left, with what it is and what it
 would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
 
-1. **The `-file` attributes** (prototype §5.8). A line per top-level form, and
-   the prototype's most reliable finding was six-for-six: every project
+1. ~~**The `-file` attributes**~~ (prototype §5.8). A line per top-level form,
+   and the prototype's most reliable finding was six-for-six: every project
    threaded spans as far as the printer and none shipped the attribute. This
    has not shipped it either. It is what makes a BEAM stack trace name a Geng
-   line, and it is the cheapest thing on this list.
+   line, and it is the cheapest thing on this list. **Done — §BM21**: 28,363
+   forms, every one with an attribute, 92.4% of them reporting only rows
+   inside the definition they name.
 2. **D384's build output.** `erlc` writes `.beam` files and the build writes an
    escript beside them. `run.py` runs `erl -noshell -pa … -s geng_main main`
    today, which is neither. The escript is what a *user* runs; the directory is
@@ -2289,3 +2291,184 @@ for, and it is still doing that job: `Task.parallel`'s remote scheduler, the
 `Task Never {}`, and a foreign process crashing inside a scope. Item 8 is the
 first of those to get a Geng caller; the rest wait for §BM4's interop work,
 which is M2's second half and not this commit's.
+
+## BM21 · The `-file` attributes: a stack frame names a Geng line
+
+§BM20.3's first item, and the first taken off that list. A BEAM stack frame
+named the Erlang the backend wrote — `{core@Basics,apR,2,[{file,"core@Basics.erl"},{line,7}]}`
+— which is a file that exists only inside `.beam-out` and a line that means
+nothing to anyone. It names the Geng source now.
+
+`gren-beam/prototype.md` §5.8's finding was six-for-six: every project that
+compiles to the BEAM threads source spans as far as its printer, and none of
+them ships the `-file` attribute that turns them into something the runtime
+reports. This project had done the same thing — Core carries every node's span
+(C5), `Geng.Beam.Emit` had them in hand at every form, and wrote none of them
+down.
+
+### BM21.1 · Where the attribute goes, and the line it carries
+
+`-file(Name, Line)` is a form-level attribute, so there is one before every
+emitted form: before the `f/N` that holds a binding's body, before the `f/0`
+that answers C3's curried chain, and before both halves of an extern.
+
+**The line is `startRow - 1`, and the off-by-one is measured rather than
+assumed.** `erlc` numbers the attribute's *own* line `Line`, so the function
+head on the next line is `Line + 1` and the first line of its body is
+`Line + 2`. A Geng definition is written
+
+```
+foo a b =
+    bar a b
+```
+
+— the name on one row and the body on the next — and that is the shape this
+emitter writes too, so `startRow - 1` puts the head on the row the definition's
+name is on and the body's first line on the row after it. Four spot checks
+against the sources, from the emitted `core@Basics.erl`:
+
+| attribute | head reports | and that row is |
+|---|---:|---|
+| `-file("core/Basics.geng", 2092)` | 2093 | `apR x f =` |
+| `-file("core/Basics.geng", 348)` | 349 | `divInt : Int -> Int -> Int` |
+| `-file("core/Basics.geng", 1490)` | 1491 | `    eq a b =` |
+| `-file("app/Main.geng", 22)` | 23 | `main =` |
+
+The second and third are what a top-level binder's span *is*, and both are
+right. `Core.Lower.Module` writes one against the located **name** — so a
+`@prim` declaration with no body has its annotation's row, which is the only
+row it has, and an instance method has the row of the method inside the
+`instance` block rather than the block's. `startRow` is all there is: the span
+of a top-level binder starts and ends on one row, so there is no end row here
+to place anything against.
+
+**The name the attribute carries is a name and not a path**, and that is C5's
+rule and not this emitter's shortcut: a `FileEntry` keeps a module name because
+a path is where a machine happened to keep the source and byte-identical Core
+cannot survive one. So `Erl.sourceName` writes the package and the module path
+under it — `core/Basics.geng`, `app/Harness/Runner.geng`,
+`github.com/geng-language/protobuf/Protobuf/Wire.geng` — which is enough to
+find the file by hand and is the same string on every machine. Nothing in it
+needs escaping: an Erlang string literal ends at a `"` or a `\`, and neither a
+package name nor a module name may hold one.
+
+The file is the *span's* and not the enclosing module's, because C5 gives a
+span a file id for exactly that reason. That needed one thing from the linker:
+`Link.Program` carries `files` now, the span table of every module a reached
+binding or extern came from, because a span's id indexes the table of the
+module it was lowered in and the link had been dropping those tables on the
+floor.
+
+### BM21.2 · What a stack frame says now
+
+`core`'s `apR` is `f x`, and handing it something that is not a function is the
+shortest way to make emitted Geng code raise a host exception:
+
+```
+{error,{badfun,not_a_fun},
+       [{core@Basics,apR,2,[{file,"core/Basics.geng"},{line,2094}]},
+        ...
+```
+
+`vendor/gren-lang/core/src/Basics.geng:2094` is `    f x`. That is the whole of
+the finding.
+
+**Where it shows.** `geng_rt:crashed/1` formats a Core `Crash` with the words
+the corpus pins and no stack — `accept/debug-todo`'s first line of standard
+error is stock's ``Error: TODO in module `Main` on line 37`` on every backend,
+and that is unchanged. What falls to its `~p` is an exception *no* `ECrash`
+raised: a primitive handed the wrong shape, a `case` with no clause, an
+`erlang` extern row that errored. Those are the failures where a line number is
+the whole of the debugging, and they are also what an Erlang caller of a Geng
+function sees (§BM4's interop work), where the frames are the only thing the
+caller gets.
+
+**It changes `erlc`'s diagnostics too, which is the one cost.** A syntax or
+scope error in generated Erlang now reads
+`core/Basics.geng:2094:5: variable 'Unbound' is unbound` — a Geng file and row
+for a defect that is the *backend's*. The emitted `.erl` is still there under
+`--emit` and still carries the attribute, so the form is found by searching for
+the same two numbers; but a reader who does not know the attribute is there
+will look in the wrong file first. That is the trade the attribute is: the
+diagnostic points at the code someone wrote rather than at the code a program
+generated, and it is right for every reader but the one debugging the emitter.
+
+### BM21.3 · The drift, measured
+
+An attribute is form-level and Erlang has nothing that moves a line *inside* a
+form, so an emitted line's number is its offset from the attribute and not the
+row of the Geng expression on it. The head is exact; everything after it counts
+on. **How far that goes is a measurement, and it is a small one.** All 107
+accept cases the backend can emit, every form:
+
+| | |
+|---|---:|
+| forms emitted, all with an attribute | 28,363 |
+| **two lines — a head and one body line** | **22,805 (80.4%)** |
+| median form | 2 lines |
+| longest form | 259 lines |
+
+A two-line form has almost nowhere to drift to: it reports the definition's
+own row and the row after it, which is where the body of a definition that has
+one is. For the rest, the
+form's rows were checked against the definition's own extent in the Geng source
+— the rows up to the next line at or below its indentation, which is the method
+of an instance as much as a top-level value:
+
+| | |
+|---|---:|
+| forms reporting only rows inside their definition | **26,219 (92.4%)** |
+| forms that can report a row past it | 2,144 (7.6%) |
+| rows past, median / p90 / max | 2 / 15 / **136** |
+
+The worst is `core/Json/Value.geng:1083`, 172 emitted lines against a
+definition 36 rows long. **The file is right for every one of the 28,363, and
+the head row is exact for every one of them**; what 7.6% of forms can do is
+report a row belonging to the next definition down.
+
+Closing that gap is not a line of code — it is the abstract format instead of
+text, which is `erl_parse` forms carrying a location per node and
+`compile:forms/2` in place of `erlc`. §BM17.3 chose text because almost every
+Core node is a call or a literal and four constructs are the only syntax with
+any precedence, and that reason still holds against 92.4%. It is a rewrite of
+the emitter for the last 7.6% of forms and the last row of a stack frame, and
+it is not this commit's.
+
+### BM21.4 · The gate
+
+Two things hold the attribute in place, and neither is a list to keep.
+
+**The emitter cannot write a form without one.** `Emit.Fn` carries `at`
+beside `spec` and `text`, so a new kind of emitted function — item 7's
+lambda-lifted join group, when it comes — has to say what Geng row it came
+from or it does not compile. Glued onto `text` it would have been invisible
+to the next author.
+
+**And `beam.py` looks at the emitted Erlang.** The same `accept/prim-coverage`
+the prim table is compared on is asked for Erlang instead of a report, and
+every form in its 38 modules must carry an attribute whose file exists in this
+checkout and whose head row is a line of that file — 1,583 forms over 38 Geng
+sources, for one more backend run over a stage directory that is already
+there. It is the one check that needs the
+checkout: the attribute names a package and a module, and `SOURCE_ROOTS` in
+the gate is the other half of that map, which is where a *path* belongs.
+
+Three faults were introduced into a copy of the emitted output to see that it
+is not vacuous — a row past the end of the file, a file that is not there, and
+a form with its attribute removed — and it named all three.
+
+### BM21.5 · What it costs
+
+Nothing that was measured:
+
+| | before | after |
+|---|---:|---:|
+| emitted Erlang per program, median | 39 KB | 46 KB |
+| emitted Erlang, max (`prim-coverage`) | 541 KB | 594 KB |
+| `.beam` for `prim-coverage`, 39 modules | 672,656 B | **669,604 B** |
+| `erlc` over those 39 modules | 0.96 s | 0.96 s |
+
+The attributes are 12.7% of the emitted text at the median. They make the
+`.beam` 3 KB *smaller*, which was not expected and is not chased here: the line
+table was there either way, and what changed is the numbers in it. `erlc` takes the
+same time, to three runs each.

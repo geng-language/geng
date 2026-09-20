@@ -4,6 +4,7 @@ module Geng.Beam.Link exposing
     , MissingKind(..)
     , Program
     , chooseExterns
+    , homeKey
     , key
     , link
     , render
@@ -66,10 +67,24 @@ keyOf home name =
     home.package ++ ":" ++ home.module_ ++ "." ++ name
 
 
+{-| A module as `package:Module`, which is the same injective join one name
+short: a package name holds no `:`.
+-}
+homeKey : Core.ModuleName -> Key
+homeKey home =
+    home.package ++ ":" ++ home.module_
+
+
 {-| A linked program: what a backend emits, and what it could not find.
 
 `bindings` and `externs` are in name order rather than in an emission order,
 which is the one thing this does not compute.
+
+`files` is the one table the link carries rather than computes: a `Span` holds
+a file *id* and that id indexes the table of the module the span was lowered in
+(C5), so a backend that wants the name behind a span needs the table beside the
+binding. Only the modules a reached binding or extern came from are kept, which
+is every module those ids can be resolved against.
 -}
 type alias Program =
     { roots : Array Core.QualName
@@ -80,6 +95,7 @@ type alias Program =
     , externs : Array { home : Core.ModuleName, extern : Core.Extern }
     , mains : Array { home : Core.ModuleName, main : Core.Main }
     , missing : Array Missing
+    , files : Array { home : Core.ModuleName, table : Array Core.FileEntry }
     }
 
 
@@ -401,6 +417,12 @@ link modules roots =
 
         reachedExterns =
             externs |> Array.keepIf (\e -> Set.member e.k reached)
+
+        reachedHomes =
+            (Array.map (\b -> homeKey b.name.home) reachedBinds
+                ++ Array.map (\e -> homeKey e.home) reachedExterns
+            )
+                |> Set.fromArray
     in
     { roots = roots
     , bindings = Array.map (\b -> { name = b.name, bind = b.bind }) reachedBinds
@@ -410,6 +432,10 @@ link modules roots =
     , externs = Array.map (\e -> { home = e.home, extern = e.extern }) reachedExterns
     , mains = mainsOf modules roots
     , missing = missingIn defined ctorOwner dataTable roots reachedRefs
+    , files =
+        modules
+            |> Array.keepIf (\m -> Set.member (homeKey m.name) reachedHomes)
+            |> Array.map (\m -> { home = m.name, table = m.files })
     }
 
 

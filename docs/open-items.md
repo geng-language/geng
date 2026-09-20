@@ -4993,11 +4993,26 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `Unicode.Tables` and `String.Ryu.Tables` are the values that make a
       `persistent_term` memo matter, and §BM17.3 wants a program to measure
       before one is written.
-- [ ] **No `-file` attribute on an emitted form** (§BM19.4). The prototype's
-      most reliable finding was six-for-six — every project threaded spans as
-      far as the printer and none shipped the attribute — and this has not
-      shipped it either. It is a line per top-level form, and it belongs with
-      the commit that makes a BEAM stack trace readable.
+- [x] **A `-file` attribute on every emitted form** (§BM19.4, §BM20.3 item 1).
+      The prototype's most reliable finding was six-for-six — every project
+      threaded spans as far as the printer and none shipped the attribute —
+      and this had not shipped it either.
+      *Built 2026-09-20 (`m2-beam.md` §BM21). One attribute per form, carrying
+      the span's own file as `package/Module.geng` — a name and not a path,
+      which is C5's rule — and `startRow - 1`, because `erlc` numbers the
+      attribute's own line, so the head lands on the row the definition's name
+      is on and the body's first line on the row after it. `Link.Program`
+      carries the span tables now, since a span's file id indexes the table of
+      the module it was lowered in. A frame that said
+      `{file,"core@Basics.erl"},{line,7}` says `{file,"core/Basics.geng"},{line,2094}`,
+      and that row is `f x`. **Of 28,363 forms over the 107 emittable accept
+      cases, 80.4% are two lines and 92.4% report only rows inside the
+      definition they name**; the 7.6% that can drift do so by a median of 2
+      rows and at most 136, and closing that needs the abstract format instead
+      of text, which §BM17.3 decided against for a reason that still holds.
+      The emitted text grows 39 KB to 46 KB at the median; the `.beam` is 3 KB
+      smaller and `erlc` takes the same 0.96 s. The one cost is that `erlc`'s
+      own diagnostics now name a Geng row for a defect that is the backend's.*
 - [ ] **A mutually recursive join group, and an `ELetRec` of non-functions,
       are refused** (§BM19.4). Each is named in the backend's `cannot` list
       rather than compiled wrongly. Lambda-lifting the group into module-level

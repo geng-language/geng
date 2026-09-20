@@ -50,6 +50,7 @@ import Geng.Beam.Link as Link
 import Geng.Beam.Prim as Prim
 import Geng.Core as Core
 import Float32
+import UInt32
 import Geng.Core.Prim as CorePrim
 import Set exposing (Set)
 
@@ -272,6 +273,7 @@ arguments a global takes, and which globals are externs rather than bindings.
 type alias Ctx =
     { arity : Dict Link.Key Int
     , externs : Dict Link.Key Ext
+    , files : Dict Link.Key (Array Core.FileEntry)
     }
 
 
@@ -331,7 +333,54 @@ context program =
             fromBindings
             externs
     , externs = externs
+    , files =
+        Array.foldl
+            (\f acc -> Dict.set (Link.homeKey f.home) f.table acc)
+            Dict.empty
+            program.files
     }
+
+
+{-| The `-file` attribute a top-level form is written under (prototype §5.8).
+
+`-file(Name, Line)` tells `erlc` that *this line* is `Line`, so the function
+head on the next line is `Line + 1` and the first line of its body is
+`Line + 2`. A Geng definition is written
+
+    foo a b =
+        bar a b
+
+with the name on its own row and the body on the next, and that is the shape
+this emitter writes too, so the attribute carries `startRow - 1` and the two
+lines line up: the head reports the row the definition's *name* is on, and the
+body's first line reports the row after it. `startRow` is the name's row and
+nothing more — `Core.Lower.Module` writes a top-level binder against the
+located name — so there is no end row here to place anything against.
+
+**A form of more than two lines drifts**, because the emitted lines count on
+from there and a generated line is not a Geng line. That is inherent to a
+backend that emits text rather than annotated forms: `-file` is a *form-level*
+attribute and Erlang has nothing that moves a line inside one. §BM21 measures
+how far the drift goes.
+
+The file the attribute names is the span's own and not the enclosing module's,
+because C5 gives a span a file id for exactly that reason; the module is the
+fallback for an id no table answers, which nothing in the corpus produces.
+-}
+fileAttr : Ctx -> Core.ModuleName -> Core.Span -> String
+fileAttr ctx home span =
+    let
+        named =
+            Dict.get (Link.homeKey home) ctx.files
+                |> Maybe.andThen (\table -> Array.findFirst (\entry -> entry.id == span.file) table)
+                |> Maybe.map (\found -> found.value.name)
+                |> Maybe.withDefault home
+    in
+    "-file(\""
+        ++ Erl.sourceName named
+        ++ "\", "
+        ++ String.fromInt (max 0 (UInt32.toInt span.startRow - 1))
+        ++ ").\n"
 
 
 {-| The `erlang` row of an `@extern`: its module and its function (F1, D387).
@@ -381,7 +430,12 @@ module_ ctx program home =
         bindings =
             program.bindings
                 |> Array.keepIf (\b -> Erl.moduleAtom b.name.home == name)
-                |> Array.map (\b -> { name = b.name.name, result = definition ctx b.bind })
+                |> Array.map
+                    (\b ->
+                        { name = b.name.name
+                        , result = definition ctx (fileAttr ctx b.name.home b.bind.binder.span) b.bind
+                        }
+                    )
 
         externs =
             program.externs
@@ -392,7 +446,7 @@ module_ ctx program home =
                         , result =
                             when Dict.get (Link.key { home = e.home, name = e.extern.binder.name }) ctx.externs is
                                 Just ext ->
-                                    externDefinition ext
+                                    externDefinition (fileAttr ctx e.home e.extern.binder.span) ext
 
                                 Nothing ->
                                     Err "no erlang row, and the linker kept it as an extern"
@@ -418,7 +472,7 @@ module_ ctx program home =
         { name = name
         , text =
             preamble name (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.spec) d.fns) [] good)
-                ++ String.join "\n" (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.text) d.fns) [] good)
+                ++ String.join "\n" (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.at ++ f.text) d.fns) [] good)
         }
     , cannot =
         Array.mapAndKeepJust
@@ -459,8 +513,14 @@ preamble name exports =
 -- A DEFINITION
 
 
+{-| One emitted function: its `-export` entry, the `-file` attribute it is
+written under (§BM21), and the form itself. The attribute is a field rather
+than something glued onto `text` so that a form cannot be added to this
+backend without deciding what Geng row it came from.
+-}
 type alias Fn =
     { spec : String
+    , at : String
     , text : String
     }
 
@@ -477,8 +537,8 @@ tier that matters — a `persistent_term` memo for `core`'s `Unicode.Tables` and
 `String.Ryu.Tables` — wants a program to measure before it is written
 (§BM17.3).
 -}
-definition : Ctx -> Core.Bind -> Result String (Array Fn)
-definition ctx bind =
+definition : Ctx -> String -> Core.Bind -> Result String (Array Fn)
+definition ctx at bind =
     let
         name =
             Erl.atom bind.binder.name
@@ -501,9 +561,11 @@ definition ctx bind =
                 |> Result.map
                     (\body ->
                         [ { spec = name ++ "/" ++ String.fromInt (Array.length params)
+                          , at = at
                           , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
                           }
                         , { spec = name ++ "/0"
+                          , at = at
                           , text = name ++ "() ->\n    " ++ curried name (Array.length params) ++ ".\n"
                           }
                         ]
@@ -514,6 +576,7 @@ definition ctx bind =
                 |> Result.map
                     (\body ->
                         [ { spec = name ++ "/0"
+                          , at = at
                           , text = name ++ "() ->\n    " ++ body ++ ".\n"
                           }
                         ]
@@ -559,8 +622,8 @@ completion may arrive on any process.
 
 An `@externPure` is its arguments and answers the value.
 -}
-externDefinition : Ext -> Result String (Array Fn)
-externDefinition ext =
+externDefinition : String -> Ext -> Result String (Array Fn)
+externDefinition at ext =
     let
         name =
             Erl.atom ext.name
@@ -598,15 +661,18 @@ externDefinition ext =
                 in
                 if count == 0 then
                     [ { spec = name ++ "/0"
+                      , at = at
                       , text = name ++ "() ->\n    " ++ body ++ ".\n"
                       }
                     ]
 
                 else
                     [ { spec = name ++ "/" ++ String.fromInt count
+                      , at = at
                       , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
                       }
                     , { spec = name ++ "/0"
+                      , at = at
                       , text = name ++ "() ->\n    " ++ curried name count ++ ".\n"
                       }
                     ]

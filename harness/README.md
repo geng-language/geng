@@ -418,6 +418,15 @@ through the Geng table are compared with the names the compiler wrote from its
 own. 164 names, each pinned to its exact code; a name one row out of place is
 two disagreements rather than none.
 
+**And every emitted form names a Geng row.** The same staged program is asked
+for Erlang instead of a report, and each of the 1,583 forms in its 38 modules
+must carry a `-file` attribute whose file is one this checkout has and whose
+head row is a line of that file (`m2-beam.md` §BM21). `prim-coverage` is the
+largest program the corpus has, so one emit covers every path that writes a
+form. What this does *not* pin is the drift inside a form longer than its
+definition — an emitted line is not a Geng line, and §BM21.3 measures how far
+that goes instead of holding it to a number.
+
 Erlang comes from this repository's own devbox (`devbox.json` pins
 `erlang@27`, and `erl`, `erlc`, `escript` and `dialyzer` are in
 `.devbox/nix/profile/default/bin`), so nothing outside the checkout is needed.
