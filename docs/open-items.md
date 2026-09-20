@@ -4831,18 +4831,22 @@ and the examples. Added 2026-09-13.
 - [ ] **§DS5's six commits**: target to extern language, a backend table,
       stages in `Generate`, a program on the wire (version 7, D378),
       a staged harness target, and a Geng identity pass program.
-      *The first three are built (§DS6.1–§DS6.3), 2026-09-19, and the
-      fourth's first half with them: the wire is version 7, with the `Program`
-      message and the header's kind varint (D378, D379, `m1a-wire.md` §B26,
-      §DS6.4). What is left of the fourth is the switches — a build that stops
-      after a stage and writes its Core, and one that starts from files.*
+      *The first four are built (§DS6.1–§DS6.4, §DS6.6), 2026-09-19: the
+      wire is version 7, with the `Program` message and the header's kind
+      varint (D378, D379, `m1a-wire.md` §B26), and `Core.Stage`'s
+      `GENG_STAGE_WRITE` and `GENG_STAGE_READ` cut a build into processes that
+      hand each other `.corepb` files. A three-process build's output is
+      byte-identical to a one-process build's. Next is the fifth, the staged
+      harness target.*
 - [ ] **`Geng.Core.Wire`'s wrong-kind refusal is untested** (D379). Every
       reader in the harness reads whichever message a file's kind names, so
       `WantedModule` and `WantedProgram` — what a caller gets when it asks for
       one message and the file holds the other — are reached by nothing the
-      gates drive. The fork's `WireSpec` holds the Haskell side of it. It wants
-      a caller: §DS5's fifth commit, whose stages read a program file and a
-      module directory, is the first one that has one.
+      gates drive. *The Haskell side has a caller now: `Core.Stage` asks a
+      stage directory's `program.corepb` for a program and each other file for
+      a module, and a module put in the program file's place is refused by name
+      (§DS6.6). The Geng side still wants one, which is what §DS5's fifth
+      commit gives it once a stage is read by a Geng program.*
 - [x] **`GENG_DUMP_LINK` and `GENG_DUMP_PRIMS` report a link no build emits**:
       they link the front end's Core, before the passes, while every backend
       reads the passed Core, so the summary and the primitive table describe a

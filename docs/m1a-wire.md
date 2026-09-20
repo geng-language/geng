@@ -1716,9 +1716,10 @@ three readers and re-encoded byte-identically by the Python one.
 **What it did not do.** Nothing is renumbered, and no tag is reserved. `jvm.md`
 §V5's closed target or language enumeration is adjacent — `Target` is now in the
 schema — but the question §V5 asks is about a package's declared targets, and it
-is still open. No build writes a program file yet: the switches that write one
-and start a build from one are §DS5's fourth commit's other half, and until then
-`valid-program` is the only one that exists. The wrong-kind refusal is held by
-the fork's `WireSpec` on the Haskell side; `Geng.Core.Wire`'s `WantedModule` and
-`WantedProgram` are reached only through a caller that asks for one message and
-is handed the other, which nothing in the harness drives yet.
+is still open. No build wrote a program file when this landed; `m2-seam.md` §DS6.6 is the
+other half of the commit, and `Core.Stage` writes one as `program.corepb` beside
+a stage's modules. The wrong-kind refusal is held by the fork's `WireSpec` on
+the Haskell side, and §DS6.6 gave it its first caller: a stage directory whose
+`program.corepb` is a module is refused with `this Core file holds a module and
+this reader wants a program`. `Geng.Core.Wire`'s `WantedModule` and
+`WantedProgram` are still reached by nothing the harness drives.

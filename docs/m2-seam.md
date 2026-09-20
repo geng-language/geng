@@ -381,3 +381,95 @@ today. What would separate them is a pass removing a primitive's last use.
 Re-recording is purely additive — every old golden is now its file's first
 section — so the 131 files gained 2,307 lines and lost two. `core-golden` 134
 items, and the other nine gates unmoved.
+
+### DS6.6 · The build cuts at a stage
+
+Built in the fork at `0787aebb`. This is the second half of §DS5's fourth
+commit, and with it the seam is a cut rather than a shape: §DS3's pipeline can
+be three processes.
+
+`Core.Stage` is two environment variables and the files between them.
+
+```
+GENG_STAGE_WRITE=front:dir    run to the front end's Core, write it, stop
+GENG_STAGE_READ=front:dir     take the front end's Core from there instead
+GENG_STAGE_WRITE=passed:dir   run the passes, write the result, stop
+GENG_STAGE_READ=passed:dir    hand the backend that instead
+```
+
+A directory holds one `.corepb` per module, named as `GENG_DUMP_WIRE`'s are so
+that the two compare file by file, and a `program.corepb` beside them: D378's
+`Whole.Program`, which is what a stage needs and a module does not carry. So a
+staged build of the `node` project below is three `geng make` runs, and its
+output is byte-identical to the one-process build's:
+
+```
+GENG_STAGE_WRITE=front:s1                             geng make Main --output=app
+GENG_STAGE_READ=front:s1 GENG_STAGE_WRITE=passed:s2   geng make Main --output=app
+GENG_STAGE_READ=passed:s2                             geng make Main --output=app
+```
+
+**Environment variables rather than flags**, for the reason §X10 gives the C
+spike: this is not a CLI surface the language commits to. It is how §DS5's
+fifth commit will drive a build that is three processes, and how the BEAM
+backend's own pipeline starts.
+
+**A stopped build writes no output.** `Generate.make` returns a
+`Maybe B.Builder` and `Make` writes nothing for a `Nothing`, which also tidied
+`Make`'s seven branches into one `build shape path names`. The alternative —
+returning an empty builder — would have truncated the `--output` file a stopped
+build was given, and a stage is not a build that produced nothing.
+
+**The program file is checked, not obeyed.** A resumed process has just built
+the project, so it knows the roots, the target, the mode and the runtime; what
+it does not know is whether the directory it was pointed at came from a build
+that agreed. Resuming a stage-2 directory with `--optimize` is the mistake a
+staged harness target will make, and an equality on four small fields turns it
+from a silently wrong program into a message. The Core itself comes from the
+files, which is the part that is the seam.
+
+**What a backend is handed is now a `Whole.Program` and a `Cores`**, which is
+§DS3's list and is exactly what a stage directory holds. It was the
+`Build.Artifacts`, from which `coreRoots` recomputed the roots at each of the
+three link sites — `linkCore`, `dumpLink` and the link report's second half —
+and a backend reading its program from files has no artifacts to recompute
+from. `Whole.Program` also supplies the target, so `Backend`'s `emit` lost that
+argument too.
+
+**A stage runs its dumps only in the process that runs it.** A build resumed
+from `front:dir` did not assemble the front end's Core, so
+`GENG_DUMP_PROGRAM_CORE` writes nothing there; it does run the passes, so
+`GENG_DUMP_PASSED` writes as usual. A build resumed from `passed:dir` was
+handed one Core and reports it as both of D380's links, because it has nothing
+from before the passes to report.
+
+**Four mistakes are named rather than survived.** A malformed value
+(`GENG_STAGE_WRITE=middle:s3: expected <stage>:<directory>, where <stage> is
+front or passed`), a plan that stops at a stage it started at or before, a
+directory that is not there, and a program file that is a module —
+`s4/program.corepb: byte 8: this Core file holds a module and this reader wants
+a program`, which is the first caller to reach D379's wrong-kind refusal from
+either side. A switch that silently did nothing on a typo would be one whose
+staged build quietly ran unstaged and passed. `Core.Stage.write` also removes
+the `.corepb` files already in the directory, since a module left from an
+earlier program would enter this one's link as an unreachable binding rather
+than as a mistake.
+
+**A resumed process still runs the front end.** It has to: the kernel chunks,
+the extern files, the target gate and `--optimize`'s `Debug` check all come from
+a built project, and none of them is on the wire. What the switches move is the
+Core — the program a backend is handed is the one in the files, not the one this
+process lowered. That is enough to prove the seam, which is what §DS5 item 5
+will do with it, and not enough to run a stage without the Haskell binary. The
+stage that does is a Geng program reading `.corepb` files, which is item 6.
+
+**The evidence.** The three-stage build above, and the two-stage
+`front:s1 → JS` one, both produce an `app` byte-identical to the unstaged
+build's, on a `node` project whose stage directories hold 67 modules and a
+33-byte `program.corepb` each. `Make`'s write path moved, and no gate builds
+with `--sourcemaps` or writes an HTML page, so §DS6.2's ten output shapes were
+built with the commit-4a binary and this one and compared byte for byte: all
+ten agree, bundles, source map and the five error reports alike. The ten gates
+a non-syntax change needs pass unchanged, in 1,544 s — `run` 960 pass, 33
+diverge, 123 skip; `core-golden` 134 items; `cache` 134; `suites` 23/23 — and
+the fork's `devbox run test` is 398 examples, 0 failures.
