@@ -49,6 +49,15 @@
          u64_eq/2, u64_lt/2, u64_and/2, u64_or/2, u64_xor/2, u64_not/1,
          u64_shl/2, u64_ushr/2]).
 
+%% FloatOp, both widths. A1's `float() | nan | infinity | neg_infinity` is the
+%% argument type and the answer type of every one of them.
+-export([f64_add/2, f64_sub/2, f64_mul/2, f64_div/2, f64_neg/1, f64_abs/1,
+         f64_sqrt/1, f64_floor/1, f64_ceil/1, f64_trunc/1, f64_eq/2, f64_lt/2,
+         f64_isnan/1, f64_isinf/1]).
+-export([f32_add/2, f32_sub/2, f32_mul/2, f32_div/2, f32_neg/1, f32_abs/1,
+         f32_sqrt/1, f32_floor/1, f32_ceil/1, f32_trunc/1, f32_eq/2, f32_lt/2,
+         f32_isnan/1, f32_isinf/1]).
+
 %% StrOp, ArrOp.
 -export([str_append/2, arr_length/1, arr_get/2, arr_slice/3, arr_append/2]).
 
@@ -271,6 +280,244 @@ wrap64(N) -> ((N + ?SIGN64) band (?WIDTH64 - 1)) - ?SIGN64.
 mask32(N) -> N band (?WIDTH32 - 1).
 
 mask64(N) -> N band (?WIDTH64 - 1).
+
+%% -- FloatOp -----------------------------------------------------------------
+%%
+%% A1: **a Geng `Float` is IEEE 754 on every target, and the BEAM cannot hold a
+%% non-finite one.** `1.0/0.0` and `1.0e308*10.0` both raise `badarith` and the
+%% binary syntax will not decode a NaN bit pattern back into a float term, so a
+%% `Float` here is a tagged union rather than a box:
+%%
+%%     float() | nan | infinity | neg_infinity
+%%
+%% Every primitive in this group is therefore three things at once: the machine
+%% operation on two finite operands, a `try` that classifies the `badarith`
+%% those two can still produce, and IEEE's own table for the sentinels. The
+%% cost A1 accepted is roughly 2x on float-heavy code; `is_float/1` is near-free
+%% and a `try` that does not throw is a stack-frame marker.
+%%
+%% **What raises and what does not.** Only overflow, a zero divisor and a
+%% negative square root do. Underflow answers `0.0` on the BEAM as it does in
+%% IEEE, so nothing here catches it, and `math:floor/1`, `math:ceil/1` and
+%% `erlang:abs/1` are total on a float.
+%%
+%% **`-0.0` is a value and not a rounding.** `erlang:abs(-0.0)` is `0.0`,
+%% `math:ceil(-0.5)` is `-0.0` and `math:sqrt(-0.0)` is `-0.0`, all of which
+%% IEEE asks for; `0.0 == -0.0` is true and `0.0 =:= -0.0` is false, which is
+%% why `f64_eq` is `==` and the sentinel comparisons are `=:=`.
+%%
+%% **These are the IEEE operations and not A2's lawful ones.** `f64_eq(nan,
+%% nan)` is `false` here. `instance Eq Float` answering `True` for two NaNs is
+%% Geng source over this primitive and `f64_isnan` (A2, `m1b-classes.md` §G40),
+%% written once and audited once, which is C13's whole rule.
+
+%% -- FloatOp F64 --
+
+f64_add(nan, _) -> nan;
+f64_add(_, nan) -> nan;
+f64_add(A, B) when erlang:is_float(A), erlang:is_float(B) ->
+    %% Two finite floats can only leave the range upwards, and only when they
+    %% share a sign, so the overflow takes `A`'s.
+    try A + B catch error:badarith -> inf(sgn(A)) end;
+f64_add(infinity, neg_infinity) -> nan;
+f64_add(neg_infinity, infinity) -> nan;
+f64_add(infinity, _) -> infinity;
+f64_add(_, infinity) -> infinity;
+f64_add(neg_infinity, _) -> neg_infinity;
+f64_add(_, neg_infinity) -> neg_infinity.
+
+f64_sub(nan, _) -> nan;
+f64_sub(_, nan) -> nan;
+f64_sub(A, B) when erlang:is_float(A), erlang:is_float(B) ->
+    try A - B catch error:badarith -> inf(sgn(A)) end;
+f64_sub(infinity, infinity) -> nan;
+f64_sub(neg_infinity, neg_infinity) -> nan;
+f64_sub(infinity, _) -> infinity;
+f64_sub(neg_infinity, _) -> neg_infinity;
+f64_sub(_, infinity) -> neg_infinity;
+f64_sub(_, neg_infinity) -> infinity.
+
+f64_mul(nan, _) -> nan;
+f64_mul(_, nan) -> nan;
+f64_mul(A, B) when erlang:is_float(A), erlang:is_float(B) ->
+    try A * B catch error:badarith -> inf(sgn(A) * sgn(B)) end;
+%% One side at least is an infinity: `inf * 0` is IEEE's one invalid product.
+f64_mul(A, B) ->
+    case zero(A) orelse zero(B) of
+        true -> nan;
+        false -> inf(sgn(A) * sgn(B))
+    end.
+
+f64_div(nan, _) -> nan;
+f64_div(_, nan) -> nan;
+f64_div(A, B) when erlang:is_float(A), erlang:is_float(B) ->
+    case zero(B) of
+        %% A3 makes `x / 0` `core`'s business at the *integer* widths, where the
+        %% answer is a decision; at `Float` it is IEEE's, and the sign is the
+        %% sign of both operands, `-0.0` included.
+        true ->
+            case zero(A) of
+                true -> nan;
+                false -> inf(sgn(A) * sgn(B))
+            end;
+        false ->
+            try A / B catch error:badarith -> inf(sgn(A) * sgn(B)) end
+    end;
+f64_div(A, B) ->
+    case {finite(A), finite(B)} of
+        {true, false} -> zero_of(sgn(A) * sgn(B));
+        {false, true} -> inf(sgn(A) * sgn(B));
+        {false, false} -> nan
+    end.
+
+f64_neg(nan) -> nan;
+f64_neg(infinity) -> neg_infinity;
+f64_neg(neg_infinity) -> infinity;
+f64_neg(A) -> -A.
+
+f64_abs(nan) -> nan;
+f64_abs(infinity) -> infinity;
+f64_abs(neg_infinity) -> infinity;
+f64_abs(A) -> erlang:abs(A).
+
+%% `math:sqrt/1` raises on a negative and answers `-0.0` for `-0.0`, which is
+%% IEEE's rule, so the guard is `< 0.0` and not `=< 0.0`.
+f64_sqrt(nan) -> nan;
+f64_sqrt(infinity) -> infinity;
+f64_sqrt(neg_infinity) -> nan;
+f64_sqrt(A) when A < 0.0 -> nan;
+f64_sqrt(A) -> math:sqrt(A).
+
+f64_floor(nan) -> nan;
+f64_floor(infinity) -> infinity;
+f64_floor(neg_infinity) -> neg_infinity;
+f64_floor(A) -> math:floor(A).
+
+f64_ceil(nan) -> nan;
+f64_ceil(infinity) -> infinity;
+f64_ceil(neg_infinity) -> neg_infinity;
+f64_ceil(A) -> math:ceil(A).
+
+%% There is no `math:trunc/1` -- `erlang:trunc/1` answers an *integer* -- so
+%% truncation is the two roundings picked by the sign. `-0.0` is not `< 0.0`,
+%% so it floors to itself, which is what `Math.trunc(-0)` answers.
+f64_trunc(nan) -> nan;
+f64_trunc(infinity) -> infinity;
+f64_trunc(neg_infinity) -> neg_infinity;
+f64_trunc(A) when A < 0.0 -> math:ceil(A);
+f64_trunc(A) -> math:floor(A).
+
+%% IEEE equality: NaN is equal to nothing, `-0.0` equals `0.0`. The last clause
+%% is `=:=` and not `==` because it compares a sentinel with something, and
+%% `infinity == 1.0` would be false for the wrong reason.
+f64_eq(nan, _) -> false;
+f64_eq(_, nan) -> false;
+f64_eq(A, B) when erlang:is_float(A), erlang:is_float(B) -> A == B;
+f64_eq(A, B) -> A =:= B.
+
+%% IEEE order: NaN is unordered with everything, so every comparison against it
+%% is false. Erlang's own term order would have said `1.0 < nan` -- a number
+%% sorts before an atom -- which is why none of this is `<` alone.
+f64_lt(nan, _) -> false;
+f64_lt(_, nan) -> false;
+f64_lt(A, B) when erlang:is_float(A), erlang:is_float(B) -> A < B;
+f64_lt(neg_infinity, neg_infinity) -> false;
+f64_lt(neg_infinity, _) -> true;
+f64_lt(_, neg_infinity) -> false;
+f64_lt(infinity, _) -> false;
+f64_lt(_, infinity) -> true.
+
+%% A1: on the BEAM these are an atom test, which is cheaper than JavaScript's
+%% `a !== a` and the pair of comparisons against the two infinities.
+f64_isnan(A) -> A =:= nan.
+
+f64_isinf(A) -> A =:= infinity orelse A =:= neg_infinity.
+
+%% -- FloatOp F32 --
+%%
+%% A8: a `Float32` is a `Float` rounded to single precision after every
+%% operation that can leave it, which on the BEAM is `<<X:32/float>>` and in
+%% JavaScript is `Math.fround`. The two agree, including on overflow: the
+%% binary syntax writes the single-precision infinity pattern for a double
+%% past the single range, and `float32/1` reads that pattern back as A1's
+%% sentinel.
+%%
+%% **Five operations round and the rest would be wrong to.** Negation and
+%% absolute value touch the sign bit alone; `floor`, `ceil` and `trunc` of a
+%% single-precision value are single-precision already; the comparisons and the
+%% predicates answer a `Bool`. That is the JS backend's list, line for line.
+%%
+%% Each of these rounds the *double* answer, which is a double rounding and is
+%% deliberate: `Math.fround(a + b)` is what the JavaScript backend emits, so
+%% the two backends round the same way at the same moment.
+
+f32_add(A, B) -> float32(f64_add(A, B)).
+
+f32_sub(A, B) -> float32(f64_sub(A, B)).
+
+f32_mul(A, B) -> float32(f64_mul(A, B)).
+
+f32_div(A, B) -> float32(f64_div(A, B)).
+
+f32_neg(A) -> f64_neg(A).
+
+f32_abs(A) -> f64_abs(A).
+
+f32_sqrt(A) -> float32(f64_sqrt(A)).
+
+f32_floor(A) -> f64_floor(A).
+
+f32_ceil(A) -> f64_ceil(A).
+
+f32_trunc(A) -> f64_trunc(A).
+
+f32_eq(A, B) -> f64_eq(A, B).
+
+f32_lt(A, B) -> f64_lt(A, B).
+
+f32_isnan(A) -> f64_isnan(A).
+
+f32_isinf(A) -> f64_isinf(A).
+
+%% -- What A1's union costs, in one place -------------------------------------
+
+%% The sign of a Geng float as 1 or -1, which is the sign *bit* and so is -1
+%% for `-0.0`. That matters: `1.0 / -0.0` is `neg_infinity` and no comparison
+%% against zero would have said so.
+sgn(infinity) -> 1;
+sgn(neg_infinity) -> -1;
+sgn(X) ->
+    case <<X:64/float>> of
+        <<1:1, _:63>> -> -1;
+        _ -> 1
+    end.
+
+inf(1) -> infinity;
+inf(-1) -> neg_infinity.
+
+zero_of(1) -> 0.0;
+zero_of(-1) -> -0.0.
+
+zero(X) -> erlang:is_float(X) andalso X == 0.0.
+
+finite(X) -> erlang:is_float(X).
+
+%% A8's rounding, and the one place a non-finite bit pattern is read: the
+%% binary syntax writes `7F800000` for a double past the single range and will
+%% not decode it, so an exponent of all ones is taken apart by hand.
+float32(nan) -> nan;
+float32(infinity) -> infinity;
+float32(neg_infinity) -> neg_infinity;
+float32(X) ->
+    <<S:1, E:8, M:23>> = <<X:32/float>>,
+    case {E, M} of
+        {16#FF, 0} when S =:= 0 -> infinity;
+        {16#FF, 0} -> neg_infinity;
+        {16#FF, _} -> nan;
+        _ ->
+            <<Y:32/float>> = <<S:1, E:8, M:23>>,
+            Y
+    end.
 
 %% -- StrOp -------------------------------------------------------------------
 

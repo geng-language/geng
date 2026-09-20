@@ -1689,3 +1689,97 @@ next two commits.
 declares one, so no program can reach one, and `geng_prim` has no function for
 a primitive that cannot be called. 179 codes, 171 live, and the list is grown
 to 171 by the commits after this one.
+
+### BM19.6 · `FloatOp`: A1's union, and the one group where the two runtimes disagree about what a number is
+
+The second group, all 28 of it, and the one where the BEAM backend is not a
+transcription of the JavaScript one. **Erlang cannot hold a non-finite float.**
+`1.0/0.0` and `1.0e308*10.0` both raise `badarith`, and the binary syntax will
+not decode a NaN bit pattern back into a float term, so A1 makes a Geng `Float`
+
+```erlang
+float() | nan | infinity | neg_infinity
+```
+
+and every primitive in the group is three things at once: the machine operation
+on two finite operands, a `try` that classifies the `badarith` those two can
+still raise, and IEEE's own table for the sentinels.
+
+**What raises and what does not** is the measurement the group is built on, and
+it is narrower than it looks: only overflow, a zero divisor and a negative
+square root do. Underflow answers `0.0` as IEEE asks, `math:floor/1` and
+`math:ceil/1` are total on a float, and `erlang:abs/1` is. So one `try` per
+arithmetic operation is the whole cost, and A1's accepted ~2× lands where it
+said it would.
+
+**Three rules the BEAM makes explicit that JavaScript got for free.**
+
+- **The sign of an overflow and of a division by zero is the sign *bit*.**
+  `1.0 / -0.0` is `neg_infinity` and no comparison against zero would have said
+  so, so `sgn/1` reads the bit out of `<<X:64/float>>`. `erlang:abs(-0.0)` is
+  `0.0`, `math:ceil(-0.5)` is `-0.0` and `math:sqrt(-0.0)` is `-0.0`, all of
+  which IEEE asks for and Erlang already does.
+- **`f64_eq` is `==` and the sentinel comparison is `=:=`.** `0.0 == -0.0` is
+  true and `0.0 =:= -0.0` is false, and IEEE says the two zeroes are equal.
+- **Erlang's term order is not IEEE's order.** A number sorts before an atom,
+  so a bare `<` would have answered `1.0 < nan` and `1.0 < neg_infinity` — both
+  true, both wrong. Every comparison against a sentinel is written out.
+
+**These are IEEE's comparisons and not A2's lawful ones.** `f64_eq(nan, nan)`
+is `false` here. `instance Eq Float` answering `True` for two NaNs is Geng
+source over this primitive and `f64_isnan` (A2, `m1b-classes.md` §G40), written
+once and audited once, which is C13's whole rule — and it means the BEAM
+inherits A2 for nothing, because `nan =:= nan` was already true.
+
+**A8's rounding is the one place a non-finite bit pattern is read.**
+`<<X:32/float>>` writes `7F800000` for a double past the single range — which
+is what `Math.fround` answers too — and then will not read it back, so
+`float32/1` takes the pattern apart by hand: an exponent of all ones is an
+infinity or a NaN by its mantissa. Five operations round and the rest would be
+wrong to, which is the JS backend's list line for line: negation and absolute
+value touch the sign bit alone, `floor`/`ceil`/`trunc` of a single-precision
+value are single-precision already, and the comparisons answer a `Bool`. Each
+of the five rounds the *double* answer, which is a double rounding and is
+deliberate: `Math.fround(a + b)` is what the other backend emits, so the two
+round the same way at the same moment.
+
+**The differential is what makes this believable.** `beam-prim-diff` grew the
+float half — 30 values that are IEEE's own boundaries (both zeroes, both
+infinities, NaN, the largest and smallest finite doubles, the smallest
+subnormal, the single-precision boundary, 2^53 and 2^53+2), every pair, both
+widths — and is **34,844 rows over 87 primitives, none disagreed**. A `Float`
+travels between the two programs as its double's bit pattern rather than as a
+printed number, because a float printed by two languages is two spellings of
+one number and this is about the number; NaN is canonicalized to the quiet
+pattern, which costs nothing, because A1 gives Geng one NaN.
+
+It found nothing in `geng_prim`, so the gate was checked against a defect
+instead: `f64_trunc` was made to floor in both directions, and the
+disagreement named `f64_trunc(-5e-324)` — the JavaScript answers `-0.0`, this
+answered `-1.0` — along with the two `f32_trunc` rows behind it. `geng_prim_rules`
+is 120 rows now, and the float rows are the three places the table is a
+decision rather than a transcription.
+
+**What the corpus says.**
+
+| | §BM19.4 | after `IntOp` | after `FloatOp` |
+|---|---:|---:|---:|
+| `accept` cases passing | 1 | 1 | 1 |
+| skipped for a JavaScript-only feature | 25 | 25 | 25 |
+| skipped because the backend has no Erlang yet | 105 | 105 | **105** |
+| distinct primitives those cases want | 151 | 99 | **77** |
+| binding refusals across them | 2,986 | 1,952 | **1,653** |
+
+28 primitives landed and the wanted list fell by 22, because six of them are
+the ones D337 measured as unreachable by any program outside `core` —
+`f32_abs`, `f32_ceil`, `f32_floor`, `f32_sqrt`, `f32_trunc` and `f64_abs`
+(§I21.2's eight, less the two D344 and D345 have since made reachable). They
+are implemented for the same reason X2's table counts them.
+
+**What the corpus wants next, counted.** Over the 105 cases: `tr_push` and
+`tr_new` are wanted by 98 apiece, `str_slice` by 87, `char_to_i32` by 59,
+`tr_to_array` by 98 and `str_eq` by 53. And the cases nearest to running are
+`debug-todo` (`str_slice` alone), `main-stalled-exit-status` (`source_new`,
+`source_next`) and four that want only the array transient. So the transient
+and `StrOp` are where the case count starts moving, and they are the next two
+commits.

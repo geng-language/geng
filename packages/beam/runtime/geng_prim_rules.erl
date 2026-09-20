@@ -235,6 +235,127 @@ u64_rows() ->
         fun() -> geng_prim:u64_div(18446744073709551615, 2) end),
     ok.
 
+%% ---- FloatOp -----------------------------------------------------------------
+%%
+%% A1: a Geng `Float` is IEEE 754 on every target, and Erlang cannot hold a
+%% non-finite float, so a `Float` here is `float() | nan | infinity |
+%% neg_infinity` and every primitive is the machine operation, a `try` that
+%% classifies the `badarith` two finite operands can still raise, and IEEE's
+%% table for the sentinels.
+%%
+%% These rows are the three places that table is a *decision* rather than a
+%% transcription, plus the two rules that Erlang's own operators would have got
+%% backwards.
+
+f64_rows() ->
+    %% Where JavaScript answers `Infinity`, Erlang raises `badarith` -- and the
+    %% sign is the sign of both operands, `-0.0` included, which no comparison
+    %% against zero would have told us.
+    row("f64_div: a positive by zero", infinity, fun() -> geng_prim:f64_div(1.0, 0.0) end),
+    row("f64_div: a positive by negative zero", neg_infinity,
+        fun() -> geng_prim:f64_div(1.0, -0.0) end),
+    row("f64_div: zero by zero", nan, fun() -> geng_prim:f64_div(0.0, 0.0) end),
+    row("f64_div: a finite by an infinity keeps the sign of the zero", -0.0,
+        fun() -> geng_prim:f64_div(-1.0, infinity) end),
+    row("f64_div: an infinity by an infinity", nan,
+        fun() -> geng_prim:f64_div(infinity, neg_infinity) end),
+
+    %% Overflow, which `badarith` reports and JavaScript does not report at all.
+    row("f64_mul: overflow is an infinity with the product's sign", neg_infinity,
+        fun() -> geng_prim:f64_mul(-1.0e308, 10.0) end),
+    row("f64_add: overflow takes the operands' sign", infinity,
+        fun() -> geng_prim:f64_add(1.0e308, 1.0e308) end),
+    %% Underflow does *not* raise on the BEAM, so nothing catches it and the
+    %% answer is IEEE's.
+    row("f64_mul: underflow is zero and not a sentinel", 0.0,
+        fun() -> geng_prim:f64_mul(5.0e-324, 0.5) end),
+
+    row("f64_sub: an infinity from itself", nan,
+        fun() -> geng_prim:f64_sub(infinity, infinity) end),
+    row("f64_mul: an infinity by zero", nan,
+        fun() -> geng_prim:f64_mul(infinity, 0.0) end),
+    row("f64_sqrt: of a negative", nan, fun() -> geng_prim:f64_sqrt(-1.0) end),
+    %% IEEE asks for `-0.0` here and `math:sqrt/1` gives it, which is why the
+    %% guard is `< 0.0` and not `=< 0.0`.
+    row("f64_sqrt: of negative zero is negative zero", true,
+        fun() -> neg_zero(geng_prim:f64_sqrt(-0.0)) end),
+    row("f64_abs: of negative zero is positive zero", true,
+        fun() -> not neg_zero(geng_prim:f64_abs(-0.0)) end),
+
+    %% There is no `math:trunc/1` -- `erlang:trunc/1` answers an integer -- so
+    %% truncation is the two roundings picked by the sign.
+    row("f64_trunc: toward zero from below", -1.0,
+        fun() -> geng_prim:f64_trunc(-1.9) end),
+    row("f64_trunc: toward zero from above", 1.0,
+        fun() -> geng_prim:f64_trunc(1.9) end),
+    row("f64_floor: is not truncation", -2.0, fun() -> geng_prim:f64_floor(-1.9) end),
+    row("f64_ceil: of a negative is negative zero", true,
+        fun() -> neg_zero(geng_prim:f64_ceil(-0.5)) end),
+
+    %% **These are IEEE's comparisons and not A2's lawful ones.** `instance Eq
+    %% Float` answering `True` for two NaNs is Geng source over this primitive
+    %% and `f64_isnan`, written once and audited once, which is C13's rule.
+    row("f64_eq: NaN is equal to nothing, itself included", false,
+        fun() -> geng_prim:f64_eq(nan, nan) end),
+    %% Erlang's `=:=` says the two zeroes differ and `==` says they do not;
+    %% IEEE says they do not, so `f64_eq` is `==`.
+    row("f64_eq: the two zeroes are equal", true,
+        fun() -> geng_prim:f64_eq(0.0, -0.0) end),
+    row("f64_eq: an infinity equals itself", true,
+        fun() -> geng_prim:f64_eq(infinity, infinity) end),
+    row("f64_eq: the two infinities differ", false,
+        fun() -> geng_prim:f64_eq(infinity, neg_infinity) end),
+    %% Erlang's term order sorts every number before every atom, so a bare `<`
+    %% would have said `1.0 < nan` and `1.0 < neg_infinity`. Both are false.
+    row("f64_lt: nothing is below NaN", false,
+        fun() -> geng_prim:f64_lt(1.0, nan) end),
+    row("f64_lt: NaN is below nothing", false,
+        fun() -> geng_prim:f64_lt(nan, 1.0) end),
+    row("f64_lt: negative infinity is below every finite float", true,
+        fun() -> geng_prim:f64_lt(neg_infinity, -1.7976931348623157e308) end),
+    row("f64_lt: nothing is below negative infinity", false,
+        fun() -> geng_prim:f64_lt(-1.7976931348623157e308, neg_infinity) end),
+    row("f64_lt: every finite float is below infinity", true,
+        fun() -> geng_prim:f64_lt(1.7976931348623157e308, infinity) end),
+
+    row("f64_isnan: the sentinel", true, fun() -> geng_prim:f64_isnan(nan) end),
+    row("f64_isnan: an infinity is not NaN", false,
+        fun() -> geng_prim:f64_isnan(infinity) end),
+    row("f64_isinf: both signs", {true, true},
+        fun() -> {geng_prim:f64_isinf(infinity), geng_prim:f64_isinf(neg_infinity)} end),
+    row("f64_isinf: a finite float is not an infinity", false,
+        fun() -> geng_prim:f64_isinf(1.0e308) end),
+    ok.
+
+%% A8: a `Float32` is a `Float` rounded through `<<X:32/float>>` after every
+%% operation that can leave single precision, which is `Math.fround` on
+%% JavaScript. Five operations round and the rest would be wrong to.
+
+f32_rows() ->
+    row("f32_add: rounds to single precision", 0.30000001192092896,
+        fun() -> geng_prim:f32_add(geng_prim:f32_add(0.0, 0.1), 0.2) end),
+    %% The binary syntax writes `7F800000` for a double past the single range
+    %% and then will not read it back, so `float32/1` takes the pattern apart
+    %% by hand. `Math.fround(1e39)` is `Infinity` and so is this.
+    row("f32_mul: overflowing single precision is an infinity", infinity,
+        fun() -> geng_prim:f32_mul(1.0e30, 1.0e30) end),
+    row("f32_div: underflowing single precision is zero", 0.0,
+        fun() -> geng_prim:f32_div(1.401298464324817e-45, 4.0) end),
+    %% Negation and absolute value touch the sign bit alone, so rounding them
+    %% would imply the value had left single precision.
+    row("f32_neg: does not round", -1.5, fun() -> geng_prim:f32_neg(1.5) end),
+    row("f32_sqrt: rounds", 1.4142135381698608,
+        fun() -> geng_prim:f32_sqrt(2.0) end),
+    row("f32_floor: of a single-precision value is single-precision already", -2.0,
+        fun() -> geng_prim:f32_floor(-1.5) end),
+    row("f32_isnan: the sentinel is the same one", true,
+        fun() -> geng_prim:f32_isnan(geng_prim:f32_div(0.0, 0.0)) end),
+    ok.
+
+%% `-0.0` is a value and not a rounding, and `=:=` is the only operator that
+%% tells it from `0.0`: `0.0 == -0.0` is true.
+neg_zero(X) -> X =:= -0.0.
+
 %% ---- StrOp -------------------------------------------------------------------
 %%
 %% §Z2: a `String` is a UTF-8 binary, so appending is appending bytes -- which
@@ -310,6 +431,8 @@ main() ->
     i64_rows(),
     u32_rows(),
     u64_rows(),
+    f64_rows(),
+    f32_rows(),
     str_rows(),
     arr_rows(),
     task_rows(),

@@ -2,8 +2,8 @@
 // edge values (`harness/beam-prim-diff/README.md`, `docs/m2-beam.md` §BM19.5).
 //
 // Each expression here is transcribed from
-// `compiler/src/Generate/CoreJS/Prim.hs` — the `int32`, `uint32` and `bigint`
-// tables — with the argument names the primitive's arity gives it. A
+// `compiler/src/Generate/CoreJS/Prim.hs` — the `int32`, `uint32`, `bigint` and
+// `float` tables — with the argument names the primitive's arity gives it. A
 // transcription that drifts is the defect this is here to find, so the
 // transcription is one line per primitive and nothing is shared between two of
 // them.
@@ -15,6 +15,17 @@ const rows = [];
 
 const i = (n) => "i" + (typeof n === "bigint" ? n.toString() : String(n));
 const b = (x) => (x ? "b1" : "b0");
+
+// A `Float` travels as its double's bit pattern, because a float printed by
+// two languages is two spellings of one number and this differential is about
+// the number. A NaN is canonicalized to the quiet pattern: A1 gives Geng one
+// NaN and the BEAM has no way to carry a payload through `nan` anyway.
+const fbuf = new DataView(new ArrayBuffer(8));
+function f(x) {
+  if (Number.isNaN(x)) return "f" + "7ff8000000000000";
+  fbuf.setFloat64(0, x);
+  return "f" + (fbuf.getBigUint64(0) + 0x10000000000000000n).toString(16).slice(1);
+}
 
 function row(name, args, value) {
   rows.push(name + "\t" + args.join("|") + "\t" + value);
@@ -141,6 +152,70 @@ for (const a of U64) {
       row("u64_div", [i(a), i(c)], i(asUintN(a / c)));
       row("u64_rem", [i(a), i(c)], i(a % c));
     }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// FloatOp — both widths.
+//
+// A `Float` is a JavaScript number and needs nothing, which is the whole
+// reason this half is worth running: on the BEAM it is A1's tagged union and
+// every one of these is a `try` and a table of sentinels. The value list is
+// IEEE's own boundaries — both zeros, both infinities, NaN, the largest and
+// smallest finite doubles, the smallest subnormal, the single-precision
+// boundary, and 2^53 where a double stops counting by ones.
+
+const F64 = [
+  0, -0, 1, -1, 2, -2, 0.5, -0.5, 3.5, -3.5, 0.1, 1 / 3,
+  1e308, -1e308, 1.7976931348623157e308, -1.7976931348623157e308,
+  5e-324, -5e-324, 1e-300, 2.2250738585072014e-308,
+  9007199254740992, 9007199254740994, -9007199254740992,
+  3.4028234663852886e38, 1e39, -3.4028234663852886e38, 1.401298464324817e-45,
+  NaN, Infinity, -Infinity,
+];
+
+// A `Float32` is a number that has been through `Math.fround` (A8), so the
+// value list for that half is this one rounded — a Geng program cannot hold a
+// `Float32` that is not.
+const F32 = F64.map(Math.fround);
+
+const fround = Math.fround;
+
+for (const a of F64) {
+  row("f64_neg", [f(a)], f(-a));
+  row("f64_abs", [f(a)], f(Math.abs(a)));
+  row("f64_sqrt", [f(a)], f(Math.sqrt(a)));
+  row("f64_floor", [f(a)], f(Math.floor(a)));
+  row("f64_ceil", [f(a)], f(Math.ceil(a)));
+  row("f64_trunc", [f(a)], f(Math.trunc(a)));
+  row("f64_isnan", [f(a)], b(a !== a));
+  row("f64_isinf", [f(a)], b(a === Infinity || a === -Infinity));
+  for (const c of F64) {
+    row("f64_add", [f(a), f(c)], f(a + c));
+    row("f64_sub", [f(a), f(c)], f(a - c));
+    row("f64_mul", [f(a), f(c)], f(a * c));
+    row("f64_div", [f(a), f(c)], f(a / c));
+    row("f64_eq", [f(a), f(c)], b(a === c));
+    row("f64_lt", [f(a), f(c)], b(a < c));
+  }
+}
+
+for (const a of F32) {
+  row("f32_neg", [f(a)], f(-a));
+  row("f32_abs", [f(a)], f(Math.abs(a)));
+  row("f32_sqrt", [f(a)], f(fround(Math.sqrt(a))));
+  row("f32_floor", [f(a)], f(Math.floor(a)));
+  row("f32_ceil", [f(a)], f(Math.ceil(a)));
+  row("f32_trunc", [f(a)], f(Math.trunc(a)));
+  row("f32_isnan", [f(a)], b(a !== a));
+  row("f32_isinf", [f(a)], b(a === Infinity || a === -Infinity));
+  for (const c of F32) {
+    row("f32_add", [f(a), f(c)], f(fround(a + c)));
+    row("f32_sub", [f(a), f(c)], f(fround(a - c)));
+    row("f32_mul", [f(a), f(c)], f(fround(a * c)));
+    row("f32_div", [f(a), f(c)], f(fround(a / c)));
+    row("f32_eq", [f(a), f(c)], b(a === c));
+    row("f32_lt", [f(a), f(c)], b(a < c));
   }
 }
 
