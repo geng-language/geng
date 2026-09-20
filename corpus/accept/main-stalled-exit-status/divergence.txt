@@ -1,0 +1,22 @@
+# targets: geng-beam
+# hangs: yes
+# why: D372, and `m1b-bracket.md` §E18.7's third row. `main` is parked on a
+# `Source` nothing can emit into, and ending the program means knowing that
+# nothing still running can answer it. On JavaScript that is node's
+# `beforeExit`, the event loop having emptied, and the backend reports the
+# stall and exits 1.
+#
+# The BEAM has no such moment. A scheduler with no runnable process is an
+# ordinary idle node, and the things that could still answer -- a timer, an
+# extern holding a cancel, a foreign process linked into the tree -- are not a
+# set the runtime enumerates. §E18.7 says so and leaves the third row to
+# whichever backend can answer it; `warts.md` X23 is the question and this is
+# the target that has not answered it, so `main` hangs and the node stays up.
+#
+# What *is* held: the line written before the wait reaches standard output, and
+# the two endings that do not need the question answered -- a completed `main`
+# and a crash -- are `accept/main-exit-status` and `accept/debug-todo`, which
+# pass here.
+# resolved-by: X23 — enumerating what can still deliver, which §BM17.8's sixth
+# commit is where the BEAM answers or records that it cannot.
+before the wait

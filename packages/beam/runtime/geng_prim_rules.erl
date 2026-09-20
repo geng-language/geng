@@ -790,12 +790,17 @@ tr_rows() ->
 
 %% ---- TaskOp ------------------------------------------------------------------
 %%
-%% The scheduler owns the node; what this states is that the primitive's name is
-%% the door to it, so that an emitted `EPrim` needs no table.
+%% The scheduler owns the node, and §BM19.1's `geng_rt_rules` is what holds the
+%% scheduler. What these rows state is the *seam*: that the primitive's name is
+%% the door to it, so an emitted `EPrim` needs no table, and that the three
+%% places where Geng's `Array` meets the scheduler's list convert in the right
+%% direction and at the right moment.
 
 task_rows() ->
     row("task_succeed: is the scheduler's node", {succeed, 1},
         fun() -> geng_prim:task_succeed(1) end),
+    row("task_fail: is the scheduler's node", {fail, e},
+        fun() -> geng_prim:task_fail(e) end),
     row("task_and_then: continuation first, task second", {and_then, k, {succeed, 1}},
         fun() -> geng_prim:task_and_then(k, geng_prim:task_succeed(1)) end),
     %% And it runs: `Task.andThen` on the JavaScript side is the same order, and
@@ -807,7 +812,117 @@ task_rows() ->
                     fun(V) -> geng_prim:task_succeed(V + 1) end,
                     geng_prim:task_succeed(1)))
         end),
+    row("task_on_error: catches a failure", {ok, caught},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_on_error(
+                    fun(_) -> geng_prim:task_succeed(caught) end,
+                    geng_prim:task_fail(boom)))
+        end),
+
+    %% **`task_concurrent` answers an `Array`**, which is a flat tuple (C7),
+    %% where the scheduler's scope answers a list. Both ends convert, and the
+    %% answer converts *inside* the task, because the conversion has to happen
+    %% when the scope settles and not when the node is built.
+    row("task_concurrent: takes a tuple and answers one, in the children's order",
+        {ok, {1, 2, 3}},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_concurrent(
+                    {geng_prim:task_succeed(1),
+                     geng_prim:task_succeed(2),
+                     geng_prim:task_succeed(3)}))
+        end),
+    row("task_concurrent: of none is the empty array and not the empty list",
+        {ok, {}},
+        fun() -> geng_rt:run(geng_prim:task_concurrent({})) end),
+    row("task_concurrent: a failing child settles the scope", {error, boom},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_concurrent(
+                    {geng_prim:task_succeed(1), geng_prim:task_fail(boom)}))
+        end),
+
+    %% `task_race` takes the first task apart from the rest, as `Task.race`
+    %% does, so a race can never be given none (D110). It answers one value, so
+    %% only the argument converts.
+    row("task_race: the rest is a tuple and the answer is one value", {ok, 1},
+        fun() ->
+            geng_rt:run(geng_prim:task_race(geng_prim:task_succeed(1),
+                                            {geng_prim:task_succeed(2)}))
+        end),
+    row("task_race: with no others at all", {ok, 1},
+        fun() -> geng_rt:run(geng_prim:task_race(geng_prim:task_succeed(1), {})) end),
+
+    row("task_map2: applies the function one argument at a time", {ok, 3},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_map2(fun(A) -> fun(B) -> A + B end end,
+                                    geng_prim:task_succeed(1),
+                                    geng_prim:task_succeed(2)))
+        end),
+
+    %% §E2 clause 3: a failed acquisition never pushes a release frame, so the
+    %% release does not run.
+    %% The answer is the *use*'s, and the release ran after it. `!` answers the
+    %% message it sent, so both are their own atom.
+    row("task_bracket: acquire, use, release", {{ok, used}, [released, used]},
+        fun() ->
+            Self = self(),
+            R = geng_rt:run(
+                    geng_prim:task_bracket(
+                        geng_prim:task_succeed(r),
+                        fun(_) -> geng_prim:task_succeed(Self ! released) end,
+                        fun(_) -> geng_prim:task_succeed(Self ! used) end)),
+            {R, drain([])}
+        end),
+    row("task_bracket: a failed acquisition never pushes a release frame",
+        {{error, boom}, []},
+        fun() ->
+            Self = self(),
+            R = geng_rt:run(
+                    geng_prim:task_bracket(
+                        geng_prim:task_fail(boom),
+                        fun(_) -> geng_prim:task_succeed(Self ! released) end,
+                        fun(_) -> geng_prim:task_succeed(Self ! used) end)),
+            {R, drain([])}
+        end),
+
+    %% `source_next` answers `[V]` or `[]` from the scheduler -- a list and not
+    %% a `Maybe`, so that nothing the runtime provides names a Geng constructor
+    %% (D254, §E18.8). The Geng type is `Array a`, so the primitive converts;
+    %% D254 is about the runtime, and a primitive is not the runtime.
+    row("source_next: an event is a one-element array", {ok, {7}},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_and_then(
+                    fun(S) ->
+                        geng_rt:emit(S, 7),
+                        geng_prim:source_next(S)
+                    end,
+                    geng_prim:source_new()))
+        end),
+    row("source_next: a closed and drained source is the empty array", {ok, {}},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_and_then(
+                    fun(S) ->
+                        geng_prim:task_and_then(
+                            fun(_) -> geng_prim:source_next(S) end,
+                            geng_prim:source_close(S))
+                    end,
+                    geng_prim:source_new()))
+        end),
     ok.
+
+%% The messages a row sent itself, newest first, which is how a release and a
+%% use say which ran and in what order.
+drain(Acc) ->
+    receive
+        M -> drain([M | Acc])
+    after 0 ->
+        Acc
+    end.
 
 main() ->
     io:format("geng_prim against core.md C13, on OTP ~s~n",

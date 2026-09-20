@@ -4795,8 +4795,12 @@ and the examples. Added 2026-09-13.
 - [ ] **`Task.parallel` in `core`** (D373): `concurrent` on JavaScript, a
       primitive the BEAM backend can tell apart, and a corpus case holding it
       to `concurrent`'s contract on every target.
-- [ ] **D372's divergence record** for `accept/main-stalled-exit-status`,
-      written when the BEAM target exists in the harness.
+- [x] **D372's divergence record** for `accept/main-stalled-exit-status`,
+      written when the BEAM target exists in the harness. *Done 2026-09-20
+      (`m2-beam.md` §BM19.10): `corpus/accept/main-stalled-exit-status/divergence.txt`,
+      with a `hangs: yes` header that `run.py` grew for it — a divergence with
+      no output to compare and no status to check. `warts.md` X23 is still the
+      question behind it.*
 - [ ] **`Platform.target` and `Platform.runtime` as folded constants —
       registered, not built** (`m2-beam.md` §BM15). Both branches are
       type-checked on every build, and the dead one is removed before D320's

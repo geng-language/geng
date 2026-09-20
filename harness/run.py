@@ -1587,14 +1587,34 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
             normalize(proc.stderr + "\n" + proc.stdout) + "\n",
         )
 
+    recorded = case.divergence(ws.target.name)
+    # A record may say this target **hangs**, which is a divergence nothing
+    # else in this file can see: there is no output to compare and no status to
+    # check, because the program is still running. `main-stalled-exit-status`
+    # on `geng-beam` is the first (D372, `m1b-bracket.md` §E18.7's third row).
+    # The wait is `HANG_SECONDS` and not the case's timeout, because a hang
+    # costs whatever it is allowed on every run of the corpus.
+    hangs = recorded is not None and divergence_headers(recorded).get("hangs") == "yes"
     try:
-        run = ws.sh(ws.target.run_cmd("app"), timeout)
+        run = ws.sh(ws.target.run_cmd("app"), HANG_SECONDS if hangs else timeout)
     except subprocess.TimeoutExpired:
+        if hangs:
+            return Result(case, ws.target.name, DIVERGES, divergence_reason(recorded))
         return Result(case, ws.target.name, FAIL, "program timed out")
+
+    if hangs:
+        # The record has been fixed and is now a lie, which is the same
+        # loudness a stale output divergence gets below.
+        return Result(
+            case,
+            ws.target.name,
+            FAIL,
+            f"finished, and divergence.txt says {ws.target.name} hangs",
+            normalize(run.stdout) + "\n",
+        )
 
     got = normalize(run.stdout)
     want = normalize(case.expected())
-    recorded = case.divergence(ws.target.name)
 
     # A case whose specified outcome is a crash says so in `case.json`, with
     # the crash message's first line, where a divergence records one it
@@ -1722,6 +1742,12 @@ def match_divergence(
         "matches neither the spec nor the recorded divergence",
         diff_text(want_div + "\n", got + "\n", label, "actual"),
     )
+
+
+# How long a program a record says **hangs** is given to prove it. The claim is
+# that it does not finish, and the harness cannot wait for ever to agree; what
+# it must not be is the case timeout, which every run would then spend.
+HANG_SECONDS = 15
 
 
 def divergence_exit(value: str, target: str) -> int:

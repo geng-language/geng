@@ -2076,3 +2076,107 @@ cases behind it are `bracket-nested`, `bracket-release-on-failure`,
 `concurrent-cancel-waits`, `main-stalled-exit-status`, `prim-coverage`,
 `task-combinators`, `task-race` and `time-every`, which is where §E18 stops
 being a runtime with a gate of its own and starts being what the corpus runs.
+
+### BM19.10 · `TaskOp`: the table is complete, and the corpus runs
+
+The sixth group and the last: `TaskOp`'s thirteen live of fourteen —
+`task_finally` is retired by D282 and keeps its code with no type. **All 171
+live primitives are implemented**, and the corpus is 151 pass, 2 diverges, 33
+skip and nothing failing.
+
+**Every one of these was already written**, because §BM19.1's commit was the
+runtime and §E18 is what it implements. So the group is the *seam* and not the
+work: a call in `geng_prim` under the primitive's own name, so that an emitted
+`EPrim` needs no table — and three conversions the scheduler has no business
+knowing about.
+
+**Geng's `Array` is a flat tuple (C7) and the scheduler's lists are lists.**
+
+- `task_concurrent : Array (Task x a) -> Task x (Array a)` converts at both
+  ends, and the answer converts **inside** the task: an `and_then` on the
+  front, because the conversion has to happen when the scope settles and not
+  when the node is built.
+- `task_race` takes the first task apart from the rest, as `Task.race` does, so
+  a race can never be given none (D110); only its argument converts.
+- `source_next` is the one that matters most. §E18.8 makes it answer `[V]` or
+  `[]` rather than a `Maybe`, so that nothing the runtime provides names a Geng
+  constructor (D254) — and the Geng type is `Array a`, so the list becomes a
+  tuple here. **D254 is a rule about the runtime, and a primitive is not the
+  runtime**, which is exactly why the conversion belongs in `geng_prim` and not
+  in `geng_rt`.
+
+`geng_prim_rules` is 229 rows, with the last twelve on this seam: the two
+bracket orders, a scope settling on a failing child, `concurrent` of none
+answering `{}` and not `[]`, and a source's event arriving as a one-element
+array.
+
+**The last failure was `accept/main-stalled-exit-status`, and it is D372.**
+§E18.7's third ending — `main` waiting and nothing still running able to answer
+— needs a backend that knows what can still deliver. On JavaScript that moment
+is node's `beforeExit`. **A BEAM node with no runnable process is an ordinary
+idle node**, and the things that could still answer (a timer, an extern holding
+a cancel, a foreign process linked into the tree) are not a set the runtime
+enumerates. `warts.md` X23 is the question, §E18.7 leaves the row to whichever
+backend can answer it, and D372 decided a year of this project ago that the
+BEAM's answer for now is a recorded divergence.
+
+**A hang is a divergence the harness could not see, so `run.py` grew a header
+for it.** `# hangs: yes` says the program does not finish: there is no output
+to compare and no status to check. The program is given **15 s** to prove it —
+not the case's timeout, because a hang costs whatever it is allowed on every
+run of the corpus — and the body of the record is what it wrote before it
+stopped, which is `before the wait`, so the case's real claim (*what was
+written before is not lost*) is still held. Finishing where a `hangs` record
+says you do not is a failure, the same loudness a stale output divergence gets;
+that path was checked by pointing the record at `geng-hs` and watching it fail.
+
+**What the corpus says, and it is the last row of this table.**
+
+| | §BM19.4 | `IntOp` | `FloatOp` | `ConvOp` | `StrOp` | containers | `TaskOp` |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `accept` cases passing | 1 | 1 | 1 | 1 | 3 | 95 | **102** |
+| diverging | 0 | 0 | 0 | 0 | 0 | 1 | **2** |
+| skipped for a JavaScript-only feature | 25 | 25 | 25 | 25 | 25 | 25 | 25 |
+| skipped because the backend has no Erlang yet | 105 | 105 | 105 | 105 | 103 | 10 | **2** |
+| distinct primitives those cases want | 151 | 99 | 77 | 46 | 29 | 11 | **0** |
+| binding refusals across them | 2,986 | 1,952 | 1,653 | 1,128 | 538 | 46 | **0** |
+
+**`accept/prim-coverage` passes**, which is the case D337 wrote for exactly
+this: one program that reaches every live primitive, so that a backend which
+has not implemented a group fails there first. It is the whole table run once
+and compared with the JavaScript target's output.
+
+The two cases still skipped are `float-transcendentals` and
+`float32-single-precision`, which want `Basics.pow` and `Math`'s
+transcendentals — a kernel module, which a BEAM program has none of (F7). They
+are A9's port and `warts.md` X4's hole, they are the same two `beam.py`'s link
+half skips, and they are the only thing left between this backend and the whole
+accept corpus.
+
+**The goldens that moved, and one that should have moved a commit earlier.**
+`harness/core-golden/deps.sha256` and `passed/deps.sha256` are 23 rows
+different and every one of them is `core.Json.Value` — §BM19.9's fix to
+`stringProblem` changed that module's Core, and the gate was not re-blessed in
+the commit that changed it. `fmt.py` compares the *formatted* sources' Core
+against the same golden, so it failed for the same reason and not for a second
+one. Nothing else in 134 items moved. `harness/wire/SIZES.txt` and
+`COVERAGE.txt` are 137 bytes and a handful of counts different for the same
+reason: a `let` in `stringProblem` is a node on the wire.
+
+**The twelve gates.** All green. `run` is **2,639 s** and **1,488 case-runs**
+at **1,297 pass, 35 diverges, 156 skip**, where §BM19.4 measured 1,196, 33 and
+259 — the 101 that moved are this commit's, and the two new diverges are the
+two this commit recorded. The twelve together are **2,712 s**, `fmt-fuzz`
+included, which is inside §BM19.4's 2,328 s for eleven plus the fuzzers.
+
+**What §BM17.8's fifth commit cost and what it found.** Six commits, 158
+primitives, `geng_prim.erl` from 111 lines to 1,118, `geng_prim_rules` from 35
+rows to 229 (175 lines to 945), and a second gate half —
+`harness/beam-prim-diff`, 615 lines — that is 38,252 rows against the
+JavaScript the other backend emits. It found four
+defects that were not in the primitives at all: a string literal Erlang's
+scanner would not read, `core`'s JSON parser indexing inside a character, a
+kernel call emitted as a call to a module that does not exist, and `TZ` being
+the only place the BEAM asked for a time zone. Three of those were latent on
+JavaScript and one was a hole in `core` that JavaScript's indexing rules hid.
+That is what §BM17.6 wanted a second backend for.

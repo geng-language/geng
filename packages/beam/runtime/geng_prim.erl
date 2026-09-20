@@ -89,8 +89,13 @@
 -export([tr_new/1, tr_from_array/1, tr_push/2, tr_set/3, tr_get/2,
          tr_length/1, tr_to_array/1]).
 
-%% TaskOp: the scheduler's, adapted where Geng's `Array` meets Erlang's list.
--export([task_succeed/1, task_and_then/2]).
+%% TaskOp, the 13 that are live of 14: `task_finally` is retired by D282 and
+%% keeps its code with no type. The scheduler's, adapted where Geng's `Array`
+%% meets Erlang's list.
+-export([task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2,
+         task_concurrent/1, task_race/2, task_bracket/3, task_map2/3,
+         task_spawn/1, task_kill/1,
+         source_new/0, source_next/1, source_close/1]).
 
 -define(WIDTH32, 16#100000000).
 -define(SIGN32, 16#80000000).
@@ -1056,13 +1061,58 @@ tr_to_array({geng_tr, Live, A}) ->
 
 %% -- TaskOp ------------------------------------------------------------------
 %%
-%% The scheduler owns these nodes (§E18), so each is `geng_rt`'s under the same
-%% name. They are routed through here rather than emitted as `geng_rt:` calls so
-%% that one rule covers every primitive there is, and because the group's
-%% list-shaped members -- `task_concurrent` and `task_race` -- take and answer
-%% Erlang lists where Geng has an `Array`, and that conversion is a primitive's
-%% job and not the scheduler's.
+%% The scheduler owns every node in this group (§E18), so each of these is
+%% `geng_rt`'s under the same name. They are routed through here rather than
+%% emitted as `geng_rt:` calls so that one rule covers every primitive there
+%% is, and because three of them need a conversion the scheduler has no
+%% business knowing about: **Geng's `Array` is a flat tuple (C7) and the
+%% scheduler's lists are lists**, and a primitive is where the two meet.
+%%
+%% `task_finally` is retired (D282) and has no type, so nothing declares it.
 
 task_succeed(V) -> geng_rt:task_succeed(V).
 
+task_fail(E) -> geng_rt:task_fail(E).
+
 task_and_then(K, T) -> geng_rt:task_and_then(K, T).
+
+task_on_error(K, T) -> geng_rt:task_on_error(K, T).
+
+%% `Array (Task x a) -> Task x (Array a)`, and the scope answers its results as
+%% a list in the children's order. Both ends convert, and the answer converts
+%% *inside* the task -- an `and_then` on the front -- because the conversion has
+%% to happen when the scope settles and not when the node is built.
+task_concurrent(Tasks) ->
+    geng_rt:task_and_then(
+      fun(Results) -> geng_rt:task_succeed(erlang:list_to_tuple(Results)) end,
+      geng_rt:task_concurrent(erlang:tuple_to_list(Tasks))).
+
+%% The first task is apart from the rest, as `Task.race` is, so a race can
+%% never be given none (D110). What it answers is one value, so only the
+%% argument converts.
+task_race(First, Rest) -> geng_rt:task_race(First, erlang:tuple_to_list(Rest)).
+
+task_bracket(Acquire, Release, Use) -> geng_rt:task_bracket(Acquire, Release, Use).
+
+task_map2(F, A, B) -> geng_rt:task_map2(F, A, B).
+
+task_spawn(Task) -> geng_rt:task_spawn(Task).
+
+task_kill(Pid) -> geng_rt:task_kill(Pid).
+
+%% D252: the table's only zero-arity primitive. `Source.new` is a `Task`, and a
+%% `Task` allocates nothing until it is run, so a unit argument would buy no
+%% delay the type does not already give.
+source_new() -> geng_rt:source_new().
+
+%% §E18.8 and D254: `next` answers `[V]`, or `[]` once the source is closed and
+%% drained -- a list and not a `Maybe`, so that nothing the runtime provides
+%% names a Geng constructor. The Geng type is `Array a`, so the list becomes a
+%% tuple here, which is the same conversion `task_concurrent` makes and for the
+%% same reason: D254 is about the *runtime*, and a primitive is not the runtime.
+source_next(S) ->
+    geng_rt:task_and_then(
+      fun(Event) -> geng_rt:task_succeed(erlang:list_to_tuple(Event)) end,
+      geng_rt:source_next(S)).
+
+source_close(S) -> geng_rt:source_close(S).

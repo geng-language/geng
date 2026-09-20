@@ -741,10 +741,20 @@ written record instead of being excused:
   trace carries absolute paths. `exit` is one status, or `target=status` pairs
   for targets that crash the same way and end differently
   (`# exit: stock-gren=0, geng-hs-spec=1`).
+- `hangs: yes` is the record for a target on which the program **does not
+  finish**, which is a divergence nothing else here can see: there is no output
+  to compare and no status to check. The program is given 15 s to prove it —
+  not the case's timeout, because a hang would cost that on every run — and the
+  body of the record is what it wrote before it stopped.
+  `accept/main-stalled-exit-status` on `geng-beam` is the first and is D372:
+  §E18.7's third ending needs a backend to know that nothing still running can
+  answer, and a BEAM node with no runnable process is an ordinary idle node
+  (`warts.md` X23).
 - Matching neither the spec nor the record is a failure: something moved that
   nobody has looked at.
-- Matching the spec while a record still names you is `STALE`, also a failure.
-  A divergence file that outlives its divergence quietly excuses the next one.
+- Matching the spec while a record still names you is `STALE`, also a failure,
+  and so is finishing where a `hangs` record says you do not. A divergence file
+  that outlives its divergence quietly excuses the next one.
 
 A divergence record is the M1b work list, written in a form that changes colour
 the day the work lands.
