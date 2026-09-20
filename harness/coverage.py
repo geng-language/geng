@@ -238,10 +238,11 @@ def suite_programs() -> tuple[list[Program], list[str]]:
 
 
 def codec_program(run) -> tuple[list[Program], list[str]]:
-    """`wire.py`'s sixth check as a program: `core-wire`'s reader and the codec
-    `geng protobuf` generates, over every `.corepb` the last `wire.py` run left,
-    every corpus module and every malformed file. `core-wire` is M2's front
-    door and nothing else runs it."""
+    """`wire.py`'s sixth and seventh checks as programs: `core-wire`'s reader,
+    the codec `geng protobuf` generates and the round trip through `Geng.Core`,
+    over every `.corepb` the last `wire.py` run left, every corpus module and
+    every malformed file. `core-wire` is M2's front door and nothing else runs
+    it."""
     wire = load("wire")
     # One file per distinct content, as `wire.py` hands the codec: the dumps
     # repeat every dependency module once per worker and per case.
@@ -265,7 +266,12 @@ def codec_program(run) -> tuple[list[Program], list[str]]:
     )
     if proc.returncode != 0:
         return [], ["core-wire: the codec does not build"]
-    return [Program("wire/codec", app, project, [node(), str(app), "check", *map(str, files)], dict(target.env()))], []
+    return [
+        Program("wire/codec", app, project, [node(), str(app), "check", *map(str, files)], dict(target.env())),
+        # `check` reads and never writes, so the model and the writer D381 added
+        # would read as dead without this second run (`wire.py` check 7).
+        Program("wire/identity", app, project, [node(), str(app), "identity", *map(str, files)], dict(target.env())),
+    ], []
 
 
 def measure(program: Program) -> str | None:

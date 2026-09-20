@@ -448,6 +448,14 @@ which is exactly the position `core-golden.py` is already in and describes
 itself as being in: "the goldens above are what the second frontend will be
 compared against".
 
+*__Half of it runs now__ (D381, `m2-seam.md` §DS6.8, 2026-09-19). There is a
+Geng serializer: `Geng.Core.Wire.write`, over a model that carries no tables,
+so writing rebuilds §B19's, §B20's and §B21's orders and §B22's deltas from
+the content. `wire.py`'s check 7 holds every distinct module of the corpus to
+a byte-identical round trip through it. What that is not is a second
+__frontend__ — the Core it writes is the Core the Haskell frontend lowered, so
+what is tested is the encoding's reproducibility and not the lowering's.*
+
 **Five expression nodes stay untested by the corpus** (§B2), and the schema
 pins them anyway. That is correct — a format that only covers what today's
 lowering emits would need a version bump the day `@prim` lands — but it means

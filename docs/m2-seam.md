@@ -531,3 +531,97 @@ modules are byte-identical to `harness/core-golden/passed/<case>/`. It is the
 same dump code either way, so what this establishes is that a stage that reads
 its input from files runs the passes over the same program: the Core that
 crossed the wire as files is the Core the golden was recorded from.
+
+### DS6.8 · Core as a Geng value — **D381, 2026-09-19**
+
+§DS5's sixth commit, first half. The commit is "a Geng identity pass program",
+and what it needs before it can be a program is a Core to be a pass *over*:
+`m1b-protobuf.md` §Q19's D191 built a Geng reader that checks a `.corepb` and
+hands back the generated value with every index still an index, and said in as
+many words that "what Core becomes as a Geng value … is M2's design, and it
+should be settled against what that backend needs, not guessed here." This is
+that design, and the half of it that can be held to a byte.
+
+**D381 · Core as a Geng value is `Geng.Core`, `read` gives one back, and
+`write` builds the tables again from it.** Three parts.
+
+**The model is `compiler/src/Core/AST.hs`, declaration for declaration.** A
+`TCon`'s head is a `QualName` and not the number 41; a span is a row and a
+column and not a delta against whatever encloses it; a `Module` has a name,
+files, declarations, definitions and externs and **no tables at all**. Four
+things differ and each is Geng's rather than a choice: Gren has no tuples, so
+`[(Field, Type)]` is an `Array FieldType`; a variant takes at most one
+parameter, so a constructor with more than one field takes a record whose
+fields are the schema's; the `FileTable` is an `Array FileEntry` in ascending
+`id` order, because a file id is an id and the table is keyed rather than
+dense; and a row, a column, a constructor tag and a prim code are `UInt32`,
+because that is what the schema says and an `Int` is 32 bits *signed* (D2).
+The schema's enums are the model's, with no `_Unrecognized` member, since
+`canonical` refuses a value the schema does not name before a reader sees one.
+
+**`read` returns the model rather than the generated value**, which is a
+change to D191's stated shape and the reason is the one `Core.Wire.Encode`
+gives for collecting its tables on a pass of the encoder rather than on a walk
+written beside it: the Core layer already resolves every index and every span
+**in order to check it**, so building the model is that walk keeping what it
+resolved instead of dropping it. A second traversal would be a second
+exhaustive walk of Core that can drift from the first, and drift there is a
+resolution that disagrees with the check that licensed it. One walk, and the
+refusals, their order and their paths are unmoved — `wire.py`'s 35 authored
+files get the same answers they got.
+
+**`write` is where the round trip earns its keep.** The model carries no
+tables, so writing rebuilds them from the content: every string in UTF-8 byte
+order (D92), every qualified name in (package, module, name) order and its
+three strings in the table it indexes into (D93), every type hash-consed and
+ordered by height then by content with its leaves as indices (D94), and every
+span's four deltas recomputed against the innermost `Expr` containing it
+(D95). It is `Result String Bytes` and not `Bytes` for the reason
+`Core.Wire.Encode.run` returns an `Either`: a table entry the emitter cannot
+find is an internal invariant broken, and that is a bug one wants reported
+rather than defaulted to index 0.
+
+**What this is a test of.** `wire.py`'s check 2 re-encodes what it decoded, and
+the three tables survive that untouched — they are fields of the message like
+any other. Check 7, which this adds, throws them away and builds them again
+from the content in a second implementation in another language. That is the
+half of C10 that does not need a second *frontend*: D92's order, D93's order
+and its dependency on the string table, D94's height ordering and
+hash-consing, and D95's three bases, all reproduced from `Core/AST.hs`'s shape
+alone. §B19–§B21 wrote those orders out precisely because the derived instance
+was not them, and this is the first thing that could disagree.
+
+**The collector and the emitter are two walks rather than one.** The fork runs
+one `Enc` twice — once collecting, once resolving — so the set collected is by
+construction the set written, and the comment there says why: a separate
+collecting traversal can drift. Geng has no writer monoid here, so
+`Geng.Core.Wire` has a collector and an emitter side by side, and what holds
+them together is check 7: a string the collector forgets is a table entry the
+emitter cannot find, on the first module that mentions it.
+
+**The evidence.**
+
+| | |
+|---|---|
+| `wire.py` check 7 | **634 distinct module files** — 223 as the frontend lowered them, and 411 more whose content only the passes produce — read into `Geng.Core` and written back byte-identical, and the four authored valid files with them, `valid-program` included |
+| by hand, before the gate | 1,484 `.corepb` files across ten cases chosen for what they contain — classes, instances derived and written, externs with bodies, `Debug.todo`, records with rows, floats and NaN, array patterns with tails — all identical, and a stage directory's `program.corepb` beside them |
+| the round trip's cost | 2,017 ms for one `node` project's 74 `.corepb` files, about 27 ms a module, on `--optimize`d output |
+| what a read alone costs | over the same files, five rounds: `decode` 2,244 ms, `canonical` 4,726 ms, `read` 5,323 ms — so a read is 2.4 times a plain decode, and the round trip costs about twice a read again |
+
+**The ten gates pass in 1,793 s**, where §DS6.7 left them at 1,807 s. `wire`
+goes from 771 s to 808 s, which is what check 7 costs over 638 files: 37
+seconds, for the only check in the tree that builds Core's three tables twice
+and in two languages.
+
+**It was identical on the first run**, on all 74 modules of the first case
+tried and then on all 1,484. That is worth saying because it is the outcome
+the documents were written for: the orders are in `m1a-wire.md` §B19–§B21 and
+in `v7.proto`'s comments as prose a second implementation can be written from,
+and one was, without reading `Core/Wire/Encode.hs` for anything but the
+enclosing-span rule and the wrapping subtraction a delta is.
+
+**What is left is the second half**: the program. `Core.Stage` already writes a
+stage directory and reads one (§DS6.6), so a Geng program that rewrites one is
+the fourth process of a staged build and needs no change in the fork. That is
+where §DS5 item 6's "first build in two languages" is, and it is the next
+commit.

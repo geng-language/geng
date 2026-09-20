@@ -18,7 +18,7 @@ free), while this one reads records in stream order and checks the ordering
 afterwards. Two implementations that agree by construction would prove nothing;
 these do not.
 
-Six checks, and two of them are reports rather than pass/fail:
+Seven checks, and two of them are reports rather than pass/fail:
 
   1. **Schema agreement.** Every `.corepb` the fork writes decodes here, using
      the schema and nothing else. A tag that drifted between `v7.proto` and
@@ -51,7 +51,7 @@ Six checks, and two of them are reports rather than pass/fail:
 
 Since D343 (`docs/m1a-wire.md` §B25) every case is dumped twice: the program as
 the frontend lowered it, and under `passed/` the same program after
-`Core.Pass`, which is what a backend reads. Checks 1, 2, 5 and 6 cover both;
+`Core.Pass`, which is what a backend reads. Checks 1, 2, 5, 6 and 7 cover both;
 check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
   6. **The generated codec and Core's Geng reader** (`docs/m1b-protobuf.md` §Q6
      gate 1, §Q18, §Q19). A third codec, the one `geng protobuf` writes from
@@ -62,6 +62,15 @@ check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
      three answers `GENG_SAYS` authors for it. `canonical` accepts the files
      only the Core layer can refuse, and `read` refuses every file of check 3,
      the four the Python reader cannot refuse included.
+  7. **The Geng model's round trip** (`docs/m2-seam.md` §DS6.8, D381). The
+     same program reads every distinct module into `Geng.Core` — a value with
+     no tables in it and no span deltas — and writes it back. The bytes must
+     be identical. Check 2 is a codec re-encoding what it decoded, which the
+     tables survive untouched; this one throws them away and builds them again
+     from the content, so what it holds is D92's order, D93's, D94's height
+     ordering and hash-consing, and D95's four deltas, in a second
+     implementation in another language. It is the half of C10 that does not
+     need a second *frontend*, one layer above check 2.
 
 The whole-program half of the serializer's gate is not here: it is
 `harness/run.py`'s `geng-hs-wire` target (D90), which runs the corpus through
@@ -1340,6 +1349,9 @@ MALFORMED: list[tuple[str, bytes, str, str]] = [
 # Every value was worked from the bytes above.
 ACCEPTED = "round-trip | canonical | core"
 CANONICAL = "round-trip | canonical"
+# What `identity` prints for a file whose round trip through `Geng.Core` gave
+# the bytes back (check 7, D381).
+IDENTICAL = "identical"
 GENG_SAYS = {
     "bad-magic": "header | header: NotCoreFile",
     "version-six": "header | header: SchemaVersion (6 : UInt64)",
@@ -1474,11 +1486,11 @@ def build_codec(harness) -> Path:
     return project / "app"
 
 
-def codec_says(harness, app: Path, paths: list[Path]) -> dict[str, str]:
+def codec_says(harness, app: Path, paths: list[Path], command: str = "check") -> dict[str, str]:
     """What the generated codec prints for each file, keyed by path."""
     target = harness.TARGETS["geng-hs"]
     proc = subprocess.run(
-        target.run_cmd(str(app)) + ["check", *map(str, paths)],
+        target.run_cmd(str(app)) + [command, *map(str, paths)],
         env=target.env(),
         capture_output=True,
         text=True,
@@ -1860,6 +1872,22 @@ def main() -> int:
         print(
             f"the generated codec: {len(distinct)} modules round-trip, are canonical and are read; "
             f"of {len(malformed)} authored files, canonical refuses {strict} and read refuses {read}"
+        )
+
+        # check 7. The authored valid files go through it beside the corpus:
+        # they are bytes written here rather than by the fork, and one of them
+        # is a `Program`, which no dump holds.
+        valid = [bad / f"{name}.corepb" for name, _ in VALID] + [
+            bad / f"{name}.corepb" for name, _ in VALID_PROGRAMS
+        ]
+        wrote = codec_says(harness, app, distinct + valid, command="identity")
+        for path in distinct + valid:
+            got = wrote.get(str(path))
+            if got != IDENTICAL:
+                failures.append(f"the Geng model: {label(path)}: {got}")
+        print(
+            f"the Geng model: {len(distinct)} modules and {len(valid)} authored files read into "
+            "Geng.Core and written back, tables and span deltas rebuilt, byte-identical"
         )
     except RuntimeError as exc:
         failures.append(f"generated codec: {exc}")

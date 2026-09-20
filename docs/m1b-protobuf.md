@@ -1545,7 +1545,12 @@ Geng reader of Core.
   thing is present, and every span resolves. What Core becomes as a Geng value
   (resolved names, absolute spans, a tree the BEAM backend walks) is M2's
   design, and it should be settled against what that backend needs, not
-  guessed here.
+  guessed here. *__Settled, D381__ (`m2-seam.md` §DS6.8, 2026-09-19):
+  `Geng.Core` is that value and `read` gives one back rather than the
+  generated one, because the Core layer resolves every index in order to check
+  it and a second traversal could drift from the first. `Geng.Core.Wire.write`
+  is the other direction and rebuilds D92–D94's tables and D95's deltas from
+  the content.*
 - **A package, `geng/core-wire`**, in `packages/core-wire`. It holds
   `Geng.Core.V5`, generated from `v5.proto` and checked in, and
   `Geng.Core.Wire`. A Geng program depends on it the way it depends on
@@ -1638,7 +1643,7 @@ so there is no new report.
 ### Q19.1 · Not done, and why
 
 - **A Core AST in Geng**, and the resolution of indices and spans that would
-  build it. That is M2's (D191).
+  build it. That is M2's (D191). *Done at M2: D381, `m2-seam.md` §DS6.8.*
 - **Semantic well-formedness**: an `EJump` in tail position naming a join in
   scope, a saturated `EPrim` with its arity, a `Ctor` tag within its data
   declaration. The Haskell reader does not check them either. They are the

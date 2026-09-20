@@ -1,0 +1,434 @@
+module Geng.Core exposing
+    ( Alt
+    , Bind
+    , Binder
+    , ClassDecl
+    , Constraint
+    , Crash(..)
+    , Ctor
+    , DataDecl
+    , Expr
+    , Extern
+    , ExternImpl
+    , ExternLanguage(..)
+    , FieldExpr
+    , FieldPattern
+    , FieldType
+    , FileEntry
+    , InstanceDecl
+    , Literal(..)
+    , Main(..)
+    , MethodImpl
+    , MethodSig
+    , Mode(..)
+    , Module
+    , ModuleName
+    , Node(..)
+    , Openness(..)
+    , Origin(..)
+    , Pattern(..)
+    , Program
+    , QualName
+    , Root
+    , Runtime(..)
+    , Span
+    , Target(..)
+    , Transparency(..)
+    , Type(..)
+    )
+
+{-| Core as a Geng value: the IR `compiler/src/Core/AST.hs` declares in the
+fork, with every table index resolved to what it points at and every span
+absolute (D381, `m2-seam.md` §DS6.8).
+
+`Geng.Core.V7` is the wire's shape — three tables and `uint32` indices into
+them, as `schema/geng/core/v7.proto` states it — and this is the shape a pass
+or a backend wants: a `TCon`'s head is a `QualName` and not the number 41, an
+`Expr`'s span is a row and a column and not a delta against whatever encloses
+it. `Geng.Core.Wire.read` builds one from a `.corepb` and
+`Geng.Core.Wire.write` writes one back, rebuilding the tables from the content
+(D92–D94) and the deltas from the tree (D95).
+
+**Read this beside `Core/AST.hs`.** Every declaration here is one there, with
+the same name and the same fields in the same order, so that the
+correspondence is checkable by eye — which is the review strategy D88 chose
+for the codec and which this extends to the model. Where the two differ, the
+difference is Geng's and is noted:
+
+  - Gren has no tuples, so `[(Field, Type)]` is an `Array FieldType` and
+    `[[QualName]]` is an `Array (Array QualName)`.
+  - A variant takes at most one parameter, so a constructor with more than one
+    field takes a record, and the record's fields are the schema's, spelled as
+    `v7.proto` spells them.
+  - `FileTable` is a `Map FileId ModuleName` there and an `Array FileEntry`
+    here, in ascending `id` order, which is what the wire holds (rule 4) and
+    what `read` checks. A file id is an id and not a position: the table is
+    keyed, not dense, and nothing renumbers it.
+  - A row, a column and a constructor tag are `UInt32`, because that is what
+    the schema says and an `Int` is 32 bits *signed* (D2). A prim code is a
+    `UInt32` for the same reason, though `read` holds it to `Core.Prim`'s
+    length.
+  - `Transparency`, `Openness`, `Origin`, `ExternLanguage`, `Target`, `Mode`
+    and `Runtime` are the schema's enums rather than `V7`'s, so there is no
+    `_Unrecognized` member: an enum value the schema does not name is
+    `canonical`'s refusal and never reaches this model.
+
+**What is not here.** The string, name and type tables. They are the wire's
+and not Core's — `Core/AST.hs` has no trace of them either — and a pass that
+rewrites a program has no business maintaining them. `write` builds them from
+the content it is given, which is what makes a round trip through this model a
+test of D92–D94 rather than of a memcpy.
+
+@docs Module, ModuleName, QualName, FileEntry, Span
+@docs Type, FieldType, Constraint
+@docs DataDecl, Ctor, Transparency, ClassDecl, MethodSig, Openness
+@docs InstanceDecl, MethodImpl, Origin, Main
+@docs Extern, ExternImpl, ExternLanguage
+@docs Expr, Node, FieldExpr, Crash, Binder, Bind, Alt
+@docs Pattern, FieldPattern, Literal
+@docs Program, Root, Target, Mode, Runtime
+
+-}
+
+
+-- NAMES
+
+
+{-| A canonical module name: `core:Basics`. Carries no version (C5). -}
+type alias ModuleName =
+    { package : String
+    , module_ : String
+    }
+
+
+{-| A name that has a home. Core has no unqualified globals: `EVar` is always a
+local binder and `EGlobal` always carries the module it came from.
+-}
+type alias QualName =
+    { home : ModuleName
+    , name : String
+    }
+
+
+-- SPANS
+
+
+{-| One entry of the table a module's spans index into. C5 keeps a module name
+rather than a path: a path is where a machine happened to keep the source, and
+byte-identical Core cannot survive one.
+-}
+type alias FileEntry =
+    { id : UInt32
+    , name : ModuleName
+    }
+
+
+{-| Where a node came from (C5). Absolute here, whatever the wire did with it:
+D95's four deltas are a property of the encoding and are rebuilt from the
+message tree on the way out.
+-}
+type alias Span =
+    { file : UInt32
+    , startRow : UInt32
+    , startCol : UInt32
+    , endRow : UInt32
+    , endCol : UInt32
+    }
+
+
+-- TYPES
+
+
+{-| A type, spelled out. On the wire this is an index into `Module.types` and
+the table is hash-consed (D94); here a type holds its children, and `write`
+interns them again.
+-}
+type Type
+    = TVar String
+    | TCon { name : QualName, args : Array Type }
+    | TFun { args : Array Type, result : Type }
+    | TRecord { fields : Array FieldType, row : Maybe String }
+    | TForall { vars : Array String, constraints : Array Constraint, body : Type }
+
+
+{-| One field of a record type. Fields are alphabetical everywhere they appear,
+which is what makes structural record types compare canonically.
+-}
+type alias FieldType =
+    { field : String
+    , type_ : Type
+    }
+
+
+{-| Single-parameter only (D11). -}
+type alias Constraint =
+    { className : QualName
+    , type_ : Type
+    }
+
+
+-- DECLARATIONS
+
+
+{-| Preserved into Core because backends need layout and because the class set
+is a published, semver-relevant property (`classes.md` §2.4).
+-}
+type alias DataDecl =
+    { name : QualName
+    , params : Array String
+    , transparency : Transparency
+    , ctors : Array Ctor
+    , classes : Array QualName
+    }
+
+
+type Transparency
+    = Transparent
+    | Abstract
+
+
+type alias Ctor =
+    { name : QualName
+    , tag : UInt32
+    , fields : Array Type
+    }
+
+
+type alias ClassDecl =
+    { name : QualName
+    , param : String
+    , openness : Openness
+    , methods : Array MethodSig
+    }
+
+
+type Openness
+    = Open
+    | Closed
+
+
+type alias MethodSig =
+    { name : String
+    , type_ : Type
+    }
+
+
+type alias InstanceDecl =
+    { className : QualName
+    , head : Type
+    , origin : Origin
+    , methods : Array MethodImpl
+    }
+
+
+type Origin
+    = Derived
+    | Written
+
+
+type alias MethodImpl =
+    { name : String
+    , body : Expr
+    }
+
+
+{-| A module's entry point, as a declaration (C19, D85). There is one kind
+left: D72 makes a `main` a `Task Never {}` on every executing runtime.
+-}
+type Main
+    = MainTask
+
+
+-- EXTERNS
+
+
+{-| An `@extern` declaration (`ffi.md` F1, D196). -}
+type alias Extern =
+    { binder : Binder
+    , impls : Array ExternImpl
+    , pure : Bool
+    , hasBody : Bool
+    }
+
+
+{-| One language's implementation: a module and a function for `js` and
+`erlang`, one symbol for `c` (D77).
+-}
+type alias ExternImpl =
+    { language : ExternLanguage
+    , names : Array String
+    }
+
+
+type ExternLanguage
+    = ExternJs
+    | ExternErlang
+    | ExternC
+
+
+-- THE MODULE
+
+
+{-| One compiled module's Core. This is what a `.corepb` holds. -}
+type alias Module =
+    { name : ModuleName
+    , files : Array FileEntry
+    , dataDecls : Array DataDecl
+    , classes : Array ClassDecl
+    , instances : Array InstanceDecl
+    , defs : Array Bind
+    , defsRec : Array (Array QualName)
+    , exports : Array QualName
+    , main : Maybe Main
+    , externs : Array Extern
+    }
+
+
+-- EXPRESSIONS
+
+
+{-| Every node carries its type and its span (C2, C5). -}
+type alias Expr =
+    { node : Node
+    , type_ : Type
+    , span : Span
+    }
+
+
+type Node
+    = EVar String
+    | EGlobal QualName
+    | ELit Literal
+    | ELam { binders : Array Binder, body : Expr }
+    | EApp { fn : Expr, args : Array Expr }
+    | ELet { binds : Array Bind, body : Expr }
+    | ELetRec { binds : Array Bind, body : Expr }
+    | ECase { scrutinee : Expr, alts : Array Alt, fallback : Maybe Expr }
+    | ECtor { name : QualName, tag : UInt32, args : Array Expr }
+    | ERecord { fields : Array FieldExpr }
+    | EUpdate { base : Expr, fields : Array FieldExpr }
+    | EAccess { base : Expr, field : String }
+    | EArray { items : Array Expr }
+    | EPrim { op : UInt32, args : Array Expr }
+    | EJoin { binds : Array Bind, body : Expr }
+    | EJump { join : String, args : Array Expr }
+    | ETyLam { vars : Array String, body : Expr }
+    | ETyApp { fn : Expr, args : Array Type }
+    | EWitLam { binders : Array Binder, body : Expr }
+    | EWitApp { fn : Expr, args : Array Expr }
+    | ECrash Crash
+
+
+type alias FieldExpr =
+    { field : String
+    , value : Expr
+    }
+
+
+{-| Why a program stops. `Todo` is `Debug.todo`: where it was written, as the
+text the lowering renders, and the message it was handed, which runs before
+the program stops (D335).
+-}
+type Crash
+    = Todo { todo : String, message : Expr }
+    | IncompleteMatch
+    | StackExhausted
+    | Unreachable
+
+
+type alias Binder =
+    { name : String
+    , type_ : Type
+    , span : Span
+    }
+
+
+type alias Bind =
+    { binder : Binder
+    , value : Expr
+    }
+
+
+type alias Alt =
+    { pattern : Pattern
+    , body : Expr
+    }
+
+
+-- PATTERNS
+
+
+type Pattern
+    = PVar Binder
+    | PWild
+    | PLit Literal
+    | PCtor { name : QualName, tag : UInt32, args : Array Pattern }
+    | PRecord { fields : Array FieldPattern }
+    | PArray { items : Array Pattern, tail : Maybe Binder }
+    | PAs { binder : Binder, pattern : Pattern }
+
+
+type alias FieldPattern =
+    { field : String
+    , pattern : Pattern
+    }
+
+
+-- LITERALS
+
+
+{-| A scalar constant, at the width its type gives it. `LString` is
+`Core.AST.Text` — the characters themselves, not JavaScript string-literal
+source.
+-}
+type Literal
+    = LInt Int
+    | LInt64 Int64
+    | LUInt32 UInt32
+    | LUInt64 UInt64
+    | LFloat Float
+    | LFloat32 Float32
+    | LChar Int
+    | LString String
+
+
+-- THE PROGRAM
+
+
+{-| What a build is, besides its modules (D378): the second thing a `.corepb`
+can hold. Not the linked `Core.Program`, which §B5 still does not serialize.
+-}
+type alias Program =
+    { roots : Array Root
+    , target : Target
+    , mode : Mode
+    , runtime : Runtime
+    }
+
+
+{-| One root: a qualified name written out, since a `Program` carries no
+tables to intern it into.
+-}
+type alias Root =
+    { package : String
+    , module_ : String
+    , name : String
+    }
+
+
+type Target
+    = TargetBeam
+    | TargetJs
+    | TargetNative
+    | TargetWasm
+
+
+type Mode
+    = ModeDev
+    | ModeProd
+
+
+type Runtime
+    = RuntimeCommon
+    | RuntimeBrowser
+    | RuntimeNode

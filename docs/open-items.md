@@ -4837,9 +4837,13 @@ and the examples. Added 2026-09-13.
       `GENG_STAGE_WRITE` and `GENG_STAGE_READ` cut a build into processes that
       hand each other `.corepb` files; and `geng-hs-staged` runs every accept
       case that way, 186 case-runs green, with stage 2's Core held to the
-      `passed/` goldens. Next is the sixth, a Geng identity pass program over
-      `packages/core-wire`, which needs a Core model and a table-rebuilding
-      writer (D92–D94).*
+      `passed/` goldens. The sixth's first half is built too (§DS6.8, D381):
+      `Geng.Core` is Core as a Geng value, `Geng.Core.Wire.read` gives one back
+      instead of the generated value, and `write` rebuilds D92–D94's tables and
+      D95's deltas from the content — held by `wire.py`'s new check 7 to a
+      byte-identical round trip on every distinct module of the corpus. What is
+      left of the sixth is the program: a Geng process between two stages of a
+      staged build, which needs no change in the fork.*
 - [ ] **`Geng.Core.Wire`'s wrong-kind refusal is untested** (D379). Every
       reader in the harness reads whichever message a file's kind names, so
       `WantedModule` and `WantedProgram` — what a caller gets when it asks for
@@ -4847,8 +4851,10 @@ and the examples. Added 2026-09-13.
       gates drive. *The Haskell side has a caller now: `Core.Stage` asks a
       stage directory's `program.corepb` for a program and each other file for
       a module, and a module put in the program file's place is refused by name
-      (§DS6.6). The Geng side still wants one, which is what §DS5's fifth
-      commit gives it once a stage is read by a Geng program.*
+      (§DS6.6). The Geng side still wants one: `Geng.Core.Wire` has
+      `readProgram` and `writeProgram` as well now (D381), and check 7
+      round-trips a stage directory's `program.corepb` with the modules beside
+      it, but every caller still asks for the message the file's kind names.*
 - [x] **`GENG_DUMP_LINK` and `GENG_DUMP_PRIMS` report a link no build emits**:
       they link the front end's Core, before the passes, while every backend
       reads the passed Core, so the summary and the primitive table describe a

@@ -5,6 +5,7 @@ module Main exposing (main)
 gate 1, §Q18, §Q19). Both are `geng/core-wire`, in `packages/core-wire`.
 
     node app check FILE...      one line per file
+    node app identity FILE...   read each file into `Geng.Core` and write it back
     node app time ROUNDS FILE...  decode, canonical and read every file ROUNDS times, and say how long each took
 
 `check` prints, for each `.corepb` it is given,
@@ -22,6 +23,15 @@ followed by the byte 7 and a kind byte of 0 or 1 is `header` for both, since
 the header is the Core layer's, not protobuf's (D379). `READ` is `core` when
 `Geng.Core.Wire.read` — or `readProgram`, for a program file — accepts the
 whole file, or `Geng.Core.Wire.errorToString` of its refusal.
+
+`identity` is D381's round trip: the file read into `Geng.Core`, whose value
+carries no tables and no span deltas, and written back out with both rebuilt
+from the content. It prints
+
+    NAME identical
+
+or what differed, or the refusal that stopped it. A file that `read` refuses
+has no round trip to make, so it prints that refusal.
 
 The timing run reads modules only.
 
@@ -81,6 +91,53 @@ body data =
 refusal : Decode.Error -> String
 refusal error =
     inspect { offset = error.offset + headerLength, rule = error.rule }
+
+
+{-| The round trip through `Geng.Core` (D381): read, write, compare. -}
+roundTrip : { name : String, data : Bytes } -> String
+roundTrip file =
+    let
+        verdict written =
+            if written == file.data then
+                "identical"
+
+            else
+                "DIFFERS: read "
+                    ++ String.fromInt (Bytes.length file.data)
+                    ++ " bytes and wrote "
+                    ++ String.fromInt (Bytes.length written)
+
+        isProgram =
+            when body file.data is
+                Just b ->
+                    b.kind == UInt8.fromInt 1
+
+                Nothing ->
+                    False
+
+        said =
+            if isProgram then
+                when Wire.readProgram file.data is
+                    Err error ->
+                        Wire.errorToString error
+
+                    Ok p ->
+                        verdict (Wire.writeProgram p)
+
+            else
+                when Wire.read file.data is
+                    Err error ->
+                        Wire.errorToString error
+
+                    Ok m ->
+                        when Wire.write m is
+                            Err problem ->
+                                "write: " ++ problem
+
+                            Ok written ->
+                                verdict written
+    in
+    file.name ++ " " ++ said
 
 
 check : { name : String, data : Bytes } -> String
@@ -191,6 +248,10 @@ start env =
                         read (Array.dropFirst 3 env.args)
                             |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> check f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
 
+                    Just "identity" ->
+                        read (Array.dropFirst 3 env.args)
+                            |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> roundTrip f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
+
                     Just "time" ->
                         read (Array.dropFirst 4 env.args)
                             |> Task.andThen
@@ -235,7 +296,7 @@ start env =
                                 )
 
                     _ ->
-                        Task.fail "usage: app check FILE... | app time ROUNDS FILE..."
+                        Task.fail "usage: app check FILE... | app identity FILE... | app time ROUNDS FILE..."
         in
         command
             |> Task.map (\_ -> {})
