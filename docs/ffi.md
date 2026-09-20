@@ -108,6 +108,21 @@ Nothing resembling the kernel splicer: these are ordinary files in their own
 languages, compiled by their own compilers, with no preprocessing and no magic
 comment header.
 
+*Amended by D387 (`m2-beam.md` §BM19.2), 2026-09-20, when `core` got its ten
+`erlang` rows.* The `erl` file's name is the **Erlang module's own atom**,
+because `erlc` requires the two to agree, and Erlang's module namespace is
+flat and global across a running node. So an `erlang` row's module string is
+not a Geng module name's segment as a `js` row's is (D198): it is a globally
+unique Erlang module name, and `core`'s are `geng_core_console`,
+`geng_core_time`, `geng_core_process`, `geng_core_random` and
+`geng_core_bytes`. A build whose reached externs name one module from two
+packages is a refusal the BEAM backend owes. The calling convention is D193's
+with the language changed: a `Task` extern takes its arguments, then `Succeed`
+and `Fail`, and answers a cancel `fun/0` or the atom `none`; a Geng function
+argument is a plain n-ary `fun` (D194); a `Source` argument is F4's
+`#{emit, close}` handle; and an implementation may not block the scheduler's
+process (D375).
+
 *Amended by D198 (`m1b-extern.md` §H13.1, §H14).* The `js` file is a **plain
 script**, not an ES module. The program the JS backend writes is one classic
 script, and an ES module's `export` is a syntax error inside it (measured on node
@@ -361,7 +376,7 @@ Per runtime:
 | runtime | `Source` is |
 |---|---|
 | JS | a queue owned by the scheduler — `Scheduler.js` until D246, now the helpers the backend emits (`m1b-source.md` §SO24) — read with its `RECEIVE` node; `emit` enqueues and wakes the reader. A task `main` left waiting when node's event loop empties has nothing that could wake it, and is reported and exits 1 (D263, `m1b-source.md` §SO15.2) |
-| BEAM | a `make_ref()`; `next` is `receive {geng, Ref, X} -> X end` — the selective receive P3 already describes, and `emit` is `!`. *Corrected by the BEAM survey (`m2-beam.md` §BM5): a `make_ref()` cannot be sent to, and an alias, which can, delivers only to its creator, while a `race` child reading its parent's source is an idiom in the corpus. A `Source` is a process holding §E18.8's mailbox, and `emit` is a send to it* |
+| BEAM | a `make_ref()`; `next` is `receive {geng, Ref, X} -> X end` — the selective receive P3 already describes, and `emit` is `!`. *Corrected by the BEAM survey (`m2-beam.md` §BM5): a `make_ref()` cannot be sent to, and an alias, which can, delivers only to its creator, while a `race` child reading its parent's source is an idiom in the corpus. A `Source` is a process holding §E18.8's mailbox, and `emit` is a send to it. Built 2026-09-20 in `packages/beam/runtime/geng_rt.erl`; what an extern is handed is `#{emit, close}` and not the process (D387)* |
 | `os` | a queue in the one-process scheduler (P7). At M3 no host thread can emit, so `next` on an empty source with nothing pending is reported as a Geng-shaped crash, "no event source can deliver", rather than a hang |
 | `host` | never executed (D15) |
 

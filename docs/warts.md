@@ -421,14 +421,21 @@ M1b was built and measured on JavaScript only. Every corpus case-run, every
 gate and every ported suite runs on node. These are the pieces of M1b that a
 second backend will meet first.
 
-**X1 · Every extern in the tree is `js`.**
-- **The count.** `core` has 10 `@extern`s and 2 `@externPure`s (3 since
-  D340); `node` has 83,
-  `crypto` 30, `stream` 16 and `url` 2. None has an `erlang` or `c` row.
+**X1 · Every extern in the tree is `js`.** *`core`'s are not, since
+2026-09-20: D387 (`m2-beam.md` §BM19.2) gave its ten an `erlang` row each.*
+- **The count.** `core` has 10 `@extern`s and 4 `@externPure`s (the count said
+  2, then 3 at D340, and it is 4: `Json.Value` declares `shortestDigits` of its
+  own); `node` has 83,
+  `crypto` 30, `stream` 16 and `url` 2. None but `core`'s ten has an `erlang`
+  or `c` row.
 - **What that means for a BEAM build.** D320's target gate runs before any
-  backend, so today a BEAM build of any program that uses `Console`, `Time`,
-  `Random`, `Process` or `Bytes` is refused at once. The BEAM backend owes an
-  `erlang` row for each of `core`'s ten.
+  backend, so a BEAM build of any program that uses `Console`, `Time`,
+  `Random`, `Process` or `Bytes` was refused at once. *Answered 2026-09-20:
+  the ten rows exist and their implementations are five Erlang modules in
+  `core`'s `src/Ext/`, so such a build now reaches `NO BACKEND FOR THE
+  TARGET`. `node`, `crypto`, `stream` and `url` are still `js` only, and a
+  BEAM program that imports one is refused — which is right, since their
+  implementations are the host's.*
 - **The two pure ones have Geng bodies, which is weaker than it sounds**
   (D222).
   - `Json.Value.parseWith`'s body sends every other backend to the Geng parser,

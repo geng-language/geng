@@ -40,7 +40,7 @@
 -export([binding/1, parallel/1, call_blocking/1, source_handle/1, emit/2]).
 
 %% `main`, and how a program ends (§E18.7).
--export([run_main/1, set_exit_code/1]).
+-export([run_main/1, set_exit_code/1, setup_io/0]).
 
 %% A tree run from Erlang: a `gen_server` whose callback is Geng (§BM4), or a
 %% supervised `Task Never {}` (D368).
@@ -607,6 +607,7 @@ run_main(Task) ->
     %% extern linked answers as a message the scheduler can classify rather
     %% than as a signal that takes this process out from under it.
     process_flag(trap_exit, true),
+    setup_io(),
     put(geng_status, 0),
     try run(Task) of
         {ok, _} -> get(geng_status);
@@ -618,6 +619,21 @@ run_main(Task) ->
 crashed(E) ->
     io:put_chars(standard_error, [io_lib:format("~p", [E]), $\n]),
     1.
+
+%% The standard streams write a Geng `String` — a UTF-8 binary — through byte
+%% for byte only where their encoding is `unicode`. The default is the
+%% locale's, and on a `latin1` device `io:put_chars` decodes the binary and
+%% re-encodes it, which loses everything past U+00FF. A program sets it once,
+%% here; a host that runs a Geng tree without `run_main` — a `gen_server`
+%% whose callbacks are Geng (§BM4) — calls this itself if it writes.
+%%
+%% There is nothing to flush. `io:put_chars` is synchronous, so 20 MB written
+%% and then `halt(0)` arrives whole through a pipe, where node needed a write
+%% callback for §E18.7's third sentence (m1b-source.md §SO12).
+setup_io() ->
+    _ = io:setopts(standard_io, [{encoding, unicode}]),
+    _ = io:setopts(standard_error, [{encoding, unicode}]),
+    ok.
 
 %% `Node.setExitCode`. It belongs to the scheduler's process, which is where
 %% `main` runs.

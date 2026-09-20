@@ -20,9 +20,11 @@ loaded once.
 | `geng_rt.erl` | `m1b-bracket.md` §E18's scheduler as D375 runs it: the `task_`/`source_` primitives, the run queue and the step, cancellation, the scopes, `Task.parallel`, the `Source` process, and `main`'s endings |
 | `geng_rt_rules.erl` | §E18 rule by rule, each row naming the corpus case that pins it on JavaScript |
 | `geng_rt_server.erl` | §BM4's `gen_server` whose `handle_call` is a Geng function, for the rules to call. Glue, not runtime |
+| `geng_core_ext_rules.erl` | `core`'s ten `erlang` extern rows held to D387's calling convention. The implementations are in the `core` checkout, at `src/Ext/geng_core_*.erl`, where `ffi.md` F1 puts them; an extern never names the runtime, which is what makes them testable with no compiler |
 
-`./harness/beam.py` compiles them with `erlc +warnings_as_errors` and runs the
-rules. Erlang is this repository's own devbox (`erlang@27`).
+`./harness/beam.py` compiles them, and `core`'s `src/Ext/*.erl` beside them,
+with `erlc +warnings_as_errors`, and runs the rules. Erlang is this
+repository's own devbox (`erlang@27`).
 
 `bench/beam-survey/` is where these came from and stays as the survey's
 evidence. Its `geng_rt.erl` is the *other* process mapping, one Erlang process

@@ -4912,17 +4912,41 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       stop being bindings whose children run side-effecting continuations and
       to become nodes the scheduler owns. Do it when a program's profile asks
       for it, not before.
-- [ ] **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
-      (§BM12 step 4, §BM17.8 commit 2). A `Task` extern is a BINDING's start
-      function, so its arity is its arguments plus an answer, and it answers a
-      cancel fun or `none`. The evidence is D320's gate: a `beam` build of a
-      `Console` program stops being refused.
+- [x] **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
+      (§BM12 step 4, §BM17.8 commit 2). The evidence is D320's gate: a `beam`
+      build of a `Console` program stops being refused.
+      *Built 2026-09-20, D387 (`m2-beam.md` §BM19.2). A `Task` extern takes
+      its arguments, then `Succeed` and `Fail`, and answers a cancel `fun/0`
+      or `none` — D193's JavaScript shape argument for argument, so that
+      adding an `erlang` row beside a `js` one is porting a body and not
+      re-shaping a function. A Geng function argument is a plain n-ary `fun`
+      (D194) and a `Source` argument is F4's `#{emit, close}` handle, so an
+      extern never names the runtime. The five implementations are in `core`'s
+      `src/Ext/`, `beam.py` compiles them and holds them to 12 rows, and the
+      `Console.write` row checks the bytes on the file descriptor. A `beam`
+      build of a `Console` program now answers `NO BACKEND FOR THE TARGET`.*
+- [ ] **A reject case, and a check, for a bad `erlang` row.** `checkJsExtern`
+      holds a `js` row's module to a module-name segment and its function to a
+      JavaScript identifier, and `reject/extern-js-module-name` pins it. An
+      `erlang` row is checked for nothing but its arity of two, so a module
+      string that is not an Erlang atom, or a function that is not an Erlang
+      function name, is found by `erlc` at the end of a build rather than by
+      the front end. The mirror of `reject/extern-target-gating` — a `beam`
+      build of a module whose only row is `js` — belongs in the same commit.
 - [ ] **The backend reads a stage directory and links** (§BM17.8 commit 3). A
       stage directory is 75 modules and 1.3 MB where the emitted program is 3
       to 815 bindings, median 98, so the reachability walk is not optional. The
       report it answers is held against the 131 link goldens' `== as emitted`
       counts, which is a free differential test of the Geng port against the
-      Haskell original.
+      Haskell original. *Measured 2026-09-20: **129 of the 131 have `kernels 0`
+      and `missing 0`**, so on those the two linkers' counts must agree field
+      for field — the JavaScript link's reachability differs from a BEAM one
+      only through `Program.Backend`'s kernel edges, and there are none. The
+      two that differ are `float32-single-precision` (`Basics`) and
+      `float-transcendentals` (`Basics`, `Math`), which are A9's port and
+      `warts.md` X4's hole, and the BEAM cannot serve them either until it
+      lands.* The driver is the harness's, `harness/beam-backend/`, as
+      `harness/core-pass/` is for the pass program, until `geng make` runs it.
 - [ ] **`accept/console-write` runs on the BEAM** (§BM17.8 commit 4): 36
       bindings, one extern, one string literal, and `main`'s first ending, as a
       `geng-beam` target in `run.py`.
@@ -4934,9 +4958,6 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       make` drives it: `backendFor Target.Beam` stops being `Nothing` and
       becomes a handoff, with the front end — which is Geng — reading the stage
       directory the Haskell driver wrote.
-- [ ] **The mirror of `reject/extern-target-gating`**: a `beam` build of a
-      module whose only extern row is `js`. The `js` direction has a case; this
-      one does not.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

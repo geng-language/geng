@@ -1273,3 +1273,97 @@ Erlang is this repository's own: `devbox.json` already pinned `erlang@27`, and
 `.devbox/nix/profile/default/bin` at 27.2 / erts 15.2. Nothing outside the
 checkout is needed, and `bench/beam-survey`'s `~/prj/gren-beam` incantation was
 the survey's alone.
+
+### BM19.2 · `core`'s ten `erlang` rows, and what an Erlang extern is
+
+§BM17.8's second commit. `core`'s ten `@extern` declarations have an `erlang`
+row each, their implementations are five ordinary Erlang modules in the `core`
+checkout's `src/Ext/`, and `harness/beam.py` compiles them and holds each to
+the convention below.
+
+**The evidence is D320's gate.** Before, a `beam` build of
+
+```gren
+main : Task Never {}
+main = Console.write "hello from the beam\n"
+```
+
+answered `EXTERNS DO NOT SERVE THE TARGET`, naming `core`'s `Console: write
+(js), writeErr (js)`. After, it answers `NO BACKEND FOR THE TARGET`, which is
+the next thing wrong with it and the thing §BM17.8's remaining commits are
+about. Nothing on the JavaScript side changes: `chooseExterns` picks the row
+for the build's language, and a second row is data the `js` build does not
+read.
+
+**D387 · The Erlang extern calling convention.**
+
+- **A `Task` extern's Erlang function takes its Geng arguments, then a
+  `Succeed` and a `Fail`, and answers a cancel `fun/0` or the atom `none`.**
+  That is D193's JavaScript shape argument for argument, and it is that shape
+  on purpose: one `@extern` declaration has to mean the same thing on every
+  backend, and an author adding an `erlang` row beside a `js` one should be
+  porting a body and not re-shaping a function. An Erlang-native
+  `{ok, V} | {error, E}` was the alternative and buys nothing — a Geng extern
+  answers *later*, so it cannot answer by returning, and having answered by
+  calling, calling one of two functions is no less Erlang than tagging a
+  tuple. `Core.Extern`'s `implementationArity` already counts arguments plus
+  two, and it is a per-language count (`warts.md` X20), so nothing in the
+  front end moves.
+- **An `@externPure` takes its arguments and answers the value.** `core` has
+  four, every one with a Geng body, so `core` ships no `erlang` row for one
+  (D222).
+- **`Succeed` and `Fail` may be called from any Erlang process**, once between
+  them. The wrapper the backend emits is what refuses a second call, as
+  `_Extern_twice` does on JavaScript.
+- **A Geng function argument crosses as a plain n-ary `fun`** (D194), so
+  `Random.entropy`'s builder is a `fun/2` and not a curried pair. A Geng
+  *value* is curried (C3); an argument the wrapper marshals is not.
+- **A `Source` argument crosses as F4's handle** — `#{emit := fun/1, close :=
+  fun/0}` — and never as the source itself. `Time.every` is the one that has
+  one, and it emits without naming `geng_rt`.
+- **The row's module string is the Erlang module's own atom**, and names the
+  file `src/Ext/<name>.erl` (F1). Erlang's module namespace is flat and global,
+  so the name has to be unique across every package in a build: `core`'s are
+  `geng_core_console`, `geng_core_time`, `geng_core_process`,
+  `geng_core_random` and `geng_core_bytes`. A build whose reached externs name
+  one module from two packages is a refusal the backend owes, and §BM17.8's
+  commit 3 is where it goes.
+- **An extern must not block the scheduler's process** (D375). A
+  `gen_server:call` inside one would stop every fiber in the tree; it goes
+  through `geng_rt:call_blocking/1`, at one copy of the arguments and the
+  result.
+
+**An extern never names the runtime.** That is what makes these five files
+testable with no compiler and no backend, and `geng_core_ext_rules` is 12 rows
+that call each one with a `Succeed`/`Fail` pair of their own and state both
+what it answered and whether it handed back a cancel. `Process.sleep` is the
+one that exercises the whole of §E18.4 and §E18.5 — it answers later, it
+answers a cancel function, a cancelled sleep never answers, and a sleep of
+`infinity` never answers either, because A1's `Float` may be a sentinel and a
+`receive` with no `after` is exactly a wait that never ends.
+
+**What was measured while writing them.**
+
+- **`io:put_chars` on a `unicode` device writes a UTF-8 binary through byte for
+  byte**, a combining mark, an astral-plane character and a NUL included, so
+  `Console.write` is that call and nothing else. The device's encoding is not
+  a detail: with `{encoding, latin1}`, which is what a `C` locale gives,
+  `io:put_chars` decodes the binary and re-encodes it, and `é` becomes one
+  byte while U+0301 becomes the seven characters `\x{301}`. `geng_rt:run_main`
+  sets the encoding once, and `setup_io/0` is exported for a host that runs a
+  tree without it. The gate checks the bytes on the file descriptor rather
+  than inside the node, because that is where the claim is.
+- **There is nothing to flush** (§E18.7). `io:put_chars` is synchronous: 20 MB
+  written and then `halt(0)` arrives whole through a pipe. Node needed a write
+  callback for the same sentence, having lost 64 KiB of 8 MiB (§SO12).
+- **`crypto:strong_rand_bytes/1` needs no application started**, so
+  `Random.entropy` is P1's OS entropy with no startup to arrange.
+  `rand:bytes/1` would not do: P1 asks for the host's entropy and not for a
+  stream the BEAM seeded itself.
+- **The BEAM has no time-zone name to ask for.** OTP's whole time-zone support
+  is the `TZ` environment variable, so `Time.getZoneName` answers `TZ` when
+  there is one and the offset otherwise, whose sign is the opposite of
+  `Time.here`'s because `ZoneName`'s documentation says it is
+  `getTimezoneOffset()`'s. `Time.here` is the difference between
+  `calendar:local_time()` and `calendar:universal_time()`, to the minute,
+  since Erlang has no offset function.
