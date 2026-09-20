@@ -835,3 +835,305 @@ emit:
 
 The first row's losses are all case 2. That mapping was already rejected for
 Q5's cost, and this is a second reason. D377 records the rule.
+
+## BM17 · The backend, measured before it is written
+
+Status: **written 2026-09-20, before any backend code.** §BM12 listed five
+steps and three have moved under it. Step 1, X20's driver seam, is built
+(`m2-seam.md` §DS6.1–§DS6.9): the build is four processes and one of them is a
+Geng program reading `Geng.Core`. Step 2, the lost event, is done, and not as
+§BM12 expected — D377 is a scheduler rule rather than a primitive, and
+`accept/source-race-give-back` pins it. Step 3 named `geng_rt`, which is the
+mapping D375 rejected, so the runtime to grow is `geng_gt`. What is left is
+that runtime, the `erlang` extern rows, and the backend. This section measures
+all three against the tree as it stands, so that the work can be cut into
+commits that each leave the ten gates green.
+
+The measurements are of the fork at `0787aebb` and geng-lang at `365edc7`.
+
+Governing decisions, all taken before this section: **D1** and `core.md` C11
+(the BEAM backend is Geng reading serialized Core), **C3** (n-ary Core, the
+dual-entry scheme), **C4** (the BEAM skips the decision-tree pass), **C7** and
+`core.md` (`Array` is a flat tuple), **R2** and **R2.1** (records are maps,
+constructors tagged tuples, `Int` a masked integer), **A1** (`Float` is
+`float() | nan | infinity | neg_infinity`), **A8** (`Float32` rounds through
+`<<X:32/float>>`), **D30** (the mask costs ~1.5× on arithmetic-dominated code
+and ~1.1× where 32-bit semantics are wanted), **§Z2** (a string is a UTF-8
+binary and a codepoint index is O(n)), **D350**/`m1b-bracket.md` §E18 (the
+scheduler's specification), **D367** (the stable term shape), **D375**/**D376**
+(green threads in the hosting process, exits per hosting process), **D377**
+(the give-back rule), **D320** (the target gate), `ffi.md` **F7** (no kernel
+splicer).
+
+### BM17.1 · What a backend is, measured
+
+The JavaScript backend, which is the only one, is `compiler/src/Generate/`:
+
+| file | lines | what |
+|---|---:|---|
+| `CoreJS.hs` | 447 | the fold over `_progLinked`, the helper preamble, the exports trie, `shortenFieldNames` |
+| `CoreJS/Expression.hs` | 900 | expressions: literals, records, the three constructor shapes, currying, calls, joins and tail-call loops |
+| `CoreJS/Extern.hs` | 381 | `src/Ext/*.js` splicing, the wrapper built from `Core.Extern.Signature`, F3's marshalling, 80 lines of raw JS |
+| `CoreJS/Prim.hs` | 1,513 | the prim table **and** the scheduler: `prim` dispatches on the nine groups, and 800 of the 1,513 lines are raw JavaScript, `taskHelpers` alone about 520 |
+| | **3,241** | |
+
+and the JavaScript-only support it stands on — `JavaScript/Builder.hs` 740
+(the JS AST and its printer), `Name.hs` 306 (`$author$project$Module$name`,
+the reserved-word tables), `Functions.hs` 120 (`F2`–`F9`/`A2`–`A9`, 103 lines
+of raw JS), `Literal.hs` 72 — and the output shaping, `SourceMap.hs` 200,
+`VLQ.hs` 52, `Html.hs` 58, `Node.hs` 36, `Mode.hs` 28. **About 4,850 lines in
+all, of which roughly 880 are literal JavaScript text.**
+
+**About 3,400 of those 4,850 are JavaScript's own** and a second backend
+reproduces none of it: the JS AST and printer, the `$`-mangling, the curry
+runtime, source maps, the HTML and node wrappers, field shortening, and the
+880 lines of embedded JS. What is left — **about 1,450 lines** — is the shape
+every backend has: the fold over the emission list, the record and constructor
+representation, the prim dispatch on the group, the scheduler's *semantics*,
+the extern wrapper built from a signature, and joins and tail calls.
+
+That is the size to expect, in Geng rather than Haskell, and it is smaller on
+the BEAM for three reasons this section measures: no printer (Erlang source is
+text with parentheses), no curry runtime (`fun/1` chains, C3), and no emitted
+scheduler (§BM17.4).
+
+### BM17.2 · What the driver does today that the backend must do for itself
+
+`Core/Program.hs` is 557 lines and is **not** in the backend: `link`,
+`chooseExterns`, `Core/Refs.hs` (244), `Core/Order.hs` (77) and
+`Core/Extern.hs` (200) are the compiler's, and `Generate.hs` calls them before
+`CoreJS.generate`. A Geng backend outside the Haskell binary cannot call any
+of them. What it actually needs of them is less than the line count suggests:
+
+| what `link` produces | does the BEAM backend need it |
+|---|---|
+| the reachable set, walked from the roots | **yes** — see the measurement below |
+| `_progLinked`, dependency-ordered groups (C14) | **no.** Erlang functions may be defined in any order within a module and modules are loaded independently, so nothing has to be sorted. C14 exists because a JavaScript `var` has to be assigned before it is read |
+| `_progFields`, every record field reachable code names | **no.** R2's maps are keyed by the field's own atom and `--optimize` shortens nothing on the BEAM |
+| `_progKernels` and the kernel map | **no.** There is no BEAM kernel (F7); what JavaScript reaches through a kernel chunk, the BEAM reaches through a prim, a Geng body or an `erlang` row |
+| `_progMissing` | **yes, and more than JavaScript needs it** — §BM17.8 makes it how progress is measured |
+| `chooseExterns language` | **yes.** An extern with an `erlang` row is that row; one without is its Geng body (D222), and one with neither never gets past D320's gate |
+
+**The reachable set is not optional, and here is the number.** A stage
+directory `Core.Stage.write` leaves for one corpus case holds **75 modules and
+1.3 MB** — every module of every package the workspace resolves, `node`,
+`crypto`, `stream` and `url` included, reached or not. The program the JS
+backend then emits for that same case, `accept/bracket-nested`, is **28
+bindings**. Across the corpus's 131 link goldens the emitted program is 3
+bindings (`main-exit-status`) to 815 (`prim-coverage`), **median 98**. So a
+backend that emitted its input would emit one to two orders of magnitude more
+Erlang than the program is, and `erlc` would compile all of it, 131 times over.
+The walk is `Core.Program.link`'s, at binding granularity, over `Geng.Core`,
+and `Core/Refs.hs` is the thing to port.
+
+### BM17.3 · The emitted Erlang: what is already decided, and what is left
+
+Almost all of it is decided, in five documents, and `gren-beam/prototype.md`'s
+standing sections say the rest. Gathered, with what Geng changes:
+
+| | decided by | on the BEAM |
+|---|---|---|
+| record | R2 | a map keyed by the field's name as an atom, `#{name => …}`; update is `R#{age := V}` because the key provably exists |
+| constructor | R2, D367 | a tuple headed by the name as an atom, `{just, X}`; the bare atom for a nullary one |
+| `Array` | C7, `core.md` | a flat Erlang tuple: `element/2` O(1), `setelement/3` O(n), which is the cost model `core.md` publishes |
+| `Int`, `UInt32`, `Int64`, `UInt64` | R2.1, D2, D30 | an integer masked to the width after every operation |
+| `Float` | A1 | `float() \| nan \| infinity \| neg_infinity`, every primitive guarding with `is_float/1` and classifying `badarith` |
+| `Float32` | A8 | a float rounded through `<<X:32/float>>`, plus A1's sentinels |
+| `Char` | C8 | an integer codepoint |
+| `String` | §Z2 | a UTF-8 binary; a codepoint index costs a scan |
+| `Bytes` | R2, F7 | a binary |
+| function arity | C3, prototype §3.6 | the dual entry: `f/N` holds the body, `f/0` answers the curried `fun/1` chain. They cannot collide, because Erlang keys on name *and* arity |
+| `case` | C4 | real `case … of` clauses; the BEAM does not run the decision-tree pass |
+| tail calls | `Core/Pass/TailCall.hs` | the BEAM does not run the tail-call pass either; a self or mutual tail call is a call |
+| a join point | C15, prototype §5.5 | a `fun` bound before the `case` that jumps to it |
+| crash | `core.md`, prototype §3.8 | `erlang:error/1` with the Core `Crash` as the payload |
+
+**Naming.** The prototype's `author@project@Mod@Sub` needs one change, because
+a Geng package name is `core`, `app` or `github.com/geng-language/node` and
+not an author-project pair. `Gren.Package.escapedSegments` already maps a
+package to a list of segments over `[A-Za-z0-9_]` — `_`→`_u`, `.`→`_d`,
+`-`→`_h`, split on `/` — and `Core.Dump.baseName` joins them with dashes to
+name a `.corepb`. **Join them with `@` instead, append `@`, and append the
+module path with `.`→`@`:**
+
+```
+core           + Basics          ->  core@Basics
+app            + Harness.Runner  ->  app@Harness@Runner
+github.com/geng-language/node + FileSystem.Path
+                                 ->  github_dcom@geng_hlanguage@node@FileSystem@Path
+```
+
+It is injective because `escapedSegments` is and because neither an escaped
+segment nor a module name contains `@`, and it needs no quoting, because an
+escaped segment is `[A-Za-z0-9_]*` and a package name starts lowercase.
+
+**Function names are quoted when they have to be, and never mangled.** Core
+names include Erlang keywords — `core`'s `Basics.and`, `or`, `xor`, `not` —
+and names no atom can spell unquoted, because specialization writes
+`String.$i$Appendable$String$append`. An Erlang quoted atom holds any
+characters and is the same atom as the unquoted spelling, so the rule is:
+emit bare when the name matches `[a-z][A-Za-z0-9_@]*` and is not a keyword,
+and quote otherwise. Nothing is renamed, so a `-spec` and an Erlang caller
+name what Core names. The one hazard is the 255-byte atom limit, which
+specialization can reach; prototype §3.1's truncate-and-hash is the answer and
+it wants a measurement before it is written.
+
+**The one thing the prototype decided and this project has not** is §3.7's
+three tiers for top-level values: a compile-time constant becomes an Erlang
+literal, everything else a memoizing `f/0` over `persistent_term`, and an
+`Opt.Cycle` a thunk that raises rather than looping. Geng has
+`Module.defsRec` for the third. The second is a real cost — `persistent_term:put`
+triggers a global scan — and `core`'s `Unicode.Tables` and `String.Ryu.Tables`
+are exactly the values that make it matter. §BM17.7 leaves it open, to be
+measured when there is a program to measure.
+
+### BM17.4 · The runtime is a module, not emitted code
+
+`warts.md` X5 says "the scheduler is emitted JavaScript", and about 500 of
+`CoreJS/Prim.hs`'s lines are it. **On the BEAM it is an ordinary Erlang module
+that every program calls**, because Erlang has modules and a `.beam` file is
+loaded once. `bench/beam-survey/geng_gt.erl` is that module at 328 lines: it
+is §E18.1–§E18.8 already — the six node kinds, the frame stack, the batching
+drain, the wait token and D286's late-answer drop, cancellation that hands
+back a task, the two scopes, `Task.parallel`'s remote scheduler, the `Source`,
+and D377's give-back. `gt_demo.erl` (232 lines) holds it to the rules the
+corpus pins.
+
+What it is not yet: it keeps its state in the process dictionary, which §BM13
+measured as the reason its `andThen` step is 0.37 µs against `geng_rt`'s 0.25,
+and it has no `main` ending (§E18.7), no `Console`, no timers past `sleep/1`,
+and no prims. Growing it is §BM12's step 3 and is a commit of its own, and
+D254 still binds it: a helper the runtime provides may not name a Geng value,
+which is why §E18.8's `next` answers an array.
+
+D375 puts one more thing on it that JavaScript's does not have: **a blocking
+Erlang call runs in a helper process.** An `erlang` `Task` extern answers
+through its answer function; a `gen_server:call` inside the scheduler's
+process would stop every fiber in the tree. The runtime gives extern authors
+that helper, at one copy of the arguments and the result (§BM2).
+
+### BM17.5 · Where the backend lives, and what runs it
+
+**It is a Geng package in this repository, with a program beside it.** D1
+makes it Geng; `packages/core-wire` is the precedent for compiler machinery
+living here rather than in the fork, and `harness/core-pass/Main.geng` is the
+precedent for the program that drives it. The fork already takes
+`packages/stream` and `packages/url` as `[sources]` paths, so the day
+`geng make` runs the backend itself, the fork adds one more row and imports
+the package — nothing moves.
+
+Against putting it in the fork: the fork is a Haskell project with a Geng
+front end, and a backend there would be rebuilt through `build_front_end.sh`
+on every edit, where a package here is built by the harness in seconds and
+gated here, beside the documents that specify it.
+
+**What runs it is already in this repository.** `devbox.json` pins
+`erlang@27`, and `.devbox/nix/profile/default/bin` has `erl`, `erlc`,
+`escript` and `dialyzer`; `erl` answers `otp=27 erts=15.2`. So a `geng-beam`
+harness target needs no checkout outside this one — `bench/beam-survey`'s
+`~/prj/gren-beam` incantation was the survey's and is not the backend's.
+
+**How a build is driven, in three steps and later in one.** While the backend
+is being written it is the harness's, exactly as `geng-hs-staged` is
+(§DS6.7): `geng make` with `GENG_STAGE_WRITE=passed:dir`, then the backend
+program over that directory, then `erlc`, then `escript` or `erl -noshell`.
+When it compiles the corpus, `backendFor Target.Beam` stops being `Nothing`
+and becomes a handoff: the Haskell driver runs the stages, writes the passed
+Core where the front end told it to, and stops; the front end, which is Geng
+and already spawns `GENG_BIN`, reads the directory and emits. That is one row
+in the fork and no change to the seam, which is what the seam was for.
+
+### BM17.6 · The corpus a BEAM target can run: 106 of 131
+
+Of the 131 accept cases, **25 name a JavaScript-only feature** — `extern-js`
+(12, which are the 12 that are also `extern`), `node` (11), `stream` (5),
+`crypto` (3), `crypto-unreleased` (1) and `filehandle-metadata` (1), with
+overlaps — and a `geng-beam` target skips them the way every target skips what
+it does not provide. **106 remain**, the three `protobuf-runtime` cases among
+them, since `geng/protobuf` is portable Geng. Their emitted programs run from
+13 bindings to 815.
+
+The smallest are the useful order to build in:
+
+| case | bindings | shape | wants |
+|---|---:|---|---|
+| `bracket-release-on-failure`, `concurrent-cancel-waits`, `task-race` | 13 | task | the scheduler, `Console` |
+| `debug-todo` | 26 | main | `ECrash Todo` |
+| `bracket-nested` | 28 | task | the scheduler |
+| `console-write` | 36 | main | the `Console.write` extern, and nothing else |
+| `char-predicates-ascii` | 37 | pure | `inspect`, `Char` prims |
+| `eq-deep-chain` | 40 | pure | classes, `inspect` |
+
+`console-write` is the tracer bullet: 36 bindings, one extern, one string
+literal, and `main`'s first ending.
+
+The 55 reject cases are refusals, and almost all of them happen before
+`Generate` is reached, so they are `geng-hs`'s as they are `geng-hs-staged`'s
+(§DS6.7). A BEAM target adds one refusal of its own: `reject/extern-target-gating`
+holds the gate in the `js` direction, against a module whose only row is
+`erlang`, and its mirror — a `beam` build of a module whose only row is `js` —
+is a case that does not exist yet.
+
+### BM17.7 · What is not decided — for Gilbert
+
+1. **Where the backend lives** (§BM17.5). *Leaning: a package here,
+   `packages/beam`, with a program beside it, moved behind `geng make` when
+   it compiles the corpus.*
+2. **Top-level values** (§BM17.3, prototype §3.7). Literal / memoized /
+   cycle-thunk, or recompute. *Leaning: emit the tiers, and measure the
+   memoization against recomputation on `Unicode.Tables` before writing the
+   `persistent_term` half — a global scan per constant is a cost the survey
+   has not measured.*
+3. **The atom limit.** Specialized names can exceed 255 bytes.
+   *Leaning: measure the longest name the corpus produces first; truncate and
+   hash only if something is over.*
+4. **`-spec` emission** (prototype §5.8). Core carries every node's type (C2),
+   so the specs are free in a way they were not in the prototype, and
+   `dialyzer` is in the devbox. *Leaning: yes, but after the corpus runs —
+   it is a verification layer, not a correctness one.*
+5. **What the output artifact is.** An `escript`, a directory of `.beam` files
+   with a start module, or both. *Leaning: `.beam` files plus an `escript`,
+   which is what `gren make` does with `--output` and what the harness can run
+   directly.*
+
+### BM17.8 · The commits, in order
+
+Each leaves the ten gates green, and the first four add nothing to them.
+
+1. **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
+   (§BM12 step 4). `core` has 10 `@extern` — `Console.write`/`writeErr`,
+   `Time.now`/`here`/`every`/`cancel`/`getZoneName`, `Random.entropy`,
+   `Process.sleep`, `Bytes.hostEndianness` — and 4 `@externPure`
+   (`Bytes.Decode.guard`, `String.shortestDigits`, `Json.Value.parseWith` and
+   `Json.Value`'s own `shortestDigits`; X1's count of 3 is one out of date),
+   every one of which has a Geng body and needs no row (D222). The shape: a `Task` extern is a
+   BINDING's start function (§E18.4), so its Erlang arity is its arguments
+   plus one answer function, and it returns a cancel fun or `none`; a pure
+   extern is its arguments. The evidence is D320's gate: a `beam` build of a
+   `Console` program stops saying `TARGET REFUSED` and starts saying there is
+   no backend.
+2. **The runtime module** (§BM12 step 3, §BM17.4). `geng_gt.erl` grown into
+   §E18 in full, in the package, with `gt_demo`'s rows as its tests and a
+   `harness/` runner for them. It has no backend to serve yet and is held to
+   the specification by itself.
+3. **The backend reads a stage directory and links.** §BM17.2's walk and
+   `chooseExterns`, over `Geng.Core`, answering a report rather than Erlang:
+   the roots, the reachable bindings, the externs, and what it cannot emit.
+   Held against the 131 link goldens' `== as emitted` counts, which is a free
+   differential test of a Geng port against the Haskell original.
+4. **`console-write` runs.** Expressions, literals, the dual entry, the
+   extern call, `main`'s completion, `erlc` and `escript` — the tracer bullet
+   of §BM17.6, as a `geng-beam` target in `run.py` with one case not skipped.
+5. **The prims, by group.** 179 of them in nine groups
+   (`Core/Prim.hs`, `tests/Core/PrimSpec.hs`): `IntOp` 59, `FloatOp` 28,
+   `ConvOp` 31, `StrOp` 20, `BytesOp` 12, `ArrOp` 7, `TransientOp` 7,
+   `TaskOp` 14, `DebugLog` 1. A commit per group, with the corpus's pass count
+   as the measurement, and the backend's "cannot emit" report from commit 3 as
+   the list that shortens.
+6. **The rest of §E18**, D372's divergence record, and the gate.
+   `geng-beam` joins `gates.py` as the eleventh gate when it passes the 106.
+
+`Task.parallel` (D373) is not in this list. It is `core`'s and portable, it is
+`concurrent` on JavaScript, and it is the one place D375 starts an Erlang
+process — so it wants the runtime of commit 2 and a target of commit 4, and it
+lands between them or after.

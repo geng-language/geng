@@ -4873,6 +4873,52 @@ and the examples. Added 2026-09-13.
       goldens differed, and on 16 the emitted `missing` list is empty where the
       front end's is not.*
 
+### M2 — the BEAM backend
+
+`m2-beam.md` §BM17 is the measured plan, written 2026-09-20 against the fork at
+`0787aebb`. The seam is built, so the backend is the first stage that runs
+without the Haskell binary (D1, C11). The commits are §BM17.8's six.
+
+- [x] **The backend is measured before it is written** (`m2-beam.md` §BM17):
+      what a backend is (the JS backend is ~4,850 lines, ~3,400 of them
+      JavaScript's own), what `Core.Program.link` does that the BEAM backend
+      must do for itself and what it need not, the emitted Erlang gathered from
+      the decisions already taken, the runtime as a module rather than emitted
+      code, where the backend lives, and the 106 of 131 accept cases a BEAM
+      target can run. *Written 2026-09-20.*
+- [ ] **Gilbert decides §BM17.7's five**: where the backend lives, top-level
+      values (prototype §3.7's three tiers or recomputation), the 255-byte atom
+      limit, `-spec` emission, and what the output artifact is.
+- [ ] **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
+      (§BM12 step 4, §BM17.8 commit 1). A `Task` extern is a BINDING's start
+      function, so its arity is its arguments plus one answer function and it
+      answers a cancel fun or `none`. The evidence is D320's gate: a `beam`
+      build of a `Console` program stops being refused.
+- [ ] **The runtime module** (§BM12 step 3, §BM17.4): `bench/beam-survey/geng_gt.erl`
+      grown into §E18 in full, with `gt_demo`'s rows as its tests. It keeps its
+      state in the process dictionary today, which §BM13 measured as why its
+      `andThen` step is 0.37 µs against 0.25.
+- [ ] **The backend reads a stage directory and links** (§BM17.8 commit 3). A
+      stage directory is 75 modules and 1.3 MB where the emitted program is 3
+      to 815 bindings, median 98, so the reachability walk is not optional. The
+      report it answers is held against the 131 link goldens' `== as emitted`
+      counts, which is a free differential test of the Geng port against the
+      Haskell original.
+- [ ] **`accept/console-write` runs on the BEAM** (§BM17.8 commit 4): 36
+      bindings, one extern, one string literal, and `main`'s first ending, as a
+      `geng-beam` target in `run.py`.
+- [ ] **The 179 primitives, by group** (§BM17.8 commit 5): `IntOp` 59,
+      `FloatOp` 28, `ConvOp` 31, `StrOp` 20, `BytesOp` 12, `ArrOp` 7,
+      `TransientOp` 7, `TaskOp` 14, `DebugLog` 1. A commit per group, measured
+      by the corpus's pass count and by the backend's "cannot emit" report.
+- [ ] **`geng-beam` is the eleventh gate** when it passes the 106, and `geng
+      make` drives it: `backendFor Target.Beam` stops being `Nothing` and
+      becomes a handoff, with the front end — which is Geng — reading the stage
+      directory the Haskell driver wrote.
+- [ ] **The mirror of `reject/extern-target-gating`**: a `beam` build of a
+      module whose only extern row is `js`. The `js` direction has a case; this
+      one does not.
+
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
 Not scheduled work, but constraints on scheduled work.
