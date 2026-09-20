@@ -1,0 +1,803 @@
+module Geng.Beam.Link exposing
+    ( Key
+    , Missing
+    , MissingKind(..)
+    , Program
+    , chooseExterns
+    , key
+    , link
+    , render
+    )
+
+{-| The link, in Geng: what a program is, out of the modules a stage directory
+holds (`docs/m2-beam.md` §BM17.2, §BM19.3).
+
+`Core/Program.hs` does this in the compiler and a Geng backend cannot call it,
+so this is that function ported onto `Geng.Core`. What it is *not* is the whole
+of `Core.Program`, because a BEAM backend does not need the whole of it:
+
+  - **The reachable set it does need.** A stage directory is 75 modules and 1.3
+    MB where the program a corpus case emits is 3 to 815 bindings, median 98
+    — every module of every package the project resolves is in the directory,
+    reached or not. A backend that emitted its input would emit one to two
+    orders of magnitude more Erlang than the program is.
+  - **The emission order it does not.** C14 exists because a JavaScript `var`
+    has to be assigned before it is read. Erlang functions may be defined in
+    any order within a module, and modules are loaded independently, so
+    nothing here sorts.
+  - **`Program.Backend` it does not.** That record is the JavaScript kernel's
+    names and the extra edges a runtime enters a declaration through, and
+    there is no BEAM kernel (`ffi.md` F7): what JavaScript reaches through a
+    kernel chunk, the BEAM reaches through a primitive, a Geng body or an
+    `erlang` row. So the reachability here follows the program's own
+    references and nothing else, which is why the counts it answers can be
+    compared with the Haskell linker's on the 129 corpus cases whose emitted
+    link names no kernel.
+  - **Field shortening it does not.** A record is an Erlang map keyed by the
+    field's own atom, so `--optimize` renames nothing. The field *set* is
+    answered anyway, because it costs one more set in a walk that is already
+    happening and because it is one more number the comparison checks.
+
+**Names are compared as strings.** A `QualName` is a record of records, and a
+`Dict` wants an `Ord`; `package:Module.name` is injective, because a package
+name holds no `:` and a value name holds no `.`, and it is what the link
+report already prints. Where an order has to match the compiler's it is taken
+on the three parts and not on the joined string: `A.B` sorts after `A` as a
+module name and before it as a suffix.
+-}
+
+import Dict exposing (Dict)
+import Geng.Core as Core
+import Set exposing (Set)
+
+
+{-| A qualified name as `package:Module.name`. -}
+type alias Key =
+    String
+
+
+key : Core.QualName -> Key
+key q =
+    q.home.package ++ ":" ++ q.home.module_ ++ "." ++ q.name
+
+
+keyOf : Core.ModuleName -> String -> Key
+keyOf home name =
+    home.package ++ ":" ++ home.module_ ++ "." ++ name
+
+
+{-| A linked program: what a backend emits, and what it could not find.
+
+`bindings` and `externs` are in name order rather than in an emission order,
+which is the one thing this does not compute.
+-}
+type alias Program =
+    { roots : Array Core.QualName
+    , bindings : Array { name : Core.QualName, bind : Core.Bind }
+    , recursive : Array (Array Key)
+    , data : Array Core.DataDecl
+    , fields : Set String
+    , externs : Array { home : Core.ModuleName, extern : Core.Extern }
+    , mains : Array { home : Core.ModuleName, main : Core.Main }
+    , missing : Array Missing
+    }
+
+
+{-| A name Core cannot supply, and the least-named binding that wanted it. -}
+type alias Missing =
+    { name : Core.QualName
+    , kind : MissingKind
+    , usedBy : Core.QualName
+    }
+
+
+type MissingKind
+    = MissingKernel
+    | MissingDebug
+    | MissingValue
+
+
+-- WHAT AN EXPRESSION REFERS TO
+
+
+{-| One traversal, three answers, because the link needs all three of every
+binding (`Core/Refs.hs`).
+-}
+type alias Refs =
+    { globals : Set Key
+    , ctors : Set Key
+    , fields : Set String
+    }
+
+
+noRefs : Refs
+noRefs =
+    { globals = Set.empty, ctors = Set.empty, fields = Set.empty }
+
+
+bothRefs : Refs -> Refs -> Refs
+bothRefs a b =
+    { globals = Set.union a.globals b.globals
+    , ctors = Set.union a.ctors b.ctors
+    , fields = Set.union a.fields b.fields
+    }
+
+
+allRefs : Array Refs -> Refs
+allRefs =
+    Array.foldl bothRefs noRefs
+
+
+refsIn : Core.Expr -> Refs
+refsIn expr =
+    when expr.node is
+        Core.EVar _ ->
+            noRefs
+
+        Core.EGlobal q ->
+            { noRefs | globals = Set.singleton (key q) }
+
+        Core.ELit _ ->
+            noRefs
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    refsIn todo.message
+
+                _ ->
+                    noRefs
+
+        Core.ELam lam ->
+            refsIn lam.body
+
+        Core.EApp app ->
+            allRefs (Array.map refsIn (Array.pushFirst app.fn app.args))
+
+        Core.ELet let_ ->
+            bothRefs (bindsRefs let_.binds) (refsIn let_.body)
+
+        Core.ELetRec let_ ->
+            bothRefs (bindsRefs let_.binds) (refsIn let_.body)
+
+        Core.EJoin join ->
+            bothRefs (bindsRefs join.binds) (refsIn join.body)
+
+        Core.EJump jump ->
+            allRefs (Array.map refsIn jump.args)
+
+        Core.ECase case_ ->
+            allRefs
+                [ refsIn case_.scrutinee
+                , allRefs (Array.map altRefs case_.alts)
+                , when case_.fallback is
+                    Just e ->
+                        refsIn e
+
+                    Nothing ->
+                        noRefs
+                ]
+
+        Core.ECtor ctor ->
+            bothRefs
+                { noRefs | ctors = Set.singleton (key ctor.name) }
+                (allRefs (Array.map refsIn ctor.args))
+
+        Core.ERecord record ->
+            allRefs (Array.map fieldExprRefs record.fields)
+
+        Core.EUpdate update ->
+            bothRefs (refsIn update.base) (allRefs (Array.map fieldExprRefs update.fields))
+
+        Core.EAccess access ->
+            bothRefs (refsIn access.base) { noRefs | fields = Set.singleton access.field }
+
+        Core.EArray array ->
+            allRefs (Array.map refsIn array.items)
+
+        Core.EPrim prim ->
+            allRefs (Array.map refsIn prim.args)
+
+        Core.ETyLam lam ->
+            refsIn lam.body
+
+        Core.ETyApp app ->
+            refsIn app.fn
+
+        Core.EWitLam lam ->
+            refsIn lam.body
+
+        Core.EWitApp app ->
+            allRefs (Array.map refsIn (Array.pushFirst app.fn app.args))
+
+
+fieldExprRefs : Core.FieldExpr -> Refs
+fieldExprRefs f =
+    bothRefs { noRefs | fields = Set.singleton f.field } (refsIn f.value)
+
+
+bindsRefs : Array Core.Bind -> Refs
+bindsRefs binds =
+    allRefs (Array.map (\b -> refsIn b.value) binds)
+
+
+altRefs : Core.Alt -> Refs
+altRefs alt =
+    bothRefs (patternRefs alt.pattern) (refsIn alt.body)
+
+
+patternRefs : Core.Pattern -> Refs
+patternRefs pattern =
+    when pattern is
+        Core.PVar _ ->
+            noRefs
+
+        Core.PWild ->
+            noRefs
+
+        Core.PLit _ ->
+            noRefs
+
+        Core.PCtor ctor ->
+            bothRefs
+                { noRefs | ctors = Set.singleton (key ctor.name) }
+                (allRefs (Array.map patternRefs ctor.args))
+
+        Core.PRecord record ->
+            allRefs
+                (Array.map
+                    (\f ->
+                        bothRefs
+                            { noRefs | fields = Set.singleton f.field }
+                            (patternRefs f.pattern)
+                    )
+                    record.fields
+                )
+
+        Core.PArray array ->
+            allRefs (Array.map patternRefs array.items)
+
+        Core.PAs as_ ->
+            patternRefs as_.pattern
+
+
+-- EXTERNS WITH A BODY
+
+
+{-| Each extern with a Geng body resolved to one of its two definitions, for a
+backend whose extern language is `language` (D222, `ffi.md` F1).
+
+The implementation is kept and the binding of the same name dropped when the
+extern has a row in `language` and `bodies` is off. Otherwise the binding is
+kept and the extern entry dropped, so the program is the body. After this no
+name is both, which is what `link` expects.
+-}
+chooseExterns : Core.ExternLanguage -> Bool -> Array Core.Module -> Array Core.Module
+chooseExterns language bodies modules =
+    Array.map (chooseIn language bodies) modules
+
+
+{-| `Core/Pretty.hs` spells them this way. `Geng.Core` derives no `Eq`, and an
+enum is compared here rather than given one, because a model of an IR has no
+business carrying instances a reader has to check against `Core/AST.hs`.
+-}
+languageTag : Core.ExternLanguage -> String
+languageTag lang =
+    when lang is
+        Core.ExternJs ->
+            "js"
+
+        Core.ExternErlang ->
+            "erlang"
+
+        Core.ExternC ->
+            "c"
+
+
+chooseIn : Core.ExternLanguage -> Bool -> Core.Module -> Core.Module
+chooseIn language bodies m =
+    let
+        withBody =
+            Array.keepIf .hasBody m.externs
+
+        wanted =
+            languageTag language
+
+        taken e =
+            not bodies && Array.any (\impl -> languageTag impl.language == wanted) e.impls
+
+        names keep =
+            withBody
+                |> Array.keepIf keep
+                |> Array.map (\e -> e.binder.name)
+                |> Set.fromArray
+
+        external =
+            names taken
+
+        geng =
+            names (\e -> not (taken e))
+    in
+    if Array.length withBody == 0 then
+        m
+
+    else
+        { m
+            | defs = Array.keepIf (\b -> not (Set.member b.binder.name external)) m.defs
+            , defsRec =
+                m.defsRec
+                    |> Array.map (Array.keepIf (\q -> not (Set.member q.name external)))
+                    |> Array.keepIf (\group -> Array.length group > 0)
+            , externs = Array.keepIf (\e -> not (Set.member e.binder.name geng)) m.externs
+        }
+
+
+-- THE LINK
+
+
+{-| The program the roots reach, out of the modules given.
+
+`Core/Program.hs`'s `link`, with the backend's kernel nodes and extra edges
+left out: the BEAM has neither.
+-}
+link : Array Core.Module -> Array Core.QualName -> Program
+link modules roots =
+    let
+        binds =
+            modules
+                |> Array.mapAndFlatten
+                    (\m -> Array.map (\b -> { k = keyOf m.name b.binder.name, name = qual m.name b.binder.name, bind = b }) m.defs)
+
+        bindTable =
+            Array.foldl (\b d -> Dict.set b.k b d) Dict.empty binds
+
+        externs =
+            modules
+                |> Array.mapAndFlatten
+                    (\m -> Array.map (\e -> { k = keyOf m.name e.binder.name, home = m.name, extern = e }) m.externs)
+
+        externTable =
+            Array.foldl (\e d -> Dict.set e.k e d) Dict.empty externs
+
+        defined =
+            Set.union (Set.fromArray (Dict.keys bindTable)) (Set.fromArray (Dict.keys externTable))
+
+        ctorOwner =
+            modules
+                |> Array.mapAndFlatten
+                    (\m -> Array.mapAndFlatten (\d -> Array.map (\c -> { k = key c.name, owner = key d.name }) d.ctors) m.dataDecls)
+                |> Array.foldl (\c d -> Dict.set c.k c.owner d) Dict.empty
+
+        dataTable =
+            modules
+                |> Array.mapAndFlatten (\m -> Array.map (\d -> { k = key d.name, decl = d }) m.dataDecls)
+                |> Array.foldl (\d acc -> Dict.set d.k d.decl acc) Dict.empty
+
+        refs =
+            Array.foldl (\b d -> Dict.set b.k (refsIn b.bind.value) d) Dict.empty binds
+
+        reached =
+            walk defined refs (Set.fromArray (Array.map key roots)) (Array.map key roots)
+
+        reachedRefs =
+            Dict.keepIf (\k _ -> Set.member k reached) refs
+
+        reachedRefsList =
+            Dict.values reachedRefs
+
+        reachedCtors =
+            Array.foldl (\r acc -> Set.union r.ctors acc) Set.empty reachedRefsList
+
+        reachedData =
+            reachedCtors
+                |> Set.toArray
+                |> Array.mapAndKeepJust (\c -> Dict.get c ctorOwner)
+                |> Set.fromArray
+                |> Set.toArray
+                |> Array.mapAndKeepJust (\d -> Dict.get d dataTable)
+
+        reachedBinds =
+            binds |> Array.keepIf (\b -> Set.member b.k reached)
+
+        reachedExterns =
+            externs |> Array.keepIf (\e -> Set.member e.k reached)
+    in
+    { roots = roots
+    , bindings = Array.map (\b -> { name = b.name, bind = b.bind }) reachedBinds
+    , recursive = recursiveGroups (Set.intersect reached defined) reachedRefs
+    , data = reachedData
+    , fields = Array.foldl (\r acc -> Set.union r.fields acc) Set.empty reachedRefsList
+    , externs = Array.map (\e -> { home = e.home, extern = e.extern }) reachedExterns
+    , mains = mainsOf modules roots
+    , missing = missingIn defined ctorOwner dataTable roots reachedRefs
+    }
+
+
+qual : Core.ModuleName -> String -> Core.QualName
+qual home name =
+    { home = home, name = name }
+
+
+{-| Breadth-first from the roots. A name with no binding is not followed; it is
+reported as `missing` instead.
+-}
+walk : Set Key -> Dict Key Refs -> Set Key -> Array Key -> Set Key
+walk defined refs seen frontier =
+    if Array.length frontier == 0 then
+        seen
+
+    else
+        let
+            next =
+                frontier
+                    |> Array.mapAndKeepJust (\k -> Dict.get k refs)
+                    |> Array.foldl (\r acc -> Set.union r.globals acc) Set.empty
+
+            fresh =
+                next |> Set.keepIf (\k -> not (Set.member k seen) && Set.member k defined)
+        in
+        walk defined refs (Set.union seen fresh) (Set.toArray fresh)
+
+
+{-| The recursive groups of the reachable program: the strongly connected
+components of more than one member, each member sorted, as `Core/Order.hs`
+groups them for C14.
+
+**A group is not a module's.** `Module.defsRec` holds the cycles the front end
+found inside one module, and the first draft of this used them, on the
+reasoning that a Geng module's imports are acyclic so a cycle lies inside one
+module. The comparison against the compiler's own report refuted it on
+`accept/derive-implicit`: R1's specialization writes a copy of `Array.eqFrom`
+at the app's own type *into `core`*, and that copy calls the app's instance
+method, so `app:Helper.$i$Eq$Shape$eq`, `core:Array.$i$Eq$Array$eq$s3` and
+`core:Array.eqFrom$s3` are one cycle across two packages. Specialization makes
+cross-module cycles, and the linked program is the only place they are
+visible.
+
+Kosaraju's, because two depth-first walks over a graph of at most a thousand
+nodes is not worth a cleverer one, and because both walks are iterative: the
+stack a recursive one would use is the host's (D14).
+-}
+recursiveGroups : Set Key -> Dict Key Refs -> Array (Array Key)
+recursiveGroups reached refs =
+    let
+        nodes =
+            Set.toArray reached
+
+        edgesOf k =
+            when Dict.get k refs is
+                Just r ->
+                    r.globals |> Set.keepIf (\g -> Set.member g reached) |> Set.toArray
+
+                Nothing ->
+                    []
+
+        forward =
+            Array.foldl (\k d -> Dict.set k (edgesOf k) d) Dict.empty nodes
+
+        backward =
+            Array.foldl
+                (\k d ->
+                    Array.foldl (\g acc -> Dict.set g (Array.pushLast k (withDefault [] (Dict.get g acc))) acc)
+                        d
+                        (edgesOf k)
+                )
+                (Array.foldl (\k d -> Dict.set k [] d) Dict.empty nodes)
+                nodes
+
+        finished =
+            finishOrder forward nodes
+    in
+    collectComponents backward (Array.reverse finished) Set.empty []
+        |> Array.keepIf (\group -> Array.length group > 1)
+        |> Array.map Array.sort
+
+
+withDefault : a -> Maybe a -> a
+withDefault fallback m =
+    when m is
+        Just v ->
+            v
+
+        Nothing ->
+            fallback
+
+
+{-| One step of an iterative depth-first walk: a node to enter, or one whose
+children are done and which is therefore finished.
+-}
+type Step
+    = Enter Key
+    | Exit Key
+
+
+{-| The nodes in increasing order of when the first walk finished with them. -}
+finishOrder : Dict Key (Array Key) -> Array Key -> Array Key
+finishOrder adjacency nodes =
+    walkFinish adjacency (Array.map Enter nodes) Set.empty []
+
+
+walkFinish : Dict Key (Array Key) -> Array Step -> Set Key -> Array Key -> Array Key
+walkFinish adjacency stack seen out =
+    when Array.popLast stack is
+        Nothing ->
+            Array.reverse out
+
+        Just popped ->
+            when popped.last is
+                Exit k ->
+                    walkFinish adjacency popped.initial seen (Array.pushFirst k out)
+
+                Enter k ->
+                    if Set.member k seen then
+                        walkFinish adjacency popped.initial seen out
+
+                    else
+                        let
+                            children =
+                                withDefault [] (Dict.get k adjacency)
+                                    |> Array.keepIf (\c -> not (Set.member c seen))
+                                    |> Array.map Enter
+                        in
+                        walkFinish adjacency
+                            (Array.prepend (Array.pushLast (Exit k) popped.initial) children)
+                            (Set.set k seen)
+                            out
+
+
+{-| The second walk: each unvisited node in the given order starts a component,
+which is everything the reversed graph reaches from it.
+-}
+collectComponents : Dict Key (Array Key) -> Array Key -> Set Key -> Array (Array Key) -> Array (Array Key)
+collectComponents adjacency order seen out =
+    when Array.popFirst order is
+        Nothing ->
+            out
+
+        Just popped ->
+            if Set.member popped.first seen then
+                collectComponents adjacency popped.rest seen out
+
+            else
+                let
+                    reachedFrom =
+                        walkComponent adjacency [ popped.first ] seen []
+                in
+                collectComponents adjacency
+                    popped.rest
+                    (Set.union seen (Set.fromArray reachedFrom))
+                    (Array.pushLast reachedFrom out)
+
+
+walkComponent : Dict Key (Array Key) -> Array Key -> Set Key -> Array Key -> Array Key
+walkComponent adjacency stack seen out =
+    when Array.popLast stack is
+        Nothing ->
+            out
+
+        Just popped ->
+            if Set.member popped.last seen then
+                walkComponent adjacency popped.initial seen out
+
+            else
+                walkComponent adjacency
+                    (Array.prepend popped.initial (withDefault [] (Dict.get popped.last adjacency)))
+                    (Set.set popped.last seen)
+                    (Array.pushLast popped.last out)
+
+
+{-| Each root's `main`, in root order.
+
+Keyed by the root's module rather than collected from every module: what a
+backend needs is the entry points of *this* program, and a library module in
+the dependency graph may well declare a `main` nothing links to.
+-}
+mainsOf : Array Core.Module -> Array Core.QualName -> Array { home : Core.ModuleName, main : Core.Main }
+mainsOf modules roots =
+    roots
+        |> Array.keepIf (\q -> q.name == "main")
+        |> Array.mapAndKeepJust
+            (\q ->
+                modules
+                    |> Array.findFirst (\m -> sameModule m.name q.home)
+                    |> Maybe.andThen
+                        (\found ->
+                            Maybe.map
+                                (\main -> { home = found.value.name, main = main })
+                                found.value.main
+                        )
+            )
+
+
+sameModule : Core.ModuleName -> Core.ModuleName -> Bool
+sameModule a b =
+    a.package == b.package && a.module_ == b.module_
+
+
+missingIn :
+    Set Key
+    -> Dict Key Key
+    -> Dict Key Core.DataDecl
+    -> Array Core.QualName
+    -> Dict Key Refs
+    -> Array Missing
+missingIn defined ctorOwner dataTable roots reachedRefs =
+    let
+        isUndefined k =
+            not (Set.member k defined)
+                && not (Dict.member k ctorOwner)
+                && not (Dict.member k dataTable)
+
+        -- Every want, as (target, user), with the roots first so that a root
+        -- that is itself undefined names itself.
+        wants =
+            Array.prepend
+                (roots |> Array.keepIf (\r -> isUndefined (key r)) |> Array.map (\r -> { target = r, user = r }))
+                (reachedRefs
+                    |> Dict.foldl
+                        (\k refs acc ->
+                            Array.prepend acc
+                                (refs.globals
+                                    |> Set.toArray
+                                    |> Array.keepIf isUndefined
+                                    |> Array.map (\t -> { targetKey = t, userKey = k })
+                                )
+                        )
+                        []
+                    |> Array.mapAndKeepJust
+                        (\w ->
+                            Maybe.map2 (\t u -> { target = t, user = u })
+                                (unkey w.targetKey)
+                                (unkey w.userKey)
+                        )
+                )
+    in
+    wants
+        -- The least-named user of each target, which is what the compiler's
+        -- `Map.fromListWith min` leaves.
+        |> Array.foldl
+            (\w d ->
+                when Dict.get (key w.target) d is
+                    Just kept ->
+                        if compareQual w.user kept.user == LT then
+                            Dict.set (key w.target) w d
+
+                        else
+                            d
+
+                    Nothing ->
+                        Dict.set (key w.target) w d
+            )
+            Dict.empty
+        |> Dict.values
+        |> Array.sortWith (\a b -> compareQual a.target b.target)
+        |> Array.map (\w -> { name = w.target, kind = classify w.target, usedBy = w.user })
+
+
+{-| A `Key` back into the name it was made from.
+
+The package has no `:` in it and a value name has no `.`, so the first `:` and
+the last `.` are where the three parts meet.
+-}
+unkey : Key -> Maybe Core.QualName
+unkey k =
+    when String.firstIndexOf ":" k is
+        Just colon ->
+            let
+                package =
+                    String.slice 0 colon k
+
+                rest =
+                    String.dropFirst (colon + 1) k
+            in
+            when String.lastIndexOf "." rest is
+                Just dot ->
+                    Just
+                        { home =
+                            { package = package
+                            , module_ = String.slice 0 dot rest
+                            }
+                        , name = String.dropFirst (dot + 1) rest
+                        }
+
+                Nothing ->
+                    Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| Package, then module, then name, which is the compiler's order on a
+`QualName` and is not the order the joined strings have.
+-}
+compareQual : Core.QualName -> Core.QualName -> Order
+compareQual a b =
+    when compare a.home.package b.home.package is
+        EQ ->
+            when compare a.home.module_ b.home.module_ is
+                EQ ->
+                    compare a.name b.name
+
+                other ->
+                    other
+
+        other ->
+            other
+
+
+classify : Core.QualName -> MissingKind
+classify q =
+    if q.home.package == "gren/kernel" then
+        MissingKernel
+
+    else if q.home.package == "core" && q.home.module_ == "Debug" then
+        MissingDebug
+
+    else
+        MissingValue
+
+
+-- THE REPORT
+
+
+{-| The link summary, in `Core/Program.hs`'s `render` format, so that what this
+answers can be compared with what the compiler answers for the same program
+(`harness/core-golden/link/*.txt`, the `== as emitted` half).
+
+The `kernels` line is written as nought rather than left out: there is no BEAM
+kernel, and a line that is always nought is what says so.
+-}
+render : Program -> String
+render p =
+    let
+        lines =
+            Array.flatten
+                [ [ "roots " ++ String.fromInt (Array.length p.roots) ]
+                , Array.map (\q -> "  " ++ key q) p.roots
+                , [ "bindings " ++ String.fromInt (Array.length p.bindings)
+                  , "recursive-groups " ++ String.fromInt (Array.length p.recursive)
+                  ]
+                , Array.map (\group -> "  " ++ String.join ", " group) p.recursive
+                , [ "data " ++ String.fromInt (Array.length p.data)
+                  , "fields " ++ String.fromInt (Set.count p.fields)
+                  , "mains " ++ String.fromInt (Array.length p.mains)
+                  ]
+                , Array.map (\m -> "  " ++ m.home.module_ ++ " " ++ mainKind m.main) p.mains
+                , [ "kernels 0" ]
+                , if Array.length p.externs == 0 then
+                    []
+
+                  else
+                    Array.pushFirst
+                        ("externs " ++ String.fromInt (Array.length p.externs))
+                        (Array.map
+                            (\e -> "  " ++ e.home.module_ ++ "." ++ e.extern.binder.name)
+                            p.externs
+                        )
+                , [ "missing " ++ String.fromInt (Array.length p.missing) ]
+                , Array.map
+                    (\m -> "  " ++ missingKind m.kind ++ " " ++ key m.name ++ " <- " ++ key m.usedBy)
+                    p.missing
+                ]
+    in
+    String.join "\n" lines ++ "\n"
+
+
+mainKind : Core.Main -> String
+mainKind main =
+    when main is
+        Core.MainTask ->
+            "task"
+
+
+missingKind : MissingKind -> String
+missingKind kind =
+    when kind is
+        MissingKernel ->
+            "kernel"
+
+        MissingDebug ->
+            "debug "
+
+        MissingValue ->
+            "value "

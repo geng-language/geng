@@ -1,0 +1,196 @@
+module Main exposing (main)
+
+{-| The BEAM backend's driver, in Geng (`docs/m2-beam.md` §BM19.3).
+
+    node app IN [OUT] [--language=js|erlang]
+
+`IN` is a stage directory as `Core.Stage.write` leaves one: a `.corepb` per
+module and a `program.corepb` beside them (`m2-seam.md` §DS6.6). Every file is
+read with `Geng.Core.Wire` into `Geng.Core`, the externs are resolved for the
+extern language, and the roots the program file names are linked. What it
+writes is the link summary in `Core/Program.hs`'s own format, to `OUT` or to
+standard output — not Erlang, which is the commit after this one.
+
+The language is `erlang`, which is what a BEAM build links, and `js` is there
+so that the harness can compare this link with the compiler's own on the same
+program (§BM19.3). The two are *different programs* where an `@externPure` has
+a `js` row and a Geng body: JavaScript calls the row, and every other backend
+compiles the body (D222). `core` has four such declarations, and on 47 of the
+corpus's 131 cases they are why the BEAM's link has more bindings than
+JavaScript's.
+
+It is here rather than in `packages/beam` because a Geng package cannot also be
+an application, and because this is the harness's way of invoking the backend
+until `geng make` does (D382). `harness/core-pass/Main.geng` is here for the
+same reason.
+-}
+
+import Bytes exposing (Bytes)
+import Console
+import FileSystem
+import FileSystem.Path as Path exposing (Path)
+import Geng.Beam.Link as Link
+import Geng.Core as Core
+import Geng.Core.Wire as Wire
+import Node
+import Stream.Log
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment |> Task.andThen start
+
+
+{-| What `Core.Stage` calls the file holding D378's `Whole.Program`. -}
+programFile : String
+programFile =
+    "program.corepb"
+
+
+isCore : String -> Bool
+isCore name =
+    String.endsWith ".corepb" name
+
+
+start : Node.Environment -> Task Never {}
+start env =
+    Task.await FileSystem.initialize <| \fs ->
+        let
+            problem message =
+                Stream.Log.line env.stderr message
+                    |> Task.onError (\_ -> Task.succeed {})
+                    |> Task.andThen (\_ -> Node.exitWithCode 1)
+        in
+        let
+            args =
+                Array.dropFirst 2 env.args
+
+            flags =
+                Array.keepIf (String.startsWith "--") args
+
+            positional =
+                Array.keepIf (\arg -> not (String.startsWith "--" arg)) args
+
+            language =
+                if Array.member "--language=js" flags then
+                    Core.ExternJs
+
+                else
+                    Core.ExternErlang
+        in
+        when Array.get 0 positional is
+            Just from ->
+                report fs language (Path.fromPosixString from)
+                    |> Task.andThen (write fs (Array.get 1 positional))
+                    |> Task.onError problem
+
+            Nothing ->
+                problem "usage: app IN [OUT] [--language=js|erlang]"
+
+
+write : FileSystem.Permission -> Maybe String -> String -> Task String {}
+write fs out text =
+    when out is
+        Just path ->
+            FileSystem.writeFile fs (Bytes.fromString text) (Path.fromPosixString path)
+                |> Task.mapError FileSystem.errorToString
+                |> Task.map (\_ -> {})
+
+        Nothing ->
+            Console.write text
+
+
+{-| The stage directory read, linked, and rendered. -}
+report : FileSystem.Permission -> Core.ExternLanguage -> Path -> Task String String
+report fs language directory =
+    FileSystem.listDirectory fs directory
+        |> Task.mapError FileSystem.errorToString
+        |> Task.andThen
+            (\entries ->
+                entries
+                    |> Array.map (\entry -> Path.filenameWithExtension entry.path)
+                    |> Array.keepIf isCore
+                    |> Array.sort
+                    |> Array.map (one fs directory)
+                    |> Task.sequence
+            )
+        |> Task.andThen
+            (\files ->
+                when linked language files is
+                    Ok text ->
+                        Task.succeed text
+
+                    Err problem ->
+                        Task.fail problem
+            )
+
+
+type alias File =
+    { name : String
+    , data : Bytes
+    }
+
+
+one : FileSystem.Permission -> Path -> String -> Task String File
+one fs directory name =
+    FileSystem.readFile fs (Path.append (Path.fromPosixString name) directory)
+        |> Task.mapError FileSystem.errorToString
+        |> Task.map (\data -> { name = name, data = data })
+
+
+{-| The link, out of the files a stage directory holds.
+
+The roots come from the program file, which is what D378 put on the wire for
+exactly this: a stage outside the compiler can read every module of a build and
+otherwise not know what it was for.
+-}
+linked : Core.ExternLanguage -> Array File -> Result String String
+linked language files =
+    let
+        modules =
+            files
+                |> Array.keepIf (\f -> f.name /= programFile)
+                |> Array.map (\f -> Result.mapError (\e -> f.name ++ ": " ++ Wire.errorToString e) (Wire.read f.data))
+                |> collect
+
+        program =
+            when Array.findFirst (\f -> f.name == programFile) files is
+                Just found ->
+                    Wire.readProgram found.value.data
+                        |> Result.mapError (\e -> programFile ++ ": " ++ Wire.errorToString e)
+
+                Nothing ->
+                    Err (programFile ++ ": a stage directory has one and this has none")
+    in
+    Result.map2
+        (\ms p ->
+            Link.render
+                (Link.link (Link.chooseExterns language False ms) (Array.map root p.roots))
+        )
+        modules
+        program
+
+
+root : Core.Root -> Core.QualName
+root r =
+    { home = { package = r.package, module_ = r.module_ }, name = r.name }
+
+
+collect : Array (Result String a) -> Result String (Array a)
+collect =
+    Array.foldl
+        (\next acc ->
+            when acc is
+                Err e ->
+                    Err e
+
+                Ok kept ->
+                    when next is
+                        Err e ->
+                            Err e
+
+                        Ok value ->
+                            Ok (Array.pushLast value kept)
+        )
+        (Ok [])

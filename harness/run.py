@@ -1129,11 +1129,19 @@ class Compile:
 
 
 class Workspace:
-    """A reusable project shell, so package extraction happens once per worker."""
+    """A reusable project shell, so package extraction happens once per worker.
 
-    def __init__(self, target: Target, index: int) -> None:
+    `root` is the directory the workers' shells live under, and it defaults to
+    this gate's own, `.harness-work/<target>`. Another gate that drives the
+    corpus has to pass one of its own: `harness/README.md`'s rule for running
+    the gates together is that every gate has a work directory to itself, and
+    two gates sharing `w0` copy one case's sources over another's mid-compile
+    (`harness/beam.py`, 2026-09-20).
+    """
+
+    def __init__(self, target: Target, index: int, root: Path | None = None) -> None:
         self.target = target
-        self.dir = WORK / target.name / f"w{index}"
+        self.dir = (root if root is not None else WORK / target.name) / f"w{index}"
         self.dir.mkdir(parents=True, exist_ok=True)
         target.write_manifest(self.dir)
         self.warm()

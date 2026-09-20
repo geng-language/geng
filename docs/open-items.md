@@ -4933,20 +4933,20 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       function name, is found by `erlc` at the end of a build rather than by
       the front end. The mirror of `reject/extern-target-gating` — a `beam`
       build of a module whose only row is `js` — belongs in the same commit.
-- [ ] **The backend reads a stage directory and links** (§BM17.8 commit 3). A
-      stage directory is 75 modules and 1.3 MB where the emitted program is 3
-      to 815 bindings, median 98, so the reachability walk is not optional. The
-      report it answers is held against the 131 link goldens' `== as emitted`
-      counts, which is a free differential test of the Geng port against the
-      Haskell original. *Measured 2026-09-20: **129 of the 131 have `kernels 0`
-      and `missing 0`**, so on those the two linkers' counts must agree field
-      for field — the JavaScript link's reachability differs from a BEAM one
-      only through `Program.Backend`'s kernel edges, and there are none. The
-      two that differ are `float32-single-precision` (`Basics`) and
-      `float-transcendentals` (`Basics`, `Math`), which are A9's port and
-      `warts.md` X4's hole, and the BEAM cannot serve them either until it
-      lands.* The driver is the harness's, `harness/beam-backend/`, as
-      `harness/core-pass/` is for the pass program, until `geng make` runs it.
+- [x] **The backend reads a stage directory and links** (§BM17.8 commit 3).
+      *Built 2026-09-20 (`m2-beam.md` §BM19.3). `packages/beam` is a package
+      with `Geng.Beam.Link` in it, `Core/Program.hs`'s `link` and
+      `chooseExterns` over `Geng.Core`, and `harness/beam-backend/Main.geng`
+      is the driver. **129 of the 131 accept cases link to the same program
+      the compiler linked, field for field**; the two that do not are
+      `float32-single-precision` and `float-transcendentals`, whose emitted
+      link names a kernel module, which is A9's port and X4's hole. The
+      comparison earned its keep: the first draft took the recursive groups
+      from `Module.defsRec`, and `derive-implicit` showed that R1's
+      specialization makes cycles across packages, so they are Kosaraju's now.
+      Asked for the `erlang` link instead of the `js` one, 47 cases differ by
+      1 to 68 more bindings, which is D222's four `@externPure` bodies. The
+      gate is 202 s at `-j 4`.*
 - [ ] **`accept/console-write` runs on the BEAM** (§BM17.8 commit 4): 36
       bindings, one extern, one string literal, and `main`'s first ending, as a
       `geng-beam` target in `run.py`.

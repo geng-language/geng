@@ -4,8 +4,17 @@ D382: the BEAM backend is a Geng package in this repository, with the program
 that drives it beside it, and it moves behind `geng make` when it compiles the
 corpus. `docs/m2-beam.md` §BM17 is the plan and §BM19 records each commit.
 
-There is no `geng.toml` here yet, and no Geng: the first commit is the runtime,
-which is Erlang, and the Geng arrives with the backend (§BM17.8 commit 3).
+## `src/`
+
+`Geng.Beam.Link` is the link: `Core/Program.hs`'s `link` and `chooseExterns`
+ported onto `Geng.Core`, because a Geng backend outside the Haskell binary
+cannot call the compiler's. What it is not is the whole of `Core.Program` —
+there is no emission order to compute (Erlang functions may be defined in any
+order), no field table to shorten (a record is a map keyed by its own atoms),
+and no kernel to walk. `harness/beam-backend/Main.geng` is the driver that
+reads a stage directory and calls it, and `harness/beam.py` holds what it
+answers to the compiler's own link on 129 of the corpus's 131 accept cases
+(§BM19.3).
 
 ## `runtime/`
 

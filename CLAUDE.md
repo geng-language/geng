@@ -99,12 +99,13 @@ generator to `corpus/proto/`, and `./harness/resolve.py` holds the resolver and
 `./harness/suites.py` builds the ported packages' own test suites, `core`'s among
 them, and holds each to its count and to the bindings the specializer gives
 up on in it (D356), `./harness/beam.py` compiles the BEAM runtime and holds
-it to §E18's rules (`m2-beam.md` §BM19), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
+it to §E18's rules, and holds the Geng linker to the compiler's own link on
+129 of the 131 accept cases (`m2-beam.md` §BM19), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
 over Geng's syntax with the `gren-format` CLI built by the fork (§F18). `./harness/gates.py`
 runs all of them at once, each into
 `.harness-work/gates/<gate>.log`, all twelve in about 39 minutes (the eleven a
 non-syntax change needs are 1,807 s on 2026-09-19 with `geng-hs-staged` in
-`run`, plus `beam`'s 8 s, and `fmt-fuzz` is 35 minutes on top), `suites` alone first because
+`run`, plus `beam`'s 202 s, and `fmt-fuzz` is 35 minutes on top), `suites` alone first because
 some suites measure wall-clock time and the other eleven together after it, instead
 of run one after another
 (`harness/README.md`, "Running the gates together"). A change that moves any of them without an explanation in the

@@ -372,11 +372,25 @@ demonstration into a test: 26 rows, each stating the answer it must have and
 naming the corpus case that pins the same rule on JavaScript. Three more rows
 measure instead of asserting, because they are cost.
 
-There is no compiler here and no corpus — the runtime serves a backend that
-does not exist yet — so the gate is 8 s. When the backend runs the corpus,
-`run.py` grows a `geng-beam` target and this keeps the half of the runtime no
-corpus program reaches: `Task.parallel`'s remote scheduler, a `gen_server`
-whose callback is Geng, and a foreign process crashing inside a scope.
+The rules alone are 8 s and have no compiler in them. When the backend runs
+the corpus, `run.py` grows a `geng-beam` target and this keeps the half of the
+runtime no corpus program reaches: `Task.parallel`'s remote scheduler, a
+`gen_server` whose callback is Geng, and a foreign process crashing inside a
+scope.
+
+**The link agrees with the compiler's.** `Geng.Beam.Link` is
+`Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
+outside the Haskell binary cannot call the compiler's (`m2-beam.md` §BM17.2).
+So every accept case is compiled with `GENG_STAGE_WRITE=passed:`,
+`harness/beam-backend`'s driver is run over the stage directory, and what it
+reports is diffed against `harness/core-golden/link/<case>.txt`'s
+`== as emitted` half. 129 of the 131 agree field for field; the two that do
+not name a kernel module in their emitted link, which a BEAM link has no
+kernel to walk, and they are skipped with that reason. The driver is asked for
+the `js` link, not the `erlang` one, so that what is compared is the linker
+and not the extern choice — the two are different programs where an
+`@externPure` has a `js` row and a Geng body (§BM19.3). That half is 202 s at
+`-j 4`; `--no-link` leaves it out.
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
 `erlang@27`, and `erl`, `erlc`, `escript` and `dialyzer` are in
@@ -384,7 +398,8 @@ Erlang comes from this repository's own devbox (`devbox.json` pins
 
 ```bash
 ./harness/beam.py
-./harness/beam.py -v
+./harness/beam.py --no-link
+./harness/beam.py -f bracket -v
 ```
 
 ## The formatter's fuzzers: `fmt-fuzz.py`
@@ -458,9 +473,9 @@ The shape has changed since: on 2026-09-19 the ten together are 1,901 s, and
 `run.py` is the longest of them at 1,843 s rather than the cheapest, because
 `geng-hs-staged` compiles every accept case three times and runs a Geng
 process between two of them (`docs/m2-seam.md` §DS6.7, §DS6.9). `fmt.py` is
-1,502 s and `core-golden.py` 1,339 s. `beam.py` joined on 2026-09-20 and is
-8 s, which is the whole of it: it compiles three Erlang modules and runs one
-node, with no compiler and no corpus in it.
+1,502 s and `core-golden.py` 1,339 s. `beam.py` joined on 2026-09-20: its rules are
+8 s, and the link check it grew the same day compiles every accept case to a
+stage directory and is 202 s at `-j 4`.
 
 Every gate's output is the same as a serial run's, line for line, apart from
 `run.py`, which prints in the order its workers finish (as it always has). With
@@ -474,10 +489,16 @@ totals were 452 s and 456 s. So the machine is CPU-bound, and the default is
 - **A work directory per gate.** `run.py` uses `.harness-work/<target>/w<n>`,
   `core-golden.py` `.harness-work/core-golden`, `fmt.py` `.harness-work/fmt`,
   `cache.py` `.harness-work/cache`, `repl.py` `.harness-work/repl/<target>`,
-  `spike.py` `.spike-work` and `wire.py` `$TMPDIR/geng-wire`. `fmt.py` runs
+  `beam.py` `.harness-work/beam`, `spike.py` `.spike-work` and `wire.py`
+  `$TMPDIR/geng-wire`. `fmt.py` runs
   `core-golden.py` over its formatted sources, and that run used to share
   `core-golden.py`'s own directory. It passes `--work .harness-work/fmt/core-golden`
-  now, which is what lets the two gates run at once.
+  now, which is what lets the two gates run at once. `beam.py` drives the
+  corpus through `run.py`'s own `Workspace`, and on the day it was written it
+  borrowed `run.py`'s directories with it: the two gates copied one case's
+  sources over another's mid-compile, and `run` reported 22 failures that were
+  the other gate's. `Workspace` takes the root as an argument now, so a gate
+  that reuses it says where its shells live.
 - **A workspace per worker** inside a gate: `w<k>` in each gate's directory,
   used by one item at a time and handed back when the item is done.
 - **A `GENG_HOME` per worker where a gate deletes caches.** `core-golden.py`

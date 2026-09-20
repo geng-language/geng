@@ -1367,3 +1367,82 @@ answers a cancel function, a cancelled sleep never answers, and a sleep of
   `getTimezoneOffset()`'s. `Time.here` is the difference between
   `calendar:local_time()` and `calendar:universal_time()`, to the minute,
   since Erlang has no offset function.
+
+### BM19.3 · The backend reads a stage directory, and links
+
+§BM17.8's third commit. `packages/beam` is a package now, and what is in it is
+`Geng.Beam.Link` — `Core/Program.hs`'s `link` and `chooseExterns` ported onto
+`Geng.Core`, because a Geng backend outside the Haskell binary cannot call the
+compiler's. `harness/beam-backend/Main.geng` is the driver: it reads a stage
+directory, resolves the externs for a language, links the roots the program
+file names, and writes the summary in `Core/Program.hs`'s own format.
+
+The driver is under `harness/` and not in the package, for the reason
+`harness/core-pass/Main.geng` is: a Geng package cannot also be an
+application, and this is the harness's way of invoking the backend until
+`geng make` does (D382).
+
+**129 of the 131 accept cases link to the same program the compiler linked**,
+field for field — roots, bindings, recursive groups and their members, data,
+fields, mains, externs, missing. The other two are
+`float32-single-precision` and `float-transcendentals`, whose emitted link
+names a kernel module, and a BEAM link has no kernel to walk: they are A9's
+port and `warts.md` X4's hole, and the BEAM cannot serve them either until it
+lands. Two orders are sorted away on both sides, because C14's emission order
+is a JavaScript `var`'s problem and this linker computes none.
+
+**What the comparison found, which is why it exists.** The first draft
+computed the recursive groups out of `Module.defsRec`, reasoning that a Geng
+module's imports are acyclic so a cycle lies inside one module. It is wrong,
+and `accept/derive-implicit` says so: R1's specialization writes a copy of
+`core`'s `Array.eqFrom` at the *application's* type into `core`, and that copy
+calls the application's instance method, so
+
+```
+app:Helper.$i$Eq$Shape$eq, core:Array.$i$Eq$Array$eq$s3, core:Array.eqFrom$s3
+```
+
+is one cycle across two packages. Specialization makes cross-module cycles,
+and a linked program is the only place they are visible. The groups are
+Kosaraju's now, over the reachable graph, with both walks iterative because
+the stack a recursive one would use is the host's (D14).
+
+**What the BEAM's own link is, which is not JavaScript's.** The comparison
+asks the driver for the `js` link, so that what is under test is the linker
+and not the extern choice. Asked for the `erlang` link instead, **47 of the
+131 differ**, by 1 to 68 more bindings, and every one of them is D222 working:
+an `@externPure` with a `js` row and a Geng body is the row on JavaScript and
+the body on every backend without one.
+
+| declaration | cases |
+|---|---:|
+| `String.shortestDigits` | 25 |
+| `Bytes.Decode.guard` | 15 |
+| `Json.Value.shortestDigits` | 10 |
+| `Json.Value.parseWith` | 9 |
+
+So a BEAM program compiles Ryu's `decimal` where JavaScript calls
+`toExponential()`, and the Geng JSON parser where JavaScript calls the host's
+(`m1b-ryu.md` §Y16.2, `m1b-json.md` §O17). That is the `geng-hs-bodies`
+target's program, reached by being a different backend rather than by a
+switch. The four `Case.*` externs in the table's tail are
+`accept/ffi-extern-body`'s own, which is the case whose subject this is.
+
+**The gate.** `harness/beam.py` grows the check: every accept case compiled
+with `GENG_STAGE_WRITE=passed:`, the driver run over the directory, and the
+answer diffed against `harness/core-golden/link/<case>.txt`'s `== as emitted`
+half. It is **202 s at `-j 4`** on its own and 806 s beside the other ten, which
+makes `beam` the sixth longest gate where it was the shortest; the eleven are
+2,067 s where the ten were 1,945. `--no-link` is the eight-second half.
+
+Nothing in the compiler changed, and no golden moved: the link goldens are
+what this is compared against, and it agrees with them.
+
+**One thing the gate run found about the gate.** `beam.py` drives the corpus
+through `run.py`'s own `Workspace`, and the first version borrowed `run.py`'s
+work directories with it. Run together by `gates.py`, the two copied one
+case's sources over another's mid-compile, and `run` reported 22 failures that
+were this gate's doing — `harness/README.md`'s first rule for running the
+gates together is a work directory per gate, and it had just been broken.
+`Workspace` takes its root as an argument now, and `beam.py` passes
+`.harness-work/beam/ws`.

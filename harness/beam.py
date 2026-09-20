@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""The BEAM runtime held to `m1b-bracket.md` §E18. `docs/m2-beam.md` §BM17.8.
+"""The BEAM backend's gate. `docs/m2-beam.md` §BM17.8, §BM19.
 
-    ./harness/beam.py                  # compile the runtime and run its rules
+    ./harness/beam.py                  # the runtime's rules, then the link
     ./harness/beam.py -v               # show every row, not only the summary
+    ./harness/beam.py --no-link        # the rules alone, in seconds
+    ./harness/beam.py -f bracket       # only cases whose name contains this
 
 `packages/beam/runtime/` is the Erlang the BEAM backend's programs call: the
 scheduler §E18 specifies, D375's green threads, D377's give-back, `Source` and
@@ -35,6 +37,31 @@ this gate keeps the half of the runtime that no corpus program reaches --
 `Task.parallel`'s remote scheduler, the `gen_server` callback, a foreign
 process crashing inside a scope.
 
+**The link agrees with the compiler's.** `Geng.Beam.Link` is
+`Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
+outside the Haskell binary cannot call the compiler's (§BM17.2). So every
+accept case is compiled to a `passed:` stage directory, the backend's driver
+is run over it, and what it reports is compared with
+`harness/core-golden/link/<case>.txt`'s `== as emitted` half, which the
+compiler wrote for the same program.
+
+That comparison is only honest where the two linkers can agree. The JavaScript
+link walks `Program.Backend`'s kernel edges as well as the program's own
+references, and a BEAM link has no kernel to walk: on the 129 cases whose
+emitted link names no kernel the two reachable sets are the same set, and the
+two that name one -- `float32-single-precision` and `float-transcendentals`,
+which are A9's port and `warts.md` X4's hole -- are skipped with that reason.
+Two orders are normalized away, because C14's emission order is JavaScript's
+problem and this linker does not compute one: the extern list and the
+recursive groups are sorted on both sides.
+
+The driver is asked for the `js` link here and not the `erlang` one, which is
+what a BEAM build wants. They are different programs, and correctly so: an
+`@externPure` with a `js` row and a Geng body is the row on JavaScript and the
+body everywhere else (D222), and `core` has four. What is under test is the
+*linker*, so both sides resolve the externs the same way; what the BEAM
+compiles instead is §BM19.3's own measurement.
+
 Erlang comes from this repository's own devbox (`devbox.json` pins
 `erlang@27`), so nothing outside the checkout is needed.
 """
@@ -42,6 +69,9 @@ Erlang comes from this repository's own devbox (`devbox.json` pins
 from __future__ import annotations
 
 import argparse
+import concurrent.futures
+import queue
+import re
 import shutil
 import subprocess
 import sys
@@ -49,6 +79,9 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
+sys.path.insert(0, str(HERE))
+
+import run as harness  # noqa: E402
 RUNTIME = REPO / "packages" / "beam" / "runtime"
 # `core`'s `erlang` extern implementations, where `ffi.md` F1 puts them:
 # ordinary Erlang modules under `src/Ext/`, compiled by `erlc`. They are in the
@@ -73,6 +106,21 @@ CONSOLE_BYTES = "e\u0301 caf\u00e9 \U0001f642\0\n".encode("utf-8")
 # `+debug_info` so that `dialyzer` can be pointed at the same beams when D386's
 # `-spec` emission arrives.
 ERLC = ["+warnings_as_errors", "+debug_info"]
+
+# The driver that reads a stage directory and links it, and the package it
+# calls. It is under `harness/` and not under `packages/beam/` because a Geng
+# package cannot also be an application, and because this is the harness's way
+# of invoking the backend until `geng make` does (D382).
+BACKEND = HERE / "beam-backend"
+BEAM_PKG = REPO / "packages" / "beam"
+WIRE_PKG = REPO / "packages" / "core-wire"
+
+# What the compiler wrote for the same programs (D380: the second half of each
+# file is the link the build emits).
+LINK = HERE / "core-golden" / "link"
+
+# Where a staged build leaves its Core, relative to the workspace.
+STAGE = ".beam-stage"
 
 
 def tool(name: str) -> str:
@@ -142,12 +190,200 @@ def run_console(verbose: bool) -> int:
     return 1
 
 
+# ---------------------------------------------------------------------------
+# the link (§BM19.3)
+
+
+def build_backend() -> Path:
+    """`harness/beam-backend/Main.geng`, compiled against `packages/beam`.
+
+    Its own shell, for the reason `wire.py`'s codec and `run.py`'s pass
+    program have one: in `LOCAL_PACKAGES` these packages would be compiled
+    into every corpus case's workspace and their modules into
+    `core-golden.py`'s `deps.sha256`, for packages no case imports.
+    """
+    target = harness.TARGETS["geng-hs"]
+    project = REPO / ".harness-work" / "beam" / "backend"
+    shutil.rmtree(project, ignore_errors=True)
+    (project / "src").mkdir(parents=True)
+    target.write_manifest(
+        project,
+        {
+            "github.com/geng-language/beam": BEAM_PKG,
+            "github.com/geng-language/core-wire": WIRE_PKG,
+        },
+    )
+    shutil.copyfile(BACKEND / "Main.geng", project / "src" / "Main.geng")
+    proc = subprocess.run(
+        target.compile_cmd("Main", "app"),
+        cwd=project,
+        env=target.env(),
+        capture_output=True,
+        timeout=900,
+    )
+    if proc.returncode != 0:
+        raise SystemExit(
+            "the BEAM backend's driver does not build:\n"
+            + (proc.stdout + proc.stderr).decode("utf-8", "replace")
+        )
+    return project / "app"
+
+
+def emitted_half(case: str) -> str | None:
+    """The `== as emitted` half of a case's link golden, or None if there is
+    no golden for it."""
+    path = LINK / f"{case}.txt"
+    if not path.exists():
+        return None
+    text = path.read_text()
+    marker = "== as emitted\n"
+    if marker not in text:
+        return None
+    return text.split(marker, 1)[1]
+
+
+def comparable(half: str) -> tuple[bool, str]:
+    """Whether the two linkers can agree on this program, and why not."""
+    kernels = re.search(r"^kernels (\d+)$", half, re.M)
+    if kernels is not None and kernels.group(1) != "0":
+        return False, "its emitted link names a kernel module (A9, warts.md X4)"
+    return True, ""
+
+
+def normalize_report(text: str) -> list[str]:
+    """The report with the two orders this linker does not compute sorted away.
+
+    The extern list is C14's emission order on the compiler's side, and the
+    recursive groups come out of the same pass; here they are the order the
+    stage directory's files happened to be read in. §BM17.2 is why there is no
+    order to compare: Erlang functions may be defined in any order.
+    """
+    lines = [line for line in text.rstrip("\n").split("\n")]
+    out: list[str] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        out.append(line)
+        i += 1
+        head = line.split(" ")[0]
+        if head in ("externs", "recursive-groups"):
+            block = []
+            while i < len(lines) and lines[i].startswith("  "):
+                # A group is `a, b, c`, and which member the compiler writes
+                # first is its own order too.
+                members = sorted(m.strip() for m in lines[i].strip().split(","))
+                block.append("  " + ", ".join(members))
+                i += 1
+            out.extend(sorted(block))
+    return out
+
+
+def link_one(ws, app: Path, case, timeout: int) -> tuple[str, str | None]:
+    """A case compiled to a stage directory and linked in Geng.
+
+    Answers the case's name and what went wrong, or None if the two linkers
+    agree.
+    """
+    golden = emitted_half(case.name)
+    if golden is None:
+        return case.name, "skip: no link golden"
+    ok, why = comparable(golden)
+    if not ok:
+        return case.name, f"skip: {why}"
+
+    ws.stage(case)
+    stage_dir = ws.dir / STAGE / "passed"
+    shutil.rmtree(ws.dir / STAGE, ignore_errors=True)
+    built = ws.sh(
+        ws.target.compile_cmd(case.entry_module, "app"),
+        timeout,
+        {"GENG_STAGE_WRITE": f"passed:{STAGE}/passed"},
+    )
+    if built.returncode != 0:
+        return case.name, "did not compile to a stage:\n" + harness.normalize(
+            built.stderr + "\n" + built.stdout
+        )
+
+    got = subprocess.run(
+        ws.target.run_cmd(str(app)) + [str(stage_dir), "--language=js"],
+        env=ws.target.env(),
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    if got.returncode != 0:
+        return case.name, f"the backend exited {got.returncode}:\n{got.stderr}"
+
+    mine = normalize_report(got.stdout)
+    theirs = normalize_report(golden)
+    if mine == theirs:
+        return case.name, None
+    diff = [
+        f"    - {a}" if a else "" for a in theirs if a not in mine
+    ] + [f"    + {b}" for b in mine if b not in theirs]
+    return case.name, "the two linkers disagree:\n" + "\n".join(diff)
+
+
+def run_link(jobs: int, pattern: str | None, verbose: bool) -> int:
+    target = harness.TARGETS["geng-hs"]
+    missing = target.available()
+    if missing:
+        print(f"skip the link: {missing}")
+        return 0
+
+    cases = [
+        case
+        for case in harness.load_cases(["accept"])
+        if pattern is None or pattern in case.name
+    ]
+    app = build_backend()
+
+    # A work directory of this gate's own. `run.py`'s workers live under
+    # `.harness-work/geng-hs/w<N>`, and a gate that borrowed them copied one
+    # case's sources over another's while `run` was compiling it.
+    pool: "queue.Queue" = queue.Queue()
+    for index in range(jobs):
+        pool.put(harness.Workspace(target, index, WORK / "ws"))
+
+    def one(case):
+        ws = pool.get()
+        try:
+            return link_one(ws, app, case, 600)
+        finally:
+            pool.put(ws)
+
+    agreed = 0
+    skipped = []
+    failed = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool_exec:
+        for name, problem in pool_exec.map(one, cases):
+            if problem is None:
+                agreed += 1
+                if verbose:
+                    print(f"ok   link {name}")
+            elif problem.startswith("skip: "):
+                skipped.append((name, problem[6:]))
+            else:
+                failed.append((name, problem))
+    for name, why in skipped:
+        print(f"skip link {name}: {why}")
+    for name, problem in failed:
+        print(f"FAIL link {name}: {problem}")
+    print(
+        f"link: {agreed} of {len(cases)} programs, "
+        f"{len(skipped)} skipped, {len(failed)} failed"
+    )
+    return 1 if failed else 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-v", "--verbose", action="store_true", help="show every row")
-    # Taken and ignored, so that `gates.py` may pass it as it does to the
-    # gates that split their work. There is one Erlang node to run.
-    ap.add_argument("-j", "--jobs", type=int, default=1, help=argparse.SUPPRESS)
+    ap.add_argument("-f", "--filter", help="only cases whose name contains this")
+    ap.add_argument("--no-link", action="store_true", help="the rules alone")
+    # The rules are one Erlang node; `-j` is how many corpus cases the link
+    # check compiles at once.
+    ap.add_argument("-j", "--jobs", type=int, default=3)
     args = ap.parse_args()
 
     compile_runtime(args.verbose)
@@ -155,7 +391,9 @@ def main() -> int:
     for module in RULES:
         code |= run_rules(module, args.verbose)
     code |= run_console(args.verbose)
-    print("the BEAM runtime and core's erlang rows hold" if code == 0 else "they do not hold")
+    if not args.no_link:
+        code |= run_link(args.jobs, args.filter, args.verbose)
+    print("the BEAM runtime, core's erlang rows and the link hold" if code == 0 else "they do not hold")
     return 1 if code else 0
 
 
