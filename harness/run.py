@@ -320,6 +320,19 @@ def runner_source(shape: str, meta: dict, task_main: bool = True) -> str:
 
 
 @dataclass
+class Step:
+    """One process of a build, with what its stage of the pipeline needs set.
+
+    A target whose build is one process has one of these and never names it;
+    `Workspace.compile` reports a stage only where there is more than one.
+    """
+
+    name: str
+    cmd: list[str]
+    env: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
 class Target:
     """A (compiler, backend, runtime) triple the corpus can be run against."""
 
@@ -395,8 +408,28 @@ class Target:
     def compile_cmd(self, root_module: str, output: str | None) -> list[str]:
         raise NotImplementedError
 
+    def compile_steps(self, root_module: str, output: str | None) -> list["Step"]:
+        """The processes a build of this target is, in order.
+
+        One for every target but `geng-hs-staged`, whose build is cut at the
+        driver seam and is three (`docs/m2-seam.md` §DS5 item 5). A step that
+        fails ends the build and is what the case is judged on, so a refusal
+        reached only in the last stage is still the refusal compared.
+        """
+        return [Step("compile", self.compile_cmd(root_module, output))]
+
     def run_cmd(self, output: str) -> list[str]:
         raise NotImplementedError
+
+    def repl_ok(self) -> bool:
+        """Whether `harness/repl.py` has a question of its own for this target.
+
+        False only for `geng-hs-staged`: `Generate.repl` assembles its own
+        program and has no stages (`docs/m2-seam.md` §DS5's cross-cutting
+        risks), so a session there is `geng-hs`'s run a second time. `repl.py`
+        leaves it out of the default set; naming it with `-t` still works.
+        """
+        return True
 
     def runner(self, case: "Case") -> str:
         """The generated `Harness.Runner` for a case."""
@@ -794,6 +827,63 @@ class GengBodies(GengHaskell):
         return e
 
 
+class GengStaged(GengHaskell):
+    """The fork with the driver seam cut: a build is three processes.
+
+    `docs/m2-seam.md` §DS5 item 5, and it is the standing form of what §DS6.6
+    measured once by hand. `Core.Stage`'s two switches make one `geng make`
+    three:
+
+        GENG_STAGE_WRITE=front:dir                     the front end's Core
+        GENG_STAGE_READ=front:dir  GENG_STAGE_WRITE=passed:dir   the passes
+        GENG_STAGE_READ=passed:dir                     the backend
+
+    Each stage after the first takes the program from `.corepb` files a
+    different process wrote — a module each, and a `program.corepb` holding
+    D378's roots, target, mode and runtime — so what this target answers with
+    is a program that crossed the wire twice as files rather than as bytes in
+    a round trip. `geng-hs-wire` is the round trip (D90); this is the seam
+    C11 and D1 put a Geng pass program and the BEAM backend into.
+
+    __Only accept cases are staged.__ A reject case's subject is a refusal,
+    and most refusals come before a program exists at all: the front end never
+    reaches `Generate`, so stage 1 writes no directory and stage 2 would fail
+    on a directory that is not there — a rejection for the wrong reason, which
+    `run_reject` cannot tell from the right one. So a reject case is compiled
+    here as `geng-hs` compiles it, in one process, and what this target adds
+    is the accept half. The refusals a staged build *could* reach differently
+    are the backend's, and `geng-hs` holds those.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-hs-staged"
+        self.description = "the geng fork, built as three processes over Core files -> node"
+
+    def repl_ok(self) -> bool:
+        return False
+
+    def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
+        cmd = self.compile_cmd(root_module, output)
+        front = f"{STAGE_DIR}/front"
+        passed = f"{STAGE_DIR}/passed"
+        return [
+            Step("front end", cmd, {"GENG_STAGE_WRITE": f"front:{front}"}),
+            Step(
+                "passes",
+                cmd,
+                {"GENG_STAGE_READ": f"front:{front}", "GENG_STAGE_WRITE": f"passed:{passed}"},
+            ),
+            Step("backend", cmd, {"GENG_STAGE_READ": f"passed:{passed}"}),
+        ]
+
+
+# Where a staged build's stage directories go, relative to the workspace, which
+# is a build's working directory. `Core.Stage.write` clears the `.corepb` files
+# already there, so one pair of directories serves every case a workspace runs.
+STAGE_DIR = ".geng-stage"
+
+
 TARGETS: dict[str, Target] = {
     t.name: t
     for t in [
@@ -803,6 +893,7 @@ TARGETS: dict[str, Target] = {
         GengSpecialize(),
         GengWire(),
         GengBodies(),
+        GengStaged(),
     ]
 }
 
@@ -956,6 +1047,24 @@ def normalize(text: str) -> str:
     )
 
 
+@dataclass
+class Compile:
+    """What a build did, and which of its processes said so.
+
+    `stage` is `None` for a target whose build is one process, so a message
+    about it names no stage; for `geng-hs-staged` it is the step that ended the
+    build, which is what tells a front-end refusal from one the backend reached
+    over Core files.
+    """
+
+    proc: subprocess.CompletedProcess
+    stage: str | None
+
+    @property
+    def where(self) -> str:
+        return f" at the {self.stage} stage" if self.stage else ""
+
+
 class Workspace:
     """A reusable project shell, so package extraction happens once per worker."""
 
@@ -997,14 +1106,34 @@ class Workspace:
             (src / "Harness").mkdir(parents=True, exist_ok=True)
             (src / "Harness" / f"Runner.{self.target.extension}").write_text(self.target.runner(case))
 
-    def sh(self, cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
+    def compile(self, root_module: str, output: str | None, timeout: int) -> "Compile":
+        """The target's build, which is one process or several.
+
+        The first step that fails ends it and is what the case is judged on:
+        a refusal is a refusal whichever stage reaches it, and a stage that
+        fails has no successor to hand a program to. A build of one step
+        reports no stage, so every target but `geng-hs-staged` reads as before.
+        """
+        steps = self.target.compile_steps(root_module, output)
+        named = len(steps) > 1
+        for step in steps:
+            proc = self.sh(step.cmd, timeout, step.env)
+            if proc.returncode != 0:
+                break
+        return Compile(proc, step.name if named else None)
+
+    def sh(
+        self, cmd: list[str], timeout: int, extra_env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess:
         # Bytes, not text: Python's universal-newline translation would turn
         # the progress line's carriage return into a newline, and `render_cr`
         # needs to see the CR to know the line was overwritten.
+        env = self.target.env()
+        env.update(extra_env or {})
         proc = subprocess.run(
             cmd,
             cwd=self.dir,
-            env=self.target.env(),
+            env=env,
             capture_output=True,
             timeout=timeout,
         )
@@ -1047,9 +1176,12 @@ class PackagesWorkspace(Workspace):
         )
         self.warm()
 
-    def sh(self, cmd: list[str], timeout: int) -> subprocess.CompletedProcess:
+    def sh(
+        self, cmd: list[str], timeout: int, extra_env: dict[str, str] | None = None
+    ) -> subprocess.CompletedProcess:
         env = self.target.env()
         env["GENG_DEP_ERRORS"] = "1"
+        env.update(extra_env or {})
         proc = subprocess.run(cmd, cwd=self.dir, env=env, capture_output=True, timeout=timeout)
         return subprocess.CompletedProcess(
             proc.args,
@@ -1085,6 +1217,10 @@ def drop_compiled_count(text: str) -> str:
 
 
 def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
+    # One process, on every target. `GengStaged` explains why a reject case is
+    # not staged: most refusals come before a program exists, so there would be
+    # no stage directory for a second process to read, and a build that failed
+    # for that reason is indistinguishable here from one that refused the case.
     try:
         proc = ws.sh(ws.target.compile_cmd(case.root_module, None), timeout)
     except subprocess.TimeoutExpired:
@@ -1134,16 +1270,17 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
 
 def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
     try:
-        proc = ws.sh(ws.target.compile_cmd(case.entry_module, "app"), timeout)
+        built = ws.compile(case.entry_module, "app", timeout)
     except subprocess.TimeoutExpired:
         return Result(case, ws.target.name, FAIL, "compiler timed out")
 
+    proc = built.proc
     if proc.returncode != 0:
         return Result(
             case,
             ws.target.name,
             FAIL,
-            "did not compile",
+            f"did not compile{built.where}",
             normalize(proc.stderr + "\n" + proc.stdout) + "\n",
         )
 

@@ -101,8 +101,9 @@ them, and holds each to its count and to the bindings the specializer gives
 up on in it (D356), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
 over Geng's syntax with the `gren-format` CLI built by the fork (§F18). `./harness/gates.py`
 runs all of them at once, each into
-`.harness-work/gates/<gate>.log`, all eleven in about 37 minutes (2,197 s on
-2026-09-19, `fmt-fuzz` the longest at 35 minutes), `suites` alone first because
+`.harness-work/gates/<gate>.log`, all eleven in about 39 minutes (the ten a
+non-syntax change needs are 1,807 s on 2026-09-19 with `geng-hs-staged` in
+`run`, and `fmt-fuzz` is 35 minutes on top), `suites` alone first because
 some suites measure wall-clock time and the other ten together after it, instead
 of run one after another
 (`harness/README.md`, "Running the gates together"). A change that moves any of them without an explanation in the

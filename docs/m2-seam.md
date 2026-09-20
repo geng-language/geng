@@ -473,3 +473,61 @@ ten agree, bundles, source map and the five error reports alike. The ten gates
 a non-syntax change needs pass unchanged, in 1,544 s — `run` 960 pass, 33
 diverge, 123 skip; `core-golden` 134 items; `cache` 134; `suites` 23/23 — and
 the fork's `devbox run test` is 398 examples, 0 failures.
+
+### DS6.7 · The seam is a harness target
+
+§DS5's fifth commit. `geng-hs-staged` is `geng-hs` with the build cut into
+three processes, and it makes §DS6.6's one-off measurement standing: every
+accept case in the corpus is compiled by a front end that writes Core to files,
+a second process that reads those files and runs the passes, and a third that
+reads *those* and runs the backend.
+
+```
+GENG_STAGE_WRITE=front:.geng-stage/front                   the front end's Core
+GENG_STAGE_READ=front:…  GENG_STAGE_WRITE=passed:…         the passes
+GENG_STAGE_READ=passed:.geng-stage/passed                  the backend
+```
+
+`Target.compile_steps` is the sequence and `Workspace.compile` runs it: the
+first step that fails ends the build and is what the case is judged on, and a
+target whose build is one process names no stage, so every other target's
+messages are unchanged. A `Step` carries the environment its stage needs, which
+is why `Workspace.sh` takes an overlay.
+
+**Reject cases are not staged.** A reject case's subject is a refusal, and most
+refusals come before a program exists: the front end never reaches `Generate`,
+so stage 1 writes no directory and stage 2 would fail on a directory that is
+not there. `run_reject` cannot tell that from a refusal, and would have counted
+it as one — a case that stopped being rejected would still have passed. So a
+reject case is compiled here in one process. The refusals a staged build could
+reach differently are the backend's, and `geng-hs` holds those.
+
+**`repl.py` leaves it out.** `Generate.repl` assembles its own program and has
+no stages, which is one of §DS5's cross-cutting risks written down, so a
+session on this target is `geng-hs`'s run a second time. `Target.repl_ok` says
+so and `repl.py`'s default set skips it; `-t geng-hs-staged` still runs it for
+anyone who wants to see that.
+
+**What it cost and what it caught.** 186 case-runs, all green on the first
+run — the seam needed no fix to survive the corpus. The target is 410 s where
+`geng-hs` is 93 s at `-j 3`, 4.4×, because stages 2 and 3 each redo the front
+end (§DS6.6) and each writes or reads 67 `.corepb` files. In the gate `run` is
+**1,302 case-runs, 1,146 pass, 33 diverge, 123 skip** — the 186 are added and
+nothing else moved — and it goes from 1,300 s to 1,747 s, which makes it the
+longest of the ten and `gates.py` 1,807 s where it was 1,544 s. That is 17% of
+the gate for the one claim M2 rests on, and it is the right price: every other
+check of the seam is of a codec, and this is the only one that asks whether a
+program survives being three programs. `repl` is 614 s, unmoved, which is the
+exclusion above working.
+
+**And to the `passed/` goldens**, which is §DS5 item 5's other half. Stage 2 is
+where `Core.Pass` runs in a staged build, so `GENG_DUMP_PASSED` set on it
+writes the file `core-golden.py` pins. Checked on eleven accept cases spread
+across the corpus — `annotated-literals`, `append-class`, `array-edges`,
+`bytes-eq-inspect`, `derive-parameterized`, `ffi-roundtrip`,
+`identifier-keyword-prefix`, `int-mod-by-zero`, `node-process`,
+`random-generate` and `string-index-surrogate-half` — and each case's own
+modules are byte-identical to `harness/core-golden/passed/<case>/`. It is the
+same dump code either way, so what this establishes is that a stage that reads
+its input from files runs the passes over the same program: the Core that
+crossed the wire as files is the Core the golden was recorded from.

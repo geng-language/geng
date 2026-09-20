@@ -4831,13 +4831,15 @@ and the examples. Added 2026-09-13.
 - [ ] **§DS5's six commits**: target to extern language, a backend table,
       stages in `Generate`, a program on the wire (version 7, D378),
       a staged harness target, and a Geng identity pass program.
-      *The first four are built (§DS6.1–§DS6.4, §DS6.6), 2026-09-19: the
-      wire is version 7, with the `Program` message and the header's kind
-      varint (D378, D379, `m1a-wire.md` §B26), and `Core.Stage`'s
+      *The first five are built (§DS6.1–§DS6.4, §DS6.6, §DS6.7), 2026-09-19:
+      the wire is version 7, with the `Program` message and the header's kind
+      varint (D378, D379, `m1a-wire.md` §B26); `Core.Stage`'s
       `GENG_STAGE_WRITE` and `GENG_STAGE_READ` cut a build into processes that
-      hand each other `.corepb` files. A three-process build's output is
-      byte-identical to a one-process build's. Next is the fifth, the staged
-      harness target.*
+      hand each other `.corepb` files; and `geng-hs-staged` runs every accept
+      case that way, 186 case-runs green, with stage 2's Core held to the
+      `passed/` goldens. Next is the sixth, a Geng identity pass program over
+      `packages/core-wire`, which needs a Core model and a table-rebuilding
+      writer (D92–D94).*
 - [ ] **`Geng.Core.Wire`'s wrong-kind refusal is untested** (D379). Every
       reader in the harness reads whichever message a file's kind names, so
       `WantedModule` and `WantedProgram` — what a caller gets when it asks for

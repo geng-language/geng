@@ -206,7 +206,10 @@ def main() -> int:
         print("no sessions matched", file=sys.stderr)
         return 1
 
-    names = args.target or list(TARGETS)
+    # `repl_ok` leaves out a target whose difference from `geng-hs` a REPL
+    # session cannot show — `geng-hs-staged`, whose stages `Generate.repl` does
+    # not have. Naming it with `-t` still runs it.
+    names = args.target or [n for n, t in TARGETS.items() if t.repl_ok()]
     if args.reference not in names:
         names = [args.reference] + names
 

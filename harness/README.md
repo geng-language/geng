@@ -423,6 +423,11 @@ Measured that day, on 16 CPUs:
 | `spike.py` | seconds | — | 24 s |
 | **all seven** | **about 34 min** | | **452 s** |
 
+The shape has changed since: on 2026-09-19 the ten together are 1,807 s, and
+`run.py` is the longest of them at 1,747 s rather than the cheapest, because
+`geng-hs-staged` compiles every accept case three times (`docs/m2-seam.md`
+§DS6.7). `fmt.py` is 1,519 s and `core-golden.py` 1,355 s.
+
 Every gate's output is the same as a serial run's, line for line, apart from
 `run.py`, which prints in the order its workers finish (as it always has). With
 all seven running, the load average sits near 19 whether `-j` is 3 or 8, and the
@@ -471,6 +476,7 @@ A target is a (compiler, backend, runtime) triple, not just a backend.
 | `geng-hs-spec` | The same with `GENG_CORE_PASSES=specialize` and nothing else: a constrained definition is compiled once per witness it is handed and the witness is gone from the emitted program (`docs/m1b-classes.md` §G27). It has a target of its own rather than riding on `geng-hs` because it is the one pass that is not a function of a single module — it reads every module's Core and writes new bindings into the module that declared the generic one — so a failure here is the specializer's and a failure only in `geng-hs` is the three of them interacting. It also sets `GENG_SPECIALIZE_STRICT=1`, which refuses to emit a linked program still carrying a witness node (D127): the corpus running green is the standing form of "the pass is complete on every program we have". |
 | `geng-hs-wire` | The same again with `GENG_WIRE=1`: every module is encoded to the C10 wire format, decoded back, and the backend is handed what came out. D90 is why it exists — a codec that nothing calls is a codec whose bugs are found at M2 — and it fails the way the corpus fails, on a program computing a different answer rather than on an assertion. `wire.py` is the other half. |
 | `geng-hs-bodies` | `geng-hs` with `GENG_EXTERN_BODIES=1`: every extern that has a Geng body (D222) is compiled as its body, even where JavaScript has an implementation. On every other target the implementation wins, so this is the only place a body runs until a backend without a `js` row exists, and D225 makes it a target over the whole corpus so that an implementation and its body are held to the same answers. `accept/ffi-extern-body`'s `path` row is the one recorded difference, and it is there to show the setting is on. |
+| `geng-hs-staged` | `geng-hs` built as three processes over Core files, which is `docs/m2-seam.md` §DS3's seam cut (§DS5 item 5). `Core.Stage`'s two switches make one `geng make` three: the front end writes its Core to a directory, the passes read that directory and write theirs, and the backend reads that one. A directory is a `.corepb` per module beside a `program.corepb` holding D378's roots, target, mode and runtime. `geng-hs-wire` puts Core through the bytes inside one process; this puts it through files between three, which is what a Geng pass program and the BEAM backend will be. **Reject cases are compiled in one process here**: most refusals come before a program exists, so there would be no directory for a second process to read, and a build that failed for that reason is indistinguishable from one that refused the case. A failure names the stage that ended the build. |
 
 The `geng-hs*` targets need `devbox run build` in that checkout first;
 `--list-targets` says so when it is missing. `scripts/vendor.sh` sets the
