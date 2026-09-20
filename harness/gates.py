@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all eleven, at the same time
+    ./harness/gates.py                    # all twelve, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -16,7 +16,7 @@ gate that deletes a compiler cache gives each worker a `GENG_HOME` of its own,
 and the one cache every gate shares, the dependencies' artifacts under
 `~/.cache/geng`, is written by rename (D101).
 
-Measured on 2026-09-13 on 16 CPUs: all seven gates took 456 s with `-j 8` and
+Measured on 2026-09-13 on 16 CPUs: all seven gates then defined took 456 s with `-j 8` and
 452 s with `-j 3`, with the load average near 19 both times. The machine is
 saturated either way, so the default is the smaller number: fewer processes and
 less memory for the same time. What is left is CPU work, and 96% of a cold
@@ -53,7 +53,8 @@ FORK = REPO / "vendor" / "gren-lang" / "compiler"
 # `spike.py` has seven programs and runs in seconds. `proto.py` runs the front
 # end once per `.proto` file and takes about ten seconds (`m1b-protobuf.md` §Q17).
 # `suites.py` builds and runs seven packages' own suites, and `-j` is how many
-# of them at once. `fmt-fuzz.py` builds the formatter's CLI and runs its
+# of them at once. `beam.py` compiles the BEAM runtime and runs its rules, in
+# about eight seconds, with no compiler in it at all. `fmt-fuzz.py` builds the formatter's CLI and runs its
 # fuzzers over Geng's syntax, and `-j` is each fuzzer's workers
 # (`m1a-fmt.md` §F18); it builds the CLI's `app` that `suites`' `format-cli`
 # also builds, which is safe because `suites` runs alone, first.
@@ -68,6 +69,7 @@ GATES = {
     "proto": ["proto.py"],
     "resolve": ["resolve.py"],
     "suites": ["suites.py"],
+    "beam": ["beam.py"],
     "fmt-fuzz": ["fmt-fuzz.py"],
 }
 TAKES_JOBS = {"run", "core-golden", "fmt", "wire", "cache", "suites", "fmt-fuzz"}

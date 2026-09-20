@@ -4886,18 +4886,37 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       the decisions already taken, the runtime as a module rather than emitted
       code, where the backend lives, and the 106 of 131 accept cases a BEAM
       target can run. *Written 2026-09-20.*
-- [ ] **Gilbert decides §BM17.7's five**: where the backend lives, top-level
+- [x] **Gilbert decides §BM17.7's five**: where the backend lives, top-level
       values (prototype §3.7's three tiers or recomputation), the 255-byte atom
       limit, `-spec` emission, and what the output artifact is.
+      *Decided 2026-09-20, every one the leaning: D382–D386 (`m2-beam.md`
+      §BM18). The backend is a package here; the literal tier now and the
+      memoizing one measured first; `.beam` files and an escript; the atom
+      limit measured before it is worked around; `-spec` after the corpus
+      runs.*
+- [x] **The runtime module** (§BM12 step 3, §BM17.4, §BM17.8 commit 1):
+      `bench/beam-survey/geng_gt.erl` grown into §E18 in full, with `gt_demo`'s
+      rows as its tests. It comes first because it is the only piece that runs
+      today and because the extern shape below is determined by it.
+      *Built 2026-09-20 (`m2-beam.md` §BM19.1): `packages/beam/runtime/` holds
+      `geng_rt.erl` — the `task_`/`source_` primitives in `Core.Prim`'s
+      spelling, D283's spawn and kill, §E18.7's endings, the `Source`, F4's
+      extern handle and D375's blocking-call helper — and `geng_rt_rules.erl`,
+      26 rows each naming the corpus case that pins it. `harness/beam.py` is
+      the twelfth gate, 8 s, with no compiler in it. Writing the test found
+      one thing the prototype had wrong: `run_main` did not trap exits, which
+      D376 requires of the process hosting a tree.*
+- [ ] **The scheduler's state is in the process dictionary** (§BM19.1). §BM13
+      measured 0.37 µs an `andThen` step against 0.25 for state in a loop's
+      arguments, and `beam.py` measures 0.35. Moving it needs the scopes to
+      stop being bindings whose children run side-effecting continuations and
+      to become nodes the scheduler owns. Do it when a program's profile asks
+      for it, not before.
 - [ ] **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
-      (§BM12 step 4, §BM17.8 commit 1). A `Task` extern is a BINDING's start
-      function, so its arity is its arguments plus one answer function and it
-      answers a cancel fun or `none`. The evidence is D320's gate: a `beam`
-      build of a `Console` program stops being refused.
-- [ ] **The runtime module** (§BM12 step 3, §BM17.4): `bench/beam-survey/geng_gt.erl`
-      grown into §E18 in full, with `gt_demo`'s rows as its tests. It keeps its
-      state in the process dictionary today, which §BM13 measured as why its
-      `andThen` step is 0.37 µs against 0.25.
+      (§BM12 step 4, §BM17.8 commit 2). A `Task` extern is a BINDING's start
+      function, so its arity is its arguments plus an answer, and it answers a
+      cancel fun or `none`. The evidence is D320's gate: a `beam` build of a
+      `Console` program stops being refused.
 - [ ] **The backend reads a stage directory and links** (§BM17.8 commit 3). A
       stage directory is 75 modules and 1.3 MB where the emitted program is 3
       to 815 bindings, median 98, so the reachability walk is not optional. The

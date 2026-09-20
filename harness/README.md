@@ -357,6 +357,36 @@ own with warm caches, and took 55 s beside the other nine gates.
 ./harness/suites.py -s core -v
 ```
 
+## The BEAM runtime: `beam.py`
+
+`./harness/beam.py` compiles `packages/beam/runtime/` with `erlc
++warnings_as_errors` and runs its rules (`docs/m2-beam.md` §BM17.4, §BM19).
+The runtime is the Erlang every program the BEAM backend emits will call:
+`m1b-bracket.md` §E18's scheduler as D375 runs it, with D377's give-back, the
+`Source` process and `main`'s endings. It is an ordinary module rather than
+emitted code, so `erlc`'s warnings are about hand-written code and are worth
+failing on.
+
+`geng_rt_rules` is `bench/beam-survey/gt_demo.erl` turned from a
+demonstration into a test: 26 rows, each stating the answer it must have and
+naming the corpus case that pins the same rule on JavaScript. Three more rows
+measure instead of asserting, because they are cost.
+
+There is no compiler here and no corpus — the runtime serves a backend that
+does not exist yet — so the gate is 8 s. When the backend runs the corpus,
+`run.py` grows a `geng-beam` target and this keeps the half of the runtime no
+corpus program reaches: `Task.parallel`'s remote scheduler, a `gen_server`
+whose callback is Geng, and a foreign process crashing inside a scope.
+
+Erlang comes from this repository's own devbox (`devbox.json` pins
+`erlang@27`, and `erl`, `erlc`, `escript` and `dialyzer` are in
+`.devbox/nix/profile/default/bin`), so nothing outside the checkout is needed.
+
+```bash
+./harness/beam.py
+./harness/beam.py -v
+```
+
 ## The formatter's fuzzers: `fmt-fuzz.py`
 
 `./harness/fmt-fuzz.py` builds the `gren-format` CLI on
@@ -402,7 +432,8 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (ten since `suites.py` joined on
+others at once (eleven since `beam.py` joined on 2026-09-20, ten since
+`suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
 `.harness-work/gates/<gate>.log`. `--build` runs `devbox run build` in the fork
 first, `-g` picks gates, and `-j` sets the workers inside each gate that takes
@@ -427,7 +458,9 @@ The shape has changed since: on 2026-09-19 the ten together are 1,901 s, and
 `run.py` is the longest of them at 1,843 s rather than the cheapest, because
 `geng-hs-staged` compiles every accept case three times and runs a Geng
 process between two of them (`docs/m2-seam.md` §DS6.7, §DS6.9). `fmt.py` is
-1,502 s and `core-golden.py` 1,339 s.
+1,502 s and `core-golden.py` 1,339 s. `beam.py` joined on 2026-09-20 and is
+8 s, which is the whole of it: it compiles three Erlang modules and runs one
+node, with no compiler and no corpus in it.
 
 Every gate's output is the same as a serial run's, line for line, apart from
 `run.py`, which prints in the order its workers finish (as it always has). With

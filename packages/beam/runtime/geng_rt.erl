@@ -1,0 +1,647 @@
+%% The Geng runtime on the BEAM: `m1b-bracket.md` §E18's scheduler, as D375
+%% runs it.
+%%
+%% Every program the BEAM backend emits calls this module. It is an ordinary
+%% Erlang module and not emitted code, which is the one place the BEAM backend
+%% is smaller than the JavaScript one: `Generate.CoreJS.Prim` emits about 500
+%% lines of scheduler into every program because a JavaScript bundle has no
+%% modules, and a `.beam` file is loaded once (`m2-beam.md` §BM17.4).
+%%
+%% D375 · The Geng processes of one tree are green threads in the Erlang
+%% process that runs the tree. `concurrent`, `race` and `map2` copy nothing,
+%% because nothing leaves the process. An Erlang process is started only for a
+%% child of `Task.parallel` (D373), for a helper that answers a wait — a timer,
+%% or `call_blocking` — and for a `Source` (§BM5).
+%%
+%% D376 · That process traps exits. Its parent's exit cancels the whole tree
+%% and release handlers run; an abnormal exit from anything else linked to it
+%% ends it with that reason and takes the tree unreleased, as a crash does on
+%% JavaScript.
+%%
+%% This module grew out of `bench/beam-survey/geng_gt.erl`, the prototype
+%% §BM13 measured. The survey's `geng_rt.erl` is the *other* mapping, one
+%% Erlang process per Geng process, which D375 rejected; it stays in `bench/`
+%% as the evidence and shares nothing with this file but the name.
+%%
+%% D254 · No helper here names a Geng value. `source_next` answers a list of
+%% nought or one element rather than a `Maybe`, and `task_kill` answers the
+%% empty record as `{}`.
+
+-module(geng_rt).
+
+%% The `task_` and `source_` primitives, in `Core.Prim`'s spelling (C13). The
+%% backend emits a call to one of these for each of them.
+-export([task_succeed/1, task_fail/1, task_andThen/2, task_onError/2,
+         task_bracket/3, task_concurrent/1, task_race/2, task_map2/3,
+         task_spawn/1, task_kill/1,
+         source_new/0, source_next/1, source_close/1]).
+
+%% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
+-export([binding/1, parallel/1, call_blocking/1, source_handle/1, emit/2]).
+
+%% `main`, and how a program ends (§E18.7).
+-export([run_main/1, set_exit_code/1]).
+
+%% A tree run from Erlang: a `gen_server` whose callback is Geng (§BM4), or a
+%% supervised `Task Never {}` (D368).
+-export([run/1, run/2, spawn_tree/2, kill_tree/1]).
+
+%% ---------------------------------------------------------------------------
+%% §E18.1 · Tasks are values
+%%
+%% A task is an immutable tree of six kinds of node. A node holds no run-time
+%% state, so one node may be run by any number of processes at once — an extern
+%% with no arguments is one binding for the whole program.
+%%
+%%   {succeed, V}            a value
+%%   {fail, E}               an error
+%%   {binding, Start}        a start function (§E18.4)
+%%   {and_then, K, T}        a continuation and a task
+%%   {on_error, K, T}        a continuation and a task
+%%   {bracket, Rel, T}       a release thunk and a task
+%%
+%% and one the scheduler builds for itself, which a step reads as a `[V]`:
+%%
+%%   {source_answer, Pid, V} an event a source handed to a reader (D377)
+%%
+%% A continuation is a Geng function value and is applied to one argument.
+%% ---------------------------------------------------------------------------
+
+task_succeed(V) -> {succeed, V}.
+task_fail(E) -> {fail, E}.
+task_andThen(K, T) -> {and_then, K, T}.
+task_onError(K, T) -> {on_error, K, T}.
+
+%% `bracket acquire release use` is `acquire` followed by a BRACKET over
+%% `use resource`, so a failed acquisition never pushes a frame (§E2 clause 3).
+task_bracket(Acquire, Release, Use) ->
+    {and_then, fun(R) -> {bracket, fun() -> Release(R) end, Use(R)} end, Acquire}.
+
+%% A start function is called with an answer function and returns a cancel
+%% function or the atom `none`.
+binding(Start) -> {binding, Start}.
+
+%% ---------------------------------------------------------------------------
+%% §E18.3 · The run queue
+%%
+%% The scheduler's state is the Erlang process's, in its process dictionary:
+%%
+%%   geng_queue    the processes enqueued for the next batch, newest first
+%%   geng_main     the tree's root process
+%%   geng_result   the root's outcome, once it has one
+%%   geng_status   what `set_exit_code` was last given
+%%   {gp, Gid}     one Geng process
+%%   {scope, Sid}  one `concurrent` or `race`
+%%
+%% The process dictionary is per Erlang process by construction, which is
+%% exactly one scheduler, and `run/2` refuses a second in the same process.
+%% §BM13 measured the cost: an `andThen` step is 0.37 µs here against 0.25 for
+%% the mapping that kept its state in a loop's arguments. Threading the state
+%% instead needs the scopes to become nodes the scheduler owns rather than
+%% bindings whose children run side-effecting continuations, and that waits for
+%% a program whose profile asks for it.
+%% ---------------------------------------------------------------------------
+
+%% Run a task to its outcome, `{ok, V}` or `{error, E}`, in this process.
+run(Task) -> run(Task, undefined).
+
+%% Parent is the Erlang process whose exit cancels this tree (D376).
+run(Task, Parent) ->
+    undefined = get(geng_queue),
+    put(geng_queue, []),
+    Main = new_proc(Task, fun(R) -> put(geng_result, R) end),
+    put(geng_main, Main),
+    R = sched(Parent),
+    [erase(K) || K <- [geng_queue, geng_result, geng_main]],
+    R.
+
+sched(Parent) ->
+    drain(),
+    case get(geng_result) of
+        undefined ->
+            receive
+                {geng_answer, Gid, Token, T} ->
+                    deliver(Gid, Token, T),
+                    more_answers(),
+                    sched(Parent);
+                {geng_kill, From, KRef} ->
+                    killed(Parent, From, KRef);
+                {'EXIT', Parent, _} when Parent =/= undefined ->
+                    killed(Parent, undefined, undefined);
+                {'EXIT', _, normal} ->
+                    sched(Parent);
+                {'EXIT', _, Reason} ->
+                    exit(Reason)
+            end;
+        R ->
+            R
+    end.
+
+%% Every answer already in the mailbox joins this batch, as a JavaScript drain
+%% takes every enqueue made before it started.
+more_answers() ->
+    receive
+        {geng_answer, Gid, Token, T} -> deliver(Gid, Token, T), more_answers()
+    after 0 ->
+        ok
+    end.
+
+%% §E18.4 · An answer does anything only while the process's wait is still the
+%% token it was made for. A second answer, or one after a kill, is dropped
+%% (D286).
+deliver(Gid, Token, T) ->
+    case get({gp, Gid}) of
+        #{wait := Token} = P ->
+            put({gp, Gid}, P#{wait := none, cancel := none, root := T}),
+            enqueue(Gid);
+        _ ->
+            ok
+    end.
+
+enqueue(Gid) -> put(geng_queue, [Gid | get(geng_queue)]).
+
+%% The drain takes the whole queue as a batch, replaces it with an empty one,
+%% steps each process in order, and repeats. An enqueue during a drain joins the
+%% next batch, so no process steps inside another's step.
+drain() ->
+    case get(geng_queue) of
+        [] -> ok;
+        Q -> put(geng_queue, []), [step(G) || G <- lists:reverse(Q)], drain()
+    end.
+
+%% The tree is cancelled: kill the root, run what the kill leaves, and only
+%% then answer the killer (§E18.5).
+killed(Parent, From, KRef) ->
+    Main = get(geng_main),
+    put(geng_result, undefined),
+    case rawkill(Main) of
+        none -> put(geng_result, killed);
+        T -> new_proc(T, fun(_) -> put(geng_result, killed) end)
+    end,
+    _ = sched_to_end(Parent),
+    case From of
+        undefined -> ok;
+        _ -> From ! {geng_killed, KRef}
+    end,
+    exit(normal).
+
+sched_to_end(Parent) ->
+    drain(),
+    case get(geng_result) of
+        undefined ->
+            receive
+                {geng_answer, Gid, Token, T} -> deliver(Gid, Token, T), sched_to_end(Parent);
+                {'EXIT', _, normal} -> sched_to_end(Parent);
+                {'EXIT', Parent, _} -> sched_to_end(Parent);
+                {'EXIT', _, Reason} -> exit(Reason)
+            end;
+        R ->
+            R
+    end.
+
+%% ---------------------------------------------------------------------------
+%% §E18.2 · The step, and §E18.1's per-process state
+%%
+%%   root    the task this process is working on, or none once it is finished
+%%   stack   frames, innermost first: {ok, K}, {error, K} or {release, Rel}
+%%   wait    the identity of the wait in progress, or none
+%%   cancel  that wait's cancel function, or none
+%% ---------------------------------------------------------------------------
+
+new_proc(Task) -> new_proc(Task, none).
+
+new_proc(Task, OnDone) ->
+    Gid = make_ref(),
+    put({gp, Gid}, #{root => Task, stack => [], wait => none, cancel => none,
+                     killed => false, on_done => OnDone}),
+    enqueue(Gid),
+    Gid.
+
+step(Gid) ->
+    case get({gp, Gid}) of
+        undefined -> ok;
+        #{killed := true} -> erase({gp, Gid});
+        #{root := Root, stack := Stack} = P -> step(Gid, P, Root, Stack)
+    end.
+
+step(Gid, P, {succeed, V}, Stack) ->
+    unwind(Gid, P, ok, V, Stack);
+%% Reading the answer *is* stepping it, so a kill from inside the step that
+%% follows gives nothing back (D377).
+step(Gid, P, {source_answer, _, V}, Stack) ->
+    unwind(Gid, P, ok, [V], Stack);
+step(Gid, P, {fail, E}, Stack) ->
+    unwind(Gid, P, error, E, Stack);
+step(Gid, P, {and_then, K, T}, Stack) ->
+    step(Gid, P, T, [{ok, K} | Stack]);
+step(Gid, P, {on_error, K, T}, Stack) ->
+    step(Gid, P, T, [{error, K} | Stack]);
+step(Gid, P, {bracket, Rel, T}, Stack) ->
+    step(Gid, P, T, [{release, Rel} | Stack]);
+step(Gid, P, {binding, Start}, Stack) ->
+    Token = make_ref(),
+    put({gp, Gid}, P#{root := waiting, stack := Stack, wait := Token, cancel := none}),
+    Self = self(),
+    Cancel = Start(fun(T) -> Self ! {geng_answer, Gid, Token, T}, ok end),
+    %% A start function that answered before it returned has nothing to cancel.
+    case get({gp, Gid}) of
+        #{wait := Token} = P2 -> put({gp, Gid}, P2#{cancel := Cancel});
+        _ -> ok
+    end.
+
+%% Pop frames until the top is a CONTINUE of this outcome. A RELEASE frame
+%% matches neither, so both unwinds reach it, which is §E2's clauses 1 and 2 as
+%% one control path.
+unwind(Gid, P, Kind, V, []) ->
+    erase({gp, Gid}),
+    case P of
+        #{on_done := none} -> ok;
+        #{on_done := F} -> F({Kind, V})
+    end;
+unwind(Gid, P, Kind, V, [{Kind, K} | Rest]) ->
+    %% The continuation may kill this very process — a scope's handler that
+    %% cancels its siblings and itself — so the state is written before it runs
+    %% and read again after (§E18.5, step 3).
+    put({gp, Gid}, P#{root := running, stack := Rest}),
+    Next = K(V),
+    case get({gp, Gid}) of
+        #{killed := true} -> erase({gp, Gid});
+        undefined -> ok;
+        P2 -> step(Gid, P2, Next, Rest)
+    end;
+unwind(Gid, P, Kind, V, [{release, Rel} | Rest]) ->
+    %% A release handler is a `Task Never {}`, so the outcome cannot be
+    %% replaced by a second failure.
+    step(Gid, P, {and_then, fun(_) -> outcome(Kind, V) end, Rel()}, Rest);
+unwind(Gid, P, Kind, V, [_ | Rest]) ->
+    unwind(Gid, P, Kind, V, Rest).
+
+outcome(ok, V) -> {succeed, V};
+outcome(error, E) -> {fail, E}.
+
+%% ---------------------------------------------------------------------------
+%% §E18.5 · Cancellation hands back a task
+%% ---------------------------------------------------------------------------
+
+%% What the cancellation still has to run, or `none` if there is nothing left.
+%% Every caller waits for it and does not merely start it, which is the
+%% difference between a release handler being a guarantee and being a hope.
+rawkill(Gid) ->
+    case get({gp, Gid}) of
+        undefined ->
+            none;
+        #{stack := Stack, wait := W, cancel := C, root := Root} = P ->
+            %% Answered by its source but not yet stepped: nobody read the
+            %% event, so it goes back to the front of the source's queue
+            %% (D377, §BM16).
+            case {W, Root} of
+                {none, {source_answer, Src, V}} -> Src ! {push_front, V};
+                _ -> ok
+            end,
+            %% The wait and its cancel are cleared first, so a late answer is
+            %% ignored whether or not the wait could be cancelled. What the
+            %% cancel function returns goes first, which orders an inner
+            %% scope's releases before this process's own.
+            First =
+                case W of
+                    none -> [];
+                    _ ->
+                        case C of
+                            none -> [];
+                            _ ->
+                                case C() of
+                                    T when is_tuple(T) -> [T];
+                                    _ -> []
+                                end
+                        end
+                end,
+            %% Each RELEASE frame's thunk is taken and the frame cleared, so a
+            %% second kill releases nothing twice.
+            Rels = [Rel() || {release, Rel} <- Stack],
+            case W of
+                none ->
+                    put({gp, Gid},
+                        P#{killed := true,
+                           root := none,
+                           stack := [F || F <- Stack, element(1, F) =/= release]});
+                _ ->
+                    erase({gp, Gid})
+            end,
+            seq(First ++ Rels)
+    end.
+
+seq([]) -> none;
+seq([T]) -> T;
+seq([T | Ts]) -> {and_then, fun(_) -> seq(Ts) end, T}.
+
+%% §E18.5 as a primitive: `Process.kill` answers when the cancellation is
+%% finished (D283).
+task_kill(Gid) ->
+    {binding, fun(Answer) ->
+        case rawkill(Gid) of
+            none ->
+                Answer({succeed, {}});
+            Pending ->
+                new_proc({and_then,
+                          fun(_) -> Answer({succeed, {}}), {succeed, {}} end,
+                          Pending})
+        end,
+        none
+    end}.
+
+%% `Process.spawn`: a fiber of this scheduler, answered at once (D283).
+task_spawn(Task) ->
+    {binding, fun(Answer) -> Answer({succeed, new_proc(Task)}), none end}.
+
+%% ---------------------------------------------------------------------------
+%% §E18.6 · Scopes: `concurrent` and `race`
+%%
+%% Both are one scope over a fixed list of children, differing only in what a
+%% child's success means. The scope settles at most once, on the first settle,
+%% and settling kills every child and waits for what the kills leave.
+%% ---------------------------------------------------------------------------
+
+task_concurrent([]) -> {succeed, []};
+task_concurrent(Tasks) -> scope(Tasks, all).
+
+%% The first task is apart from the rest, as `Task.race` is, so a race can
+%% never be given none (D110).
+task_race(First, Rest) -> scope([First | Rest], first).
+
+%% `map2` is `concurrent` of two and then the function, which is why it cannot
+%% be Geng over `concurrent`: the two tasks have different result types.
+task_map2(F, A, B) ->
+    {and_then, fun([RA, RB]) -> {succeed, (F(RA))(RB)} end, task_concurrent([A, B])}.
+
+scope(Tasks, Mode) ->
+    {binding, fun(Answer) ->
+        Sid = make_ref(),
+        N = length(Tasks),
+        put({scope, Sid}, #{settled => false, abandoned => false,
+                            results => #{}, kids => []}),
+        Kids = [new_proc(child(Sid, I, T, Mode, N, Answer))
+                || {I, T} <- lists:zip(lists:seq(1, N), Tasks)],
+        S = get({scope, Sid}),
+        put({scope, Sid}, S#{kids := Kids}),
+        fun() -> scope_cancel(Sid) end
+    end}.
+
+child(Sid, I, T, Mode, N, Answer) ->
+    {on_error,
+     fun(E) -> settle(Sid, {fail, E}, Answer), {succeed, {}} end,
+     {and_then,
+      fun(V) ->
+          case Mode of
+              first ->
+                  settle(Sid, {succeed, V}, Answer);
+              all ->
+                  S = #{results := Rs} = get({scope, Sid}),
+                  Rs2 = Rs#{I => V},
+                  put({scope, Sid}, S#{results := Rs2}),
+                  case map_size(Rs2) of
+                      N -> settle(Sid, {succeed, [maps:get(K, Rs2) || K <- lists:seq(1, N)]}, Answer);
+                      _ -> ok
+                  end
+          end,
+          {succeed, {}}
+      end,
+      T}}.
+
+settle(Sid, Outcome, Answer) ->
+    case get({scope, Sid}) of
+        #{settled := false, kids := Kids} = S ->
+            put({scope, Sid}, S#{settled := true}),
+            %% Killing a finished child costs nothing, and is how the winners
+            %% are disposed of too.
+            case seq([T || K <- Kids, (T = rawkill(K)) =/= none]) of
+                none ->
+                    erase({scope, Sid}),
+                    Answer(Outcome);
+                Rest ->
+                    new_proc({and_then,
+                              fun(_) ->
+                                  case erase({scope, Sid}) of
+                                      #{abandoned := true} -> ok;
+                                      _ -> Answer(Outcome)
+                                  end,
+                                  {succeed, {}}
+                              end,
+                              Rest})
+            end;
+        _ ->
+            ok
+    end.
+
+%% A scope cancelled from outside is waited for like any other: it marks itself
+%% abandoned so that a settle already in flight does not answer, and hands back
+%% what killing every child leaves (D107, D108).
+scope_cancel(Sid) ->
+    case get({scope, Sid}) of
+        undefined ->
+            none;
+        #{kids := Kids} = S ->
+            put({scope, Sid}, S#{abandoned := true}),
+            seq([T || K <- Kids, (T = rawkill(K)) =/= none])
+    end.
+
+%% ---------------------------------------------------------------------------
+%% D373 · `Task.parallel`: a child is a scheduler in an Erlang process of its
+%% own, so it may use another core, and it copies what it captures and what it
+%% answers (§BM2). It has `concurrent`'s contract and differs only in cost.
+%% ---------------------------------------------------------------------------
+
+parallel([]) -> {succeed, []};
+parallel(Tasks) -> scope([remote(T) || T <- Tasks], all).
+
+remote(T) ->
+    {binding, fun(Answer) ->
+        Owner = self(),
+        Pid = spawn_link(fun() ->
+            process_flag(trap_exit, true),
+            Answer(case run(T, Owner) of
+                       {ok, V} -> {succeed, V};
+                       {error, E} -> {fail, E}
+                   end)
+        end),
+        %% The cancel is a kill that waits for the child's release handlers,
+        %% which run over there.
+        fun() -> unlink(Pid), kill_tree(Pid), ok end
+    end}.
+
+%% D375 · A blocking Erlang call does not run in the scheduler's process: a
+%% `gen_server:call` inside a `Task` extern would stop every fiber in the tree.
+%% The cost is one copy of what the fun captures and one of its result.
+call_blocking(Fun) ->
+    {binding, fun(Answer) ->
+        Pid = spawn(fun() -> Answer({succeed, Fun()}) end),
+        fun() -> exit(Pid, kill), ok end
+    end}.
+
+%% ---------------------------------------------------------------------------
+%% §E18.8 · `Source` (D71, F4)
+%%
+%% A queue of values, at most one parked reader, and a closed flag, in an
+%% Erlang process of its own — a `make_ref()` cannot be sent to, and an alias
+%% delivers only to its creator, while a `race` child reading its parent's
+%% source is an idiom in the corpus (§BM5).
+%% ---------------------------------------------------------------------------
+
+source_new() ->
+    {binding, fun(Answer) ->
+        Creator = self(),
+        Pid = spawn(fun() -> monitor(process, Creator), source_loop_entry() end),
+        Answer({succeed, {geng_source, Pid}}),
+        none
+    end}.
+
+%% Answers `[V]`, or `[]` once the source is closed and drained. A list and not
+%% a `Maybe`, so that nothing here names a Geng constructor (D254).
+source_next({geng_source, Pid}) ->
+    {binding, fun(Answer) ->
+        Ref = make_ref(),
+        Pid ! {next, Ref, Answer},
+        %% Cancelling a parked read is a handshake: the source may already have
+        %% answered this reader, whose kill would take the event with it, so
+        %% the source says which it was and puts a taken event back first.
+        fun() ->
+            Pid ! {unpark, Ref, self()},
+            receive {unparked, Ref} -> ok end
+        end
+    end}.
+
+source_close({geng_source, Pid}) ->
+    {binding, fun(Answer) -> Pid ! close, Answer({succeed, {}}), none end}.
+
+%% What an `erlang` extern is handed in place of the source itself: the two
+%% things an implementation may do to one, and not the source (F4).
+source_handle({geng_source, Pid} = S) ->
+    #{emit => fun(V) -> emit(S, V) end,
+      close => fun() -> Pid ! close, ok end}.
+
+%% Emitting into a closed source is a no-op rather than an error: an event that
+%% arrives while a program is shutting down is the ordinary case.
+emit({geng_source, Pid}, V) -> Pid ! {emit, V}, ok.
+
+source_loop_entry() -> source_loop(queue:new(), none, false, none).
+
+%% `Last` is the reader answered most recently and what it was given. Under
+%% structured concurrency a cancelled reader's unpark arrives before any other
+%% reader can ask, since whoever cancels it waits for it (D107), so one is
+%% enough.
+source_loop(Q, Parked, Closed, Last) ->
+    receive
+        {emit, _} when Closed ->
+            source_loop(Q, Parked, Closed, Last);
+        {emit, V} ->
+            case Parked of
+                none ->
+                    source_loop(queue:in(V, Q), none, false, Last);
+                {Ref, Answer} ->
+                    Answer({source_answer, self(), V}),
+                    source_loop(Q, none, false, {Ref, V})
+            end;
+        {next, Ref, Answer} ->
+            case queue:out(Q) of
+                {{value, V}, Q2} ->
+                    Answer({source_answer, self(), V}),
+                    source_loop(Q2, Parked, Closed, {Ref, V});
+                {empty, _} when Closed ->
+                    Answer({succeed, []}),
+                    source_loop(Q, Parked, Closed, Last);
+                {empty, _} ->
+                    source_loop(Q, {Ref, Answer}, Closed, Last)
+            end;
+        {unpark, Ref, From} ->
+            From ! {unparked, Ref},
+            case {Parked, Last} of
+                {{Ref, _}, _} -> source_loop(Q, none, Closed, Last);
+                {_, {Ref, V}} -> source_loop(queue:in_r(V, Q), Parked, Closed, none);
+                _ -> source_loop(Q, Parked, Closed, Last)
+            end;
+        %% D377 · an event handed to a reader that was killed before it read it.
+        %% A closed source still delivers it before answering `[]`, since it
+        %% was emitted before the close.
+        {push_front, V} ->
+            case Parked of
+                {Ref, Answer} ->
+                    Answer({source_answer, self(), V}),
+                    source_loop(Q, none, Closed, {Ref, V});
+                none ->
+                    source_loop(queue:in_r(V, Q), none, Closed, Last)
+            end;
+        close ->
+            case Parked of
+                {_, Answer} -> Answer({succeed, []});
+                none -> ok
+            end,
+            source_loop(Q, none, true, Last);
+        %% The creator is gone. A closed source it made has nothing left to
+        %% say; an open one may still be read by a fiber the creator handed it
+        %% to, and it stays until it is closed.
+        {'DOWN', _, process, _, _} when Closed ->
+            ok;
+        {'DOWN', _, process, _, _} ->
+            source_loop(Q, Parked, Closed, Last)
+    end.
+
+%% ---------------------------------------------------------------------------
+%% §E18.7 · `main`, and how a program ends
+%%
+%% | how | report | status |
+%% |---|---|---|
+%% | `main` completes | nothing | 0, or what `set_exit_code` set |
+%% | a crash, at any step | the error, on standard error | 1 |
+%% | `main` is waiting and nothing can answer it | — | D372: it hangs |
+%%
+%% The third row is the BEAM's divergence. Knowing that nothing can answer
+%% means knowing everything that can still emit, and on the BEAM that is every
+%% process in the node; node's event loop emptying is what tells JavaScript
+%% (D263). `accept/main-stalled-exit-status` is recorded against this (D372).
+%% ---------------------------------------------------------------------------
+
+%% Answers the exit status. The caller halts with it, and halts rather than
+%% returning, because the program ends when `main` does even if a host resource
+%% it opened would otherwise keep the node alive (D257, D72).
+run_main(Task) ->
+    %% D376 · the process hosting a tree traps exits, so a foreign process an
+    %% extern linked answers as a message the scheduler can classify rather
+    %% than as a signal that takes this process out from under it.
+    process_flag(trap_exit, true),
+    put(geng_status, 0),
+    try run(Task) of
+        {ok, _} -> get(geng_status);
+        {error, E} -> crashed(E)
+    catch
+        Class:Reason:Stack -> crashed({Class, Reason, Stack})
+    end.
+
+crashed(E) ->
+    io:put_chars(standard_error, [io_lib:format("~p", [E]), $\n]),
+    1.
+
+%% `Node.setExitCode`. It belongs to the scheduler's process, which is where
+%% `main` runs.
+set_exit_code(N) -> put(geng_status, N), ok.
+
+%% ---------------------------------------------------------------------------
+%% A tree run from Erlang (§BM4, §BM6, D368)
+%% ---------------------------------------------------------------------------
+
+%% Run a tree in an Erlang process of its own, linked to this one, and hand its
+%% outcome to `Report`. D376: this process's exit cancels it.
+spawn_tree(Task, Report) ->
+    Parent = self(),
+    spawn_link(fun() ->
+        process_flag(trap_exit, true),
+        Report(run(Task, Parent))
+    end).
+
+%% Cancel a tree and wait for it, release handlers included.
+kill_tree(Pid) ->
+    M = monitor(process, Pid),
+    KRef = make_ref(),
+    Pid ! {geng_kill, self(), KRef},
+    receive
+        {geng_killed, KRef} -> demonitor(M, [flush]), ok;
+        {'DOWN', M, _, _, _} -> ok
+    end.

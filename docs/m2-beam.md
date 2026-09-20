@@ -978,7 +978,7 @@ name what Core names. The one hazard is the 255-byte atom limit, which
 specialization can reach; prototype §3.1's truncate-and-hash is the answer and
 it wants a measurement before it is written.
 
-**The one thing the prototype decided and this project has not** is §3.7's
+**The one thing the prototype decided and this project had not** is §3.7's
 three tiers for top-level values: a compile-time constant becomes an Erlang
 literal, everything else a memoizing `f/0` over `persistent_term`, and an
 `Opt.Cycle` a thunk that raises rather than looping. Geng has
@@ -1096,11 +1096,20 @@ is a case that does not exist yet.
    which is what `gren make` does with `--output` and what the harness can run
    directly.*
 
+*Answered 2026-09-20: all five are the leanings, as D382–D386 (§BM18).*
+
 ### BM17.8 · The commits, in order
 
 Each leaves the ten gates green, and the first four add nothing to them.
 
-1. **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
+1. **The runtime module** (§BM12 step 3, §BM17.4). `geng_gt.erl` grown into
+   §E18 in full, with `gt_demo`'s rows as its tests and a harness script that
+   runs them. *This was written as the second commit and is the first: it is
+   the only piece that can be run today, and the extern shape below is
+   determined by it — what a `Source` handle is, what a cancel answers, and
+   what a timer returns are all the runtime's, and writing the externs first
+   would be guessing at them.*
+2. **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
    (§BM12 step 4). `core` has 10 `@extern` — `Console.write`/`writeErr`,
    `Time.now`/`here`/`every`/`cancel`/`getZoneName`, `Random.entropy`,
    `Process.sleep`, `Bytes.hostEndianness` — and 4 `@externPure`
@@ -1112,10 +1121,6 @@ Each leaves the ten gates green, and the first four add nothing to them.
    extern is its arguments. The evidence is D320's gate: a `beam` build of a
    `Console` program stops saying `TARGET REFUSED` and starts saying there is
    no backend.
-2. **The runtime module** (§BM12 step 3, §BM17.4). `geng_gt.erl` grown into
-   §E18 in full, in the package, with `gt_demo`'s rows as its tests and a
-   `harness/` runner for them. It has no backend to serve yet and is held to
-   the specification by itself.
 3. **The backend reads a stage directory and links.** §BM17.2's walk and
    `chooseExterns`, over `Geng.Core`, answering a report rather than Erlang:
    the roots, the reachable bindings, the externs, and what it cannot emit.
@@ -1135,5 +1140,136 @@ Each leaves the ten gates green, and the first four add nothing to them.
 
 `Task.parallel` (D373) is not in this list. It is `core`'s and portable, it is
 `concurrent` on JavaScript, and it is the one place D375 starts an Erlang
-process — so it wants the runtime of commit 2 and a target of commit 4, and it
+process — so it wants the runtime of commit 1 and a target of commit 4, and it
 lands between them or after.
+
+## BM18 · The decisions, 2026-09-20
+
+Gilbert's answers to §BM17.7, taken the day it was written. Every one is the
+leaning, so §BM17.7 stays as written and these are the record.
+
+**D382 · The BEAM backend is a Geng package in this repository**, with the
+program that drives it beside it, and it moves behind `geng make` when it
+compiles the corpus (§BM17.5). `packages/core-wire` is the precedent for
+compiler machinery living here — Core as a Geng value is no less the
+compiler's than a backend is — and `harness/core-pass/Main.geng` is the
+precedent for the program. The fork already takes `packages/stream` and
+`packages/url` as `[sources]` paths, so the move is one row in the fork's
+`geng.toml` and an import, not a relocation. Against it: the end state is
+`geng make --target=beam` in one process, and a backend in the fork's Geng
+front end would be there from the first day. It costs a `build_front_end.sh`
+run per edit, and it puts a path into geng-lang inside the checkout geng-lang
+vendors, which is a cycle in the checkouts if not in the build.
+
+**D383 · Top-level values: the literal tier now, the memoizing tier measured
+before it is written** (§BM17.3, `gren-beam/prototype.md` §3.7). A Geng
+top-level constant is a zero-arity Erlang function. One whose value is a
+compile-time constant becomes an Erlang literal, which the literal pool makes
+free; everything else is recomputed, until there is a measurement.
+`persistent_term:put` triggers a global scan, which the survey never measured,
+and `core`'s `Unicode.Tables` and `String.Ryu.Tables` are the values that
+decide whether it is worth one. The third tier, a cycle raising rather than
+looping, is `Module.defsRec` and is not optional.
+
+**D384 · A BEAM build writes `.beam` files and an escript.** `erlc` writes the
+modules into an output directory and the build writes an escript beside them
+that starts the program. The escript is what a user runs and what the harness
+runs; the directory is what OTP interop, a release and a `gen_server` host
+want, and neither is derivable from the other after the fact.
+
+**D385 · The 255-byte atom limit is measured before it is worked around**
+(§BM17.3). Specialization writes names like
+`String.$i$Appendable$String$append`, and an atom longer than 255 bytes is a
+compile error. `gren-beam/prototype.md` §3.1 truncates and hashes the middle
+segments; that is the answer if the corpus produces a name over the limit, and
+the corpus is asked first.
+
+**D386 · `-spec` emission comes after the corpus runs** (prototype §5.8). Core
+carries every node's type (C2), so the specs are nearly free — the arity is the
+graph's and never the arrow count, which is the prototype's rule and still
+right — and `dialyzer` is in this repository's devbox. It is a verification
+layer over a backend that works, not a part of making one work.
+
+## BM19 · As built
+
+§BM17 stays as written. This section records each of §BM17.8's commits as it
+lands.
+
+### BM19.1 · The runtime is a module, and a gate holds it to §E18
+
+`packages/beam/runtime/` is §BM17.8's first commit: `geng_rt.erl`, the
+scheduler every program the BEAM backend emits will call, and
+`geng_rt_rules.erl`, which holds it to `m1b-bracket.md` §E18 rule by rule.
+`harness/beam.py` is the gate and it is the twelfth.
+
+**What the module is.** `bench/beam-survey/geng_gt.erl`, the prototype §BM13
+measured, moved out of the bench and finished. It keeps that file's scheduler
+unchanged, because §BM13 measured *that* scheduler and §BM16 counted its lost
+events, and it adds what a prototype did not need:
+
+- the `task_` and `source_` primitives in `Core.Prim`'s own spelling, so that
+  the backend's emission for a `TaskOp` is a call with the primitive's name on
+  it: `task_succeed/1`, `task_fail/1`, `task_andThen/2`, `task_onError/2`,
+  `task_bracket/3`, `task_concurrent/1`, `task_race/2`, `task_map2/3`,
+  `task_spawn/1`, `task_kill/1`, `source_new/0`, `source_next/1`,
+  `source_close/1`. `task_race` takes the first task apart from the rest, as
+  `Task.race` does, so a race can never be given none (D110); `task_map2`
+  applies its function one argument at a time, which is what a Geng function
+  value is under C3;
+- D283's `task_spawn` and `task_kill`, which the survey had only as
+  `spawn_fiber` over Erlang processes. A spawn is a fiber of this scheduler,
+  answered at once, and a kill answers when the cancellation is *finished*,
+  which is what makes a release handler a guarantee;
+- §E18.7's endings: `run_main/1` answers an exit status, `set_exit_code/1` is
+  `Node.setExitCode`, and a crash is reported on standard error with status 1.
+  The third row, a stalled `main`, is D372 — it hangs, and nothing here
+  pretends otherwise;
+- the `Source` inlined rather than delegated to the survey's other prototype,
+  and `source_next` answering `[V]` or `[]` rather than a `Maybe`, which is
+  §E18.8's rule and D254's;
+- `source_handle/1`, what an `erlang` extern is handed in place of a source:
+  the `emit` and `close` it may call and not the source itself (F4);
+- D375's `call_blocking/1`, so that a `gen_server:call` inside a `Task` extern
+  does not stop every fiber in the tree.
+
+**One thing the prototype had wrong, found by writing the test.** D376 says
+the process hosting a tree traps exits, and `run_main` did not set the flag —
+the survey's `run_main` spawned a monitored child and read the exit reason off
+the `DOWN`. A foreign process linked by an extern then took the whole node's
+`main` out from under the scheduler rather than being classified. It is one
+line, and the row that found it is the one §BM13 lists as differing between
+the two mappings.
+
+**What is not changed, and why.** The scheduler's state is still in the
+process dictionary. §BM13 measured the cost — an `andThen` step is 0.37 µs
+here against 0.25 for the mapping that kept its state in a loop's arguments,
+and this gate measures 0.35 — and moving it needs the scopes to stop being
+bindings whose children run side-effecting continuations and become nodes the
+scheduler owns. That is a change to make when a program's profile asks for it,
+not inside the commit that moves the file. The process dictionary is per
+Erlang process by construction, which is exactly one scheduler, and `run/2`
+refuses a second in the same process.
+
+**The gate.** `harness/beam.py` is two claims. `erlc +warnings_as_errors` over
+three hand-written modules, which is meaningful precisely because nothing here
+is generated. And 26 rows, each naming the corpus case that pins the same rule
+on JavaScript — `source-fan-in`'s five, `prim-coverage`'s race child,
+`source-race-give-back` and D377's 2,000-iteration count of events lost
+(**nought**, as §BM16 measured), `bracket-release-on-failure`,
+`concurrent-cancel-waits`, `task-race`, `bracket-nested`,
+`task-cancel-stops`'s two halves, `main-exit-status`,
+`main-crash-exit-status`, D376's two exit rows, §BM9's busy fiber, and §BM4's
+`gen_server`. Three more rows measure rather than assert, because they are
+cost.
+
+It runs in **8 s** and has no compiler and no corpus in it: the runtime serves
+a backend that does not exist yet, so §E18 is the only thing there is to hold
+it to. When the backend runs the corpus, this gate keeps the half of the
+runtime no corpus program reaches — `Task.parallel`'s remote scheduler, the
+`gen_server` callback, and a foreign process crashing inside a scope.
+
+Erlang is this repository's own: `devbox.json` already pinned `erlang@27`, and
+`erl`, `erlc`, `escript` and `dialyzer` are in
+`.devbox/nix/profile/default/bin` at 27.2 / erts 15.2. Nothing outside the
+checkout is needed, and `bench/beam-survey`'s `~/prj/gren-beam` incantation was
+the survey's alone.

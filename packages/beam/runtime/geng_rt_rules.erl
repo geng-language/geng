@@ -1,0 +1,490 @@
+%% `geng_rt` held to `m1b-bracket.md` §E18, rule by rule.
+%%
+%% This is `bench/beam-survey/gt_demo.erl` turned from a demonstration into a
+%% test: every row that printed a value now states the value it must have, and
+%% names the corpus case that pins the rule on the JavaScript side. A row whose
+%% answer is not the one written here fails the run, which is how the runtime
+%% stays §E18's implementation rather than a program that once behaved like it.
+%%
+%% `harness/beam.py` compiles and runs this. `main/0` halts 0 when every row
+%% holds and 1 otherwise.
+%%
+%% Three rows measure instead of asserting, and say so: they are cost, and
+%% §BM13 is where the numbers belong.
+
+-module(geng_rt_rules).
+-export([main/0, foreign_crasher/0]).
+
+-import(geng_rt, [task_succeed/1, task_fail/1, task_andThen/2, task_onError/2,
+                  task_bracket/3, task_concurrent/1, task_race/2, run/1]).
+
+%% ---- the little framework ---------------------------------------------------
+
+-define(ROWS, geng_rt_rules_rows).
+
+start() -> put(?ROWS, {0, 0}), ok.
+
+%% A row: what it is, what it must answer, and what answering it is.
+row(Name, Expected, Fun) ->
+    Got = (catch Fun()),
+    {Ok, Bad} = get(?ROWS),
+    case Got of
+        Expected ->
+            put(?ROWS, {Ok + 1, Bad}),
+            io:format("ok   ~s~n", [Name]);
+        _ ->
+            put(?ROWS, {Ok, Bad + 1}),
+            io:format("FAIL ~s~n     wanted ~p~n     got    ~p~n", [Name, Expected, Got])
+    end.
+
+%% A row whose answer is a time or a rate, which is measured and not asserted.
+measured(Name, Fun) ->
+    io:format("     ~s: ~p~n", [Name, (catch Fun())]).
+
+%% ---- helpers ------------------------------------------------------------------
+
+then(T1, T2) -> task_andThen(fun(_) -> T2 end, T1).
+map(F, T) -> task_andThen(fun(V) -> task_succeed(F(V)) end, T).
+race(Ts) -> task_race(hd(Ts), tl(Ts)).
+sleep(Ms) ->
+    geng_rt:binding(fun(Answer) ->
+        Timer = spawn(fun() -> receive cancel -> ok after Ms -> Answer(task_succeed({})) end end),
+        fun() -> Timer ! cancel end
+    end).
+
+%% A log the tasks append to, so the order of release handlers is visible. It
+%% is a mailbox rather than a variable because the writers are Geng tasks.
+logger() -> Self = self(), fun(Line) -> Self ! {log, Line} end.
+log_task(L, Line) ->
+    geng_rt:binding(fun(Answer) -> L(Line), Answer(task_succeed({})), none end).
+log_read() -> log_read([]).
+log_read(Acc) ->
+    receive {log, X} -> log_read([X | Acc]) after 50 -> lists:reverse(Acc) end.
+
+%% ---- §E18.8 · `Source` (corpus: source-fan-in, prim-coverage) -----------------
+
+%% An extern runs in the calling Geng process: `burst` emits from there, `later`
+%% from a foreign process, `after_close` is an implementation's own close.
+burst(S, Label, N) ->
+    geng_rt:binding(fun(A) ->
+        [geng_rt:emit(S, Label ++ integer_to_list(I)) || I <- lists:seq(0, N - 1)],
+        A(task_succeed({})),
+        none
+    end).
+
+later(S, V) ->
+    geng_rt:binding(fun(A) ->
+        spawn(fun() -> timer:sleep(1), geng_rt:emit(S, V) end),
+        A(task_succeed({})),
+        none
+    end).
+
+%% The two things an implementation may do to a source, through the handle F4
+%% hands it, and not through the source itself.
+after_close(S) ->
+    geng_rt:binding(fun(A) ->
+        #{emit := Emit, close := Close} = geng_rt:source_handle(S),
+        Close(),
+        Emit("ignored"),
+        A(task_succeed({})),
+        none
+    end).
+
+drain(S, Acc) ->
+    task_andThen(fun([]) -> task_succeed(lists:reverse(Acc));
+                    ([V]) -> drain(S, [V | Acc])
+                 end,
+                 geng_rt:source_next(S)).
+
+with_source(Use) ->
+    task_andThen(fun(S) -> task_bracket(task_succeed(S), fun geng_rt:source_close/1, Use) end,
+                 geng_rt:source_new()).
+
+source_rows() ->
+    row("fan-in: two implementations, one reader, arrival order",
+        {ok, ["a0", "a1", "b0", "b1"]},
+        fun() ->
+            run(with_source(fun(S) ->
+                then(burst(S, "a", 2),
+                     then(burst(S, "b", 2),
+                          then(geng_rt:source_close(S), drain(S, []))))
+            end))
+        end),
+
+    row("a reader parked before the event exists is woken",
+        {ok, ["woken"]},
+        fun() ->
+            run(with_source(fun(S) -> then(later(S, "woken"), geng_rt:source_next(S)) end))
+        end),
+
+    row("next after close and drain answers []",
+        {ok, []},
+        fun() ->
+            run(with_source(fun(S) ->
+                then(burst(S, "x", 1),
+                     then(geng_rt:source_close(S),
+                          then(geng_rt:source_next(S), geng_rt:source_next(S))))
+            end))
+        end),
+
+    row("close is idempotent",
+        {ok, []},
+        fun() ->
+            run(with_source(fun(S) ->
+                then(geng_rt:source_close(S),
+                     then(geng_rt:source_close(S), geng_rt:source_next(S)))
+            end))
+        end),
+
+    row("an event emitted after close is dropped",
+        {ok, []},
+        fun() -> run(with_source(fun(S) -> then(after_close(S), geng_rt:source_next(S)) end)) end),
+
+    %% prim-coverage's row: the read is a race child, not the creator
+    row("a Source read inside a race child (prim-coverage)",
+        {ok, ["y0"]},
+        fun() ->
+            run(with_source(fun(S) ->
+                then(burst(S, "y", 1),
+                     race([geng_rt:source_next(S),
+                           then(sleep(100), task_succeed(nothing_arrived))]))
+            end))
+        end),
+
+    %% D377, source-race-give-back: the deadline wins and the cancelled reader
+    %% must not have taken the event with it.
+    row("next with a deadline that passes, then the next event",
+        {ok, {deadline, ["late0"]}},
+        fun() ->
+            run(with_source(fun(S) ->
+                task_andThen(
+                    fun(First) ->
+                        then(burst(S, "late", 1),
+                             map(fun(Second) -> {First, Second} end, geng_rt:source_next(S)))
+                    end,
+                    task_onError(fun(E) -> task_succeed(E) end,
+                                 race([geng_rt:source_next(S),
+                                       then(sleep(10), task_fail(deadline))])))
+            end))
+        end),
+
+    lost_events().
+
+%% D377 · a deadline racing an emit, 2,000 times. The event arrives exactly
+%% once — in the race, or in the drain after it — and never nowhere. §BM16's
+%% table is where the split between the two belongs; what is a rule is the
+%% first number being nought.
+lost_events() ->
+    N = 2000,
+    {Lost, InRace, After} =
+        lists:foldl(fun({A, B, C}, {X, Y, Z}) -> {A + X, B + Y, C + Z} end,
+                    {0, 0, 0},
+                    [lost_once(I) || I <- lists:seq(1, N)]),
+    row("a deadline racing an emit, 2,000 times: events lost", 0, fun() -> Lost end),
+    io:format("     read in the race / after it: ~p~n", [{InRace, After}]).
+
+lost_once(I) ->
+    {ok, R} =
+        run(with_source(fun(S) ->
+            Emit = geng_rt:binding(fun(A) ->
+                spawn(fun() -> busy((I rem 100) * 4), geng_rt:emit(S, ev) end),
+                A(task_succeed({})),
+                none
+            end),
+            %% The deadline is spread over the same range, independently, so
+            %% that both orders happen whatever the scheduler's setup costs.
+            Deadline = geng_rt:binding(fun(A) ->
+                spawn(fun() -> busy(((I * 37) rem 100) * 4), A(task_fail(deadline)) end),
+                none
+            end),
+            then(Emit,
+                 task_andThen(
+                     fun(Raced) ->
+                         then(sleep(2),
+                              then(geng_rt:source_close(S),
+                                   map(fun(Rest) -> {Raced, Rest} end, drain(S, []))))
+                     end,
+                     task_onError(fun(_) -> task_succeed(timed_out) end,
+                                  race([geng_rt:source_next(S), Deadline]))))
+        end)),
+    case R of
+        {[ev], []} -> {0, 1, 0};
+        {timed_out, [ev]} -> {0, 0, 1};
+        {timed_out, []} -> {1, 0, 0}
+    end.
+
+busy(0) -> ok;
+busy(N) -> _ = lists:seq(1, 200), busy(N - 1).
+
+%% ---- §E18.2, §E18.5, §E18.6 · bracket and the scopes --------------------------
+
+hold(L, Name) ->
+    task_bracket(task_succeed(Name),
+                 fun(N) -> log_task(L, {released, N}) end,
+                 fun(_) -> then(sleep(1000), task_succeed(late)) end).
+
+scope_rows() ->
+    L = logger(),
+
+    %% bracket-release-on-failure: the release runs and the body's error
+    %% survives it.
+    row("bracket, body fails: the outcome and the log",
+        {{error, body_failed}, [{released, r}]},
+        fun() ->
+            R = run(task_bracket(task_succeed(r),
+                                 fun(R0) -> log_task(L, {released, R0}) end,
+                                 fun(_) -> task_fail(body_failed) end)),
+            {R, log_read()}
+        end),
+
+    %% concurrent-cancel-waits: the failing child cancels its siblings, and
+    %% their releases have finished before the scope answers.
+    row("concurrent, one child fails: the siblings release before it answers",
+        {{error, boom}, [{released, a}, {released, b}, {scope_answered, boom}]},
+        fun() ->
+            R = run(task_onError(fun(E) -> then(log_task(L, {scope_answered, E}), task_fail(E)) end,
+                                 task_concurrent([hold(L, a),
+                                                  then(sleep(10), task_fail(boom)),
+                                                  hold(L, b)]))),
+            {R, log_read()}
+        end),
+
+    %% task-race: the first to settle wins, a failure included.
+    row("race, the failure settles first",
+        {error, fast},
+        fun() ->
+            run(race([then(sleep(50), task_succeed(slow)), then(sleep(10), task_fail(fast))]))
+        end),
+
+    %% bracket-nested: a race cancels a concurrent, whose children release
+    %% before the race answers, innermost first within each child.
+    row("race cancels a concurrent of two brackets: innermost first",
+        {{error, timeout},
+         [{released, {inner, 1}}, {released, {outer, 1}},
+          {released, {inner, 2}}, {released, {outer, 2}},
+          race_answered]},
+        fun() ->
+            Nest = fun(N) ->
+                task_bracket(task_succeed({outer, N}),
+                             fun(X) -> log_task(L, {released, X}) end,
+                             fun(_) -> hold(L, {inner, N}) end)
+            end,
+            R = run(task_onError(fun(E) -> then(log_task(L, race_answered), task_fail(E)) end,
+                                 race([task_concurrent([Nest(1), Nest(2)]),
+                                       then(sleep(20), task_fail(timeout))]))),
+            {R, log_read()}
+        end),
+
+    %% concurrent [] is SUCCEED [] without a scope (§E18.6).
+    row("concurrent of nothing", {ok, []}, fun() -> run(task_concurrent([])) end),
+
+    %% map2 is concurrent of two and then the function, and the function is a
+    %% Geng value, applied one argument at a time (C3).
+    row("map2 of two succeeds",
+        {ok, {1, 2}},
+        fun() ->
+            run(geng_rt:task_map2(fun(A) -> fun(B) -> {A, B} end end,
+                                  task_succeed(1),
+                                  task_succeed(2)))
+        end).
+
+%% ---- D283 · task_spawn and task_kill ------------------------------------------
+
+process_rows() ->
+    L = logger(),
+
+    %% task-cancel-stops: a kill answers when the cancellation is finished, so
+    %% the fiber's release has run before `kill` does.
+    row("kill a spawned fiber: its release ran before kill answered",
+        {ok, [{released, held}]},
+        fun() ->
+            R = run(task_andThen(fun(Gid) ->
+                                     then(sleep(5),
+                                          map(fun(_) -> log_read() end, geng_rt:task_kill(Gid)))
+                                 end,
+                                 geng_rt:task_spawn(hold(L, held)))),
+            R
+        end),
+
+    %% D286: an answer that arrives after a kill is dropped rather than
+    %% stepping a process that is gone.
+    row("a wait answered after its process was killed is dropped",
+        {ok, killed},
+        fun() ->
+            Slow = geng_rt:binding(fun(A) ->
+                spawn(fun() -> timer:sleep(20), A(task_succeed(too_late)) end),
+                none
+            end),
+            run(task_andThen(fun(Gid) ->
+                                 then(sleep(5), map(fun(_) -> killed end, geng_rt:task_kill(Gid)))
+                             end,
+                             geng_rt:task_spawn(Slow)))
+        end).
+
+%% ---- §E18.7 · `main`, and how a program ends ----------------------------------
+
+main_rows() ->
+    %% main-exit-status: a `main` that completes ends the program with 0.
+    row("main completes: status 0", 0, fun() -> in_process(fun() -> geng_rt:run_main(task_succeed({})) end) end),
+
+    %% Node.setExitCode, read at the end rather than when it was set.
+    row("main completes after setExitCode 3: status 3",
+        3,
+        fun() ->
+            in_process(fun() ->
+                geng_rt:run_main(geng_rt:binding(fun(A) ->
+                    geng_rt:set_exit_code(3),
+                    A(task_succeed({})),
+                    none
+                end))
+            end)
+        end),
+
+    %% main-crash-exit-status: the error goes to standard error and the status
+    %% is 1. The report below this line is the row working, not a failure.
+    io:format("     (the next line is the crash report main-crash-exit-status wants)~n"),
+    row("main fails: status 1", 1, fun() -> in_process(fun() -> geng_rt:run_main(task_fail(boom)) end) end).
+
+%% A scheduler belongs to an Erlang process, and `run_main` sets one up, so
+%% each of these rows needs a process of its own.
+in_process(Fun) ->
+    Self = self(),
+    Ref = make_ref(),
+    spawn(fun() -> Self ! {Ref, Fun()} end),
+    receive {Ref, R} -> R after 5000 -> timeout end.
+
+%% ---- D376 · exit signals, per hosting process ---------------------------------
+
+foreign_crasher() -> receive go -> exit(boom) end.
+
+%% An extern that starts a linked foreign process and returns at once.
+start_linked_crasher(DelayMs) ->
+    geng_rt:binding(fun(A) ->
+        F = spawn_link(?MODULE, foreign_crasher, []),
+        erlang:send_after(DelayMs, F, go),
+        A(task_succeed(F)),
+        none
+    end).
+
+exit_rows() ->
+    L = logger(),
+
+    %% A foreign process an extern linked crashes. It ends the hosting process
+    %% with that reason and takes the tree unreleased, as a crash does on
+    %% JavaScript — so the sibling's release does *not* run, and that is the
+    %% rule rather than a defect (D376, and §BM13's first differing row).
+    row("a linked foreign process crashes: status 1, and no release ran",
+        {1, []},
+        fun() ->
+            Status = in_process(fun() ->
+                geng_rt:run_main(task_concurrent(
+                    [then(start_linked_crasher(10), sleep(1000)),
+                     task_bracket(task_succeed(sibling),
+                                  fun(N) -> log_task(L, {released, N}) end,
+                                  fun(_) -> sleep(1000) end)]))
+            end),
+            {Status, log_read()}
+        end),
+
+    %% An OTP-style shutdown: the process that owns a tree exits. The hosting
+    %% process traps exits, so it is a cancellation and the release runs.
+    row("the owner of a tree shuts down: the tree is cancelled",
+        [{released, held}],
+        fun() ->
+            spawn(fun() ->
+                _ = geng_rt:spawn_tree(hold(L, held), fun(_) -> ok end),
+                timer:sleep(20),
+                exit(shutdown)
+            end),
+            log_read()
+        end),
+
+    %% §BM9: a fiber computing in pure code takes its kill at its next wait, so
+    %% a race waits for it and the busy fiber wins. This is JavaScript's
+    %% behaviour too, and it is why D375's scheduler has no preemption.
+    row("race against a fiber busy in pure code: the busy fiber wins",
+        {ok, {}},
+        fun() ->
+            Busy = geng_rt:binding(fun(A) -> A(task_succeed(spin(40000000))), none end),
+            run(race([task_andThen(fun(_) -> sleep(1) end, Busy),
+                      then(sleep(5), task_fail(timeout))]))
+        end).
+
+spin(0) -> done;
+spin(N) -> spin(N - 1).
+
+%% ---- §BM4 · a gen_server whose callbacks are Geng ------------------------------
+
+genserver_rows() ->
+    %% handle_call is a Geng function Request -> State -> Task x {Reply, State}.
+    %% It uses `concurrent` and so needs a scheduler, and the scheduler it gets
+    %% is `geng_rt:run` in the gen_server's own process.
+    HandleCall =
+        fun({add, N}, Count) ->
+                map(fun([A, B]) -> {A + B, Count + A + B} end,
+                    task_concurrent([then(sleep(5), task_succeed(N)), task_succeed(N)]));
+           (explode, _) ->
+                task_fail(refused)
+        end,
+    {ok, Pid} = gen_server:start(geng_rt_server, {HandleCall, 0}, []),
+    row("gen_server:call, a Geng callback running concurrent", 6,
+        fun() -> gen_server:call(Pid, {add, 3}) end),
+    row("  and again, the state carried", 8, fun() -> gen_server:call(Pid, {add, 4}) end),
+    M = monitor(process, Pid),
+    row("a callback's Task fails: the call exits",
+        {caller_exit, {geng_failed, refused}},
+        fun() -> try gen_server:call(Pid, explode) catch exit:E -> {caller_exit, element(1, E)} end end),
+    row("  and the server stops with the Geng error",
+        {geng_failed, refused},
+        fun() -> receive {'DOWN', M, _, _, Why} -> Why after 1000 -> no_down end end).
+
+%% ---- cost, measured (§BM13) -----------------------------------------------------
+
+cost_rows() ->
+    N = 1000000,
+    measured("andThen steps per microsecond",
+             fun() ->
+                 {T, {ok, N}} = timer:tc(fun() -> run(steps(N)) end),
+                 round(N / T * 100) / 100
+             end),
+    measured("concurrent of 10,000 trivial children, us per child",
+             fun() ->
+                 K = 10000,
+                 {T, {ok, L}} = timer:tc(fun() ->
+                     run(task_concurrent([task_succeed(I) || I <- lists:seq(1, K)]))
+                 end),
+                 K = length(L),
+                 round(T / K * 100) / 100
+             end),
+    measured("map2 of two succeeds, us per call",
+             fun() ->
+                 M = 10000,
+                 {T, _} = timer:tc(fun() ->
+                     [run(task_concurrent([task_succeed(1), task_succeed(2)]))
+                      || _ <- lists:seq(1, M)]
+                 end),
+                 round(T / M * 100) / 100
+             end).
+
+%% A chain of N andThen steps, as `Task.sequence` of N succeeds would build.
+steps(N) -> steps(N, task_succeed(0)).
+steps(0, T) -> T;
+steps(N, T) -> steps(N - 1, task_andThen(fun(X) -> task_succeed(X + 1) end, T)).
+
+%% ---- the run --------------------------------------------------------------------
+
+main() ->
+    io:format("geng_rt against m1b-bracket.md §E18, on OTP ~s~n",
+              [erlang:system_info(otp_release)]),
+    start(),
+    process_flag(trap_exit, true),
+    source_rows(),
+    scope_rows(),
+    process_rows(),
+    main_rows(),
+    exit_rows(),
+    genserver_rows(),
+    cost_rows(),
+    {Ok, Bad} = get(?ROWS),
+    io:format("~n~p rows: ~p held, ~p failed~n", [Ok + Bad, Ok, Bad]),
+    halt(case Bad of 0 -> 0; _ -> 1 end).
