@@ -22,6 +22,12 @@ from a demonstration into a test -- every row states the answer it must have,
 and names the corpus case that pins the same rule on JavaScript. It halts
 non-zero on a row that does not hold.
 
+`harness/beam-prim-diff` is the other half of the primitive table's claim, and
+the half no one can read: `gen.js` runs the JavaScript the JS backend emits for
+each primitive over a list of edge values and prints the answers, and
+`check.erl` puts the same rows through `geng_prim`. The rules state the edges
+in a form a reader can check by eye; this states every one of them.
+
 `geng_core_ext_rules` does the same for `core`'s ten `erlang` extern rows,
 whose implementations live in the `core` checkout under `src/Ext/` (`ffi.md`
 F1). An extern never names the runtime, so these are testable with no
@@ -93,6 +99,11 @@ DEVBOX_BIN = REPO / ".devbox" / "nix" / "profile" / "default" / "bin"
 
 # Each module whose `main/0` runs a set of rows and halts with the verdict.
 RULES = ("geng_rt_rules", "geng_prim_rules", "geng_core_ext_rules")
+
+# The other half of the primitive table's claim (§BM19.5): every primitive of
+# a group at every combination of a list of edge values, against the
+# JavaScript the JS backend emits for the same primitive.
+PRIM_DIFF = HERE / "beam-prim-diff"
 
 # What `geng_core_ext_rules:console/0` writes, byte for byte: a combining
 # mark, a two-byte character, an astral-plane one, and a NUL. A Geng `String`
@@ -188,6 +199,48 @@ def run_console(verbose: bool) -> int:
     if verbose:
         sys.stdout.write(proc.stderr.decode("utf-8", "replace"))
     return 1
+
+
+def run_prim_diff(verbose: bool) -> int:
+    """`geng_prim` against the JavaScript, primitive by primitive (§BM19.5).
+
+    `gen.js` prints the table and `check.erl` reads it: nothing is committed
+    between the two, so a change to `Generate/CoreJS/Prim.hs` that the
+    transcription has not followed is a disagreement rather than a golden
+    nobody re-blessed. `harness/beam-prim-diff/README.md` says what that buys
+    and what it cannot catch.
+    """
+    table = WORK / "prim-diff.tsv"
+    gen = subprocess.run(
+        [tool("node"), str(PRIM_DIFF / "gen.js")], capture_output=True, text=True, timeout=300
+    )
+    if gen.returncode != 0:
+        sys.stdout.write(gen.stderr)
+        print("FAIL beam-prim-diff: node would not run gen.js")
+        return 1
+    table.write_text(gen.stdout)
+    check = subprocess.run(
+        [tool("erlc"), *ERLC, "-o", str(WORK), str(PRIM_DIFF / "check.erl")],
+        capture_output=True,
+        text=True,
+    )
+    if check.returncode != 0:
+        sys.stdout.write(check.stdout + check.stderr)
+        return 1
+    proc = subprocess.run(
+        [tool("erl"), "-noshell", "-pa", str(WORK), "-run", "check", "main", str(table)],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    out = proc.stdout + proc.stderr
+    if verbose or proc.returncode != 0:
+        sys.stdout.write(out)
+    else:
+        for line in out.splitlines():
+            if " rows over " in line:
+                print(f"beam-prim-diff: {line}")
+    return proc.returncode
 
 
 # ---------------------------------------------------------------------------
@@ -455,6 +508,7 @@ def main() -> int:
     for module in RULES:
         code |= run_rules(module, args.verbose)
     code |= run_console(args.verbose)
+    code |= run_prim_diff(args.verbose)
     if not args.no_link:
         code |= run_link(args.jobs, args.filter, args.verbose)
     print("the BEAM runtime, core's erlang rows and the link hold" if code == 0 else "they do not hold")

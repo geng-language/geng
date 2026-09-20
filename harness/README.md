@@ -378,6 +378,16 @@ is the *edge*: where a 32-bit add wraps, which way a truncating divide rounds
 a negative, what a zero-fill right shift does to one, that `arr_get` is
 0-based. A corpus program reaches those by accident if at all.
 
+**`harness/beam-prim-diff` is the other half of that claim**, and it is the
+half no one can read (`m2-beam.md` §BM19.5). `gen.js` is the JavaScript
+`Generate/CoreJS/Prim.hs` emits for each primitive, transcribed one line per
+primitive and run over lists of boundary values; `check.erl` puts the same
+rows through `geng_prim`. Nothing is committed between them, so a change to
+`CoreJS/Prim.hs` the transcription has not followed is a disagreement rather
+than a golden nobody re-blessed. What it cannot catch is a primitive both
+backends get wrong, which is `accept/prim-coverage`'s job through `run.py`.
+`harness/wire-codec` is the same shape of claim.
+
 The rules alone are 9 s and have no compiler in them. `run.py`'s `geng-beam`
 target runs the corpus; these keep the half of the runtime no corpus program
 reaches — `Task.parallel`'s remote scheduler, a `gen_server` whose callback is

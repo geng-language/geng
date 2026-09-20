@@ -1615,3 +1615,77 @@ and **1,488 case-runs** where seven targets were 1,302 — 1,196 pass, 33
 diverges, 259 skip, and the 33 diverges are the same 33. The eleven together
 are **2,328 s** where §BM19.3 measured 2,067. `beam` grew the prim-table check
 and is 871 s.
+
+### BM19.5 · `IntOp`: the four widths, and a second half to the prim gate
+
+§BM17.8's fifth commit is the primitives by group, and this is the first
+group: all 59 of `IntOp` — `i32`, `i64`, `u32`, `u64` and D345's `i32_clz` —
+where `accept/console-write` had reached six.
+
+**The whole group is the coercion, applied where the operation can leave the
+range.** An Erlang integer is arbitrary precision, so `wrap32`, `wrap64`,
+`mask32` and `mask64` are `| 0`, `BigInt.asIntN(64, …)`, `>>> 0` and
+`BigInt.asUintN(64, …)` written out, and every line is the machine operation
+with one of the four around it or with nothing. Three places are worth naming
+because they are where a hand-written port goes wrong:
+
+- **`i32_mul` needs no `Math.imul`.** JavaScript does, because a product of two
+  32-bit values can pass 2^53 and a double has lost the low bits `| 0` would
+  have kept — which is `core`'s own `Random` bug (§I12.5). An Erlang product is
+  exact, so `wrap32(A * B)` is the whole of it. The rules row is
+  `123456789 * 987654321`, where `Math.imul` answers -67153019 and the naive
+  `(a * b) | 0` answers -67153024.
+- **The bitwise operations need the mask at the *unsigned* widths and not at
+  the signed ones**, which is the mirror image of JavaScript, where only `>>>`
+  needed one. Erlang's `band`, `bor`, `bxor` and `bnot` work on an infinite
+  sign extension, so two in-range signed operands give an in-range answer;
+  `bnot 0` is -1, which is not a `UInt32`.
+- **`i64_ushr` is the conversion pair.** BigInt has no `>>>` — an
+  arbitrary-precision integer has no top bit to shift into — so the JS backend
+  reads the value unsigned, shifts arithmetically and wraps back, and so does
+  this. That is the same expression `i64_as_u64` and `u64_as_i64` name.
+
+**The gate grew a second half, and it is the half nobody can read.**
+`geng_prim_rules` is 83 rows now where it was 35, and every one of them is an
+edge someone should be able to check by eye — that `-7 div 2` is `-3`, that the
+minimum negates to itself, that `bnot 0` masks to 4294967295. But 59
+primitives have more edges than a reader will sit through, and the interesting
+ones are combinations. So `harness/beam-prim-diff` is the exhaustive half:
+`gen.js` is the JavaScript `Generate/CoreJS/Prim.hs` emits for each primitive,
+transcribed one line per primitive, run over lists of boundary values, printing
+`name <TAB> args <TAB> result`; `check.erl` puts the same rows through
+`geng_prim` and compares. **23,564 rows over all 59, and none disagreed**, in
+0.26 s. Nothing is committed between the two programs, so a change to
+`CoreJS/Prim.hs` the transcription has not followed is a disagreement rather
+than a golden nobody re-blessed. What it cannot catch is a primitive both
+backends get wrong, and `accept/prim-coverage` through `run.py` is what catches
+that — which is why this is *beside* the corpus and not instead of it.
+`harness/wire-codec` is the same shape of claim.
+
+It found nothing in `geng_prim`. It was written because 53 primitives arriving
+at once is exactly where a transposed operand or a missing mask hides, and 0
+of 23,564 is the measurement that says one did not.
+
+**What the corpus says.**
+
+| | after §BM19.4 | after this |
+|---|---:|---:|
+| `accept` cases passing | 1 | 1 |
+| skipped for a JavaScript-only feature | 25 | 25 |
+| skipped because the backend has no Erlang yet | 105 | **105** |
+| distinct primitives those cases want | 151 | **99** |
+| binding refusals across them | 2,986 | **1,952** |
+
+A third of the refusals are gone and not one case moved, which is what a first
+group looks like: a case wants every primitive it wants. `unicode-version` is
+down to `char_to_i32`, `str_char_at` and `str_end`; `time-past-2-to-the-31` to
+`f64_div`, `f64_floor` and `f64_isnan`. The two groups behind those are the
+next two commits.
+
+**The eight codes with no function.** `Geng.Beam.Prim`'s list is shorter than
+`Geng.Core.Prim.names` by the eight `Canonicalize.Prim` gives no type —
+`str_to_codepoints`, `str_index_of`, `bytes_append`, `bytes_cmp`,
+`bytes_to_array`, `bytes_from_array`, `task_finally` and `debug_log`. No `core`
+declares one, so no program can reach one, and `geng_prim` has no function for
+a primitive that cannot be called. 179 codes, 171 live, and the list is grown
+to 171 by the commits after this one.

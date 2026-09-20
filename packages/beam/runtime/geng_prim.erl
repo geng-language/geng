@@ -33,9 +33,21 @@
 -module(geng_prim).
 -compile([no_auto_import]).
 
-%% IntOp I32 -- what `accept/console-write` reaches. The other 58 rows of the
-%% group are §BM17.8's fifth commit.
--export([i32_add/2, i32_div/2, i32_eq/2, i32_lt/2, i32_and/2, i32_ushr/2]).
+%% IntOp, all 59 of it: the four widths, and `i32_clz` which D345 appended.
+%% `u32` and `u64` have no `shr`, because A11 binds both right shifts on an
+%% unsigned type to `ushr` and `Core.Prim.allPrims` has no code for one.
+-export([i32_add/2, i32_sub/2, i32_mul/2, i32_neg/1, i32_div/2, i32_rem/2,
+         i32_eq/2, i32_lt/2, i32_and/2, i32_or/2, i32_xor/2, i32_not/1,
+         i32_shl/2, i32_shr/2, i32_ushr/2, i32_clz/1]).
+-export([i64_add/2, i64_sub/2, i64_mul/2, i64_neg/1, i64_div/2, i64_rem/2,
+         i64_eq/2, i64_lt/2, i64_and/2, i64_or/2, i64_xor/2, i64_not/1,
+         i64_shl/2, i64_shr/2, i64_ushr/2]).
+-export([u32_add/2, u32_sub/2, u32_mul/2, u32_neg/1, u32_div/2, u32_rem/2,
+         u32_eq/2, u32_lt/2, u32_and/2, u32_or/2, u32_xor/2, u32_not/1,
+         u32_shl/2, u32_ushr/2]).
+-export([u64_add/2, u64_sub/2, u64_mul/2, u64_neg/1, u64_div/2, u64_rem/2,
+         u64_eq/2, u64_lt/2, u64_and/2, u64_or/2, u64_xor/2, u64_not/1,
+         u64_shl/2, u64_ushr/2]).
 
 %% StrOp, ArrOp.
 -export([str_append/2, arr_length/1, arr_get/2, arr_slice/3, arr_append/2]).
@@ -45,20 +57,64 @@
 
 -define(WIDTH32, 16#100000000).
 -define(SIGN32, 16#80000000).
+-define(WIDTH64, 16#10000000000000000).
+-define(SIGN64, 16#8000000000000000).
 
-%% -- IntOp I32 ---------------------------------------------------------------
+%% -- IntOp -------------------------------------------------------------------
 %%
 %% A6: arithmetic wraps. Erlang integers are arbitrary precision, so every
-%% result is brought back into two's-complement 32 bits by hand, which is what
-%% JavaScript's `| 0` does for the same primitives.
+%% result that can leave the width is brought back into two's complement by
+%% hand, which is what JavaScript's `| 0` does at `Int` and what
+%% `BigInt.asIntN(64, x)` does at `Int64`. The unsigned widths are the same
+%% instruction read the other way -- `>>> 0` and `BigInt.asUintN` -- and here
+%% they are a mask, because a non-negative value in range is its own two's
+%% complement.
+%%
+%% **The wrap is applied where the operation can leave the range and nowhere
+%% else**, with one exception that is deliberate: the bitwise operations at a
+%% signed width cannot leave it, because Erlang's `band`, `bor`, `bxor` and
+%% `bnot` work on an infinite sign extension and two in-range operands give an
+%% in-range answer, and they are wrapped anyway so that what the line claims is
+%% the type's and not the argument's.
+%%
+%% **A shift count is an `Int` at every width** (A5), in `[0, width)` by A4's
+%% clamping, which `core` does in Geng. So `bsl` and `bsr` are the operation
+%% with no guard, and `bsl` at a signed width needs the wrap because Erlang
+%% grows the integer where the type would drop the bits.
+%%
+%% **Division and remainder truncate toward zero** on both runtimes: Erlang's
+%% `div` and `rem` do, as JavaScript's `(a / b) | 0` and `%` do. Only the zero
+%% divisor differs -- `badarith` against `Infinity` -- and A3 makes that
+%% `core`'s, so it never arrives.
+
+%% -- IntOp I32 --
 
 i32_add(A, B) -> wrap32(A + B).
+
+i32_sub(A, B) -> wrap32(A - B).
+
+%% Not `Math.imul`'s problem here: an Erlang integer product is exact, so the
+%% wrap is the whole of it. JavaScript needs `Math.imul` because a product of
+%% two 32-bit values can pass 2^53, past which the double has already lost the
+%% low bits that `| 0` would have kept (§I12.5).
+i32_mul(A, B) -> wrap32(A * B).
+
+%% A6's one overflowing negation: `-(-2147483648)` is 2147483648 and wraps back
+%% to where it started, which is what `Int.negate` answers and why `Int.abs` is
+%% not total.
+i32_neg(A) -> wrap32(-A).
 
 %% Truncating divide with a non-zero divisor as a precondition. Erlang's `div`
 %% truncates toward zero, as JavaScript's `(a / b) | 0` does, so only the
 %% zero case differs and Geng's `//` has already handled it (A3). The wrap is
 %% not decoration: `-2147483648 div -1` is 2147483648 and does not fit.
 i32_div(A, B) -> wrap32(A div B).
+
+%% `rem` takes the dividend's sign, as JavaScript's `%` does (A11), and no
+%% remainder of two in-range values leaves the range -- `-2147483648 rem -1` is
+%% 0. JavaScript wraps that one because `%` answers `-0` for it and `-0` is not
+%% an `Int`; Erlang has no negative zero integer, so there is nothing to undo.
+i32_rem(A, B) -> A rem B.
 
 i32_eq(A, B) -> A =:= B.
 
@@ -69,12 +125,152 @@ i32_lt(A, B) -> A < B.
 %% wrap is there so that the claim is the type's and not the argument's.
 i32_and(A, B) -> wrap32(A band B).
 
+i32_or(A, B) -> wrap32(A bor B).
+
+i32_xor(A, B) -> wrap32(A bxor B).
+
+%% `bnot X` is `-X - 1` on any integer, which is the two's complement
+%% complement at every width at once.
+i32_not(A) -> wrap32(bnot A).
+
+%% The wrap is the operation: Erlang grows the integer to the left where a
+%% 32-bit shift drops the bits that leave.
+i32_shl(A, B) -> wrap32(A bsl B).
+
+%% `bsr` is arithmetic -- it fills with the sign -- which is what `>>` is, and
+%% no arithmetic right shift of an in-range value leaves the range.
+i32_shr(A, B) -> A bsr B.
+
 %% JavaScript's `>>>`: the value read as unsigned, shifted, and read back as
 %% signed. `arithmetic.md` A11 binds both right shifts on an unsigned type to
 %% this one, and A4 clamps the count in Geng, so the count is in `[0, 32)`.
 i32_ushr(A, B) -> wrap32((A band 16#FFFFFFFF) bsr B).
 
+%% D345, against `Math.clz32`. The BEAM has no count-leading-zeros BIF and
+%% `math:log2` is a float answer to an exact question, so this is the shift
+%% loop, over the value's unsigned reading so that a negative answers 0.
+i32_clz(A) -> clz(A band 16#FFFFFFFF, 32).
+
+clz(0, N) -> N;
+clz(U, N) -> clz(U bsr 1, N - 1).
+
+%% -- IntOp I64 --
+%%
+%% The same lines at 64 bits. JavaScript pays a BigInt here (D2, M2); Erlang
+%% pays nothing that it does not already pay at 32, because an integer past a
+%% machine word is the one the emulator already had.
+
+i64_add(A, B) -> wrap64(A + B).
+
+i64_sub(A, B) -> wrap64(A - B).
+
+i64_mul(A, B) -> wrap64(A * B).
+
+i64_neg(A) -> wrap64(-A).
+
+i64_div(A, B) -> wrap64(A div B).
+
+i64_rem(A, B) -> A rem B.
+
+i64_eq(A, B) -> A =:= B.
+
+i64_lt(A, B) -> A < B.
+
+i64_and(A, B) -> wrap64(A band B).
+
+i64_or(A, B) -> wrap64(A bor B).
+
+i64_xor(A, B) -> wrap64(A bxor B).
+
+i64_not(A) -> wrap64(bnot A).
+
+i64_shl(A, B) -> wrap64(A bsl B).
+
+i64_shr(A, B) -> A bsr B.
+
+%% BigInt has no `>>>` at all -- an arbitrary-precision integer has no top bit
+%% to shift into -- so the JavaScript backend reads the value unsigned, shifts
+%% arithmetically and wraps back. That is this line, and it is why the pair
+%% `i64_as_u64`/`u64_as_i64` exists.
+i64_ushr(A, B) -> wrap64((A band 16#FFFFFFFFFFFFFFFF) bsr B).
+
+%% -- IntOp U32 --
+%%
+%% A `UInt32` is an integer in `[0, 2^32)`, so the coercion is a mask rather
+%% than a wrap and every operation that can leave the range needs one --
+%% including the bitwise ones, which is the mirror image of the signed widths,
+%% where only `ushr` did. `bnot` is where that bites: `bnot 0` is -1.
+
+u32_add(A, B) -> mask32(A + B).
+
+u32_sub(A, B) -> mask32(A - B).
+
+u32_mul(A, B) -> mask32(A * B).
+
+u32_neg(A) -> mask32(-A).
+
+%% Both operands are non-negative, so `div` and `rem` are already in range.
+u32_div(A, B) -> A div B.
+
+u32_rem(A, B) -> A rem B.
+
+u32_eq(A, B) -> A =:= B.
+
+u32_lt(A, B) -> A < B.
+
+u32_and(A, B) -> mask32(A band B).
+
+u32_or(A, B) -> mask32(A bor B).
+
+u32_xor(A, B) -> mask32(A bxor B).
+
+u32_not(A) -> mask32(bnot A).
+
+u32_shl(A, B) -> mask32(A bsl B).
+
+%% The value is non-negative, so an arithmetic right shift fills with zeroes
+%% and `>>>` is `bsr`.
+u32_ushr(A, B) -> A bsr B.
+
+%% -- IntOp U64 --
+
+u64_add(A, B) -> mask64(A + B).
+
+u64_sub(A, B) -> mask64(A - B).
+
+u64_mul(A, B) -> mask64(A * B).
+
+u64_neg(A) -> mask64(-A).
+
+u64_div(A, B) -> A div B.
+
+u64_rem(A, B) -> A rem B.
+
+u64_eq(A, B) -> A =:= B.
+
+u64_lt(A, B) -> A < B.
+
+u64_and(A, B) -> mask64(A band B).
+
+u64_or(A, B) -> mask64(A bor B).
+
+u64_xor(A, B) -> mask64(A bxor B).
+
+u64_not(A) -> mask64(bnot A).
+
+u64_shl(A, B) -> mask64(A bsl B).
+
+u64_ushr(A, B) -> A bsr B.
+
+%% -- The four coercions ------------------------------------------------------
+
 wrap32(N) -> ((N + ?SIGN32) band (?WIDTH32 - 1)) - ?SIGN32.
+
+wrap64(N) -> ((N + ?SIGN64) band (?WIDTH64 - 1)) - ?SIGN64.
+
+mask32(N) -> N band (?WIDTH32 - 1).
+
+mask64(N) -> N band (?WIDTH64 - 1).
 
 %% -- StrOp -------------------------------------------------------------------
 
