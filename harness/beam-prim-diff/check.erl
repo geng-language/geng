@@ -44,11 +44,13 @@ check(Line, {Bad, Names}) ->
 decode(<<"i", N/binary>>) -> binary_to_integer(N);
 decode(<<"b1">>) -> true;
 decode(<<"b0">>) -> false;
-decode(<<"f", H:16/binary>>) -> from_bits(binary_to_integer(H, 16)).
+decode(<<"f", H:16/binary>>) -> from_bits(binary_to_integer(H, 16));
+decode(<<"s", H/binary>>) -> unhex(H).
 
 encode(N) when is_integer(N) -> <<"i", (integer_to_binary(N))/binary>>;
 encode(true) -> <<"b1">>;
 encode(false) -> <<"b0">>;
+encode(B) when is_binary(B) -> <<"s", (hex(B))/binary>>;
 encode(F) -> <<"f", (bits16(to_bits(F)))/binary>>.
 
 %% A1's union, as the 64 bits the other side sent. NaN is the one quiet
@@ -63,6 +65,10 @@ to_bits(nan) -> 16#7FF8000000000000;
 to_bits(infinity) -> 16#7FF0000000000000;
 to_bits(neg_infinity) -> 16#FFF0000000000000;
 to_bits(F) -> <<B:64>> = <<F:64/float>>, B.
+
+unhex(H) -> binary:decode_hex(H).
+
+hex(B) -> string:lowercase(binary:encode_hex(B)).
 
 bits16(B) ->
     H = integer_to_binary(B, 16),

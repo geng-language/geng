@@ -356,6 +356,113 @@ f32_rows() ->
 %% tells it from `0.0`: `0.0 == -0.0` is true.
 neg_zero(X) -> X =:= -0.0.
 
+%% ---- ConvOp ------------------------------------------------------------------
+%%
+%% A10's raw conversions. Most of the group is nothing at all on this runtime,
+%% because an Erlang integer is arbitrary precision and a widening changes no
+%% bits; what these rows state is the four that are not nothing -- the
+%% narrowings, A9's bit reinterpretations with A1's sentinels in them, D348's
+%% eight narrow widths, and D210's decimal, which is the only primitive in the
+%% whole table that parses.
+
+conv_rows() ->
+    row("i64_to_i32: keeps the low bits", -1,
+        fun() -> geng_prim:i64_to_i32(4294967295) end),
+    row("u64_to_u32: keeps the low bits", 4294967295,
+        fun() -> geng_prim:u64_to_u32(18446744073709551615) end),
+    row("i32_as_u32: changes no bit", 4294967295, fun() -> geng_prim:i32_as_u32(-1) end),
+    row("u32_as_i32: changes no bit", -1, fun() -> geng_prim:u32_as_i32(4294967295) end),
+    row("i64_as_u64: changes no bit", 18446744073709551615,
+        fun() -> geng_prim:i64_as_u64(-1) end),
+
+    %% Round-to-nearest-even above 2^53, which is what `erlang:float/1` does and
+    %% what `Number` of a BigInt does.
+    row("i64_to_f64: rounds at the top of the range", 9.223372036854776e18,
+        fun() -> geng_prim:i64_to_f64(9223372036854775807) end),
+    %% The wrap here is not decoration: `erlang:trunc/1` of a float past the
+    %% range is an exact big integer, and `| 0` is that integer modulo 2^32.
+    row("f64_to_i32_trunc: truncates toward zero", -1,
+        fun() -> geng_prim:f64_to_i32_trunc(-1.9) end),
+    row("f64_to_i64_trunc: does not wrap, because JavaScript does not", 1000000000000000000,
+        fun() -> geng_prim:f64_to_i64_trunc(1.0e18) end),
+
+    %% A9 (`m1b-ryu.md` §Y11). Erlang's binary syntax is the operator
+    %% JavaScript has to build two typed arrays to get, and A1's three
+    %% sentinels have no float to take the bits of, so they are written out.
+    row("f64_bits: one point five", 16#3FF8000000000000,
+        fun() -> geng_prim:f64_bits(1.5) end),
+    row("f64_bits: negative zero is not zero", 16#8000000000000000,
+        fun() -> geng_prim:f64_bits(-0.0) end),
+    row("f64_bits: the sentinels", {16#7FF0000000000000, 16#FFF0000000000000, 16#7FF8000000000000},
+        fun() ->
+            {geng_prim:f64_bits(infinity), geng_prim:f64_bits(neg_infinity),
+             geng_prim:f64_bits(nan)}
+        end),
+    row("f64_from_bits: an exponent of all ones is a sentinel", {infinity, neg_infinity, nan},
+        fun() ->
+            {geng_prim:f64_from_bits(16#7FF0000000000000),
+             geng_prim:f64_from_bits(16#FFF0000000000000),
+             geng_prim:f64_from_bits(16#7FF8000000000001)}
+        end),
+    row("f64_bits: round trips", 3.141592653589793,
+        fun() -> geng_prim:f64_from_bits(geng_prim:f64_bits(3.141592653589793)) end),
+    row("f32_bits: one point five", 16#3FC00000, fun() -> geng_prim:f32_bits(1.5) end),
+    row("f32_from_bits: the infinity pattern", infinity,
+        fun() -> geng_prim:f32_from_bits(16#7F800000) end),
+
+    row("char_to_i32: a Char is its code point", 128578,
+        fun() -> geng_prim:char_to_i32(128578) end),
+
+    %% D348 (`m1b-narrow-int.md` §NI3). A widening is the identity because the
+    %% value is already extended from its width; a narrowing is the mask, with
+    %% the sign put back where the type is signed.
+    row("i32_to_i8: sign-extends the low byte", -1, fun() -> geng_prim:i32_to_i8(255) end),
+    row("i32_to_i8: 300 is 44", 44, fun() -> geng_prim:i32_to_i8(300) end),
+    row("i32_to_u8: does not", 255, fun() -> geng_prim:i32_to_u8(255) end),
+    row("i32_to_i16: sign-extends the low two bytes", -1,
+        fun() -> geng_prim:i32_to_i16(65535) end),
+    row("i32_to_u16: does not", 65535, fun() -> geng_prim:i32_to_u16(65535) end),
+    row("i8_to_i32: is the identity", -128, fun() -> geng_prim:i8_to_i32(-128) end),
+
+    %% D210. `erlang:binary_to_float/1` is `strtod` and is correctly rounded,
+    %% but it reads a narrower language than R5's: every shape in these rows is
+    %% one `String.toFloat` accepts and `binary_to_float` refuses outright.
+    row("f64_from_decimal: no point at all", 1.0,
+        fun() -> geng_prim:f64_from_decimal(<<"1">>) end),
+    row("f64_from_decimal: an empty integer part", 0.5,
+        fun() -> geng_prim:f64_from_decimal(<<".5">>) end),
+    row("f64_from_decimal: an empty fraction", 5.0,
+        fun() -> geng_prim:f64_from_decimal(<<"5.">>) end),
+    row("f64_from_decimal: a leading plus", 1.5,
+        fun() -> geng_prim:f64_from_decimal(<<"+1.5">>) end),
+    row("f64_from_decimal: an exponent with no point", 100000.0,
+        fun() -> geng_prim:f64_from_decimal(<<"1e5">>) end),
+    row("f64_from_decimal: a capital exponent", 100000.0,
+        fun() -> geng_prim:f64_from_decimal(<<"1E5">>) end),
+    row("f64_from_decimal: negative zero keeps its sign", true,
+        fun() -> neg_zero(geng_prim:f64_from_decimal(<<"-0.0">>)) end),
+    row("f64_from_decimal: correctly rounded, not digit by digit", 0.1,
+        fun() -> geng_prim:f64_from_decimal(<<"0.1">>) end),
+    row("f64_from_decimal: the largest finite double", 1.7976931348623157e308,
+        fun() -> geng_prim:f64_from_decimal(<<"1.7976931348623157e308">>) end),
+    %% The one `badarg` a normalized R5 string can still raise is overflow:
+    %% `1e400` raises and `1e-400` answers 0.0, which is why the `catch` is the
+    %% infinity and nothing else.
+    row("f64_from_decimal: overflow is an infinity", {infinity, neg_infinity},
+        fun() ->
+            {geng_prim:f64_from_decimal(<<"1e400">>),
+             geng_prim:f64_from_decimal(<<"-1e400">>)}
+        end),
+    row("f64_from_decimal: underflow is a zero and does not raise", 0.0,
+        fun() -> geng_prim:f64_from_decimal(<<"1e-400">>) end),
+    row("f64_from_decimal: R5's three infinities", {infinity, infinity, neg_infinity},
+        fun() ->
+            {geng_prim:f64_from_decimal(<<"Infinity">>),
+             geng_prim:f64_from_decimal(<<"+Infinity">>),
+             geng_prim:f64_from_decimal(<<"-Infinity">>)}
+        end),
+    ok.
+
 %% ---- StrOp -------------------------------------------------------------------
 %%
 %% §Z2: a `String` is a UTF-8 binary, so appending is appending bytes -- which
@@ -433,6 +540,7 @@ main() ->
     u64_rows(),
     f64_rows(),
     f32_rows(),
+    conv_rows(),
     str_rows(),
     arr_rows(),
     task_rows(),

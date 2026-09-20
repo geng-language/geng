@@ -1783,3 +1783,90 @@ are implemented for the same reason X2's table counts them.
 `source_next`) and four that want only the array transient. So the transient
 and `StrOp` are where the case count starts moving, and they are the next two
 commits.
+
+### BM19.7 · `ConvOp`: mostly nothing, and one primitive that parses
+
+The third group, all 31: A10's raw conversions, A9's bit reinterpretations,
+D348's eight narrow widths and D210's decimal.
+
+**Most of the group is nothing at all on this runtime**, and that is worth
+writing down rather than hiding in a diff. An Erlang integer is arbitrary
+precision, so `i32_to_i64`, `u32_to_i64` and `u32_to_u64` are the identity
+where JavaScript builds a `BigInt`; `i8_to_i32` and its three siblings are the
+identity for the same reason JavaScript's are, the value being extended from
+its width already; and `char_to_i32` and `i32_to_char` are the identity because
+a `Char` *is* its code point (C8). What is left is the four same-width
+reinterpretations (`mask32`, `wrap32`, `mask64`, `wrap64` again), the two
+narrowings, the three integer-to-float widenings, the two truncations, the four
+bit reinterpretations and the decimal.
+
+**Two that are not transcriptions.**
+
+- **`f64_to_i32_trunc` carries a wrap that JavaScript gets from `| 0`.**
+  `erlang:trunc/1` of a float past the 32-bit range is an exact big integer,
+  and `wrap32` of that is exactly `ToInt32`, so the two backends agree on every
+  finite float rather than only inside the precondition. `f64_to_i64_trunc`
+  has *no* wrap, for the same reason: `BigInt(Math.trunc(a))` has none either.
+- **A9's four `*_bits` primitives are one line each.** Erlang's binary syntax
+  is the operator JavaScript has to build two typed arrays over one buffer to
+  get (D235). What Erlang does not have is a non-finite float, so A1's three
+  sentinels are written out on the way in and an exponent of all ones is taken
+  apart on the way back — one quiet NaN, because Geng has one NaN and `nan`
+  carries no payload to preserve.
+
+**`f64_from_decimal` is the only primitive in the table that parses, and the
+BEAM's `strtod` reads a narrower language than R5's.**
+`erlang:binary_to_float/1` is correctly rounded, which is the property the
+primitive exists for — but it refuses `1`, `1e5`, `.5`, `5.` and `+1.5`, every
+one of which `String.toFloat` accepts and hands to it. So the primitive
+normalizes first: a mantissa with a digit on each side of exactly one point,
+and an exponent that is always written. Two behaviours were measured rather
+than assumed, and the shape of the code follows from them: **`1.0e400` raises
+`badarg` and `1.0e-400` answers `0.0`**, so the `catch` is the infinity and
+nothing else, which is what `Number("1e400")` answers.
+
+**Writing it hit an `erlc` bug, which turned out to be already fixed
+upstream.** Putting the sign back with a helper that answers `<<>>` or `<<"-">>`
+crashes the OTP 27.2 compiler:
+
+```
+Sub pass ssa_opt_destructive_update
+internal error in pass beam_ssa_opt:
+exception error: no function clause matching
+  beam_ssa_destructive_update:patch_literal_term(<<"-">>,{self,init_writable},10)
+```
+
+That is **`erlang/otp#10077`**, reported 2025-08-05 and fixed in `af399381` by
+adding exactly the clause the crash names — `patch_literal_term(<<Bits/bits>>,
+{self,init_writable}, …)`. The fix is in OTP 27.3.4.17 and later;
+`devbox.json` pins `erlang@27` and the profile has 27.2, which predates it. So
+there is nothing to report, the sign is put back with a `case`, and
+`geng_prim.erl` names the issue where the workaround is. It reduces to
+nineteen lines, which is recorded here so the pin can be moved on purpose
+rather than by accident: a helper answering a literal binary, appended to a
+binary built by another function, in a program where the appended value came
+out of a tuple from a `case` on a binary pattern.
+
+**The differential grew a `String` tag and the decimal rows.** A `String`
+travels as the hex of its UTF-8 bytes, which is what it is on the BEAM (§Z2)
+and what `TextEncoder` makes of it in JavaScript. 41 decimals — every shape R5
+allows and `binary_to_float` refuses, both overflow directions, both underflow
+directions, `-0.0`, 30 significant digits — and the group's own conversions
+over the integer and float value lists. **35,547 rows over 118 primitives, none
+disagreed.** `geng_prim_rules` is 154 rows.
+
+**What the corpus says.**
+
+| | §BM19.4 | `IntOp` | `FloatOp` | `ConvOp` |
+|---|---:|---:|---:|---:|
+| `accept` cases passing | 1 | 1 | 1 | 1 |
+| skipped for a JavaScript-only feature | 25 | 25 | 25 | 25 |
+| skipped because the backend has no Erlang yet | 105 | 105 | 105 | **105** |
+| distinct primitives those cases want | 151 | 99 | 77 | **46** |
+| binding refusals across them | 2,986 | 1,952 | 1,653 | **1,128** |
+
+Three groups in, 118 of the 171 live primitives are implemented, the refusals
+are down by 62% and **no case has moved.** That is the shape §BM17.8 predicted
+and it is about to end: what the 46 remaining names are is `StrOp`,
+`BytesOp`, `ArrOp`, `TransientOp` and `TaskOp`, and every one of the 105 cases
+is waiting on at least one of them.

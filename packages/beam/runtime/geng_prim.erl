@@ -58,6 +58,17 @@
          f32_sqrt/1, f32_floor/1, f32_ceil/1, f32_trunc/1, f32_eq/2, f32_lt/2,
          f32_isnan/1, f32_isinf/1]).
 
+%% ConvOp, all 31: A10's raw conversions, A9's bit reinterpretations, D348's
+%% narrow widths and D210's decimal.
+-export([i32_to_i64/1, u32_to_i64/1, u32_to_u64/1, i64_to_i32/1, u64_to_u32/1,
+         i32_as_u32/1, u32_as_i32/1, i64_as_u64/1, u64_as_i64/1,
+         i32_to_f64/1, i64_to_f64/1, u64_to_f64/1,
+         f64_to_i32_trunc/1, f64_to_i64_trunc/1, f32_to_f64/1, f64_to_f32/1,
+         f64_bits/1, f64_from_bits/1, f32_bits/1, f32_from_bits/1,
+         char_to_i32/1, i32_to_char/1, f64_from_decimal/1,
+         i8_to_i32/1, u8_to_i32/1, i16_to_i32/1, u16_to_i32/1,
+         i32_to_i8/1, i32_to_u8/1, i32_to_i16/1, i32_to_u16/1]).
+
 %% StrOp, ArrOp.
 -export([str_append/2, arr_length/1, arr_get/2, arr_slice/3, arr_append/2]).
 
@@ -509,15 +520,208 @@ float32(nan) -> nan;
 float32(infinity) -> infinity;
 float32(neg_infinity) -> neg_infinity;
 float32(X) ->
-    <<S:1, E:8, M:23>> = <<X:32/float>>,
+    <<B:32>> = <<X:32/float>>,
+    bits32(B).
+
+%% A single-precision bit pattern as A1's union, which is `f32_from_bits` and
+%% is also the second half of the rounding above.
+bits32(B) ->
+    <<S:1, E:8, M:23>> = <<B:32>>,
     case {E, M} of
         {16#FF, 0} when S =:= 0 -> infinity;
         {16#FF, 0} -> neg_infinity;
         {16#FF, _} -> nan;
         _ ->
-            <<Y:32/float>> = <<S:1, E:8, M:23>>,
+            <<Y:32/float>> = <<B:32>>,
             Y
     end.
+
+%% -- ConvOp ------------------------------------------------------------------
+%%
+%% A10's raw forms. Saturation, `NaN -> 0` and every `*Checked` sibling are
+%% Geng in the four width modules; what is here is the truncation or the
+%% widening itself, with the precondition C13 gives it.
+%%
+%% Most of the group is nothing at all on this runtime, and that is worth
+%% saying rather than hiding: an Erlang integer is arbitrary precision, so
+%% widening a 32-bit value to 64 changes no bits and needs no `BigInt`, where
+%% JavaScript has to build one. What is left is the four coercions, the two
+%% truncations, A9's bit reinterpretations and D210's decimal.
+
+i32_to_i64(A) -> A.
+
+u32_to_i64(A) -> A.
+
+u32_to_u64(A) -> A.
+
+i64_to_i32(A) -> wrap32(A).
+
+u64_to_u32(A) -> mask32(A).
+
+%% Same-width reinterpretation: the two coercions read against each other.
+%% None of the four changes a bit pattern.
+i32_as_u32(A) -> mask32(A).
+
+u32_as_i32(A) -> wrap32(A).
+
+i64_as_u64(A) -> mask64(A).
+
+u64_as_i64(A) -> wrap64(A).
+
+%% Integer to float: exact below 2^53 and round-to-nearest-even above it, which
+%% is what `erlang:float/1` does and what `Number` of a BigInt does.
+i32_to_f64(A) -> erlang:float(A).
+
+i64_to_f64(A) -> erlang:float(A).
+
+u64_to_f64(A) -> erlang:float(A).
+
+%% Float to integer. The precondition is finite and in range, so this
+%% truncates rather than wraps -- and the wrap is there anyway because
+%% `erlang:trunc/1` of a float past the range is an exact big integer, and
+%% `wrap32` of that is exactly what JavaScript's `| 0` answers for the same
+%% value. So the two agree on every finite float rather than only on the ones
+%% the precondition allows.
+f64_to_i32_trunc(A) -> wrap32(erlang:trunc(A)).
+
+%% No wrap here, because JavaScript has none: `BigInt(Math.trunc(a))` of a
+%% float past the 64-bit range is a BigInt past it too.
+f64_to_i64_trunc(A) -> erlang:trunc(A).
+
+%% Widening a `Float32` is free -- a single-precision value is already a
+%% double, sentinels included -- and narrowing is A8's rounding.
+f32_to_f64(A) -> A.
+
+f64_to_f32(A) -> float32(A).
+
+%% A FLOAT'S BITS (A9, `m1b-ryu.md` §Y11). JavaScript needs two typed arrays
+%% over one buffer because it has no operator that reads a double's bit
+%% pattern; Erlang's binary syntax is that operator. What Erlang does not have
+%% is a non-finite float, so A1's three sentinels are written out: one quiet
+%% NaN, because Geng has one NaN (A2) and `nan` carries no payload to preserve.
+f64_bits(nan) -> 16#7FF8000000000000;
+f64_bits(infinity) -> 16#7FF0000000000000;
+f64_bits(neg_infinity) -> 16#FFF0000000000000;
+f64_bits(A) ->
+    <<B:64>> = <<A:64/float>>,
+    B.
+
+f64_from_bits(B) ->
+    <<S:1, E:11, M:52>> = <<B:64>>,
+    case {E, M} of
+        {16#7FF, 0} when S =:= 0 -> infinity;
+        {16#7FF, 0} -> neg_infinity;
+        {16#7FF, _} -> nan;
+        _ ->
+            <<F:64/float>> = <<B:64>>,
+            F
+    end.
+
+f32_bits(nan) -> 16#7FC00000;
+f32_bits(infinity) -> 16#7F800000;
+f32_bits(neg_infinity) -> 16#FF800000;
+f32_bits(A) ->
+    <<B:32>> = <<A:32/float>>,
+    B.
+
+f32_from_bits(B) -> bits32(B).
+
+%% A `Char` *is* its code point (C8, `m1b-str.md` §T12), so both of these are
+%% the identity, as they are on JavaScript since the `chr` box went.
+%% `i32_to_char` is unchecked and that is `core`'s to guard.
+char_to_i32(A) -> A.
+
+i32_to_char(A) -> A.
+
+%% D348's narrow types (`m1b-narrow-int.md` §NI3). Each is an integer already
+%% sign- or zero-extended from its width, so widening is the identity and the
+%% wrap is a mask or a mask and a shift of the sign into place.
+i8_to_i32(A) -> A.
+
+u8_to_i32(A) -> A.
+
+i16_to_i32(A) -> A.
+
+u16_to_i32(A) -> A.
+
+i32_to_i8(A) -> ((A + 16#80) band 16#FF) - 16#80.
+
+i32_to_u8(A) -> A band 16#FF.
+
+i32_to_i16(A) -> ((A + 16#8000) band 16#FFFF) - 16#8000.
+
+i32_to_u16(A) -> A band 16#FFFF.
+
+%% D210 · A decimal string to a `Float`, correctly rounded.
+%%
+%% The precondition is R5's grammar, which `String.toFloat` checks in Geng:
+%% an optional sign, then `Infinity`, or digits with an optional point and
+%% fraction (either side of the point may be empty but not both), then an
+%% optional exponent. JavaScript's `Number` reads exactly that and is correctly
+%% rounded, which is why the primitive exists.
+%%
+%% `erlang:binary_to_float/1` is correctly rounded too -- it is `strtod` -- but
+%% it reads a narrower language than R5's: it refuses `1`, `1e5`, `.5`, `5.`
+%% and `+1.5`, every one of which `String.toFloat` accepts. So this normalizes
+%% first, and the normalization is the whole of the work: a mantissa with a
+%% digit on each side of exactly one point, and an exponent that is always
+%% written.
+%%
+%% **The one `badarg` a normalized R5 string can still raise is overflow.**
+%% `1.0e400` raises and `1.0e-400` answers `0.0`, both of which were measured
+%% rather than assumed, so the `catch` is the infinity and nothing else --
+%% which is what `Number("1e400")` answers.
+f64_from_decimal(S) ->
+    {Sign, Rest} =
+        case S of
+            <<"-", R/binary>> -> {-1, R};
+            <<"+", R/binary>> -> {1, R};
+            _ -> {1, S}
+        end,
+    case Rest of
+        <<"Infinity">> ->
+            inf(Sign);
+        _ ->
+            {Mant, Exp} = split_exponent(Rest),
+            Body = <<(pointed(Mant))/binary, "e", Exp/binary>>,
+            %% The sign is put back with a `case` and not by a helper that
+            %% answers `<<>>` or `<<"-">>`. That second shape crashes `erlc`
+            %% 27.2 in `ssa_opt_destructive_update` -- *no function clause
+            %% matching beam_ssa_destructive_update:patch_literal_term(<<"-">>,
+            %% {self,init_writable}, N)* -- which is **erlang/otp#10077**, fixed
+            %% upstream in af399381 by adding exactly that clause and shipped
+            %% from OTP 27.3.4.17. `devbox.json` pins erlang@27 and the profile
+            %% has 27.2, which predates it.
+            Norm =
+                case Sign of
+                    -1 -> <<"-", Body/binary>>;
+                    1 -> Body
+                end,
+            try erlang:binary_to_float(Norm)
+            catch error:badarg -> inf(Sign)
+            end
+    end.
+
+split_exponent(B) ->
+    case binary:match(B, [<<"e">>, <<"E">>]) of
+        nomatch ->
+            {B, <<"0">>};
+        {At, 1} ->
+            {binary:part(B, 0, At), binary:part(B, At + 1, erlang:byte_size(B) - At - 1)}
+    end.
+
+pointed(M) ->
+    case binary:match(M, <<".">>) of
+        nomatch ->
+            <<M/binary, ".0">>;
+        {At, 1} ->
+            Int = binary:part(M, 0, At),
+            Frac = binary:part(M, At + 1, erlang:byte_size(M) - At - 1),
+            <<(digits_or_zero(Int))/binary, ".", (digits_or_zero(Frac))/binary>>
+    end.
+
+digits_or_zero(<<>>) -> <<"0">>;
+digits_or_zero(D) -> D.
 
 %% -- StrOp -------------------------------------------------------------------
 
