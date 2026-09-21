@@ -407,3 +407,114 @@ it, `geng_rt_server` leaves the carried runtime and goes back to being
 **Small things found on the way**, for whichever step touches them:
 `NO MAIN`'s text says *"producing an HTML file"* on a `beam` project and is
 followed by `Success!`, and a `Task`'s `-spec` is `any()`.
+
+---
+
+## EI10 · The decisions, 2026-09-21
+
+Gilbert took all eight of §EI9's leanings as written, and the steps in §EI9's
+order, the runtime axis first.
+
+**D399 · What Erlang may call (Q1).** A `beam` build may be a library, whose
+link roots are the exposed values of the modules the command names, rather
+than a `main`. It writes an `.ebin` directory with no `geng_main`. An
+application with a `main` names both.
+
+**D400 · Under what name (Q2).** A root is exported under its Geng name. A
+root the specializer cannot give one name to, a constrained value, is refused
+by name, and the report says to expose a monomorphic wrapper. `$sN` names stay
+internal.
+
+**D401 · F3 on the BEAM (Q3).** F3's normalizer is generated from the
+declared type and runs on every root's arguments and every `erlang` extern's
+`Succeed`. Its cost is measured before anything is decided about turning it
+off.
+
+**D402 · D367's spelling is kept (Q4).** A constructor's atom is its name with
+the first letter lowered, and nothing is special-cased: `{err, E}`,
+`{just, V}`, `nothing`, `hTTPError`. The rule is documented where a `beam`
+package author reads it.
+
+**D403 · A nested `run` is refused by name (Q5)**, as `{geng_rt, nested_run}`,
+and the report points at `call_blocking`.
+
+**D404 · A supervised tree is an OTP process (Q6).** A tree its parent cancels
+exits with the parent's reason. `spawn_tree` starts it with `proc_lib`. The
+scheduler answers system messages and drops every other message that is not
+its own.
+
+**D405 · `runtime = "beam"` is built (Q7).** A `beam`-target application
+declares `beam` or `any`, and a `js`-target one any of the three it has
+always had. The pairs are one table in the frontend, §MF9.5's, and `node`
+against `beam` is refused. The corpus's `geng-beam` projects and the benches
+declare `beam`.
+
+**D406 · The `geng/beam` package (Q8)**, `runtime = "beam"`: the platform
+first (arguments, environment, exit status), then the OTP wrappers (a
+`gen_server` whose callbacks pass their parent to `run/2`, and a supervised
+`Task Never {}`), then `Pid`, `send`, `self` and a monitor into a `Source`.
+`geng_rt_server` leaves the carried runtime when the wrappers exist.
+
+---
+
+## EI11 · D405: `runtime = "beam"` is built — **DONE, 2026-09-21**
+
+§EI9's first step. A `beam` application declares `runtime = "beam"`, a
+`beam`-only package can exist, and a `beam` program can no longer say it runs
+on `node`.
+
+**What changed.**
+
+- `Compiler.Runtime.toPlatform` (`compiler-common`) builds `beam`, so
+  `isBuilt` admits it. **It is built as `node`, not `common`.** The first
+  draft mapped it to `common`, on the reasoning that a platform is what the
+  backend checks a `main` against and a BEAM `main` asks nothing of Node's.
+  The probe's first build answered `BAD MAIN TYPE`: in `Core.Lower.Module`,
+  `mainOf` accepts a `Task` main only on `P.Node`, and `common` accepts no
+  `main` at all. So a platform decides one thing in the backend outside
+  JavaScript's output, the `main` it accepts, and `node`'s is D72's `Task
+  Never {}`, which is a BEAM program's too. Nothing of Node's reaches a `beam`
+  build through it: D320's gate and the table below keep the `node` package
+  out. The one place the substitution shows is the wire's `Program.runtime`,
+  which says `RUNTIME_NODE` for a `beam` build. No backend reads that field,
+  so `RUNTIME_BEAM` waits until one does, and that is a wire change of its own.
+- An application's outline (`compiler-node`'s `Compiler.Outline`) holds a
+  `Runtime` where it held a `Platform`, since a `Platform` cannot say `beam`.
+  `appPlatform` gives the backend's view. `Init`, `PackageInstall` and `Run`
+  in the fork read it.
+- **`runtimesFor`, §MF9.5's table**, is checked when the manifest is read:
+  `beam` reaches `any` and `beam`; `js` and `wasm` reach `any`, `browser`
+  and `node`; and `native`'s row names `any`, `os` and the four below it, but
+  none of those is built, so a `native` application is refused on its runtime
+  first. A mismatch is refused at the manifest:
+
+  ```
+  at application: the runtime "node" is not one the target "beam" reaches; it reaches any, beam
+  ```
+
+- An application's `toToml`, which only `geng init` calls, writes its
+  `target` when it is not `js`. It had dropped it.
+
+**What it measured.** The interop probe builds and runs with `runtime =
+"beam"`, and its figures are §EI2's. A scratch `beam`-only package
+(`runtime = "beam"`, `target = ["beam"]`, one `erlang` extern answering
+`erlang:system_info(schedulers_online)`) builds into a `beam` application,
+which prints `schedulers 16`. A `node` application depending on it is
+`INCOMPATIBLE RUNTIME`, by D24's existing check, with nothing added for it.
+
+**The corpus.** `run.py` writes `runtime = "beam"` for any project built for
+`beam` and leaves `gren-lang/node` out of its shell, whether the target is
+`geng-beam` or the case sets `target = "beam"`. A reject case built for `beam`
+is about something else and must not trip on the runtime first. `geng-beam`
+is unchanged at 107 pass, 2 diverge and 25 skip, since the cases that import
+`node` are the `node` feature's, which it already skipped. Two reject cases,
+`runtime-node-for-beam` and `runtime-beam-for-js`, hold the table on every
+Geng target. They are the first reject cases whose report is a refused
+manifest. That report's heading names the file by its absolute path, wrapped at
+the terminal's width, so `run_reject` normalizes the heading to
+`-- FAILED TO READ OUTLINE - geng.toml` before it compares. `bench/fdlibm/beam`
+and `bench/beam-interop` declare `beam`.
+
+**Eleven gates in 2,546 s.** `run` is 1,341 pass, 35 diverge, 160 skip: the
+two reject cases' fourteen passes and stock Gren's two skips, and nothing else
+moved. No golden moved, since a manifest's runtime reaches no Core.

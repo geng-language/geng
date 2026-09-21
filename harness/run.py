@@ -705,8 +705,15 @@ class GengHaskell(GrenJsTarget):
         is fetched (`m1b-manifest.md` §MF8). A dependency's range starts at the
         version its checkout's manifest has, which is the version a path source
         builds with."""
-        on_disk = {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES, **(packages or {})}
-        keys = {"geng": GENG_RANGE, "runtime": "node", **(application or {})}
+        # D405 (`m2-interop.md` §EI10): a `beam` project runs on `beam`, which
+        # does not reach `node`, so `gren-lang/node` is not in its shell. The
+        # accept cases that import it are the `node` feature's, which
+        # `geng-beam` drops; a reject case built for `beam` is about something
+        # else and must not trip on the runtime first.
+        beam = (application or {}).get("target") == "beam"
+        shell = dict(LOCAL_PACKAGES) if beam else {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES}
+        on_disk = {**shell, **(packages or {})}
+        keys = {"geng": GENG_RANGE, "runtime": "beam" if beam else "node", **(application or {})}
         lines = ["[application]"]
         lines += [f"{key} = {json.dumps(value)}" for key, value in keys.items()]
         lines += ["", "[dependencies]"]
@@ -1492,6 +1499,10 @@ def run_reject(ws: Workspace, case: Case, timeout: int) -> Result:
     # recording shared with stock holds the corpus's: `src/Main.geng`.
     if ws.target.extension != "geng":
         got = re.sub(r"(src/[\w/]+)\." + ws.target.extension + r"\b", r"\1.geng", got)
+    # A refused manifest is reported under a heading that names the file by its
+    # absolute path, wrapped at the terminal's width, and the path is the
+    # workspace's. The recording names the file (`reject/runtime-node-for-beam`).
+    got = re.sub(r"-- FAILED TO READ OUTLINE - .*?(?=\n\n)", "-- FAILED TO READ OUTLINE - geng.toml", got, count=1, flags=re.S)
     want = drop_compiled_count(normalize(case.expected()))
     if got == want:
         return Result(case, ws.target.name, PASS)

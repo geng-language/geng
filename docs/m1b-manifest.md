@@ -1145,11 +1145,15 @@ byte the same.
 - **`runtime` and `target` are not checked against each other.** A `browser`
   application built for `beam` gets as far as the gate. A table of which
   runtimes each target can reach would be a second closed list, and until there
-  is a second backend it could only be written, not tested.
+  is a second backend it could only be written, not tested. *Built 2026-09-21 by D405
+  (`m2-interop.md` §EI11): the table is `Compiler.Outline.runtimesFor`,
+  checked when the manifest is read, and `beam` is a runtime the compiler
+  builds.*
 - **No case holds a package's own drift or runtime as the project**:
   `run.py`'s projects are applications. Both were checked by hand (§MF9.4).
 - **`geng init` never writes `target`**, and `geng package validate` does not
-  require it.
+  require it. *An application's `toToml` writes a `target` other than `js` since D405,
+  though `init` still makes only `js` applications.*
 - **An application's `target` is not a command-line choice.**
 
 ---

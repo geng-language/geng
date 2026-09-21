@@ -4826,7 +4826,7 @@ and the examples. Added 2026-09-13.
       BEAM, rather than a pure extern whose row would have had to name the
       runtime; `accept/task-parallel` passes on all seven Geng targets, and a
       `parallel` that does not wait for its children's releases fails it.*
-- [ ] **Gilbert decides `m2-interop.md`'s eight** (§EI9), M2's second half:
+- [x] **Gilbert decides `m2-interop.md`'s eight** (§EI9), M2's second half:
       what Erlang may call (a library build rooted at exposed values), under
       what name (a constrained root refused), F3's normalizer on the BEAM for
       roots and extern results (two bad terms are answered silently wrongly
@@ -4834,7 +4834,8 @@ and the examples. Added 2026-09-13.
       supervised tree exiting with its parent's reason and answering system
       messages, `runtime = "beam"` built, and the `geng/beam` package. The
       steps are in §EI9's order, the runtime axis first. *Surveyed 2026-09-21
-      with the probes in `bench/beam-interop/`; nothing is decided.*
+      with the probes in `bench/beam-interop/`. Decided 2026-09-21: all eight
+      as leaned, D399–D406 (§EI10), built in §EI9's order.*
 - [x] **Move the `erlang` pin past `erlang/otp#10077`** (`m2-beam.md`
       §BM19.7). `devbox.json` pins `erlang@27` and the profile has **27.2**,
       whose `erlc` has an internal error in `ssa_opt_destructive_update` —
