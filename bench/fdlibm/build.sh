@@ -20,6 +20,11 @@ for f in Log10:log10 Atan:atan Asin:asin Acos:acos Sin:sin Cos:cos Tan:tan; do
     printf '%-18s ' "core $o"; node agree.js ./Bench.lib.js work/unary.txt "work/j.$o" "core$e"
 done
 printf '%-18s ' "core atan2"; node agree.js ./Bench.lib.js work/binary.txt work/j.atan2 coreAtan2
+printf '%-18s ' "core pow"; node agree.js ./Bench.lib.js work/binary.txt work/j.pow corePow
+# §FD13: pow's own edges
+python3 powedges.py work/powedges.txt
+java -cp work StrictMathDriver pow < work/powedges.txt > work/jp.pow
+printf '%-18s ' "core pow, edges"; node agree.js ./Bench.lib.js work/powedges.txt work/jp.pow corePow
 # §FD12: the reduction's own inputs
 python3 reduction.py work/reduction.txt
 for f in Sin:sin Cos:cos Tan:tan; do

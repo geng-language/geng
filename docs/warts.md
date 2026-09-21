@@ -482,7 +482,9 @@ its own kernel. The C spike already had to (`Utils.compare`, `Basics.and`). This
 is registered as "Four kernel names that no step owns" (`m1b-extern.md`
 §H18.1–§H18.5).
 
-**X4 · Transcendental math is still the host's.** A9 requires `sin`, `pow` and
+**X4 · Transcendental math is still the host's.** ***Closed 2026-09-21*** (`m2-fdlibm.md`
+§FD13): all ten are fdlibm in Geng, the same bits on both backends, and the BEAM
+runs every accept case. A9 requires `sin`, `pow` and
 the rest to be Geng, and forbids a backend from substituting libm or Erlang's
 `math`. Until the port lands, the BEAM, C and the JVM will differ from JS in the
 last bits, which is a hole in the differential harness the moment a second

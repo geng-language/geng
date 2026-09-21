@@ -375,7 +375,11 @@ that a rounding happened; `accept/inspect-float32` is the other half.
 That guarantee covers exactly the operations IEEE 754 requires to be correctly
 rounded. It does **not** cover the transcendentals — see A9.
 
-## A9 · Transcendental determinism across backends — **DECIDED**
+## A9 · Transcendental determinism across backends — **DECIDED**, and **built** 2026-09-21
+
+*`m2-fdlibm.md` is the survey and the build (D391–D395): all ten functions are
+fdlibm 5.3 in Geng, `Math.Fdlibm`'s nine and `Basics.powFloat`, bit-identical to
+`StrictMath` on both backends, and `Math.js` and `Basics.js` are deleted.*
 
 **`sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2`, `exp`, `log`, `pow` and
 friends are implemented once, in Geng, and are bit-identical on every backend.**

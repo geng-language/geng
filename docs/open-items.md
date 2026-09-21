@@ -4274,7 +4274,7 @@ referenced rather than repeated.
       *Done 2026-09-17 as D335 (`m1a-lowering.md` §L4): `ECrash (Todo place
       message)`, the message an expression (C5 amended), thrown by an emitted
       `_Crash_todo` in stock's words; `accept/debug-todo` holds it.*
-- [ ] **The kernel splicer waits on A9, and nothing had said so**
+- [x] **The kernel splicer waits on A9, and nothing had said so**
       (`m1b-extern.md` §H18.2). `Math.js` and `Basics.js`'s `pow` are the
       transcendentals, and `Core.Prim` has no primitive for any of them on
       purpose: A9 makes every one a Geng port of fdlibm, because V8, glibc, musl
@@ -4304,6 +4304,10 @@ referenced rather than repeated.
       `sin`, `cos` and `tan` the same day (§FD12): **`Math.js` is deleted**.
       `Basics.js`'s `pow` is what is left of A9, and after it `Debug.js` is
       the splicer's only file.*
+      *Done 2026-09-21 (§FD13): `pow` is `e_pow.c` inside `Basics`, and
+      `Basics.js` is deleted. No corpus program links a kernel module. The
+      splicer still serves `Debug.js`, which is `warts.md` X21's, so whether
+      it outlives M2 is that item's question now, not A9's.*
 - [ ] **Four kernel names that no step of item 3 or item 4 owns**
       (`m1b-extern.md` §H18.3). `Utils.js` needs an `Ord` primitive at `Int`,
       `Float`, `Bool` and `Char` — its `_Utils_compare` is the one genuine

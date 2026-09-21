@@ -101,8 +101,9 @@ Most of the everyday language:
 (`Time.seconds : Int64 -> Duration`). The random generator is a documented PCG
 over `UInt32`.
 
-**Not built:** the fdlibm port for transcendentals (A9). `Math.sin` still calls
-the kernel, so `sin` is V8's for now (§3, `warts.md` X4).
+**Built 2026-09-21:** the fdlibm port for transcendentals (A9). `sin`, `pow` and
+the other eight are Geng, and give the same bits on every backend
+(`m2-fdlibm.md`, §3).
 
 ### 2.3 · Classes, equality and ordering — **built**
 
@@ -724,10 +725,11 @@ What it costs:
   because the corpus *can* tell the difference. Offering a fast `Math` beside a
   strict one is what Java did and later undid (A9).
 
-**Not built yet:** `Math.sin` in the fork still calls V8's. The survey is
-written (`m2-fdlibm.md`) and waits on its questions. fdlibm is
-allowed to run beside M2 — which makes it a precondition for deleting the
-kernel splicer (`m1b-extern.md` §H18).
+**Built 2026-09-21** (`m2-fdlibm.md` §FD10–§FD13). All ten are fdlibm 5.3 in
+Geng, bit-identical to Java's `StrictMath` over about 900,000 inputs on
+JavaScript and on the BEAM. They cost 1.0× to 5.6× the host on JavaScript and
+16× to 78× on the BEAM. `Math.js` and `Basics.js` are deleted, and the kernel
+splicer's last file is `Debug.js`.
 
 ## 4 · Where things stand
 
@@ -777,7 +779,7 @@ What is left, and where it may run:
 | **The final pre-M2 review** | before M2; this document is its input |
 | **the pre-M2 gap review's items** (`open-items.md` "Pre-M2 gap review", `warts.md` §8) | before the BEAM backend's primitive table |
 | ~~**narrow integer types**, D342 (`arithmetic.md` A12)~~ | built 2026-09-18 as D348 and D349 (`m1b-narrow-int.md` §NI8, §NI9) |
-| fdlibm (A9), and with it deleting the kernel splicer | beside M2 |
+| ~~fdlibm (A9)~~ — built 2026-09-21; the splicer now waits only on `Debug.js` (X21) | beside M2 |
 | `gren-argparse`'s examples and suite | beside M2 |
 | `geng/regex`, as a survey | beside M2 |
 | the concurrency package (D55, D56), retiring `Process.spawn`/`kill` | not scheduled |

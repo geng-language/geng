@@ -473,3 +473,70 @@ field names of the new records: `n`, `y0`, `y1`, `r`, `w`, `iq`, `z`, `n1`,
 module, not two.
 
 Eleven gates pass in 2,416 s, and `run`'s counts did not move.
+
+## FD13 · `pow`, in `Basics`, and no program links a kernel module — **DONE, 2026-09-21**
+
+§FD8's fifth step. `e_pow.c` with `s_scalbn.c` and `s_copysign.c` is
+`Basics.powFloat`, which is `instance Num Float`'s `pow` and so `Float`'s `^`,
+and `Float32`'s through it. **`core/src/Gren/Kernel/Basics.js` is deleted**, and
+`Basics` imports nothing at all.
+
+**Written in calls, because `Basics` has no operators.** §FD4 said `pow` had to
+be written inside `Basics`, over its own primitives. What it did not say is
+that `+`, `==` and the rest are `infix` declarations at the top of `Basics`,
+naming `add`, `eq` and the other methods, and are not in scope inside the
+module that declares them. `powIntegral` already says `eq exponent 0` for that
+reason. So `pow` was transcribed with operators, the way `Math.Fdlibm` reads,
+and rewritten into calls by a script that knows only the `infix` table's
+precedences and associativities: `s * huge * huge` is
+`mul (mul s powHuge) powHuge`. The methods resolve at `Float` and `Int`, and
+the emitted Erlang calls the instances directly with no dictionary. `&&` and
+`||` become `and` and `or`, which do not short-circuit, and every operand
+here is pure and cheap. The section declares its own copies of the word
+primitives, `f64_sqrt` and the seven `i32` bit operations. The raw shifts take
+the value first, and a count-first wrapper keeps the code in `Bitwise`'s order.
+`scalbn` and `copysign` are `Math.Fdlibm`'s again, prefixed `pow`, because
+neither module can import the other.
+
+**What reaches it.** The sweep's 20,729 pairs reach no overflow near `2^1024`,
+no underflow near `2^-1075`, no `|y| > 2^31` against an `x` near one, and no
+signaling-NaN pattern. `bench/fdlibm/powedges.py` adds 596,330 pairs aimed at
+those. With both, `gcov` says every arm of `e_pow.c` is taken but one, and that
+one is `if(ix>=0x3ff00000)` failing after `ix<=0x3fefffff` has already
+returned, which no input can reach.
+
+| | against `StrictMath` | JavaScript, node 22 | BEAM, OTP 27 |
+|---|---|---|---|
+| `pow` | 0 of 20,729 and 0 of 596,330 differ, both backends, bar NaNs' sign on the BEAM | 4.2× | 78.5× |
+
+`pow` is the second port whose answers changed on JavaScript. V8's differed
+from fdlibm on 668 of the sweep's pairs (§FD2), and the port answers fdlibm's.
+On the BEAM it is the dearest of the ten, because it is the longest: about
+three times `log`'s float operations, each a remote call with a `try`
+(§FD3).
+
+**A benchmark that measured itself.** The first BEAM run with `pow` in it
+showed `log10`, `sin`, `cos` and `tan` twice as slow as at §FD12. The same
+functions built from §FD12's `core` and timed alone were not: 546 ns and
+534 ns for `log10`. `bench.escript` had begun holding the 596,330 pairs and the
+reduction's 269,694 inputs alive in the process that did the timing, so every
+collection copied close to a million floats, and the functions that allocate
+most paid most. Each timing now runs in a process holding only its inputs.
+§FD12's figures were taken before the pairs existed, and they reproduce.
+
+**Every program that links `Num Float`'s dictionary links `pow`.** This was
+one kernel name. Now it is the port: `core-golden` moved in 18 cases, each by
+46 to 56 more bindings and 9 or 10 more record fields. For 16 of them the move
+is in the program **before the passes**, and the program as emitted is
+unchanged, since the specializer resolves `pow` away where nothing calls it.
+The two that call `^`, `float-transcendentals` and `float32-single-precision`,
+link it in both. So the cost falls on the program that runs no passes
+(`geng-hs-nopasses`), not on a shipped build. **No corpus
+program links a kernel module now.** `Debug.js` is the splicer's last file.
+
+**The gates.** Eleven pass in 2,465 s. `run` is 1,306 pass, 35 diverge,
+155 skip: **the BEAM passes `float-transcendentals` and
+`float32-single-precision`**, the two cases it had refused by name, so two
+skips became passes. `beam.py`'s link half holds 131 of 131 accept cases to
+the compiler's own link, with none skipped. That closes §BM20.3's item 5 and
+`warts.md` X4. What is left of §FD8 is its sixth step, the case D395 asked for.

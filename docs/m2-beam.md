@@ -2274,7 +2274,8 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    that works, which is what makes it *after* and not before. **Done —
    §BM26**: 1,583 specs over `prim-coverage`, and `dialyzer` found two
    primitives that could hand back a value their Geng type forbids.
-5. **A9's port, which is two cases.** `float-transcendentals` and
+5. ~~**A9's port, which is two cases.**~~ **Done — `m2-fdlibm.md` §FD13**: the BEAM
+   passes both cases, and `beam.py`'s link half holds 131 of 131. `float-transcendentals` and
    `float32-single-precision` are the only accept cases the BEAM refuses, and
    `warts.md` X4 now says so in those words. Until then the refusal is by name
    — `globalCall` errors on a `kernel` home — rather than a substitution of

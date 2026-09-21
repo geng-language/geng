@@ -47,6 +47,7 @@ const ratios = [
   pair("Math.sin", Math.sin, Built.coreSin, xs),
   pair("Math.cos", Math.cos, Built.coreCos, xs),
   pair("Math.tan", Math.tan, Built.coreTan, xs),
+  pair("Math.pow", (x) => Math.pow(x, 1.7), (x) => Built.corePow(x, 1.7), xs),
 ];
 console.log(`\n${ratios.join("; ")}`);
 console.log(`\nas compiled: ${(built / host).toFixed(1)}x the host; with a word primitive: ${(words / host).toFixed(1)}x; core: ${(core / host).toFixed(1)}x; by hand: ${(hand / host).toFixed(1)}x; typed arrays: ${(typed / host).toFixed(1)}x`);
