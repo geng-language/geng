@@ -4841,6 +4841,17 @@ and the examples. Added 2026-09-13.
       compiles, and so does `geng_prim` with the helper put back; the `case`
       stays anyway, because the carried runtime is compiled by whatever
       `erlc` a build is given (D390) and nothing states an OTP floor (D396).*
+- [ ] **Numbers that cost more than the host** (`warts.md` §9). A ledger, per
+      platform, of the number operations where Geng is considerably slower
+      than the platform's own: fdlibm's ten at 1.0–5.6× on node 22 and
+      16.7–78.5× on OTP 27, float printing, `BigInt`-backed 64-bit arithmetic,
+      the BEAM's float and `Int` representations. Opened 2026-09-21 at
+      Gilbert's request with his sketch in §9.3 — the Geng implementation as
+      the definition, and an optional native library (a Node-API addon on a
+      host, a NIF on the BEAM) compiled from the same C for bit-identical
+      answers — **recorded, not decided**. Each new backend adds its rows;
+      the NIF and Node-API call costs and the BEAM's `String.fromFloat` are
+      unmeasured.
 - [x] **D372's divergence record** for `accept/main-stalled-exit-status`,
       written when the BEAM target exists in the harness. *Done 2026-09-20
       (`m2-beam.md` §BM19.10): `corpus/accept/main-stalled-exit-status/divergence.txt`,

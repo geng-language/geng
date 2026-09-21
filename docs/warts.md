@@ -9,6 +9,8 @@ and what is not right yet:
 - **§4–§5:** what the next backends — the BEAM at M2, native C at M3, WasmGC at
   M5, the JVM at M6 — inherit from the way M1b was built.
 - **§6:** where the documents describe something other than the tree.
+- **§9:** a ledger, per platform, of the number operations that cost
+  considerably more than the host's (opened 2026-09-21).
 
 Nothing in §1–§6 is new work. Almost every item is already registered in
 `open-items.md` or accepted by a numbered decision, and each entry cites the
@@ -1399,3 +1401,105 @@ Geng 32- and 64-bit integers and nothing narrower, and the record had never
 asked. `Int8`, `UInt8`, `Int16` and `UInt16` are Geng over `Int`'s primitives
 plus four wraps, for binary protocols and the FFI, built before the BEAM
 backend writes its primitive table.
+
+## 9 · Numbers that cost more than the host, per platform
+
+Opened 2026-09-21, at Gilbert's request, as a ledger: every number-related
+operation where Geng is **considerably slower than the platform it runs on**,
+kept per platform, so that the question at the end of this section can be
+answered with the list in hand rather than from memory. It is a ledger and not
+a decision. §1 compares against Gren; this compares against the host, and a
+row belongs here when the host has the operation and Geng does not use it —
+usually because A9, R5 or D331 require the same bits on every backend.
+
+The rule for a row: a measured ratio against the host with its record, or
+**unmeasured** said in that word. Two JavaScript rows were measured against
+the old kernel instead, which is JavaScript calling the host, and say so. Rows are added as backends arrive; C (M3),
+WasmGC (M5) and the JVM (M6) have no rows yet.
+
+### 9.1 · JavaScript (node 22)
+
+| operation | cost against the host | the host | why | record |
+|---|---|---|---|---|
+| `Math.log` | 5.3–5.6× | `Math.log` | fdlibm in Geng (A9) | `m2-fdlibm.md` §FD10, §FD11 |
+| `logBase 10` (`log10`) | 3.2× | `Math.log10` | the same | §FD11 |
+| `atan`, `atan2` | 3.2×, 5.4× | `Math.atan`, `Math.atan2` | the same | §FD11 |
+| `asin`, `acos` | 1.2×, 1.0× | `Math.asin`, `Math.acos` | the same; at parity | §FD11 |
+| `sin`, `cos`, `tan` | 5.2×, 5.1×, 5.4× | `Math.sin` … | the same | §FD12 |
+| `Float`'s `^` | 4.2× | `Math.pow` | the same | §FD13 |
+| `String.fromFloat`, `inspect`, `Json.Encode.float` | 4.5× (319 ns against 73) | `Number::toString` | D340: `toExponential()` for the digits, R5's layout in Geng | §1.1, `m1b-ryu.md` §Y16.8 |
+| `String.fromFloat32` | **unmeasured**; it is Ryu over `BigInt`, which was 35× for `Float` before D340 | none that agrees | the host search disagrees on 0.196% of singles | `m1b-ryu.md` §Y16.4 |
+| `Int64`/`UInt64` arithmetic | 2.2× on timestamp-shaped code, 22–33× in tight loops | a float64, which is wrong past 2^53 | `BigInt` (D74, D329) | §1.2 |
+| float `Bytes` reads and writes | 2.29× decoding `f64` | the old kernel's `DataView` | bytes assembled in Geng (D232) | §1.7 |
+| `String.toInt` | about 3× | the old kernel's JavaScript parser, not a host API | Geng over the string primitives | §1 row 8, `m1b-str-prim.md` §Z10 |
+
+What the JavaScript rows share: **the gap is small, and most of it is the
+algorithm, not the compiler.** §FD3 found the compiled Geng `log` within 8% of
+the same algorithm written by hand in JavaScript; V8's `Math.log` is fdlibm's
+algorithm compiled from C++, so what is left is JavaScript against C++. The
+64-bit rows are the exception, and are `BigInt`'s.
+
+### 9.2 · BEAM (OTP 27)
+
+| operation | cost against the host | the host | why | record |
+|---|---|---|---|---|
+| `Math.log` | 25.8–26.8× | `math:log` | fdlibm in Geng (A9); `math` also raises where Geng answers `nan` | §FD10, §FD11, §FD2 |
+| `logBase 10` | 30.6× | `math:log10` | the same | §FD11 |
+| `atan`, `atan2` | 21.0×, 36.9× | `math:atan`, `math:atan2` | the same | §FD11 |
+| `asin`, `acos` | 18.0×, 16.7× | `math:asin`, `math:acos` | the same | §FD11 |
+| `sin`, `cos`, `tan` | 29.8×, 28.9×, 31.1× | `math:sin` … | the same | §FD12 |
+| `Float`'s `^` | **78.5×** | `math:pow` | the same; the longest of the ten | §FD13 |
+| `Float` arithmetic generally | about 2× (A1's representation); more on float-dense code, which is where the rows above come from | native `float()` arithmetic | every operation is a remote call into `core@Basics` and another into `geng_prim`, with a guard and a `try` | `m2-beam.md` §BM19.6, §FD3 |
+| `Int` arithmetic | about 1.5× on arithmetic-dominated code, 1.1× where 32-bit semantics are wanted | Erlang's bignum integers | the mask after each operation (D30) | D30, §5.1 B4 |
+| `String.fromFloat` | **unmeasured** | `float_to_list(F, [short])` | the program compiles Ryu, since `String.shortestDigits` has no `erlang` row | `m2-beam.md` §BM19.3, `m1b-ryu.md` §Y15 |
+
+What the BEAM rows share: **most of the gap is the backend, and it is not
+fdlibm's.** §FD3's hand-written `log` in Erlang is 7.6× `math:log`; the
+compiled Geng is 25–27×. The 3.3× between them is the emitted float arithmetic,
+which every float-dense Geng program pays and not only `Math`. So on the BEAM
+the first lever is the emitter — inlining the float operations `geng_prim`
+guards, where the guard can be proved — and it would move every row above at
+once; the second is the 7.6× that is left.
+
+### 9.3 · What could be done about it — not decided
+
+Gilbert's sketch, 2026-09-21, recorded as a question and not a plan:
+
+1. **The pure-Geng implementation stays the definition.** It is what every
+   backend runs by default and what the corpus holds the others to
+   (`accept/float-fdlibm`, 449 rows; the 20,000-input sweep in
+   `bench/fdlibm`). Nothing below changes an answer.
+2. **An optional native library, for the platforms that can load one**,
+   carrying the same routines compiled from fdlibm's C: a Node-API addon on
+   node on a host (not in a browser), and a NIF (Erlang's *native implemented
+   function*) on the BEAM. A user would opt in; a program would print the same
+   bits with it and without it.
+
+What the record already says about it, and what would have to be measured
+first:
+
+- **The bits are the easy half.** fdlibm is C, and `StrictMath` is that C; the
+  sweep already compares against a C build (`bench/fdlibm/fdlibm-driver.c`).
+  An accelerated build would need `-ffp-contract=off` and no `-ffast-math`, and
+  it would be held to the same case and sweep as a target of its own.
+- **On JavaScript it may not pay.** The gaps are 1.0–5.6×, a few tens of ns,
+  and a call across Node-API is **unmeasured** here; if it costs what the gap
+  does, the addon buys nothing for scalar calls. The 64-bit rows are the
+  JavaScript rows with room in them, and those are `BigInt`'s, not a library's.
+- **On the BEAM it very likely pays**, with 17–78× to recover and `math`'s
+  own functions (BIFs written in C) at 12.7 ns for `log`. A NIF call's
+  own cost is **unmeasured** here. The emitter lever in §9.2 comes first either
+  way, since it is the only one that also speeds up user code.
+- **It crosses D331 and A9 only if the bits differ**, and A9's rule is about
+  substituting the host's libm, not about compiling fdlibm natively. It does
+  meet X1 and X7: an extern with a C implementation is a shape the FFI does not
+  have on either backend yet.
+- **The future backends change the picture.** Native C (M3) compiles the Geng
+  port to C and should land near fdlibm's own speed with no library at all;
+  WasmGC (M5) and the JVM (M6) — whose `StrictMath` *is* fdlibm — are to be
+  measured when they exist, and the browser, where no addon loads, is where a
+  WebAssembly build of the same C would be the only native option.
+
+When a backend is measured, its rows go into §9.1 or §9.2's successors, and the
+question is taken up again with all of them (`open-items.md`, "Numbers that
+cost more than the host").
