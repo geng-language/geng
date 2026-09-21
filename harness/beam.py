@@ -993,8 +993,9 @@ def run_dialyzer(verbose: bool) -> int:
 # The accept cases built a second time with the passes off, because what they
 # hold is a shape only the unspecialized program has: a recursive local with a
 # class constraint of its own is an `EWitLam` under an `ETyLam` until the
-# specializer erases it, and it reaches the backend so whenever the specializer
-# gives up (D356), which no corpus case can make it do on purpose (§BM28).
+# specializer erases it. Since D357 the specializer erases every one the corpus
+# and the suites have, so with the passes on nothing reaches the backend in
+# that shape, and this build is the only thing that holds it (§BM28).
 UNSPECIALIZED = ("let-rec-groups",)
 
 

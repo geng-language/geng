@@ -3490,11 +3490,16 @@ sumTo step k = if k <= 0 then step - step else step + sumTo step (k - 1)
 
 is `ETyLam` over `EWitLam` over `ELam` until the specializer erases the
 witness, and `letRec` accepted only a bare `ELam`, so it was "a recursive local
-whose value is not a function". With the passes on, the specializer erased it
-in every program tried here. With `GENG_CORE_PASSES=none` it was refused, and
-it reaches the backend the same way wherever the specializer gives up, which
-§G27.6 registers for exactly this shape — a local constrained definition — and
-D356 counts in fourteen of the suites' programs.
+whose value is not a function". **With the passes on it does not reach a
+backend today.** D357 (`m1b-classes.md` §G55) specializes a local constrained
+definition where it is bound, one copy per closed witness row, and since then
+every suite program specializes completely (D356's lists are empty). What
+reaches the backend is the unspecialized program: `GENG_CORE_PASSES=none`,
+which `geng-hs-nopasses` runs on JavaScript and which is how M1a's corpus was
+made to pass with no passes at all, and any row D357 leaves open — a local
+whose witness is a parameter of a binding nothing specializes, which it keeps
+on the witness path by design. So this one is a fix for a supported build
+mode and a guard on a best-effort pass, not a bug a shipped build hit.
 
 **What could not be reached.** A value cycle — `go = apply (\k -> … go …)` —
 is `CYCLIC VALUE` in the frontend, so a non-function member really is
