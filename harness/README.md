@@ -439,10 +439,13 @@ that goes instead of holding it to a number.
 directory of `.beam` files and a self-contained escript beside it, and
 `run.py` runs the escript on every case — which leaves `geng_main:main/0` and
 the directory, the half an `erl -pa`, a release and a `gen_server` host use,
-entered by nothing. So the same `prim-coverage` Erlang is compiled, built into
-an escript, and run **both ways**: once from a directory holding nothing but
-the escript, and once with `erl -pa` over the directory. Same bytes, same
-status, or it fails (`m2-beam.md` §BM22.5).
+entered by nothing. So `geng make` builds `prim-coverage` and it is run
+**three ways**: from a directory holding nothing but the escript, with
+`erl -pa` over the `.ebin` beside it, and with `geng run`, which builds its
+own copy under `.gren/` and runs that. Same bytes, same status, or it fails
+(`m2-beam.md` §BM22.5, §BM24.5, §BM25.3). The third way also pins what
+`geng run` prints: its compile is headless, so standard output is the
+program's and nothing else.
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
 `erlang@27`, and `erl`, `erlc`, `escript` and `dialyzer` are in

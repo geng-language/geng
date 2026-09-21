@@ -5094,11 +5094,26 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       same ~4 minutes four processes took. `beam.py`'s D384 check builds with
       `geng make` now and runs the program both ways, so the `.beam` directory
       is gated against the escript that `run.py` runs 152 times.*
-- [ ] **`geng run` on a `beam` project** answers `NO BACKEND FOR THE TARGET`:
-      it builds through `Terminal.Run`, which asks the binary for an `Exe` and
-      runs it with `node`. What it should do is what `geng make` does and then
-      run the escript. There is an artifact to run now, so this is next rather
-      than blocked (§BM24.6).
+- [x] **`geng run` on a `beam` project** answered `NO BACKEND FOR THE TARGET`:
+      it built through `Terminal.Run`, which asks the binary for an `Exe` and
+      runs it with `node`.
+      *Built 2026-09-20 (`m2-beam.md` §BM25). It is `geng make`'s build now,
+      not a second one: `Terminal.Run.make` stopped starting the backend —
+      which is what had kept it out, since a `beam` build's backend has to be
+      started with `GENG_STAGE_WRITE` in its environment — and answers the
+      encoded command, the resolution and whether the target is `beam`
+      instead, so `Main`'s `beamMake` serves both commands. `beamTarget` moved
+      into `Terminal.Beam.isTarget`. The program goes under `.gren/` as a
+      `geng run`'s always has, escript and `.ebin` both. **What runs it is
+      `escript <path>` and not `./app` by its shebang**: the shebang is
+      `/usr/bin/env escript` and resolves on `PATH`, so a machine building
+      with `GENG_ESCRIPT` or `--escript=` would build and then fail to run;
+      `geng run` gained both flags for the same reason. `beam.py`'s D384
+      check runs `accept/prim-coverage` a third way now, and the three must
+      agree on bytes and status — which also pins `geng run`'s standard
+      output to the program's, its compile being headless: 4,350 bytes where
+      `geng make` writes its 37-byte success line. Twelve gates green in
+      2,583 s, `run` unmoved at 1,304 pass, 35 diverges, 157 skip.*
 - [ ] **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). A build writes
       out the three runtime modules it carries and compiles them every time,
       which is 0.30 s of a 5.0 s build and about 46 s of the `geng-beam`

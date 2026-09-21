@@ -687,7 +687,8 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
 
 
 def run_build_outputs(verbose: bool) -> int:
-    """D384's two build outputs, and that they are one program (§BM22, §BM24).
+    """D384's two build outputs and `geng run`, and that they are one program
+    (§BM22, §BM24, §BM25).
 
     A BEAM build writes a directory of `.beam` files and an escript beside it,
     because neither is derivable from the other: the directory is what a
@@ -698,10 +699,17 @@ def run_build_outputs(verbose: bool) -> int:
     directory has and the escript does not, would rot unwatched.
 
     So this builds one program with **`geng make`**, the way a person would,
-    and runs it both ways: the escript from a directory holding nothing but
-    itself, and `erl -pa` over the `<output>.ebin` the same build left. Same
-    bytes, same status. `accept/prim-coverage`, the largest program the corpus
-    has.
+    and runs it three ways: the escript from a directory holding nothing but
+    itself, `erl -pa` over the `<output>.ebin` the same build left, and
+    **`geng run`**, which builds the same program again into `.gren/` and runs
+    the escript it wrote. Same bytes, same status, all three.
+    `accept/prim-coverage`, the largest program the corpus has.
+
+    `geng run` is here because §BM25 made it a `beam` build, and because what
+    it prints is a claim of its own: its compile is headless, so the bytes on
+    standard output are the *program's* and nothing else -- a build that
+    started reporting progress there would be caught by this and by nothing in
+    `run.py`, which builds and runs in two steps.
 
     It is `geng make` and not this gate's own assembly since §BM24, because
     both artifacts are the compiler's now: what is worth watching is what the
@@ -755,29 +763,44 @@ def run_build_outputs(verbose: bool) -> int:
         capture_output=True,
         timeout=900,
     )
-    if script.returncode != loaded.returncode:
-        print(
-            f"FAIL the build outputs: the escript exited {script.returncode} "
-            f"and the directory {loaded.returncode}"
-        )
+    # One command that builds and runs, which is what a person reaches for
+    # before there is anything to hand anyone (§BM25). It writes its own
+    # program under `.gren/`, so it shares nothing with the two artifacts
+    # above but the source.
+    ran = ws.sh(target.gren() + ["run", case.entry_module], 900)
+
+    ways = {
+        "the escript": (script.returncode, script.stdout.decode("utf-8", "replace")),
+        "the directory": (loaded.returncode, loaded.stdout.decode("utf-8", "replace")),
+        "geng run": (ran.returncode, ran.stdout),
+    }
+    statuses = {name: status for name, (status, _) in ways.items()}
+    if len(set(statuses.values())) != 1:
+        print("FAIL the build outputs: the three ways of running it exited differently")
+        for name, status in statuses.items():
+            print(f"     {name:14} {status}")
         if verbose:
             sys.stdout.write(script.stderr.decode("utf-8", "replace"))
             sys.stdout.write(loaded.stderr.decode("utf-8", "replace"))
+            sys.stdout.write(ran.stderr)
         return 1
-    if script.stdout != loaded.stdout:
-        print("FAIL the build outputs: the escript and the directory print different bytes")
-        print(f"     escript   {len(script.stdout)} bytes")
-        print(f"     directory {len(loaded.stdout)} bytes")
+    if len({text for _, text in ways.values()}) != 1:
+        print("FAIL the build outputs: the three ways of running it print different bytes")
+        for name, (_, text) in ways.items():
+            print(f"     {name:14} {len(text)} bytes")
+        if verbose:
+            sys.stdout.write(ran.stderr)
         return 1
     if not script.stdout:
-        print("FAIL the build outputs: prim-coverage printed nothing either way")
+        print("FAIL the build outputs: prim-coverage printed nothing any way")
         return 1
 
     modules = len(list(ebin.glob("*.beam")))
     size = escript.stat().st_size
     print(
-        f"ok   D384's build outputs agree on prim-coverage: {modules} modules, "
-        f"a {size // 1024} KB escript that runs with nothing on the code path"
+        f"ok   D384's build outputs and geng run agree on prim-coverage: "
+        f"{modules} modules, a {size // 1024} KB escript that runs with "
+        f"nothing on the code path"
     )
     return 0
 

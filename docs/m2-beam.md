@@ -2989,7 +2989,119 @@ them in `packages/beam`.
 It builds through `Terminal.Run`, which asks the binary for an `Exe` and then
 runs it with `node`; what it should do now is what `geng make` does and then
 run the escript. There is an artifact to run at last, so this is the next
-thing rather than the blocked thing.
+thing rather than the blocked thing. **Done — §BM25.**
 
 The REPL is not waiting on that: its assembly is in the binary and calls a
 backend there directly, so a `beam` REPL is a different piece of work.
+
+## BM25 · `geng run` is a BEAM build
+
+§BM24.6 left the compiler contradicting itself. On one project, with one
+`geng.toml`:
+
+```
+$ geng make Main && ./app
+hello from the beam
+
+$ geng run Main
+-- NO BACKEND FOR THE TARGET ---------------------------------------------------
+
+This application's geng.toml builds it for the beam target, and this compiler
+has no backend for it.
+```
+
+Two commands reading the same `geng.toml`, and only one of them believing it.
+`geng run` is the command a person reaches for first — before there is any
+artifact to hand anyone — and it was the one command that still took D382 to
+mean there was no backend at all.
+
+### BM25.1 · The build is the same build
+
+`Terminal.Run` had a build of its own: read the outline, install packages,
+encode a `Make` command, **start the backend**, and run what came out with
+`node`. The `beam` half of `geng make` is `beamMake` in `Main`, and the one
+thing that kept `geng run` out of it was that last step — by the time
+`Terminal.Run.make` answered, the backend was already running with an empty
+environment, and an empty environment is precisely the process that cannot
+build for the BEAM. `GENG_STAGE_WRITE` has to be set in it, or the binary
+looks for a backend it does not have (§BM23).
+
+So `make` stops starting it. It answers what it resolved — the encoded
+command, the output it chose, the package resolution, and whether the
+project's target is `beam` — and the caller starts the backend, which is the
+one place that knows whether an environment goes into it. The resolution is
+answered rather than dropped because `erlc` needs every package's
+`src/Ext/*.erl` and those live at the packages' own roots (F1, §BM24.1).
+`beamMake` now takes an encoded command and a `headless` flag instead of
+`CliParser.MakeFlags`, and both commands go through the same one. `beamTarget`
+moved out of `Main` and into `Terminal.Beam.isTarget`, there being two callers
+asking it now.
+
+What a `geng run` leaves:
+
+```
+geng run Main
+  .gren/app.ebin/*.erl, *.beam     the same emit, runtime and erlc as a make
+  .gren/app                        the escript, and what this then runs
+```
+
+`.gren/` is where `geng run` has always put the program it is about to run,
+and the distinction is worth keeping: a `geng make`'s `app` in the project
+root is the artifact a person keeps, and a `geng run`'s is scratch. The `ebin`
+directory lands beside it under §BM24's rule and not a new one — named after
+the file, whatever the file is called.
+
+### BM25.2 · What runs it, which is not the shebang
+
+D384's escript is executable and its shebang is `/usr/bin/env escript`;
+`./app` is how a person runs it and how `harness/run.py` runs it 152 times a
+run. `geng run` does **not** do that. It runs `escript <path>`, with the
+`escript` D390 resolved: `--escript=`, then `GENG_ESCRIPT`, then the bare name
+on `PATH`.
+
+The reason is the flags. On a machine whose Erlang is not on `PATH`,
+`GENG_ESCRIPT=/opt/otp/bin/escript geng run Main` builds the program and then
+`./app` would find nothing — the shebang resolves on `PATH` and knows nothing
+about the variable that built the program moments earlier. A command that
+builds and runs has to run what it built with the toolchain it built it with,
+or the two halves disagree on a machine where it matters. `escript FILE` reads
+the same header, `-escript main geng_main` and all, so the program that runs
+is the same program; that was checked both ways before it was written down.
+And no shell, for §BM24's reason — a missing `escript` should arrive as a
+spawn that could not start and name the program, not as a shell's 127.
+
+`geng run` gained `--erlc=` and `--escript=` for the same reason: a machine
+that needs the flag for `geng make` needs it for `geng run`, and a build is a
+build.
+
+### BM25.3 · The gate
+
+`harness/beam.py`'s D384 check builds `accept/prim-coverage` with `geng make`
+and runs it two ways — the escript alone in a directory, and `erl -pa` over
+the `.ebin` the same build left. It runs it a third way now: `geng run` over
+the same source, which builds its own program under `.gren/` and runs that.
+All three must print the same bytes and exit the same.
+
+The third way carries a claim the first two do not. `geng run`'s compile is
+headless, so the bytes on its standard output are the **program's** and
+nothing else — the `Compiling ...` progress, the package chatter and the
+success line all go to a null stream or are never copied. Over
+`prim-coverage`: `geng run` writes the program's 4,350 bytes and `geng make`
+writes 37, its success line. A build that started reporting progress there
+would be caught by this and by nothing in `run.py`, which compiles and runs in
+two steps and would never notice.
+
+**It costs one more build of the largest program the corpus has**, which on
+that workspace is `geng run` at 6.1 s against `geng make`'s 5.9 s — the 0.2 s
+between them is the escript running. Twelve gates green in 2,583 s, `run`
+reporting exactly what §BM24 left it reporting: 1,496 case-runs, 1,304 pass,
+35 diverges, 157 skip. The per-gate times in this run are not comparable to
+§BM24.4's, which were measured with `fmt-fuzz` out of the set.
+
+### BM25.4 · What is left
+
+The REPL, still: its assembly is in the binary and calls a backend there
+directly, so a `beam` REPL is a piece of work of its own and not a
+continuation of this one. §BM20.3's list is what is next, and item 4 —
+D386's `-spec` emission and `dialyzer` over the result — is the only one on it
+that can find a defect rather than add coverage.

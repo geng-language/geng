@@ -814,8 +814,8 @@ front end or `GENG_CORE`.
 
 | command | what it is |
 |---|---|
-| `geng make` | Geng compilation: Core, three passes, JS |
-| `geng run` | make and run under node |
+| `geng make` | Geng compilation: Core, three passes, then JS or a BEAM program |
+| `geng run` | make and run: `node` for the js target, the escript for beam |
 | `geng fmt [--check]` | canonical and zero-option (D62); keeps the author's flat-or-expanded choice |
 | `geng protobuf` | reads proto3 and generates one Geng module per file |
 | `geng init`, `geng package …` | project creation, and install, uninstall, outdated, validate, bump, diff |
@@ -1163,8 +1163,10 @@ Drop the `erlang` rows and `target = "any"` is refused: the manifest must
 write exactly the derived set, here `["js", "native", "wasm"]` (D318). An
 application built for `beam` that refers to `Hash` then fails before any
 backend runs, as `EXTERNS DO NOT SERVE THE TARGET`, naming the module and its
-declarations (D320). Today every build for `beam` stops one step later, at
-`NO BACKEND FOR THE TARGET` (D322). What an `erlang` or `c` implementation
+declarations (D320). A build for `beam` gets past that step now — `geng make`
+and `geng run` both build one, the backend being a Geng package the front end
+imports (D382, `m2-beam.md` §BM23–§BM25) — and `NO BACKEND FOR THE TARGET`
+(D322) is what the `c` and `wasm` targets still answer. What an `erlang` or `c` implementation
 file looks like, and what crosses it, is not designed yet (`warts.md` X7).
 (`java` rows are refused as an unknown language until M6.) The module above,
 with `sha256`'s implementation added and used from an application, compiles
