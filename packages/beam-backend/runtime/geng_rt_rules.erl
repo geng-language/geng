@@ -475,10 +475,44 @@ main_rows() ->
             receive {args, Got} -> Got after 5000 -> timeout end
         end),
 
+    %% D409: `Beam.Process.self` hands Geng code the pid of the process running
+    %% `main`, or of a `Task.parallel` child, so each owns its mailbox as
+    %% spawn_tree's does (D404): a foreign message is dropped, and the tree
+    %% still answers.
+    row("main drops what is not its own, and still completes",
+        {0, 0},
+        fun() ->
+            Self = self(),
+            Status = in_process(fun() ->
+                geng_rt:run_main(then(junk_self(1000), then(sleep(10), queue_length(Self))))
+            end),
+            {Status, receive {queue, Q} -> Q after 5000 -> timeout end}
+        end),
+    row("a parallel child drops what is not its own, and still answers",
+        {{ok, [done]}, 0},
+        fun() ->
+            Self = self(),
+            R = run(geng_rt:parallel([then(junk_self(1000), then(sleep(10), then(queue_length(Self), task_succeed(done))))])),
+            {R, receive {queue, Q} -> Q after 5000 -> timeout end}
+        end),
+
     %% main-crash-exit-status: the error goes to standard error and the status
     %% is 1. The report below this line is the row working, not a failure.
     io:format("     (the next line is the crash report main-crash-exit-status wants)~n"),
     row("main fails: status 1", 1, fun() -> in_process(fun() -> geng_rt:run_main(task_fail(boom)) end) end).
+
+%% A thousand messages no Geng code is waiting for, sent to the process
+%% running the tree, and that process's queue once it has waited.
+junk_self(N) ->
+    geng_rt:binding(fun(A) -> [self() ! {junk, I} || I <- lists:seq(1, N)], A(task_succeed(#{})), none end).
+
+queue_length(To) ->
+    geng_rt:binding(fun(A) ->
+        {message_queue_len, Q} = process_info(self(), message_queue_len),
+        To ! {queue, Q},
+        A(task_succeed(#{})),
+        none
+    end).
 
 %% A scheduler belongs to an Erlang process, and `run_main` sets one up, so
 %% each of these rows needs a process of its own.

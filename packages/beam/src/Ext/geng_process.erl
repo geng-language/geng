@@ -1,0 +1,63 @@
+%% `Beam.Process`'s externs (geng-lang m2-interop.md D406, §EI17): a pid, a
+%% send, and a monitor that delivers into a `Source`.
+%%
+%% A `Pid` is `{pid, P}` and a `Monitor` `{monitor, Watcher}`, D367's shape for
+%% the package's own types, and a `Down` is the map its record is. Each `Task`
+%% extern takes its arguments and then a `Succeed` and a `Fail` (D387).
+
+-module(geng_process).
+-export([self/2, send/4, monitor/4, demonitor/3, same/2]).
+
+%% An extern's start function runs in the process hosting the tree, which is
+%% the process a message to this pid reaches.
+self(Succeed, _Fail) ->
+    Succeed({pid, erlang:self()}),
+    none.
+
+send({pid, P}, Message, Succeed, _Fail) when erlang:is_pid(P) ->
+    erlang:send(P, Message),
+    Succeed(#{}),
+    none.
+
+%% The watch is a process of its own, never the host's own monitor: a `'DOWN'`
+%% in the host's mailbox would be a message for `handleInfo` in a server,
+%% where no Geng type holds it, and dropped anywhere else. The watcher answers
+%% once it is watching, so a process that ends after `monitor` completes is
+%% `Down` with its own reason and not `noproc`. It watches the host too, and
+%% ends with it, so a monitor never outlives the tree that made it.
+%%
+%% Cancelled before it answers, the watcher is stopped, since nobody will
+%% have its `Monitor` to stop it with.
+monitor({pid, P}, #{emit := Emit}, Succeed, _Fail) when erlang:is_pid(P) ->
+    Host = erlang:self(),
+    Watcher = erlang:spawn(fun() ->
+        H = erlang:monitor(process, Host),
+        M = erlang:monitor(process, P),
+        Succeed({monitor, erlang:self()}),
+        receive
+            {'DOWN', M, process, _, Reason} -> Emit(#{pid => {pid, P}, reason => reason(Reason)});
+            {'DOWN', H, process, _, _} -> ok
+        end
+    end),
+    fun() -> erlang:exit(Watcher, kill), ok end.
+
+%% Answers once the watcher has ended, so nothing is emitted for this monitor
+%% afterwards. The wait is a helper's, because a monitor held by the host would
+%% put a `'DOWN'` in its mailbox, for the reason `monitor/4` gives.
+demonitor({monitor, Watcher}, Succeed, _Fail) when erlang:is_pid(Watcher) ->
+    _ = erlang:spawn(fun() ->
+        M = erlang:monitor(process, Watcher),
+        erlang:exit(Watcher, kill),
+        receive {'DOWN', M, process, _, _} -> Succeed(#{}) end
+    end),
+    none.
+
+same({pid, A}, {pid, B}) -> A =:= B.
+
+%% `Beam.Process.Reason`.
+reason(normal) -> normal;
+reason(shutdown) -> shutdown;
+reason(killed) -> killed;
+reason(noproc) -> noProcess;
+reason(noconnection) -> noConnection;
+reason(Other) -> {other, unicode:characters_to_binary(io_lib:format("~0tp", [Other]))}.

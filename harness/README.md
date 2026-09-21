@@ -485,7 +485,9 @@ extern whose failure type is `Never`: its `Fail` can only crash, which is true
 and is reported. `corpus/interop/normalize` is F3 on the BEAM row by row, 58
 terms handed to roots and handed back by `erlang` externs, and `otp-server` and
 `otp-worker` run the `beam` package's OTP wrappers under a real supervisor and
-print what OTP logged (D406, §EI16).
+print what OTP logged (D406, §EI16), and `process` holds `Beam.Process`'s
+`self`, `send` and monitors, from Erlang and from inside a Geng server
+(§EI17).
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
 OTP 27.3.4.17, `m2-beam.md` §BM27, and `erl`, `erlc`, `escript` and `dialyzer` are in

@@ -1185,3 +1185,154 @@ into a `Source` (§BM5.2, §EI7, D376). What the wrappers leave, registered in
 `open-items.md`: a callback cannot stop its server or defer its reply, and a
 server has no `terminate`, so a state holding a handle is not closed when the
 server stops.
+
+---
+
+## EI17 · D406: `Pid`, `send`, `self` and a monitor — **DONE, 2026-09-21**
+
+§EI9's fifth step, third and last part: §BM5.2's typed send to a foreign pid
+and D376's monitor delivered into a `Source`, as `Beam.Process` in the `beam`
+package, over `src/Ext/geng_process.erl`.
+
+### EI17.1 · What is built
+
+| `Beam.Process` | what it is |
+|---|---|
+| `type Pid = Pid Handle` | an Erlang process; to Erlang, `{pid, P}` (D367) |
+| `instance Eq Pid` | the same process, by an `@externPure` comparing the two pids |
+| `self : Task x Pid` | the Erlang process running the tree |
+| `send : Pid -> msg -> Task x {}` | Erlang's `!`: does not wait, does not fail, dropped at an ended process |
+| `monitor : Pid -> Source Down -> Task x Monitor` | watch a process and emit one `Down` into the source when it ends |
+| `demonitor : Monitor -> Task x {}` | stop a watch; nothing is emitted for it once this completes |
+| `type alias Down = { pid : Pid, reason : Reason }` | |
+| `type Reason` | `Normal`, `Shutdown`, `Killed`, `NoProcess`, `NoConnection`, or `Other String`, the term as `~0tp` prints it |
+
+**A `Pid` is a package type over `Extern.Handle`**, as §EI7 said, so an
+Erlang caller hands one in as `{pid, P}`, which is D402's rule applied with
+nothing special-cased. The normalizer checks the tuple and believes the
+handle, as F3 believes every handle, so a bare pid is a boundary crash at the
+root and `{pid, nope}` gets as far as `send`, whose guard is a
+`function_clause`. `Pid` has `Eq` because `Down` needs one to be matched
+against the pids a program watches; `github.com/geng-language/` is first
+party, so the package may declare the instance (`classes.md` §8.3).
+
+**A message leaves as its Geng value, unchecked.** `msg` is a type variable at
+the extern, so F3 passes it through (D199), and a Geng value needs no check
+on the way out. What checks it is whoever receives it. A `Beam.Server`'s
+`handleInfo` checks it against its declared type, and that is the one place
+Geng receives from a pid: **Geng-to-Geng through a server is a send to a
+foreign pid that happens to be Geng**, not `concurrency-native.md` §N8's
+channel, which D370 still leaves open.
+
+**A watch is a process of its own**, not the host's `erlang:monitor`. The
+host's `'DOWN'` would land in its own mailbox. In a server that is a message
+for `handleInfo`, whose type cannot hold a tuple headed `'DOWN'` (no
+constructor's atom starts with a capital), so the server would stop with a
+boundary crash. Anywhere else the runtime drops it. So `monitor` spawns a
+watcher that monitors both the target and the host. On the target's `'DOWN'`
+it emits the `Down` through F4's handle, which checks it against `Down`
+(§EI14), and ends. On the host's it just ends, so **a watch never outlives
+the Erlang process that ran the tree**: in a server, the server; under
+`geng_rt:run/1`, the caller. The watcher answers `monitor`'s `Succeed`
+itself, once both monitors are set, so a process that ends after `monitor`
+completes is `Down` with its own reason and never `noproc`. A `monitor`
+cancelled before it answers kills its watcher, since nobody will hold the
+`Monitor` that could stop it. `demonitor` kills the watcher and answers once
+a helper has seen it die (a monitor the host held would again put a
+`'DOWN'` in the host's mailbox), so nothing is emitted for that watch after
+`demonitor` completes. A `Down` emitted before may already be in the source,
+as Erlang's `demonitor` without `flush` leaves one in the mailbox.
+
+**D409 · `main`'s process and a `Task.parallel` child's own their mailboxes**
+(D404 extended). D404 made only `spawn_tree`'s trees drop foreign messages,
+since a tree run by `run/1` inside a `gen_server` shares the server's
+mailbox. `self` hands Geng code the pid of whatever runs the tree, and Geng
+code can hand that to anything that sends. `run_main`'s process and a
+`Task.parallel` child's are the runtime's own, exactly as `spawn_tree`'s is,
+so the scheduler there now answers `sys` and drops what is not its own, and a
+`send` to `main`'s own pid cannot build §EI5's backlog. A tree under
+`geng_rt:run/1` is still the caller's, and keeps what it is sent. That is
+§EI7's third bullet, as `Beam.Process`'s documentation states it: a Geng
+process's pid is not an address, and a server is how Geng receives.
+
+### EI17.2 · What it costs
+
+Measured in the `process` case's build, best of five runs of 20,000, each
+call a `geng_rt:run` from Erlang, OTP 27.3.4.17:
+
+| | µs a call |
+|---|---:|
+| `run` of a `succeed` | 0.56 |
+| `run` of `self` | 1.18 |
+| `run` of `send` of `Bare`, to a process that drains its mailbox | 1.54 |
+| the same, of `Record { text = "x", count = 3 }` | 2.21 |
+| Erlang's `!` | 0.32 |
+| `run` of a bracket over `Source.new` that monitors and demonitors | 8.91 |
+| Erlang's `monitor` and `demonitor` | 0.48 |
+| `spawn` of a process that ends at once | 3.13 |
+
+`send` costs its extern's binding and the check of the root's arguments on
+top of `run`. The monitor round trip is three process starts (the source,
+the watcher, `demonitor`'s helper), which is the price of keeping `'DOWN'`
+out of the host's mailbox, and it is paid per watch, not per event.
+
+*The first figure for `send` was 78 µs a call*, and it was the probe's.
+It sent to its own pid, so its mailbox grew by one message a call, and
+every `receive` the scheduler made under `run/1` scanned it all. That is
+§BM5's backlog, met by an Erlang caller of `run/1` and not by `send`.
+
+### EI17.3 · What holds it
+
+**`corpus/interop/process`**, two Geng modules and a driver, written before
+its first run. `Watch`'s roots are run from the driver's own process:
+
+- `self` is the caller's pid, and `send` delivers `Bare`, `Plain "hi"` and a
+  record in D367's shape.
+- a bare pid is a boundary crash at `Watch.tell`, and `{pid, nope}` a
+  `function_clause` in `geng_process:send/4`.
+- six processes watched into one source, one already gone and five ended in
+  a known order with `normal`, `shutdown`, `kill`, `{shutdown, <<"bye">>}`
+  and `{custom, 1}`: the `Down`s arrive in that order, each `pid` found among
+  the six with `==`, the gone one first as `NoProcess`.
+- a watch stopped with `demonitor` emits nothing when its process ends
+  after: of two watched, the first is demonitored and ended first, and the
+  one `Down` read is the second's.
+- a watch stopped is gone at once (`monitored_by` is empty), and a watch
+  left running is there while its host runs and gone once the host ends.
+
+`Relay` is a `geng_server`. `self` in a callback is the server. A call makes
+it `send` to the driver. A `send` from another Geng tree and a plain `!` both
+reach `handleInfo`. A callback that monitors a process and waits on its
+source answers `Ended "killed"` when the driver kills it, and afterwards the
+server is the same process, its state unchanged and its mailbox empty.
+
+It passed on its first run but for one line, the driver's own printing of a
+stack frame. Two mutations of `geng_process`: a watcher that does not end
+with its host fails the case. **A `demonitor` that answers before its watcher
+has died does not**: a local `exit(W, kill)` has taken effect by the time the
+driver looks. So that property is argued above and not held.
+
+**`geng_rt_rules`**, two rows for D409, 41 in all: `main` and a `parallel`
+child each send themselves a thousand messages no Geng code waits for, and
+each has an empty mailbox after a wait and still answers. Both fail on the
+runtime as §EI16 left it, with a thousand messages queued.
+
+**The gates.** Eleven of eleven in 2,564 s, `fmt-fuzz` left out since no
+syntax moved. `run` is unchanged at 1,355 pass, 35 diverge and 162 skip, and
+no golden moved. `beam` holds 41 runtime rows, nine interop cases, the link at
+134 of 134, and dialyzer at `prim-coverage`'s 30 dead clauses with 1,640
+specs.
+
+### EI17.4 · What D406 leaves
+
+D406 is built. Registered in `open-items.md` beside §EI16's:
+
+- a `Beam.Server` cannot be monitored *into its callbacks*. A monitor there
+  is a `Source`, which a callback must block on. What a server wants is
+  `'DOWN'` as a `handleInfo` message, which needs a message type D367 can
+  spell, so the watcher would send the server a `Down` rather than emit it.
+- a program has no way to receive from a pid outside a server, by design
+  (§EI7), and nothing to link to a pid, since a link's exit is D376's and
+  ends the tree.
+- a process cannot be registered or found by name, and `send` takes no
+  registered name.

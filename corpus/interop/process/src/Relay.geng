@@ -1,0 +1,102 @@
+module Relay exposing
+    ( Reply(..)
+    , Request(..)
+    , State
+    , handleCall
+    , handleInfo
+    , init
+    )
+
+{-| A `Beam.Server` that is sent to: `self` in a callback is the server, so a
+message to it, from Erlang or from another Geng tree's `send`, reaches
+`handleInfo` checked; and a callback that monitors a process and waits for it
+is handed its `Down` through a `Source`, not as a `'DOWN'` in the server's
+mailbox, which `handleInfo`'s type could not hold.
+-}
+
+import Beam.Process as Process exposing (Pid)
+import Beam.Server as Server
+import Source
+import Task exposing (Task)
+import Watch exposing (Note(..))
+
+
+type alias State =
+    { seen : Array String }
+
+
+type Request
+    = WhoAmI
+    | Forward { to : Pid, text : String }
+    | Seen
+    | WaitFor Pid
+
+
+type Reply
+    = Me Pid
+    | Done
+    | SeenSoFar (Array String)
+    | Ended String
+
+
+init : {} -> Server.Init State
+init _ =
+    Server.init (Task.succeed { seen = [] })
+
+
+handleCall : Request -> Server.Call State Reply
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                WhoAmI ->
+                    Process.self
+                        |> Task.map (\me -> { reply = Me me, state = state })
+
+                Forward f ->
+                    Process.send f.to (Plain f.text)
+                        |> Task.map (\_ -> { reply = Done, state = state })
+
+                Seen ->
+                    Task.succeed { reply = SeenSoFar state.seen, state = state }
+
+                WaitFor pid ->
+                    Task.bracket Source.new Source.close
+                        (\downs ->
+                            Process.monitor pid downs
+                                |> Task.andThen (\_ -> Source.next downs)
+                        )
+                        |> Task.map
+                            (\next ->
+                                { reply =
+                                    when next is
+                                        Just down ->
+                                            Ended (Watch.describe down.reason)
+
+                                        Nothing ->
+                                            Ended "closed"
+                                , state = state
+                                }
+                            )
+        )
+
+
+handleInfo : Note -> Server.Cast State
+handleInfo note =
+    Server.cast
+        (\state ->
+            Task.succeed { state | seen = Array.pushLast (noted note) state.seen }
+        )
+
+
+noted : Note -> String
+noted note =
+    when note is
+        Bare ->
+            "bare"
+
+        Plain text ->
+            "plain " ++ text
+
+        Record r ->
+            "record " ++ r.text ++ " " ++ String.fromInt r.count

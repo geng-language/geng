@@ -185,6 +185,10 @@ scheduler_key(_) -> false.
 %% else's process -- a `gen_server` running a Geng callback -- does neither:
 %% that mailbox is the server's, and a `call` queued behind the callback or a
 %% `sys` request for the server is not the scheduler's to answer or drop.
+%%
+%% D409 · `run_main`'s process and a `Task.parallel` child's are the runtime's
+%% too, so they own theirs: `Beam.Process.self` hands their pids to Geng code,
+%% which may hand them to anything that sends.
 owned() -> get(geng_owned) =:= true.
 
 sched(Parent) ->
@@ -558,6 +562,7 @@ remote(T) ->
         Owner = self(),
         Pid = spawn_link(fun() ->
             process_flag(trap_exit, true),
+            put(geng_owned, true),
             Answer(case run(T, Owner) of
                        {ok, V} -> {succeed, V};
                        {error, E} -> {fail, E}
@@ -724,6 +729,7 @@ run_main(Task, Args) ->
     %% extern linked answers as a message the scheduler can classify rather
     %% than as a signal that takes this process out from under it.
     process_flag(trap_exit, true),
+    put(geng_owned, true),
     setup_io(),
     try run(Task) of
         {ok, _} -> persistent_term:get({geng_rt, status});

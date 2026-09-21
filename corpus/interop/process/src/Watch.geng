@@ -1,0 +1,132 @@
+module Watch exposing
+    ( Note(..)
+    , Seen
+    , describe
+    , demonitorFirst
+    , tell
+    , watchAll
+    , watchAndLeave
+    , watchThenStop
+    , whoAmI
+    )
+
+{-| D406's third part, called from Erlang: `self`, `send`, and monitors that
+deliver into a `Source`, each run by the driver with `geng_rt:run`.
+-}
+
+import Beam.Process as Process exposing (Down, Pid, Reason(..))
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type Note
+    = Bare
+    | Plain String
+    | Record { text : String, count : Int }
+
+
+{-| The process running this tree, which for `geng_rt:run` is the caller's. -}
+whoAmI : Task Never Pid
+whoAmI =
+    Process.self
+
+
+tell : Pid -> Note -> Task Never {}
+tell pid note =
+    Process.send pid note
+
+
+type alias Seen =
+    { which : Int, reason : String }
+
+
+{-| Watches every process into one source and answers each `Down` in the order
+it arrived: which of the pids it names, found with `==`, and why.
+-}
+watchAll : Array Pid -> Task Never (Array Seen)
+watchAll pids =
+    Task.bracket Source.new Source.close <| \downs ->
+        Task.sequence (Array.map (\pid -> Process.monitor pid downs) pids)
+            |> Task.andThen (\_ -> readDowns pids (Array.length pids) downs [])
+
+
+readDowns : Array Pid -> Int -> Source Down -> Array Seen -> Task Never (Array Seen)
+readDowns pids remaining downs seen =
+    if remaining <= 0 then
+        Task.succeed seen
+
+    else
+        Source.next downs
+            |> Task.andThen
+                (\next ->
+                    when next is
+                        Just down ->
+                            readDowns pids (remaining - 1) downs (Array.pushLast (seenOf pids down) seen)
+
+                        Nothing ->
+                            Task.succeed seen
+                )
+
+
+seenOf : Array Pid -> Down -> Seen
+seenOf pids down =
+    { which =
+        Array.findFirst (\pid -> pid == down.pid) pids
+            |> Maybe.map .index
+            |> Maybe.withDefault -1
+    , reason = describe down.reason
+    }
+
+
+describe : Reason -> String
+describe reason =
+    when reason is
+        Normal ->
+            "normal"
+
+        Shutdown ->
+            "shutdown"
+
+        Killed ->
+            "killed"
+
+        NoProcess ->
+            "no process"
+
+        NoConnection ->
+            "no connection"
+
+        Other written ->
+            "other: " ++ written
+
+
+{-| Watches `first` and `second`, stops watching `first`, and tells `driver`
+so, which then ends `first` and after it `second`. The one `Down` read is
+`second`'s, since nothing was emitted for `first` once `demonitor` completed.
+-}
+demonitorFirst : Pid -> Pid -> Pid -> Task Never Seen
+demonitorFirst driver first second =
+    Task.bracket Source.new Source.close <| \downs ->
+        Process.monitor first downs
+            |> Task.andThen (\watch -> Process.monitor second downs |> Task.andThen (\_ -> Process.demonitor watch))
+            |> Task.andThen (\_ -> Process.send driver (Plain "demonitored"))
+            |> Task.andThen (\_ -> readDowns [ first, second ] 1 downs [])
+            |> Task.map (\seen -> Array.first seen |> Maybe.withDefault { which = -1, reason = "none" })
+
+
+{-| Starts a watch and completes without stopping it. The watch ends with the
+Erlang process that ran this.
+-}
+watchAndLeave : Pid -> Task Never {}
+watchAndLeave pid =
+    Task.bracket Source.new Source.close <| \downs ->
+        Process.monitor pid downs
+            |> Task.map (\_ -> {})
+
+
+{-| Starts a watch and stops it. -}
+watchThenStop : Pid -> Task Never {}
+watchThenStop pid =
+    Task.bracket Source.new Source.close <| \downs ->
+        Process.monitor pid downs
+            |> Task.andThen Process.demonitor

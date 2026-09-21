@@ -4843,8 +4843,11 @@ and the examples. Added 2026-09-13.
       built 2026-09-21: the `beam` package's platform (§EI15), with the backend
       renamed `beam-backend` so the platform could have the name.* *Its
       second part built 2026-09-21: the OTP wrappers, `Beam.Server` over
-      `geng_server` and `Beam.Worker` over `geng_worker` (§EI16, D408). Next is
-      its third part, `Pid`, `send`, `self` and a monitor into a `Source`.*
+      `geng_server` and `Beam.Worker` over `geng_worker` (§EI16, D408).* *Its
+      third part built 2026-09-21: `Beam.Process`, with `Pid`, `send`, `self`
+      and a monitor into a `Source` (§EI17), and D409, `main`'s process and a
+      `Task.parallel` child's dropping foreign messages as `spawn_tree`'s do.
+      D406 is built.*
 - [x] **Gilbert: is any of D401's checks turned off?** (`m2-interop.md`
       §EI14.4). Measured 2026-09-21: a scalar argument, a small custom type,
       an extern's scalar result or a function's wrapping costs under 40 ns a
@@ -4871,6 +4874,17 @@ and the examples. Added 2026-09-13.
       not closed when the server stops. A `handleInfo` whose type does not hold
       a message the server is sent is a boundary crash, where `gen_server`'s
       default logs and drops it. None has a caller yet. Registered 2026-09-21.
+- [ ] **What `Beam.Process` does not do yet** (`m2-interop.md` §EI17.4). A
+      `Beam.Server` cannot be told of a process ending in `handleInfo`: a
+      monitor delivers into a `Source`, which a callback would have to block
+      on, and the server wants the watcher to send it a `Down` instead. There
+      is no link to a pid (a link's exit is D376's and ends the tree), no
+      registered name to `send` to or look up, and no receive from a pid
+      outside a server, which §EI7 rules out on purpose. And one property is
+      argued rather than held: `corpus/interop/process` still passes with a
+      `demonitor` that answers before its watcher has died, because a local
+      kill has landed by the time the driver looks. None has a caller yet.
+      Registered 2026-09-21.
 - [ ] **A refused `beam` build costs the last good one** (`m2-interop.md`
       §EI13). `Terminal.Beam.prepare` clears `<output>.ebin/`'s modules and
       makes `geng-build/` before the compiler runs, so a build refused for

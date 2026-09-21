@@ -1,0 +1,21 @@
+whoAmI is the caller's pid: true
+tell bare: received bare
+tell {plain,<<"hi">>}: received {plain,<<"hi">>}
+tell {record,#{count => 3,text => <<"x">>}}: received {record,#{count => 3,text => <<"x">>}}
+tell a bare pid = a boundary crash at Watch.tell, argument 1: not Pid, which is {pid, _}
+tell {pid, nope} = error function_clause in geng_process:send/4
+watchAll, in the order the Downs arrived:
+  which 5: no process
+  which 1: shutdown
+  which 0: normal
+  which 2: killed
+  which 3: other: {shutdown,<<"bye">>}
+  which 4: other: {custom,1}
+demonitorFirst: first watched by 0 once demonitor completed; read #{reason => <<"killed">>,which => 1}
+watchThenStop: watched by 0 afterwards
+watchAndLeave: watched by 1 while its host runs, 0 once the host has ended
+relay whoAmI is the server: true
+relay forward: received {plain,<<"via relay">>}
+relay seen: {seenSoFar,{<<"record from geng 2">>,<<"bare">>}}
+relay waitFor: {ended,<<"killed">>}
+relay afterwards: the same server true, seen {seenSoFar,{<<"record from geng 2">>,<<"bare">>}}, mailbox 0
