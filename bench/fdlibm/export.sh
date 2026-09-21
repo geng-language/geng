@@ -4,5 +4,5 @@
 # from node. Writes Bench.lib.js.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-sed 's|^_Program_export({.*$|module.exports.log = $app$$Fdlibm$log; module.exports.logBase = $core$$Math$logBase; module.exports.toBits = $core$$Math$toBits; module.exports.coreLog = $core$$Math$Fdlibm$log; module.exports.coreLog10 = $core$$Math$Fdlibm$log10;}(this.module ? this.module.exports : this));|' \
+sed 's|^_Program_export({.*$|module.exports.log = $app$$Fdlibm$log; module.exports.logBase = $core$$Math$logBase; module.exports.toBits = $core$$Math$toBits; module.exports.coreLog = $core$$Math$Fdlibm$log; module.exports.coreLog10 = $core$$Math$Fdlibm$log10; module.exports.coreAtan = $core$$Math$Fdlibm$atan; module.exports.coreAtan2 = $core$$Math$Fdlibm$atan2$; module.exports.coreAsin = $core$$Math$Fdlibm$asin; module.exports.coreAcos = $core$$Math$Fdlibm$acos;}(this.module ? this.module.exports : this));|' \
     "$here/Bench.js" > "$here/Bench.lib.js"

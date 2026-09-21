@@ -29,4 +29,21 @@ const core = bench("core's Math.Fdlibm.log, D391's words", Built.coreLog);
 const hand = bench("e_log.c by hand in JavaScript, DataView", Hand.log);
 const typed = bench("e_log.c by hand, typed-array words", Typed.log);
 const bits = bench("  Math.toBits alone", x => Number(Built.toBits(x) & 1n));
+// §FD11: every function `core` has ported, against the host's, over inputs
+// inside each one's domain.
+const ys = xs.map((x) => (x % 2) - 1);
+function pair(name, host, ours, arr) {
+  const h = bench(`host ${name}`, host, arr);
+  const c = bench(`core's ${name}`, ours, arr);
+  return `${name} ${(c / h).toFixed(1)}x`;
+}
+console.log("");
+const ratios = [
+  pair("Math.atan", Math.atan, Built.coreAtan, xs),
+  pair("Math.asin", Math.asin, Built.coreAsin, ys),
+  pair("Math.acos", Math.acos, Built.coreAcos, ys),
+  pair("Math.atan2", (y) => Math.atan2(y, 1.5), (y) => Built.coreAtan2(y, 1.5), xs),
+  pair("Math.log10", Math.log10, Built.coreLog10, xs),
+];
+console.log(`\n${ratios.join("; ")}`);
 console.log(`\nas compiled: ${(built / host).toFixed(1)}x the host; with a word primitive: ${(words / host).toFixed(1)}x; core: ${(core / host).toFixed(1)}x; by hand: ${(hand / host).toFixed(1)}x; typed arrays: ${(typed / host).toFixed(1)}x`);

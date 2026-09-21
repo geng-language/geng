@@ -1,6 +1,8 @@
 module Bench exposing (main)
 
-{-| Links `Fdlibm.log` and `Math.logBase` so `export.sh` can lift them out. -}
+{-| Links `Fdlibm.log`, and `core`'s own ports through `Math`, so `export.sh` can
+lift them out.
+-}
 
 import Fdlibm
 import Math
@@ -14,7 +16,7 @@ main =
     Node.getEnvironment
         |> Task.andThen
             (\env ->
-                Stream.writeLineAsBytes (String.fromFloat (Fdlibm.log 1.5 + Math.logBase 10 1.5)) env.stdout
+                Stream.writeLineAsBytes (String.fromFloat (Fdlibm.log 1.5 + Math.logBase 10 1.5 + Math.atan 1.5 + Math.atan2 1.5 2 + Math.asin 0.5 + Math.acos 0.5)) env.stdout
                     |> Task.map (\_ -> {})
                     |> Task.onError (\_ -> Task.succeed {})
             )

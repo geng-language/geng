@@ -371,3 +371,56 @@ new. `cabal test -f dev` is 399 examples, 0 failures, one of them the new
 
 Eleven gates pass in 2,313 s (`fmt-fuzz` not run, since no syntax changed).
 `run` is 1,496 case-runs: 1,304 pass, 35 diverge, 157 skip.
+
+## FD11 · `atan`, `atan2`, `asin` and `acos` — **DONE, 2026-09-21**
+
+§FD8's third step. `s_atan.c`, `e_atan2.c`, `e_asin.c` and `e_acos.c` are in
+`Math.Fdlibm`, `Math`'s four call them, and `Math.js` is down to `cos`, `sin`
+and `tan`. Nothing new was needed from `core`. Three things the C does that
+Geng says differently:
+
+- **`fabs` is fdlibm's own `s_fabs.c`**, which clears the high word's sign bit,
+  not `f64_abs`. `core` declares that primitive nowhere a program can reach,
+  and `prim-coverage`'s `case.json` lists it so; declaring it here would have
+  made it reachable and moved that list for no gain.
+- **`0x80000000` is written `-2147483648`**, since an `Int` literal cannot be
+  2^31, and `(lx|-lx)>>31` on an `unsigned` is `shiftRightZfBy 31`.
+- **`if(huge+x>one) return x;`**, which fdlibm writes to raise the inexact
+  flag, is `x`. Geng has no floating-point flags, and the comparison is true
+  for every value that reaches it.
+
+**A local function would have passed dictionaries.** The first draft wrote
+`atan2`'s `(lx|-lx)>>31` as a `let`-bound `nonZero low`. It generalized to
+`Num a, Bits a => a -> a`, and `core-golden` showed it: `float-transcendentals`'
+unspecialized link gained `Num Int`'s whole instance as a recursive group, and
+16 record fields. As a top-level `Int -> Int` it links nothing extra, and
+`atan2` on JavaScript went from 84.6 ns to 76.0 ns. The specializer removes
+such a witness in the shipped build. `core`'s own code should not rely on
+that, since the unspecialized targets run it as written.
+
+**What it measured.** Every function `core` has ported, over §FD2's inputs
+(`bench/fdlibm/build.sh`, `beam/build.sh`):
+
+| | against `StrictMath` | JavaScript, node 22 | BEAM, OTP 27 |
+|---|---|---|---|
+| `atan` | 0 of 20,027 differ, both | 3.2× | 21.0× |
+| `asin` | 0 differ; on the BEAM 11,198 NaNs by sign | 1.2× | 18.0× |
+| `acos` | the same as `asin` | 1.0× | 16.7× |
+| `atan2` | 0 of 20,729 differ, both | 5.4× | 36.9× |
+| `log10` | 0 differ; on the BEAM 9,025 NaNs by sign | 3.2× | 30.6× |
+| `log` | the same as `log10` | 5.6× | 25.8× |
+
+`atan2` is the first ported function whose answers changed on JavaScript.
+V8's differed from fdlibm on 779 of these inputs (§FD2), all with `x < 0`,
+and the port answers fdlibm's. Nothing in the corpus or the ported suites is
+at those inputs. `asin` and `acos` cost about what the host's do on
+JavaScript: their fast paths are one rational function and a square root,
+with one word read.
+
+`core-golden`: `float-transcendentals` links four kernel names, not eight,
+and 42 more bindings (41 in the passed program). It has three more record fields
+(two in the passed program, where the only new record is `pq`'s `{ p, q }`).
+The link report counts fields and does not name them.
+
+Eleven gates pass in 2,356 s, and `run`'s counts did not move: 1,304 pass,
+35 diverge, 157 skip.

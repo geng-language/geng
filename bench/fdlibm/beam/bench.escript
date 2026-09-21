@@ -10,7 +10,12 @@ main([Inputs, Oracle]) ->
     Xs = [geng_prim:f64_from_bits(binary_to_integer(L, 16)) || L <- lines(Inputs)],
     Want = [binary_to_integer(L, 16) || L <- lines(Oracle)],
     [agree(M, log, Xs, Want) || M <- ['app@Fdlibm', 'app@FdlibmWords', 'core@Math@Fdlibm']],
-    agree('core@Math@Fdlibm', log10, Xs, [binary_to_integer(L, 16) || L <- lines(filename:dirname(Oracle) ++ "/j.log10")]),
+    Dir = filename:dirname(Oracle),
+    Oracle1 = fun(F) -> [binary_to_integer(L, 16) || L <- lines(Dir ++ "/j." ++ atom_to_list(F))] end,
+    [agree('core@Math@Fdlibm', F, Xs, Oracle1(F)) || F <- [log10, atan, asin, acos]],
+    Pairs = [[geng_prim:f64_from_bits(binary_to_integer(W, 16)) || W <- binary:split(L, <<" ">>)]
+             || L <- lines(Dir ++ "/binary.txt")],
+    agree('core@Math@Fdlibm', atan2, Pairs, Oracle1(atan2)),
     Ys = [I / 7 + 0.001 || I <- lists:seq(1, 1000000)],
     io:format("OTP ~s~n", [erlang:system_info(otp_release)]),
     H = bench("math:log", fun math:log/1, Ys),
@@ -18,10 +23,25 @@ main([Inputs, Oracle]) ->
     W = bench("Geng log, words by binary syntax", fun 'app@FdlibmWords':log/1, Ys),
     C = bench("core's Math.Fdlibm.log, D391's words", fun 'core@Math@Fdlibm':log/1, Ys),
     Hand = bench("e_log.c by hand in Erlang", fun hand_log:log/1, Ys),
+    %% §FD11: every function `core` has ported, against `math`'s, over inputs
+    %% inside each one's domain.
+    Zs = [(I rem 2000) / 1000 - 1.0 || I <- lists:seq(1, 1000000)],
+    M = 'core@Math@Fdlibm',
+    Ratios = [begin
+                  Hn = bench("math:" ++ N, Hf, In),
+                  Cn = bench("core's " ++ N, Cf, In),
+                  io_lib:format("~s ~.1fx", [N, Cn / Hn])
+              end
+              || {N, Hf, Cf, In} <- [{"atan", fun math:atan/1, fun M:atan/1, Ys},
+                                     {"asin", fun math:asin/1, fun M:asin/1, Zs},
+                                     {"acos", fun math:acos/1, fun M:acos/1, Zs},
+                                     {"atan2", fun(Y) -> math:atan2(Y, 1.5) end, fun(Y) -> M:atan2(Y, 1.5) end, Ys},
+                                     {"log10", fun math:log10/1, fun M:log10/1, Ys}]],
+    io:format("~s~n", [lists:join("; ", Ratios)]),
     io:format("as compiled: ~.1fx the host; with a word primitive: ~.1fx; core: ~.1fx; by hand: ~.1fx~n", [G / H, W / H, C / H, Hand / H]).
 
 agree(M, F, Xs, Want) ->
-    Got = [geng_prim:f64_bits(M:F(X)) || X <- Xs],
+    Got = [geng_prim:f64_bits(if is_list(X) -> apply(M, F, X); true -> M:F(X) end) || X <- Xs],
     Bits = length([x || {G, W} <- lists:zip(Got, Want), G =/= W]),
     Value = length([x || {G, W} <- lists:zip(Got, Want), G =/= W, not (nan(G) andalso nan(W))]),
     io:format("~s:~s, ~p inputs: ~p differ in bits, ~p differ beyond a NaN's sign~n", [M, F, length(Xs), Bits, Value]).
