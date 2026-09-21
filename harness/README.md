@@ -447,6 +447,16 @@ own copy under `.gren/` and runs that. Same bytes, same status, or it fails
 `geng run` prints: its compile is headless, so standard output is the
 program's and nothing else.
 
+**And the emitted Erlang does what its Core types say.** Every emitted form
+carries a `-spec` derived from its Core type and every reached data type a
+`-type` (D386, `m2-beam.md` §BM26), and `dialyzer` reads the same
+`prim-coverage` build twice: once with its default warnings and once with
+`-Wmissing_return`, which is the one that reports a body able to return a value
+its spec forbids. What the second run finds that the first does not must be
+nothing. The first run's dead clauses — C4's decision tree emits some the
+program cannot reach — are held to a count. The PLT `dialyzer` wants is built
+once into `.harness-work/dialyzer/`, about ten seconds, and each run is 1.5 s.
+
 Erlang comes from this repository's own devbox (`devbox.json` pins
 `erlang@27`, and `erl`, `erlc`, `escript` and `dialyzer` are in
 `.devbox/nix/profile/default/bin`), so nothing outside the checkout is needed.

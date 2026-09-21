@@ -403,15 +403,24 @@ f64_div(A, B) ->
         {false, false} -> nan
     end.
 
+%% The last clause of each of these is guarded, and the four below it are not,
+%% because these two answer whatever kind of number they are given and those
+%% four answer a float whatever they are given: `-A` and `erlang:abs(A)` of an
+%% integer are an integer, and `math:sqrt/1`, `math:floor/1` and `math:ceil/1`
+%% answer a float for any number. An unguarded `-A` is a Geng `Float` that is
+%% an Erlang integer, which nothing downstream expects and every later
+%% primitive is then wrong about. A well-typed program cannot reach it -- and
+%% `dialyzer` over the emitted Erlang is what found it anyway (§BM26.4), which
+%% is the whole argument for pointing it there.
 f64_neg(nan) -> nan;
 f64_neg(infinity) -> neg_infinity;
 f64_neg(neg_infinity) -> infinity;
-f64_neg(A) -> -A.
+f64_neg(A) when erlang:is_float(A) -> -A.
 
 f64_abs(nan) -> nan;
 f64_abs(infinity) -> infinity;
 f64_abs(neg_infinity) -> infinity;
-f64_abs(A) -> erlang:abs(A).
+f64_abs(A) when erlang:is_float(A) -> erlang:abs(A).
 
 %% `math:sqrt/1` raises on a negative and answers `-0.0` for `-0.0`, which is
 %% IEEE's rule, so the guard is `< 0.0` and not `=< 0.0`.
@@ -803,8 +812,18 @@ str_foldr(S, Acc, F) ->
     lists:foldr(fun(C, A) -> (F(C))(A) end, Acc, codepoints(S)).
 
 %% An `Array Char` is a tuple of integers (C7, C8).
+%% `unicode:characters_to_binary/1` answers a tuple rather than a binary when
+%% a codepoint cannot be encoded -- a lone surrogate, or anything past
+%% U+10FFFF -- exactly as `str_utf8_valid` below says it does, and that tuple
+%% would otherwise leave here as a Geng `String`. `Char.fromCode` refuses both
+%% ranges, so no well-typed program reaches it; this is here so that a backend
+%% that one day does crashes instead of handing a tuple to `String.append`.
+%% `dialyzer` over the emitted Erlang is what noticed (§BM26.4).
 str_from_codepoints(A) ->
-    unicode:characters_to_binary(erlang:tuple_to_list(A)).
+    case unicode:characters_to_binary(erlang:tuple_to_list(A)) of
+        Bin when erlang:is_binary(Bin) -> Bin;
+        Other -> erlang:error({geng_crash, {str_from_codepoints, Other}})
+    end.
 
 %% `Bytes` is a binary and a `String` is a UTF-8 binary, so these two are the
 %% identity and the whole of the cost is the validity test between them --

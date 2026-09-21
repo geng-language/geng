@@ -48,6 +48,7 @@ import Dict exposing (Dict)
 import Geng.Beam.Erl as Erl
 import Geng.Beam.Link as Link
 import Geng.Beam.Prim as Prim
+import Geng.Beam.Spec as Spec
 import Geng.Core as Core
 import Float32
 import UInt32
@@ -126,7 +127,8 @@ mainFile : Link.Program -> File
 mainFile program =
     { name = "geng_main"
     , text =
-        preamble "geng_main" [ "main/0", "main/1" ]
+        preamble "geng_main" [ "main/0", "main/1" ] { types = [], exports = [] }
+            ++ "-spec main() -> no_return().\n"
             ++ "main() ->\n    erlang:halt("
             ++ (when Array.first program.mains is
                     Just found ->
@@ -143,7 +145,7 @@ mainFile program =
                         -- compile.
                         "erlang:error({geng_crash, no_main})"
                )
-            ++ ").\n\nmain(_Args) ->\n    main().\n"
+            ++ ").\n\n-spec main([string()]) -> no_return().\nmain(_Args) ->\n    main().\n"
     }
 
 
@@ -286,6 +288,7 @@ type alias Ctx =
     { arity : Dict Link.Key Int
     , externs : Dict Link.Key Ext
     , files : Dict Link.Key (Array Core.FileEntry)
+    , specs : Spec.Table
     }
 
 
@@ -350,6 +353,7 @@ context program =
             (\f acc -> Dict.set (Link.homeKey f.home) f.table acc)
             Dict.empty
             program.files
+    , specs = Spec.table program
     }
 
 
@@ -375,12 +379,19 @@ backend that emits text rather than annotated forms: `-file` is a *form-level*
 attribute and Erlang has nothing that moves a line inside one. §BM21 measures
 how far the drift goes.
 
+`before` is how many lines this backend writes between the attribute and the
+function head, which is 1 when the form carries a `-spec` and 0 when it does
+not (§BM26). The head keeps the row §BM21 gave it either way, and the spec
+takes the row above it — which for an annotated definition is the row the
+Geng type annotation is on, so a contract warning points at the annotation it
+came from.
+
 The file the attribute names is the span's own and not the enclosing module's,
 because C5 gives a span a file id for exactly that reason; the module is the
 fallback for an id no table answers, which nothing in the corpus produces.
 -}
-fileAttr : Ctx -> Core.ModuleName -> Core.Span -> String
-fileAttr ctx home span =
+fileAttr : Ctx -> Core.ModuleName -> Core.Span -> Int -> String
+fileAttr ctx home span before =
     let
         named =
             Dict.get (Link.homeKey home) ctx.files
@@ -391,7 +402,7 @@ fileAttr ctx home span =
     "-file(\""
         ++ Erl.sourceName named
         ++ "\", "
-        ++ String.fromInt (max 0 (UInt32.toInt span.startRow - 1))
+        ++ String.fromInt (max 0 (UInt32.toInt span.startRow - 1 - before))
         ++ ").\n"
 
 
@@ -458,7 +469,7 @@ module_ ctx program home =
                         , result =
                             when Dict.get (Link.key { home = e.home, name = e.extern.binder.name }) ctx.externs is
                                 Just ext ->
-                                    externDefinition (fileAttr ctx e.home e.extern.binder.span) ext
+                                    externDefinition ctx.specs (fileAttr ctx e.home e.extern.binder.span) ext
 
                                 Nothing ->
                                     Err "no erlang row, and the linker kept it as an extern"
@@ -483,8 +494,10 @@ module_ ctx program home =
     { file =
         { name = name
         , text =
-            preamble name (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.spec) d.fns) [] good)
-                ++ String.join "\n" (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.at ++ f.text) d.fns) [] good)
+            preamble name
+                (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.export) d.fns) [] good)
+                (Spec.declarations ctx.specs home)
+                ++ String.join "\n" (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.at ++ f.spec ++ f.text) d.fns) [] good)
         }
     , cannot =
         Array.mapAndKeepJust
@@ -500,7 +513,7 @@ module_ ctx program home =
     }
 
 
-{-| Every emitted module opens with the same four lines.
+{-| Every emitted module opens with the same four lines, and then its types.
 
 `no_auto_import` is one line and removes the whole question of a Geng module
 defining `length`, `map`, `size`, `round`, `abs` or `element`. It removes every
@@ -508,9 +521,16 @@ auto-import and not only the colliding ones, which is why every BIF below is
 written `erlang:…`. The `nowarn_*` set is what lets the gate compile with
 `+warnings_as_errors` and have that mean something: a warning `erlc` still
 gives about generated code is then a defect in this module.
+
+The `-type` declarations are this module's own data types and the
+`-export_type` beside them is what lets another module name one (§BM26). They
+go here rather than beside the definitions that use them because a type is the
+module's and not any one function's, and because they come before the first
+`-file` attribute: a declaration has no Geng row of its own to point at, the
+span Core keeps for a data declaration being the whole `type` block.
 -}
-preamble : String -> Array String -> String
-preamble name exports =
+preamble : String -> Array String -> { types : Array String, exports : Array String } -> String
+preamble name exports declared =
     "-module("
         ++ name
         ++ ").\n"
@@ -518,7 +538,15 @@ preamble name exports =
         ++ "-compile([nowarn_unused_vars, nowarn_shadow_vars, nowarn_unused_function]).\n"
         ++ "-export(["
         ++ String.join ", " exports
-        ++ "]).\n\n"
+        ++ "]).\n"
+        ++ (if Array.length declared.exports == 0 then
+                ""
+
+            else
+                "-export_type([" ++ String.join ", " declared.exports ++ "]).\n"
+           )
+        ++ Array.foldl (\line acc -> acc ++ line ++ "\n") "" declared.types
+        ++ "\n"
 
 
 
@@ -526,15 +554,41 @@ preamble name exports =
 
 
 {-| One emitted function: its `-export` entry, the `-file` attribute it is
-written under (§BM21), and the form itself. The attribute is a field rather
-than something glued onto `text` so that a form cannot be added to this
-backend without deciding what Geng row it came from.
+written under (§BM21), the `-spec` derived from its Core type (§BM26), and the
+form itself. The attribute is a field rather than something glued onto `text`
+so that a form cannot be added to this backend without deciding what Geng row
+it came from.
+
+`spec` may be empty, and a form with no spec is a form whose type did not
+reach its arity (`Geng.Beam.Spec.function`). The `-file` attribute already
+knows which it is: `at` is applied to the line count the spec adds, so the
+head lands on the same row either way.
 -}
 type alias Fn =
-    { spec : String
+    { export : String
+    , spec : String
     , at : String
     , text : String
     }
+
+
+{-| A form, with its `-spec` written between the attribute and the head. -}
+form : (Int -> String) -> { export : String, spec : Maybe String, text : String } -> Fn
+form at parts =
+    when parts.spec is
+        Just written ->
+            { export = parts.export
+            , spec = written
+            , at = at 1
+            , text = parts.text
+            }
+
+        Nothing ->
+            { export = parts.export
+            , spec = ""
+            , at = at 0
+            , text = parts.text
+            }
 
 
 {-| A top-level binding: the direct entry that holds the body, and the value
@@ -549,11 +603,14 @@ tier that matters — a `persistent_term` memo for `core`'s `Unicode.Tables` and
 `String.Ryu.Tables` — wants a program to measure before it is written
 (§BM17.3).
 -}
-definition : Ctx -> String -> Core.Bind -> Result String (Array Fn)
+definition : Ctx -> (Int -> String) -> Core.Bind -> Result String (Array Fn)
 definition ctx at bind =
     let
         name =
             Erl.atom bind.binder.name
+
+        valueSpec =
+            "-spec " ++ name ++ Spec.value ctx.specs bind.binder.type_ ++ ".\n"
     in
     when bind.value.node is
         Core.ELam l ->
@@ -572,14 +629,18 @@ definition ctx at bind =
             expr ctx env l.body
                 |> Result.map
                     (\body ->
-                        [ { spec = name ++ "/" ++ String.fromInt (Array.length params)
-                          , at = at
-                          , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
-                          }
-                        , { spec = name ++ "/0"
-                          , at = at
-                          , text = name ++ "() ->\n    " ++ curried name (Array.length params) ++ ".\n"
-                          }
+                        [ form at
+                            { export = name ++ "/" ++ String.fromInt (Array.length params)
+                            , spec =
+                                Spec.function ctx.specs bind.binder.type_ (Array.length params)
+                                    |> Maybe.map (\written -> "-spec " ++ name ++ written ++ ".\n")
+                            , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
+                            }
+                        , form at
+                            { export = name ++ "/0"
+                            , spec = Just valueSpec
+                            , text = name ++ "() ->\n    " ++ curried name (Array.length params) ++ ".\n"
+                            }
                         ]
                     )
 
@@ -587,10 +648,11 @@ definition ctx at bind =
             expr ctx emptyEnv bind.value
                 |> Result.map
                     (\body ->
-                        [ { spec = name ++ "/0"
-                          , at = at
-                          , text = name ++ "() ->\n    " ++ body ++ ".\n"
-                          }
+                        [ form at
+                            { export = name ++ "/0"
+                            , spec = Just valueSpec
+                            , text = name ++ "() ->\n    " ++ body ++ ".\n"
+                            }
                         ]
                     )
 
@@ -634,8 +696,8 @@ completion may arrive on any process.
 
 An `@externPure` is its arguments and answers the value.
 -}
-externDefinition : String -> Ext -> Result String (Array Fn)
-externDefinition at ext =
+externDefinition : Spec.Table -> (Int -> String) -> Ext -> Result String (Array Fn)
+externDefinition specs at ext =
     let
         name =
             Erl.atom ext.name
@@ -671,22 +733,31 @@ externDefinition at ext =
                                 ++ String.join ", " (out ++ [ inboundSucceed ext, "Fail" ])
                                 ++ ") end)"
                 in
+                let
+                    valueSpec =
+                        Just ("-spec " ++ name ++ Spec.value specs ext.type_ ++ ".\n")
+                in
                 if count == 0 then
-                    [ { spec = name ++ "/0"
-                      , at = at
-                      , text = name ++ "() ->\n    " ++ body ++ ".\n"
-                      }
+                    [ form at
+                        { export = name ++ "/0"
+                        , spec = valueSpec
+                        , text = name ++ "() ->\n    " ++ body ++ ".\n"
+                        }
                     ]
 
                 else
-                    [ { spec = name ++ "/" ++ String.fromInt count
-                      , at = at
-                      , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
-                      }
-                    , { spec = name ++ "/0"
-                      , at = at
-                      , text = name ++ "() ->\n    " ++ curried name count ++ ".\n"
-                      }
+                    [ form at
+                        { export = name ++ "/" ++ String.fromInt count
+                        , spec =
+                            Spec.function specs ext.type_ count
+                                |> Maybe.map (\written -> "-spec " ++ name ++ written ++ ".\n")
+                        , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
+                        }
+                    , form at
+                        { export = name ++ "/0"
+                        , spec = valueSpec
+                        , text = name ++ "() ->\n    " ++ curried name count ++ ".\n"
+                        }
                     ]
             )
 

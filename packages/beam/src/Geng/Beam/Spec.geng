@@ -1,0 +1,617 @@
+module Geng.Beam.Spec exposing
+    ( Table
+    , table
+    , declarations
+    , function
+    , value
+    , census
+    )
+
+{-| Core's types written as Erlang's, so that `dialyzer` can be pointed at what
+the backend emitted (D386, `docs/m2-beam.md` §BM26).
+
+Core carries every node's type (C2), so a `-spec` costs this backend nothing to
+derive — and a spec derived from Core is an **independent statement of what the
+emitted Erlang must do**. Without one, `dialyzer` can only find the emitted
+code disagreeing with itself; with one, it finds the emitted code disagreeing
+with the type the front end proved. That is the whole of what D386 buys, and it
+is a verification layer over a backend that works rather than a part of making
+one work.
+
+**Nothing here decides a representation.** §BM17.3's table did, and this module
+writes it down a second time in Erlang's type syntax; the two have to agree or
+one of them is wrong, which is what the gate is for.
+
+**The arity is the graph's and never the arrow count** (D386, §BM17.3): a
+binding's `f/N` takes the parameters its outermost `ELam` has, and the type it
+was declared with may have a different number of arrows — a witness lambda
+that specialization did not spend adds parameters that no arrow answers, and a
+binding whose body returns a function has arrows no parameter answers. So a
+spec is *peeled* to the arity rather than read off the type, and a peel that
+does not reach the arity answers `Nothing`: no spec at all is better than one
+that lines the wrong type up with the right parameter.
+
+@docs Table, table, declarations, function, value, census
+
+-}
+
+import Dict exposing (Dict)
+import Geng.Beam.Erl as Erl
+import Geng.Beam.Link as Link
+import Geng.Core as Core
+import Set exposing (Set)
+
+
+{-| The data declarations a program reached, by the type they declare.
+
+**A type that is not in here has no declaration to derive from, and is
+`any()`.** That is not a fallback — it is the right answer, and it falls out of
+the link for free: `Link.Program.data` holds exactly the declarations whose
+constructors the program reaches, so a type whose values are built by
+primitives rather than by its own constructors is absent from it. `Task` is
+the example. It is declared `type Task err ok = Task`, a constructor no Geng
+code can reach, and its values are the scheduler's node tuples; deriving
+`task` from that declaration would be a confident lie. `Source` is the same,
+and so is every `Int`, `Float`, `String`, `Char`, `Bytes` and `Array`, whose
+declarations carry a dummy constructor the compiler replaces — those are in
+`builtin` below instead, by name.
+-}
+type alias Table =
+    { data : Dict Link.Key Core.DataDecl
+    }
+
+
+table : Link.Program -> Table
+table program =
+    { data =
+        Array.foldl (\decl acc -> Dict.set (Link.key decl.name) decl acc)
+            Dict.empty
+            program.data
+    }
+
+
+{-| What a type is worth to a spec, so that a program can be asked how much of
+itself it managed to say.
+
+`precise` is a type this module wrote down from Core; `opaque` is one it
+answered `any()` for. The ratio is what `§BM26` measures, because a file of
+`any()` compiles and verifies nothing.
+-}
+type alias Census =
+    { precise : Int
+    , opaque : Int
+    }
+
+
+
+-- THE TYPES A MODULE DECLARES
+
+
+{-| The `-type` and `-export_type` lines a module carries, for the data
+declarations whose type is its own.
+
+A declaration is emitted because a spec has to be able to *name* a recursive
+type: a `Dict k v` written out in place is infinite, and Erlang's answer to
+that is the same as every other language's, a named type that may mention
+itself. `-export_type` follows because a type is referred to from the modules
+that use it as `'core@Dict':'dict'(K, V)`, and a remote reference to an
+unexported type is an error.
+
+**A type whose Erlang name is one of Erlang's own predefined type names gets
+no declaration**, and every reference to it is `any()`. A Geng type called
+`Map`, `Node` or `Integer` would otherwise write `-type map()`, `-type node()`
+or `-type integer()` and shadow the builtin *for the rest of that module* —
+and this backend writes `integer()`, `binary()`, `float()`, `char()`,
+`tuple()`, `map()`, `boolean()`, `none()` and `any()` in the specs of the same
+module. A shadowed builtin is a spec that quietly means something else, which
+is worse than a spec that says less, and renaming the type instead would break
+the rule this backend is otherwise built on: an emitted name is the name Core
+gave.
+-}
+declarations : Table -> Core.ModuleName -> { types : Array String, exports : Array String }
+declarations theTable home =
+    let
+        mine =
+            Dict.values theTable.data
+                |> Array.keepIf (\decl -> decl.name.home == home)
+                |> Array.keepIf (\decl -> not (isPredefined (typeAtom decl.name)))
+                |> Array.sortBy (\decl -> decl.name.name)
+    in
+    { types = Array.map (declaration theTable) mine
+    , exports =
+        Array.map
+            (\decl -> typeAtom decl.name ++ "/" ++ String.fromInt (Array.length decl.params))
+            mine
+    }
+
+
+{-| One `-type`: the union of the constructors, each as §BM17.3 represents it.
+
+A nullary constructor is its bare atom and one with fields is a tuple headed by
+it, which is R2 and D367 and is what `Geng.Beam.Emit` writes; the declaration's
+own parameters are Erlang type variables and every other variable is `any()`,
+because Erlang's types are not parametric and pretending otherwise would put a
+variable in a spec that nothing binds.
+
+A declaration with no constructors at all is `none()` — `Basics.Never` is the
+one, and a type with no values is exactly what `none()` means.
+-}
+declaration : Table -> Core.DataDecl -> String
+declaration theTable decl =
+    let
+        vars =
+            Set.fromArray decl.params
+
+        used =
+            Array.foldl
+                (\ctor acc -> Array.foldl (\field inner -> varsIn field inner) acc ctor.fields)
+                Set.empty
+                decl.ctors
+
+        head =
+            typeAtom decl.name
+                ++ "("
+                ++ String.join ", "
+                    (Array.map
+                        (\param ->
+                            if Set.member param used then
+                                typeVar param
+
+                            else
+                                -- A phantom parameter: `type Proxy a = Proxy`
+                                -- has one, and Erlang warns about a type
+                                -- variable that its body never binds. The
+                                -- underscore is how Erlang spells "this one is
+                                -- not used", the same as for a term.
+                                "_" ++ typeVar param
+                        )
+                        decl.params
+                    )
+                ++ ")"
+
+        body =
+            if Array.length decl.ctors == 0 then
+                "none()"
+
+            else
+                decl.ctors
+                    |> Array.map (constructor theTable vars)
+                    |> String.join " | "
+    in
+    "-type " ++ head ++ " :: " ++ body ++ "."
+
+
+{-| Every type variable a type mentions. -}
+varsIn : Core.Type -> Set String -> Set String
+varsIn type_ acc =
+    when type_ is
+        Core.TVar name ->
+            Set.set name acc
+
+        Core.TCon c ->
+            Array.foldl varsIn acc c.args
+
+        Core.TFun f ->
+            Array.foldl varsIn (varsIn f.result acc) f.args
+
+        Core.TRecord r ->
+            Array.foldl (\field inner -> varsIn field.type_ inner) acc r.fields
+
+        Core.TForall f ->
+            varsIn f.body acc
+
+
+constructor : Table -> Set String -> Core.Ctor -> String
+constructor theTable vars ctor =
+    if Array.length ctor.fields == 0 then
+        Erl.ctorAtom ctor.name.name
+
+    else
+        "{"
+            ++ Erl.ctorAtom ctor.name.name
+            ++ ", "
+            ++ String.join ", " (Array.map (render theTable vars) ctor.fields)
+            ++ "}"
+
+
+
+-- A DEFINITION'S SPEC
+
+
+{-| The `-spec` for the `f/N` that holds a binding's body, or `Nothing` when
+the type does not reach that arity.
+
+`arity` is what `Geng.Beam.Emit` gave the form, and the peel walks the type's
+arrows until it has that many argument types. A `TFun` may carry several
+arguments at once and a result may be another `TFun`, so the walk is over
+arguments and not over arrows.
+
+**A shortfall answers `Nothing` rather than padding with `any()`.** A binding
+whose body is a lambda over witnesses the specializer did not spend has
+parameters its declared type never mentions, and there is no way to tell from
+here which parameter is which; a spec that pairs the first declared argument
+with a witness would be wrong about every one after it.
+-}
+function : Table -> Core.Type -> Int -> Maybe String
+function theTable type_ arity =
+    peel theTable (strip type_) arity []
+        |> Maybe.map
+            (\peeled ->
+                "("
+                    ++ String.join ", " peeled.args
+                    ++ ") -> "
+                    ++ render theTable Set.empty peeled.result
+            )
+
+
+peel : Table -> Core.Type -> Int -> Array String -> Maybe { args : Array String, result : Core.Type }
+peel theTable type_ wanted taken =
+    if Array.length taken == wanted then
+        Just { args = taken, result = type_ }
+
+    else
+        when strip type_ is
+            Core.TFun f ->
+                let
+                    room =
+                        wanted - Array.length taken
+
+                    here =
+                        Array.takeFirst room f.args
+
+                    rest =
+                        Array.dropFirst room f.args
+
+                    onwards =
+                        if Array.length rest == 0 then
+                            f.result
+
+                        else
+                            Core.TFun { args = rest, result = f.result }
+                in
+                peel theTable
+                    onwards
+                    wanted
+                    (taken ++ Array.map (render theTable Set.empty) here)
+
+            _ ->
+                Nothing
+
+
+{-| The `-spec` for the `f/0` that answers a binding as a *value*.
+
+It takes no arguments and answers the whole type, which for a function binding
+is C3's curried chain of `fun/1`s and for anything else is the value itself.
+-}
+value : Table -> Core.Type -> String
+value theTable type_ =
+    "() -> " ++ render theTable Set.empty type_
+
+
+
+-- A TYPE
+
+
+{-| A Core type as Erlang's, under §BM17.3's representations.
+
+`vars` are the type variables that are Erlang type variables here, which is
+only ever a declaration's own parameters; anywhere else a variable is `any()`.
+-}
+render : Table -> Set String -> Core.Type -> String
+render theTable vars type_ =
+    when type_ is
+        Core.TVar name ->
+            if Set.member name vars then
+                typeVar name
+
+            else
+                "any()"
+
+        Core.TCon c ->
+            when builtin c.name is
+                Just written ->
+                    written
+
+                Nothing ->
+                    when Dict.get (Link.key c.name) theTable.data is
+                        Just decl ->
+                            if isPredefined (typeAtom c.name) then
+                                "any()"
+
+                            else
+                                Erl.moduleAtom c.name.home
+                                    ++ ":"
+                                    ++ typeAtom c.name
+                                    ++ "("
+                                    ++ String.join ", "
+                                        (Array.map (render theTable vars)
+                                            (padded (Array.length decl.params) c.args)
+                                        )
+                                    ++ ")"
+
+                        Nothing ->
+                            "any()"
+
+        Core.TFun f ->
+            -- A function *value* is curried (C3), whatever its arrow says, so
+            -- an n-argument arrow is n nested `fun/1`s and not `fun((A, B) -> R)`.
+            Array.foldr
+                (\arg acc -> "fun((" ++ render theTable vars arg ++ ") -> " ++ acc ++ ")")
+                (render theTable vars f.result)
+                f.args
+
+        Core.TRecord r ->
+            when r.row is
+                Just _ ->
+                    -- An open record is every map that has at least these
+                    -- fields, and Erlang's `#{k := V, ...}` cannot say "and
+                    -- more"; `map()` is what is true of it.
+                    "map()"
+
+                Nothing ->
+                    "#{"
+                        ++ String.join ", "
+                            (Array.map
+                                (\field ->
+                                    Erl.atom field.field
+                                        ++ " := "
+                                        ++ render theTable vars field.type_
+                                )
+                                r.fields
+                            )
+                        ++ "}"
+
+        Core.TForall f ->
+            render theTable vars f.body
+
+
+{-| A `TCon`'s arguments, padded to the declaration's parameter count.
+
+Core should never hand a partially applied type constructor here, and a
+declaration's arity is what the emitted `-type` has; padding rather than
+refusing keeps a type this module has not seen from making a file unparsable.
+-}
+padded : Int -> Array Core.Type -> Array Core.Type
+padded wanted args =
+    if Array.length args >= wanted then
+        Array.takeFirst wanted args
+
+    else
+        args ++ Array.repeat (wanted - Array.length args) (Core.TVar "")
+
+
+strip : Core.Type -> Core.Type
+strip type_ =
+    when type_ is
+        Core.TForall f ->
+            strip f.body
+
+        _ ->
+            type_
+
+
+
+-- NAMES
+
+
+{-| A Geng type's Erlang type name: the same map a constructor gets, because a
+type name has the same shape as a constructor name — an uppercase ASCII first
+letter — and the map is injective for the same reason.
+-}
+typeAtom : Core.QualName -> String
+typeAtom name =
+    Erl.ctorAtom name.name
+
+
+{-| A Geng type variable as an Erlang one. Erlang type variables are ordinary
+variables, so the rule is the one `Erl.var` follows for a term: uppercase the
+first letter and keep the rest.
+-}
+typeVar : String -> String
+typeVar name =
+    "T_" ++ name
+
+
+
+-- THE TYPES THIS BACKEND WRITES ITSELF
+
+
+{-| The types whose representation is not their declaration (§BM17.3).
+
+Every one of these is declared in `core` with a dummy constructor that the
+compiler replaces — `type Int = Int`, `type Array a = Array a` — so nothing
+constructs one and the link never keeps the declaration. They are written here
+instead, and this table and §BM17.3's are the same table twice.
+
+`Float` is A1's four values and not Erlang's `float()`: a Geng `Float` may be
+`nan`, `infinity` or `neg_infinity`, which Erlang's floats cannot hold, so the
+BEAM carries those three as atoms and a spec that said `float()` would be
+wrong about them.
+-}
+builtin : Core.QualName -> Maybe String
+builtin name =
+    if name.home.package /= "core" then
+        Nothing
+
+    else
+        when { m = name.home.module_, n = name.name } is
+            { m = "Basics", n = "Int" } ->
+                Just "integer()"
+
+            { m = "Basics", n = "Int8" } ->
+                Just "integer()"
+
+            { m = "Basics", n = "Int16" } ->
+                Just "integer()"
+
+            { m = "Basics", n = "Int64" } ->
+                Just "integer()"
+
+            { m = "Basics", n = "UInt8" } ->
+                Just "integer()"
+
+            { m = "Basics", n = "UInt16" } ->
+                Just "integer()"
+
+            { m = "Basics", n = "UInt32" } ->
+                Just "integer()"
+
+            { m = "Basics", n = "UInt64" } ->
+                Just "integer()"
+
+            { m = "Basics", n = "Float" } ->
+                Just float
+
+            { m = "Basics", n = "Float32" } ->
+                Just float
+
+            { m = "Basics", n = "Bool" } ->
+                -- Not derived from the declaration, although it would derive
+                -- correctly: `bool` is one of Erlang's predefined type names,
+                -- so `-type bool()` would shadow a builtin and `declarations`
+                -- refuses to write it. §BM17.3 already says what a Geng `Bool`
+                -- is on the BEAM, and this says it.
+                Just "boolean()"
+
+            { m = "Basics", n = "Never" } ->
+                Just "none()"
+
+            { m = "String", n = "String" } ->
+                Just "binary()"
+
+            { m = "Char", n = "Char" } ->
+                Just "char()"
+
+            { m = "Bytes", n = "Bytes" } ->
+                Just "binary()"
+
+            { m = "Array", n = "Array" } ->
+                Just "tuple()"
+
+            _ ->
+                Nothing
+
+
+float : String
+float =
+    "float() | nan | infinity | neg_infinity"
+
+
+{-| Erlang's own predefined type names, which a module may shadow with a
+warning and must not (see `declarations`). Matched on the name alone and not
+on name and arity, because a Geng type of the same name at a different arity
+would still read as a shadow to anyone looking at the file.
+-}
+predefined : Array String
+predefined =
+    [ "any"
+    , "arity"
+    , "atom"
+    , "binary"
+    , "bitstring"
+    , "bool"
+    , "boolean"
+    , "byte"
+    , "char"
+    , "dynamic"
+    , "float"
+    , "function"
+    , "identifier"
+    , "integer"
+    , "iodata"
+    , "iolist"
+    , "list"
+    , "map"
+    , "maybe_improper_list"
+    , "mfa"
+    , "module"
+    , "neg_integer"
+    , "nil"
+    , "no_return"
+    , "node"
+    , "non_neg_integer"
+    , "none"
+    , "nonempty_improper_list"
+    , "nonempty_list"
+    , "nonempty_maybe_improper_list"
+    , "nonempty_string"
+    , "number"
+    , "pid"
+    , "port"
+    , "pos_integer"
+    , "reference"
+    , "string"
+    , "term"
+    , "timeout"
+    , "tuple"
+    ]
+
+
+isPredefined : String -> Bool
+isPredefined name =
+    Array.member name predefined
+
+
+
+-- WHAT A PROGRAM MANAGED TO SAY
+
+
+{-| How much of a program's types this module wrote down, counted over every
+type it rendered.
+
+A spec of `any()` verifies nothing, so the number that matters about a run of
+this backend is not how many specs it wrote but how many of them say
+something. This is what `§BM26` reports and what the gate holds.
+-}
+census : Table -> Link.Program -> Census
+census theTable program =
+    program.bindings
+        |> Array.foldl
+            (\b acc -> tally theTable (strip b.bind.binder.type_) acc)
+            { precise = 0, opaque = 0 }
+
+
+tally : Table -> Core.Type -> Census -> Census
+tally theTable type_ acc =
+    when type_ is
+        Core.TVar _ ->
+            { acc | opaque = acc.opaque + 1 }
+
+        Core.TCon c ->
+            let
+                known =
+                    builtin c.name
+                        /= Nothing
+                        || (Dict.get (Link.key c.name) theTable.data
+                                /= Nothing
+                                && not (isPredefined (typeAtom c.name))
+                           )
+
+                here =
+                    if known then
+                        { acc | precise = acc.precise + 1 }
+
+                    else
+                        { acc | opaque = acc.opaque + 1 }
+            in
+            Array.foldl (\arg inner -> tally theTable (strip arg) inner) here c.args
+
+        Core.TFun f ->
+            Array.foldl (\arg inner -> tally theTable (strip arg) inner)
+                (tally theTable (strip f.result) { acc | precise = acc.precise + 1 })
+                f.args
+
+        Core.TRecord r ->
+            let
+                here =
+                    when r.row is
+                        Just _ ->
+                            { acc | opaque = acc.opaque + 1 }
+
+                        Nothing ->
+                            { acc | precise = acc.precise + 1 }
+            in
+            Array.foldl (\field inner -> tally theTable (strip field.type_) inner) here r.fields
+
+        Core.TForall f ->
+            tally theTable (strip f.body) acc

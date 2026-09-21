@@ -5114,6 +5114,50 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       output to the program's, its compile being headless: 4,350 bytes where
       `geng make` writes its 37-byte success line. Twelve gates green in
       2,583 s, `run` unmoved at 1,304 pass, 35 diverges, 157 skip.*
+- [x] **D386: `-spec` emission, and `dialyzer` over the result** (§BM20.3
+      item 4).
+      *Built 2026-09-20 (`m2-beam.md` §BM26). `Geng.Beam.Spec` writes a
+      `-spec` for every form and a `-type` for every reached data
+      declaration, §BM17.3's table in Erlang's type syntax; over
+      `prim-coverage`, 1,583 forms and 1,583 specs, 2.5% of them `any()`
+      throughout. A type the link kept no declaration for is `any()` — which
+      is how `Task`, built by primitives and never by its own constructor, is
+      not described as the atom `task` — and a type named like one of
+      Erlang's predefined types gets no declaration, because `-type map()`
+      shadows the builtin for the rest of the module. `dialyzer`'s default
+      warnings say nothing about a spec the body breaks; `-Wmissing_return`
+      is the one that does, and **it found two**: `geng_prim:f64_neg/1` and
+      `f32_neg/1` ended in an unguarded `-A` and could answer an integer as a
+      `Float`, and `str_from_codepoints/1` handed
+      `unicode:characters_to_binary/1`'s `{error, …}` tuple back as a
+      `String`. Neither reachable from a well-typed program, both silent;
+      guarded and made to crash. `beam.py` runs `dialyzer` twice and requires
+      the difference to be empty, and holds the 30 dead clauses C4's decision
+      tree emits to a count. The head of every form lands on the row it did
+      before specs, all 1,583 compared. It also found `dialyzer --raw`
+      crashing on any warning, OTP 26 to 29.0-rc1, written up for `erlang/otp`
+      and not filed.*
+- [ ] **D377's "a deadline racing an emit" lost an event once, and it has not
+      happened since.** `geng_rt_rules`' row races a `Source` read against a
+      deadline 2,000 times and requires every event to arrive exactly once —
+      in the race or in the drain after it. In a run of eleven gates at once
+      on 2026-09-20 it answered 1 lost, 883 read in the race and 1,116 after.
+      `geng_rt.erl` was not changed by the commit being gated, and the row
+      touches no primitive that was. **Not reproduced in 716,000 further
+      iterations**: 6,000 idle, 10,000 under 32 busy loops on 16 cores, and
+      698,000 through an instrumented copy looping beside a rerun of the same
+      eleven gates, which passed. Two explanations and nothing yet between
+      them. The row's own window: it closes the source 2 ms after the race
+      settles, an emit into a closed source is dropped by design, and an
+      emitter process that had not run by then would be counted as lost
+      though nothing lost it. Or D377's give-back: the event handed to the
+      reader the race then cancelled, and not put back. **What would settle
+      it** is the row waiting for the emitter to have sent before it closes
+      — then only the give-back can fail it, so the change sharpens the rule
+      rather than easing it — and the instrumented copy, which records when
+      the emit happened against when the close did, is the way to read a
+      failure if one comes. Not done here because it rewrites a rule of §E18
+      on the strength of one failure no one has seen twice.
 - [ ] **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). A build writes
       out the three runtime modules it carries and compiles them every time,
       which is 0.30 s of a 5.0 s build and about 46 s of the `geng-beam`

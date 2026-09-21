@@ -145,6 +145,26 @@ EMIT = ".file-out"
 EMBEDDED = BEAM_PKG / "src" / "Geng" / "Beam" / "Runtime.geng"
 BUILD = BEAM_PKG / "build"
 
+# `dialyzer`'s own analysis of OTP, which it wants before it will look at
+# anything else. These are every application the emitted Erlang, the runtime
+# and `core`'s externs call -- `crypto` for `geng_core_random`'s
+# `strong_rand_bytes/1`, and a missing one is an unknown function that the
+# check below fails on rather than silently not checking. It takes ten seconds
+# to build, and `dialyzer` checks it against the running OTP itself and
+# rebuilds when it is stale, so this is a cache and not a recorded artifact.
+# The file is named after its applications so that changing the list builds a
+# new one instead of reusing a PLT that lacks the addition.
+PLT_APPS = ("erts", "kernel", "stdlib", "crypto")
+PLT = REPO / ".harness-work" / "dialyzer" / ("otp-" + "-".join(PLT_APPS) + ".plt")
+
+# The warnings `dialyzer` gives about `accept/prim-coverage` with no `-spec`
+# in the question: clauses C4's decision tree emits that the program can never
+# reach (§BM26.3). They are not about the specs -- they are the same with the
+# specs and without them -- and they are recorded rather than fixed because
+# each one is a dead clause and not a wrong answer. A move here is a change in
+# what the emitter writes, and belongs in a commit that says so.
+DEAD_CLAUSES = 30
+
 
 def tool(name: str) -> str:
     """`name` from the devbox profile, or from the path if this is not a
@@ -562,6 +582,7 @@ def run_prim_table(app: Path, verbose: bool) -> int:
     theirs = reached_prims(dump.read_text())
     code = run_file_attrs(app, ws, ws.dir / STAGE / "passed", verbose)
     code |= run_build_outputs(verbose)
+    code |= run_dialyzer(verbose)
     if ours == theirs:
         print(f"ok   the prim table: {len(ours)} names, each at the code the compiler gave it")
         return code
@@ -651,8 +672,9 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
             if not lines[index].strip():
                 index += 1
                 continue
-            # The preamble -- `-module`, two `-compile`s and `-export` -- is
-            # the one block that is not a form.
+            # The preamble -- `-module`, two `-compile`s, `-export`, and the
+            # `-export_type` and `-type`s §BM26 added -- is the one block that
+            # is not a form.
             if lines[index].startswith("-module("):
                 while index < len(lines) and lines[index].strip():
                     index += 1
@@ -664,7 +686,13 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
                     index += 1
                 continue
             forms += 1
-            name, head = attr.group(1), int(attr.group(2)) + 1
+            # A form carrying a `-spec` has it between the attribute and the
+            # head, and the attribute is written one row earlier to pay for
+            # it (§BM26.2), so the head is the attribute plus the lines in
+            # between -- and it has to land on the row it did before specs,
+            # which is what this goes on to hold it to.
+            between = 1 if index + 1 < len(lines) and lines[index + 1].startswith("-spec ") else 0
+            name, head = attr.group(1), int(attr.group(2)) + 1 + between
             source = rows(name)
             if source is None:
                 problems.append(f"{module.name}: -file names {name}, which is not a file here")
@@ -801,6 +829,140 @@ def run_build_outputs(verbose: bool) -> int:
         f"ok   D384's build outputs and geng run agree on prim-coverage: "
         f"{modules} modules, a {size // 1024} KB escript that runs with "
         f"nothing on the code path"
+    )
+    return 0
+
+
+def plt() -> str | None:
+    """`dialyzer`'s PLT, built once and reused, or why there is none.
+
+    `dialyzer` refuses to run without one and rebuilds a stale one itself, so
+    this only has to notice that the file is missing.
+    """
+    if PLT.exists():
+        return None
+    PLT.parent.mkdir(parents=True, exist_ok=True)
+    built = subprocess.run(
+        [tool("dialyzer"), "--build_plt", "--output_plt", str(PLT), "--apps", *PLT_APPS],
+        capture_output=True,
+        text=True,
+        timeout=900,
+    )
+    # A PLT build warns about OTP's own code and exits 2 for it, which is not
+    # a failure: the file is what matters.
+    if not PLT.exists():
+        return built.stdout + built.stderr
+    return None
+
+
+def dialyze(sources: list[Path], extra: list[str], timeout: int) -> list[str]:
+    """`dialyzer` over `sources`, as the lines it printed about them.
+
+    `--src` and not the `.beam` files, because the emitted Erlang is what this
+    is a claim about and because a source run needs no `+debug_info` in a
+    user's build (§BM24.3). The two framing lines and the trailing summary are
+    dropped; what is left is one warning per entry, a warning being one line
+    and the indented lines under it.
+    """
+    proc = subprocess.run(
+        [tool("dialyzer"), "--plt", str(PLT), "--src", *extra, *[str(p) for p in sources]],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+    )
+    found: list[str] = []
+    for line in (proc.stdout + proc.stderr).splitlines():
+        if line.startswith("  Checking") or line.startswith("  Proceeding"):
+            continue
+        if line.startswith(" done") or line.startswith("done"):
+            continue
+        if not line.strip():
+            continue
+        if line.startswith(" ") and found:
+            found[-1] += " " + line.strip()
+        else:
+            found.append(line.rstrip())
+    return found
+
+
+def run_dialyzer(verbose: bool) -> int:
+    """D386's verification layer: the emitted Erlang against the `-spec`s the
+    backend derived from Core (`m2-beam.md` §BM26).
+
+    Core carries every node's type (C2), so `Geng.Beam.Spec` writes a `-spec`
+    for every form and a `-type` for every data declaration the program
+    reached. That makes each one an **independent** statement of what the
+    emitted Erlang must do: without it `dialyzer` can only catch the emitted
+    code disagreeing with itself, and with it, it catches the emitted code
+    disagreeing with the type the front end proved.
+
+    **The claim is that no emitted function can return a value its Geng type
+    forbids**, which `dialyzer` calls `missing_return` and does not report
+    unless it is asked. It is asked twice, once without the flag and once
+    with, because the difference between the two runs is exactly the warnings
+    the specs bought and needs no reading of `dialyzer`'s English -- an OTP
+    bump may reword a message and cannot change which run it appears in.
+
+    What the first run finds is §BM26.3's dead clauses, which are not about
+    the specs at all and are held to a count.
+
+    It reads the program `run_build_outputs` just built with `geng make`,
+    because that is the Erlang a user gets: the emitted modules and the
+    runtime beside them in `<output>.ebin`. The `src/Ext/*.erl` a package
+    carries are the third piece and live at that package's own root (F1), so
+    they are named here -- without them every extern is an unknown function
+    and `dialyzer` says so instead of checking anything.
+    """
+    missing = harness.TARGETS["geng-beam"].available()
+    if missing:
+        print(f"skip dialyzer: {missing}")
+        return 0
+
+    ebin = WORK / "outputs" / "w0" / "prim-coverage.ebin"
+    if not ebin.is_dir():
+        print("FAIL dialyzer: the build outputs check left no prim-coverage.ebin to read")
+        return 1
+
+    why = plt()
+    if why:
+        print("FAIL dialyzer: the PLT would not build")
+        sys.stdout.write(why)
+        return 1
+
+    sources = [ebin, CORE_EXT]
+    base = dialyze(sources, [], 900)
+    with_specs = dialyze(sources, ["-Wmissing_return"], 900)
+
+    unknown = [line for line in base if line.startswith("Unknown")]
+    if unknown:
+        print("FAIL dialyzer: it could not see every module it was asked about")
+        for line in unknown:
+            print(f"     {line}")
+        return 1
+
+    bought = [line for line in with_specs if line not in base]
+    if bought:
+        print(f"FAIL dialyzer: {len(bought)} emitted function(s) can return what their Geng type forbids")
+        for line in bought:
+            print(f"     {line}")
+        return 1
+
+    if len(base) != DEAD_CLAUSES:
+        print(
+            f"FAIL dialyzer: {len(base)} clauses it calls unreachable, "
+            f"and {DEAD_CLAUSES} are recorded (§BM26.3)"
+        )
+        if verbose:
+            for line in base:
+                print(f"     {line}")
+        return 1
+
+    specs = sum(
+        path.read_text().count("\n-spec ") for path in ebin.glob("*.erl")
+    )
+    print(
+        f"ok   dialyzer holds prim-coverage to its Core types: {specs} specs, "
+        f"no return a type forbids, {len(base)} dead clauses"
     )
     return 0
 

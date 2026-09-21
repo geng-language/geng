@@ -2268,10 +2268,12 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    the escript in behind it, with the runtime carried in the compiler (D389)
    and the toolchain paths overridable (D390), so the corpus target is one
    step and it runs the command a person runs.
-4. **D386's `-spec` emission**, and `dialyzer` over the result. Core carries
+4. ~~**D386's `-spec` emission**, and `dialyzer` over the result.~~ Core carries
    every node's type (C2), so the specs are nearly free, and the arity is the
    graph's and never the arrow count. It is a verification layer over a backend
-   that works, which is what makes it *after* and not before.
+   that works, which is what makes it *after* and not before. **Done —
+   §BM26**: 1,583 specs over `prim-coverage`, and `dialyzer` found two
+   primitives that could hand back a value their Geng type forbids.
 5. **A9's port, which is two cases.** `float-transcendentals` and
    `float32-single-precision` are the only accept cases the BEAM refuses, and
    `warts.md` X4 now says so in those words. Until then the refusal is by name
@@ -3104,4 +3106,236 @@ The REPL, still: its assembly is in the binary and calls a backend there
 directly, so a `beam` REPL is a piece of work of its own and not a
 continuation of this one. §BM20.3's list is what is next, and item 4 —
 D386's `-spec` emission and `dialyzer` over the result — is the only one on it
-that can find a defect rather than add coverage.
+that can find a defect rather than add coverage. **Done — §BM26**, and it
+found two.
+
+## BM26 · D386: the types go into the Erlang, and `dialyzer` reads them
+
+§BM20.3's item 4, taken because it was the only one on that list that could
+find a defect rather than add coverage. It found two, and both are the same
+shape: a place where the emitted Erlang can produce a value that no Geng type
+allows, silently, and where the failure would have been a wrong answer rather
+than a crash.
+
+### BM26.1 · What a spec is for, measured before it was written
+
+`dialyzer` over the emitted Erlang needs no specs at all to say something,
+because its whole method is to infer a *success typing* for every function and
+look for functions that contradict each other. So the first question was what
+it says with none, and the answer is the baseline this section is measured
+against: over `accept/prim-coverage` — 47 modules, the largest program the
+corpus has — **1.5 seconds and 31 warnings in three places**, every one
+explainable.
+
+| | |
+|---|---:|
+| `geng_main:main/1` has no local return | 1 |
+| a clause C4's decision tree emits that nothing reaches, in `Dict.setHelp` | 2 |
+| the same, in the specialized copies of `Inspect (Array a)` | 28 |
+
+That is a useful thing to know and it is not what D386 is about. **What a
+spec buys is an independent statement.** Without one, `dialyzer` can only
+catch the emitted code disagreeing with itself; with one, it catches the
+emitted code disagreeing with *the type the front end proved*, which is the
+only question a backend's verification layer should be asking. Core carries
+every node's type (C2), so the statement costs nothing to make.
+
+The first thing measured after that was which of `dialyzer`'s warnings
+actually asks that question, because **its default set does not**. Three
+deliberate violations — a body returning a binary where the spec says
+`integer()`, a body matching a constructor the spec's type does not have, a
+body reading a map key the spec does not declare — produce **no output at
+all** under the default flags. The flags, pinned by experiment:
+
+| flag | what it says | wanted |
+|---|---|---|
+| `-Wmissing_return` | the body can return something the spec forbids | **yes** |
+| `-Wextra_return` | the spec allows a return the body never produces | no |
+| `-Woverspecs` | the spec is narrower than what the body accepts | no |
+| `-Wspecdiffs` | any difference at all | no |
+
+Only the first is a defect. The other three are what a *more precise* type
+system looks like from Erlang's side and would fire on almost every form:
+`intToFloat` is the example, whose spec allows A1's `nan | infinity |
+neg_infinity` because a Geng `Float` may be one and whose body, converting an
+integer, never produces one. That is the type being honest, not the code being
+wrong.
+
+### BM26.2 · The mapping, and the two rules that are not in §BM17.3's table
+
+`Geng.Beam.Spec` is §BM17.3's representation table written a second time, in
+Erlang's type syntax; the two have to agree or one of them is wrong, which is
+what the gate is for. `Int` and the six sized widths are `integer()`, a
+`Float` is `float() | nan | infinity | neg_infinity`, a `String` and a `Bytes`
+are `binary()`, a `Char` is `char()`, an `Array` is `tuple()`, a closed record
+is `#{name := T, …}` and an open one is `map()`, and a function *value* is
+C3's curried chain of `fun/1`s whatever its arrow says.
+
+A data type is **derived from its declaration**: one `-type` per reached
+declaration, the union of its constructors as R2 and D367 represent them, with
+`-export_type` beside it because another module names it as
+`'core@Dict':dict(K, V)`. A declaration is what lets a spec name a *recursive*
+type, and `Dict` is the reason it is not optional:
+
+```erlang
+-export_type([dict/2, nColor/0]).
+-type dict(T_k, T_v) :: {rBNode_gren_builtin,
+                         #{color := core@Dict:nColor(), key := T_k,
+                           left := core@Dict:dict(T_k, T_v),
+                           right := core@Dict:dict(T_k, T_v), value := T_v}}
+                      | rBEmpty_gren_builtin.
+-type nColor() :: red | black.
+```
+
+Two rules are this section's and not §BM17.3's.
+
+**A type the link kept no declaration for is `any()`, and that is the right
+answer rather than a fallback.** `Link.Program.data` holds exactly the
+declarations whose constructors the program *reaches*, so a type whose values
+are built by primitives instead of by its own constructors is simply absent
+from it. `Task` is the case that matters: it is declared
+`type Task err ok = Task`, a constructor no Geng code can reach, and its values
+are the scheduler's node tuples. Deriving the atom `task` from that declaration
+would have been a confident lie, and the link had already answered the question
+for free.
+
+**A type whose Erlang name is one of Erlang's predefined type names gets no
+declaration**, and every reference to it is `any()`. A Geng type called `Map`,
+`Node` or `Integer` would otherwise write `-type map()`, `-type node()` or
+`-type integer()`, which `erlc` accepts with a warning and which shadows the
+builtin **for the rest of that module** — the same module in which this
+backend writes `integer()`, `binary()` and `map()` in other specs. A shadowed
+builtin is a spec that quietly means something else, which is worse than a
+spec that says less; renaming the type instead would break the rule the whole
+backend is built on, that an emitted name is the name Core gave. `Bool` is the
+one casualty and it is no loss: `bool` is on the list, so `Basics.Bool` is in
+the table by name as `boolean()`, which is what §BM17.3 says a Geng `Bool` is.
+
+**The arity is peeled and never read off** (D386). A binding's `f/N` takes the
+parameters its outermost `ELam` has, and the declared type may have a different
+number of arrows — a witness lambda specialization did not spend adds
+parameters no arrow answers. So the peel walks arguments until it has the
+arity, and a peel that falls short emits **no spec**, because a spec that pairs
+the first declared argument with a witness is wrong about every one after it.
+Over `prim-coverage` the peel never fell short: **1,583 forms, 1,583 specs**,
+40 of them (2.5%) saying nothing but `any()`, and 17 `-type` declarations
+across 11 modules. The gate counts 1,585, the other two being `geng_main`'s
+`main/0` and `main/1`, which are written by hand as `no_return()` — the spec
+that clears the baseline's one `no local return`, since both end in
+`erlang:halt/1`.
+
+The `-spec` goes between the `-file` attribute and the function head, and the
+attribute carries `startRow - 2` instead of §BM21's `startRow - 1` when it is
+there. The head lands on exactly the row §BM21 gave it, and the spec takes the
+row above — which for an annotated definition is the row the Geng type
+annotation is on, so a contract warning points at the annotation it was derived
+from.
+
+### BM26.3 · What it found
+
+Two, and `dialyzer` found both of them the first time it was asked.
+
+**`geng_prim:f64_neg/1` and `f32_neg/1` could answer an integer.** Their last
+clause was `f64_neg(A) -> -A` with no guard, so a non-float that reached them
+would leave as an integer — a Geng `Float` that is an Erlang integer, which
+every later float primitive and `Inspect` would then be wrong about. §BM17.3
+says every float primitive guards with `is_float/1`, and the binary ones do,
+because they need the guard to dispatch the infinities; the unary ones match
+the three sentinel atoms and then fall through to a bare variable. Of the six
+unary ones only these two answer whatever kind of number they are given —
+`math:sqrt/1`, `math:floor/1` and `math:ceil/1` answer a float for any number
+— so those two are guarded now and the other four say in a comment why they are
+not.
+
+**`geng_prim:str_from_codepoints/1` ignored a documented failure.**
+
+```erlang
+str_from_codepoints(A) ->
+    unicode:characters_to_binary(erlang:tuple_to_list(A)).
+```
+
+`unicode:characters_to_binary/1` answers `{error, Binary, Rest}` rather than a
+binary when a codepoint cannot be encoded, and that tuple was leaving here as a
+Geng `String`. Measured rather than assumed:
+`unicode:characters_to_binary([16#D800])` is `{error,<<>>,[55296]}`, and so is
+`[16#110000]`. The convention was already in the file — `str_utf8_valid`, twelve
+lines below, tests for exactly that tuple and says so in its comment — so this
+was an oversight and not a decision. It raises `{geng_crash, …}` now.
+
+**Neither is reachable from a well-typed program.** `Char.fromCode` refuses the
+surrogate range and everything past U+10FFFF, and Geng's types keep an integer
+out of a float primitive. That is the point rather than a caveat: both were
+*silent* — a wrong-typed value handed onward — and what the specs bought was
+finding them before a program did. Both are now the failure a backend defect
+should be, which is a crash.
+
+What is left after the two fixes is the baseline's 30 dead clauses, unchanged
+by the specs and not about them.
+
+### BM26.4 · The gate
+
+`harness/beam.py` runs `dialyzer` over the program `geng make` built for
+§BM24.5's check — the emitted modules and the runtime in `<output>.ebin`, plus
+each package's `src/Ext/*.erl`, without which every extern is an unknown
+function and `dialyzer` says so instead of checking anything. It is `--src` and
+not the `.beam` files, so it needs no `+debug_info` in a user's build (§BM24.3),
+and it costs **1.5 s** twice over a PLT that takes ten seconds to build once.
+
+**It asks twice on purpose.** Once with the default warnings and once with
+`-Wmissing_return`, and what the second run has that the first does not is
+exactly what the specs bought. The gate requires that difference to be
+**empty** — no emitted function may return a value its Geng type forbids — and
+the difference of two runs needs no reading of `dialyzer`'s English, so an OTP
+bump that rewords a message cannot quietly disarm it. §BM20.3's item 6 is such
+a bump.
+
+The first run's 30 dead clauses are held to a count. They are not about the
+specs, they are the same with them and without them, and each is a clause the
+program cannot reach rather than a wrong answer — so a move in that number is a
+change in what the emitter writes and belongs in a commit that says so.
+
+### BM26.5 · What it cost, and one thing for upstream
+
+A spec per form is 1,583 lines over `prim-coverage` and the `.erl` grows with
+them; nothing else about a build changes, because `-spec` and `-type` are
+compile-time only and `erlc` emits no code for either. The corpus is where it
+was: **187 case-runs on `geng-beam`, 152 pass, 2 diverges, 33 skip**, the same
+as §BM24 left it, which is the claim that the two runtime fixes and 1,583 new
+specs changed no answer.
+
+`dialyzer --raw` — the machine-readable output a tool would parse instead of
+the English — **crashes the emulator during boot on the first warning it has
+to print**, in `dialyzer_cl:set_warning_id/2`, and leaves a crash dump. It
+reproduces in six lines of Erlang with no Geng involved, on OTP 26, 27, 28 and
+29.0-rc1, and it is the flag alone — no `-o`, or `-o` to a file, crashes the
+same way. It is not in the OTP tracker.
+`docs/upstream/otp-dialyzer-raw-crashes-on-any-warning.md` is the write-up and
+`gren-bug-reports/2026-09-20-dialyzer-raw-crash` the runnable reproduction,
+waiting for review like the rest. It blocks nothing here, which is why the gate
+above compares two ordinary runs rather than parsing terms.
+
+### BM26.6 · What is left
+
+§BM20.3's items 5 through 8. Item 5 — A9's port, `float-transcendentals` and
+`float32-single-precision` — is the next one, and it is the one that moves the
+skip count.
+
+Two smaller things this turned up and did not take:
+
+- **The 30 dead clauses are C4's decision tree**, which emits a default arm
+  for a `case` whose alternatives already cover the type, and a re-scrutinee
+  for a constructor it has already matched. The BEAM's own compiler drops
+  them, so they cost nothing at run time and `erlc` does not warn; they are
+  noise in a `dialyzer` report and nothing more. Shortening them is an
+  emitter change with a measurement attached, not a fix.
+- **A spec's type variables are `any()`**, so `dialyzer` learns nothing from a
+  polymorphic signature: Erlang's types are not parametric, and a spec that
+  wrote `A` for a Geng `a` would be checked no more closely and would read as
+  a promise Erlang cannot keep. 2.5% of the specs are `any()` throughout for
+  this reason, and that number is the ceiling on what this layer can verify
+  about generic code.
+- **One gate run failed on a runtime rule this did not touch.** D377's
+  "a deadline racing an emit" lost 1 event in 2,000 in the first run of all
+  eleven gates, and none in 716,000 iterations afterwards, including an
+  instrumented copy run beside a rerun of the same gates, which passed.
+  `open-items.md` has the two explanations and what would tell them apart.

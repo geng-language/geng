@@ -1,8 +1,10 @@
 # Upstream bug reports
 
-Defects in stock Gren found while building Geng, written up as they would be
-filed. Each file is one report, posted to the repository named in its header
-once it is ready; the `Filed` column below says which ones have gone out.
+Defects in the toolchain found while building Geng, written up as they would
+be filed. Almost every one is in stock Gren; one is in Erlang/OTP, which the
+BEAM target builds with. Each file is one report, posted to the repository
+named in its header once it is ready; the `Filed` column below says which ones
+have gone out.
 
 They are kept in this repository rather than only in an issue tracker because
 several of them are also entries in `corpus/`: the corpus records what the
@@ -60,12 +62,14 @@ corpus entry changes colour on its own.
 | `test-suite-does-not-build.md` | `gren-lang/test` | — | not yet filed |
 | `test-int52-low-half-signed.md` | `gren-lang/test` | — | not yet filed |
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | not yet filed |
+| `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | not yet filed |
 
-All forty-five were found against **stock `gren` 0.6.6**, `gren-lang/core` 7.4.2,
-`gren-lang/node` 6.1.3, node 22. Twenty-one have been filed. Two were already
-recorded upstream, one was reviewed and judged not worth filing, and **twenty-one
-are waiting for review**, the rows above saying not yet filed. Of the first of
-them:
+Forty-five of the forty-six were found against **stock `gren` 0.6.6**,
+`gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22; the `erlang/otp` one
+against the Erlang/OTP 27 this repository's devbox pins. Twenty-one have been
+filed. Two were already recorded upstream, one was reviewed and judged not
+worth filing, and **twenty-two are waiting for review**, the rows above saying
+not yet filed. Of the first of them:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found
   while `String.Parser.Advanced` was being rewritten onto an `Array Char`

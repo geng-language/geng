@@ -101,8 +101,9 @@ them, and holds each to its count and to the bindings the specializer gives
 up on in it (D356), `./harness/beam.py` compiles the BEAM runtime and holds
 it to §E18's rules, and holds the Geng linker to the compiler's own link on
 129 of the 131 accept cases, `Geng.Core.Prim` to the compiler's own
-primitive table, and every emitted form's `-file` attribute to a real Geng row
-(`m2-beam.md` §BM19, §BM21), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
+primitive table, every emitted form's `-file` attribute to a real Geng row,
+and the emitted Erlang to the `-spec`s derived from its Core types under
+`dialyzer` (`m2-beam.md` §BM19, §BM21, §BM26), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
 over Geng's syntax with the `gren-format` CLI built by the fork (§F18). `./harness/gates.py`
 runs all of them at once, each into
 `.harness-work/gates/<gate>.log`, all twelve in about 74 minutes (the eleven a
