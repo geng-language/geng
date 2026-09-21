@@ -19,7 +19,11 @@ not a transcription of it.
 | `export.sh`, `words.py` | lift the compiled `log` out of `Bench.js`; patch its words to a `DataView` | §FD3 |
 | `handjs.js`, `handtyped.js` | `e_log.c` by hand in JavaScript, words by `DataView` and by typed arrays | §FD3 |
 | `agree.js`, `cost.js`, `build.sh` | hold each `log` to `StrictMath`, then time them | §FD3 |
+| `reduction.py` | 269,694 inputs aimed at `sin`'s argument reduction, which the sweep does not reach | §FD12 |
 | `beam/` | the same for the BEAM: `Main`, `words.py`, `hand_log.erl`, `bench.escript`, `build.sh` | §FD3 |
+| `branches.sh`, `branches-trace.c`, `choose.py` | per-input edge coverage of the C, a small input set per function taking every edge any input takes, and `gcov -b` over it, for `accept/float-fdlibm`'s inputs (D395) | §FD14 |
+| `gen-case.py` | writes `corpus/accept/float-fdlibm` from the chosen inputs, with `StrictMath`'s answers | §FD14 |
+| `powedges.py` | 596,330 pairs aimed at `pow`'s overflow, underflow, near-one and odd-integer edges | §FD13 |
 
 Since D391 (§FD10), both `build.sh` scripts also hold `core`'s own `log` and
 `log10`, which a compiled program links as `Math.Fdlibm`'s, to `StrictMath`
@@ -36,6 +40,8 @@ first on `PATH`.
 bench/fdlibm/runtimes.sh     # §FD2's table; writes work/, which the other two read
 bench/fdlibm/build.sh        # §FD3, JavaScript
 bench/fdlibm/beam/build.sh   # §FD3, the BEAM
+bench/fdlibm/branches.sh     # §FD14, choosing float-fdlibm's inputs (after build.sh)
+python3 bench/fdlibm/gen-case.py  # §FD14, writing the case
 ```
 
 `runtimes.sh` needs the network once, for `fetch.sh`. The C build defines

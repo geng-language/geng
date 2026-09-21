@@ -15,17 +15,14 @@ appended to `Core.Prim` therefore fails this case until a row here calls it.
 The rows are grouped by width and by primitive group. Each prints `inspect` of
 an answer that is the same on every backend (D331).
 
-Every row calls primitives and Geng only. The program still *links*
-`Basics.pow`, because `pow` is `Num`'s method and `Num Float`'s instance names
-`powFloat`, so a backend supplies that one kernel name for this case as it does
-for any program doing `Float` arithmetic; nothing here calls it. `Float`'s `^` and the
-transcendentals were rows here until D347, and they are kernel JavaScript until
-A9's fdlibm port, so a second backend would have had to record this whole case
-as a divergence and it would then have caught nothing. They are
-`accept/float-transcendentals`. D391's three word primitives are the
-exception that proves it: `core` declares them only in `Math.Fdlibm`, which is
-not exposed, so they are reached through `Math.logBase`, whose two logarithms
-are fdlibm in Geng since then and no longer kernel JavaScript.
+Every row calls primitives and Geng only. `Float`'s `^` and the
+transcendentals were rows here until D347, when they were kernel JavaScript and
+a second backend would have had to record this whole case as a divergence.
+They are `accept/float-transcendentals` and `accept/float-fdlibm`, and fdlibm
+in Geng since `m2-fdlibm.md` §FD10–§FD13. D391's three word primitives are
+reached here all the same: `core` declares them only in `Math.Fdlibm` and in
+`Basics`' `pow`, neither of which a program names, so the row that reaches
+them goes through `Math.logBase`.
 -}
 
 import Array.Builder as Builder

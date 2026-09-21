@@ -1,18 +1,19 @@
 module Case exposing (results)
 
-{-| `Float`'s `^`, `logBase` and the trigonometric functions: what is left of
-`core`'s kernel besides `Debug.log`.
+{-| `Float`'s `^`, `logBase` and the trigonometric functions, at inputs where
+every libm gives the same double.
 
 They were rows of `accept/prim-coverage` until D347. That case exists to catch a
 backend missing a group of primitives, and these are not primitives: A9 keeps
 them out of `Core.Prim` because V8, glibc, musl and Erlang disagree in the last
-bits, and makes each a Geng port of fdlibm instead. Until that port lands they
-are kernel JavaScript, so a second backend records this case as a divergence,
-and `prim-coverage` stays a case it can pass.
+bits, and makes each a Geng port of fdlibm instead. They were kernel JavaScript
+until that port landed (`m2-fdlibm.md` §FD10–§FD13), and the BEAM refused this
+case by name until then.
 
 The inputs are ones where every libm gives the same double, so the expected
-values are not V8's but anyone's. A9's port is what will make the rest of the
-domain agree.
+values are not V8's but anyone's, and this case is the smoke test.
+`accept/float-fdlibm` is where the port is held to fdlibm's bits over every
+edge of its C.
 -}
 
 import Math

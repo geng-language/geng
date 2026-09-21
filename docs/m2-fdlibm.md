@@ -540,3 +540,64 @@ program links a kernel module now.** `Debug.js` is the splicer's last file.
 skips became passes. `beam.py`'s link half holds 131 of 131 accept cases to
 the compiler's own link, with none skipped. That closes §BM20.3's item 5 and
 `warts.md` X4. What is left of §FD8 is its sixth step, the case D395 asked for.
+
+## FD14 · `accept/float-fdlibm` — **DONE, 2026-09-21 (D395)**
+
+§FD8's sixth and last step: the case D395 asked for, 449 rows over the ten
+functions, each input given by its bits and each answer printed as the decimal
+of its bits, or `nan`. A NaN's sign is no part of A9 and the BEAM cannot carry
+one (§FD2 item 5). `Math` exposes `logBase` and not `log`, so `log`'s rows are
+`logBase 2`, expected as `StrictMath.log(x) / StrictMath.log(2)`. The division
+is correctly rounded, so Java computes what Geng does. `bench/fdlibm/gen-case.py`
+writes the source and `expected.txt` from `StrictMath`.
+
+**How the inputs were chosen.** D395 said `gcov`. Running `gcov` once per input
+over 900,000 inputs is not practical, so `bench/fdlibm/branches.sh` builds
+fdlibm a second time with `-fsanitize-coverage=trace-pc`, and
+`branches-trace.c` records each input's *edges*: the pair (previous block,
+block), which tells an `if` without an `else` taken from one not taken, where
+the blocks alone cannot. `choose.py` groups the inputs by the set of edges
+they take and picks greedily until every edge any input takes is covered. It
+then runs `gcov -b` twice, over every input and over the chosen few, and
+requires the same arms taken. The candidate pools are §FD2's sweep, §FD12's
+reduction inputs, §FD13's `pow` edges and a list of thresholds:
+
+| function | candidates | distinct edge sets | chosen | `gcov` arms taken, all inputs and chosen |
+|---|---|---|---|---|
+| `sin` | 289,867 | 681 | 18 | 130 |
+| `cos` | 289,867 | 682 | 18 | 129 |
+| `tan` | 289,867 | 367 | 17 | 128 |
+| `atan` | 20,173 | 15 | 9 | 24 |
+| `asin` | 20,173 | 8 | 6 | 13 |
+| `acos` | 20,173 | 7 | 7 | 12 |
+| `log` | 20,173 | 12 | 10 | 21 |
+| `log10` | 20,173 | 12 | 10 | 23 |
+| `pow` | 617,959 | 259 | 36 | 118 |
+| `atan2` | 21,629 | 62 | 28 | 64 |
+
+Every edge any input reaches takes 161 inputs, not the few hundred per
+function D395 guessed. The case adds 25 seeded draws per function from the
+sweep for spread. For `atan2` and `^` it also adds 20 inputs where V8's `Math`
+differs from fdlibm, because the edge-chosen inputs alone would catch a
+JavaScript backend substituting its host on only 3 rows. With them, a
+substituted V8 fails 42 rows (21 each). Erlang's `math` substituted would
+answer 47 rows differently in the last bit and raise on 66.
+
+What `gcov` says no input takes, across all ten, is fdlibm's inexact-flag
+tests (`if(huge+x>one)`, always true), the arms `k_rem_pio2.c`'s `prec` 0 and
+3 own (`e_rem_pio2.c` asks only for 2), `s_floor.c` (the port uses
+`f64_floor`), `scalbn`'s arms that `pow` and the reduction never hand it, and
+one arm of `e_pow.c` that cannot be reached (§FD13).
+
+**The case passes on all seven Geng targets**, the BEAM included, and
+`stock-gren` skips it for `sized-numeric-types`. `float-transcendentals`'
+docstring now calls it the smoke test and points here, and `prim-coverage`'s
+no longer says a program links `Basics.pow` as a kernel name.
+
+**§FD8 is finished.** A9 is built. The ten functions are fdlibm in Geng, held
+to `StrictMath` by a corpus case on every target, and `bench/fdlibm` holds
+the sweeps that go further than the case can.
+
+Eleven gates pass in 2,471 s. `run` is 1,504 case-runs: 1,313 pass, 35
+diverge, 156 skip. That is the new case's seven passes and `stock-gren`'s one
+skip, and nothing else moved. `beam.py`'s link half holds 132 of 132.
