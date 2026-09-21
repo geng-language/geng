@@ -1,7 +1,7 @@
 %% Core's primitives on the BEAM (docs/core.md C13, geng-lang m2-beam.md
 %% §BM19.4).
 %%
-%% `Core.Prim` is 179 operations on the types a backend owns, and this module is
+%% `Core.Prim` is 182 operations on the types a backend owns, and this module is
 %% one exported function per operation, named exactly as `Core.Prim.primName`
 %% names it -- so the BEAM backend's emission for an `EPrim` is a call to
 %% `geng_prim` with the primitive's own name on it, and nothing here needs a
@@ -58,8 +58,8 @@
          f32_sqrt/1, f32_floor/1, f32_ceil/1, f32_trunc/1, f32_eq/2, f32_lt/2,
          f32_isnan/1, f32_isinf/1]).
 
-%% ConvOp, all 31: A10's raw conversions, A9's bit reinterpretations, D348's
-%% narrow widths and D210's decimal.
+%% ConvOp, all 34: A10's raw conversions, A9's bit reinterpretations, D348's
+%% narrow widths, D210's decimal and D391's words.
 -export([i32_to_i64/1, u32_to_i64/1, u32_to_u64/1, i64_to_i32/1, u64_to_u32/1,
          i32_as_u32/1, u32_as_i32/1, i64_as_u64/1, u64_as_i64/1,
          i32_to_f64/1, i64_to_f64/1, u64_to_f64/1,
@@ -67,7 +67,8 @@
          f64_bits/1, f64_from_bits/1, f32_bits/1, f32_from_bits/1,
          char_to_i32/1, i32_to_char/1, f64_from_decimal/1,
          i8_to_i32/1, u8_to_i32/1, i16_to_i32/1, u16_to_i32/1,
-         i32_to_i8/1, i32_to_u8/1, i32_to_i16/1, i32_to_u16/1]).
+         i32_to_i8/1, i32_to_u8/1, i32_to_i16/1, i32_to_u16/1,
+         f64_high_word/1, f64_low_word/1, f64_from_words/2]).
 
 %% StrOp, all 18 that are live. `str_to_codepoints` and `str_index_of` keep
 %% their codes with no type (D206, §Z9), so no `core` declares them and there
@@ -682,6 +683,31 @@ i32_to_u8(A) -> A band 16#FF.
 i32_to_i16(A) -> ((A + 16#8000) band 16#FFFF) - 16#8000.
 
 i32_to_u16(A) -> A band 16#FFFF.
+
+%% D391 · A double's two words (`m2-fdlibm.md` §FD9): fdlibm's `__HI` and
+%% `__LO`, each a signed `Int`, and the double two words make. The binary
+%% syntax reads a finite float directly; a sentinel goes through `f64_bits`,
+%% and a pattern `<<F:64/float>>` will not match is one of the three, which
+%% `f64_from_bits` classifies.
+f64_high_word(A) when erlang:is_float(A) ->
+    <<H:32/signed, _:32>> = <<A:64/float>>,
+    H;
+f64_high_word(A) ->
+    <<H:32/signed, _:32>> = <<(f64_bits(A)):64>>,
+    H.
+
+f64_low_word(A) when erlang:is_float(A) ->
+    <<_:32, L:32/signed>> = <<A:64/float>>,
+    L;
+f64_low_word(A) ->
+    <<_:32, L:32/signed>> = <<(f64_bits(A)):64>>,
+    L.
+
+f64_from_words(H, L) ->
+    case <<H:32, L:32>> of
+        <<F:64/float>> -> F;
+        <<B:64>> -> f64_from_bits(B)
+    end.
 
 %% D210 · A decimal string to a `Float`, correctly rounded.
 %%

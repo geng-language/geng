@@ -688,7 +688,7 @@ backend may or may not take it. `Core.Low`, the C spike, does not — it emits
 ### The table
 
 Names are `<type>_<op>`. Integer types are `i32`, `i64`, `u32`, `u64`; float
-types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 162 of them live and 8 retired with their codes kept (2026-09-18; `m1b-int.md` §I21 lists the eight live ones no program outside `core` can reach). 171 and 163 since D345 appended `i32_clz`, and 179 and 171 since D348 appended the eight conversions of D342's narrow types (`m1b-narrow-int.md` §NI3).*
+types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 162 of them live and 8 retired with their codes kept (2026-09-18; `m1b-int.md` §I21 lists the eight live ones no program outside `core` can reach). 171 and 163 since D345 appended `i32_clz`, and 179 and 171 since D348 appended the eight conversions of D342's narrow types (`m1b-narrow-int.md` §NI3). 182 and 174 since D391 appended fdlibm's three word primitives (`m2-fdlibm.md` §FD9).*
 
 | group | primitives | notes |
 |---|---|---|
@@ -705,6 +705,7 @@ types are `f64` and `f32`. About 150 primitives in total. *170 codes as built, 1
 | | `i32_to_f64 i64_to_f64 u64_to_f64` | exact; round-to-nearest-even above 2^53 (A10) |
 | | `f64_to_i32_trunc f64_to_i64_trunc` | precondition: finite and in range; A10's saturation and `NaN → 0` are Geng. Both exist so the common `Int` case on JS is `\|0`, not a `BigInt` round trip |
 | | `f32_to_f64 f64_to_f32` | exact; `fround` |
+| | `f64_high_word f64_low_word f64_from_words` | ***Added by D391*** (`m2-fdlibm.md` §FD9, §FD10), 2026-09-20, appended as codes 179–181: fdlibm's `__HI` and `__LO`, each a signed `Int`, and the double two such words make, high word first — the one conversion with two arguments. The same bits `f64_bits` reads, without its `UInt64`, which is a `BigInt` on JavaScript and was half of what an fdlibm routine cost there (§FD3). `core` declares them only in `Math.Fdlibm`, which it does not expose |
 | | `f64_bits f64_from_bits f32_bits f32_from_bits` | A9's requirement. ***Built 2026-09-18 as D340, and not as a code in this table** (`m1b-ryu.md` §Y16.8): the shortest digits are `String.shortestDigits`, an `@externPure` answering `15e-7` whose JavaScript row is `toExponential()` and whose Geng body is Ryu, which is how "a backend with no host shortest printer uses `String.Ryu.decimal`" is said without a backend naming a Geng function. What follows is D328 as first written.* ***`f64_shortest_digits` joins this neighbourhood by D328*** (`m1b-ryu.md` §Y16.6), 2026-09-17: the shortest round-trip digits and the decimal exponent of a finite non-zero `Float`, so `String.fromFloat` costs 385 ns on JavaScript rather than 2,713. Its **signature is not settled** — a record, two primitives, or one normalized string Geng splits — which is §Y16.7's first step; a backend with no host shortest printer answers it with `String.Ryu.decimal`, which is why the port is kept. `Float32` has no such primitive and keeps Ryu on every backend (§Y16.4) |
 | | `char_to_i32 i32_to_char` | identity; precondition: a scalar value, guarded by `Char.fromCode`. **Live since `m1b-str.md` §T12** (2026-09-12): `Char.toCode` *is* `char_to_i32` — the exposed declaration, not a wrapper around it — and `Char.fromCode` is the `Maybe` guard over `i32_to_char`. The first two primitives `core` produces that are not arithmetic or bitwise |
 | **`str_`** | `length append slice eq cmp` | codepoint length and indices (D8); `cmp` is codepoint order. Precondition on `slice`: `0 ≤ i ≤ j ≤ length`. ***Amended by D206–D211** (`m1b-str-prim.md` §Z9), 2026-09-15: a codepoint index made every Geng search O(n) per call on JavaScript and on UTF-8 (§Z2 measured a minute for 500 KB of Greek), so `slice`, `index_of` (now `find`, with `find_last`) take an opaque `String.Offset`, `offset_to_index`, `end`, `next` and `char_at` are added, `to_codepoints` is dropped, `cmp` answers an `Int`, and `f64_from_decimal` is added for `toFloat`. §Z3 is the table this row now defers to.* |
@@ -1226,7 +1227,7 @@ remove, and `MainTask` is the kind a program has afterwards.*
   table is written out in Geng as `Geng.Core.Prim`, because a backend outside
   the Haskell binary needs the name behind an `EPrim`'s number, and
   `harness/beam.py` compares the names this case reaches through that table
-  with the names the compiler wrote from `allPrims`. 164 of the 179 are pinned
+  with the names the compiler wrote from `allPrims`. 167 of the 182 are pinned
   to their exact codes by that one comparison; the rest are held by the
   table's length, which the wire already refuses a code past.*
 - `corpus/reject/prim-outside-core` — `@prim` in any package other than

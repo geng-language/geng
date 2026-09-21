@@ -1,8 +1,8 @@
 # fdlibm in Geng: A9's port
 
-Status: **survey written 2026-09-20; nothing built.** §FD1–§FD6 are the survey
-and are left as written; §FD7 is what the work waits on and §FD8 is the order.
-What happens when the code lands goes below them.
+Status: **survey written 2026-09-20, and its five questions answered the same
+day as leaned** (§FD9, D391–D395). §FD1–§FD8 are the survey and are left as
+written; what happens when the code lands goes below §FD9.
 
 `arithmetic.md` A9 decided that `sin`, `pow` and the other
 transcendentals are written once, in Geng, as a port of fdlibm, so that they
@@ -298,3 +298,76 @@ full sweep stays a bench script that is run when the port changes, not a gate.
 
 Steps 2–5 each end with `bench/fdlibm/runtimes.sh`'s sweep against the port,
 and each is a checkpoint.
+
+---
+
+## FD9 · What was decided
+
+§FD7's five questions were answered in review on 2026-09-20, all five as they
+leaned:
+
+| | question | answer |
+|---|---|---|
+| **D391** | Q1, three word primitives | **yes**: `f64_high_word`, `f64_low_word` and `f64_from_words`, appended to C13 as codes 179–181, which are the next three: the 179 already there are 0–178, so §FD7's "180–182" was off by one |
+| **D392** | Q2, a host row on JavaScript for the eight V8 agrees on | **no**. A9's cost is accepted at §FD3's measured size, not the estimate: every backend runs the Geng port |
+| **D393** | Q3, which functions | **the ten** `Math` and `Float`'s `^` use today, and no new API |
+| **D394** | Q4, where they live | an unexposed **`Math.Fdlibm`** with fdlibm's names, and `pow` with `scalbn` inside **`Basics`** (§FD4) |
+| **D395** | Q5, what pins it | **`accept/float-fdlibm`**, with inputs chosen by `gcov` to take every branch of the C and expected values printed from `StrictMath`; the 20,000-input sweep stays in `bench/fdlibm` |
+
+§FD8's order stands.
+
+## FD10 · The words and the logarithms — **DONE, 2026-09-20 (D391)**
+
+§FD8's first two steps, taken together, because a primitive `core` declares
+must be reached by `accept/prim-coverage` and the only thing that declares
+these three is the port.
+
+**The primitives.** `F64HighWord`, `F64LowWord` and `F64FromWords` are appended
+to `Core.Prim.ConvPrim` as codes 179–181, and `f64_from_words` is the one
+conversion `primArity` answers 2 for. On JavaScript they are three more helpers
+over `bitsHelpers`' shared buffer, read through an `Int32Array`. Which half is
+the high word is asked of the machine's byte order once, when the helpers load
+(`new Uint8Array(new Uint16Array([1]).buffer)[0]`), not assumed. On the BEAM
+they are binary syntax for a float, with `f64_bits` and `f64_from_bits` for
+the three sentinels, and five rows in `geng_prim_rules`. `Geng.Core.Prim` and
+`Geng.Beam.Prim` list them, and `wire.py`'s one-past-the-end code is 182.
+`harness/beam-prim-diff` runs the JavaScript helpers and `geng_prim` over the
+same 97 rows: every `F64` edge value taken apart and put back, and seven word
+pairs spelling the sentinels, a NaN with a payload, the smallest subnormal and
+negative zero. That is 145 primitives and 38,349 rows, with none disagreeing.
+`beam.py`'s table check pins 167 names to their codes, where it pinned 164.
+
+**The port.** `core/src/Math/Fdlibm.geng` is `e_log.c` and `e_log10.c` with
+fdlibm's names, and it declares the three words itself, since `Math` imports
+it. `Math.logBase` calls it, and `Math.js` has lost `log` and `log10`: seven
+names are left there. In `e_log10.c`, `((unsigned)k & 0x80000000) >> 31` is
+`Bitwise.shiftRightZfBy 31 k`.
+
+**What it measured.** `bench/fdlibm` lifts `core`'s own `log` and `log10` out of
+a compiled program, `build.sh` on JavaScript and `beam/build.sh` on the BEAM:
+
+| | JavaScript, node 22 | BEAM, OTP 27 |
+|---|---|---|
+| `core`'s `log` against `StrictMath`, 20,027 inputs | 0 differ | 0 differ but 9,025 NaNs' sign (§FD2 item 5) |
+| `core`'s `log10`, the same | 0 differ | the same |
+| `core`'s `log` | 26.4–27.5 ns, **5.3×** the host | 326 ns, **26.8×** |
+| §FD3's prediction for words by a primitive | 5.8× | 24.8× |
+| the hand-written floor | 5.1× | 7.8× |
+
+JavaScript landed where §FD3 said it would, at the floor. The BEAM is 8% over
+the prediction, and what is left there is still §FD3's finding: the emitted
+float arithmetic.
+
+**What moved.** `accept/prim-coverage` has a row, "Float words, through
+fdlibm's logarithms", whose four answers are `StrictMath`'s, including
+`logBase 10` of the smallest subnormal, which takes the scaling branch.
+`core-golden` moved in four places, all explained. `float-transcendentals`' link
+report is missing 8 kernel names, not 10, since `kernel:Math.log` and
+`kernel:Math.log10` are gone, and it links 39 more bindings. `prim-coverage`'s
+Core and link count moved by its new row. The `deps.sha256` lines moved for
+`core.Math`, which imports the new module, and for `core.Math.Fdlibm`, which is
+new. `cabal test -f dev` is 399 examples, 0 failures, one of them the new
+`PrimSpec` row pinning codes 179–181.
+
+Eleven gates pass in 2,313 s (`fmt-fuzz` not run, since no syntax changed).
+`run` is 1,496 case-runs: 1,304 pass, 35 diverge, 157 skip.

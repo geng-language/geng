@@ -424,6 +424,25 @@ conv_rows() ->
     row("i32_to_u16: does not", 65535, fun() -> geng_prim:i32_to_u16(65535) end),
     row("i8_to_i32: is the identity", -128, fun() -> geng_prim:i8_to_i32(-128) end),
 
+    %% D391 (`m2-fdlibm.md` §FD9). A word is signed, as fdlibm's `int` is, and
+    %% a pair of words spelling a non-finite pattern is a sentinel.
+    row("f64_high_word: negative one point five", -1074266112,
+        fun() -> geng_prim:f64_high_word(-1.5) end),
+    row("f64_low_word: the smallest subnormal", 1,
+        fun() -> geng_prim:f64_low_word(5.0e-324) end),
+    row("f64_high_word: the sentinels", {2146435072, -1048576, 2146959360},
+        fun() ->
+            {geng_prim:f64_high_word(infinity), geng_prim:f64_high_word(neg_infinity),
+             geng_prim:f64_high_word(nan)}
+        end),
+    row("f64_from_words: an exponent of all ones is a sentinel", {infinity, neg_infinity, nan},
+        fun() ->
+            {geng_prim:f64_from_words(2146435072, 0), geng_prim:f64_from_words(-1048576, 0),
+             geng_prim:f64_from_words(2146435072, 1)}
+        end),
+    row("f64_from_words: round trips", -0.0,
+        fun() -> geng_prim:f64_from_words(geng_prim:f64_high_word(-0.0), geng_prim:f64_low_word(-0.0)) end),
+
     %% D210. `erlang:binary_to_float/1` is `strtod` and is correctly rounded,
     %% but it reads a narrower language than R5's: every shape in these rows is
     %% one `String.toFloat` accepts and `binary_to_float` refuses outright.

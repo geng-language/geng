@@ -21,6 +21,10 @@ not a transcription of it.
 | `agree.js`, `cost.js`, `build.sh` | hold each `log` to `StrictMath`, then time them | §FD3 |
 | `beam/` | the same for the BEAM: `Main`, `words.py`, `hand_log.erl`, `bench.escript`, `build.sh` | §FD3 |
 
+Since D391 (§FD10), both `build.sh` scripts also hold `core`'s own `log` and
+`log10`, which a compiled program links as `Math.Fdlibm`'s, to `StrictMath`
+and time `core`'s `log` beside the rest.
+
 ## Running it
 
 From the repository root, with the fork built (`devbox run build` in

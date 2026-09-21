@@ -4295,6 +4295,11 @@ referenced rather than repeated.
       (§FD3). `pow` has to be written inside `Basics`, which imports nothing
       (§FD4). §FD7 has five questions with leanings, word primitives first,
       and §FD8 the order.*
+      *Decided 2026-09-20 as leaned (D391–D395, §FD9), and the first two
+      steps are built (§FD10): the three word primitives, and `log` and
+      `log10` in `Math.Fdlibm`, bit-identical to `StrictMath` on both
+      backends at 5.3× the host on JavaScript. `Math.js` has seven names
+      left, and `Basics.js` has `pow`.*
 - [ ] **Four kernel names that no step of item 3 or item 4 owns**
       (`m1b-extern.md` §H18.3). `Utils.js` needs an `Ord` primitive at `Int`,
       `Float`, `Bool` and `Char` — its `_Utils_compare` is the one genuine

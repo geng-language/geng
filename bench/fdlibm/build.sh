@@ -13,4 +13,7 @@ python3 words.py
 for lib in Bench.lib.js BenchWords.lib.js handjs.js handtyped.js; do
     printf '%-18s ' "$lib"; node agree.js "./$lib" work/unary.txt work/j.log
 done
+# core's own, since D391 (m2-fdlibm.md §FD10)
+printf '%-18s ' "core log"; node agree.js ./Bench.lib.js work/unary.txt work/j.log coreLog
+printf '%-18s ' "core log10"; node agree.js ./Bench.lib.js work/unary.txt work/j.log10 coreLog10
 node cost.js

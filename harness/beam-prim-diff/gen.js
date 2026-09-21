@@ -302,6 +302,26 @@ for (const a of F32) {
 }
 for (const a of F64) row("f64_to_f32", [f(a)], f(fround(a)));
 
+// D391's words: `bitsHelpers`' `_Float_highWord`, `_Float_lowWord` and
+// `_Float_fromWords`, over an `Int32Array` on the shared buffer and the high
+// word's index asked of the byte order. The pairs read back include the three
+// sentinels' patterns and a NaN with a payload, which the BEAM answers `nan`.
+const wf64 = new Float64Array(1);
+const wi32 = new Int32Array(wf64.buffer);
+const whi = new Uint8Array(new Uint16Array([1]).buffer)[0];
+for (const a of F64) {
+  wf64[0] = a;
+  row("f64_high_word", [f(a)], i(wi32[whi]));
+  row("f64_low_word", [f(a)], i(wi32[1 - whi]));
+  const [h, l] = [wi32[whi], wi32[1 - whi]];
+  wi32[whi] = h; wi32[1 - whi] = l;
+  row("f64_from_words", [i(h), i(l)], f(wf64[0]));
+}
+for (const [h, l] of [[0x7ff00000, 0], [-1048576, 0], [0x7ff80000, 0], [0x7ff00000, 1], [-1, -1], [0, 1], [-2147483648, 0]]) {
+  wi32[whi] = h; wi32[1 - whi] = l;
+  row("f64_from_words", [i(h), i(l)], f(wf64[0]));
+}
+
 // D210's decimal. The precondition is R5's grammar, which `String.toFloat`
 // checks in Geng: an optional sign, then `Infinity`, or digits with an
 // optional point and fraction — either side may be empty but not both — then

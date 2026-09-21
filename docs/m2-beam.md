@@ -2284,6 +2284,10 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    Geng answers `nan` (§FD2). A Geng `log` runs 40.4× `math:log` as
    compiled, and 7.6× written by hand. The difference is the emitted float
    arithmetic, one `try` and two remote calls an operation (§FD3).
+   **Started 2026-09-20 — §FD10**: D391's word primitives are in
+   `geng_prim`, and `Math.logBase` is Geng, so `float-transcendentals` now
+   links eight kernel names, not ten. `float32-single-precision` reaches
+   only `Basics.pow` and is unchanged.
 6. **Move the `erlang` pin past `erlang/otp#10077`** (§BM19.7). A toolchain
    bump every gate runs on, worth doing on purpose with the twelve gates around
    it rather than inside a group.

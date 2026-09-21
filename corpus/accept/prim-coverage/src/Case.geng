@@ -22,7 +22,10 @@ for any program doing `Float` arithmetic; nothing here calls it. `Float`'s `^` a
 transcendentals were rows here until D347, and they are kernel JavaScript until
 A9's fdlibm port, so a second backend would have had to record this whole case
 as a divergence and it would then have caught nothing. They are
-`accept/float-transcendentals`.
+`accept/float-transcendentals`. D391's three word primitives are the
+exception that proves it: `core` declares them only in `Math.Fdlibm`, which is
+not exposed, so they are reached through `Math.logBase`, whose two logarithms
+are fdlibm in Geng since then and no longer kernel JavaScript.
 -}
 
 import Array.Builder as Builder
@@ -186,6 +189,7 @@ float =
     , row "Float to Int" (inspect [ Math.round a, Math.floor b, Math.ceiling a, Math.truncate a ])
     , row "Float abs sqrt" (inspect [ Math.abs b, Math.sqrt 2 ])
     , row "Float bits" (inspect (Math.toBits a) ++ " " ++ inspect (Math.fromBits (Math.toBits b)))
+    , row "Float words, through fdlibm's logarithms" (inspect [ Math.logBase 2 8, Math.logBase 10 1000, Math.logBase 10 4.9e-324, Math.logBase 0.5 10 ])
     , row "Float strings" (inspect [ String.fromFloat a, String.fromFloat 1.0e21 ] ++ " " ++ inspect (String.toFloat "2.5e3"))
     ]
 
