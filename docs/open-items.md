@@ -5232,6 +5232,28 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `run.py -j 3` and `gates.py` build concurrently and a half-written cache
       entry is worse than no cache.
 
+### Pre-M3 gate — looked at again before M3 starts
+
+Opened 2026-09-21. Questions tabled on purpose, to be decided before the native
+backend's work begins rather than inside it.
+
+- [ ] **Mutual tail recursion has no depth guarantee on JavaScript.** A local
+      `isEven`/`isOdd` pair is unbounded on the BEAM since D397 (`m2-beam.md`
+      §BM28), where every call between members is a tail call — ten million
+      deep in constant stack — and overflows node 22's stack between 5,000 and
+      10,000 on JavaScript, where `Core.Pass.TailCall` loops only
+      self-recursion. Measured 2026-09-21. It is accepted today as the same
+      limit stock Gren has (`warts.md` §3, D331's resource-limit rule), and
+      M3 meets it too: `warts.md` N4 says native mutual tail calls need D14's
+      trampoline. **The cheaper candidate**, not decided: a Core pass that
+      rewrites a local group whose calls between members are all in tail
+      position into one self-recursive function over a member index — D397's
+      BEAM shape, one level up — so `TailCall` makes it a loop on every
+      backend, C included. It would not reach non-tail mutual recursion or
+      top-level groups. To decide with a survey: how often the shape occurs in
+      the corpus, `core` and the suites, and what the rewrite costs per
+      backend. *Tabled by Gilbert 2026-09-21 for this gate.*
+
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 
 Not scheduled work, but constraints on scheduled work.

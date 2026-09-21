@@ -418,7 +418,10 @@ fails, or fails differently, on Geng.
 - **Self tail recursion depends on the tail-call pass.** A build without the
   passes crashes at 200,000 levels where the pass makes a loop. Only the
   `geng-hs-nopasses` harness target runs that way, so no user build is exposed
-  (D169). Mutual tail recursion has no pass on V8, the same as stock.
+  (D169). Mutual tail recursion has no pass on V8, the same as stock. *Measured
+  2026-09-21: a local pair overflows node 22 between 5,000 and 10,000 deep,
+  while the BEAM is unbounded since D397; tabled to `open-items.md`'s pre-M3
+  gate with a candidate pass.*
 
 ## 4 · What every next backend inherits
 
