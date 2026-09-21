@@ -455,7 +455,15 @@ carries a `-spec` derived from its Core type and every reached data type a
 its spec forbids. What the second run finds that the first does not must be
 nothing. The first run's dead clauses — C4's decision tree emits some the
 program cannot reach — are held to a count. The PLT `dialyzer` wants is built
-once into `.harness-work/dialyzer/`, about ten seconds, and each run is 1.5 s.
+once per OTP version into `.harness-work/dialyzer/`, about fifteen seconds,
+and each run is 1.5 s (§BM27 is why the version is in its name).
+
+**And the unspecialized program is emitted too.** `run.py`'s `geng-beam` runs
+the passes, so the shapes only an unspecialized program has never reach the
+backend there. `UNSPECIALIZED` names the accept cases that hold one —
+`let-rec-groups`, whose constrained recursive locals are witness functions
+until the specializer erases them — and each is built and run once more with
+`GENG_CORE_PASSES=none` and held to its `expected.txt` (`m2-beam.md` §BM28).
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
 OTP 27.3.4.17, `m2-beam.md` §BM27, and `erl`, `erlc`, `escript` and `dialyzer` are in

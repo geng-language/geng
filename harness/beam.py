@@ -990,6 +990,54 @@ def run_dialyzer(verbose: bool) -> int:
     return 0
 
 
+# The accept cases built a second time with the passes off, because what they
+# hold is a shape only the unspecialized program has: a recursive local with a
+# class constraint of its own is an `EWitLam` under an `ETyLam` until the
+# specializer erases it, and it reaches the backend so whenever the specializer
+# gives up (D356), which no corpus case can make it do on purpose (§BM28).
+UNSPECIALIZED = ("let-rec-groups",)
+
+
+class GengBeamNoPasses(harness.GengBeam):
+    """`geng-beam` with `GENG_CORE_PASSES=none`, as `geng-hs-nopasses` is
+    `geng-hs` with it. Not a corpus target: one more full run of the corpus
+    would buy a check on a handful of cases."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.name = "geng-beam-nopasses"
+
+    def env(self) -> dict[str, str]:
+        e = super().env()
+        e["GENG_CORE_PASSES"] = "none"
+        return e
+
+
+def run_unspecialized(verbose: bool) -> int:
+    target = GengBeamNoPasses()
+    missing = target.available()
+    if missing:
+        print(f"skip the unspecialized builds: {missing}")
+        return 0
+    cases = [c for c in harness.load_cases(["accept"]) if c.name in UNSPECIALIZED]
+    if len(cases) != len(UNSPECIALIZED):
+        print("FAIL the unspecialized builds: a case in UNSPECIALIZED is not in the corpus")
+        return 1
+    ws = harness.Workspace(target, 0, WORK / "nopasses")
+    failed = 0
+    for case in cases:
+        result = harness.run_case(ws, case, 600)
+        if result.status != harness.PASS:
+            failed += 1
+            print(f"FAIL unspecialized {case.name}: {result.detail}")
+            sys.stdout.write(result.diff)
+        elif verbose:
+            print(f"ok   unspecialized {case.name}")
+    if failed == 0:
+        print(f"ok   {len(cases)} accept case(s) pass with the passes off: {', '.join(UNSPECIALIZED)}")
+    return 1 if failed else 0
+
+
 def run_link(jobs: int, pattern: str | None, verbose: bool) -> int:
     target = harness.TARGETS["geng-hs"]
     missing = target.available()
@@ -1066,6 +1114,7 @@ def main() -> int:
         code |= run_rules(module, args.verbose)
     code |= run_console(args.verbose)
     code |= run_prim_diff(args.verbose)
+    code |= run_unspecialized(args.verbose)
     if not args.no_link:
         code |= run_link(args.jobs, args.filter, args.verbose)
     print("the BEAM runtime, core's erlang rows and the link hold" if code == 0 else "they do not hold")

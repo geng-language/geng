@@ -1138,9 +1138,15 @@ letBlock ctx env binds body =
 
 {-| A recursive group of local bindings.
 
-Every member has to be a function, which is what the frontend's rejection of
-value cycles leaves, and each is a *named* `fun` so that it can call itself:
-JavaScript gets this for free from `var` hoisting and Erlang does not.
+Every member is a function, which is what the frontend's rejection of value
+cycles leaves (`CYCLIC VALUE`). A function here is an `ELam`, or an `EWitLam`
+under any `ETyLam`s: a local with a class constraint the specializer did not
+erase is a function of its witness (R1), and one reaches here whenever the
+passes are off or the specializer gives up on its binding (D356, §BM28).
+
+A group of one is a *named* `fun`, so that it can call itself: JavaScript gets
+this for free from `var` hoisting and Erlang does not. A named fun reaches
+only itself, so a mutually recursive group is `group` below.
 -}
 letRec : Ctx -> Env -> Array Core.Bind -> Core.Expr -> Result String String
 letRec ctx env binds body =
@@ -1156,47 +1162,134 @@ letRec ctx env binds body =
                 )
                 binds
 
-        scope =
-            { env | vars = Array.foldl (\n acc -> Dict.set n.core n.erl acc) env.vars named }
+        emitted =
+            if Array.length named == 1 then
+                let
+                    scope =
+                        { env | vars = Array.foldl (\n acc -> Dict.set n.core n.erl acc) env.vars named }
+                in
+                collect
+                    (Array.map
+                        (\n ->
+                            when functionOf n.value is
+                                Just f ->
+                                    lambda ctx
+                                        { scope
+                                            | path = scope.path ++ n.step
+                                            , vars = Dict.set n.core (n.erl ++ "S") scope.vars
+                                        }
+                                        f.binders
+                                        f.body
+                                        |> Result.map (\text -> n.erl ++ " = " ++ named_ n.erl text)
+
+                                Nothing ->
+                                    notAFunction n.core
+                        )
+                        named
+                    )
+                    |> Result.map (\stmts -> { stmts = stmts, scope = scope })
+
+            else
+                group ctx env named
+    in
+    emitted
+        |> Result.andThen
+            (\done ->
+                expr ctx (down "nb" done.scope) body
+                    |> Result.map (\text -> "begin " ++ String.join ", " (Array.pushLast text done.stmts) ++ " end")
+            )
+
+
+{-| A mutually recursive group, as one named `fun` of two arguments that
+dispatches on a member's index (§BM28):
+
+    G = fun GS(0, X) -> (Member0)(X); GS(1, X) -> (Member1)(X) end
+
+where `Member0` is the member's own lambda, emitted as any other. A member's
+name is the literal `(fun(Y) -> GS(j, Y) end)` inside the group and
+`(fun(Y) -> G(j, Y) end)` in the `let`'s body, so it is a value like any other,
+and a call to one is a literal applied at once, which `erlc` inlines: every
+call to a member is a local call to `GS/2` or `G`, a tail call where Geng's is,
+and the only closure built is `G`. Nothing binds a member by name, so a member
+the body never mentions leaves no unused term for `erlc` to warn about. C3's
+curried locals make every member one argument at the head, which is why two
+arguments are enough.
+-}
+group : Ctx -> Env -> Array { core : String, erl : String, step : String, value : Core.Expr } -> Result String { stmts : Array String, scope : Env }
+group ctx env named =
+    let
+        whole =
+            Erl.var (env.path ++ "g") "group"
+
+        self =
+            whole ++ "S"
+
+        x =
+            Erl.var (env.path ++ "g") "x"
+
+        y =
+            Erl.var (env.path ++ "g") "y"
+
+        entry target index =
+            "fun(" ++ y ++ ") -> " ++ target ++ "(" ++ String.fromInt index ++ ", " ++ y ++ ") end"
+
+        naming target =
+            { env
+                | vars =
+                    Array.foldl (\m acc -> Dict.set m.member.core ("(" ++ entry target m.index ++ ")") acc)
+                        env.vars
+                        (Array.indexedMap (\i m -> { index = i, member = m }) named)
+            }
+
+        inside =
+            naming self
     in
     collect
         (Array.indexedMap
             (\index n ->
-                when n.value.node is
-                    Core.ELam l ->
-                        -- Inside a member's own body its name is the *named*
-                        -- fun's, so that it can call itself; a member declared
-                        -- after it names a variable that is not bound yet, and
-                        -- `EVar` refuses it here rather than letting `erlc`
-                        -- say so about a generated name. A group that is
-                        -- genuinely mutual wants the same lambda lifting a
-                        -- mutual join group does (§BM19.4).
-                        lambda ctx
-                            { scope
-                                | path = scope.path ++ n.step
-                                , vars =
-                                    Array.foldl (\m acc -> Dict.remove m.core acc)
-                                        (Dict.set n.core (n.erl ++ "S") scope.vars)
-                                        (Array.dropFirst (index + 1) named)
-                            }
-                            l.binders
-                            l.body
-                            |> Result.map (\text -> n.erl ++ " = " ++ named_ n.erl text)
+                when functionOf n.value is
+                    Just f ->
+                        lambda ctx { inside | path = inside.path ++ n.step } f.binders f.body
+                            |> Result.map
+                                (\text -> self ++ "(" ++ String.fromInt index ++ ", " ++ x ++ ") -> (" ++ text ++ ")(" ++ x ++ ")")
 
-                    _ ->
-                        Err
-                            ("a recursive local `"
-                                ++ n.core
-                                ++ "` whose value is not a function, which Erlang has no cell for"
-                            )
+                    Nothing ->
+                        notAFunction n.core
             )
             named
         )
-        |> Result.andThen
-            (\stmts ->
-                expr ctx (down "nb" scope) body
-                    |> Result.map (\text -> "begin " ++ String.join ", " (Array.pushLast text stmts) ++ " end")
+        |> Result.map
+            (\clauses ->
+                { stmts = [ whole ++ " = fun " ++ String.join "; " clauses ++ " end" ]
+                , scope = naming whole
+                }
             )
+
+
+{-| A recursive member's value as a function, under any type abstractions. -}
+functionOf : Core.Expr -> Maybe { binders : Array Core.Binder, body : Core.Expr }
+functionOf e =
+    when e.node is
+        Core.ELam l ->
+            Just { binders = l.binders, body = l.body }
+
+        Core.EWitLam l ->
+            Just { binders = l.binders, body = l.body }
+
+        Core.ETyLam t ->
+            functionOf t.body
+
+        _ ->
+            Nothing
+
+
+notAFunction : String -> Result String a
+notAFunction name =
+    Err
+        ("a recursive local `"
+            ++ name
+            ++ "` whose value is not a function, which the frontend's CYCLIC VALUE check should have refused"
+        )
 
 
 {-| `fun(X) -> … end` with a name on it, so the body can reach itself. -}
@@ -1317,9 +1410,12 @@ joinBlock ctx env binds body =
                     -- a jump to a join declared after it names a variable
                     -- that is not bound yet, and `EJump` refuses it here
                     -- rather than letting `erlc` say so about a generated
-                    -- name. Lambda-lifting the group into module-level
-                    -- functions is what would make a mutually recursive one
-                    -- work, and nothing in the corpus has asked yet.
+                    -- name. Neither pass that builds joins can make one
+                    -- jump to a sibling (§BM28): `Core.Pass.Case`'s join
+                    -- bodies are the branch bodies, and its jumps are only
+                    -- at the tree's leaves; `Core.Pass.TailCall` binds one
+                    -- join per group. `group`'s dispatch is what a producer
+                    -- that did would want here.
                     inner =
                         { scope
                             | path = scope.path ++ n.step

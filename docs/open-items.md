@@ -5074,11 +5074,19 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `beam.py` runs `prim-coverage` both ways and holds them to the same
       bytes, because the escript is gated 151 times a run and the directory
       would otherwise be gated by nothing.*
-- [ ] **A mutually recursive join group, and an `ELetRec` of non-functions,
+- [x] **A mutually recursive join group, and an `ELetRec` of non-functions,
       are refused** (§BM19.4). Each is named in the backend's `cannot` list
       rather than compiled wrongly. Lambda-lifting the group into module-level
       functions is what would make the first work; nothing in the corpus has
-      asked.
+      asked. *Done 2026-09-21 (`m2-beam.md` §BM28, D397): the reachable shapes
+      were next to these. Mutually recursive `let` functions — any `isEven`
+      and `isOdd` — were refused, and so was a recursive local with a
+      constraint of its own whenever its witness survived. Both are emitted,
+      the group as one `fun` dispatching on a member's index;
+      `accept/let-rec-groups` holds them, and `beam.py` builds it with the
+      passes off too. A mutual join group has no producer, and a
+      non-function `ELetRec` member is `CYCLIC VALUE` in the frontend; both
+      stay refused.*
 - [x] **The 179 primitives, by group** (§BM17.8 commit 5): `IntOp` 59,
       `FloatOp` 28, `ConvOp` 31, `StrOp` 20, `BytesOp` 12, `ArrOp` 7,
       `TransientOp` 7, `TaskOp` 14, `DebugLog` 1. Thirteen were implemented at

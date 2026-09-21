@@ -1588,7 +1588,11 @@ forgotten.**
 - **A mutually recursive join group**, and an `ELetRec` whose members are not
   functions. Each is refused by name in `cannot` rather than compiled wrongly;
   lambda-lifting the group to module-level functions is what would make the
-  first work, and nothing in the corpus has asked.
+  first work, and nothing in the corpus has asked. *§BM28: neither was the
+  shape a program reaches. Mutually recursive `let` functions were — an
+  `ELetRec`, not a join group, refused as "a local that nothing binds" — and
+  so was a constrained recursive local, a function under `EWitLam`. Both are
+  emitted now (D397); a mutual join group has no producer.*
 - **An array pattern with a tail.** The frontend has no syntax for one and the
   JavaScript backend errors on it; this refuses it in `cannot`.
 
@@ -2297,12 +2301,13 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    bump every gate runs on, worth doing on purpose with the twelve gates around
    it rather than inside a group. **Done — §BM27**: OTP 27.3.4.17, pinned by
    nixpkgs revision because devbox's search index stops at 27.2.
-7. **The four shapes the emitter refuses by name**, each in `cannot` rather
+7. ~~**The four shapes the emitter refuses by name**~~, each in `cannot` rather
    than compiled wrongly, and none of them reached by any corpus case: a
    mutually recursive join group, an `ELetRec` whose members are not functions,
    an array pattern with a tail, and an extern with no `erlang` row. The first
    wants lambda-lifting to module-level functions; the rest want a program that
-   asks.
+   asks. **Done — §BM28**: two were reachable from ordinary source and are
+   emitted (D397); two are refused by every stage of the compiler.
 8. **`Task.parallel`** (D373), which is `core`'s and portable and is the one
    place D375 starts an Erlang process. It wants the runtime of §BM19.1 — which
    exists — and a corpus case holding it to `concurrent`'s contract on every
@@ -3434,3 +3439,133 @@ gives the same bits over all three sweeps and timings within 5% of each other:
 
 The unfiled `dialyzer --raw` crash (§BM26.5) still reproduces on 27.3.4.17,
 Dialyzer 5.3.1.1, and its report says so.
+
+## BM28 · The emitter's four refusals: two were reachable — **DONE, 2026-09-21 (D397)**
+
+§BM20.3's item 7. The emitter refused four shapes by name and the record said
+none was reached by a corpus case. That was true of the corpus and not of Geng.
+Each shape was tried from source before any code was written, and the two
+that matter were not quite the two the record named.
+
+| shape, as recorded | what reaches it from source | now |
+|---|---|---|
+| a mutually recursive join group | nothing: neither producer can build one | refused, and the reason is in `Emit.geng` |
+| an `ELetRec` whose members are not functions | **a constrained recursive local**, whenever its witness survives | emitted |
+| — (not recorded) | **mutually recursive `let` functions**, refused as "a local that nothing binds" | emitted |
+| an array pattern with a tail | nothing: the frontend has no syntax, and `Core.Pass.Case` and the JavaScript backend stop on one | refused |
+| an extern with no `erlang` row | nothing that reaches the emitter: D320's check refuses the build first | refused |
+
+### BM28.1 · What a program reached
+
+**Mutually recursive local functions.** The textbook pair,
+
+```gren
+parity n =
+    let
+        isEven k = if k == 0 then True else isOdd (k - 1)
+        isOdd k = if k == 0 then False else isEven (k - 1)
+    in
+    ...
+```
+
+built on every JavaScript target and was refused on the BEAM:
+
+```
+app:Case.parity: a local `isOdd` that nothing binds
+```
+
+The frontend puts both in one `ELetRec`, and `letRec` gave each member a named
+`fun`, which reaches itself and nothing else, so `isEven`'s reference to
+`isOdd` named a variable bound after it. It was reported as an unbound local,
+not as one of the four, which is why the record did not list it. Tail position
+or not makes no difference: `TailCall` rewrites only self-recursion into a
+join, so a mutual group stays an `ELetRec` either way.
+
+**A constrained recursive local.** A local with a class constraint of its own,
+
+```gren
+sumTo : Num a => a -> Int -> a
+sumTo step k = if k <= 0 then step - step else step + sumTo step (k - 1)
+```
+
+is `ETyLam` over `EWitLam` over `ELam` until the specializer erases the
+witness, and `letRec` accepted only a bare `ELam`, so it was "a recursive local
+whose value is not a function". With the passes on, the specializer erased it
+in every program tried here. With `GENG_CORE_PASSES=none` it was refused, and
+it reaches the backend the same way wherever the specializer gives up, which
+§G27.6 registers for exactly this shape — a local constrained definition — and
+D356 counts in fourteen of the suites' programs.
+
+**What could not be reached.** A value cycle — `go = apply (\k -> … go …)` —
+is `CYCLIC VALUE` in the frontend, so a non-function member really is
+unreachable once the type and witness abstractions are looked through.
+`Core.Pass.Case` makes a join per branch body its tree reaches from more than
+one leaf, and a join's body is that branch body, so its jumps to the tree's
+joins are at the leaves and never inside a join; `Core.Pass.TailCall` binds
+one join per group. Array tails and extern rows are the rest of the compiler's
+refusals, as the table says.
+
+### BM28.2 · D397: a mutual group is one `fun` that dispatches on an index
+
+**D397 · A recursive local group of more than one member is emitted as one
+named `fun` of two arguments, a member's index and its first argument; a
+member's name is the literal `(fun(Y) -> G(j, Y) end)`. A member is a function
+under any number of `ETyLam`s, as an `ELam` or an `EWitLam`.** For `parity`:
+
+```erlang
+G = fun GS(0, X) -> (fun(K) -> … (fun(Y) -> GS(1, Y) end)(K - 1) … end)(X);
+        GS(1, X) -> (fun(K) -> … (fun(Y) -> GS(0, Y) end)(K - 1) … end)(X)
+    end,
+... (fun(Y) -> G(0, Y) end)(N) ...
+```
+
+- **Why an index and not lambda-lifting.** Lifting the group to module-level
+  functions is what the record proposed, and it is the heavier change: a
+  free-variable analysis, new top-level forms with names of their own, and a
+  `-spec` and a `-file` line for each (§BM21, §BM26). The dispatch needs
+  none of that. The members stay closures over what they capture, and the
+  group is one expression where the `ELetRec` was.
+- **Why it costs nothing.** C3 makes every local a curried chain of `fun/1`s,
+  so every member takes exactly one argument at the head and two arguments are
+  enough for any group. A member's name is a fun literal, and a call to one is
+  that literal applied at once, which `erlc` inlines: in the assembly every
+  call between members is `call_only` to the group's own function, a tail
+  call, and the one `make_fun` is the group itself. Ten million alternating
+  calls run in constant stack, at 2.3 ns a call, where a named fun calling
+  itself in a loop doing slightly more is 3.6 ns.
+- **Nothing is bound by a member's name**, in the group or in the `let`'s body,
+  so a member the body never mentions leaves nothing for `erlc`'s "a term is
+  constructed, but never used", which the first draft's
+  `IsOdd = fun(Y) -> G(1, Y) end` bindings produced.
+- **A group of one is unchanged**: a named `fun`, as §BM19.4 wrote it, so the
+  emitted Erlang of every program that passed before is the same.
+- **A witness function is a function.** `expr` already emits `EWitLam` as a
+  lambda (R1: a witness is a record, and abstracting over one is a function);
+  `functionOf` looks through `ETyLam` and accepts it, in groups of one and of
+  more.
+
+### BM28.3 · What holds it
+
+**`accept/let-rec-groups`**, fifteen rows with expected values worked out from
+the definitions: two members in tail position (to depth 999, which JavaScript's
+stack allows, since it has no tail calls between locals), three in a
+non-tail cycle, members passed as values from the body and between siblings,
+members capturing the enclosing function's parameters with one partially
+applied, a group nested inside a member of a group, and constrained locals
+alone and in a mutual group, each used at `Int` and at `Float`. It passes on
+all seven Geng targets; stock Gren has no classes and skips it.
+
+**`beam.py` builds it with the passes off**, since `run.py`'s `geng-beam` runs
+them and they erase every witness in the case. `UNSPECIALIZED` names the
+cases this applies to, and a `geng-beam` subclass with `GENG_CORE_PASSES=none`
+runs each through `run.py`'s own `run_case`. With the emitter as it was, that
+check fails — "no Erlang for 7 bindings" — and `run.py` skips the case; with
+D397 both pass. A full `geng-beam-nopasses` corpus target would have held the
+same thing at the price of another pass over every case, and nothing else in
+the corpus needs it yet.
+
+**Eleven gates in 2,522 s.** `run` is 1,320 pass, 35 diverge, 157 skip: the new
+case's seven passes and stock Gren's one skip, and nothing else moved. `beam`'s
+link holds 133 of 133, the new case with them, and the passes-off build passes.
+`core-golden` and `cache` have 136 items, the new case's; no other golden moved,
+since a group of one is emitted as before and the goldens are Core.

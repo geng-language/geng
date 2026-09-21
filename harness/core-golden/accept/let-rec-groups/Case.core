@@ -1,0 +1,714 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+asValues : (Array.Array Basics.Int -> String.String)
+asValues =
+  \xs ->
+    let
+      apply =
+        \f, k ->
+          app
+            f
+            k
+    in
+      letrec
+        isEven =
+          \k ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                k
+                0i32
+            of
+              Basics.True#0 ->
+                Basics.True#0
+              Basics.False#1 ->
+                app
+                  isOdd
+                  app
+                    Basics.$i$Num$Int$sub
+                    k
+                    1i32
+
+        isOdd =
+          \k ->
+            case
+              app
+                Basics.$i$Eq$Int$eq
+                k
+                0i32
+            of
+              Basics.True#0 ->
+                Basics.False#1
+              Basics.False#1 ->
+                app
+                  apply
+                  isEven
+                  app
+                    Basics.$i$Num$Int$sub
+                    k
+                    1i32
+
+      in
+        app
+          String.join
+          ","
+          app
+            Array.map
+            \b ->
+              case
+                b
+              of
+                Basics.True#0 ->
+                  "e"
+                Basics.False#1 ->
+                  "o"
+
+            app
+              Array.map
+              isOdd
+              xs
+
+captured : (Basics.Int, Basics.Int -> Array.Array Basics.Int)
+captured =
+  \step, limit ->
+    letrec
+      down =
+        \acc, k ->
+          case
+            app
+              witapp
+                Basics.ge
+                Basics.$i$Ord$Int
+              k
+              limit
+          of
+            Basics.True#0 ->
+              acc
+            Basics.False#1 ->
+              app
+                up
+                app
+                  Basics.$i$Num$Int$mul
+                  acc
+                  2i32
+                app
+                  Basics.$i$Num$Int$add
+                  k
+                  1i32
+
+      up =
+        \acc, k ->
+          case
+            app
+              witapp
+                Basics.ge
+                Basics.$i$Ord$Int
+              k
+              limit
+          of
+            Basics.True#0 ->
+              acc
+            Basics.False#1 ->
+              app
+                down
+                app
+                  Basics.$i$Num$Int$add
+                  acc
+                  step
+                app
+                  Basics.$i$Num$Int$add
+                  k
+                  1i32
+
+    in
+      let
+        fromZero =
+          app
+            up
+            0i32
+      in
+        app
+          Array.map
+          fromZero
+          array
+            0i32
+            1i32
+            2i32
+            3i32
+            4i32
+
+constrained : { f : Basics.Float, i : Basics.Int }
+constrained =
+  letrec
+    sumTo =
+      \wit $w17 ->
+        \step, k ->
+          case
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              k
+              0i32
+          of
+            Basics.True#0 ->
+              app
+                access .sub
+                  $w17
+                step
+                step
+            Basics.False#1 ->
+              app
+                access .add
+                  $w17
+                step
+                app
+                  witapp
+                    sumTo
+                    $w17
+                  step
+                  app
+                    Basics.$i$Num$Int$sub
+                    k
+                    1i32
+
+  in
+    record
+      .f =
+        app
+          witapp
+            sumTo
+            Basics.$i$Num$Float
+          0.5f64
+          3i32
+      .i =
+        app
+          witapp
+            sumTo
+            Basics.$i$Num$Int
+          2i32
+          3i32
+
+constrainedGroup : { f : Basics.Float, i : Basics.Int }
+constrainedGroup =
+  letrec
+    back =
+      \wit $w16 ->
+        \x, k ->
+          case
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              k
+              0i32
+          of
+            Basics.True#0 ->
+              x
+            Basics.False#1 ->
+              app
+                witapp
+                  there
+                  $w16
+                app
+                  access .mul
+                    $w16
+                  x
+                  x
+                app
+                  Basics.$i$Num$Int$sub
+                  k
+                  1i32
+
+    there =
+      \wit $w15 ->
+        \x, k ->
+          case
+            app
+              witapp
+                Basics.le
+                Basics.$i$Ord$Int
+              k
+              0i32
+          of
+            Basics.True#0 ->
+              x
+            Basics.False#1 ->
+              app
+                witapp
+                  back
+                  $w15
+                app
+                  access .add
+                    $w15
+                  x
+                  x
+                app
+                  Basics.$i$Num$Int$sub
+                  k
+                  1i32
+
+  in
+    record
+      .f =
+        app
+          witapp
+            there
+            Basics.$i$Num$Float
+          1.5f64
+          2i32
+      .i =
+        app
+          witapp
+            there
+            Basics.$i$Num$Int
+          1i32
+          3i32
+
+cycle : (Basics.Int -> Basics.Int)
+cycle =
+  \n ->
+    letrec
+      a =
+        \wit $w12, $w13, $w14 ->
+          \k ->
+            case
+              app
+                witapp
+                  Basics.le
+                  $w14
+                k
+                app
+                  access .fromInt
+                    $w13
+                  0i32
+            of
+              Basics.True#0 ->
+                app
+                  access .fromInt
+                    $w12
+                  0i32
+              Basics.False#1 ->
+                app
+                  access .add
+                    $w12
+                  app
+                    access .fromInt
+                      $w12
+                    1i32
+                  app
+                    witapp
+                      b
+                      $w12
+                    app
+                      access .sub
+                        $w13
+                      k
+                      app
+                        access .fromInt
+                          $w13
+                        1i32
+
+      b =
+        \wit $w11 ->
+          \k ->
+            case
+              app
+                witapp
+                  Basics.le
+                  Basics.$i$Ord$Int
+                k
+                0i32
+            of
+              Basics.True#0 ->
+                app
+                  access .fromInt
+                    $w11
+                  0i32
+              Basics.False#1 ->
+                app
+                  access .add
+                    $w11
+                  app
+                    access .fromInt
+                      $w11
+                    10i32
+                  app
+                    witapp
+                      c
+                      $w11
+                    app
+                      Basics.$i$Num$Int$sub
+                      k
+                      1i32
+
+      c =
+        \wit $w10 ->
+          \k ->
+            case
+              app
+                witapp
+                  Basics.le
+                  Basics.$i$Ord$Int
+                k
+                0i32
+            of
+              Basics.True#0 ->
+                app
+                  access .fromInt
+                    $w10
+                  0i32
+              Basics.False#1 ->
+                app
+                  access .add
+                    $w10
+                  app
+                    access .fromInt
+                      $w10
+                    100i32
+                  app
+                    witapp
+                      a
+                      $w10
+                      Basics.$i$Num$Int
+                      Basics.$i$Ord$Int
+                    app
+                      Basics.$i$Num$Int$sub
+                      k
+                      1i32
+
+    in
+      app
+        witapp
+          a
+          Basics.$i$Num$Int
+          Basics.$i$Num$Int
+          Basics.$i$Ord$Int
+        n
+
+nested : (Basics.Int -> Basics.Int)
+nested =
+  \n ->
+    letrec
+      other =
+        \wit $w8, $w9 ->
+          \k ->
+            app
+              witapp
+                outer
+                $w8
+                $w9
+              k
+      outer =
+        \wit $w0, $w1 ->
+          \k ->
+            case
+              app
+                witapp
+                  Basics.le
+                  Basics.$i$Ord$Int
+                k
+                0i32
+            of
+              Basics.True#0 ->
+                app
+                  access .fromInt
+                    $w1
+                  0i32
+              Basics.False#1 ->
+                letrec
+                  ping =
+                    \wit $w5, $w6, $w7 ->
+                      \j ->
+                        case
+                          app
+                            witapp
+                              Basics.le
+                              $w6
+                            j
+                            app
+                              access .fromInt
+                                $w5
+                              0i32
+                        of
+                          Basics.True#0 ->
+                            k
+                          Basics.False#1 ->
+                            app
+                              witapp
+                                pong
+                                $w5
+                                $w6
+                                $w7
+                              app
+                                access .sub
+                                  $w5
+                                j
+                                app
+                                  access .fromInt
+                                    $w5
+                                  1i32
+
+                  pong =
+                    \wit $w2, $w3, $w4 ->
+                      \j ->
+                        case
+                          app
+                            witapp
+                              Basics.le
+                              Basics.$i$Ord$Int
+                            j
+                            0i32
+                        of
+                          Basics.True#0 ->
+                            app
+                              access .sub
+                                $w4
+                              app
+                                access .fromInt
+                                  $w4
+                                0i32
+                              k
+                          Basics.False#1 ->
+                            app
+                              witapp
+                                ping
+                                $w2
+                                $w3
+                                $w4
+                              app
+                                access .sub
+                                  $w2
+                                j
+                                app
+                                  access .fromInt
+                                    $w2
+                                  1i32
+
+                in
+                  app
+                    access .add
+                      $w1
+                    app
+                      witapp
+                        ping
+                        Basics.$i$Num$Int
+                        Basics.$i$Ord$Int
+                        $w1
+                      k
+                    app
+                      witapp
+                        other
+                        $w0
+                        $w1
+                      app
+                        access .sub
+                          $w0
+                        k
+                        app
+                          access .fromInt
+                            $w0
+                          1i32
+
+    in
+      app
+        witapp
+          outer
+          Basics.$i$Num$Int
+          Basics.$i$Num$Int
+        n
+
+parity : (Basics.Int -> String.String)
+parity =
+  \n ->
+    letrec
+      isEven =
+        \k ->
+          case
+            app
+              Basics.$i$Eq$Int$eq
+              k
+              0i32
+          of
+            Basics.True#0 ->
+              Basics.True#0
+            Basics.False#1 ->
+              app
+                isOdd
+                app
+                  Basics.$i$Num$Int$sub
+                  k
+                  1i32
+
+      isOdd =
+        \k ->
+          case
+            app
+              Basics.$i$Eq$Int$eq
+              k
+              0i32
+          of
+            Basics.True#0 ->
+              Basics.False#1
+            Basics.False#1 ->
+              app
+                isEven
+                app
+                  Basics.$i$Num$Int$sub
+                  k
+                  1i32
+
+    in
+      case
+        app
+          isEven
+          n
+      of
+        Basics.True#0 ->
+          "even"
+        Basics.False#1 ->
+          "odd"
+
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "parity 10"
+      .value =
+        app
+          Case.parity
+          10i32
+    record
+      .name =
+        "parity 7"
+      .value =
+        app
+          Case.parity
+          7i32
+    record
+      .name =
+        "parity 0"
+      .value =
+        app
+          Case.parity
+          0i32
+    record
+      .name =
+        "parity 999"
+      .value =
+        app
+          Case.parity
+          999i32
+    record
+      .name =
+        "cycle 0"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.cycle
+            0i32
+    record
+      .name =
+        "cycle 1"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.cycle
+            1i32
+    record
+      .name =
+        "cycle 5"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.cycle
+            5i32
+    record
+      .name =
+        "as values"
+      .value =
+        app
+          Case.asValues
+          array
+            0i32
+            1i32
+            2i32
+            3i32
+            10i32
+            11i32
+    record
+      .name =
+        "captured"
+      .value =
+        app
+          String.join
+          ","
+          app
+            Array.map
+            String.fromInt
+            app
+              Case.captured
+              3i32
+              4i32
+    record
+      .name =
+        "nested 0"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.nested
+            0i32
+    record
+      .name =
+        "nested 3"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.nested
+            3i32
+    record
+      .name =
+        "constrained Int"
+      .value =
+        app
+          String.fromInt
+          access .i
+            Case.constrained
+    record
+      .name =
+        "constrained Float"
+      .value =
+        app
+          String.fromFloat
+          access .f
+            Case.constrained
+    record
+      .name =
+        "constrained group Int"
+      .value =
+        app
+          String.fromInt
+          access .i
+            Case.constrainedGroup
+    record
+      .name =
+        "constrained group Float"
+      .value =
+        app
+          String.fromFloat
+          access .f
+            Case.constrainedGroup
+

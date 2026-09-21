@@ -1,0 +1,210 @@
+module Case exposing (results)
+
+{-| Local recursion the frontend accepts and the BEAM backend refused until
+§BM28. A group of one `let` function is a named Erlang `fun`; a group of more
+than one is not something a named `fun` can express, since one reaches only
+itself, so the backend emits the group as one `fun` that dispatches on a
+member's index (D397).
+
+The constrained locals are here for the other half of D397: a local with a
+class constraint of its own is a function of its witness, and it reaches the
+backend as one whenever the specializer does not erase the witness. `beam.py`
+builds this case with the passes off to hold that path, since with them on the
+specializer erases every witness here.
+
+Every depth is small enough for JavaScript, which has no tail calls between
+local functions.
+-}
+
+
+{-| Two members, each calling the other in tail position. -}
+parity : Int -> String
+parity n =
+    let
+        isEven k =
+            if k == 0 then
+                True
+
+            else
+                isOdd (k - 1)
+
+        isOdd k =
+            if k == 0 then
+                False
+
+            else
+                isEven (k - 1)
+    in
+    if isEven n then
+        "even"
+
+    else
+        "odd"
+
+
+{-| Three members in a cycle, and not in tail position. -}
+cycle : Int -> Int
+cycle n =
+    let
+        a k =
+            if k <= 0 then
+                0
+
+            else
+                1 + b (k - 1)
+
+        b k =
+            if k <= 0 then
+                0
+
+            else
+                10 + c (k - 1)
+
+        c k =
+            if k <= 0 then
+                0
+
+            else
+                100 + a (k - 1)
+    in
+    a n
+
+
+{-| Members named as values: one passed to `Array.map` from the body, and one
+handed to its sibling from inside the group. -}
+asValues : Array Int -> String
+asValues xs =
+    let
+        isEven k =
+            if k == 0 then
+                True
+
+            else
+                isOdd (k - 1)
+
+        isOdd k =
+            if k == 0 then
+                False
+
+            else
+                apply isEven (k - 1)
+
+        apply f k =
+            f k
+    in
+    String.join "," (Array.map (\b -> if b then "e" else "o") (Array.map isOdd xs))
+
+
+{-| Members capturing the enclosing function's parameters, with two arguments
+each, one of them applied partially. -}
+captured : Int -> Int -> Array Int
+captured step limit =
+    let
+        up acc k =
+            if k >= limit then
+                acc
+
+            else
+                down (acc + step) (k + 1)
+
+        down acc k =
+            if k >= limit then
+                acc
+
+            else
+                up (acc * 2) (k + 1)
+
+        fromZero =
+            up 0
+    in
+    Array.map fromZero [ 0, 1, 2, 3, 4 ]
+
+
+{-| A group inside a member of a group. -}
+nested : Int -> Int
+nested n =
+    let
+        outer k =
+            if k <= 0 then
+                0
+
+            else
+                let
+                    ping j =
+                        if j <= 0 then
+                            k
+
+                        else
+                            pong (j - 1)
+
+                    pong j =
+                        if j <= 0 then
+                            0 - k
+
+                        else
+                            ping (j - 1)
+                in
+                ping k + other (k - 1)
+
+        other k =
+            outer k
+    in
+    outer n
+
+
+{-| A local with a constraint of its own, used at two types. -}
+constrained : { i : Int, f : Float }
+constrained =
+    let
+        sumTo : Num a => a -> Int -> a
+        sumTo step k =
+            if k <= 0 then
+                step - step
+
+            else
+                step + sumTo step (k - 1)
+    in
+    { i = sumTo 2 3, f = sumTo 0.5 3 }
+
+
+{-| A mutual group whose members are constrained, used at two types. -}
+constrainedGroup : { i : Int, f : Float }
+constrainedGroup =
+    let
+        there : Num a => a -> Int -> a
+        there x k =
+            if k <= 0 then
+                x
+
+            else
+                back (x + x) (k - 1)
+
+        back : Num a => a -> Int -> a
+        back x k =
+            if k <= 0 then
+                x
+
+            else
+                there (x * x) (k - 1)
+    in
+    { i = there 1 3, f = there 1.5 2 }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "parity 10", value = parity 10 }
+    , { name = "parity 7", value = parity 7 }
+    , { name = "parity 0", value = parity 0 }
+    , { name = "parity 999", value = parity 999 }
+    , { name = "cycle 0", value = String.fromInt (cycle 0) }
+    , { name = "cycle 1", value = String.fromInt (cycle 1) }
+    , { name = "cycle 5", value = String.fromInt (cycle 5) }
+    , { name = "as values", value = asValues [ 0, 1, 2, 3, 10, 11 ] }
+    , { name = "captured", value = String.join "," (Array.map String.fromInt (captured 3 4)) }
+    , { name = "nested 0", value = String.fromInt (nested 0) }
+    , { name = "nested 3", value = String.fromInt (nested 3) }
+    , { name = "constrained Int", value = String.fromInt constrained.i }
+    , { name = "constrained Float", value = String.fromFloat constrained.f }
+    , { name = "constrained group Int", value = String.fromInt constrainedGroup.i }
+    , { name = "constrained group Float", value = String.fromFloat constrainedGroup.f }
+    ]
