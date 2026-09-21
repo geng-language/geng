@@ -466,6 +466,15 @@ backend there. `UNSPECIALIZED` names the accept cases that hold one —
 until the specializer erases them — and each is built and run once more with
 `GENG_CORE_PASSES=none` and held to its `expected.txt` (`m2-beam.md` §BM28).
 
+**And a library is called from Erlang.** A `beam` build of modules with no
+`main` is a library whose roots are their exposed values (D399, D400,
+`m2-interop.md` §EI13), and no `run.py` case can be one, since a case is a
+program. So each `corpus/interop/<name>/` is built with `geng make <modules>
+--output=lib`, held to its shape (`geng_main` and the escript exist exactly
+when the case has a `main.txt`), and called by the case's `driver.erl`, whose
+`main/0` prints what it got and must print `expected.txt`. A case with a `main`
+also runs its escript against `main.txt`.
+
 Erlang comes from this repository's own devbox (`devbox.json` pins
 OTP 27.3.4.17, `m2-beam.md` §BM27, and `erl`, `erlc`, `escript` and `dialyzer` are in
 `.devbox/nix/profile/default/bin`), so nothing outside the checkout is needed.
@@ -636,6 +645,13 @@ corpus/reject/<name>/
     case.json
     src/Main.geng      must fail to compile
     expected.txt       the compiler's error, for the compilers named in case.json
+
+corpus/interop/<name>/ `beam.py`'s, not `run.py`'s (m2-interop.md §EI13)
+    case.json          `modules`: what `geng make` is given
+    src/*.geng         a library, with or without a `main` beside it
+    driver.erl         module `driver`, whose `main/0` calls the build
+    expected.txt       what the driver prints
+    main.txt           optional: the build has a `main`, and its escript prints this
 ```
 
 There is no manifest in a case. The harness generates the project shell, so

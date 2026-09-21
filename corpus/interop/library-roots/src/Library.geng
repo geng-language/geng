@@ -1,0 +1,122 @@
+module Library exposing
+    ( Msg(..)
+    , Shape(..)
+    , State
+    , classify
+    , describe
+    , init
+    , pair
+    , step
+    , sumInts
+    , total
+    , update
+    )
+
+{-| D399: built with no `main`, this module is a library. Its exposed values
+are the link's roots and are exported under their Geng names (D400), so an
+Erlang program calls them as `'app@Library':update/2` and so on, handing in
+and getting back D367's shapes. `sumAll` is constrained and stays unexposed,
+behind the one-type wrapper D400's report asks for; `unreached` is exposed by
+nothing and reached by nothing, so it is not emitted at all.
+-}
+
+import Task exposing (Task)
+
+
+type alias State =
+    { count : Int, log : Array String }
+
+
+type Msg
+    = Add Int
+    | Reset
+    | Named { label : String, by : Int }
+
+
+type Shape
+    = BigCircle Float
+    | UnitSquare
+    | HTTPError { code : Int }
+
+
+init : State
+init =
+    { count = 0, log = [] }
+
+
+update : Msg -> State -> State
+update msg state =
+    when msg is
+        Add n ->
+            { state | count = state.count + n, log = Array.pushLast ("add " ++ String.fromInt n) state.log }
+
+        Reset ->
+            { state | count = 0 }
+
+        Named r ->
+            { state | count = state.count + r.by, log = Array.pushLast r.label state.log }
+
+
+describe : Maybe Int -> String
+describe m =
+    when m is
+        Just n ->
+            "just " ++ String.fromInt n
+
+        Nothing ->
+            "nothing"
+
+
+classify : Int -> Result Shape Shape
+classify n =
+    if n > 0 then
+        Ok (BigCircle (toFloat n))
+
+    else if n == 0 then
+        Err UnitSquare
+
+    else
+        Err (HTTPError { code = n })
+
+
+sumAll : Num a => Array a -> a
+sumAll xs =
+    Array.foldl (+) (fromInt 0) xs
+
+
+sumInts : Array Int -> Int
+sumInts xs =
+    sumAll xs
+
+
+{-| Point-free, so its body is no lambda and it is exported as `total/0`
+alone, the curried value (C3).
+-}
+total : Array Int -> Int
+total =
+    Array.foldl (+) 0
+
+
+{-| A type variable and no constraint: one function whatever it is handed.
+-}
+pair : a -> b -> { first : a, second : b }
+pair a b =
+    { first = a, second = b }
+
+
+step : Msg -> State -> Task String { reply : Int, state : State }
+step msg state =
+    let
+        next =
+            update msg state
+    in
+    if next.count > 100 then
+        Task.fail "too big"
+
+    else
+        Task.succeed { reply = next.count, state = next }
+
+
+unreached : Int -> Int
+unreached n =
+    n + 1

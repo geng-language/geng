@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # m2-interop.md's probes: builds the scratch application (Main reaches every
-# function the probes call, since only what `main` reaches is emitted, §EI2),
-# then runs the three escripts. Their output is §EI2–§EI5's tables.
+# function the probes call, since only what `main` reached was emitted when
+# they were written, §EI2; a library build, §EI13, now roots at `Counter`'s
+# exposed values, but `Counter` exposes the constrained `sumAll`, which D400
+# refuses as a root), then runs the three escripts. Their output is §EI2–§EI5's tables.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 root="$here/../.."

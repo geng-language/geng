@@ -1,0 +1,23 @@
+module Main exposing (Shape(..))
+
+{-| D399: a `beam` build with no `main` is a library whose roots are the named
+modules' exposed values. This module exposes a type and its constructors, and
+no value, so there is nothing for Erlang to call and nothing to build. On the
+`js` target it would be `NO MAIN`; before D399 a `beam` build of it wrote a
+directory holding only the runtime and said `Success!`.
+-}
+
+
+type Shape
+    = Circle Float
+    | Square
+
+
+area : Shape -> Float
+area shape =
+    when shape is
+        Circle r ->
+            3 * r * r
+
+        Square ->
+            1

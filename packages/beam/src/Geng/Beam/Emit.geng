@@ -100,12 +100,22 @@ emit program =
     in
     { files =
         Array.map (\m -> m.file) emitted
-            |> Array.pushLast (mainFile program)
+            |> (\files ->
+                    if Array.length program.mains == 0 then
+                        files
+
+                    else
+                        Array.pushLast (mainFile program) files
+               )
     , cannot = Array.foldl (\m acc -> acc ++ m.cannot) [] emitted
     }
 
 
 {-| `geng_main`, the module both of D384's build outputs enter through.
+
+A library has none (D399, `m2-interop.md` §EI13): its roots are the exposed
+values of the modules it was built from, an Erlang program calls them, and
+there is nothing for a runtime to enter.
 
 `main/0` is what `erl -s geng_main main` runs, which is how the `.beam`
 directory is entered — by a release, by an `erl -pa`, by anything that loads
@@ -139,10 +149,9 @@ mainFile program =
                             ++ "())"
 
                     Nothing ->
-                        -- A program with no `main` is not a program a runtime
-                        -- can enter. `Core.Program` allows the shape, so this
-                        -- says so rather than emitting a file that will not
-                        -- compile.
+                        -- Not reached: `emit` writes this file only for a
+                        -- program with a `main`. The expression is here
+                        -- because the `when` has to answer something.
                         "erlang:error({geng_crash, no_main})"
                )
             ++ ").\n\n-spec main([string()]) -> no_return().\nmain(_Args) ->\n    main().\n"

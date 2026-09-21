@@ -68,6 +68,11 @@ body everywhere else (D222), and `core` has four. What is under test is the
 *linker*, so both sides resolve the externs the same way; what the BEAM
 compiles instead is §BM19.3's own measurement.
 
+**A library is called from Erlang.** A `beam` build with no `main` is a
+library rooted at its modules' exposed values (D399, `m2-interop.md` §EI13),
+which no `run.py` case can be, so `corpus/interop/`'s cases are built here and
+called by their own Erlang drivers (`run_interop`).
+
 Erlang comes from this repository's own devbox (`devbox.json` pins
 OTP 27.3.4.17, §BM27), so nothing outside the checkout is needed.
 """
@@ -76,6 +81,7 @@ from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import difflib
 import functools
 import queue
 import re
@@ -864,6 +870,105 @@ def run_build_outputs(verbose: bool) -> int:
     return 0
 
 
+# A library build and the Erlang program that calls it (D399, `m2-interop.md`
+# §EI13): each case is a project's sources, the modules `geng make` is given,
+# an Erlang `driver` whose `main/0` prints what it called, and what it must
+# print. §EI9's sixth step is this directory as a gate of its own.
+INTEROP = REPO / "corpus" / "interop"
+
+
+def run_interop(verbose: bool) -> int:
+    """Every `corpus/interop/` case: `geng make <modules> --output=lib`, then
+    `driver:main/0` over `lib.ebin`, held to `expected.txt`.
+
+    A `run.py` case is a program, and what a library build makes is not one:
+    its roots are the named modules' exposed values, so the only way to see
+    them is to be the Erlang program that calls them. The build is also held
+    to its shape. It has a `geng_main` and an escript exactly when one of its
+    modules has a `main`, which is when the case has a `main.txt`, and then the
+    escript must print that.
+    """
+    target = harness.TARGETS["geng-beam"]
+    missing = target.available()
+    if missing:
+        print(f"skip interop: {missing}")
+        return 0
+
+    cases = [c for c in harness.load_cases(["interop"])]
+    if not cases:
+        print("FAIL interop: corpus/interop has no cases")
+        return 1
+
+    ws = harness.Workspace(target, 0, WORK / "interop")
+    failed = 0
+    for case in cases:
+        problem = interop_one(ws, case)
+        if problem is None:
+            if verbose:
+                print(f"ok   interop {case.name}")
+        else:
+            failed += 1
+            print(f"FAIL interop {case.name}: {problem}")
+    if failed == 0:
+        print(f"ok   {len(cases)} interop case(s): library builds called from Erlang")
+    return 1 if failed else 0
+
+
+def interop_one(ws, case) -> str | None:
+    ws.stage(case)
+    for old in ("lib", "driver"):
+        path = ws.dir / old
+        if path.is_dir():
+            shutil.rmtree(path)
+        elif path.exists():
+            path.unlink()
+    shutil.rmtree(ws.dir / "lib.ebin", ignore_errors=True)
+
+    modules = case.meta.get("modules", [])
+    built = ws.sh(ws.target.gren() + ["make", *modules, "--output=lib"], 900)
+    if built.returncode != 0:
+        return "geng make refused it:\n" + harness.normalize(built.stderr + built.stdout)
+
+    ebin = ws.dir / "lib.ebin"
+    escript = ws.dir / "lib"
+    has_main = (case.path / "main.txt").exists()
+    if (ebin / "geng_main.beam").exists() != has_main:
+        return f"geng_main.beam is {'missing' if has_main else 'there'}, and the case {'has' if has_main else 'has no'} main.txt"
+    if escript.exists() != has_main:
+        return f"the escript is {'missing' if has_main else 'there'}, and the case {'has' if has_main else 'has no'} main.txt"
+
+    driver = ws.dir / "driver"
+    driver.mkdir()
+    compiled = subprocess.run(
+        [tool("erlc"), "-o", str(driver), str(case.path / "driver.erl")],
+        capture_output=True,
+        text=True,
+    )
+    if compiled.returncode != 0:
+        return "erlc refused the driver:\n" + compiled.stdout + compiled.stderr
+    called = subprocess.run(
+        [tool("erl"), "-noshell", "-pa", str(ebin), "-pa", str(driver), "-s", "driver", "main"],
+        cwd=ws.dir,
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    want = (case.path / "expected.txt").read_text()
+    if called.returncode != 0 or called.stdout != want:
+        return (
+            f"the driver exited {called.returncode}:\n"
+            + "".join(difflib.unified_diff(want.splitlines(True), called.stdout.splitlines(True), "expected", "driver"))
+            + called.stderr
+        )
+
+    if has_main:
+        ran = subprocess.run(["./lib"], cwd=ws.dir, env=ws.target.env(), capture_output=True, text=True, timeout=300)
+        want = (case.path / "main.txt").read_text()
+        if ran.returncode != 0 or ran.stdout != want:
+            return f"the escript exited {ran.returncode} and printed {ran.stdout!r}, not {want!r}"
+    return None
+
+
 def plt() -> str | None:
     """`dialyzer`'s PLT, built once and reused, or why there is none.
 
@@ -1125,6 +1230,7 @@ def main() -> int:
     code |= run_console(args.verbose)
     code |= run_prim_diff(args.verbose)
     code |= run_unspecialized(args.verbose)
+    code |= run_interop(args.verbose)
     if not args.no_link:
         code |= run_link(args.jobs, args.filter, args.verbose)
     print("the BEAM runtime, core's erlang rows and the link hold" if code == 0 else "they do not hold")

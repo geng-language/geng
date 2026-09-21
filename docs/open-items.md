@@ -4835,7 +4835,17 @@ and the examples. Added 2026-09-13.
       messages, `runtime = "beam"` built, and the `geng/beam` package. The
       steps are in §EI9's order, the runtime axis first. *Surveyed 2026-09-21
       with the probes in `bench/beam-interop/`. Decided 2026-09-21: all eight
-      as leaned, D399–D406 (§EI10), built in §EI9's order.*
+      as leaned, D399–D406 (§EI10), built in §EI9's order.* *Steps 1–3 built
+      2026-09-21: D405 (§EI11), D403 and D404 (§EI12), D399 and D400, the
+      library build (§EI13), which also begins step 6's `corpus/interop/`.
+      Next is step 4, D401: F3's normalizer on the BEAM, measured first.*
+- [ ] **A refused `beam` build costs the last good one** (`m2-interop.md`
+      §EI13). `Terminal.Beam.prepare` clears `<output>.ebin/`'s modules and
+      makes `geng-build/` before the compiler runs, so a build refused for
+      anything, a type error included, leaves an empty directory with the
+      scratch directory in it where the previous build's modules were. The
+      fix is probably to stage into `geng-build/` and clear only once the
+      compiler has succeeded. Found 2026-09-21, not built.
 - [x] **Move the `erlang` pin past `erlang/otp#10077`** (`m2-beam.md`
       §BM19.7). `devbox.json` pins `erlang@27` and the profile has **27.2**,
       whose `erlc` has an internal error in `ssa_opt_destructive_update` —

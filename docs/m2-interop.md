@@ -404,7 +404,8 @@ it, `geng_rt_server` leaves the carried runtime and goes back to being
    `bench/beam-interop`'s probes go when steps 2–4 turn their findings into
    rules.
 
-**Small things found on the way**, for whichever step touches them:
+**Small things found on the way**, for whichever step touches them (§EI13
+took the first):
 `NO MAIN`'s text says *"producing an HTML file"* on a `beam` project and is
 followed by `Success!`, and a `Task`'s `-spec` is `any()`.
 
@@ -593,3 +594,140 @@ what `sys` asks of the callback, since `killed` ends the process. So the
 callback's `-spec` says `no_return()`, and the recorded count stays 30. `beam`
 alone after that: 41, 237 and 13 rows held, link 134 of 134, dialyzer at its
 30. The only change after the ten passed is that `-spec`.
+
+---
+
+## EI13 · D399 and D400: the library build — **DONE, 2026-09-21**
+
+§EI9's third step. A `beam` build's roots are the named modules' exposed
+values beside any `main`, a build with no `main` is a library, and a
+constrained root is refused by name.
+
+**The roots are the compiler's.** `Generate.coreRoots` (the fork's
+`builder/`) answers each named module's `main` and, on the `beam` target, its
+exposed values, `Core.Module`'s `exports`, which C19's lowering already kept.
+The roots reach `Geng.Beam.Link` in `program.corepb`'s `roots` (D378), so the
+link, the emitter and the wire needed no change for them. The order is
+module, then name, as before. JavaScript keeps `main` alone, since a
+JavaScript build of a module with no `main` is refused already, and so no
+`js` program's roots moved. No corpus root module exposes more than `main`
+(the five `shape: main` cases and the generated runner all say
+`exposing (main)`), so no `geng-beam` program's roots moved either.
+
+**What a build is now** (`terminal/Make.hs`'s `beamBuild`). A `beam` build
+stages its Core whatever its output is, where it had gone through the Node
+platform's cases and so needed exactly one `main` for `--output` and silently
+generated nothing with none. So:
+
+| `geng make` on a `beam` project | builds |
+|---|---|
+| `Main`, which has a `main` | the program, as before: `app` and `app.ebin/` |
+| `Library`, with no `main` | a library: `app.ebin/` with `Library`'s exposed values exported, no `geng_main`, no escript |
+| `Main Library` | the program, and `Library`'s exposed values exported beside `main` |
+| `Main Other`, both with a `main` | refused, `TOO MANY MAINS`: a BEAM program has one entry point |
+| `Types`, exposing no value and no `main` | refused, `NOTHING TO BUILD`, rather than a directory holding only the runtime |
+| any of them, `--output=/dev/null` | nothing, as before |
+
+`Geng.Beam.Emit` writes `geng_main` only for a program with a `main`, and
+`Terminal.Beam` runs the escript writer only then. A library's `--output`
+names the `.ebin` directory and nothing else. Its escript path is left alone,
+since a library writes nothing there, and clearing a file of the user's that
+happens to share the name would be worse than leaving a stale one.
+
+**`geng run` on a library is `NO MAIN`.** Before this, the compiler refused a
+module with no `main` under `geng run` itself, through `hasOneMain`. Now
+that module is a library and the build succeeds, so `geng run` ended in
+`escript: Failed to open file .gren/app`, or ran whatever an earlier
+`geng run` had left there. `Terminal.Beam.forgetProgram` removes `.gren/`'s
+escript before the build, since that path is the compiler's own, and
+`requireProgram` refuses by name when the build left none:
+
+```
+-- NO MAIN---------------------------------------------------------------------
+
+geng run runs a program, and Library has no `main`, so for the beam target it
+builds as a library: its exposed values, for Erlang to call.
+```
+
+**D400.** `Generate.checkRoots` looks at each root's declared type in the
+front end's Core, and a `TForall` with a constraint is `Exit.GenerateConstrainedRoots`:
+
+```
+-- CONSTRAINED VALUE FOR ERLANG ------------------------------------------------
+
+A build for the beam target exports every value the modules it builds expose, so
+that Erlang can call it by its name, and these have a constraint:
+
+    Counter.sumAll, constrained by Num
+```
+
+and then says to expose a wrapper at one type. It runs where the Core is made,
+before any stage is written, so a staged build's second process never sees a
+program the first refused. Only a `beam` root can be constrained, since a
+`main` is a `Task Never {}`. So a module like the probe's `Counter`, which
+exposes `sumAll`, can be named in a `beam` build only once `sumAll` leaves
+its `exposing`. `bench/beam-interop` names `Main` alone and is unchanged.
+
+**What an Erlang caller sees**, measured on `corpus/interop/library-roots`:
+
+- Every exposed value is exported under its Geng name, at C3's arity:
+  `update/2` and `update/0`, `init/0`. A point-free binding,
+  `total = Array.foldl (+) 0`, has no lambda for a body and is `total/0`
+  alone, so Erlang calls `(L:total())({4, 5})`. That is the calling convention
+  as it has always been, and the case pins it. Whether a root should be
+  eta-expanded so that it has its type's arity is a question for whoever
+  first finds `/0` awkward, and is not decided here.
+- An unconstrained polymorphic root, `pair : a -> b -> {…}`, is one function,
+  `pair/2`, as §EI9 Q2 said.
+- **`'sumAll$s0'` is still in the `-export` list.** D400 says `$sN` names stay
+  internal, and they do in the sense that matters: nothing names or promises
+  them. They are exported because the emitter exports every binding it
+  emits, which is how one emitted module calls another. Narrowing `-export`
+  to roots and cross-module references is possible, and is worth doing when
+  something reads an export list, `-spec`s for a package's documentation for
+  instance. Nothing does yet.
+- A value no root reaches is not emitted at all (`unreached/1` is not
+  exported). The library's `lib.ebin/` is five emitted modules
+  (`app@Library`, `core@Array`, `core@Basics`, `core@String`, `core@Task`),
+  the carried runtime (`geng_rt`, `geng_prim`) and `core`'s five extern
+  modules.
+
+**What holds it.**
+
+- `corpus/interop/`, §EI9 step 6's directory, begun here because this step
+  needed a rule and a library is not a program `run.py` can run. A case is
+  sources, the modules `geng make` is given (`case.json`'s `modules`), an
+  Erlang `driver.erl` whose `main/0` prints what it called, `expected.txt`,
+  and, for a build with a `main`, `main.txt`, what the escript prints.
+  `beam.py`'s `run_interop` builds each with `--output=lib`, holds it to its
+  shape (`geng_main.beam` and the escript exist exactly when there is a
+  `main.txt`), and runs the driver with `erl -pa lib.ebin`. Two cases:
+  `library-roots` (twenty rows: D367's shapes in and out, a `Task` through
+  `geng_rt:run`, a curried call, what is and is not exported, no
+  `geng_main`) and `main-and-library` (the escript runs `main`, and Erlang
+  calls a `Greeting` value `main` never reaches). Both expectations were
+  written from D367 and C3 before the first run, and both passed on it.
+  `Make.hs` as it was refuses both builds, going by its code rather than a
+  run: `library-roots`'s one module has no `main` (`NO MAIN`, through
+  `hasOneMain`), and `main-and-library` names two modules for one executable
+  (`TOO MANY FILES`).
+- `reject/beam-constrained-root` and `reject/beam-nothing-to-call`, which set
+  `target = "beam"` and so run on all seven Geng targets, wording recorded
+  for `geng-hs`.
+
+**Found on the way, not changed.** A `beam` build that the compiler refuses,
+for a type error as much as for anything here, leaves `<output>.ebin/geng-build/`
+behind, and `Terminal.Beam.prepare` has already cleared the previous build's
+modules out of `<output>.ebin/` by then. So a failed build costs the last good
+one. Registered in `open-items.md`. And every refusal from the generate stage
+is followed by `Success!` (§EI9's small things), on both targets, since
+the build's progress report finishes before `Generate` runs. The other half
+of that small thing, `NO MAIN`'s text about an HTML file, no longer reaches a
+`beam` build, since a `beam` build no longer goes through `hasOneMain`.
+
+**The gates.** Eleven of eleven in 2,625 s, `fmt-fuzz` left out since no
+syntax moved. `run` is 1,355 pass, 35 diverge and 162 skip. The two reject
+cases account for all of the movement from §EI12: fourteen passes, and stock
+Gren's two skips. `beam` holds both interop cases, the link at 134 of 134,
+and dialyzer at its 30 dead clauses. No golden moved, since no `js` root and
+no corpus program's `beam` roots changed. `cabal test` is 400/0.

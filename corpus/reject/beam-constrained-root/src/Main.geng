@@ -1,0 +1,25 @@
+module Main exposing (main, sumAll, sumInts)
+
+{-| D400: on the `beam` target a root module's exposed values are link roots,
+exported for Erlang under their Geng names (D399). `sumAll` carries a `Num`
+constraint, so the specializer makes one copy of it per type the program uses
+it at, and what keeps its own name takes a witness record nothing outside Geng
+can build. It is refused by name. `sumInts`, the wrapper the report suggests,
+is exposed beside it and is not.
+-}
+
+import Console
+
+
+sumAll : Num a => Array a -> a
+sumAll xs =
+    Array.foldl (+) (fromInt 0) xs
+
+
+sumInts : Array Int -> Int
+sumInts xs =
+    sumAll xs
+
+
+main =
+    Console.write (String.fromInt (sumInts [ 1, 2, 3 ]) ++ "\n")
