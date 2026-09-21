@@ -69,13 +69,14 @@ body everywhere else (D222), and `core` has four. What is under test is the
 compiles instead is §BM19.3's own measurement.
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
-`erlang@27`), so nothing outside the checkout is needed.
+OTP 27.3.4.17, §BM27), so nothing outside the checkout is needed.
 """
 
 from __future__ import annotations
 
 import argparse
 import concurrent.futures
+import functools
 import queue
 import re
 import shutil
@@ -149,13 +150,34 @@ BUILD = BEAM_PKG / "build"
 # anything else. These are every application the emitted Erlang, the runtime
 # and `core`'s externs call -- `crypto` for `geng_core_random`'s
 # `strong_rand_bytes/1`, and a missing one is an unknown function that the
-# check below fails on rather than silently not checking. It takes ten seconds
-# to build, and `dialyzer` checks it against the running OTP itself and
-# rebuilds when it is stale, so this is a cache and not a recorded artifact.
-# The file is named after its applications so that changing the list builds a
-# new one instead of reusing a PLT that lacks the addition.
+# check below fails on rather than silently not checking. It takes fifteen
+# seconds to build and is a cache, not a recorded artifact. The file is named
+# after its applications, so that changing the list builds a new one instead
+# of reusing a PLT that lacks the addition, and after the OTP it was built by
+# (§BM27): `dialyzer` does notice a stale PLT and refresh it in place, but the
+# refresh prints OTP's own unknown functions -- `stdlib`'s calls into
+# `compiler` -- into the analysis it was asked for, which fails the check below
+# on the first run after a toolchain bump.
 PLT_APPS = ("erts", "kernel", "stdlib", "crypto")
-PLT = REPO / ".harness-work" / "dialyzer" / ("otp-" + "-".join(PLT_APPS) + ".plt")
+
+
+@functools.cache
+def plt_path() -> Path:
+    otp = subprocess.run(
+        [
+            tool("erl"),
+            "-noshell",
+            "-eval",
+            'R = erlang:system_info(otp_release), '
+            '{ok, V} = file:read_file(filename:join([code:root_dir(), "releases", R, "OTP_VERSION"])), '
+            'io:put_chars(string:trim(V)), halt().',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+        timeout=60,
+    ).stdout
+    return REPO / ".harness-work" / "dialyzer" / f"otp{otp}-{'-'.join(PLT_APPS)}.plt"
 
 # The warnings `dialyzer` gives about `accept/prim-coverage` with no `-spec`
 # in the question: clauses C4's decision tree emits that the program can never
@@ -176,7 +198,7 @@ def tool(name: str) -> str:
     if found is None:
         raise SystemExit(
             f"{name} not found. It is in this repository's devbox "
-            "(`devbox.json` pins erlang@27); run this under `devbox shell`."
+            "(`devbox.json` pins OTP 27.3.4.17); run this under `devbox shell`."
         )
     return found
 
@@ -836,21 +858,22 @@ def run_build_outputs(verbose: bool) -> int:
 def plt() -> str | None:
     """`dialyzer`'s PLT, built once and reused, or why there is none.
 
-    `dialyzer` refuses to run without one and rebuilds a stale one itself, so
-    this only has to notice that the file is missing.
+    `dialyzer` refuses to run without one. The file is named after the OTP
+    that builds it, so a missing file is also how a toolchain bump shows up
+    here, and a PLT is never refreshed in place.
     """
-    if PLT.exists():
+    if plt_path().exists():
         return None
-    PLT.parent.mkdir(parents=True, exist_ok=True)
+    plt_path().parent.mkdir(parents=True, exist_ok=True)
     built = subprocess.run(
-        [tool("dialyzer"), "--build_plt", "--output_plt", str(PLT), "--apps", *PLT_APPS],
+        [tool("dialyzer"), "--build_plt", "--output_plt", str(plt_path()), "--apps", *PLT_APPS],
         capture_output=True,
         text=True,
         timeout=900,
     )
     # A PLT build warns about OTP's own code and exits 2 for it, which is not
     # a failure: the file is what matters.
-    if not PLT.exists():
+    if not plt_path().exists():
         return built.stdout + built.stderr
     return None
 
@@ -865,7 +888,7 @@ def dialyze(sources: list[Path], extra: list[str], timeout: int) -> list[str]:
     and the indented lines under it.
     """
     proc = subprocess.run(
-        [tool("dialyzer"), "--plt", str(PLT), "--src", *extra, *[str(p) for p in sources]],
+        [tool("dialyzer"), "--plt", str(plt_path()), "--src", *extra, *[str(p) for p in sources]],
         capture_output=True,
         text=True,
         timeout=timeout,

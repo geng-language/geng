@@ -1270,7 +1270,8 @@ runtime no corpus program reaches — `Task.parallel`'s remote scheduler, the
 
 Erlang is this repository's own: `devbox.json` already pinned `erlang@27`, and
 `erl`, `erlc`, `escript` and `dialyzer` are in
-`.devbox/nix/profile/default/bin` at 27.2 / erts 15.2. Nothing outside the
+`.devbox/nix/profile/default/bin` at 27.2 / erts 15.2 (27.3.4.17 / erts
+15.2.7.13 since §BM27). Nothing outside the
 checkout is needed, and `bench/beam-survey`'s `~/prj/gren-beam` incantation was
 the survey's alone.
 
@@ -1839,10 +1840,12 @@ exception error: no function clause matching
 
 That is **`erlang/otp#10077`**, reported 2025-08-05 and fixed in `af399381` by
 adding exactly the clause the crash names — `patch_literal_term(<<Bits/bits>>,
-{self,init_writable}, …)`. The fix is in OTP 27.3.4.17 and later;
-`devbox.json` pins `erlang@27` and the profile has 27.2, which predates it. So
-there is nothing to report, the sign is put back with a `case`, and
-`geng_prim.erl` names the issue where the workaround is. It reduces to
+{self,init_writable}, …)`. The fix is in OTP 27.3.4.3 and later on 27, and
+28.1 and later on 28 (28.0 does not have it); `devbox.json` pinned `erlang@27`
+and the profile had 27.2, which predates it. So there is nothing to report, the
+sign is put back with a `case`, and `geng_prim.erl` names the issue where the
+workaround is. *This said 27.3.4.17 until §BM27, which read the clause out of
+each tag's source; the pin is past it now, and the `case` stays (D396).* It reduces to
 nineteen lines, which is recorded here so the pin can be moved on purpose
 rather than by accident: a helper answering a literal binary, appended to a
 binary built by another function, in a program where the appended value came
@@ -2290,9 +2293,10 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    links eight kernel names, not ten, four since §FD11 ported the
    inverse trigonometry, and one since §FD12, `Basics.pow`. `float32-single-precision` reaches
    only `Basics.pow` and is unchanged.
-6. **Move the `erlang` pin past `erlang/otp#10077`** (§BM19.7). A toolchain
+6. ~~**Move the `erlang` pin past `erlang/otp#10077`** (§BM19.7).~~ A toolchain
    bump every gate runs on, worth doing on purpose with the twelve gates around
-   it rather than inside a group.
+   it rather than inside a group. **Done — §BM27**: OTP 27.3.4.17, pinned by
+   nixpkgs revision because devbox's search index stops at 27.2.
 7. **The four shapes the emitter refuses by name**, each in `cannot` rather
    than compiled wrongly, and none of them reached by any corpus case: a
    mutually recursive join group, an `ELetRec` whose members are not functions,
@@ -3349,3 +3353,84 @@ Two smaller things this turned up and did not take:
   eleven gates, and none in 716,000 iterations afterwards, including an
   instrumented copy run beside a rerun of the same gates, which passed.
   `open-items.md` has the two explanations and what would tell them apart.
+
+## BM27 · The `erlang` pin moves past `erlang/otp#10077` — **DONE, 2026-09-21 (D396)**
+
+§BM20.3's item 6. The toolchain every BEAM gate runs on was OTP 27.2 (erts
+15.2), whose `erlc` crashes on §BM19.7's shape. It is now **OTP 27.3.4.17,
+erts 15.2.7.13**.
+
+**How it is pinned.** Devbox's search index stops at 27.2 for `erlang@27`, so
+the version form cannot name anything later. `devbox.json` names the
+`erlang_27` attribute of a nixpkgs revision instead —
+`github:NixOS/nixpkgs/c80073788adf…#erlang_27`, `nixpkgs-unstable` of
+2026-09-19, whose `27.nix` is 27.3.4.17 — and the lock resolves it to that
+commit, so the pin is exact. The toolchain came out of `cache.nixos.org`;
+nothing was built.
+
+**Where the fix is, read and not assumed.** §BM19.7 and `open-items.md` said
+the fix shipped from 27.3.4.17. It shipped from **27.3.4.3**: the clause
+`patch_literal_term(<<Bits/bits>>, …)` is absent from
+`beam_ssa_destructive_update.erl` at `OTP-27.3.4.2` and present at
+`OTP-27.3.4.3`, and on the 28 line it is absent at `OTP-28.0` and present at
+`OTP-28.1`. Both documents are corrected.
+
+**The fix, checked first.** The reduction is sixteen lines:
+
+```erlang
+-module(r).
+-export([f/1]).
+
+f(S) ->
+    {Sign, Rest} =
+        case S of
+            <<"-", R/binary>> -> {-1, R};
+            _ -> {1, S}
+        end,
+    Body = <<(g(Rest))/binary, "e0">>,
+    <<(sign(Sign))/binary, Body/binary>>.
+
+g(B) -> <<B/binary, ".0">>.
+
+sign(-1) -> <<"-">>;
+sign(1) -> <<>>.
+```
+
+27.2's `erlc` stops on it with the internal error §BM19.7 quotes; 27.3.4.17
+compiles it, and `r:f(<<"-1">>)` answers `<<"-1.0e0">>`. So does `geng_prim.erl`
+with its `case` put back into the helper the bug forced out: 27.2 crashes on
+the file, 27.3.4.17 compiles it under `+warnings_as_errors` and
+`f64_from_decimal` answers `-1`, `+.5`, `5.`, `1e400` and `-1e400` as before.
+
+**D396 · The pin moves; the workaround stays.** The runtime is carried inside
+the compiler and compiled at every `geng make` by whatever `erlc` D390 hands
+it — a flag, `GENG_ERLC`, or the one on `PATH` — and nothing states an OTP
+floor for a user. Put back, the helper would make every BEAM build fail on
+27.0 through 27.3.4.2 and on 28.0, for a `case` that costs nothing. The
+comment in `geng_prim.erl` now says that rather than naming the old profile.
+If a floor is ever written down past those, the helper can come back.
+
+**What the bump found: a PLT is not a cache across toolchains.** `beam.py`'s
+comment said `dialyzer` "checks it against the running OTP itself and
+rebuilds when it is stale, so this is a cache". The first gate run on
+27.3.4.17 failed on exactly that: `dialyzer` noticed the 27.2 PLT was stale
+and refreshed it in place, and the refresh printed OTP's own unknown functions
+— `stdlib`'s `c.erl`, `escript.erl`, `qlc_pt.erl` calling into `compiler`,
+which is not among the PLT's applications — into the analysis the gate asked
+for, which fails on any `Unknown` line. A fresh PLT has the same unknowns, but
+prints them while it is built, where `beam.py` already ignores them. The PLT
+is now named after the OTP that built it as well as its applications
+(`otp27.3.4.17-erts-kernel-stdlib-crypto.plt`), so a toolchain bump builds a
+new one rather than refreshing an old one.
+
+**What moved: nothing.** The eleven gates other than `fmt-fuzz`: ten together
+in 2,562 s, with `run` at 1,313 pass, 35 diverge, 156 skip as at §FD14, and
+`beam` alone after the PLT fix — link 132 of 132, 38,349 differential rows over
+145 primitives with none disagreeing, 1,616 specs and the same 30 dead
+clauses. `bench/fdlibm/beam` built and run on each toolchain back to back
+gives the same bits over all three sweeps and timings within 5% of each other:
+`core`'s `log` 321 ns on 27.2 and 316 ns on 27.3.4.17, `pow` 1,422 and 1,386,
+`math:log` 12.7 and 12.7. `m2-fdlibm.md`'s BEAM figures stand as measured.
+
+The unfiled `dialyzer --raw` crash (§BM26.5) still reproduces on 27.3.4.17,
+Dialyzer 5.3.1.1, and its report says so.

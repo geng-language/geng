@@ -4821,7 +4821,7 @@ and the examples. Added 2026-09-13.
 - [ ] **`Task.parallel` in `core`** (D373): `concurrent` on JavaScript, a
       primitive the BEAM backend can tell apart, and a corpus case holding it
       to `concurrent`'s contract on every target.
-- [ ] **Move the `erlang` pin past `erlang/otp#10077`** (`m2-beam.md`
+- [x] **Move the `erlang` pin past `erlang/otp#10077`** (`m2-beam.md`
       §BM19.7). `devbox.json` pins `erlang@27` and the profile has **27.2**,
       whose `erlc` has an internal error in `ssa_opt_destructive_update` —
       *no function clause matching
@@ -4834,6 +4834,13 @@ and the examples. Added 2026-09-13.
       toolchain bump that every gate runs on, so it is worth doing on purpose
       and with the twelve gates around it, not in the middle of a group; the
       nineteen-line reduction is in §BM19.7 so the fix can be checked first.
+      *Done 2026-09-21 (`m2-beam.md` §BM27): OTP 27.3.4.17 (erts 15.2.7.13),
+      pinned as `erlang_27` at a nixpkgs revision because devbox's search
+      index stops at 27.2. The fix shipped from 27.3.4.3 and 28.1, not
+      27.3.4.17 as this said — read out of each tag's source. The reduction
+      compiles, and so does `geng_prim` with the helper put back; the `case`
+      stays anyway, because the carried runtime is compiled by whatever
+      `erlc` a build is given (D390) and nothing states an OTP floor (D396).*
 - [x] **D372's divergence record** for `accept/main-stalled-exit-status`,
       written when the BEAM target exists in the harness. *Done 2026-09-20
       (`m2-beam.md` §BM19.10): `corpus/accept/main-stalled-exit-status/divergence.txt`,

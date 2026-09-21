@@ -54,7 +54,7 @@ with `erlc +warnings_as_errors`, and runs the rules. A *build* does not come
 through there: `geng make` writes out the three it carries and finds each
 package's `src/Ext/*.erl` at that package's own path, which is where `ffi.md`
 F1 puts an extern's implementation. Erlang is this
-repository's own devbox (`erlang@27`).
+repository's own devbox (OTP 27.3.4.17, `m2-beam.md` §BM27).
 
 A `*_rules` module is the gate's and no program calls one, which is why
 `build/geng_escript.erl` leaves them out of what it ships.

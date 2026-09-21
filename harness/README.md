@@ -458,7 +458,7 @@ program cannot reach — are held to a count. The PLT `dialyzer` wants is built
 once into `.harness-work/dialyzer/`, about ten seconds, and each run is 1.5 s.
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
-`erlang@27`, and `erl`, `erlc`, `escript` and `dialyzer` are in
+OTP 27.3.4.17, `m2-beam.md` §BM27, and `erl`, `erlc`, `escript` and `dialyzer` are in
 `.devbox/nix/profile/default/bin`), so nothing outside the checkout is needed.
 
 ```bash

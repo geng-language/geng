@@ -743,12 +743,12 @@ f64_from_decimal(S) ->
             Body = <<(pointed(Mant))/binary, "e", Exp/binary>>,
             %% The sign is put back with a `case` and not by a helper that
             %% answers `<<>>` or `<<"-">>`. That second shape crashes `erlc`
-            %% 27.2 in `ssa_opt_destructive_update` -- *no function clause
-            %% matching beam_ssa_destructive_update:patch_literal_term(<<"-">>,
+            %% in `ssa_opt_destructive_update` -- *no function clause matching
+            %% beam_ssa_destructive_update:patch_literal_term(<<"-">>,
             %% {self,init_writable}, N)* -- which is **erlang/otp#10077**, fixed
-            %% upstream in af399381 by adding exactly that clause and shipped
-            %% from OTP 27.3.4.17. `devbox.json` pins erlang@27 and the profile
-            %% has 27.2, which predates it.
+            %% in af399381 and shipped from OTP 27.3.4.3 and 28.1. The pin is
+            %% past it, but this file is compiled by whatever `erlc` a build
+            %% is given (D390), so the `case` stays (D396).
             Norm =
                 case Sign of
                     -1 -> <<"-", Body/binary>>;
