@@ -4818,9 +4818,14 @@ and the examples. Added 2026-09-13.
       JavaScript's figure. §BM12 items 1 and 2 are numbered once he chooses.
       *Confirmed 2026-09-19: D375 (the mapping) and D376 (the exit rule per
       hosting process) replace §BM12 items 1 and 2.*
-- [ ] **`Task.parallel` in `core`** (D373): `concurrent` on JavaScript, a
+- [x] **`Task.parallel` in `core`** (D373): `concurrent` on JavaScript, a
       primitive the BEAM backend can tell apart, and a corpus case holding it
-      to `concurrent`'s contract on every target.
+      to `concurrent`'s contract on every target. *Done 2026-09-21
+      (`m2-beam.md` §BM29, D398): the primitive `task_parallel`, code 182,
+      emitted as `concurrent` on JavaScript and as `geng_rt:parallel` on the
+      BEAM, rather than a pure extern whose row would have had to name the
+      runtime; `accept/task-parallel` passes on all seven Geng targets, and a
+      `parallel` that does not wait for its children's releases fails it.*
 - [x] **Move the `erlang` pin past `erlang/otp#10077`** (`m2-beam.md`
       §BM19.7). `devbox.json` pins `erlang@27` and the profile has **27.2**,
       whose `erlc` has an internal error in `ssa_opt_destructive_update` —

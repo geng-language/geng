@@ -1,7 +1,7 @@
 %% Core's primitives on the BEAM (docs/core.md C13, geng-lang m2-beam.md
 %% §BM19.4).
 %%
-%% `Core.Prim` is 182 operations on the types a backend owns, and this module is
+%% `Core.Prim` is 183 operations on the types a backend owns, and this module is
 %% one exported function per operation, named exactly as `Core.Prim.primName`
 %% names it -- so the BEAM backend's emission for an `EPrim` is a call to
 %% `geng_prim` with the primitive's own name on it, and nothing here needs a
@@ -95,7 +95,7 @@
 %% meets Erlang's list.
 -export([task_succeed/1, task_fail/1, task_and_then/2, task_on_error/2,
          task_concurrent/1, task_race/2, task_bracket/3, task_map2/3,
-         task_spawn/1, task_kill/1,
+         task_spawn/1, task_kill/1, task_parallel/1,
          source_new/0, source_next/1, source_close/1]).
 
 -define(WIDTH32, 16#100000000).
@@ -1136,6 +1136,13 @@ task_concurrent(Tasks) ->
 %% never be given none (D110). What it answers is one value, so only the
 %% argument converts.
 task_race(First, Rest) -> geng_rt:task_race(First, erlang:tuple_to_list(Rest)).
+
+%% D373 · `concurrent`'s contract with each child a scheduler in an Erlang
+%% process of its own, and the same conversion on both sides.
+task_parallel(Tasks) ->
+    geng_rt:task_and_then(
+      fun(Results) -> geng_rt:task_succeed(erlang:list_to_tuple(Results)) end,
+      geng_rt:parallel(erlang:tuple_to_list(Tasks))).
 
 task_bracket(Acquire, Release, Use) -> geng_rt:task_bracket(Acquire, Release, Use).
 

@@ -325,6 +325,8 @@ tasks write =
         |> Task.andThen (\ns -> write (row "Task.sequence" (inspect ns)))
         |> Task.andThen (\_ -> Task.concurrent [ Task.succeed 'a', Task.succeed 'b' ])
         |> Task.andThen (\cs -> write (row "Task.concurrent" (inspect cs)))
+        |> Task.andThen (\_ -> Task.parallel [ Task.succeed 'c', Task.succeed 'd' ])
+        |> Task.andThen (\cs -> write (row "Task.parallel" (inspect cs)))
         |> Task.andThen (\_ -> Task.race (Task.succeed "first") [ Process.sleep 5000 |> Task.map (\_ -> "second") ])
         |> Task.andThen (\r -> write (row "Task.race" r))
         |> Task.andThen (\_ -> Task.fail "no" |> Task.onError (\e -> Task.succeed ("recovered " ++ e)))

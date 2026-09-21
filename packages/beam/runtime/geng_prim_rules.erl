@@ -862,6 +862,27 @@ task_rows() ->
                     {geng_prim:task_succeed(1), geng_prim:task_fail(boom)}))
         end),
 
+    %% `task_parallel` is `task_concurrent`'s shape exactly, D373, and makes
+    %% the same two conversions.
+    row("task_parallel: takes a tuple and answers one, in the children's order",
+        {ok, {1, 2, 3}},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_parallel(
+                    {geng_prim:task_succeed(1),
+                     geng_prim:task_succeed(2),
+                     geng_prim:task_succeed(3)}))
+        end),
+    row("task_parallel: of none is the empty array and not the empty list",
+        {ok, {}},
+        fun() -> geng_rt:run(geng_prim:task_parallel({})) end),
+    row("task_parallel: a failing child settles the scope", {error, boom},
+        fun() ->
+            geng_rt:run(
+                geng_prim:task_parallel(
+                    {geng_prim:task_succeed(1), geng_prim:task_fail(boom)}))
+        end),
+
     %% `task_race` takes the first task apart from the rest, as `Task.race`
     %% does, so a race can never be given none (D110). It answers one value, so
     %% only the argument converts.

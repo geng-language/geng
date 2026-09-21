@@ -2308,17 +2308,20 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    wants lambda-lifting to module-level functions; the rest want a program that
    asks. **Done — §BM28**: two were reachable from ordinary source and are
    emitted (D397); two are refused by every stage of the compiler.
-8. **`Task.parallel`** (D373), which is `core`'s and portable and is the one
+8. ~~**`Task.parallel`** (D373)~~, which is `core`'s and portable and is the one
    place D375 starts an Erlang process. It wants the runtime of §BM19.1 — which
    exists — and a corpus case holding it to `concurrent`'s contract on every
-   target.
+   target. **Done — §BM29**: the primitive `task_parallel` (D398), and
+   `accept/task-parallel` on all seven Geng targets.
 
 **The half of `geng_rt` no corpus case reaches** is what `geng_rt_rules` is
 for, and it is still doing that job: `Task.parallel`'s remote scheduler, the
 `gen_server` callback (§BM4), `spawn_tree`/`kill_tree` for D368's supervised
 `Task Never {}`, and a foreign process crashing inside a scope. Item 8 is the
 first of those to get a Geng caller; the rest wait for §BM4's interop work,
-which is M2's second half and not this commit's.
+which is M2's second half and not this commit's. *Item 8's is done (§BM29): `Task.parallel`
+reaches `remote` and `kill_tree` from Geng, and `geng_rt_rules` holds them to
+seven rows of their own.*
 
 ## BM21 · The `-file` attributes: a stack frame names a Geng line
 
@@ -3574,3 +3577,128 @@ case's seven passes and stock Gren's one skip, and nothing else moved. `beam`'s
 link holds 133 of 133, the new case with them, and the passes-off build passes.
 `core-golden` and `cache` have 136 items, the new case's; no other golden moved,
 since a group of one is emitted as before and the goldens are Core.
+
+## BM29 · `Task.parallel`: a primitive the BEAM can tell apart — **DONE, 2026-09-21 (D398)**
+
+§BM20.3's item 8, and the first Geng caller for the half of `geng_rt` that
+only `geng_rt_rules` had reached. D373 fixed the meaning: `Task.parallel :
+Array (Task x a) -> Task x (Array a)` has `concurrent`'s contract and differs
+only in where the children run. `geng_rt:parallel/1` had existed since
+§BM19.1, a scope whose children are each `remote`: a scheduler in an Erlang
+process of its own, run with the scope's process as its D376 parent, and
+cancelled by `kill_tree`, which waits for that scheduler's release handlers.
+What was missing was the way `core` reaches it.
+
+### BM29.1 · D398: the primitive, and why not an extern
+
+**D398 · `Task.parallel` is the primitive `task_parallel`, code 182, appended
+after every other primitive. JavaScript emits it as `task_concurrent`, and the
+BEAM as `geng_prim:task_parallel`, which is `geng_rt:parallel` with the
+`Array`/list conversion `task_concurrent` makes.**
+
+The other shape was a pure extern with a Geng body,
+
+```gren
+@externPure(erlang, "…", "parallel")
+parallel : Array (Task x a) -> Task x (Array a)
+parallel tasks =
+    concurrent tasks
+```
+
+which the rules allow (`m1b-extern.md` §H11: an `@externPure` may end in
+anything, a `Task` included; D222 compiles the body on every backend without
+an `erlang` row) and which moves no table. It was not taken:
+
+- **Its row would have to name the runtime.** What it answers is a node of
+  `geng_rt`'s scheduler, and a scope in the calling scheduler's process, so the
+  implementation is `geng_rt:parallel` or a module calling it. `core`'s extern
+  rows are held never to name `geng_rt` (§BM19.2, `geng_core_ext_rules`'s
+  header): each is handed an answer pair and nothing else, which is what makes
+  them testable without a compiler. A row naming the runtime directly is a
+  `core` module name the backend has to keep in step with its own internals.
+- **Every scheduler operation is already a primitive.** `concurrent`, `race`,
+  `map2`, `spawn` and `kill` are the `task_` group (D246, D282, D283), which is
+  what a backend reads to know what it must implement. A backend telling
+  `parallel` apart does it by the table every backend has, and M3's native
+  backend will get the same row, not a `c` extern row in `core`.
+- **The cost is known**: it is D391's, the table in the fork and its copies
+  here (`Geng.Core.Prim`, `Geng.Beam.Prim`, `wire.py`'s one-past-the-end code,
+  `prim-coverage`), with no type or wire-format change.
+
+### BM29.2 · What changed
+
+In the fork, `TaskParallel` is appended to `Core.Prim` (183 codes, 175 live)
+with `concurrent`'s type in `Canonicalize.Prim`, and `Generate.CoreJS.Prim`
+emits it as `_TaskPrim_concurrent`; `tests/Core/PrimSpec.hs` pins its code,
+name and arity. In `core`, `Task.parallel` is `@prim("task_parallel")` and is
+exposed beside `concurrent`, whose docstring had said "Why is there only
+`concurrent` and not `parallel`? Because JavaScript is single-threaded" and
+now points at `parallel` for CPU bound work. Here, `geng_prim` exports
+`task_parallel/1`, `Geng.Core.Prim` and `Geng.Beam.Prim` list it, and the
+carried runtime is re-embedded.
+
+`geng_rt:parallel` itself did not change. Its rows did not exist:
+`geng_rt_rules` gains seven, `concurrent`'s scope rows with `parallel` in its
+place — nothing, argument order against finishing order, one failure
+cancelling siblings that release before the scope answers, a race cancelling a
+parallel of two brackets innermost first — and three more: every child answers
+a distinct `self()` that is not the scheduler's, a child's own `concurrent`
+runs whole in the child, and no child process is left alive once the scope has
+answered, on success or on failure. `geng_prim_rules` gains
+`task_concurrent`'s three conversion rows for `task_parallel`. Every one held
+the first time it ran.
+
+### BM29.3 · What holds it
+
+**`accept/task-parallel`**, six sections: the empty array; argument order when
+the first child cannot finish before the last; a dictionary, a function and a
+record crossing into a child and back; a cancelled sibling whose release
+writes two lines before the failure answers; a scope inside a bracket inside a
+parallel child; and a race cancelling a whole parallel from outside.
+`concurrent-cancel-waits` fences its children with `Process.sleep 0`, the next
+turn of one event loop, which is no fence between two processes that really do
+run at once. **Every fence here is a `Source` that one child closes and
+another waits on**, since `Source.next` on a closed source answers `Nothing`;
+nothing in the case is a timing, and only the cancelled child writes. It
+passes on all seven Geng targets and needs `task-parallel`, a new feature name
+in `run.py`, so stock Gren skips it.
+
+**It holds the part that matters.** With `remote`'s cancel changed from
+`kill_tree(Pid)` to `exit(Pid, kill)` — a `parallel` that stops its children
+without waiting for them — `geng-beam` fails the case on its three
+cancellation sections, every `released` line missing, and passes it again with
+the runtime restored.
+
+The first draft summed `Array.range 1 10000`, and `geng-hs-nopasses` and
+`geng-hs-spec` overflowed node's stack in `Array.initializeHelp`: with
+`Core.Pass.TailCall` off, a self-recursive helper 10,000 deep is past node 22's
+limit. That is those two targets as designed and not this case's business, so
+the range is 1,000.
+
+`prim-coverage` gains a `Task.parallel` row, so every live primitive is still
+reached from one program.
+
+### BM29.4 · What it costs, measured
+
+From `geng_rt_rules`' measured rows on OTP 27.3.4.17, 16 schedulers, on the
+machine the gates run on:
+
+| | figure |
+|---|---|
+| `concurrent` of 10,000 trivial children | 1.75 µs a child |
+| `parallel` of 1,000 trivial children | 5.41 µs a child |
+| four CPU-bound children (30,000,000 steps each), `concurrent` | 204 ms |
+| the same four, `parallel` | 56 ms |
+
+A trivial child costs three times as much in its own process, and four
+CPU-bound ones finish 3.6 times sooner. That is D373's trade as it was
+written: a call site asks for cores and accepts the copy.
+
+**Eleven gates in 2,561 s.** `run` is 1,327 pass, 35 diverge, 158 skip: the
+new case's seven passes and stock Gren's one skip, and nothing else moved.
+`beam`'s link holds 134 of 134, `geng_rt_rules` 33 rows and `geng_prim_rules`
+237, and `beam-prim-diff` is unchanged, since `task_` is not in it.
+`core-golden` and `cache` have 137 items, the new case's; the goldens that moved
+are `core.Task`'s hash, which has a binding more, and `prim-coverage`'s row.
+`wire`'s coverage and size reports moved with the corpus. `cabal test` is 400
+and 0.

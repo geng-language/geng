@@ -1,0 +1,510 @@
+module Case
+
+-- exports
+  Case.run
+
+-- files
+  0 Case
+
+run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
+run =
+  \write ->
+    let
+      blocked =
+        app
+          Basics.apR
+          app
+            Process.sleep
+            5000.0f64
+          app
+            Task.onError
+            Basics.never
+    in
+      let
+        fenced =
+          \body ->
+            app
+              Task.bracket
+              Source.new
+              Source.close
+              body
+      in
+        let
+          held =
+            \name, body ->
+              app
+                Task.bracket
+                app
+                  Task.succeed
+                  record
+                \$0 ->
+                  app
+                    write
+                    app
+                      String.$i$Appendable$String$append
+                      "released "
+                      name
+                \$0 ->
+                  body
+        in
+          let
+            opened =
+              \gate ->
+                app
+                  Basics.apR
+                  app
+                    Source.next
+                    gate
+                  app
+                    Task.map
+                    \$0 ->
+                      record
+          in
+            let
+              say =
+                \text ->
+                  app
+                    Basics.apR
+                    app
+                      write
+                      text
+                    app
+                      Task.onError
+                      Basics.never
+            in
+              let
+                caught =
+                  \task ->
+                    app
+                      Basics.apR
+                      app
+                        Basics.apR
+                        app
+                          Basics.apR
+                          task
+                          app
+                            Task.map
+                            \$0 ->
+                              record
+                        app
+                          Task.onError
+                          \error ->
+                            app
+                              say
+                              app
+                                String.$i$Appendable$String$append
+                                "caught: "
+                                error
+                      app
+                        Task.onError
+                        Basics.never
+              in
+                let
+                  cancelled =
+                    app
+                      caught
+                      app
+                        fenced
+                        \gate ->
+                          app
+                            Task.parallel
+                            array
+                              app
+                                Task.bracket
+                                app
+                                  Task.succeed
+                                  record
+                                \$0 ->
+                                  app
+                                    Basics.apR
+                                    app
+                                      write
+                                      "released, first line"
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          write
+                                          "released, second line"
+                                \$0 ->
+                                  app
+                                    Basics.apR
+                                    app
+                                      Source.close
+                                      gate
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        blocked
+                              app
+                                Basics.apR
+                                app
+                                  opened
+                                  gate
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      Task.fail
+                                      "the sibling's error"
+                in
+                  let
+                    copied =
+                      let
+                        table =
+                          app
+                            Array.foldl
+                            \n, d ->
+                              app
+                                witapp
+                                  Dict.set
+                                  String.$i$Ord$String
+                                app
+                                  String.$i$Appendable$String$append
+                                  "k"
+                                  app
+                                    String.fromInt
+                                    n
+                                app
+                                  Basics.$i$Num$Int$mul
+                                  n
+                                  n
+                                d
+                            Dict.empty
+                            app
+                              Array.range
+                              1i32
+                              1000i32
+                      in
+                        let
+                          look =
+                            \key ->
+                              app
+                                Basics.apR
+                                app
+                                  witapp
+                                    Dict.get
+                                    String.$i$Ord$String
+                                  key
+                                  table
+                                app
+                                  Maybe.withDefault
+                                  -1i32
+                        in
+                          let
+                            work =
+                              \n ->
+                                app
+                                  Basics.apR
+                                  app
+                                    Task.succeed
+                                    record
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      record
+                                        .echo =
+                                          \x ->
+                                            app
+                                              Basics.$i$Num$Int$add
+                                              x
+                                              n
+                                        .found =
+                                          app
+                                            look
+                                            app
+                                              String.$i$Appendable$String$append
+                                              "k"
+                                              app
+                                                String.fromInt
+                                                n
+                                        .total =
+                                          app
+                                            Array.foldl
+                                            Basics.$i$Num$Int$add
+                                            0i32
+                                            app
+                                              Array.map
+                                              \k ->
+                                                app
+                                                  Basics.$i$Num$Int$mul
+                                                  k
+                                                  n
+                                              app
+                                                Array.range
+                                                1i32
+                                                1000i32
+                          in
+                            app
+                              caught
+                              app
+                                Basics.apR
+                                app
+                                  Task.parallel
+                                  app
+                                    Array.map
+                                    work
+                                    array
+                                      1i32
+                                      2i32
+                                      3i32
+                                      40i32
+                                app
+                                  Task.andThen
+                                  \answers ->
+                                    app
+                                      say
+                                      app
+                                        String.join
+                                        "; "
+                                        app
+                                          Array.map
+                                          \a ->
+                                            app
+                                              String.$i$Appendable$String$append
+                                              app
+                                                String.fromInt
+                                                access .total
+                                                  a
+                                              app
+                                                String.$i$Appendable$String$append
+                                                " "
+                                                app
+                                                  String.$i$Appendable$String$append
+                                                  app
+                                                    String.fromInt
+                                                    access .found
+                                                      a
+                                                  app
+                                                    String.$i$Appendable$String$append
+                                                    " "
+                                                    app
+                                                      String.fromInt
+                                                      app
+                                                        access .echo
+                                                          a
+                                                        100i32
+                                          answers
+                  in
+                    let
+                      empty =
+                        app
+                          Basics.apR
+                          app
+                            Task.parallel
+                            array
+                          app
+                            Task.andThen
+                            \results ->
+                              app
+                                say
+                                app
+                                  String.$i$Appendable$String$append
+                                  "[] answers "
+                                  app
+                                    String.$i$Appendable$String$append
+                                    app
+                                      String.fromInt
+                                      app
+                                        Array.length
+                                        results
+                                    " results"
+                    in
+                      let
+                        nested =
+                          app
+                            caught
+                            app
+                              fenced
+                              \gate ->
+                                app
+                                  Task.parallel
+                                  array
+                                    app
+                                      held
+                                      "outer"
+                                      app
+                                        Basics.apR
+                                        app
+                                          Task.concurrent
+                                          array
+                                            app
+                                              held
+                                              "inner"
+                                              app
+                                                Basics.apR
+                                                app
+                                                  Source.close
+                                                  gate
+                                                app
+                                                  Task.andThen
+                                                  \$0 ->
+                                                    blocked
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            record
+                                    app
+                                      Basics.apR
+                                      app
+                                        opened
+                                        gate
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            Task.fail
+                                            "from the top"
+                      in
+                        let
+                          ordered =
+                            app
+                              caught
+                              app
+                                Basics.apR
+                                app
+                                  fenced
+                                  \gate ->
+                                    app
+                                      Task.parallel
+                                      array
+                                        app
+                                          Basics.apR
+                                          app
+                                            opened
+                                            gate
+                                          app
+                                            Task.map
+                                            \$0 ->
+                                              "first"
+                                        app
+                                          Task.succeed
+                                          "second"
+                                        app
+                                          Basics.apR
+                                          app
+                                            Source.close
+                                            gate
+                                          app
+                                            Task.map
+                                            \$0 ->
+                                              "third"
+                                app
+                                  Task.andThen
+                                  \names ->
+                                    app
+                                      say
+                                      app
+                                        String.join
+                                        ", "
+                                        names
+                        in
+                          let
+                            raced =
+                              app
+                                caught
+                                app
+                                  fenced
+                                  \gate ->
+                                    app
+                                      Task.race
+                                      app
+                                        Basics.apR
+                                        app
+                                          Task.parallel
+                                          array
+                                            app
+                                              held
+                                              "the raced child"
+                                              app
+                                                Basics.apR
+                                                app
+                                                  Source.close
+                                                  gate
+                                                app
+                                                  Task.andThen
+                                                  \$0 ->
+                                                    blocked
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            record
+                                      array
+                                        app
+                                          Basics.apR
+                                          app
+                                            opened
+                                            gate
+                                          app
+                                            Task.andThen
+                                            \$0 ->
+                                              app
+                                                Task.fail
+                                                "the race's deadline"
+                          in
+                            let
+                              section =
+                                \name, task ->
+                                  app
+                                    Basics.apR
+                                    app
+                                      write
+                                      app
+                                        String.$i$Appendable$String$append
+                                        "-- "
+                                        name
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        task
+                            in
+                              app
+                                Basics.apR
+                                app
+                                  Basics.apR
+                                  app
+                                    Basics.apR
+                                    app
+                                      Basics.apR
+                                      app
+                                        Basics.apR
+                                        app
+                                          section
+                                          "empty"
+                                          empty
+                                        app
+                                          Task.andThen
+                                          \$0 ->
+                                            app
+                                              section
+                                              "argument order"
+                                              ordered
+                                      app
+                                        Task.andThen
+                                        \$0 ->
+                                          app
+                                            section
+                                            "captures and answers"
+                                            copied
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        app
+                                          section
+                                          "cancelled sibling"
+                                          cancelled
+                                  app
+                                    Task.andThen
+                                    \$0 ->
+                                      app
+                                        section
+                                        "nested scope"
+                                        nested
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      section
+                                      "raced"
+                                      raced
+

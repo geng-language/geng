@@ -39,7 +39,7 @@ row(Name, Expected, Fun) ->
 
 %% A row whose answer is a time or a rate, which is measured and not asserted.
 measured(Name, Fun) ->
-    io:format("     ~s: ~p~n", [Name, (catch Fun())]).
+    io:format("     ~s: ~w~n", [Name, (catch Fun())]).
 
 %% ---- helpers ------------------------------------------------------------------
 
@@ -300,6 +300,95 @@ scope_rows() ->
                                   task_succeed(2)))
         end).
 
+%% ---- D373 · `Task.parallel` (corpus: task-parallel) ---------------------------
+%%
+%% `concurrent`'s contract, row for row, with each child a scheduler in an
+%% Erlang process of its own. The rows are `scope_rows`' with `parallel` in
+%% `task_concurrent`'s place, and one more that says where the children ran.
+
+parallel_rows() ->
+    L = logger(),
+    Par = fun geng_rt:parallel/1,
+
+    row("parallel of nothing", {ok, []}, fun() -> run(Par([])) end),
+
+    %% Argument order, whatever order the children finish in.
+    row("parallel answers in argument order, not finishing order",
+        {ok, [1, 2, 3]},
+        fun() ->
+            run(Par([then(sleep(30), task_succeed(1)),
+                     task_succeed(2),
+                     then(sleep(10), task_succeed(3))]))
+        end),
+
+    %% Each child is a process of its own and none of them is the scheduler's:
+    %% the one thing that tells `parallel` from `concurrent`, and only because
+    %% an Erlang implementation can ask `self()`.
+    row("parallel: every child runs in a process of its own",
+        {3, false},
+        fun() ->
+            Me = geng_rt:binding(fun(A) -> A(task_succeed(self())), none end),
+            {ok, Pids} = run(Par([Me, Me, Me])),
+            {length(lists:usort(Pids)), lists:member(self(), Pids)}
+        end),
+
+    %% concurrent-cancel-waits: the failing child cancels its siblings, and
+    %% their releases, which run in their own processes, have finished before
+    %% the scope answers.
+    row("parallel, one child fails: the siblings release before it answers",
+        {{error, boom}, [{released, a}, {released, b}, {scope_answered, boom}]},
+        fun() ->
+            R = run(task_on_error(fun(E) -> then(log_task(L, {scope_answered, E}), task_fail(E)) end,
+                                 Par([hold(L, a),
+                                      then(sleep(10), task_fail(boom)),
+                                      hold(L, b)]))),
+            {R, log_read(3)}
+        end),
+
+    %% bracket-nested: a race cancels a parallel, whose children release
+    %% before the race answers, innermost first within each child.
+    row("race cancels a parallel of two brackets: innermost first",
+        {{error, timeout},
+         [{released, {inner, 1}}, {released, {outer, 1}},
+          {released, {inner, 2}}, {released, {outer, 2}},
+          race_answered]},
+        fun() ->
+            Nest = fun(N) ->
+                task_bracket(task_succeed({outer, N}),
+                             fun(X) -> log_task(L, {released, X}) end,
+                             fun(_) -> hold(L, {inner, N}) end)
+            end,
+            R = run(task_on_error(fun(E) -> then(log_task(L, race_answered), task_fail(E)) end,
+                                 race([Par([Nest(1), Nest(2)]),
+                                       then(sleep(20), task_fail(timeout))]))),
+            {R, log_read(5)}
+        end),
+
+    %% A child's own `concurrent` runs in the child's scheduler, and its
+    %% failure is the child's.
+    row("parallel of concurrents: each child is a whole tree",
+        {ok, [[1, 2], [3, 4]]},
+        fun() ->
+            run(Par([task_concurrent([task_succeed(1), task_succeed(2)]),
+                     task_concurrent([then(sleep(5), task_succeed(3)), task_succeed(4)])]))
+        end),
+
+    %% Nothing is left behind: every child process has exited once the scope
+    %% has answered, on success and on failure.
+    row("parallel leaves no process behind, on success or failure",
+        {0, 0},
+        fun() ->
+            Me = geng_rt:binding(fun(A) -> A(task_succeed(self())), none end),
+            {ok, P1} = run(Par([Me, Me])),
+            Before = self(),
+            Spy = geng_rt:binding(fun(A) -> Before ! {spy, self()}, A(task_succeed(ok)), none end),
+            {error, boom} = run(Par([then(Spy, sleep(1000)), then(sleep(5), task_fail(boom))])),
+            P2 = receive {spy, P} -> [P] after 1000 -> [] end,
+            timer:sleep(20),
+            {length([P || P <- P1, is_process_alive(P)]),
+             length([P || P <- P2, is_process_alive(P)])}
+        end).
+
 %% ---- D283 · task_spawn and task_kill ------------------------------------------
 
 process_rows() ->
@@ -468,6 +557,26 @@ cost_rows() ->
                  K = length(L),
                  round(T / K * 100) / 100
              end),
+    %% D373's cost and D373's point, in one pair of numbers: what a child
+    %% costs, and what four CPU-bound children cost each way.
+    measured("parallel of 1,000 trivial children, us per child",
+             fun() ->
+                 K = 1000,
+                 {T, {ok, L}} = timer:tc(fun() ->
+                     run(geng_rt:parallel([task_succeed(I) || I <- lists:seq(1, K)]))
+                 end),
+                 K = length(L),
+                 round(T / K * 100) / 100
+             end),
+    measured("four CPU-bound children, {ms concurrent, ms parallel, schedulers}",
+             fun() ->
+                 Spin = fun() ->
+                     geng_rt:binding(fun(A) -> A(task_succeed(spin(30000000, 0))), none end)
+                 end,
+                 {Tc, {ok, _}} = timer:tc(fun() -> run(task_concurrent([Spin() || _ <- [1, 2, 3, 4]])) end),
+                 {Tp, {ok, _}} = timer:tc(fun() -> run(geng_rt:parallel([Spin() || _ <- [1, 2, 3, 4]])) end),
+                 {Tc div 1000, Tp div 1000, erlang:system_info(schedulers_online)}
+             end),
     measured("map2 of two succeeds, us per call",
              fun() ->
                  M = 10000,
@@ -477,6 +586,9 @@ cost_rows() ->
                  end),
                  round(T / M * 100) / 100
              end).
+
+spin(0, Acc) -> Acc;
+spin(N, Acc) -> spin(N - 1, (Acc * 31 + N) band 16#FFFFFF).
 
 %% A chain of N andThen steps, as `Task.sequence` of N succeeds would build.
 steps(N) -> steps(N, task_succeed(0)).
@@ -492,6 +604,7 @@ main() ->
     process_flag(trap_exit, true),
     source_rows(),
     scope_rows(),
+    parallel_rows(),
     process_rows(),
     main_rows(),
     exit_rows(),

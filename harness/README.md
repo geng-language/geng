@@ -390,9 +390,10 @@ backends get wrong, which is `accept/prim-coverage`'s job through `run.py`.
 
 The rules alone are 9 s and have no compiler in them. `run.py`'s `geng-beam`
 target runs the corpus; these keep the half of the runtime no corpus program
-reaches — `Task.parallel`'s remote scheduler, a `gen_server` whose callback is
-Geng, a foreign process crashing inside a scope — and the arithmetic edges no
-corpus program happens to land on.
+reaches — a `gen_server` whose callback is Geng, a foreign process crashing
+inside a scope — and the arithmetic edges no corpus program happens to land on.
+`Task.parallel`'s remote scheduler was the first of that half to get a corpus
+program, `accept/task-parallel` (`m2-beam.md` §BM29), and keeps its rows.
 
 **The link agrees with the compiler's.** `Geng.Beam.Link` is
 `Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
@@ -737,6 +738,7 @@ The vocabulary so far:
 | `char-fromcode-maybe` | `Char.fromCode : Int -> Maybe Char` — C8's signature, so a surrogate or an out-of-range number can be refused | `accept/char-fromcode-invalid` | `geng-*` since 2026-09-12 (`m1b-str.md` §T12); the first feature here to go from "none yet" to a target |
 | `task-bracket` | `Task.bracket` and `Task.finally` in `core`, releasing on success, failure and cancellation (D57), and a `Task.concurrent` that waits for what it cancelled (D107) | `accept/bracket-release-on-failure`, `accept/bracket-nested`, `accept/concurrent-cancel-waits` | `geng-*` |
 | `task-race` | `Task.race` in `core` — the first task to settle, and a signature that has no empty case (D109, D110) | `accept/task-race` | `geng-*` |
+| `task-parallel` | `Task.parallel` in `core` — `concurrent`'s contract with each child in a scheduler of its own on the BEAM (D373, D398) | `accept/task-parallel` | `geng-*` |
 | `classes` | D124's `class Eq` and the `@derive` that fills it in — stock has neither the class nor a parser for the attribute | thirty, the class suite and everything built on it | `geng-*` |
 | `inspect` | the `Inspect` module and its default import (§G43), which is a second thing again: a case may need classes without needing a class stock has no module for | eight: `accept/inspect-*` and `reject/debug-tostring-removed` | `geng-*` |
 | `sized-numeric-types` | D2's `Int64`, `UInt32`, `UInt64` and `Float32` and the four modules beside them (`m1b-int.md` §I13), and since D348 D342's `Int8`, `UInt8`, `Int16` and `UInt16` too, which are the same fact about stock and are held by every target that holds D2's (`m1b-narrow-int.md` §NI6 question 4) — stock has no such types, so a case naming one does not compile there at all and a divergence record would have nothing to record | twenty-five, counted 2026-09-15: `accept/sized-integer-widths`, `accept/float-bits`, `accept/bytes-widths` and the rest of D2's, Ryu's and the `Bytes` cases | `geng-*` |
