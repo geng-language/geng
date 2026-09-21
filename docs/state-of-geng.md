@@ -710,19 +710,22 @@ is already built.
 What it costs:
 
 - **Speed.** A platform libm is hand-tuned, often in assembly. `arithmetic.md`
-  A9 **estimates** 2–5× slower; it has not been measured. Code that calls `sin`
+  A9 estimated 2–5× slower. **Measured on a prototype of `log`, it is 12.7× on
+  JavaScript and 40× on the BEAM** (`m2-fdlibm.md` §FD3). Code that calls `sin`
   in a hot loop — graphics, physics, signal processing — will notice. Ordinary
   application code will not.
-- **A risk to measure when it lands.** fdlibm reads a float's high 32 bits on
+- **Why it is more than the estimate.** fdlibm reads a float's high 32 bits on
   most calls, and `Math.toBits` returns a `UInt64`, which is a `BigInt` on JS
-  (D74). Ryu has the same shape and is measured at about 40× `Number::toString`
-  (`warts.md` §1.1), so JS may well pay more than the estimate unless its
-  backend reads those bits some cheaper way.
+  (D74). That is half of JavaScript's cost, and a primitive that reads the word
+  directly would bring it to 5.8×. On the BEAM, every float operation Geng emits
+  is a function call wrapped in a `try`, because Erlang cannot hold an infinity
+  (A1), and fdlibm does about thirty of them per call.
 - **No escape hatch.** A backend may not substitute the platform's `sin`,
   because the corpus *can* tell the difference. Offering a fast `Math` beside a
   strict one is what Java did and later undid (A9).
 
-**Not built yet:** `Math.sin` in the fork still calls V8's, and fdlibm is
+**Not built yet:** `Math.sin` in the fork still calls V8's. The survey is
+written (`m2-fdlibm.md`) and waits on its questions. fdlibm is
 allowed to run beside M2 — which makes it a precondition for deleting the
 kernel splicer (`m1b-extern.md` §H18).
 

@@ -1,0 +1,300 @@
+# fdlibm in Geng: A9's port
+
+Status: **survey written 2026-09-20; nothing built.** §FD1–§FD6 are the survey
+and are left as written; §FD7 is what the work waits on and §FD8 is the order.
+What happens when the code lands goes below them.
+
+`arithmetic.md` A9 decided that `sin`, `pow` and the other
+transcendentals are written once, in Geng, as a port of fdlibm, so that they
+give the same bits on every backend. `m2-beam.md` §BM20.3 puts it fifth on the
+BEAM's list, and it is the whole of `warts.md` X4: `float-transcendentals`
+and `float32-single-precision` are the only accept cases the BEAM does not
+run. This document is the survey that runs before the port. It measured
+A9's premises, and one of them does not survive: **the cost is 12× the host on
+JavaScript and 40× on the BEAM, not 2–5×** (§FD3).
+
+Governing decisions: **A9** (the port, and no host substitute), **A8** (`Float32`
+is a rounding after every operation, so its `pow` is a narrowing of `Float`'s),
+**A1** (a `Float` can be non-finite, which on the BEAM is three atoms), **D29**
+(fdlibm and Ryu in Geng), **C13** (the primitive table), **D155** (`Math.toBits`
+and `Math.fromBits`, which A9 asked for), **D328**/**D340** (the precedent for a
+host row beside a Geng body), **D347** (why the transcendentals left
+`prim-coverage` for a case of their own).
+
+**What the deliverable is.** Ten functions that give the same bits on every
+backend: `Math`'s `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` and the
+`log` and `log10` under `logBase`, and `Float`'s `^`. When the port lands, the
+kernel's `Math.js` and `Basics.js`'s `pow` are deleted, and the BEAM runs every
+accept case.
+
+`bench/fdlibm` holds every number here and every script that produced it. Its
+`README.md` says how to rerun them.
+
+---
+
+## FD1 · What is true today
+
+Nine names are kernel JavaScript in `core/src/Gren/Kernel/Math.js`, all nine
+one-line aliases of the host (`var _Math_sin = Math.sin`), and `Basics.js` has
+`pow` as `F2(Math.pow)`. `Math.geng` and `Basics.geng` reach them as
+`Gren.Kernel.Math.sin` and `Gren.Kernel.Basics.pow`. `Float32`'s `^` is
+`narrowToFloat32 (powFloat (widenFloat32 a) (widenFloat32 b))`, so it rides on
+the same kernel call.
+
+The BEAM backend refuses all ten by name. `Geng.Beam.Emit.globalCall` errors
+on a `kernel` home, and a build that reaches one stops with
+
+```
+core:Math.logBase: the kernel module Math, which a BEAM program has none of
+(`ffi.md` F7; A9 and `warts.md` X4 are the port)
+```
+
+which `bench/fdlibm/beam` ran into on its first build. `float-transcendentals`
+asserts values at inputs every libm agrees on (`sin 0`, `atan2 1 1`), as its
+docstring says, so a runtime's last bits cannot show up in it.
+
+## FD2 · Every runtime against fdlibm, measured
+
+`bench/fdlibm/runtimes.sh`. The same 20,027 doubles (27 edges, then seeded
+draws from six families: `[-1, 1]`, `[-10, 10]`, `[-1e6, 1e6]`, `[0, 2]`,
+magnitudes from `1e-300` to `1e300`, and random bit patterns), and 20,729
+pairs for the two binary functions. Each value is given as a hex bit pattern.
+The same inputs go to fdlibm 5.3 built from netlib's C, to JDK 21's
+`StrictMath`, to V8's `Math` on node 22 and to OTP 27's `math`:
+
+| function | inputs | C ≠ StrictMath | V8 ≠ fdlibm | max ulp | Erlang answers | Erlang ≠ fdlibm | max ulp | Erlang raises |
+|---|---|---|---|---|---|---|---|---|
+| `sin` | 20027 | 0 | 0 (0.00%) | 0 | 20024 | 548 (2.74%) | 1 | 0 |
+| `cos` | 20027 | 0 | 0 (0.00%) | 0 | 20024 | 579 (2.89%) | 1 | 0 |
+| `tan` | 20027 | 0 | 0 (0.00%) | 0 | 20024 | 618 (3.09%) | 1 | 0 |
+| `atan` | 20027 | 0 | 0 (0.00%) | 0 | 20024 | 500 (2.50%) | 1 | 0 |
+| `asin` | 20027 | 0 | 0 (0.00%) | 0 | 8828 | 328 (3.72%) | 1 | 11196 |
+| `acos` | 20027 | 0 | 0 (0.00%) | 0 | 8828 | 396 (4.49%) | 1 | 11196 |
+| `log` | 20027 | 0 | 0 (0.00%) | 0 | 10998 | 439 (3.99%) | 1 | 9026 |
+| `log10` | 20027 | 0 | 0 (0.00%) | 0 | 10998 | 230 (2.09%) | 2 | 9026 |
+| `pow` | 20729 | 0 | 668 (3.22%) | 1 | 17441 | 1507 (8.64%) | 1 | 3135 |
+| `atan2` | 20729 | 0 | 779 (3.76%) | 1 | 20576 | 3270 (15.89%) | 1 | 0 |
+
+A NaN counts as agreeing with a NaN whatever its sign, since the value is the
+question and the sign bit is §FD3's. "Erlang answers" leaves out the three
+non-finite inputs, which Erlang cannot bind (A1), and the inputs where `math`
+raises.
+
+Five things follow.
+
+1. **`StrictMath` is the oracle.** It agrees with the C on all 202,000 answers,
+   so a Geng port can be checked against Java without keeping a C build
+   around. The C is still the source, as `d2s.c` was Ryu's.
+2. **V8 already *is* fdlibm for eight of the ten**, bit for bit, on node 18 and
+   on node 22. The two it is not are `pow` (3.22%) and `atan2`, and every one of
+   `atan2`'s 779 differences has `x < 0`. The first rows are
+   `atan2 1.0 -5e-324`: fdlibm answers `1.5707963267948968` and V8
+   `1.5707963267948966`, one ulp nearer π/2. fdlibm is the less accurate of the
+   two there. A9 asks for determinism, not accuracy, and the port will
+   reproduce fdlibm's answer.
+3. **glibc (under Erlang's `math`) is not fdlibm** on 2–16% of inputs, by one
+   ulp, except `log10`, which is off by two in places. So A9's premise holds
+   where it matters. V8 and the BEAM disagree today, for all ten functions.
+4. **Erlang's `math` raises where Geng answers NaN.** `math:log(-1.0)`,
+   `math:asin(2.0)` and `math:pow(-2.0, 0.5)` raise `badarith`, and so does any
+   overflow. That is 11,196 of 20,027 inputs for `asin`. Substituting `math`
+   on the BEAM would therefore crash where JavaScript answers `nan`, not just
+   differ in the last bit. §BM20.3's refusal by name was the right call, and a
+   port is the only route to these cases.
+5. **The oracle's NaN has a sign.** fdlibm's `(x-x)/zero` is x86's default
+   NaN, `0xFFF8000000000000`, and `StrictMath` and V8 both keep it. §FD3's BEAM
+   row loses it, since `nan` is one atom. `inspect` prints `nan` either way, so
+   no corpus case can see this, but `Math.toBits` can (D170).
+
+## FD3 · A prototype, and what it costs
+
+`e_log.c`, 70 lines of C, transcribed into `bench/fdlibm/src/Fdlibm.geng`.
+fdlibm's words are read through `Math.toBits`, since that is all `core` has:
+
+```gren
+highWord x = UInt64.toIntWrap (Bitwise.shiftRightZfBy 32 (Math.toBits x))
+lowWord x = UInt64.toIntWrap (Math.toBits x)
+withHighWord hi x = Math.fromBits (Bitwise.or (Bitwise.shiftLeftBy 32 (UInt64.fromIntWrap hi)) (Bitwise.and (Math.toBits x) 0xFFFFFFFF))
+```
+
+**It is bit-identical to `StrictMath.log` on all 20,027 inputs**, on JavaScript
+and on the BEAM, subnormals and the three special cases included. On the BEAM
+9,025 NaNs differ in sign only, which is §FD2's item 5. The transcription
+needed nothing `core` lacks: `Int` is fdlibm's 32-bit `int` with its
+wrap-around, `shiftRightBy` is C's arithmetic shift on `int`, and the decimal
+constants read back as fdlibm's hex.
+
+What it costs. Each row is the best of seven runs of a million calls over
+`i / 7 + 0.001`, on node 22 and OTP 27:
+
+| | JavaScript | ratio | BEAM | ratio |
+|---|---|---|---|---|
+| the host's `log` | 4.9 ns | 1× | 12.7 ns | 1× |
+| the Geng `log`, as compiled | 61.8 ns | **12.7×** | 511 ns | **40.4×** |
+| the same, words by a word primitive | 28.0 ns | 5.8× | 314 ns | 24.8× |
+| `e_log.c` by hand in the host language | 25.9 ns | 5.3× | 95.8 ns | 7.6× |
+| the same, typed-array words | 23.9 ns | 4.9× | | |
+| `Math.toBits` alone | 12.1 ns | | | |
+
+The "word primitive" rows are the compiled program with `highWord`, `lowWord`
+and `withHighWord` patched to what a primitive would compile to: a `DataView`
+on JavaScript and binary syntax on the BEAM (`words.py`, `beam/words.py`).
+The hand-written rows are the floor, the same algorithm with no compiler in
+the way (`handjs.js`, `beam/hand_log.erl`). The table breaks down in three ways:
+
+- **Half of JavaScript's cost is the `BigInt`.** `Math.toBits` answers a
+  `UInt64` (D74), and `log` reads a word three times. Words by a primitive
+  take it from 61.8 ns to 28.0 ns. That is within 8% of the hand-written
+  floor, so **the compiled Geng adds almost nothing on JavaScript**. What is
+  left is fdlibm itself, 5× a host whose `Math.log` is the same algorithm
+  compiled from C++.
+- **On the BEAM the word primitive saves 40%** (511 to 314 ns), and what is
+  left is the emitted float arithmetic. The same algorithm by hand is 95.8 ns,
+  so the emitted code costs 3.3× the hand-written code with the same word
+  access. Every `Float` operation is a remote call into `core@Basics` and
+  another into `geng_prim`, which guards with `is_float/1` and wraps the
+  operation in a `try` (§BM19.6). `log`'s fast path is about thirty of them.
+  §BM19.6 measured A1's representation at the accepted ~2× on arithmetic;
+  code as float-dense as fdlibm pays more than that. The cost belongs to the
+  BEAM backend, and fdlibm only shows it.
+- **A9's "2–5×" was an estimate and it is wrong.** It is 12.7× and 40.4× as
+  things stand, and 5.8× and 24.8× with a word primitive. `state-of-geng.md`
+  guessed that JavaScript "may well pay more than the estimate", and that was
+  right for the reason it gave.
+
+## FD4 · Where the port can live: `Basics` imports nothing
+
+`Basics.geng`'s only import is its own kernel, and every other module in
+`core` imports `Basics`. Its `instance Num Float` defines `pow`, so **`Float`'s
+`^` has to be written inside `Basics`**: over `Basics`'s own `@prim`
+declarations, with no `Bitwise` and no `Math.toBits`, since both of those
+modules import `Basics`. That is `e_pow.c` (212 lines of C) with `s_scalbn.c`
+and the word accessors. There is precedent for `core` declaring one primitive
+in two places (`widenFloat32` in `Basics` and `Float32.toFloat`), and the raw
+shift primitives' precondition, a count in `[0, 32)`, holds for every shift
+fdlibm writes, since all of them are literals.
+
+The other nine have no such constraint. They can go in `Math`, or in a module
+that `Math` imports. That module cannot import `Math` in turn, so it would
+declare the word primitives itself, as `Basics` would.
+
+## FD5 · How much there is
+
+Non-comment lines of fdlibm 5.3's C, and how often each file reads a word
+(`__HI`/`__LO`) and writes one:
+
+| file | lines | reads | writes | for |
+|---|---|---|---|---|
+| `e_pow.c` | 212 | 19 | 10 | `pow` |
+| `s_scalbn.c` | 41 | 5 | 2 | `pow` |
+| `e_log.c` | 70 | 4 | 1 | `log`; **prototyped** (§FD3) |
+| `e_log10.c` | 40 | 4 | 1 | `log10` |
+| `s_atan.c` | 92 | 2 | 0 | `atan`, `atan2` |
+| `e_atan2.c` | 71 | 5 | 0 | `atan2` |
+| `e_asin.c` | 65 | 3 | 1 | `asin` |
+| `e_acos.c` | 66 | 3 | 1 | `acos` |
+| `s_sin.c`, `s_cos.c`, `s_tan.c` | 70 | 3 | 0 | the three entry points |
+| `k_sin.c`, `k_cos.c`, `k_tan.c` | 158 | 10 | 6 | their kernels on `[-π/4, π/4]` |
+| `e_rem_pio2.c` | 133 | 4 | 2 | reducing an argument by π/2 |
+| `k_rem_pio2.c` | 159 | 0 | 0 | the same for `|x| ≥ 2^20·π/2` |
+| **total** | **1,177** | | | |
+
+Most of it is straight-line arithmetic on `double` and `int`, like `e_log.c`.
+**`k_rem_pio2.c` is different in kind.** It is Payne–Hanek reduction, with
+four local arrays of 20, loops that write into them, a 66-entry table of
+24-bit chunks of 2/π that `e_rem_pio2.c` hands it, and a `goto recompute`. In Geng it becomes `Array` updates and
+recursion. Only arguments past about 1.6 million reach it, but §FD2's
+inputs include plenty of those, and A9 covers the whole domain. It is the
+piece to write last and test hardest.
+
+## FD6 · What the port changes that is already pinned
+
+Nothing the corpus or a ported suite pins moves on JavaScript, as far as a
+reading can tell. `core`'s `Test.Math` checks `sin`, `cos` and `logBase` at
+values every libm agrees on, and the rest within `0.01`.
+`float-transcendentals` is at agreed inputs by design (§FD1), and
+`pow-negative-exponent` is `Int`'s `^`. On JavaScript only `pow` and `atan2`
+answers can change at all (§FD2), and none of the pinned inputs is among the
+ones that differ. The gates will confirm this rather than this paragraph.
+
+What does move:
+
+- **The BEAM runs `float-transcendentals` and `float32-single-precision`.**
+  `beam.py`'s link half stops skipping them, `warts.md` X4 closes, and the BEAM
+  has no accept case left that it refuses.
+- **`Math.js` is deleted, and so is `Basics.js`'s `pow`.** With them goes
+  the reason `open-items.md` gives for the kernel splicer outliving M2
+  ("the kernel splicer waits on A9"). `Debug.js` remains, and it is
+  `warts.md` X21's.
+- **A program calling `sin` on JavaScript gets slower** by §FD3's factor. That
+  is A9's accepted cost, at the measured size and not the estimated one.
+
+## FD7 · Questions that block the work, each with a leaning
+
+**Q1 · Three word primitives?** `f64_high_word : Float -> Int`,
+`f64_low_word : Float -> Int` and `f64_from_words : Int -> Int -> Float`, as
+codes 180–182. fdlibm reads and writes words on nearly every call, and §FD3
+measured what that costs: going through `UInt64` is twice the time on
+JavaScript and 1.6× on the BEAM. Each backend's row is a few lines: a
+`DataView` or typed-array pair on JavaScript, as `f64_bits` already is (D155's
+§Y11.2), binary syntax on the BEAM, a union in C. Each non-finite atom needs a
+clause on the BEAM, as `f64_bits` has. The cost is C13's table, three rows of
+`prim-coverage`, and `wire.py`'s count. `fdlibm.h`'s own `__HI` and
+`__LO` are exactly this shape. **Leaning: yes.** Without them the port
+is twice as slow on JavaScript for a representation reason alone.
+
+**Q2 · A host row on JavaScript for the eight V8 agrees on?** This is the D340
+pattern: `Math.sin` an `@externPure` whose JavaScript row is the host's and
+whose Geng body is fdlibm, with a corpus case holding the host to the body.
+It would make those eight free on JavaScript, where §FD3 says they cost 12×
+(6× with Q1). **Leaning: no.** D340's host row rests on ECMA-262, which *specifies*
+`toExponential`'s digits, leaving the tie case open, and the case pins those
+ties. ECMA-262 calls `Math.sin` "implementation-approximated" and specifies
+nothing about it. V8 matching fdlibm is a measurement of one engine, made here
+over 20,000 inputs, and no contract backs it. A JavaScript program runs on
+engines this repository has not measured. A corpus case would sample the
+agreement, not guarantee it, and a disagreement would be a wrong bit in a
+user's program, not a failure the harness sees. This is also the fast-`Math`
+beside a strict one that A9 rejected by name. The cost of saying no is real,
+and it is the reason this is a question and not a step. It should be decided
+with §FD3's numbers in view, not A9's estimate.
+
+**Q3 · Only the ten?** fdlibm has `exp`, `sinh`, `hypot`, `cbrt`, `expm1` and
+more, and `Math` exposes none of them today. **Leaning: the ten.** Adding a
+function is an API change with its own case. Once the kernels and the
+reductions exist, each is a small port on top.
+
+**Q4 · Where the nine go.** In `Math.geng`, which is 550 lines, or in a module
+`Math` imports. **Leaning: an unexposed `Math.Fdlibm`**, as `String.Ryu` is to
+`String`, with fdlibm's names (`__ieee754_rem_pio2` → `remPio2`,
+`__kernel_sin` → `kernelSin`), so the two can be read side by side as §Y7's
+Ryu can. It declares its own word primitives (§FD4). `pow` and `scalbn` go
+in `Basics`, whatever this answer is.
+
+**Q5 · What pins it.** The 20,000-input sweep is too big to be an
+`expected.txt`. **Leaning:** a corpus case, `accept/float-fdlibm`, with a few
+hundred inputs per function, chosen by `gcov` over the C so that every branch
+of every file is taken at least once, including `k_rem_pio2.c`'s. Each input
+is given by its bits and each expected value is printed from `StrictMath` by a
+generator kept in `bench/fdlibm`, as `float-shortest-digits`' ties are. The
+full sweep stays a bench script that is run when the port changes, not a gate.
+`float-transcendentals` keeps its rows and gets a new docstring.
+
+## FD8 · The order, if Q1 and Q4 are answered as leaned
+
+1. **The word primitives**, in C13, both backends and `prim-coverage`, with the
+   round trip `f64_from_words (f64_high_word x) (f64_low_word x) == x` as the
+   first test, NaN payloads included on JavaScript.
+2. **`Math.Fdlibm`'s `log` and `log10`**, from §FD3's prototype, with `Math`
+   calling them and `Math.js` losing two lines. That is the pipeline end to end
+   on the simplest file, and `logBase` stops being a kernel call.
+3. **`atan`, `atan2`, `asin`, `acos`**, which need nothing new.
+4. **`sin`, `cos`, `tan`**: the three kernels, `e_rem_pio2.c`, and
+   `k_rem_pio2.c` last. `Math.js` is deleted.
+5. **`pow` in `Basics`**, with `scalbn`. `Basics.js`'s `pow` is deleted.
+6. **Q5's case**, whose inputs cover every branch, and `beam.py`'s link half
+   holding the two cases it skips today. Then the costs of §FD3 again, for all
+   ten functions and not just `log`, written below this line.
+
+Steps 2–5 each end with `bench/fdlibm/runtimes.sh`'s sweep against the port,
+and each is a checkpoint.

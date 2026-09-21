@@ -416,6 +416,15 @@ Cost, accepted: transcendentals run roughly 2–5× slower than native libm, and
 fdlibm's argument reduction is subtle. It is mechanical, heavily referenced, and
 testable against published vectors.
 
+***Measured 2026-09-20, and the estimate is wrong*** (`m2-fdlibm.md` §FD3).
+`e_log.c` in Geng is 12.7× the host on JavaScript and 40.4× on the BEAM: 5.8×
+and 24.8× with its words read by a primitive rather than through `Math.toBits`'s
+`UInt64`, and 5.3× and 7.6× written by hand in each host language. The
+determinism premise holds. V8 agrees with fdlibm bit for bit on eight of the
+ten functions and glibc disagrees on 2–16% of inputs (§FD2), so the two
+runtimes disagree today. Whether the cost is still accepted at these sizes is
+§FD7's Q2.
+
 Rejected: platform libm with a 1-ulp tolerance in the harness (a permanent hole
 in "every backend audits every other," and identical source giving different
 answers per target breaks simulation, hashing and float-keyed data); shipping

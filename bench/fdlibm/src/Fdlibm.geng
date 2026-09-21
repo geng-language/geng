@@ -1,0 +1,152 @@
+module Fdlibm exposing (log)
+
+{-| `m2-fdlibm.md` §FD3's prototype: `e_log.c` transcribed, to be held to
+`StrictMath.log` and timed against the host. Not `core`'s code.
+-}
+
+import Bitwise
+import Math
+import UInt64
+
+
+highWord : Float -> Int
+highWord x =
+    UInt64.toIntWrap (Bitwise.shiftRightZfBy 32 (Math.toBits x))
+
+
+lowWord : Float -> Int
+lowWord x =
+    UInt64.toIntWrap (Math.toBits x)
+
+
+withHighWord : Int -> Float -> Float
+withHighWord hi x =
+    Math.fromBits
+        (Bitwise.or
+            (Bitwise.shiftLeftBy 32 (UInt64.fromIntWrap hi))
+            (Bitwise.and (Math.toBits x) 0xFFFFFFFF)
+        )
+
+
+ln2Hi : Float
+ln2Hi =
+    6.93147180369123816490e-01
+
+
+ln2Lo : Float
+ln2Lo =
+    1.90821492927058770002e-10
+
+
+two54 : Float
+two54 =
+    1.80143985094819840000e+16
+
+
+log : Float -> Float
+log x0 =
+    let
+        hx0 =
+            highWord x0
+    in
+    if hx0 < 0x00100000 then
+        if Bitwise.or (Bitwise.and hx0 0x7FFFFFFF) (lowWord x0) == 0 then
+            -two54 / 0.0
+
+        else if hx0 < 0 then
+            (x0 - x0) / 0.0
+
+        else
+            let
+                x =
+                    x0 * two54
+            in
+            logNormal (highWord x) x -54
+
+    else
+        logNormal hx0 x0 0
+
+
+logNormal : Int -> Float -> Int -> Float
+logNormal hx0 x0 k0 =
+    if hx0 >= 0x7FF00000 then
+        x0 + x0
+
+    else
+        let
+            hx =
+                Bitwise.and hx0 0x000FFFFF
+
+            i =
+                Bitwise.and (hx + 0x95F64) 0x00100000
+
+            x =
+                withHighWord (Bitwise.or hx (Bitwise.xor i 0x3FF00000)) x0
+
+            k =
+                k0 + (Bitwise.shiftRightBy 20 hx0 - 1023) + Bitwise.shiftRightBy 20 i
+
+            f =
+                x - 1.0
+
+            dk =
+                toFloat k
+        in
+        if Bitwise.and 0x000FFFFF (2 + hx) < 3 then
+            if f == 0.0 then
+                if k == 0 then
+                    0.0
+
+                else
+                    dk * ln2Hi + dk * ln2Lo
+
+            else
+                let
+                    r =
+                        f * f * (0.5 - 0.33333333333333333 * f)
+                in
+                if k == 0 then
+                    f - r
+
+                else
+                    dk * ln2Hi - ((r - dk * ln2Lo) - f)
+
+        else
+            let
+                s =
+                    f / (2.0 + f)
+
+                z =
+                    s * s
+
+                w =
+                    z * z
+
+                t1 =
+                    w * (3.999999999940941908e-01 + w * (2.222219843214978396e-01 + w * 1.531383769920937332e-01))
+
+                t2 =
+                    z * (6.666666666666735130e-01 + w * (2.857142874366239149e-01 + w * (1.818357216161805012e-01 + w * 1.479819860511658591e-01)))
+
+                r =
+                    t2 + t1
+
+                ij =
+                    Bitwise.or (hx - 0x6147A) (0x6B851 - hx)
+            in
+            if ij > 0 then
+                let
+                    hfsq =
+                        0.5 * f * f
+                in
+                if k == 0 then
+                    f - (hfsq - s * (hfsq + r))
+
+                else
+                    dk * ln2Hi - ((hfsq - (s * (hfsq + r) + dk * ln2Lo)) - f)
+
+            else if k == 0 then
+                f - s * (f - r)
+
+            else
+                dk * ln2Hi - ((s * (f - r) - dk * ln2Lo) - f)

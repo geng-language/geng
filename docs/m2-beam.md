@@ -2279,7 +2279,11 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    `warts.md` X4 now says so in those words. Until then the refusal is by name
    — `globalCall` errors on a `kernel` home — rather than a substitution of
    Erlang's `math`, so the harness reports what is missing instead of a
-   divergence in the last bits.
+   divergence in the last bits. **Surveyed 2026-09-20 — `m2-fdlibm.md`.**
+   `math` would not have served even as a stopgap: it raises `badarith` where
+   Geng answers `nan` (§FD2). A Geng `log` runs 40.4× `math:log` as
+   compiled, and 7.6× written by hand. The difference is the emitted float
+   arithmetic, one `try` and two remote calls an operation (§FD3).
 6. **Move the `erlang` pin past `erlang/otp#10077`** (§BM19.7). A toolchain
    bump every gate runs on, worth doing on purpose with the twelve gates around
    it rather than inside a group.

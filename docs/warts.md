@@ -106,6 +106,9 @@ The same `BigInt` cost will land on fdlibm when it is ported (A9). fdlibm reads
 a float's high bits on most calls through `Math.toBits`, which answers a
 `UInt64`. A9 **estimates** 2–5× for fdlibm against libm; nothing has measured
 what `BigInt` adds on JS.
+*Measured 2026-09-20 (`m2-fdlibm.md` §FD3): half. A Geng `log` is 61.8 ns
+through `Math.toBits` and 28.0 ns with its words through a `DataView`, against
+the host's 4.9 ns.*
 
 ### 1.2 · `Int64` and `UInt64`
 
@@ -496,6 +499,9 @@ in the last bits. They are the same two `harness/beam.py`'s link half skips
 (their emitted link names a kernel module), and they are the only two cases in
 the whole accept corpus the BEAM does not run. A9 is now a named,
 two-case debt rather than an unbounded one.
+
+*Surveyed 2026-09-20 (`m2-fdlibm.md`).* The cost is measured on one function,
+`log`: 12.7× the host on JavaScript and 40.4× on the BEAM, not 2–5× (§FD3).
 
 **X5 · The scheduler is emitted JavaScript, and its guarantees are the
 specification.** `Task` and `Process` are Geng over `task_`. The scheduler,

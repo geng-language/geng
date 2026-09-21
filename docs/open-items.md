@@ -4289,6 +4289,12 @@ referenced rather than repeated.
       same two `harness/beam.py`'s link half skips. Every other case in the
       corpus runs there. So A9 is no longer "a hole the moment a second backend
       exists"; it is two named cases and nothing else.*
+      *Surveyed 2026-09-20 (`m2-fdlibm.md`). A Geng `e_log.c` is bit-identical
+      to `StrictMath` on 20,027 inputs on both backends, and costs 12.7× the
+      host on JavaScript and 40.4× on the BEAM, where A9 estimated 2–5×
+      (§FD3). `pow` has to be written inside `Basics`, which imports nothing
+      (§FD4). §FD7 has five questions with leanings, word primitives first,
+      and §FD8 the order.*
 - [ ] **Four kernel names that no step of item 3 or item 4 owns**
       (`m1b-extern.md` §H18.3). `Utils.js` needs an `Ord` primitive at `Int`,
       `Float`, `Bool` and `Char` — its `_Utils_compare` is the one genuine

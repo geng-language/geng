@@ -1,0 +1,20 @@
+module Bench exposing (main)
+
+{-| Links `Fdlibm.log` and `Math.logBase` so `export.sh` can lift them out. -}
+
+import Fdlibm
+import Math
+import Node
+import Stream
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Node.getEnvironment
+        |> Task.andThen
+            (\env ->
+                Stream.writeLineAsBytes (String.fromFloat (Fdlibm.log 1.5 + Math.logBase 10 1.5)) env.stdout
+                    |> Task.map (\_ -> {})
+                    |> Task.onError (\_ -> Task.succeed {})
+            )
