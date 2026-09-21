@@ -5042,13 +5042,23 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       rather than compiled wrongly. Lambda-lifting the group into module-level
       functions is what would make the first work; nothing in the corpus has
       asked.
-- [ ] **The 179 primitives, by group** (§BM17.8 commit 5): `IntOp` 59,
+- [x] **The 179 primitives, by group** (§BM17.8 commit 5): `IntOp` 59,
       `FloatOp` 28, `ConvOp` 31, `StrOp` 20, `BytesOp` 12, `ArrOp` 7,
-      `TransientOp` 7, `TaskOp` 14, `DebugLog` 1. Thirteen are implemented
-      (§BM19.4) and the corpus names the 151 the remaining 105 accept cases
-      want. A commit per group, in `geng_prim.erl` with its rows and in
+      `TransientOp` 7, `TaskOp` 14, `DebugLog` 1. Thirteen were implemented at
+      §BM19.4, and the corpus named the 151 the remaining 105 accept cases
+      wanted. A commit per group, in `geng_prim.erl` with its rows and in
       `Geng.Beam.Prim`'s `implemented` list, measured by the corpus: a case
       stops being a measured skip and starts passing, with no list to edit.
+      *Built 2026-09-20 over six commits (`m2-beam.md` §BM19.5–§BM19.10).
+      **All 171 live primitives are implemented** — `task_finally` is retired
+      by D282 and seven more codes keep no type — and the corpus went from 3
+      passing to 151 pass, 2 diverges and 33 skip with nothing failing. The
+      gate grew a second half on the way: `harness/beam-prim-diff` runs every
+      primitive at every combination of a list of edge values against the
+      JavaScript the JS backend emits for the same one, which is 38,252 rows
+      over 142 primitives and is the half of the claim nobody can read by
+      hand. `beam.py` holds 164 of the names to the exact codes the compiler
+      gave them.*
 - [x] **`geng make` drives a BEAM build**, with the front end — which is Geng
       — reading the stage directory the Haskell driver wrote.
       *Built 2026-09-20 (`m2-beam.md` §BM23). `backendFor Target.Beam` did not
