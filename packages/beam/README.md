@@ -25,6 +25,13 @@ would be a rule the corpus does not state. It reads and writes nothing, which
 is what keeps this package's `runtime = "any"` honest; the file system is the
 caller's, about 25 lines in each.
 
+`Geng.Beam.Runtime` is generated: the `runtime/` Erlang below, minus the
+gate's `*_rules`, and `build/geng_escript.erl`, as string literals a build
+writes out for `erlc` and `escript`. The runtime is the backend's, the way the
+JS kernel is the JS backend's, so the compiler carries it rather than looking
+for it on disk (D389, `m2-beam.md` §BM24.1). `./harness/beam.py --embed`
+rewrites it and a plain run of that gate holds it to the files.
+
 ## `runtime/`
 
 The Erlang every program the backend emits will call. It is an ordinary module
@@ -43,7 +50,10 @@ loaded once.
 | `geng_core_ext_rules.erl` | `core`'s ten `erlang` extern rows held to D387's calling convention. The implementations are in the `core` checkout, at `src/Ext/geng_core_*.erl`, where `ffi.md` F1 puts them; an extern never names the runtime, which is what makes them testable with no compiler |
 
 `./harness/beam.py` compiles them, and `core`'s `src/Ext/*.erl` beside them,
-with `erlc +warnings_as_errors`, and runs the rules. Erlang is this
+with `erlc +warnings_as_errors`, and runs the rules. A *build* does not come
+through there: `geng make` writes out the three it carries and finds each
+package's `src/Ext/*.erl` at that package's own path, which is where `ffi.md`
+F1 puts an extern's implementation. Erlang is this
 repository's own devbox (`erlang@27`).
 
 A `*_rules` module is the gate's and no program calls one, which is why

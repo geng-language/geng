@@ -5065,13 +5065,30 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       no backend, not because of the gate the case is about; the case pins its
       own `js` target now and `reject/extern-target-gating-beam` holds F8's own
       direction, which the corpus could not state before.*
-- [ ] **`geng make` finishes the artifact**: `erlc` and D384's escript from
-      inside the build, which wants the runtime Erlang and `geng_escript.erl`
-      carried the way a backend carries its kernel, and the toolchain paths —
-      `erlc` and `escript` found on `PATH` with an override, since a compiler
-      that only builds where they are on the path has an undocumented
-      dependency. `geng run` on a `beam` project waits for it: there is nothing
-      to run until there is an artifact.
+- [x] **`geng make` finishes the artifact**: `erlc` and D384's escript from
+      inside the build.
+      *Built 2026-09-20 (`m2-beam.md` §BM24). D389: the runtime and the escript
+      writer are carried in the compiler, in a generated `Geng.Beam.Runtime`
+      that `./harness/beam.py --embed` writes and the gate holds to the four
+      `.erl` beside it, because the runtime is the backend's the way the JS
+      kernel is the JS backend's; a package's `src/Ext/*.erl` is not carried
+      and is found at that package's own path, which is the same split the JS
+      backend has. D390: `--erlc=`/`--escript=`, then `GENG_ERLC`/`GENG_ESCRIPT`,
+      then the bare name on `PATH`, and **no shell** — under one a machine with
+      no Erlang was told its build was a defect in the backend, because the
+      shell's 127 arrived as though `erlc` had run. No `+debug_info` in a
+      user's build: it is 725,988 B of `.beam` against 379,880 over
+      `prim-coverage`'s 42 modules, and the escript is 196 KB where §BM22
+      measured 230 KB. A build is 5.0 s for a small program, 0.30 s of it the
+      runtime's `erlc`, which nothing caches; the corpus target is 247 s, the
+      same ~4 minutes four processes took. `beam.py`'s D384 check builds with
+      `geng make` now and runs the program both ways, so the `.beam` directory
+      is gated against the escript that `run.py` runs 152 times.*
+- [ ] **`geng run` on a `beam` project** answers `NO BACKEND FOR THE TARGET`:
+      it builds through `Terminal.Run`, which asks the binary for an `Exe` and
+      runs it with `node`. What it should do is what `geng make` does and then
+      run the escript. There is an artifact to run now, so this is next rather
+      than blocked (§BM24.6).
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

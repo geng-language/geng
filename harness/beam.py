@@ -139,6 +139,12 @@ STAGE = ".beam-stage"
 # the largest program the corpus has is emitted once and asked twice.
 EMIT = ".file-out"
 
+# The generated module that carries the runtime into the compiler (D389,
+# §BM24). `--embed` writes it; a plain run holds it to the Erlang beside it,
+# so the generator and the check cannot disagree about what "in sync" means.
+EMBEDDED = BEAM_PKG / "src" / "Geng" / "Beam" / "Runtime.geng"
+BUILD = BEAM_PKG / "build"
+
 
 def tool(name: str) -> str:
     """`name` from the devbox profile, or from the path if this is not a
@@ -153,6 +159,126 @@ def tool(name: str) -> str:
             "(`devbox.json` pins erlang@27); run this under `devbox shell`."
         )
     return found
+
+
+# THE RUNTIME, CARRIED INTO THE COMPILER (D389, `m2-beam.md` §BM24)
+
+
+def carried() -> list[Path]:
+    """The Erlang a BEAM build needs and no program emits.
+
+    The runtime minus the `*_rules` modules, which are this gate's -- one
+    `main/0` each over §E18's rules and D387's calling convention, called by no
+    program -- and then the escript writer, which is what D384's second
+    artifact is made by. It is the same list `geng_escript.erl` leaves out of
+    an archive, for the same reason.
+    """
+    runtime = sorted(p for p in RUNTIME.glob("*.erl") if not p.stem.endswith("_rules"))
+    return runtime + [BUILD / "geng_escript.erl"]
+
+
+def literal(text: str) -> str:
+    """A Geng string literal holding `text`, on one line.
+
+    One line and not an array of them because nobody reads this module: what a
+    diff of it has to do is stay small, and a file that changed is one line
+    either way.
+    """
+    out = []
+    for ch in text:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == '"':
+            out.append('\\"')
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\t":
+            out.append("\\t")
+        elif " " <= ch <= "~":
+            out.append(ch)
+        else:
+            out.append("\\u{%04X}" % ord(ch))
+    return '"' + "".join(out) + '"'
+
+
+def geng_name(path: Path) -> str:
+    """`geng_rt_server.erl` -> `gengRtServer`."""
+    head, *rest = path.stem.split("_")
+    return head + "".join(part.capitalize() for part in rest)
+
+
+def embedded() -> str:
+    """The text `Geng.Beam.Runtime` must have for the Erlang beside it."""
+    files = carried()
+    writer = files[-1]
+    lines = [
+        "module Geng.Beam.Runtime exposing (sources, escriptWriter)",
+        "",
+        "{-| The Erlang a BEAM build needs that no program emits.",
+        "",
+        "**This module is generated.** `./harness/beam.py --embed` writes it from",
+        "`packages/beam/runtime/*.erl` and `packages/beam/build/geng_escript.erl`, and a",
+        "plain run of that gate holds it to them, so the two cannot drift.",
+        "",
+        "It is carried rather than found on disk because the runtime is the backend's,",
+        "the way `Generate.CoreJS.Prim`'s scheduler is the JavaScript backend's, and a",
+        "compiler that had to be told where its own backend keeps its Erlang would need",
+        "an install step this one does not (D389). What is *not* carried is a package's",
+        "`src/Ext/*.erl`: an extern's implementation belongs to the package that declares",
+        "it, where `ffi.md` F1 puts it, and a build finds it at that package's own path.",
+        "",
+        "@docs sources, escriptWriter",
+        "",
+        "-}",
+        "",
+        "",
+        "{-| The modules every emitted program calls, each by the file name it has to be",
+        "written under for `erlc`.",
+        "-}",
+        "sources : Array { name : String, text : String }",
+        "sources =",
+    ]
+    for index, path in enumerate(files[:-1]):
+        head = "    [ " if index == 0 else "    , "
+        lines.append(f'{head}{{ name = "{path.name}", text = {geng_name(path)} }}')
+    lines += [
+        "    ]",
+        "",
+        "",
+        "{-| What writes D384's escript, which is Erlang because `escript:create/2` is",
+        "(§BM22.2). A build writes it out and runs `escript` over it.",
+        "-}",
+        "escriptWriter : { name : String, text : String }",
+        "escriptWriter =",
+        f'    {{ name = "{writer.name}", text = {geng_name(writer)} }}',
+    ]
+    for path in files:
+        lines += [
+            "",
+            "",
+            f"{geng_name(path)} : String",
+            f"{geng_name(path)} =",
+            "    " + literal(path.read_text(encoding="utf-8")),
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def run_embedded(write: bool) -> int:
+    """`Geng.Beam.Runtime` against the Erlang it carries."""
+    want = embedded()
+    if write:
+        EMBEDDED.write_text(want, encoding="utf-8")
+        print(f"embed: {EMBEDDED.relative_to(REPO)} written from {len(carried())} files")
+        return 0
+    have = EMBEDDED.read_text(encoding="utf-8") if EMBEDDED.exists() else ""
+    if have == want:
+        print(f"ok   the carried runtime: {len(carried())} files, as the compiler has them")
+        return 0
+    print(
+        f"FAIL the carried runtime has drifted from {RUNTIME.relative_to(REPO)}: "
+        "run ./harness/beam.py --embed"
+    )
+    return 1
 
 
 def compile_runtime(verbose: bool) -> None:
@@ -435,7 +561,7 @@ def run_prim_table(app: Path, verbose: bool) -> int:
     ours = sorted(line.strip() for line in section.splitlines() if line.startswith("  "))
     theirs = reached_prims(dump.read_text())
     code = run_file_attrs(app, ws, ws.dir / STAGE / "passed", verbose)
-    code |= run_build_outputs(ws, verbose)
+    code |= run_build_outputs(verbose)
     if ours == theirs:
         print(f"ok   the prim table: {len(ours)} names, each at the code the compiler gave it")
         return code
@@ -560,67 +686,71 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
     return 0
 
 
-def run_build_outputs(ws, verbose: bool) -> int:
-    """D384's two build outputs, and that they are one program (§BM22).
+def run_build_outputs(verbose: bool) -> int:
+    """D384's two build outputs, and that they are one program (§BM22, §BM24).
 
     A BEAM build writes a directory of `.beam` files and an escript beside it,
     because neither is derivable from the other: the directory is what a
     release, an `erl -pa` and a `gen_server` host load modules out of, and the
     escript is the single file a user is handed. `run.py`'s `geng-beam` runs
-    the escript on every corpus case, so the escript is gated 151 times a run
+    the escript on every corpus case, so the escript is gated 152 times a run
     and the directory is gated by nothing -- `geng_main:main/0`, the entry the
     directory has and the escript does not, would rot unwatched.
 
-    So this runs the same program both ways and requires the same bytes and
-    the same status. `accept/prim-coverage`, which `run_file_attrs` has just
-    emitted the Erlang for, and which is the largest program the corpus has.
+    So this builds one program with **`geng make`**, the way a person would,
+    and runs it both ways: the escript from a directory holding nothing but
+    itself, and `erl -pa` over the `<output>.ebin` the same build left. Same
+    bytes, same status. `accept/prim-coverage`, the largest program the corpus
+    has.
 
-    The escript is run from a directory holding nothing but itself, which is
-    the claim that makes it an artifact rather than a shortcut: the archive
-    carries the runtime, and no `-pa` is on the command line.
+    It is `geng make` and not this gate's own assembly since §BM24, because
+    both artifacts are the compiler's now: what is worth watching is what the
+    compiler writes, and a directory this file assembled is a directory no
+    user has. The archive carrying the runtime is the other half of the claim,
+    and running the escript with nothing on the code path is what states it.
     """
-    out = ws.dir / EMIT
-    sources = sorted(out.glob("*.erl"))
-    compiled = subprocess.run(
-        [tool("erlc"), "-o", str(out), *[str(s) for s in sources]],
-        capture_output=True,
-        text=True,
-        timeout=900,
-    )
-    if compiled.returncode != 0:
-        print(f"FAIL the build outputs: erlc refused {len(sources)} emitted modules")
-        sys.stdout.write(compiled.stdout + compiled.stderr)
+    target = harness.TARGETS["geng-beam"]
+    missing = target.available()
+    if missing:
+        print(f"skip the build outputs: {missing}")
+        return 0
+
+    cases = [c for c in harness.load_cases(["accept"]) if c.name == "prim-coverage"]
+    if not cases:
+        print("FAIL the build outputs: there is no accept/prim-coverage to build")
+        return 1
+    case = cases[0]
+
+    ws = harness.Workspace(target, 0, WORK / "outputs")
+    ws.stage(case)
+    built = ws.compile(case.entry_module, "prim-coverage", 900)
+    if built.proc.returncode != 0:
+        print(f"FAIL the build outputs: geng make refused prim-coverage{built.where}")
+        sys.stdout.write(harness.normalize(built.proc.stderr + built.proc.stdout))
         return 1
 
-    # The runtime on its own, because everything in the directory handed to
-    # `geng_escript` goes into the archive and `WORK` holds this gate's own
-    # modules too.
-    ebin = harness.build_beam_runtime(WORK / "escript-ebin")
-    writer = harness.build_escript_writer(WORK / "escript-build")
+    escript = ws.dir / "prim-coverage"
+    ebin = ws.dir / "prim-coverage.ebin"
+    if not escript.exists() or not ebin.is_dir():
+        print("FAIL the build outputs: a build left one of the two artifacts out")
+        return 1
 
+    # A directory holding nothing but the escript, which is the claim that
+    # makes it an artifact rather than a shortcut for the directory beside it.
     alone = WORK / "escript-alone"
     shutil.rmtree(alone, ignore_errors=True)
     alone.mkdir(parents=True)
-    program = alone / "prim-coverage"
-    wrote = subprocess.run(
-        [tool("escript"), str(writer), str(program), str(out), str(ebin)],
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    if wrote.returncode != 0:
-        print(f"FAIL the build outputs: the escript was not written\n{wrote.stderr}")
-        return 1
+    shutil.copy2(escript, alone / escript.name)
 
     script = subprocess.run(
-        [str(program)],
+        ["./" + escript.name],
         cwd=alone,
-        env=harness.TARGETS["geng-hs"].env(),
+        env=target.env(),
         capture_output=True,
         timeout=900,
     )
     loaded = subprocess.run(
-        [tool("erl"), "-noshell", "-pa", str(out), "-pa", str(ebin), "-s", "geng_main", "main"],
+        [tool("erl"), "-noshell", "-pa", str(ebin), "-s", "geng_main", "main"],
         cwd=ws.dir,
         capture_output=True,
         timeout=900,
@@ -642,9 +772,11 @@ def run_build_outputs(ws, verbose: bool) -> int:
     if not script.stdout:
         print("FAIL the build outputs: prim-coverage printed nothing either way")
         return 1
-    size = program.stat().st_size
+
+    modules = len(list(ebin.glob("*.beam")))
+    size = escript.stat().st_size
     print(
-        f"ok   D384's build outputs agree on prim-coverage: {len(sources)} modules, "
+        f"ok   D384's build outputs agree on prim-coverage: {modules} modules, "
         f"a {size // 1024} KB escript that runs with nothing on the code path"
     )
     return 0
@@ -707,13 +839,21 @@ def main() -> int:
     ap.add_argument("-v", "--verbose", action="store_true", help="show every row")
     ap.add_argument("-f", "--filter", help="only cases whose name contains this")
     ap.add_argument("--no-link", action="store_true", help="the rules alone")
+    ap.add_argument(
+        "--embed",
+        action="store_true",
+        help="rewrite packages/beam/src/Geng/Beam/Runtime.geng and stop",
+    )
     # The rules are one Erlang node; `-j` is how many corpus cases the link
     # check compiles at once.
     ap.add_argument("-j", "--jobs", type=int, default=3)
     args = ap.parse_args()
 
+    if args.embed:
+        return run_embedded(True)
+
     compile_runtime(args.verbose)
-    code = 0
+    code = run_embedded(False)
     for module in RULES:
         code |= run_rules(module, args.verbose)
     code |= run_console(args.verbose)

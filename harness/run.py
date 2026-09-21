@@ -966,12 +966,7 @@ STAGE_DIR = ".geng-stage"
 BEAM_PKG = REPO / "packages" / "beam"
 WIRE_PKG = REPO / "packages" / "core-wire"
 BEAM_BACKEND = REPO / "harness" / "beam-backend"
-# `core`'s `erlang` extern implementations, where `ffi.md` F1 puts them:
-# ordinary Erlang modules in the `core` checkout, compiled by `erlc`.
-CORE_EXT = REPO / "vendor" / "gren-lang" / "core" / "src" / "Ext"
-# The build-time Erlang: what writes D384's escript out of a directory of
-# `.beam` files (`packages/beam/build/geng_escript.erl`).
-BEAM_BUILD = BEAM_PKG / "build"
+
 
 def build_beam_backend(target: Target, project: Path) -> Path:
     """`harness/beam-backend/Main.geng`, compiled against `packages/beam`.
@@ -981,12 +976,12 @@ def build_beam_backend(target: Target, project: Path) -> Path:
     their modules into `core-golden.py`'s `deps.sha256`, for packages no case
     imports.
 
-    `project` is the caller's, and it is an argument because two callers want
-    one: this target, and `harness/beam.py`, which builds the same driver to
-    compare the Geng linker with the compiler's. Sharing the directory meant
-    that when `gates.py` ran them together, one deleted the other's `app`
-    between its build and its use -- `harness/README.md`'s rule for running the
-    gates together, broken the same way twice in one day.
+    `project` is the caller's, and it is an argument because two callers
+    wanted one: this target and `harness/beam.py`. Since §BM24 only the latter
+    calls it -- a corpus build runs the backend inside `geng make` -- and the
+    argument stays because a work directory of one's own is
+    `harness/README.md`'s rule for running the gates together, which sharing
+    this one broke twice in one day.
     """
     shutil.rmtree(project, ignore_errors=True)
     (project / "src").mkdir(parents=True)
@@ -1013,79 +1008,22 @@ def build_beam_backend(target: Target, project: Path) -> Path:
     return project / "app"
 
 
-def build_beam_runtime(ebin: Path) -> Path:
-    """The Erlang every BEAM program calls, compiled once per run.
-
-    The scheduler (`packages/beam/runtime`) and `core`'s `erlang` extern
-    implementations are the same modules for every case, so they are compiled
-    into one directory the programs are run with rather than into each case's.
-    `+warnings_as_errors` because they are written by hand: a warning in them
-    is a defect, which is the claim `harness/beam.py` makes about the same
-    files. `ebin` is the caller's, for the reason `build_beam_backend`'s
-    `project` is.
-    """
-    shutil.rmtree(ebin, ignore_errors=True)
-    ebin.mkdir(parents=True)
-    sources = sorted((BEAM_PKG / "runtime").glob("*.erl")) + sorted(CORE_EXT.glob("*.erl"))
-    proc = subprocess.run(
-        [str(devbox_bin() / "erlc"), "+warnings_as_errors", "+debug_info", "-o", str(ebin)]
-        + [str(s) for s in sources],
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    if proc.returncode != 0:
-        raise SystemExit("the BEAM runtime does not compile:\n" + proc.stdout + proc.stderr)
-    return ebin
-
-
-def build_escript_writer(into: Path) -> Path:
-    """`packages/beam/build/geng_escript.erl`, compiled once per run.
-
-    `escript` will run the source directly, and that is what a person reading
-    D384 would type; compiled it is 0.08 s a case cheaper over a corpus, and
-    `+warnings_as_errors` makes the same claim about it that
-    `build_beam_runtime` makes about the runtime -- it is hand-written Erlang,
-    so a warning in it is a defect.
-
-    Its own directory and not the `ebin`, because everything in the `ebin`
-    goes *into* every escript this writes, and a build tool is not part of the
-    program it builds.
-    """
-    shutil.rmtree(into, ignore_errors=True)
-    into.mkdir(parents=True)
-    proc = subprocess.run(
-        [
-            str(devbox_bin() / "erlc"),
-            "+warnings_as_errors",
-            "-o",
-            str(into),
-            str(BEAM_BUILD / "geng_escript.erl"),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=600,
-    )
-    if proc.returncode != 0:
-        raise SystemExit("the escript writer does not compile:\n" + proc.stdout + proc.stderr)
-    return into / "geng_escript.beam"
-
-
 class GengBeam(GengHaskell):
     """The fork's front end and passes, and a Geng backend that writes Erlang.
 
     `docs/m2-beam.md` §BM17.8's fourth commit, and the first target whose
     runtime is not JavaScript. The backend is a Geng package the compiler's
-    own front end imports (D382), so the first of these steps is a build and
-    not a stage: `geng make` runs the binary with `GENG_STAGE_WRITE` set,
-    reads back the passed Core and writes the Erlang beside the output it was
-    asked for. A build is three processes:
+    own front end imports (D382), so **a build is one process, and this target
+    runs the command a person would**:
 
-        geng make Main --output=app       -> app.ebin/*.erl
-        erlc -o app.ebin app.ebin/*.erl   Erlang -> .beam
-        escript geng_escript app app.ebin ebin   -> the escript
+        geng make Main --output=app    -> app, and app.ebin/ beside it
 
-    and the last two are what §BM24 moves into the first.
+    Inside it, `geng make` runs the binary with `GENG_STAGE_WRITE` set, links
+    and emits the Core it left, writes out the runtime it carries, runs `erlc`
+    over that and over each package's `src/Ext/*.erl`, and writes D384's
+    escript (§BM23, §BM24). `erlc` and `escript` come off `PATH`, which
+    `Target.env` puts the devbox profile on; `--erlc=` and `--escript=` are
+    how a build is pointed at another toolchain, and nothing here needs them.
 
     What runs the program is the escript, which is D384's answer to what a
     user is handed: a single file carrying every module, the runtime with
@@ -1116,8 +1054,6 @@ class GengBeam(GengHaskell):
             "crypto-unreleased",
             "filehandle-metadata",
         }
-        self.ebin: Path | None = None
-        self.escript: Path | None = None
 
     def manifest(
         self,
@@ -1144,53 +1080,11 @@ class GengBeam(GengHaskell):
         # it that only `geng make` reaches (D382).
         return False
 
-    def prepare(self) -> None:
-        # The backend itself is in `geng make` now (D382), so nothing here
-        # builds it. What is left is the two pieces of Erlang a build needs
-        # and the compiler does not carry: the runtime every program calls,
-        # and the escript writer.
-        self.ebin = build_beam_runtime(WORK / self.name / "ebin")
-        self.escript = build_escript_writer(WORK / self.name / "build")
-
-    def compile_steps(self, root_module: str, output: str | None) -> list[Step]:
-        # `<output>.ebin` is the compiler's own choice of where a BEAM build's
-        # modules go (`Terminal.Beam.paths`), not this harness's: `geng make`
-        # writes the `.erl` there and everything after it reads that directory.
-        ebin = (output or "app") + ".ebin"
-        return [
-            Step("compile", self.compile_cmd(root_module, output)),
-            # A shell, for the glob: which modules a program is depends on the
-            # program, so the file list does not exist when this list is built.
-            Step(
-                "erlc",
-                [
-                    "sh",
-                    "-c",
-                    f'exec "{devbox_bin() / "erlc"}" -o {ebin} {ebin}/*.erl',
-                ],
-            ),
-            # D384's escript, out of the directory `erlc` just wrote and the
-            # run's shared runtime. `output` is the file a user would run and
-            # `run_cmd` is handed the same name.
-            Step(
-                "escript",
-                [
-                    str(devbox_bin() / "escript"),
-                    str(self.escript),
-                    output or "app",
-                    ebin,
-                    str(self.ebin),
-                ],
-            ),
-        ]
-
     # What the compiler writes when it will not emit a program
-    # (`Terminal.Beam.emit`, verbatim on standard error).
+    # (`Terminal.Beam.build`, verbatim on standard error).
     UNBUILT = "the BEAM backend has no Erlang for "
 
     def unbuilt(self, built: "Compile") -> str | None:
-        if built.stage != "compile":
-            return None
         text = built.proc.stdout + built.proc.stderr
         if self.UNBUILT not in text:
             return None

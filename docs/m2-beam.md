@@ -2261,11 +2261,13 @@ would cost. Nothing here blocks the corpus: 151 of 186 case-runs pass today.
    archive carrying the runtime, it is what `run.py` runs on all 186 case-runs,
    and `beam.py` holds the two artifacts to the same bytes.
 3. ~~**§BM17.5 and D382's end state**~~: the backend behind
-   `geng make --target=beam`, in one process. **Done — §BM23**: the compiler
-   binary did not change at all — `backendFor Target.Beam` is still `Nothing`
-   — and what was missing was one field in `compiler-node`, two `[sources]`
-   rows and `Terminal.Beam` in the fork. `erlc` and the escript are still the
-   harness's, which is item 3b and §BM24.
+   `geng make --target=beam`, in one process. **Done — §BM23 and §BM24**: the
+   compiler binary did not change at all — `backendFor Target.Beam` is still
+   `Nothing` — and what was missing was one field in `compiler-node`, two
+   `[sources]` rows and `Terminal.Beam` in the fork. §BM24 folded `erlc` and
+   the escript in behind it, with the runtime carried in the compiler (D389)
+   and the toolchain paths overridable (D390), so the corpus target is one
+   step and it runs the command a person runs.
 4. **D386's `-spec` emission**, and `dialyzer` over the result. Core carries
    every node's type (C2), so the specs are nearly free, and the arity is the
    graph's and never the arrow count. It is a verification layer over a backend
@@ -2836,3 +2838,151 @@ would run is an escript rather than `node`. It waits for §BM24 for the same
 reason: there is nothing to run until there is an artifact. The REPL is not
 waiting for anything — its assembly is in the binary and calls a backend there
 directly, so a `beam` REPL is a different piece of work.
+
+## BM24 · The build finishes the artifact, and Erlang is where a build finds it
+
+§BM23 left `geng make` writing `.erl` and the harness running `erlc` and the
+escript after it. Both are inside the build now, so a BEAM build is one
+process and one command:
+
+```
+geng make Main            ->  app, and app.ebin/ beside it
+```
+
+`harness/run.py`'s `geng-beam` target is one step where §BM19.4 made it four,
+and what it runs is what a person runs.
+
+### BM24.1 · Where the Erlang comes from, which is two answers
+
+A build needs Erlang the program does not contain: the runtime every emitted
+module calls, the escript writer, and each package's `erlang` extern
+implementations. They do **not** come from one place, and the split is the one
+the JavaScript backend already has.
+
+**D389 · The runtime ships inside the compiler; a package's extern
+implementations do not.** `geng_prim.erl`, `geng_rt.erl`, `geng_rt_server.erl`
+and `geng_escript.erl` are carried in `Geng.Beam.Runtime`, a generated module
+of four string literals, because the runtime is the *backend's* — exactly as
+`Generate.CoreJS.Prim`'s 500 lines of scheduler are the JavaScript backend's,
+and those are in the binary. A compiler that had to be told where its own
+backend keeps its Erlang would need an install step this one does not have, and
+`findCore`'s "beside the directory the front end runs from" rule does not fit a
+package that lives in `geng-lang/packages` rather than beside the fork.
+
+A package's `src/Ext/<module>.erl` is the package's, where `ffi.md` F1 puts it,
+and a build finds it at that package's own source path — `core`'s five by
+`corePath`, since no manifest lists `core` (D297), and every dependency's by
+the path the resolver already hands the front end. That is the same shape as a
+`js` extern's file, which has never been carried by anything.
+
+**The generated module is generated, and gated.** `./harness/beam.py --embed`
+writes it and a plain run of that gate holds it to the four files, so the two
+cannot drift; the generator and the check are one function, so they cannot
+disagree about what being in sync means. It is 82 KB of Geng, one line per
+carried file, and nobody reads it.
+
+### BM24.2 · `erlc` and `escript`, and how a build is told where they are
+
+**D390 · The flag beats the environment beats `PATH`.** `--erlc=PATH` and
+`--escript=PATH` on `geng make`, under them `GENG_ERLC` and `GENG_ESCRIPT`,
+and under those the bare names, which a spawn resolves on `PATH`. There is no
+`geng.toml` key: a toolchain is a property of a machine and a manifest is
+committed, so one machine's paths do not belong in it — and `GENG_BIN` is the
+precedent for the environment layer.
+
+**No shell**, and that is not a detail. The first version spawned through one,
+and a `geng make` on a machine with no Erlang reported
+
+```
+/bin/sh: 1: erlc: not found
+-- THE BEAM TOOLCHAIN REFUSED THIS PROGRAM ---
+erlc exited with status 127 ... this is a defect in the backend
+```
+
+— the shell's exit status arriving as though `erlc` had run and rejected the
+program. Without a shell the spawn fails with `ENOENT` and the build says what
+is true:
+
+```
+-- I CANNOT RUN THE BEAM TOOLCHAIN ---
+
+A build for the beam target runs erlc, and I could not start it: ENOENT.
+
+Erlang is not part of this compiler. Put it on your PATH, or tell me where it
+is with --erlc=PATH or the GENG_ERLC environment variable.
+```
+
+Both overrides were exercised against a `PATH` with no Erlang on it at all, and
+each of the three layers builds and runs the program.
+
+**`escript` is needed to run the artifact either way**, since the escript's own
+shebang is `#!/usr/bin/env escript`, so the build-time dependency adds nothing
+a BEAM program did not already have.
+
+### BM24.3 · `+debug_info` is not in a user's build, and that is measured
+
+`erlc` takes `+debug_info` in `harness/beam.py`, where D386's `dialyzer` will
+want it. A build does not, and the reason is the size:
+
+| `accept/prim-coverage`, 42 emitted modules | |
+|---|---:|
+| `.beam` with `+debug_info` | 725,988 B |
+| `.beam` without | 379,880 B |
+
+It doubles what a user ships, for something nothing reads yet. The escript is
+**196 KB** where §BM22 measured 230 KB for the same program — smaller than
+before, because §BM22's archive carried a runtime the harness had compiled
+with `+debug_info`. A build that wants it can have a flag when there is
+something to point at the result.
+
+### BM24.4 · What it costs
+
+| | |
+|---|---:|
+| a full `geng make` of a small program (8 emitted modules) | 5.0 s |
+| the runtime's `erlc` inside it, 3 modules | 0.30 s |
+| the `geng-beam` corpus target, 187 case-runs at `-j 3` | 247 s |
+
+**The runtime is compiled on every build** and nothing caches it. That is
+0.30 s a build and about 46 s over the corpus, and the target came in at the
+same ~4 minutes §BM22 measured for four processes, because two process starts
+a case went away at the same time. Caching it wants a stamp naming the
+compiler that wrote it — a stale runtime after an upgrade is worse than
+0.30 s — and nothing is asking yet.
+
+**Eleven gates green in 2,295 s**, and `run` reports exactly what §BM23 left
+it reporting: 1,496 case-runs, 1,304 pass, 35 diverges, 157 skip. Nothing
+about what the corpus sees changed when the last two processes moved inside
+the first, which is the claim this commit had to make. `run` is 2,233 s
+against §BM23's 2,558 s and `beam` 839 s against 944 s, both of which were
+measured with `fmt-fuzz` competing for the machine and are not a like
+comparison; `fmt-fuzz` is not in this run, no Geng syntax having changed.
+
+### BM24.5 · The gate
+
+`harness/beam.py`'s D384 check is **the compiler's build now**. It was this
+gate assembling an escript out of its own pieces, which was never quite the
+claim: what is worth watching is what a user is handed. So it runs
+`geng make` over `accept/prim-coverage`, the largest program the corpus has,
+and then runs the program both ways — the escript from a directory holding
+nothing but itself, and `erl -pa` over the `<output>.ebin` the same build left
+— and requires the same bytes and the same status. 47 modules, a 196 KB
+escript, and the two agree.
+
+That is what keeps the *directory* honest. The escript is gated 152 times a
+run because `run.py` runs it; `geng_main:main/0` and the `.beam` directory are
+entered by nothing else, and they are what OTP interop and a release want.
+
+The carried runtime is the second check: 4 files, against the Erlang beside
+them in `packages/beam`.
+
+### BM24.6 · What is left
+
+**`geng run` on a `beam` project still answers `NO BACKEND FOR THE TARGET`.**
+It builds through `Terminal.Run`, which asks the binary for an `Exe` and then
+runs it with `node`; what it should do now is what `geng make` does and then
+run the escript. There is an artifact to run at last, so this is the next
+thing rather than the blocked thing.
+
+The REPL is not waiting on that: its assembly is in the binary and calls a
+backend there directly, so a `beam` REPL is a different piece of work.
