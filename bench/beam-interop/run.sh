@@ -8,7 +8,8 @@ root="$here/../.."
 export PATH="$root/.devbox/nix/profile/default/bin:$PATH" GENG_BIN="$root/vendor/gren-lang/compiler/geng"
 cd "$here"
 node "$root/vendor/gren-lang/compiler/app" make Main --output=app
-erlc triv.erl sup_probe.erl
+# The rules' gen_server glue, which a build no longer carries (§EI12).
+erlc -pa app.ebin triv.erl sup_probe.erl "$root/packages/beam/runtime/geng_rt_server.erl"
 status=0; ./app || status=$?; echo " (exit $status)"
 escript probe.escript
 escript probe2.escript

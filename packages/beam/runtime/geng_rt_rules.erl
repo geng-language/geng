@@ -514,6 +514,132 @@ exit_rows() ->
 spin(0) -> done;
 spin(N) -> spin(N - 1).
 
+%% ---- D403, D404 · a tree as an OTP process (m2-interop.md §EI4, §EI5) --------
+
+%% A tree started by spawn_tree from a process that sends us its pid, so the
+%% row can watch it while its parent does what a supervisor does.
+tree_under(Task) ->
+    Self = self(),
+    Parent = spawn(fun() ->
+        Tree = geng_rt:spawn_tree(Task, fun(R) -> Self ! {reported, R} end),
+        Self ! {tree, self(), Tree},
+        receive {stop, Why} -> exit(Why) end
+    end),
+    receive {tree, Parent, Tree} -> {Parent, Tree} end.
+
+down_reason(Pid) ->
+    M = monitor(process, Pid),
+    receive {'DOWN', M, process, Pid, Why} -> Why after 5000 -> still_alive end.
+
+otp_rows() ->
+    L = logger(),
+
+    %% D403: a run inside a running tree is refused by name, and the outer tree
+    %% is not hurt by the refusal.
+    row("a run inside a running tree is {geng_rt, nested_run}, and the outer one finishes",
+        {ok, refused},
+        fun() ->
+            Inner = geng_rt:binding(fun(A) ->
+                A(task_succeed(case catch run(task_succeed(1)) of
+                                   {'EXIT', {{geng_rt, nested_run}, _}} -> refused;
+                                   Other -> Other
+                               end)),
+                none
+            end),
+            run(Inner)
+        end),
+
+    %% D404 (a): the parent's exit is the tree's exit, after the releases.
+    row("a parent's shutdown: the tree releases and exits shutdown, unreported",
+        {shutdown, [{released, sup}], none},
+        fun() ->
+            {Parent, Tree} = tree_under(hold(L, sup)),
+            timer:sleep(20),
+            Parent ! {stop, shutdown},
+            Why = down_reason(Tree),
+            Rep = receive {reported, R} -> R after 50 -> none end,
+            {Why, log_read(1), Rep}
+        end),
+    row("kill_tree is an orderly stop: the tree exits normal",
+        {normal, [{released, k}]},
+        fun() ->
+            {_Parent, Tree} = tree_under(hold(L, k)),
+            timer:sleep(20),
+            M = monitor(process, Tree),
+            ok = geng_rt:kill_tree(Tree),
+            Why = receive {'DOWN', M, process, Tree, W} -> W after 5000 -> still_alive end,
+            {Why, log_read(1)}
+        end),
+
+    %% D404 (b): a proc_lib process.
+    row("a tree is a proc_lib process, with its parent among its ancestors",
+        {true, true},
+        fun() ->
+            {Parent, Tree} = tree_under(sleep(1000)),
+            {dictionary, D} = process_info(Tree, dictionary),
+            Ancestors = proplists:get_value('$ancestors', D, []),
+            Initial = proplists:is_defined('$initial_call', D),
+            Parent ! {stop, shutdown},
+            _ = down_reason(Tree),
+            {lists:member(Parent, Ancestors), Initial}
+        end),
+
+    %% D404 (c): sys is answered, and sys:terminate is a cancellation.
+    row("sys:get_state and a suspend and resume, while a tree waits",
+        {true, {ok, done}},
+        fun() ->
+            Self = self(),
+            Tree = geng_rt:spawn_tree(then(sleep(30), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
+            #{geng_tree := #{processes := N}} = sys:get_state(Tree, 1000),
+            ok = sys:suspend(Tree, 1000),
+            ok = sys:resume(Tree, 1000),
+            Rep = receive {reported, R} -> R after 2000 -> none end,
+            {N >= 1, Rep}
+        end),
+    row("sys:terminate runs the tree's releases and exits with its reason",
+        {because, [{released, t}]},
+        fun() ->
+            {_Parent, Tree} = tree_under(hold(L, t)),
+            timer:sleep(20),
+            M = monitor(process, Tree),
+            catch sys:terminate(Tree, because, 2000),
+            Why = receive {'DOWN', M, process, Tree, W} -> W after 5000 -> still_alive end,
+            {Why, log_read(1)}
+        end),
+    row("an owned tree drops what is not its own, and still answers",
+        {0, {ok, done}},
+        fun() ->
+            Self = self(),
+            Tree = geng_rt:spawn_tree(then(sleep(40), task_succeed(done)), fun(R) -> Self ! {reported, R} end),
+            [Tree ! {junk, I} || I <- lists:seq(1, 1000)],
+            timer:sleep(10),
+            {message_queue_len, Q} = process_info(Tree, message_queue_len),
+            Rep = receive {reported, R} -> R after 2000 -> none end,
+            {Q, Rep}
+        end),
+
+    %% The other side of (c): a tree run by run/1 in a gen_server does not own
+    %% the mailbox, so a call queued behind a Geng callback is answered.
+    row("a call queued behind a Geng callback in a gen_server is not dropped",
+        {slow, fast},
+        fun() ->
+            HandleCall = fun(Req, St) ->
+                case Req of
+                    slow -> then(sleep(40), task_succeed({slow, St}));
+                    fast -> task_succeed({fast, St})
+                end
+            end,
+            {ok, Srv} = gen_server:start(geng_rt_server, {HandleCall, 0}, []),
+            Self = self(),
+            spawn(fun() -> Self ! {a, gen_server:call(Srv, slow)} end),
+            timer:sleep(5),
+            spawn(fun() -> Self ! {b, gen_server:call(Srv, fast)} end),
+            A = receive {a, X} -> X after 2000 -> none end,
+            B = receive {b, Y} -> Y after 2000 -> none end,
+            gen_server:stop(Srv),
+            {A, B}
+        end).
+
 %% ---- §BM4 · a gen_server whose callbacks are Geng ------------------------------
 
 genserver_rows() ->
@@ -608,6 +734,7 @@ main() ->
     process_rows(),
     main_rows(),
     exit_rows(),
+    otp_rows(),
     genserver_rows(),
     cost_rows(),
     {Ok, Bad} = get(?ROWS),

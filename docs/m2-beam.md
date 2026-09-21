@@ -2559,7 +2559,10 @@ names, except the `*_rules` modules: `geng_rt_rules`, `geng_prim_rules` and
 D387's calling convention, and no program calls one. `geng_rt_server` does go
 in, at 1,540 bytes, although only the rules call it today — it is §BM4's
 `gen_server` glue and it becomes runtime the moment interop lands, and a second
-exception to unwind is worse than 1.5 KB.
+exception to unwind is worse than 1.5 KB. *Amended 2026-09-21
+(`m2-interop.md` §EI12): interop's decision went the other way. A real
+`gen_server` wrapper is `geng/beam`'s (D406), so `geng_rt_server` stays the
+rules' glue and is no longer carried into a build.*
 
 ### BM22.2 · Where it is written, and by what
 
@@ -2887,7 +2890,8 @@ the JavaScript backend already has.
 **D389 · The runtime ships inside the compiler; a package's extern
 implementations do not.** `geng_prim.erl`, `geng_rt.erl`, `geng_rt_server.erl`
 and `geng_escript.erl` are carried in `Geng.Beam.Runtime`, a generated module
-of four string literals, because the runtime is the *backend's* — exactly as
+of four string literals (three since `m2-interop.md` §EI12, which left
+`geng_rt_server` to the rules), because the runtime is the *backend's* — exactly as
 `Generate.CoreJS.Prim`'s 500 lines of scheduler are the JavaScript backend's,
 and those are in the binary. A compiler that had to be told where its own
 backend keeps its Erlang would need an install step this one does not have, and

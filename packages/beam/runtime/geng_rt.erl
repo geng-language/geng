@@ -46,6 +46,10 @@
 %% supervised `Task Never {}` (D368).
 -export([run/1, run/2, spawn_tree/2, kill_tree/1]).
 
+%% D404 · what `sys` calls back into, for a tree in a process of its own.
+-export([system_continue/3, system_terminate/4, system_get_state/1,
+         system_code_change/4]).
+
 %% ---------------------------------------------------------------------------
 %% §E18.1 · Tasks are values
 %%
@@ -138,8 +142,17 @@ extern(Label, Start) ->
 run(Task) -> run(Task, undefined).
 
 %% Parent is the Erlang process whose exit cancels this tree (D376).
+%%
+%% D403 · One scheduler to a process, so a `run` inside a running tree -- an
+%% extern, or a callback an Erlang library calls synchronously, running Geng
+%% again -- is refused by name. Making it work would stall the outer tree for
+%% as long as the inner one ran, which is the blocking call D375 rules out:
+%% run the inner tree in a process of its own, as `call_blocking` does.
 run(Task, Parent) ->
-    undefined = get(geng_queue),
+    case get(geng_queue) of
+        undefined -> ok;
+        _ -> erlang:error({geng_rt, nested_run})
+    end,
     put(geng_queue, []),
     Main = new_proc(Task, fun(R) -> put(geng_result, R) end),
     put(geng_main, Main),
@@ -147,23 +160,37 @@ run(Task, Parent) ->
     [erase(K) || K <- [geng_queue, geng_result, geng_main]],
     R.
 
+%% D404 · A tree in a process the runtime started for it (`spawn_tree`) owns
+%% its mailbox, so the scheduler answers `sys`'s messages and drops every
+%% message that is not its own, which bounds what a foreign send to a Geng
+%% pid can leave behind (§BM5's backlog). A tree run by `run/1` in somebody
+%% else's process -- a `gen_server` running a Geng callback -- does neither:
+%% that mailbox is the server's, and a `call` queued behind the callback or a
+%% `sys` request for the server is not the scheduler's to answer or drop.
+owned() -> get(geng_owned) =:= true.
+
 sched(Parent) ->
     drain(),
     case get(geng_result) of
         undefined ->
+            Owned = owned(),
             receive
                 {geng_answer, Gid, Token, T} ->
                     deliver(Gid, Token, T),
                     more_answers(),
                     sched(Parent);
                 {geng_kill, From, KRef} ->
-                    killed(Parent, From, KRef);
-                {'EXIT', Parent, _} when Parent =/= undefined ->
-                    killed(Parent, undefined, undefined);
+                    killed(Parent, From, KRef, normal);
+                {'EXIT', Parent, Why} when Parent =/= undefined ->
+                    killed(Parent, undefined, undefined, Why);
                 {'EXIT', _, normal} ->
                     sched(Parent);
                 {'EXIT', _, Reason} ->
-                    exit(Reason)
+                    exit(Reason);
+                {system, From, Req} when Owned ->
+                    sys:handle_system_msg(Req, From, Parent, ?MODULE, [], {sched, Parent});
+                _ when Owned ->
+                    sched(Parent)
             end;
         R ->
             R
@@ -202,8 +229,11 @@ drain() ->
     end.
 
 %% The tree is cancelled: kill the root, run what the kill leaves, and only
-%% then answer the killer (§E18.5).
-killed(Parent, From, KRef) ->
+%% then answer the killer (§E18.5). D404: the process then exits with the
+%% reason it was cancelled for, which for a parent's exit is the parent's, so a
+%% supervisor that sent `shutdown` sees `shutdown` and not a `shutdown_error`;
+%% a `kill_tree` is an orderly stop and exits `normal`.
+killed(Parent, From, KRef, Why) ->
     Main = get(geng_main),
     put(geng_result, undefined),
     case rawkill(Main) of
@@ -215,21 +245,41 @@ killed(Parent, From, KRef) ->
         undefined -> ok;
         _ -> From ! {geng_killed, KRef}
     end,
-    exit(normal).
+    exit(Why).
 
 sched_to_end(Parent) ->
     drain(),
     case get(geng_result) of
         undefined ->
+            Owned = owned(),
             receive
                 {geng_answer, Gid, Token, T} -> deliver(Gid, Token, T), sched_to_end(Parent);
                 {'EXIT', _, normal} -> sched_to_end(Parent);
                 {'EXIT', Parent, _} -> sched_to_end(Parent);
-                {'EXIT', _, Reason} -> exit(Reason)
+                {'EXIT', _, Reason} -> exit(Reason);
+                {system, From, Req} when Owned ->
+                    sys:handle_system_msg(Req, From, Parent, ?MODULE, [], {sched_to_end, Parent});
+                _ when Owned -> sched_to_end(Parent)
             end;
         R ->
             R
     end.
+
+%% `sys`'s callbacks (D404). The state a `sys:get_state` sees is a summary of
+%% the tree, since the scheduler's own is the process dictionary.
+system_continue(_Parent, _Debug, {sched, P}) -> sched(P);
+system_continue(_Parent, _Debug, {sched_to_end, P}) -> sched_to_end(P).
+
+%% It does not return: `killed` ends the process, which is what `sys` asks of it.
+-spec system_terminate(term(), pid(), list(), term()) -> no_return().
+system_terminate(Reason, _Parent, _Debug, {_, P}) ->
+    killed(P, undefined, undefined, Reason).
+
+system_get_state(_Misc) ->
+    Processes = length([K || {{gp, _}, _} = K <- get()]),
+    {ok, #{geng_tree => #{processes => Processes, queued => length(get(geng_queue))}}}.
+
+system_code_change(Misc, _Module, _Vsn, _Extra) -> {ok, Misc}.
 
 %% ---------------------------------------------------------------------------
 %% §E18.2 · The step, and §E18.1's per-process state
@@ -694,11 +744,17 @@ set_exit_code(N) -> put(geng_status, N), ok.
 %% ---------------------------------------------------------------------------
 
 %% Run a tree in an Erlang process of its own, linked to this one, and hand its
-%% outcome to `Report`. D376: this process's exit cancels it.
+%% outcome to `Report`. D376: this process's exit cancels it, and then the tree
+%% exits with that exit's reason and `Report` is not called, since there is
+%% nobody to report to.
+%%
+%% D404: the process is a `proc_lib` one, so it has `'$ancestors'` and a crash
+%% is a crash report, and it owns its mailbox (`owned/0`).
 spawn_tree(Task, Report) ->
     Parent = self(),
-    spawn_link(fun() ->
+    proc_lib:spawn_link(fun() ->
         process_flag(trap_exit, true),
+        put(geng_owned, true),
         Report(run(Task, Parent))
     end).
 

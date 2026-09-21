@@ -206,6 +206,13 @@ def tool(name: str) -> str:
 # THE RUNTIME, CARRIED INTO THE COMPILER (D389, `m2-beam.md` §BM24)
 
 
+# Modules in the runtime directory that are the rules' and not a program's:
+# `geng_rt_server` is `geng_rt_rules`' `gen_server` with a Geng callback, and a
+# real one is `geng/beam`'s (D406). It was carried into every build until
+# `m2-interop.md` §EI12.
+GLUE = {"geng_rt_server"}
+
+
 def carried() -> list[Path]:
     """The Erlang a BEAM build needs and no program emits.
 
@@ -215,7 +222,9 @@ def carried() -> list[Path]:
     artifact is made by. It is the same list `geng_escript.erl` leaves out of
     an archive, for the same reason.
     """
-    runtime = sorted(p for p in RUNTIME.glob("*.erl") if not p.stem.endswith("_rules"))
+    runtime = sorted(
+        p for p in RUNTIME.glob("*.erl") if not p.stem.endswith("_rules") and p.stem not in GLUE
+    )
     return runtime + [BUILD / "geng_escript.erl"]
 
 

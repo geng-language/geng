@@ -518,3 +518,78 @@ and `bench/beam-interop` declare `beam`.
 **Eleven gates in 2,546 s.** `run` is 1,341 pass, 35 diverge, 160 skip: the
 two reject cases' fourteen passes and stock Gren's two skips, and nothing else
 moved. No golden moved, since a manifest's runtime reaches no Core.
+
+---
+
+## EI12 · D403 and D404: the runtime's half — **DONE, 2026-09-21**
+
+§EI9's second step: a nested `run` refused by name, a supervised tree as an
+OTP process, and `geng_rt_server` out of the carried runtime. Every change is
+in `geng_rt.erl` and `harness/beam.py`. No emitted code moved.
+
+**D403.** `run/2` checks for a scheduler already in the process and raises
+`{geng_rt, nested_run}`, where it had matched `undefined = get(geng_queue)`
+and crashed with `{badmatch, []}`. The comment says why and names
+`call_blocking` as the way to run a tree from inside another. The probe's
+re-entrant extern now reports `{geng_rt, nested_run}`.
+
+**D404, and its scope.** (a) A tree cancelled by its parent exits with the
+parent's reason, and a `kill_tree` still exits `normal`, since `killed` now
+takes the reason it was cancelled for. (b) `spawn_tree` starts the tree with
+`proc_lib:spawn_link`. (c) The scheduler answers `{system, From, Req}` through
+`sys:handle_system_msg`, and `geng_rt` exports `system_continue/3`,
+`system_terminate/4`, `system_get_state/1` and `system_code_change/4`. It drops
+every other message that is not its own.
+
+**(c) is built only for a tree that owns its process**, and that is a
+narrowing of D404's words that the decision's own question (§EI9 Q6, *a
+supervised tree*) supports. Writing it found the reason. A tree run by `run/1`
+in somebody else's process shares that process's mailbox. The `gen_server`
+of §BM4 runs its Geng callback that way, and while the callback waits, the
+server's next `gen_server:call` is queued in the same mailbox. A scheduler
+that dropped foreign messages there would drop that call. One that answered
+`sys` there would answer for the Geng tree and not the server. So
+`spawn_tree` marks its process as owned (`geng_owned` in its dictionary), and
+only an owned scheduler takes system messages and drops the rest.
+`Task.parallel`'s remote children and `run_main` are not marked. Nothing but
+the runtime knows their pids, and marking them waits for a reason.
+
+`sys:get_state` on a tree answers `#{geng_tree => #{processes => N, queued =>
+M}}`, a summary, because the scheduler's state is the process dictionary.
+`sys:terminate` is a cancellation: the releases run and the tree exits with
+the reason given. `sys:suspend` parks the tree in `sys`'s own loop, and
+answers that arrive meanwhile wait in the mailbox for `resume`.
+
+**What holds it: eight `geng_rt_rules` rows** (`otp_rows/0`, 41 rows in all).
+The nested run is refused and the outer tree still finishes. A parent's
+`shutdown` releases and exits `shutdown`, unreported. `kill_tree` exits
+`normal`. The tree has its parent in `'$ancestors'` and has an
+`'$initial_call'`. `sys:get_state`, `suspend` and `resume` work while a tree
+waits. `sys:terminate` runs the releases and exits with its reason. A
+thousand foreign messages leave an owned tree's queue empty and the tree still
+answers. And a `gen_server` call queued behind a slow Geng callback is
+answered. Against the runtime as it was, six of the eight fail. The other two,
+`kill_tree` and the queued call, hold either way, as rows that guard what the
+change must not break.
+
+**From Erlang, rerun** (`bench/beam-interop/run.sh`). The supervisor's
+`shutdown_error` report for an orderly stop is gone, `sys:get_status` on a tree
+answers where it had timed out, and a crash is still restarted with
+`child_terminated, reason: boom`. A `gen_server` shut down during a callback
+still runs no release. That is D406's wrapper, which passes the server's
+parent to `run/2`, and it is step 5's.
+
+**`geng_rt_server` is not carried.** `beam.py`'s `carried()` leaves out a
+named set, `GLUE`, beside the `*_rules` modules, so `Geng.Beam.Runtime`
+carries three modules, and `geng_escript.erl`'s comment no longer says the
+glue goes into every archive. `bench/beam-interop/run.sh` compiles it for its
+own probes.
+
+**The gates.** Ten of eleven passed together in 2,542 s, with `run` unchanged
+at 1,341 pass, 35 diverge and 160 skip. `beam` failed, and the failure was
+the change's own: `dialyzer` found a 31st clause where §BM26.3 records 30,
+namely *"Function system_terminate/4 has no local return"*. That is true and is
+what `sys` asks of the callback, since `killed` ends the process. So the
+callback's `-spec` says `no_return()`, and the recorded count stays 30. `beam`
+alone after that: 41, 237 and 13 rows held, link 134 of 134, dialyzer at its
+30. The only change after the ten passed is that `-spec`.
