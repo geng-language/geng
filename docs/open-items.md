@@ -5089,6 +5089,34 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       runs it with `node`. What it should do is what `geng make` does and then
       run the escript. There is an artifact to run now, so this is next rather
       than blocked (§BM24.6).
+- [ ] **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). A build writes
+      out the three runtime modules it carries and compiles them every time,
+      which is 0.30 s of a 5.0 s build and about 46 s of the `geng-beam`
+      target's 247 s.
+      *Not being built, decided 2026-09-20: 0.30 s is not worth a cache, and
+      almost all of what a cache would save is the harness's rather than a
+      person's, who builds one program at a time. The design is written down
+      here so that it does not have to be derived again if something turns up
+      that saves more.* **Where**: `~/.cache/geng/<version>/beam-runtime/`,
+      beside the `packages/` and `repl/` that already hang off the cache root,
+      so `Compiler.Paths` gains a third accessor. Not `<output>.ebin`, which
+      the build clears so that a module of a different program cannot survive
+      into this one's archive, and not `.gren/<key>/`, which is per project
+      where the compiled runtime is per machine. **The key** is three things,
+      on `Directories.artifactKey`'s principle that you fingerprint what
+      produced the bytes rather than bump a number by hand: a hash of the
+      carried runtime text, so a fork rebuild that did not touch `geng_rt.erl`
+      keeps the cache warm; a fingerprint of the resolved `erlc` — canonical
+      path, size, mtime, the three `artifactKey` uses — because a `.beam` is
+      *that* `erlc`'s output and loading OTP 27's on OTP 26 fails when the
+      user's program runs rather than when it builds; and the flags, since
+      D386's `dialyzer` will want a `+debug_info` variant. Fingerprinting
+      `erlc` by path rather than asking it its version is what keeps the
+      lookup cheaper than the compile it avoids, and under devbox that path is
+      a content-addressed store path, which distinguishes OTP releases on its
+      own. **Installed by a rename** out of a temp directory, because
+      `run.py -j 3` and `gates.py` build concurrently and a half-written cache
+      entry is worse than no cache.
 
 ### M3 constraints — keeping SEED.md's CSP/actor goal reachable
 

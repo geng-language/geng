@@ -2950,6 +2950,13 @@ a case went away at the same time. Caching it wants a stamp naming the
 compiler that wrote it — a stale runtime after an upgrade is worse than
 0.30 s — and nothing is asking yet.
 
+**It is not being built**, decided 2026-09-20: 0.30 s does not buy a cache,
+and almost all of what one would save is this harness's rather than a person's,
+who builds one program at a time and pays 0.30 s of 5.0 s. `open-items.md`
+carries the design — where it goes, what the key is, and why the key has to
+name the `erlc` that produced the bytes — so that it does not have to be
+derived again if something turns up that saves more than this.
+
 **Eleven gates green in 2,295 s**, and `run` reports exactly what §BM23 left
 it reporting: 1,496 case-runs, 1,304 pass, 35 diverges, 157 skip. Nothing
 about what the corpus sees changed when the last two processes moved inside
