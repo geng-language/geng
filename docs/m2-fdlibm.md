@@ -424,3 +424,52 @@ The link report counts fields and does not name them.
 
 Eleven gates pass in 2,356 s, and `run`'s counts did not move: 1,304 pass,
 35 diverge, 157 skip.
+
+## FD12 · `sin`, `cos` and `tan`, and `Math.js` is deleted — **DONE, 2026-09-21**
+
+§FD8's fourth step: `s_sin.c`, `s_cos.c`, `s_tan.c`, their three kernels,
+`e_rem_pio2.c` and `k_rem_pio2.c`, with `s_scalbn.c` and `s_copysign.c` under
+them. `Math` calls no kernel, so **`core/src/Gren/Kernel/Math.js` is
+deleted** and `Math.geng` has no kernel import. `float-transcendentals`' link
+has one kernel module left, `Basics`, and one kernel name, `Basics.pow`.
+
+**`k_rem_pio2.c` without mutation.** The C keeps five arrays of 20 and a
+`goto recompute`. Two of the arrays were never really mutable. Every write
+sets `f[i]` to `ipio2[jv-jx+i]`, and the first `q[i]` is the same sum each time
+it is computed, so both are functions of `i`. The `goto` is a call, since
+everything after `recompute:` depends only on `jz`. `iq`, the rebuilt `q` and
+`fq` are `Array`s built in the order the C writes them. Only `prec == 2` is
+ported, the one precision `e_rem_pio2.c` asks for. The two tables, 2/π in 66
+chunks and 32 high words of `k·π/2`, are `Array Int`s. `Array` imports nothing
+that reaches `Math`, so `Math.Fdlibm` can import it. `floor` and C's `(int)` are
+`f64_floor` and `f64_to_i32_trunc` declared again here, without `Math`'s
+saturation, since every value truncated is finite and under 2^24.
+
+**What reaches the reduction.** §FD2's sweep has 3,474 inputs past
+`2^20·π/2`, and `gcov` says it never reached `k_rem_pio2`'s recomputation or
+the medium reduction's third iteration. `bench/fdlibm/reduction.py` adds
+269,694 inputs aimed there: the doubles nearest `k·π/2` and three ulps either
+side for about 5,000 values of `k` up to 2^19, 100,000 random arguments past 2^20,
+and `6381956970095103 × 2^797`, the hardest known case for a reduction, each
+with both signs. Over them `gcov` counts the third iteration taken 306 times,
+the recomputation 122,502 times, both `q0` masks, the chunk split at `2^24`, and
+`e_rem_pio2.c`'s exactly-at-π/2 case.
+
+**What it measured.** Both sets, `build.sh` and `beam/build.sh`:
+
+| | against `StrictMath` | JavaScript, node 22 | BEAM, OTP 27 |
+|---|---|---|---|
+| `sin` | 0 of 20,027 and 0 of 269,694 differ, both backends, bar 2 NaNs' sign on the BEAM | 5.2× | 29.8× |
+| `cos` | the same | 5.1× | 28.9× |
+| `tan` | the same | 5.4× | 31.1× |
+
+V8 already agreed with fdlibm on all three (§FD2), so no answer on JavaScript
+changed.
+
+`core-golden`: `float-transcendentals` links 78 more bindings, 79 in the
+passed program. It has 17 more record fields, which are exactly the distinct
+field names of the new records: `n`, `y0`, `y1`, `r`, `w`, `iq`, `z`, `n1`,
+`iq1`, `ih`, `carry`, `jz`, `q0`, `j`, `fw`, `x` and `y`. It links one kernel
+module, not two.
+
+Eleven gates pass in 2,416 s, and `run`'s counts did not move.

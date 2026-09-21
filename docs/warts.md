@@ -505,7 +505,8 @@ two-case debt rather than an unbounded one.
 *Started the same day (§FD10).* `log` and `log10` are ported, over D391's word
 primitives, at 5.3× the host on JavaScript and 26.8× on the BEAM, so
 `Math.logBase` is no longer the host's. `atan`, `atan2`, `asin` and `acos`
-followed (§FD11); `sin`, `cos`, `tan` and `pow` are what is left.
+followed (§FD11), and `sin`, `cos` and `tan` (§FD12), which deleted `Math.js`.
+`pow` is what is left.
 
 **X5 · The scheduler is emitted JavaScript, and its guarantees are the
 specification.** `Task` and `Process` are Geng over `task_`. The scheduler,

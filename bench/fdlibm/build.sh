@@ -15,5 +15,16 @@ for lib in Bench.lib.js BenchWords.lib.js handjs.js handtyped.js; do
 done
 # core's own, since D391 (m2-fdlibm.md §FD10)
 printf '%-18s ' "core log"; node agree.js ./Bench.lib.js work/unary.txt work/j.log coreLog
-printf '%-18s ' "core log10"; node agree.js ./Bench.lib.js work/unary.txt work/j.log10 coreLog10
+for f in Log10:log10 Atan:atan Asin:asin Acos:acos Sin:sin Cos:cos Tan:tan; do
+    IFS=: read -r e o <<< "$f"
+    printf '%-18s ' "core $o"; node agree.js ./Bench.lib.js work/unary.txt "work/j.$o" "core$e"
+done
+printf '%-18s ' "core atan2"; node agree.js ./Bench.lib.js work/binary.txt work/j.atan2 coreAtan2
+# §FD12: the reduction's own inputs
+python3 reduction.py work/reduction.txt
+for f in Sin:sin Cos:cos Tan:tan; do
+    IFS=: read -r e o <<< "$f"
+    java -cp work StrictMathDriver "$o" < work/reduction.txt > "work/jr.$o"
+    printf '%-18s ' "core $o, reduction"; node agree.js ./Bench.lib.js work/reduction.txt "work/jr.$o" "core$e"
+done
 node cost.js

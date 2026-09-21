@@ -12,7 +12,10 @@ main([Inputs, Oracle]) ->
     [agree(M, log, Xs, Want) || M <- ['app@Fdlibm', 'app@FdlibmWords', 'core@Math@Fdlibm']],
     Dir = filename:dirname(Oracle),
     Oracle1 = fun(F) -> [binary_to_integer(L, 16) || L <- lines(Dir ++ "/j." ++ atom_to_list(F))] end,
-    [agree('core@Math@Fdlibm', F, Xs, Oracle1(F)) || F <- [log10, atan, asin, acos]],
+    [agree('core@Math@Fdlibm', F, Xs, Oracle1(F)) || F <- [log10, atan, asin, acos, sin, cos, tan]],
+    Rs = [geng_prim:f64_from_bits(binary_to_integer(L, 16)) || L <- lines(Dir ++ "/reduction.txt")],
+    [agree('core@Math@Fdlibm', F, Rs, [binary_to_integer(L, 16) || L <- lines(Dir ++ "/jr." ++ atom_to_list(F))])
+     || F <- [sin, cos, tan]],
     Pairs = [[geng_prim:f64_from_bits(binary_to_integer(W, 16)) || W <- binary:split(L, <<" ">>)]
              || L <- lines(Dir ++ "/binary.txt")],
     agree('core@Math@Fdlibm', atan2, Pairs, Oracle1(atan2)),
@@ -36,7 +39,10 @@ main([Inputs, Oracle]) ->
                                      {"asin", fun math:asin/1, fun M:asin/1, Zs},
                                      {"acos", fun math:acos/1, fun M:acos/1, Zs},
                                      {"atan2", fun(Y) -> math:atan2(Y, 1.5) end, fun(Y) -> M:atan2(Y, 1.5) end, Ys},
-                                     {"log10", fun math:log10/1, fun M:log10/1, Ys}]],
+                                     {"log10", fun math:log10/1, fun M:log10/1, Ys},
+                                     {"sin", fun math:sin/1, fun M:sin/1, Ys},
+                                     {"cos", fun math:cos/1, fun M:cos/1, Ys},
+                                     {"tan", fun math:tan/1, fun M:tan/1, Ys}]],
     io:format("~s~n", [lists:join("; ", Ratios)]),
     io:format("as compiled: ~.1fx the host; with a word primitive: ~.1fx; core: ~.1fx; by hand: ~.1fx~n", [G / H, W / H, C / H, Hand / H]).
 
