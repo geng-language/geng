@@ -145,7 +145,7 @@ declaration theTable decl =
 
         used =
             Array.foldl
-                (\ctor acc -> Array.foldl (\field inner -> varsIn field inner) acc ctor.fields)
+                (\ctor acc -> Array.foldl (\field inner -> varsIn theTable field inner) acc ctor.fields)
                 Set.empty
                 decl.ctors
 
@@ -160,7 +160,8 @@ declaration theTable decl =
 
                             else
                                 -- A phantom parameter: `type Proxy a = Proxy`
-                                -- has one, and Erlang warns about a type
+                                -- has one, and so does a parameter only a
+                                -- `Task` mentions (`varsIn`). Erlang refuses a type
                                 -- variable that its body never binds. The
                                 -- underscore is how Erlang spells "this one is
                                 -- not used", the same as for a term.
@@ -182,24 +183,48 @@ declaration theTable decl =
     "-type " ++ head ++ " :: " ++ body ++ "."
 
 
-{-| Every type variable a type mentions. -}
-varsIn : Core.Type -> Set String -> Set String
-varsIn type_ acc =
+{-| Every type variable `render` writes for a type, which is not every one it
+mentions: a type this module writes itself (`builtin`, `isPredefined`, a `Task`
+among them) is written without its arguments, and so is an open record, so
+`type Init state = Init (Task Never state)` has a parameter its `-type` never
+binds (m2-interop.md §EI16). It follows `render` case for case.
+-}
+varsIn : Table -> Core.Type -> Set String -> Set String
+varsIn theTable type_ acc =
     when type_ is
         Core.TVar name ->
             Set.set name acc
 
         Core.TCon c ->
-            Array.foldl varsIn acc c.args
+            when builtin c.name is
+                Just _ ->
+                    acc
+
+                Nothing ->
+                    when Dict.get (Link.key c.name) theTable.data is
+                        Just decl ->
+                            if isPredefined (typeAtom c.name) then
+                                acc
+
+                            else
+                                Array.foldl (varsIn theTable) acc (padded (Array.length decl.params) c.args)
+
+                        Nothing ->
+                            acc
 
         Core.TFun f ->
-            Array.foldl varsIn (varsIn f.result acc) f.args
+            Array.foldl (varsIn theTable) (varsIn theTable f.result acc) f.args
 
         Core.TRecord r ->
-            Array.foldl (\field inner -> varsIn field.type_ inner) acc r.fields
+            when r.row is
+                Just _ ->
+                    acc
+
+                Nothing ->
+                    Array.foldl (\field inner -> varsIn theTable field.type_ inner) acc r.fields
 
         Core.TForall f ->
-            varsIn f.body acc
+            varsIn theTable f.body acc
 
 
 constructor : Table -> Set String -> Core.Ctor -> String

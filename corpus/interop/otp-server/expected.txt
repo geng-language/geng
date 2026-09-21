@@ -1,0 +1,20 @@
+-- started: notes [<<"init">>], logged []
+call {add, 5} = 15
+call get = 15
+call logLength = 1
+after cast {add, 2}, call get = 17
+after the message tick, call get = 18
+-- calls: notes [<<"tick">>], logged []
+a call queued behind {slow, 40} = {40,18}
+sys:get_state = module app@Counter, parent is the supervisor true, count 18, log 3
+-- queued: notes [], logged []
+call {subtract, 1} = the call exits with a boundary crash at Counter.handleCall, argument 1: not Request, which is {add, _} or get or logLength or {slow, _} or {hold, _}
+restarted, call get = 10
+-- a bad request: notes [<<"init">>], logged [{gen_server,terminate},{proc_lib,crash},{supervisor,child_terminated}]
+after the message {tock, 1}, restarted, call get = 10
+-- a bad message: notes [<<"init">>], logged [{gen_server,terminate},{proc_lib,crash},{supervisor,child_terminated}]
+after cast {add, 1.5}, restarted, call get = 10
+-- a bad cast: notes [<<"init">>], logged [{gen_server,terminate},{proc_lib,crash},{supervisor,child_terminated}]
+note: acquired h
+terminate_child during hold: the server exits shutdown, the caller exits shutdown
+-- shutdown during a callback: notes [<<"released h">>], logged []

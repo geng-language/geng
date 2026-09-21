@@ -1,0 +1,60 @@
+module Job exposing
+    ( Config
+    , crash
+    , later
+    , run
+    )
+
+{-| D368 and D406: a `Task Never {}` an OTP supervisor starts, as
+`{geng_worker, start_link, ['app@Job', run, [Config]]}`. Each step tells the
+driver's observer, so what ran, and whether a release ran, is in the order it
+happened.
+-}
+
+import Beam.Worker as Worker exposing (Worker)
+import Process
+import Task exposing (Task)
+
+
+type alias Config =
+    { tag : String, ms : Int }
+
+
+run : Config -> Worker
+run config =
+    Worker.worker
+        (note ("started " ++ config.tag)
+            |> Task.andThen
+                (\_ ->
+                    Task.bracket (note ("acquired " ++ config.tag))
+                        (\_ -> note ("released " ++ config.tag))
+                        (\_ -> Process.sleep (toFloat config.ms))
+                )
+            |> Task.andThen (\_ -> note ("done " ++ config.tag))
+        )
+
+
+{-| The same, point-free, so its root is `later/0` alone and answers a
+checked function (§EI14), which is the other shape `geng_worker` calls.
+-}
+later : Config -> Worker
+later =
+    run
+
+
+{-| A worker that crashes once it has started. -}
+crash : String -> Worker
+crash tag =
+    Worker.worker
+        (note ("started " ++ tag)
+            |> Task.andThen (\_ -> boom)
+        )
+
+
+{-| Tells the driver's observer, a registered Erlang process. -}
+@extern(erlang, "job_ext", "note")
+note : String -> Task Never {}
+
+
+@extern(erlang, "job_ext", "boom")
+boom : Task Never {}

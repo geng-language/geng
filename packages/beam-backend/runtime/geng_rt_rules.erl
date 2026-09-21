@@ -667,54 +667,11 @@ otp_rows() ->
             {message_queue_len, Q} = process_info(Tree, message_queue_len),
             Rep = receive {reported, R} -> R after 2000 -> none end,
             {Q, Rep}
-        end),
-
-    %% The other side of (c): a tree run by run/1 in a gen_server does not own
-    %% the mailbox, so a call queued behind a Geng callback is answered.
-    row("a call queued behind a Geng callback in a gen_server is not dropped",
-        {slow, fast},
-        fun() ->
-            HandleCall = fun(Req, St) ->
-                case Req of
-                    slow -> then(sleep(40), task_succeed({slow, St}));
-                    fast -> task_succeed({fast, St})
-                end
-            end,
-            {ok, Srv} = gen_server:start(geng_rt_server, {HandleCall, 0}, []),
-            Self = self(),
-            spawn(fun() -> Self ! {a, gen_server:call(Srv, slow)} end),
-            timer:sleep(5),
-            spawn(fun() -> Self ! {b, gen_server:call(Srv, fast)} end),
-            A = receive {a, X} -> X after 2000 -> none end,
-            B = receive {b, Y} -> Y after 2000 -> none end,
-            gen_server:stop(Srv),
-            {A, B}
         end).
 
-%% ---- §BM4 · a gen_server whose callbacks are Geng ------------------------------
-
-genserver_rows() ->
-    %% handle_call is a Geng function Request -> State -> Task x {Reply, State}.
-    %% It uses `concurrent` and so needs a scheduler, and the scheduler it gets
-    %% is `geng_rt:run` in the gen_server's own process.
-    HandleCall =
-        fun({add, N}, Count) ->
-                map(fun([A, B]) -> {A + B, Count + A + B} end,
-                    task_concurrent([then(sleep(5), task_succeed(N)), task_succeed(N)]));
-           (explode, _) ->
-                task_fail(refused)
-        end,
-    {ok, Pid} = gen_server:start(geng_rt_server, {HandleCall, 0}, []),
-    row("gen_server:call, a Geng callback running concurrent", 6,
-        fun() -> gen_server:call(Pid, {add, 3}) end),
-    row("  and again, the state carried", 8, fun() -> gen_server:call(Pid, {add, 4}) end),
-    M = monitor(process, Pid),
-    row("a callback's Task fails: the call exits",
-        {caller_exit, {geng_failed, refused}},
-        fun() -> try gen_server:call(Pid, explode) catch exit:E -> {caller_exit, element(1, E)} end end),
-    row("  and the server stops with the Geng error",
-        {geng_failed, refused},
-        fun() -> receive {'DOWN', M, _, _, Why} -> Why after 1000 -> no_down end end).
+%% The other side of (c), a call queued behind a Geng callback in a gen_server,
+%% is held by corpus/interop/otp-server through D406's real wrapper,
+%% `geng_server`, with §BM4's rows that were here (m2-interop.md §EI16).
 
 %% ---- cost, measured (§BM13) -----------------------------------------------------
 
@@ -786,7 +743,6 @@ main() ->
     main_rows(),
     exit_rows(),
     otp_rows(),
-    genserver_rows(),
     cost_rows(),
     {Ok, Bad} = get(?ROWS),
     io:format("~n~p rows: ~p held, ~p failed~n", [Ok + Bad, Ok, Bad]),

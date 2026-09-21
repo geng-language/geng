@@ -46,7 +46,6 @@ loaded once.
 | `geng_prim.erl` | the 171 live primitives of `Core.Prim`'s 179 codes, by hand (§BM19.5–§BM19.10) |
 | `geng_rt_rules.erl` | §E18 rule by rule, each row naming the corpus case that pins it on JavaScript |
 | `geng_prim_rules.erl` | the other half of the primitive table's claim: every primitive at a list of edge values, against what the JavaScript backend answers for the same one |
-| `geng_rt_server.erl` | §BM4's `gen_server` whose `handle_call` is a Geng function, for the rules to call. Glue, not runtime |
 | `geng_core_ext_rules.erl` | `core`'s ten `erlang` extern rows held to D387's calling convention. The implementations are in the `core` checkout, at `src/Ext/geng_core_*.erl`, where `ffi.md` F1 puts them; an extern never names the runtime, which is what makes them testable with no compiler |
 
 `./harness/beam.py` compiles them, and `core`'s `src/Ext/*.erl` beside them,

@@ -1,0 +1,113 @@
+module Beam.Server exposing
+    ( Init
+    , init
+    , Call
+    , call
+    , Cast
+    , cast
+    )
+
+{-| A `gen_server` whose callbacks are Geng (geng-lang `m2-interop.md` D406,
+§EI16).
+
+A Geng module is the callback module, as an Erlang module is for
+`gen_server`. It exposes these values, and an Erlang program starts the
+server with `geng_server:start_link(Module, Argument)`, or
+`geng_server:start_link(Name, Module, Argument)` to register it, where
+`Module` is the Geng module's Erlang name (`'app@Counter'` for an
+application's `Counter`):
+
+| exposed value | type | required |
+|---|---|---|
+| `init` | `argument -> Init state` | yes |
+| `handleCall` | `request -> Call state reply` | yes |
+| `handleCast` | `request -> Cast state` | no |
+| `handleInfo` | `message -> Cast state` | no |
+
+Each is called with **only what Erlang hands in**, the argument, the
+request or the message, and that is checked against its declared type as
+every root's argument is (D401). The server's state is never handed back
+through a root. The wrapper keeps it and gives it to the function the
+callback answered, so a state of any size costs nothing to check (D407).
+
+Every callback is a `Task Never`, as `main` is: the server has handled its
+own errors before they reach OTP (D368). A crash, or a term the declared type
+cannot hold, stops the server with that as its reason, and its supervisor
+decides what happens next.
+
+The server traps exits so that its parent's exit, a supervisor's
+`shutdown`, cancels a callback that is running: its release handlers run and
+the server exits with the parent's reason. Any other process linked to it
+behaves as if it did not trap: an abnormal exit stops the server with that
+reason, and a normal one is ignored.
+
+A message that is neither a call nor a cast goes to `handleInfo`, and a
+server without one drops it. A server with one crashes on a message its
+type cannot hold, as an argument would: give `handleInfo` a type that holds
+every message the server can be sent.
+
+## Callbacks
+
+@docs Init, init, Call, call, Cast, cast
+
+-}
+
+import Task exposing (Task)
+
+
+{-| What `init` answers: the task that makes the first state.
+-}
+type Init state
+    = Init (Task Never state)
+
+
+{-| The server's first state.
+
+    init : Config -> Server.Init State
+    init config =
+        Server.init (Task.succeed { count = config.start })
+
+-}
+init : Task Never state -> Init state
+init task =
+    Init task
+
+
+{-| What `handleCall` answers: how the server replies to a request, given its
+state.
+-}
+type Call state reply
+    = Call (state -> Task Never { reply : reply, state : state })
+
+
+{-| Reply to a `gen_server:call`, and give the state the next callback sees.
+
+    handleCall : Request -> Server.Call State Int
+    handleCall request =
+        Server.call
+            (\state ->
+                when request is
+                    Add n ->
+                        Task.succeed { reply = state.count + n, state = { state | count = state.count + n } }
+
+                    Get ->
+                        Task.succeed { reply = state.count, state = state }
+            )
+
+-}
+call : (state -> Task Never { reply : reply, state : state }) -> Call state reply
+call respond =
+    Call respond
+
+
+{-| What `handleCast` and `handleInfo` answer: the next state.
+-}
+type Cast state
+    = Cast (state -> Task Never state)
+
+
+{-| Handle a `gen_server:cast`, or a plain message, with no reply.
+-}
+cast : (state -> Task Never state) -> Cast state
+cast next =
+    Cast next

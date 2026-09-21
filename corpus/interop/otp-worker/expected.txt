@@ -1,0 +1,11 @@
+short exits normal, and its child is undefined
+-- a worker that completes: notes [<<"started short">>,<<"acquired short">>,<<"released short">>,<<"done short">>], logged []
+later exits normal
+-- a point-free root: notes [<<"started later">>,<<"acquired later">>,<<"released later">>,<<"done later">>], logged []
+long: its ancestor is the supervisor true, and sys:get_state answers true
+terminate_child: long exits shutdown
+-- a supervisor's shutdown: notes [<<"started long">>,<<"released long">>], logged []
+start with ms 1.5 = a boundary crash at Job.run, argument 1: not Int
+-- a bad start argument: notes [], logged []
+crashy exits boom
+-- a crash: notes [<<"started crashy">>], logged [{proc_lib,crash},{supervisor,child_terminated}]

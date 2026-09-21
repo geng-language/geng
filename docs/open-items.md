@@ -4841,8 +4841,10 @@ and the examples. Added 2026-09-13.
       *Step 4 built 2026-09-21: D401, F3's normalizer on the BEAM for roots and
       `erlang` externs (§EI14), with its cost measured.* *Step 5's first part
       built 2026-09-21: the `beam` package's platform (§EI15), with the backend
-      renamed `beam-backend` so the platform could have the name. Next is its
-      second part, the OTP wrappers.*
+      renamed `beam-backend` so the platform could have the name.* *Its
+      second part built 2026-09-21: the OTP wrappers, `Beam.Server` over
+      `geng_server` and `Beam.Worker` over `geng_worker` (§EI16, D408). Next is
+      its third part, `Pid`, `send`, `self` and a monitor into a `Source`.*
 - [x] **Gilbert: is any of D401's checks turned off?** (`m2-interop.md`
       §EI14.4). Measured 2026-09-21: a scalar argument, a small custom type,
       an extern's scalar result or a function's wrapping costs under 40 ns a
@@ -4855,6 +4857,20 @@ and the examples. Added 2026-09-13.
       other shape, a per-root attribute that turns the check off, makes F3's
       sharp edge the author's choice. Not decided.* *Decided 2026-09-21,
       D407: every check stays on (§EI14.7).*
+- [x] **Gilbert: D408 changes D407's mechanism** (`m2-interop.md` §EI16.1).
+      D407 said `geng_server` holds the state and calls the root's unchecked
+      `'f$geng'`. Built instead: a callback is a root of the message alone,
+      answering a function of the state the wrapper holds, because no entry
+      checks one argument of a root and not another, and `'f$geng'` is not
+      promised to Erlang (§EI13). The aim is D407's and is measured: a call
+      costs 1.25–1.30 µs at every state size, where the checked root costs
+      27 µs at 1,000 strings. Built 2026-09-21. *Gilbert kept it, 2026-09-21.*
+- [ ] **What `geng_server` does not do yet** (`m2-interop.md` §EI16). A
+      callback cannot stop its server (`{stop, Reason, …}`) or defer its reply
+      (no `From`), and there is no `terminate`, so a state holding a handle is
+      not closed when the server stops. A `handleInfo` whose type does not hold
+      a message the server is sent is a boundary crash, where `gen_server`'s
+      default logs and drops it. None has a caller yet. Registered 2026-09-21.
 - [ ] **A refused `beam` build costs the last good one** (`m2-interop.md`
       §EI13). `Terminal.Beam.prepare` clears `<output>.ebin/`'s modules and
       makes `geng-build/` before the compiler runs, so a build refused for

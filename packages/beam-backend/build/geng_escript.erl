@@ -23,9 +23,7 @@
 %%
 %% Every `.beam` in every `DIR` goes in, except the `*_rules` modules: those
 %% are the gate's, one `main/0` each over §E18's rules and D387's calling
-%% convention (`harness/beam.py`), and no program calls them. `geng_rt_server`,
-%% the rules' `gen_server` glue, is not carried into a build at all since
-%% `m2-interop.md` §EI12, so it never reaches a directory this reads.
+%% convention (`harness/beam.py`), and no program calls them.
 
 -module(geng_escript).
 -export([main/1]).

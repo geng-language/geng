@@ -1,0 +1,125 @@
+module Counter exposing
+    ( Config
+    , Info(..)
+    , Request(..)
+    , State
+    , handleCall
+    , handleCast
+    , handleInfo
+    , init
+    )
+
+{-| D406: a `gen_server` whose callback module is this one, started from
+Erlang as `geng_server:start_link('app@Counter', Config)`. Each callback is
+handed only what Erlang sends, which D401 checks, and answers a function of
+the state, which the wrapper holds and never hands back through a root (D407).
+`Hold` waits inside a `bracket` whose release an Erlang observer sees, so a
+supervisor's `shutdown` during it shows whether the release ran.
+-}
+
+import Beam.Server as Server
+import Process
+import Task exposing (Task)
+
+
+type alias Config =
+    { start : Int }
+
+
+type alias State =
+    { count : Int, log : Array String }
+
+
+type Request
+    = Add Int
+    | Get
+    | LogLength
+    | Slow Int
+    | Hold String
+
+
+type Info
+    = Tick
+
+
+init : Config -> Server.Init State
+init config =
+    Server.init
+        (note "init"
+            |> Task.map (\_ -> { count = config.start, log = [] })
+        )
+
+
+handleCall : Request -> Server.Call State Int
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Add n ->
+                    -- A scope inside a callback: the scheduler is the server's
+                    -- own process (D375).
+                    Task.map2 (\a b -> a + b)
+                        (Process.sleep 5 |> Task.map (\_ -> n))
+                        (Task.succeed 0)
+                        |> Task.map (\m -> answer (state.count + m) (added m state))
+
+                Get ->
+                    Task.succeed (answer state.count state)
+
+                LogLength ->
+                    Task.succeed (answer (Array.length state.log) state)
+
+                Slow ms ->
+                    Process.sleep (toFloat ms)
+                        |> Task.map (\_ -> answer ms state)
+
+                Hold tag ->
+                    Task.bracket (note ("acquired " ++ tag))
+                        (\_ -> note ("released " ++ tag))
+                        (\_ -> Process.sleep 60000)
+                        |> Task.map (\_ -> answer 0 state)
+        )
+
+
+{-| Point-free, so its root is `handleCast/0` alone, answering a checked
+function (§EI14), which is the other shape `geng_server` calls.
+-}
+handleCast : Request -> Server.Cast State
+handleCast =
+    castWith >> Server.cast
+
+
+castWith : Request -> State -> Task Never State
+castWith request state =
+    when request is
+        Add n ->
+            Task.succeed (added n state)
+
+        _ ->
+            Task.succeed state
+
+
+handleInfo : Info -> Server.Cast State
+handleInfo info =
+    Server.cast
+        (\state ->
+            when info is
+                Tick ->
+                    note "tick"
+                        |> Task.map (\_ -> added 1 state)
+        )
+
+
+answer : Int -> State -> { reply : Int, state : State }
+answer reply state =
+    { reply = reply, state = state }
+
+
+added : Int -> State -> State
+added n state =
+    { count = state.count + n, log = Array.pushLast ("add " ++ String.fromInt n) state.log }
+
+
+{-| Tells the driver's observer, a registered Erlang process. -}
+@extern(erlang, "counter_ext", "note")
+note : String -> Task Never {}

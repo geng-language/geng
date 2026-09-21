@@ -3,9 +3,10 @@
 %% process — D375's scheduler is per Erlang process, and a server is one — and
 %% a failed Task stops the server with the Geng error as its reason.
 %%
-%% This is glue for `geng_rt_rules`, not part of the runtime. What a `beam`
-%% package offers instead is its own business; D368 says a Geng task started
-%% outside a scope runs a `Task Never {}`, so a real one has no error to lose.
+%% This is the survey's probe glue (m2-interop.md §EI2, §EI4), and was
+%% `geng_rt_rules`' until §EI16. The real wrapper is the `beam` package's
+%% `geng_server` (D406), whose callbacks are `Task Never` and whose state never
+%% goes back through a root; this one stays as the probes wrote it.
 
 -module(geng_rt_server).
 -behaviour(gen_server).

@@ -1,0 +1,55 @@
+module Bench exposing
+    ( Config
+    , Request(..)
+    , State
+    , handleCall
+    , init
+    , update
+    )
+
+{-| m2-interop.md §EI16's figures: a `geng_server` call against the size of
+its state, and the same server written the other way, as a plain
+`gen_server` handing its state through a checked root on every call.
+-}
+
+import Beam.Server as Server
+import Task
+
+
+type alias Config =
+    { logSize : Int }
+
+
+type alias State =
+    { count : Int, log : Array String }
+
+
+type Request
+    = Bump
+    | Get
+
+
+init : Config -> Server.Init State
+init config =
+    Server.init (Task.succeed { count = 0, log = Array.repeat config.logSize "add 12" })
+
+
+handleCall : Request -> Server.Call State Int
+handleCall request =
+    Server.call (\state -> Task.succeed (step request state))
+
+
+{-| The root the other way calls, handing it the state each time. -}
+update : Request -> State -> { reply : Int, state : State }
+update request state =
+    step request state
+
+
+step : Request -> State -> { reply : Int, state : State }
+step request state =
+    when request is
+        Bump ->
+            { reply = state.count + 1, state = { state | count = state.count + 1 } }
+
+        Get ->
+            { reply = state.count, state = state }

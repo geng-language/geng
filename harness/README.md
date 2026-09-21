@@ -393,7 +393,11 @@ target runs the corpus; these keep the half of the runtime no corpus program
 reaches — a `gen_server` whose callback is Geng, a foreign process crashing
 inside a scope — and the arithmetic edges no corpus program happens to land on.
 `Task.parallel`'s remote scheduler was the first of that half to get a corpus
-program, `accept/task-parallel` (`m2-beam.md` §BM29), and keeps its rows.
+program, `accept/task-parallel` (`m2-beam.md` §BM29), and keeps its rows. A
+`gen_server` whose callback is Geng was the second: its rows went to
+`corpus/interop/otp-server`, which runs the `beam` package's real wrapper
+(`m2-interop.md` §EI16), and `geng_rt_server`, the rules' own `gen_server`,
+went to `bench/beam-interop`.
 
 **The link agrees with the compiler's.** `Geng.Beam.Link` is
 `Core/Program.hs`'s `link` ported onto `Geng.Core`, because a Geng backend
@@ -476,9 +480,12 @@ when the case has a `main.txt`), and called by the case's `driver.erl`, whose
 also runs its escript against `main.txt`. And `dialyzer` reads each library,
 since the checked entries and F3's normalizers (D401, §EI14) are emitted only
 for a library's roots and `prim-coverage` has none: the warnings, positions
-stripped, must be the case's `dialyzer` list, which is empty but for
-`normalize`'s one. `corpus/interop/normalize` is F3 on the BEAM row by row, 58
-terms handed to roots and handed back by `erlang` externs.
+stripped, must be the case's `dialyzer` list, which names each `erlang`
+extern whose failure type is `Never`: its `Fail` can only crash, which is true
+and is reported. `corpus/interop/normalize` is F3 on the BEAM row by row, 58
+terms handed to roots and handed back by `erlang` externs, and `otp-server` and
+`otp-worker` run the `beam` package's OTP wrappers under a real supervisor and
+print what OTP logged (D406, §EI16).
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
 OTP 27.3.4.17, `m2-beam.md` §BM27, and `erl`, `erlc`, `escript` and `dialyzer` are in

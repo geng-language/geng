@@ -18,7 +18,7 @@ against a stated stock compiler version and re-checked when that version moves.
 |---|---|
 | `reject/<name>/` | Must **fail** to compile. |
 | `accept/<name>/` | Must compile and run; output compared across every backend. |
-| `interop/<name>/` | A library build called from Erlang: the modules `geng make` is given, a `driver.erl`, and what it prints (`harness/beam.py`, `docs/m2-interop.md` §EI13). |
+| `interop/<name>/` | A library build called from Erlang: the modules `geng make` is given, a `driver.erl`, and what it prints (`harness/beam.py`, `docs/m2-interop.md` §EI13); or a `beam` program with a `main.txt` and its arguments, environment and status (§EI15). |
 | `resolve/<name>/` | A sequence of `geng` runs against prepared git repositories: what was fetched, what `geng.lock` says, and what was refused (`harness/resolve.py`). |
 | `proto/` | `.proto` files for `geng protobuf` (`harness/proto.py`). |
 

@@ -1031,3 +1031,157 @@ callbacks are Geng and pass the server's parent to `run/2` (§BM4, §EI4), holdi
 its state on the Geng side and calling `'f$geng'` (D407), and a supervised
 `Task Never {}` over `spawn_tree` (§EI5). `geng_rt_server` leaves the rules'
 glue when the first exists.
+
+---
+
+## EI16 · D406: the OTP wrappers — **DONE, 2026-09-21**
+
+§EI9's fifth step, second part: a `gen_server` whose callbacks are Geng (§BM4,
+§EI4), and a supervised `Task Never {}` (D368, §EI5). Both are in the `beam`
+package, as two Geng modules and the two Erlang modules OTP calls.
+
+### EI16.1 · What is built
+
+**`Beam.Server` and `geng_server`.** A Geng module is the callback module, as
+an Erlang module is for `gen_server`, and an Erlang program starts it with
+`geng_server:start_link('app@Counter', Argument)`, or `start_link/3` with a
+name to register. The module exposes:
+
+| exposed value | type | |
+|---|---|---|
+| `init` | `argument -> Server.Init state` | required |
+| `handleCall` | `request -> Server.Call state reply` | required |
+| `handleCast` | `request -> Server.Cast state` | a cast is dropped without it |
+| `handleInfo` | `message -> Server.Cast state` | a message is dropped without it |
+
+`Init`, `Call` and `Cast` are opaque, built by `Server.init`, `Server.call` and
+`Server.cast` from `Task Never state`, `state -> Task Never { reply, state }`
+and `state -> Task Never state`. So a callback that can fail does not compile,
+which is D368's condition made a type rather than a convention.
+
+**`Beam.Worker` and `geng_worker`.** A function answering a `Worker`, made by
+`Worker.worker : Task Never {} -> Worker`, is started by a child
+specification's `{geng_worker, start_link, [Module, Function, Arguments]}`.
+The root is called in the supervisor's process and its task is run by
+`geng_rt:spawn_tree` (§EI12), linked to the supervisor, which is its parent.
+
+**How each is entered.** Each callback, and a worker's function, is a root, so
+what Erlang hands it is checked (D401). A root of one argument is `f/1` when
+its body takes one parameter and otherwise `f/0` alone, answering a checked
+function (§EI14), and both wrappers call either shape. Each answers a D367
+term the package owns, `{init, Task}`, `{call, F}`, `{cast, F}` or
+`{worker, Task}`, which the wrapper takes apart. A package's own `src/Ext`
+knowing its own types' shapes is what D367 promises it.
+
+**D408 · A `geng_server` callback is a root of the message alone, answering a
+function of the state.** D407 said the wrapper holds the state on the Geng side
+and calls the root's unchecked `'f$geng'`, so that the check is paid on the
+message. Built as written, the wrapper would have had to check the message
+itself, and no entry checks one argument of a root and not the other.
+`'f$geng'` is also not promised to anybody but Geng (§EI13). So the root's only
+argument is the message. It is checked as every root's argument is, and it
+answers a Geng function the wrapper applies to the state it holds. The state
+never passes through a root, and nothing walks it, which is what D407 was
+for. It changes D407's mechanism and not its aim, so it went to Gilbert, who
+kept it on 2026-09-21.
+
+**The rest of the process.** The server traps exits and passes its parent to
+`geng_rt:run/2` (§BM4). The parent is found the way `gen` finds it, the first
+of `'$ancestors'`, by name if it is registered. So a supervisor's `shutdown`
+during a callback cancels the callback's tree, its releases run, and the server
+exits `shutdown`, which OTP does not report. Between callbacks `gen_server`
+takes the parent's exit itself. Every other link behaves as if the server did
+not trap: an abnormal exit stops it with that reason, and a normal one is
+nothing. The scheduler does the same during a callback. A message that is not
+a call or a cast goes to `handleInfo`, and a term its type cannot hold is a
+boundary crash that stops the server, as an argument would be. So a
+`handleInfo` wants a type that holds every message the server can be sent.
+Neither wrapper calls `geng_rt:setup_io/0`: the standard streams' encoding is
+the host node's.
+
+### EI16.2 · Found on the way, and fixed
+
+**A type parameter only a `Task` mentions made an `-type` `erlc` refuses.**
+`type Init state = Init (Task Never state)` was emitted as `-type init(T_state)
+:: {init, any()}`, since a `Task` is `any()` (§BM26), and a type variable its
+body never binds is an error to `erlc`, not a warning. `Geng.Beam.Spec` already
+wrote a phantom parameter as `_T_state`, but it decided what is phantom from the
+Geng type, where `state` is mentioned. It now decides from what `render`
+writes, case for case, so a parameter under a type written without its
+arguments (a `Task`, a builtin, an open record) is `_`-prefixed too. No
+package reached it before, and no corpus case did.
+
+### EI16.3 · What it costs
+
+`bench/beam-interop/otp/run.sh` times a `gen_server:call` to a `geng_server`
+whose state holds a log of *n* strings, beside a plain `gen_server` that hands
+the same state through the checked root `update/2` on every call, which is the
+shape D407 rules out, and through its unchecked `'update$geng'`. Best of five
+runs, each from a fresh process to a fresh server, OTP 27.3.4.17.
+
+| µs a call, log of | `geng_server` | through the root | through `'update$geng'` |
+|---|---:|---:|---:|
+| 0 strings | 1.27 | 0.96 | 0.93 |
+| 10 | 1.25 | 1.27 | 0.91 |
+| 100 | 1.30 | 3.35 | 0.91 |
+| 1,000 | 1.25 | 27.08 | 0.89 |
+| 10,000 | 1.28 | 284.99 | 0.86 |
+
+**A call costs the same whatever the state holds.** The 0.35 µs over the
+unchecked call is `geng_rt:run/2` and the message's check, and §EI2 measured
+1.25–1.32 µs for the same server hand-built. The root is 21 times that at 1,000
+strings.
+
+### EI16.4 · What holds it
+
+Two `corpus/interop` cases, each a driver that starts the wrappers under a real
+supervisor. Each driver registers itself as the observer that the case's
+`erlang` extern `note` tells what the Geng code did, and it installs a `logger`
+handler that hands it every event's label, so what OTP reported is printed
+beside what happened.
+
+- **`otp-server`**: `init`; calls whose callback runs a `map2` over a sleep, so
+  a scope inside a callback; a cast; a message to `handleInfo`; the state
+  carried through all of them; a call queued behind a callback that sleeps
+  answered after it; `sys:get_state` naming the supervisor as the parent. Then
+  a bad request, a bad message and a bad cast, each stopping the server with a
+  boundary crash that the supervisor restarts from `init`. Then
+  `supervisor:terminate_child` while a callback waits inside a `bracket`: the
+  release runs, the server and the caller exit `shutdown`, and nothing is
+  logged. Its `handleCast` is point-free, so the `f/0` path is taken.
+- **`otp-worker`**: a `transient` worker that completes, exits `normal` and is
+  not restarted; a point-free root; a `permanent` worker that has its
+  supervisor in `'$ancestors'`, answers `sys:get_state`, and, stopped by the
+  supervisor inside a `bracket`, runs its release and exits `shutdown`
+  unreported; a start argument no Geng value can be (`ms => 1.5` for an `Int`),
+  which is a failed `start_child` naming the boundary crash; and a crash in a
+  `temporary` worker, which is the supervisor's.
+
+Both were written before their first run. `otp-server` passed as written.
+`otp-worker` differed in one line, and the line was mine: a supervisor logs
+`start_error` for the children it starts itself, not for `start_child`, which
+hands the error to its caller. Each case lists the dialyzer warnings its
+externs earn. `note` is a `Task Never {}`, so its `Fail` can only crash, and
+the worker's `boom` never returns. With `geng_server` passing no parent to
+`run`, as `geng_rt_server` did, `otp-server` fails on the release that no
+longer runs.
+
+**`geng_rt_server` leaves the rules.** Its five rows in `geng_rt_rules` were
+§BM4's server running a concurrent callback, the state carried, a failing
+callback stopping the server, and §EI12's call queued behind a callback.
+`otp-server` holds each through the real wrapper, except the failing callback,
+which D368's `Task Never` now rules out by type. So the rules hold 39 rows, and
+`geng_rt_server.erl` moved to `bench/beam-interop`, whose probes still use it,
+along with `beam.py`'s `GLUE` set, which it was the only member of.
+
+**The gates.** Eleven of eleven in 2,590 s, `fmt-fuzz` left out since no
+syntax moved. `run` is unchanged at 1,355 pass, 35 diverge and 162 skip, and no
+golden moved, so the `Spec` fix changed no `-type` a corpus program has.
+`beam` holds 39 runtime rows, eight interop cases, the link at 134 of 134, and
+dialyzer at `prim-coverage`'s 30 dead clauses with 1,640 specs.
+
+**Next** is D406's third part: `Pid`, `send`, `self` and a monitor delivered
+into a `Source` (§BM5.2, §EI7, D376). What the wrappers leave, registered in
+`open-items.md`: a callback cannot stop its server or defer its reply, and a
+server has no `terminate`, so a state holding a handle is not closed when the
+server stops.
