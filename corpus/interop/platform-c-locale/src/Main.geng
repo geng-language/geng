@@ -1,0 +1,30 @@
+module Main exposing (main)
+
+{-| D406's first part: the arguments, the environment and the exit status. The
+last argument the harness passes is the byte 0xFF and then `x`, which is not
+UTF-8, and it arrives with U+FFFD in place of the byte.
+-}
+
+import Beam
+import Console
+import Dict
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Beam.getEnvironment
+        |> Task.andThen
+            (\env ->
+                env.args
+                    |> Array.indexedMap (\i arg -> "arg " ++ String.fromInt i ++ " = " ++ arg ++ " (" ++ String.fromInt (String.count arg) ++ ")\n")
+                    |> String.join ""
+                    |> Console.write
+            )
+        |> Task.andThen (\_ -> Beam.getEnvironmentVariables)
+        |> Task.andThen
+            (\vars ->
+                Console.write ("GENG_PLATFORM_PROBE = " ++ Maybe.withDefault "absent" (Dict.get "GENG_PLATFORM_PROBE" vars) ++ "\n")
+            )
+        |> Task.andThen (\_ -> Beam.setExitCode 3)
+        |> Task.andThen (\_ -> Console.write "status set\n")

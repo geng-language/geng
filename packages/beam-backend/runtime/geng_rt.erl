@@ -40,7 +40,7 @@
 -export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
 
 %% `main`, and how a program ends (§E18.7).
--export([run_main/1, set_exit_code/1, setup_io/0]).
+-export([run_main/1, run_main/2, args/0, set_exit_code/1, setup_io/0]).
 
 %% A tree run from Erlang: a `gen_server` whose callback is Geng (§BM4), or a
 %% supervised `Task Never {}` (D368).
@@ -125,7 +125,6 @@ extern(Label, Start) ->
 %%   geng_queue    the processes enqueued for the next batch, newest first
 %%   geng_main     the tree's root process
 %%   geng_result   the root's outcome, once it has one
-%%   geng_status   what `set_exit_code` was last given
 %%   {gp, Gid}     one Geng process
 %%   {scope, Sid}  one `concurrent` or `race`
 %%
@@ -711,15 +710,23 @@ source_loop(Q, Parked, Closed, Last) ->
 %% Answers the exit status. The caller halts with it, and halts rather than
 %% returning, because the program ends when `main` does even if a host resource
 %% it opened would otherwise keep the node alive (D257, D72).
-run_main(Task) ->
+run_main(Task) -> run_main(Task, []).
+
+%% `Args` is the program's command line, which `Beam.getEnvironment` answers
+%% (D406, m2-interop.md §EI15). It and the exit status are the program's rather
+%% than the scheduler's process's, since a `Task.parallel` child is another
+%% process of the same program, so they are `persistent_term`s: written once or
+%% a few times, and read from anywhere.
+run_main(Task, Args) ->
+    persistent_term:put({geng_rt, args}, Args),
+    persistent_term:put({geng_rt, status}, 0),
     %% D376 · the process hosting a tree traps exits, so a foreign process an
     %% extern linked answers as a message the scheduler can classify rather
     %% than as a signal that takes this process out from under it.
     process_flag(trap_exit, true),
     setup_io(),
-    put(geng_status, 0),
     try run(Task) of
-        {ok, _} -> get(geng_status);
+        {ok, _} -> persistent_term:get({geng_rt, status});
         {error, E} -> crashed(E)
     catch
         Class:Reason:Stack -> crashed({Class, Reason, Stack})
@@ -762,9 +769,12 @@ setup_io() ->
     _ = io:setopts(standard_error, [{encoding, unicode}]),
     ok.
 
-%% `Node.setExitCode`. It belongs to the scheduler's process, which is where
-%% `main` runs.
-set_exit_code(N) -> put(geng_status, N), ok.
+%% `Beam.setExitCode`, from whichever process of the program calls it.
+set_exit_code(N) -> persistent_term:put({geng_rt, status}, N), ok.
+
+%% The arguments `run_main/2` was started with, or none for a tree an Erlang
+%% program runs itself.
+args() -> persistent_term:get({geng_rt, args}, []).
 
 %% ---------------------------------------------------------------------------
 %% A tree run from Erlang (§BM4, §BM6, D368)

@@ -1,0 +1,126 @@
+module Beam exposing
+    ( Environment
+    , exit
+    , exitWithCode
+    , getEnvironment
+    , getEnvironmentVariables
+    , setExitCode
+    )
+
+{-| What a program running on the BEAM can learn about how it was started, and
+how it ends (geng-lang `m2-interop.md` D406, §EI15).
+
+This is the `beam` runtime's answer to `Node`, and its first part: the
+arguments, the environment and the exit status, the smallest platform a
+program needs. A program is a `main : Task Never {}`, built with `geng make`
+into an escript and a directory of modules (D384). It ends when that task
+completes, with the status set by [`setExitCode`](#setExitCode), or sooner
+with [`exit`](#exit) or [`exitWithCode`](#exitWithCode).
+
+## Environment
+
+@docs Environment, getEnvironment, getEnvironmentVariables
+
+## Exit
+
+@docs exit, exitWithCode, setExitCode
+
+-}
+
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+{-| How the program was started.
+
+`args` are the arguments after the program's name: the escript's command
+line, or what follows `-extra` when the modules are run with
+`erl -s geng_main main -extra …`. A library an Erlang program loads has none.
+An argument that is not UTF-8 has each byte that is not part of a character
+replaced with U+FFFD, because a `String` is UTF-8 and the operating system
+does not promise it.
+-}
+type alias Environment =
+    { args : Array String }
+
+
+{-| The `Environment` a `main : Task Never {}` runs in.
+
+Only the application may call this, not a package it depends on (D258), as
+`Node.getEnvironment`.
+-}
+@capability
+getEnvironment : Task x Environment
+getEnvironment =
+    getArgs
+        |> Task.map (\args -> { args = args })
+
+
+{-| The operating system's environment variables. A name or a value that is not
+UTF-8 is repaired the way an argument is.
+-}
+getEnvironmentVariables : Task x (Dict String String)
+getEnvironmentVariables =
+    getEnvironmentVariablesWith
+        (\keys values ->
+            Array.map2 (\key value -> { key = key, value = value }) keys values
+                |> Dict.fromStringPairs
+        )
+
+
+-- EXIT
+
+
+{-| End the program with exit status 0.
+
+This is:
+
+    exitWithCode 0
+
+-}
+exit : Task x a
+exit =
+    exitWithCode 0
+
+
+{-| End the program with an exit status, without waiting for the rest of it.
+
+The task never completes. What the program has written to standard output and
+standard error is written through first, as it is when `main` completes, but
+nothing else still running is waited for.
+
+**This ends the Erlang node**, which for an escript is the program. A library
+that an Erlang program loads should not call it: the node is the host's.
+-}
+exitWithCode : Int -> Task x a
+exitWithCode code =
+    exitWithCodeExtern code
+
+
+{-| Set the status the program exits with once `main` completes.
+
+This does not end the program. The last status set wins, from whichever
+process of the program sets it.
+-}
+setExitCode : Int -> Task x {}
+setExitCode code =
+    setExitCodeExtern code
+
+
+-- EXTERNS
+
+
+@extern(erlang, "geng_beam", "args")
+getArgs : Task x (Array String)
+
+
+@extern(erlang, "geng_beam", "environment_variables")
+getEnvironmentVariablesWith : (Array String -> Array String -> environment) -> Task x environment
+
+
+@extern(erlang, "geng_beam", "exit_with_code")
+exitWithCodeExtern : Int -> Task x a
+
+
+@extern(erlang, "geng_beam", "set_exit_code")
+setExitCodeExtern : Int -> Task x {}

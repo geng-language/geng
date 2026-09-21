@@ -911,3 +911,123 @@ every `geng-beam` program reaching `core`'s `erlang` externs through the new
 wrappers answers as before. `beam` holds 42 runtime rows (one more, §EI14.5),
 three interop cases, the link at 134 of 134, and dialyzer at `prim-coverage`'s
 30 dead clauses with 1,640 specs. No golden moved.
+
+### EI14.7 · The decision, 2026-09-21
+
+**D407 · Every one of D401's checks stays on.** Gilbert took §EI14.4's
+leaning. No root and no extern opts out, and there is no attribute for it. A
+caller that would hand a large Geng value back through a root on every call is
+served by keeping that value on the Geng side: D406's `gen_server` wrapper
+holds the server's state and calls the root's unchecked `'f$geng'` entry, so
+the check is paid on the message Erlang actually hands in.
+
+---
+
+## EI15 · D406: the `beam` package, its platform — **DONE, 2026-09-21**
+
+§EI9's fifth step, first part. D406 builds `geng/beam` in three parts: the
+platform (arguments, environment, exit status), then the OTP wrappers, then
+`Pid`, `send`, `self` and a monitor. This is the first part.
+
+### EI15.1 · The name, and a rename
+
+**`github.com/geng-language/beam` was taken**, by the BEAM *backend*
+(`Geng.Beam.*`, D382), which D406's `geng/beam` did not account for. Two
+packages cannot share an identifier. Gilbert chose, 2026-09-21: **the platform
+takes `beam`**, parallel to `node` for `runtime = "node"`, and the backend
+becomes **`github.com/geng-language/beam-backend`**, in
+`packages/beam-backend/`. The backend is a dependency of the compiler and of
+`harness/beam-backend` and of nothing a user writes, so the rename touches the
+fork's `geng.toml` and `geng.lock`, `run.py`'s and `beam.py`'s paths,
+`fmt.py`'s package table and the documents' pointers into it. Its module
+names, `Geng.Beam.*`, do not change.
+
+### EI15.2 · What is built
+
+`packages/beam/` is the package: `runtime = "beam"`, `target = ["beam"]`, one
+module, `Beam`, whose surface is `Node`'s where the two platforms mean the
+same thing.
+
+| `Beam` | what it answers |
+|---|---|
+| `getEnvironment : Task x Environment` (`@capability`, D258) | `{ args : Array String }`: the escript's command line, or what follows `-extra` under `erl -s geng_main main` |
+| `getEnvironmentVariables : Task x (Dict String String)` | `os:getenv/0`, each `NAME=value` split at the first `=` |
+| `setExitCode : Int -> Task x {}` | the status `main` exits with when it completes |
+| `exitWithCode : Int -> Task x a`, `exit` | ends the node at once, after what was written is written through |
+
+`Environment` has only `args`. Node's has the platform, the architecture, the
+program's path and three `Stream`s. The first three are not part of D406's
+first part. The streams wait for a `Stream` on the BEAM, which does not exist:
+`Console.write` is how a BEAM program writes today.
+
+**The runtime's half.** `geng_main:main/1` had dropped the escript's command
+line (§EI6), and now hands it to `geng_rt:run_main/2`. `main/0`, the `erl -s`
+entry, hands it `init:get_plain_arguments()`. `run_main/2` keeps the
+arguments and `set_exit_code/1` keeps the status as `persistent_term`s, where
+the status had been in the scheduler's process dictionary. **That was wrong
+for a program with `Task.parallel` in it**, whose children are other Erlang
+processes, so a child's `setExitCode` set a status nobody read. It had no
+caller until now, which is why nothing found it. Two `geng_rt_rules` rows hold
+both (44 rows): a status set from a parallel child is the one `main` exits
+with, and `args/0` answers the same from any process of the program.
+
+### EI15.3 · An operating-system string is not a `String`
+
+D401 checks what an extern hands back, so an argument that is not UTF-8
+would be a boundary crash in every program given one. `geng_beam:text/1`
+repairs such a string to UTF-8, with U+FFFD for each byte that is not part of
+a character, as node's decoding does. What it is handed depends on the
+emulator's file-name encoding, which is `utf8` under `+fnu` or a UTF-8 locale
+and `latin1` otherwise. Measured, with the argument `café` and the bytes
+`FF 78`:
+
+| encoding | `café` | `FF 78` |
+|---|---|---|
+| `latin1` (no locale) | `[99,97,102,195,169]`, bytes | `[255,120]`, bytes |
+| `utf8` | `[99,97,102,233]`, code points | `{error, [], <<255,120>>}` |
+
+So each shape is decoded as what it is. **One case cannot be told apart**:
+under `utf8`, `os:getenv` hands a value that does not decode back as its
+bytes, and a list of bytes looks the same as a list of code points. It is
+read as code points, which is right for every well-formed value and gives
+Latin-1 mojibake rather than U+FFFD for a malformed one. That is the
+emulator's ambiguity, and it is stated in `Beam`'s documentation.
+
+### EI15.4 · What holds it
+
+`corpus/interop/` grew programs. A case with a `main.txt` may give its program
+`args`, `env` and the `status` it must exit with, and `beam.py` runs it both
+ways a build is entered (D384): the escript, and `erl -s geng_main main
+-extra …` over the `.ebin`, which must print the same bytes and exit the same
+way. A case with no `driver.erl` calls nothing from Erlang.
+
+- `platform`: four arguments, one of them the bytes `FF 78`, and a
+  non-ASCII environment variable holding an `=`. It prints each argument with
+  its length, the variable, then sets status 3 and completes.
+- `platform-c-locale`: the same program with `LANG=C` and `LC_ALL=C`, so the
+  emulator is `latin1` and every string arrives as bytes.
+- `platform-exit`: writes, sets status 2, calls `exitWithCode 5`, and would
+  write again. It prints the first line only and exits 5.
+
+Each was written before its first run. The first run failed on the
+`{error, [], Rest}` shape, which §EI15.3's table came out of, and on
+dialyzer, which had not been given the `beam` package's `Ext` sources.
+Dialyzer's notes on them are recorded in each case: one of C4's dead clauses
+in `Dict` (§BM26.3's kind, which `prim-coverage` does not reach), and
+`exitWithCode`'s start function, which never returns because it halts.
+
+`run.py` gives every `beam` project the `beam` package, where a `js` one has
+`node`, so any corpus case built for `beam` may import it.
+
+**The gates.** Eleven of eleven in 2,600 s, `fmt-fuzz` left out since no
+syntax moved. `run` is unchanged at 1,355 pass, 35 diverge and 162 skip, with
+every `beam` project now carrying the `beam` package. `beam` holds 44 runtime
+rows (the two new ones fail on the runtime as §EI14 left it), six interop
+cases, the link at 134 of 134, and dialyzer at `prim-coverage`'s 30. No golden
+moved.
+
+**Next** is D406's second part, the OTP wrappers: a `gen_server` whose
+callbacks are Geng and pass the server's parent to `run/2` (§BM4, §EI4), holding
+its state on the Geng side and calling `'f$geng'` (D407), and a supervised
+`Task Never {}` over `spawn_tree` (§EI5). `geng_rt_server` leaves the rules'
+glue when the first exists.

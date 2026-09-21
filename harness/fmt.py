@@ -127,6 +127,7 @@ PACKAGE_SRCS = {
     "crypto": "packages/crypto/src",
     "protobuf": "packages/protobuf/src",
     "core-wire": "packages/core-wire/src",
+    "beam-backend": "packages/beam-backend/src",
     "beam": "packages/beam/src",
     "effectful-tests": "vendor/blaix/gren-effectful-tests/src",
     "gren-argparse": "vendor/gilramir/gren-argparse/src",

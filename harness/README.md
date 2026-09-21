@@ -359,7 +359,7 @@ own with warm caches, and took 55 s beside the other nine gates.
 
 ## The BEAM runtime: `beam.py`
 
-`./harness/beam.py` compiles `packages/beam/runtime/` with `erlc
+`./harness/beam.py` compiles `packages/beam-backend/runtime/` with `erlc
 +warnings_as_errors` and runs its rules (`docs/m2-beam.md` §BM17.4, §BM19).
 The runtime is the Erlang every program the BEAM backend emits calls:
 `m1b-bracket.md` §E18's scheduler as D375 runs it, with D377's give-back, the
@@ -429,7 +429,7 @@ compiler's two build outputs to each other: `geng make` over
 but itself and `erl -pa` over the `<output>.ebin` the same build left, which
 must print the same bytes and exit the same way (§BM24.5). And it holds
 `Geng.Beam.Runtime` — the runtime the compiler carries — to the `.erl` beside
-it in `packages/beam`; `./harness/beam.py --embed` rewrites it (D389).
+it in `packages/beam-backend`; `./harness/beam.py --embed` rewrites it (D389).
 `prim-coverage` is the
 largest program the corpus has, so one emit covers every path that writes a
 form. What this does *not* pin is the drift inside a form longer than its
@@ -661,7 +661,10 @@ corpus/interop/<name>/ `beam.py`'s, not `run.py`'s (m2-interop.md §EI13)
 ```
 
 `case.json`'s `dialyzer` lists the warnings `dialyzer` may give about the build,
-without their positions (§EI14); absent means none.
+without their positions (§EI14); absent means none. A case with a `main.txt` is
+a program: `args`, `env` and `status` are what it is started with and must exit
+with, and it is run as the escript and as `erl -s geng_main main -extra …`,
+which must agree (§EI15). `driver.erl` is optional for one.
 
 There is no manifest in a case. The harness generates the project shell, so
 the corpus's package pins live in one place and a version bump is one edit

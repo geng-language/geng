@@ -4839,9 +4839,11 @@ and the examples. Added 2026-09-13.
       2026-09-21: D405 (§EI11), D403 and D404 (§EI12), D399 and D400, the
       library build (§EI13), which also begins step 6's `corpus/interop/`.*
       *Step 4 built 2026-09-21: D401, F3's normalizer on the BEAM for roots and
-      `erlang` externs (§EI14), with its cost measured. Next is step 5, D406's
-      `geng/beam` package.*
-- [ ] **Gilbert: is any of D401's checks turned off?** (`m2-interop.md`
+      `erlang` externs (§EI14), with its cost measured.* *Step 5's first part
+      built 2026-09-21: the `beam` package's platform (§EI15), with the backend
+      renamed `beam-backend` so the platform could have the name. Next is its
+      second part, the OTP wrappers.*
+- [x] **Gilbert: is any of D401's checks turned off?** (`m2-interop.md`
       §EI14.4). Measured 2026-09-21: a scalar argument, a small custom type,
       an extern's scalar result or a function's wrapping costs under 40 ns a
       call, and a structure costs its size, about 25 ns per string of an
@@ -4851,7 +4853,8 @@ and the examples. Added 2026-09-13.
       `gen_server` wrapper hold the state on the Geng side and call the root's
       unchecked `'f$geng'` entry, so that only the message is checked. The
       other shape, a per-root attribute that turns the check off, makes F3's
-      sharp edge the author's choice. Not decided.*
+      sharp edge the author's choice. Not decided.* *Decided 2026-09-21,
+      D407: every check stays on (§EI14.7).*
 - [ ] **A refused `beam` build costs the last good one** (`m2-interop.md`
       §EI13). `Terminal.Beam.prepare` clears `<output>.ebin/`'s modules and
       makes `geng-build/` before the compiler runs, so a build refused for
@@ -4997,7 +5000,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `bench/beam-survey/geng_gt.erl` grown into §E18 in full, with `gt_demo`'s
       rows as its tests. It comes first because it is the only piece that runs
       today and because the extern shape below is determined by it.
-      *Built 2026-09-20 (`m2-beam.md` §BM19.1): `packages/beam/runtime/` holds
+      *Built 2026-09-20 (`m2-beam.md` §BM19.1): `packages/beam-backend/runtime/` holds
       `geng_rt.erl` — the `task_`/`source_` primitives in `Core.Prim`'s
       spelling, D283's spawn and kill, §E18.7's endings, the `Source`, F4's
       extern handle and D375's blocking-call helper — and `geng_rt_rules.erl`,
@@ -5034,7 +5037,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       build of a module whose only row is `js` — was the other half of this
       item and is built: `reject/extern-target-gating-beam` (§BM23.5).*
 - [x] **The backend reads a stage directory and links** (§BM17.8 commit 3).
-      *Built 2026-09-20 (`m2-beam.md` §BM19.3). `packages/beam` is a package
+      *Built 2026-09-20 (`m2-beam.md` §BM19.3). `packages/beam-backend` is a package
       with `Geng.Beam.Link` in it, `Core/Program.hs`'s `link` and
       `chooseExterns` over `Geng.Core`, and `harness/beam-backend/Main.geng`
       is the driver. **129 of the 131 accept cases link to the same program
@@ -5098,7 +5101,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       directory holding nothing but itself with no `-pa`; `geng_main` emits
       `main/1` for it beside the `main/0` a release enters, and
       `-escript main geng_main` in the emulator arguments is why the escript's
-      filename carries no meaning. `packages/beam/build/geng_escript.erl`
+      filename carries no meaning. `packages/beam-backend/build/geng_escript.erl`
       writes it — the package's first build-time Erlang, there rather than in
       the harness because `geng make` is the next caller (D382) — with sorted
       entries and a fixed modification time, so two builds of the same modules

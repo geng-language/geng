@@ -132,6 +132,11 @@ LOCAL_PACKAGES = {
 # `github.com/geng-language/node`, and `core` is not written.
 FORK_NODE_NAME = "github.com/geng-language/node"
 
+# The `beam` runtime's platform package, which a `beam` shell has where a
+# `js` one has `node` (D406, `m2-interop.md` §EI15).
+BEAM_PLATFORM = REPO / "packages" / "beam"
+BEAM_PLATFORM_NAME = "github.com/geng-language/beam"
+
 # The compilers a fork shell says it builds with: the series the fork is.
 GENG_RANGE = "0.6.0 <= v < 0.7.0"
 
@@ -709,9 +714,10 @@ class GengHaskell(GrenJsTarget):
         # does not reach `node`, so `gren-lang/node` is not in its shell. The
         # accept cases that import it are the `node` feature's, which
         # `geng-beam` drops; a reject case built for `beam` is about something
-        # else and must not trip on the runtime first.
+        # else and must not trip on the runtime first. It has the `beam`
+        # package instead, `node`'s counterpart (D406).
         beam = (application or {}).get("target") == "beam"
-        shell = dict(LOCAL_PACKAGES) if beam else {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES}
+        shell = {BEAM_PLATFORM_NAME: BEAM_PLATFORM, **LOCAL_PACKAGES} if beam else {FORK_NODE_NAME: FORK_NODE, **LOCAL_PACKAGES}
         on_disk = {**shell, **(packages or {})}
         keys = {"geng": GENG_RANGE, "runtime": "beam" if beam else "node", **(application or {})}
         lines = ["[application]"]
@@ -972,13 +978,13 @@ STAGE_DIR = ".geng-stage"
 
 # THE BEAM TARGET (`docs/m2-beam.md` §BM19.4)
 
-BEAM_PKG = REPO / "packages" / "beam"
+BEAM_PKG = REPO / "packages" / "beam-backend"
 WIRE_PKG = REPO / "packages" / "core-wire"
 BEAM_BACKEND = REPO / "harness" / "beam-backend"
 
 
 def build_beam_backend(target: Target, project: Path) -> Path:
-    """`harness/beam-backend/Main.geng`, compiled against `packages/beam`.
+    """`harness/beam-backend/Main.geng`, compiled against `packages/beam-backend`.
 
     Its own shell, for the reason `build_core_pass`'s is: in `LOCAL_PACKAGES`
     these packages would be compiled into every corpus case's workspace and
@@ -997,7 +1003,7 @@ def build_beam_backend(target: Target, project: Path) -> Path:
     target.write_manifest(
         project,
         {
-            "github.com/geng-language/beam": BEAM_PKG,
+            "github.com/geng-language/beam-backend": BEAM_PKG,
             "github.com/geng-language/core-wire": WIRE_PKG,
         },
     )

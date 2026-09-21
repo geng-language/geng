@@ -6,7 +6,7 @@
     ./harness/beam.py --no-link        # the rules alone, in seconds
     ./harness/beam.py -f bracket       # only cases whose name contains this
 
-`packages/beam/runtime/` is the Erlang the BEAM backend's programs call: the
+`packages/beam-backend/runtime/` is the Erlang the BEAM backend's programs call: the
 scheduler §E18 specifies, D375's green threads, D377's give-back, `Source` and
 `main`'s endings. It is an ordinary Erlang module rather than emitted code,
 which is the one place the BEAM backend is smaller than the JavaScript one
@@ -96,7 +96,7 @@ REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 
 import run as harness  # noqa: E402
-RUNTIME = REPO / "packages" / "beam" / "runtime"
+RUNTIME = REPO / "packages" / "beam-backend" / "runtime"
 # `core`'s `erlang` extern implementations, where `ffi.md` F1 puts them:
 # ordinary Erlang modules under `src/Ext/`, compiled by `erlc`. They are in the
 # `core` checkout and not in this repository, and they are compiled here
@@ -127,11 +127,11 @@ CONSOLE_BYTES = "e\u0301 caf\u00e9 \U0001f642\0\n".encode("utf-8")
 ERLC = ["+warnings_as_errors", "+debug_info"]
 
 # The driver that reads a stage directory and links it, and the package it
-# calls. It is under `harness/` and not under `packages/beam/` because a Geng
+# calls. It is under `harness/` and not under `packages/beam-backend/` because a Geng
 # package cannot also be an application, and because this is the harness's way
 # of invoking the backend until `geng make` does (D382).
 BACKEND = HERE / "beam-backend"
-BEAM_PKG = REPO / "packages" / "beam"
+BEAM_PKG = REPO / "packages" / "beam-backend"
 WIRE_PKG = REPO / "packages" / "core-wire"
 
 # What the compiler wrote for the same programs (D380: the second half of each
@@ -275,7 +275,7 @@ def embedded() -> str:
         "{-| The Erlang a BEAM build needs that no program emits.",
         "",
         "**This module is generated.** `./harness/beam.py --embed` writes it from",
-        "`packages/beam/runtime/*.erl` and `packages/beam/build/geng_escript.erl`, and a",
+        "`packages/beam-backend/runtime/*.erl` and `packages/beam-backend/build/geng_escript.erl`, and a",
         "plain run of that gate holds it to them, so the two cannot drift.",
         "",
         "It is carried rather than found on disk because the runtime is the backend's,",
@@ -438,7 +438,7 @@ def run_prim_diff(verbose: bool) -> int:
 
 
 def build_backend() -> Path:
-    """`harness/beam-backend/Main.geng`, compiled against `packages/beam`.
+    """`harness/beam-backend/Main.geng`, compiled against `packages/beam-backend`.
 
     `run.py`'s, because `geng-beam` builds the same program for the same
     reason and two copies of the incantation would drift.
@@ -911,7 +911,7 @@ def run_interop(verbose: bool) -> int:
             failed += 1
             print(f"FAIL interop {case.name}: {problem}")
     if failed == 0:
-        print(f"ok   {len(cases)} interop case(s): library builds called from Erlang")
+        print(f"ok   {len(cases)} interop case(s): libraries called from Erlang, programs run both ways")
     return 1 if failed else 0
 
 
@@ -938,35 +938,58 @@ def interop_one(ws, case) -> str | None:
     if escript.exists() != has_main:
         return f"the escript is {'missing' if has_main else 'there'}, and the case {'has' if has_main else 'has no'} main.txt"
 
-    driver = ws.dir / "driver"
-    driver.mkdir()
-    compiled = subprocess.run(
-        [tool("erlc"), "-o", str(driver), str(case.path / "driver.erl")],
-        capture_output=True,
-        text=True,
-    )
-    if compiled.returncode != 0:
-        return "erlc refused the driver:\n" + compiled.stdout + compiled.stderr
-    called = subprocess.run(
-        [tool("erl"), "-noshell", "-pa", str(ebin), "-pa", str(driver), "-s", "driver", "main"],
-        cwd=ws.dir,
-        capture_output=True,
-        text=True,
-        timeout=300,
-    )
-    want = (case.path / "expected.txt").read_text()
-    if called.returncode != 0 or called.stdout != want:
-        return (
-            f"the driver exited {called.returncode}:\n"
-            + "".join(difflib.unified_diff(want.splitlines(True), called.stdout.splitlines(True), "expected", "driver"))
-            + called.stderr
+    if (case.path / "driver.erl").exists():
+        driver = ws.dir / "driver"
+        driver.mkdir()
+        compiled = subprocess.run(
+            [tool("erlc"), "-o", str(driver), str(case.path / "driver.erl")],
+            capture_output=True,
+            text=True,
         )
+        if compiled.returncode != 0:
+            return "erlc refused the driver:\n" + compiled.stdout + compiled.stderr
+        called = subprocess.run(
+            [tool("erl"), "-noshell", "-pa", str(ebin), "-pa", str(driver), "-s", "driver", "main"],
+            cwd=ws.dir,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        want = (case.path / "expected.txt").read_text()
+        if called.returncode != 0 or called.stdout != want:
+            return (
+                f"the driver exited {called.returncode}:\n"
+                + "".join(difflib.unified_diff(want.splitlines(True), called.stdout.splitlines(True), "expected", "driver"))
+                + called.stderr
+            )
 
     if has_main:
-        ran = subprocess.run(["./lib"], cwd=ws.dir, env=ws.target.env(), capture_output=True, text=True, timeout=300)
+        # The program run both ways a built one is entered (D384): the escript,
+        # with the case's arguments and environment, and `erl -s geng_main main`
+        # over the directory, whose arguments are `-extra`'s. Same bytes, and
+        # the status the case says (D406, §EI15).
+        args = [str(a) for a in case.meta.get("args", [])]
+        env = {**ws.target.env(), **case.meta.get("env", {})}
+        status = case.meta.get("status", 0)
         want = (case.path / "main.txt").read_text()
-        if ran.returncode != 0 or ran.stdout != want:
-            return f"the escript exited {ran.returncode} and printed {ran.stdout!r}, not {want!r}"
+        ways = {
+            "the escript": subprocess.run(["./lib", *args], cwd=ws.dir, env=env, capture_output=True, text=True, timeout=300),
+            "erl -s geng_main main": subprocess.run(
+                [tool("erl"), "-noshell", "-pa", str(ebin), "-s", "geng_main", "main", "-extra", *args],
+                cwd=ws.dir,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=300,
+            ),
+        }
+        for name, ran in ways.items():
+            if ran.returncode != status or ran.stdout != want:
+                return (
+                    f"{name} exited {ran.returncode} (the case says {status}):\n"
+                    + "".join(difflib.unified_diff(want.splitlines(True), ran.stdout.splitlines(True), "main.txt", name))
+                    + ran.stderr
+                )
 
     # The checked entries and F3's normalizers are emitted only for a library's
     # roots, which `prim-coverage` has none of, so `dialyzer` reads each
@@ -977,7 +1000,14 @@ def interop_one(ws, case) -> str | None:
         externs = sorted((case.path / "src" / "Ext").glob("*.erl")) if (case.path / "src" / "Ext").is_dir() else []
         found = sorted(
             re.sub(r"^\S+:\d+:\d+: ", "", w)
-            for w in dialyze(sorted(ebin.glob("*.erl")) + sorted(CORE_EXT.glob("*.erl")) + externs, [], 600)
+            for w in dialyze(
+                sorted(ebin.glob("*.erl"))
+                + sorted(CORE_EXT.glob("*.erl"))
+                + sorted((harness.BEAM_PLATFORM / "src" / "Ext").glob("*.erl"))
+                + externs,
+                [],
+                600,
+            )
         )
         wanted = sorted(case.meta.get("dialyzer", []))
         if found != wanted:
@@ -1229,7 +1259,7 @@ def main() -> int:
     ap.add_argument(
         "--embed",
         action="store_true",
-        help="rewrite packages/beam/src/Geng/Beam/Runtime.geng and stop",
+        help="rewrite packages/beam-backend/src/Geng/Beam/Runtime.geng and stop",
     )
     # The rules are one Erlang node; `-j` is how many corpus cases the link
     # check compiles at once.

@@ -1077,7 +1077,7 @@ is a case that does not exist yet.
 ### BM17.7 · What is not decided — for Gilbert
 
 1. **Where the backend lives** (§BM17.5). *Leaning: a package here,
-   `packages/beam`, with a program beside it, moved behind `geng make` when
+   `packages/beam-backend`, with a program beside it, moved behind `geng make` when
    it compiles the corpus.*
 2. **Top-level values** (§BM17.3, prototype §3.7). Literal / memoized /
    cycle-thunk, or recompute. *Leaning: emit the tiers, and measure the
@@ -1197,7 +1197,7 @@ lands.
 
 ### BM19.1 · The runtime is a module, and a gate holds it to §E18
 
-`packages/beam/runtime/` is §BM17.8's first commit: `geng_rt.erl`, the
+`packages/beam-backend/runtime/` is §BM17.8's first commit: `geng_rt.erl`, the
 scheduler every program the BEAM backend emits will call, and
 `geng_rt_rules.erl`, which holds it to `m1b-bracket.md` §E18 rule by rule.
 `harness/beam.py` is the gate and it is the twelfth.
@@ -1371,7 +1371,7 @@ answers a cancel function, a cancelled sleep never answers, and a sleep of
 
 ### BM19.3 · The backend reads a stage directory, and links
 
-§BM17.8's third commit. `packages/beam` is a package now, and what is in it is
+§BM17.8's third commit. `packages/beam-backend` is a package now, and what is in it is
 `Geng.Beam.Link` — `Core/Program.hs`'s `link` and `chooseExterns` ported onto
 `Geng.Core`, because a Geng backend outside the Haskell binary cannot call the
 compiler's. `harness/beam-backend/Main.geng` is the driver: it reads a stage
@@ -2566,7 +2566,7 @@ rules' glue and is no longer carried into a build.*
 
 ### BM22.2 · Where it is written, and by what
 
-`packages/beam/build/geng_escript.erl`, which is a new directory in the
+`packages/beam-backend/build/geng_escript.erl`, which is a new directory in the
 package: the Erlang the *build* runs, as `runtime/` is the Erlang the program
 runs. It is Erlang and not Geng because `escript:create/2` is what writes the
 format, and it is in the package and not in the harness because the build that
@@ -2723,7 +2723,7 @@ developer's switch into the protocol and made the REPL and `geng run` carry it;
 what §BM17.5 meant by "no change to the seam".
 
 **Two rows in the fork's manifest** — three, with `protobuf` under `core-wire`.
-`packages/beam` and `packages/core-wire` are `[sources]` paths beside
+`packages/beam-backend` and `packages/core-wire` are `[sources]` paths beside
 `packages/stream` and `packages/url`, which have been there since M1a, so
 D382's "cycle in the checkouts if not in the build" is one this file already
 had.
@@ -2834,7 +2834,7 @@ reason that had nothing to do with the gate.
 | the front-end bundle, before | 2,326,089 B |
 | the front-end bundle, after | 2,847,335 B |
 
-**The compiler is 521 KB bigger**, 22%, and that is `packages/beam` and
+**The compiler is 521 KB bigger**, 22%, and that is `packages/beam-backend` and
 `packages/core-wire` compiled into it — the backend and the Core reader are the
 compiler's now in the literal sense. It is the cost D382 named and took.
 
@@ -3010,7 +3010,7 @@ run because `run.py` runs it; `geng_main:main/0` and the `.beam` directory are
 entered by nothing else, and they are what OTP interop and a release want.
 
 The carried runtime is the second check: 4 files, against the Erlang beside
-them in `packages/beam`.
+them in `packages/beam-backend`.
 
 ### BM24.6 · What is left
 

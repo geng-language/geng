@@ -129,15 +129,15 @@ there is nothing for a runtime to enter.
 directory is entered — by a release, by an `erl -pa`, by anything that loads
 the modules rather than carrying them. `main/1` is what the escript runs, and
 it exists because `escript` calls `Module:main/1` and nothing else
-(`packages/beam/build/geng_escript.erl` names this module in the emulator
+(`packages/beam-backend/build/geng_escript.erl` names this module in the emulator
 arguments, since the default is named after the escript file).
 
-The argument is the escript's command line, and it is dropped: a Geng program
-on the BEAM has no way to ask for it yet, because `Node` is a JavaScript
-package and the BEAM's answer to it is M2's second half. This is the line that
-will hand it over when there is something to hand it to.
+The argument is the escript's command line, and `main/0`'s is what follows
+`-extra` on `erl`'s, `init`'s plain arguments. Either is handed to
+`geng_rt:run_main/2`, which is where `Beam.getEnvironment` reads it (D406,
+`m2-interop.md` §EI15).
 
-`geng_rt:run_main/1` answers a status and does not halt, because the process
+`geng_rt:run_main/2` answers a status and does not halt, because the process
 that hosts the tree is not always the one that owns the node (§E18.7); here it
 is, so this halts with what it answered.
 -}
@@ -147,14 +147,16 @@ mainFile program =
     , text =
         preamble "geng_main" [ "main/0", "main/1" ] { types = [], exports = [] }
             ++ "-spec main() -> no_return().\n"
-            ++ "main() ->\n    erlang:halt("
+            ++ "main() ->\n    main(init:get_plain_arguments()).\n\n"
+            ++ "-spec main([string()]) -> no_return().\n"
+            ++ "main(Args) ->\n    erlang:halt("
             ++ (when Array.first program.mains is
                     Just found ->
                         "geng_rt:run_main("
                             ++ Erl.moduleAtom found.home
                             ++ ":"
                             ++ Erl.atom "main"
-                            ++ "())"
+                            ++ "(), Args)"
 
                     Nothing ->
                         -- Not reached: `emit` writes this file only for a
@@ -162,7 +164,7 @@ mainFile program =
                         -- because the `when` has to answer something.
                         "erlang:error({geng_crash, no_main})"
                )
-            ++ ").\n\n-spec main([string()]) -> no_return().\nmain(_Args) ->\n    main().\n"
+            ++ ").\n"
     }
 
 

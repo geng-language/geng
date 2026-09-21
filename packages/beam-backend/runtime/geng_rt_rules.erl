@@ -441,6 +441,40 @@ main_rows() ->
             end)
         end),
 
+    %% D406: the status is the program's, so a `Task.parallel` child, which is
+    %% another Erlang process, sets the one `main` exits with.
+    row("setExitCode 4 from a parallel child: status 4",
+        4,
+        fun() ->
+            in_process(fun() ->
+                geng_rt:run_main(geng_rt:parallel([geng_rt:binding(fun(A) ->
+                    geng_rt:set_exit_code(4),
+                    A(task_succeed(#{})),
+                    none
+                end)]))
+            end)
+        end),
+
+    %% D406: `Beam.getEnvironment`'s arguments are what `geng_main` started
+    %% the program with, and a tree that is not a program has none.
+    row("run_main's arguments are args/0, from any process of the program",
+        {[<<"a">>, "b"], [<<"a">>, "b"]},
+        fun() ->
+            Self = self(),
+            in_process(fun() ->
+                geng_rt:run_main(geng_rt:binding(fun(A) ->
+                    Here = geng_rt:args(),
+                    Me = self(),
+                    spawn(fun() -> Me ! {there, geng_rt:args()} end),
+                    There = receive {there, T} -> T after 5000 -> timeout end,
+                    Self ! {args, {Here, There}},
+                    A(task_succeed(#{})),
+                    none
+                end), [<<"a">>, "b"])
+            end),
+            receive {args, Got} -> Got after 5000 -> timeout end
+        end),
+
     %% main-crash-exit-status: the error goes to standard error and the status
     %% is 1. The report below this line is the row working, not a failure.
     io:format("     (the next line is the crash report main-crash-exit-status wants)~n"),
