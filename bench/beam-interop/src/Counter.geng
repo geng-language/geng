@@ -1,0 +1,112 @@
+module Counter exposing (State, Msg(..), init, update, handle, describe, total, fast, held, sumAll, size, reenter, Shape(..), classify)
+
+import Task exposing (Task)
+import Process
+
+
+type alias State =
+    { count : Int, log : Array String }
+
+
+type Msg
+    = Add Int
+    | Reset
+    | Named { label : String, by : Int }
+
+
+init : State
+init =
+    { count = 0, log = [] }
+
+
+update : Msg -> State -> State
+update msg state =
+    when msg is
+        Add n ->
+            { state | count = state.count + n, log = Array.pushLast ("add " ++ String.fromInt n) state.log }
+
+        Reset ->
+            { state | count = 0 }
+
+        Named r ->
+            { state | count = state.count + r.by, log = Array.pushLast r.label state.log }
+
+
+handle : Msg -> State -> Task String { reply : Int, state : State }
+handle msg state =
+    Process.sleep 1
+        |> Task.andThen
+            (\_ ->
+                let
+                    next =
+                        update msg state
+                in
+                if next.count > 100 then
+                    Task.fail "too big"
+
+                else
+                    Task.succeed { reply = next.count, state = next }
+            )
+
+
+describe : Maybe Int -> String
+describe m =
+    when m is
+        Just n -> "just " ++ String.fromInt n
+        Nothing -> "nothing"
+
+
+total : Array Int -> Int
+total = Array.foldl (+) 0
+
+
+fast : Msg -> State -> Task String { reply : Int, state : State }
+fast msg state =
+    let
+        next =
+            update msg state
+    in
+    if next.count > 100 then
+        Task.fail "too big"
+
+    else
+        Task.succeed { reply = next.count, state = next }
+
+
+held : (String -> Task Never {}) -> Msg -> State -> Task String { reply : Int, state : State }
+held say msg state =
+    Task.bracket (Task.succeed {})
+        (\_ -> say "released")
+        (\_ -> Process.sleep 60000 |> Task.andThen (\_ -> fast msg state))
+
+
+sumAll : Num a => Array a -> a
+sumAll xs =
+    Array.foldl (+) (fromInt 0) xs
+
+
+size : String -> Int
+size s =
+    String.count s
+
+
+@extern(erlang, "interop_ext", "reenter")
+reenter : Int -> Task x Int
+
+
+type Shape
+    = BigCircle Float
+    | UnitSquare
+    | HTTPError { code : Int }
+
+
+classify : Int -> Result Shape Shape
+classify n =
+    if n > 0 then
+        Ok (BigCircle (toFloat n))
+
+    else if n == 0 then
+        Err UnitSquare
+
+    else
+        Err (HTTPError { code = n })

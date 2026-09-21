@@ -1,0 +1,409 @@
+# M2 · Erlang interop: the second half of M2
+
+Status: **survey, written 2026-09-21, before any code.** §BM20.3 is finished,
+and what `m2-beam.md` left for M2's second half is here: Erlang calling a Geng
+function, a Geng `Task` in a `gen_server` callback, a supervised tree (D368),
+and what crosses between the two. Every figure was measured on OTP 27.3.4.17
+(§BM27), 16 schedulers, with the fork at `80bd5d48` and `core` at `b20d12c`,
+by the programs in `bench/beam-interop/` (`run.sh` rebuilds and reruns all of
+them). As with the other surveys, these sections stay as written when the work
+lands below them.
+
+Governing decisions: **D367** (a stable term shape for `beam`-only packages),
+**D368** (a supervised Geng task is a `Task Never {}`), **D370** (Geng-to-Geng
+send waits), **D375** and **D376** (the scheduler and its exit rule), **D24**
+and **D320** (the runtime axis and the target gate), **F3** (inbound
+normalization), **D55** (no unscoped spawn), and `jvm.md` §V5 (D173) for
+anything backend-shaped.
+
+The probe application is `bench/beam-interop/src/Counter.geng`: a record
+`State`, a custom type `Msg`, a pure `update`, a `Task` returning
+`handle`/`fast`/`held`, a constrained `sumAll`, a `Shape` with awkward
+constructor names, and one `erlang` extern. `Main` calls each of them, because
+of §EI2's first finding.
+
+---
+
+## EI1 · What was asked, and what the probes added
+
+`m2-beam.md` §BM20.3 closes by naming four things for this half: Erlang
+calling a Geng function that returns a `Task`, the `gen_server` callback
+(§BM4), `spawn_tree`/`kill_tree` for D368's supervised `Task Never {}`, and a
+foreign process crashing inside a scope. §BM5.2 adds a fifth, a typed send to
+a foreign pid, and D367 decides the term shape that all of them cross in.
+
+`geng_rt` already has the entry points: `run/1` and `run/2`, `spawn_tree/2`
+and `kill_tree/1`, `source_handle/1` for an implementation that emits, and
+`geng_rt_rules` holds each to rows. What had not been tried was **a Geng
+program built the way an Erlang caller needs it, called from Erlang**. The
+probes found that this is where the gaps are. The runtime's entry points
+mostly work. The build around them does not have what a caller needs:
+
+| found | § |
+|---|---|
+| only what `main` reaches is emitted, and there is no build without a `main` | EI2 |
+| a constrained function is exported only as `'sumAll$s0'`, `'sumAll$s1'`, numbered by the order the specializer met its uses | EI2 |
+| two bad terms from Erlang are answered **silently wrongly**: an `Int` past 32 bits, and a `String` that is not UTF-8 | EI3 |
+| F3's inbound normalization is not built on the BEAM at all, for externs either | EI3 |
+| `geng_rt:run` inside a running tree is a bare `{badmatch, []}` | EI4 |
+| a supervised tree exits `normal` when its supervisor shuts it down, which OTP reports as a `shutdown_error` | EI5 |
+| a tree's process is not a `proc_lib` process and never answers a system message | EI5 |
+| a `beam` project cannot declare `runtime = "beam"`, so every BEAM program in the tree says `node` | EI6 |
+| `geng_rt_server`, `geng_rt_rules`' test glue, is carried into every build | EI2 |
+
+---
+
+## EI2 · What an Erlang caller can reach
+
+A Geng module `Counter` in an application is the Erlang module
+`app@Counter`, and `core`'s `Math.Fdlibm` is `core@Math@Fdlibm` (§BM17.3). A
+binding whose body is a lambda of *n* parameters is exported as `f/n` and as
+`f/0`, the curried value (C3), and a non-function binding as `f/0`. An
+`erlang` extern is exported the same way, beside the bindings. So a call from
+Erlang is an ordinary remote call, and `bench/fdlibm` has been making them
+since §FD3 (`'core@Math@Fdlibm':log/1`).
+
+| call from Erlang | µs a call |
+|---|---:|
+| `'app@Counter':update({add, 1}, S)`, a pure function, direct | 0.21–0.25 |
+| the same through `update/0`, one argument at a time | 0.19 |
+| `geng_rt:run('app@Counter':fast({add, 1}, S))`, a `Task` run to its answer | 0.46–0.50 |
+| a trivial `gen_server:call` | 0.81–0.89 |
+| the same server running `geng_rt:run` of a `succeed` in `handle_call` | 1.16–1.20 |
+| the same server running `fast` | 1.25–1.32 |
+
+**Running a Geng `Task` from Erlang costs about 0.3 µs on top of the call that
+carries it.** A `gen_server` whose callback is Geng is a `gen_server` at the
+price of one `run/1`, which is what §BM4 said and D375 made cheap.
+
+*The first figure for the Geng `gen_server` was 214 µs a call*, which would
+have been a finding and was not one. The probe's state carries a log, an
+`Array`, and every `add` pushes to it. An `Array` is a flat tuple (C7), so each
+push copies the whole log, and by the 50,000th call the copy was the cost:
+5.4 µs a call over the first thousand, 12.5 over the second, 34 over the
+fourth. `probe2.escript` separates the two. It is C7's cost and the same on
+JavaScript, whose `Array` also copies on push.
+
+**Only what `main` reaches is emitted.** `Counter` exposed `describe` and
+`total`, and the first build left both out, since `Geng.Beam.Link` starts from
+`main` as the JavaScript link does. An Erlang caller can call exactly the
+functions some `main` happens to reach. And there is no build without one:
+`geng make Counter` stops with `NO MAIN`, whose text still says *"When
+producing an HTML file, I require that the given file has a `main` value"* on
+a `beam` project, and then prints `Success!`.
+
+**A constrained function has no name of its own.** `sumAll : Num a => Array a
+-> a`, used at `Int` and at `Float`, is exported as `'sumAll$s0'/1` and
+`'sumAll$s1'/1`, with no `sumAll`. Which is which is the order R1's
+specializer met the uses: the `Int` copy is `$s0` because `main` happened to
+mention it first. An unspecialized `sumAll` would take a `Num` witness as its first argument
+(R1: a witness is a record), which an Erlang caller has no way to build.
+
+**`geng_rt_server` is in every build.** Its header says it is *"glue for
+`geng_rt_rules`, not part of the runtime"*, and it is one of the three
+modules `Geng.Beam.Runtime.sources` carries, so every `app.ebin/` has a
+`gen_server` callback module no program uses.
+
+---
+
+## EI3 · What crosses: D367 as built, and what Erlang can hand in
+
+The shapes are D367's, and the emitter writes them in `-spec`s and
+`-type`s (§BM26):
+
+```erlang
+-type msg() :: {add, integer()} | reset | {named, #{by := integer(), label := binary()}}.
+-type shape() :: {bigCircle, float() | nan | infinity | neg_infinity} | unitSquare | {hTTPError, #{code := integer()}}.
+```
+
+- **A constructor's atom is its name with the first letter lowered**, so
+  `BigCircle` is `bigCircle` and `HTTPError` is `hTTPError`. Nothing is
+  special-cased, so `Result` is `{ok, V}` and **`{err, E}`**, not Erlang's
+  `{error, E}`, and `Maybe` is `{just, V}` and `nothing`, not a value or
+  `undefined`. A `Bool` is `true` and `false` (§BM17.3), and `Ok` is `ok`,
+  the two places where the rule happens to give Erlang's own spelling.
+- A record is a map keyed by its fields' atoms, an `Array` a flat tuple, a
+  `String` a UTF-8 binary, a `Float` a float or one of A1's three atoms, and
+  a `Task` is `geng_rt`'s node, which the `-spec`s write as `any()`.
+
+`probe.escript` hands `Counter`'s functions the terms an Erlang caller could
+plausibly get wrong:
+
+| handed in | what happened | kind |
+|---|---|---|
+| `{add, 1 bsl 40}` to `update` | `count` is `0` | **silently wrong** |
+| `2147483647 + 1` through `update` | `-2147483648` | right: D2's wrapping |
+| `{add, 1.5}` | `badarith` in `geng_prim:wrap32` | a crash, at the use |
+| `{subtract, 1}` | `case_clause` in `update` | a crash, at the use |
+| a record missing `by` | `{badkey, by}` | a crash, at the use |
+| a record with an extra field | accepted, the field ignored | harmless |
+| a list where an `Array` is | `badarg` in `tuple_to_list` | a crash, at the use |
+| `<<255, 254, 65>>` to `String.count` | `3` | **silently wrong** |
+| `"abc"`, a charlist | `function_clause` in `codepoints_in` | a crash, at the use |
+| `undefined` for a `Maybe` | `case_clause` | a crash, at the use |
+
+**Eight of ten crash, and they crash late.** Each is reported where the value
+was used, in a `geng_prim` or emitted frame, not where it came in: the
+`badarith` names `wrap32`, not the call that handed a float to an `Int`. That
+is the BEAM's usual behaviour, and a supervisor will restart whatever it was.
+**The other two are the ones that matter.** An `Int` past 32 bits and a
+`String` that is not UTF-8 are values no Geng expression can make, and every
+operation after them assumes they cannot exist. That is F3's "sharp edge"
+exactly, at a boundary F3 was not written for.
+
+**F3 is not built on the BEAM, for externs either.** `Geng.Beam.Emit`'s one
+inbound check is D203's, an extern whose success type is `{}` succeeding with
+`#{}` whatever the implementation handed back. Its comment says so, and that
+*"what Erlang can hand back is a question for the commit that has externs
+with scalar results to hand to"*. That commit has not come. `core`'s ten
+`erlang` rows answer `{}` or build their value through a Geng function they are
+handed (D192's builder shape: `Time.nowWith` hands it an `Int64`, `Random`'s
+`entropyWith` two `UInt32`s, `getZoneNameWith` a `String`), so the scalars
+already cross, as arguments Erlang passes to a Geng function, unchecked. They
+come from `core`'s own implementations, which are held by
+`geng_core_ext_rules`. **A `beam` package is the first
+place a stranger's Erlang hands Geng a value**, through an extern's `Succeed`
+or through a call like the table's. Both are F3's boundary, and both need the
+same generated normalizer, built from the declared type.
+
+---
+
+## EI4 · Running a `Task` from Erlang
+
+`geng_rt:run/1` answers `{ok, V}` or `{error, E}` in the caller's process, and
+`run(fast({add, 500}, S))` is `{error, <<"too big">>}`. What §BM4 said stands.
+The probes added two things:
+
+**A second `run` in the same process is a bare `badmatch`.** `run/2` begins
+`undefined = get(geng_queue)`, since the scheduler keeps its state in the
+process dictionary, one scheduler per process (D375). So a tree that reaches
+Erlang code that runs another tree crashes:
+
+```
+{badmatch,[]}  in geng_rt:run/2, line 142
+```
+
+The probe reached it twice: an `erlang` extern whose implementation calls
+`geng_rt:run` (`interop_ext:reenter/3`), and a `binding` doing the same. It is
+not reachable from Geng alone. It is reachable from any Erlang library that
+takes a callback and calls it synchronously, which is most of them. **The
+crash is right and the report is not.** A nested run in the same process
+would block the outer tree for as long as the inner one ran. D375 already has
+the answer for blocking work, `call_blocking`, which runs it in a helper
+process. What is missing is an error that says so.
+
+**A `gen_server` shut down during a callback runs no release handlers**, as
+§BM4 predicted. `probe.escript` starts `geng_rt_server` linked, calls it with
+`held`, a callback that holds a `bracket` and sleeps, and sends the server
+`exit(Pid, shutdown)`. The server exits `shutdown` and the release never
+writes. `run/1` does not know the server's parent, so the parent's exit is not
+a cancellation. §BM4's fix, a wrapper that passes the parent to `run/2`, is
+not built. `spawn_tree` shows it would work (§EI5).
+
+---
+
+## EI5 · A supervised tree (D368)
+
+`probe3.escript` starts an OTP supervisor whose one child's start function
+calls `geng_rt:spawn_tree(Held, Report)`, so the tree's process is linked to
+the supervisor, which is its D376 parent.
+
+| probe | answer |
+|---|---|
+| `supervisor:terminate_child` while the tree waits inside a `bracket` | the release runs, **and the tree exits `normal`** |
+| what the supervisor logged for that | `SUPERVISOR REPORT … errorContext: shutdown_error, reason: normal` |
+| `exit(Child, boom)` | the supervisor restarts it, and logs `child_terminated, reason: boom` |
+| the tree's `initial_call` | `{erlang, apply, 2}`: not a `proc_lib` process |
+| `sys:get_status(Child, 500)` | `timeout` |
+
+**D376's parent rule works, and the exit reason is lost.** A tree cancelled by
+its parent runs its releases and then returns from `run/2`, so the process
+ends `normal`. A supervisor that asked for `shutdown` and got `normal` reports
+a `shutdown_error`. So every orderly stop of every supervised Geng tree is
+logged as an error. The reason the parent exited with is the one the tree
+should exit with.
+
+**A tree is not an OTP process.** It is started with `spawn_link`, so it has
+no `'$ancestors'` or `'$initial_call'`, and a crash is not a `proc_lib` crash
+report. And it never answers a system message: `sys:get_status` times out,
+because the scheduler's `receive` is selective and a `{system, From, Req}`
+matches none of its patterns. **Such a message is never taken out of the
+mailbox.** §BM5 measured what a backlog costs every later `receive` (6.6 µs
+behind 1,000 messages, 370 µs behind 100,000), and it found one backlog the
+runtime left behind, late wait answers, which D286's rule now drops. A system
+message is a second. So is anything else a foreign process sends to a tree's
+pid, since nothing in Geng can receive it. It is not measured here, and it is
+unbounded.
+
+`Report` is not called when the tree is cancelled, only when it answers. For a
+supervisor's child that is right, since there is nobody to report to, and
+`spawn_tree`'s comment should say so.
+
+---
+
+## EI6 · The runtime axis: a BEAM program says it runs on `node`
+
+`Compiler.Runtime` has D24's nine runtimes, `beam` among them, and builds
+three: `any`, `browser` and `node`. An application with `target = "beam"` and
+`runtime = "beam"` is refused before anything is compiled:
+
+```
+at application.runtime: the runtime "beam" is not one this compiler builds for; it builds for any, browser and node
+```
+
+So `bench/fdlibm/beam`, this survey's probe and every `geng-beam` corpus
+project declare `runtime = "node"`. That means a BEAM program may depend on
+`gren-lang/node`, whose 83 extern rows in 12 modules are all `js`, and is stopped only later by D320's gate. `m1b-manifest.md` §MF9.5
+deferred this on purpose: *"`runtime` and `target` are not checked against
+each other … until there is a second backend it could only be written, not
+tested."* There is a second backend now.
+
+**No `beam`-only package can exist yet**, since a package declaring
+`runtime = "beam"` is refused the same way, and D367's promise is made to
+exactly those packages. So the term shape that §EI3 measured has, for now, no
+package to be held to.
+
+**And a BEAM program has no platform beyond `core`.** It has `Console`,
+`Time`, `Random` and `Process.sleep`. `geng_main:main/1` drops the escript's
+command line, and its comment says why: *"`Node` is a JavaScript package and
+the BEAM's answer to it is M2's second half."* `geng_rt:set_exit_code/1`
+exists, and nothing on the BEAM can call it. The arguments, the environment
+and the exit status are the smallest platform a program needs. Pids, `send`, a
+monitor delivered into a `Source` (D376) and the OTP wrappers of §EI4 and §EI5
+are what a Geng `gen_server` needs. All of them have been waiting for a `beam`
+package, which §BM4 and §BM5.2 both named and nobody has started.
+
+---
+
+## EI7 · Sending to a foreign process
+
+Not probed, because there is nothing to probe. §BM5.2's shape stands:
+`send : Pid -> msg -> Task x {}` as a `beam` package extern, with the message
+in D367's shape. Receiving is a `Source` fed by an implementation through
+`geng_rt:source_handle/1`, which `geng_rt_rules` already holds. Three things
+follow from the sections above:
+
+- `msg` is a type variable at the extern, so F3 (as D199 amended it) passes
+  it unchecked in both directions. A receiver that decodes what arrives into a
+  typed `Source` is the same boundary as §EI3's, and it needs §EI3's
+  normalizer at the message's type.
+- A `Pid` is a handle, one of `Extern`'s opaque types, so a `beam` package
+  owns it and `core` does not grow one.
+- A foreign process that sends straight to a tree's pid, rather than through
+  a `Source`'s process, adds to §EI5's backlog. The package's documentation
+  has to say that a Geng process's pid is not an address, and hand out a
+  `Source` for anything that wants one.
+
+---
+
+## EI8 · What the JVM will ask (`jvm.md` §V5)
+
+Everything here is backend-shaped, and none of it touches portable code. That
+is how it should stay. The JVM's versions of these questions are the same
+questions: which Geng values a host caller may name (static methods on a
+class per module), under what names (the specializer's copies again), in what
+shape values cross (a record class and a sealed interface against a map and a
+tuple), and what a host thread running a `Task` looks like. **The lesson to
+carry over is §EI2's and §EI3's.** A library build with named roots, stable
+names for them, and F3's normalizer at every entry point are properties of a
+backend's link and emitter, not of the BEAM. They should be decided as such,
+with the BEAM as the first backend to have them.
+
+---
+
+## EI9 · The questions that block, and the steps
+
+Each question has a leaning. None is decided, since a decision here waits for
+Gilbert (§BM12's practice).
+
+**Q1 · What may Erlang call?** *Leaning: a library build whose roots are the
+exposed values of the modules the command names.* `geng make Counter
+--output=lib` on a `beam` project would link from `Counter`'s exposed values,
+not from a `main`, and write `lib.ebin/` with no `geng_main`. An application
+that has a `main` and also serves Erlang callers names both. `main` stays what
+it is. The alternative, an attribute on each callable value, was also
+considered. It marks the same set, at the price of a new attribute, and
+`exposing` already says which values are a module's interface.
+
+**Q2 · Under what name?** *Leaning: a root is exported under its Geng name,
+and a root the specializer cannot give one name to is refused by name.* A
+monomorphic root is already `f/n`. A root with a type variable and no
+constraint is too, since D367's shapes carry any type through. A constrained
+root, like `sumAll`, has no single copy. It is refused with a message that
+says to expose a monomorphic wrapper: `sumInts : Array Int -> Int`. That keeps
+the `$sN` names internal, where they can move.
+
+**Q3 · What checks what Erlang hands in?** *Leaning: F3's normalizer, built
+once from the declared type, run on every root's arguments and on every
+`erlang` extern's `Succeed`.* §EI3's two silent answers are exactly F3's rows
+for `Int` and `String`, and the extern boundary needs the same code. F3's
+table already says what each row does on the BEAM, so the design is written
+and only the building is left. What is not measured is the cost, which a root
+pays per call and an in-Geng call never pays. The first step measures it
+against §EI2's 0.21 µs before anything is decided about turning it off.
+
+**Q4 · Is D367's spelling the one to promise?** *Leaning: yes, unchanged.*
+`{err, E}` and `hTTPError` are unidiomatic, and every alternative is a special
+case: `Result` as `{error, E}`, constructors in snake case, or a per-type
+override attribute. Each makes the shape depend on something other than the
+Geng declaration, and a stable shape that is simple to state is the point of
+D367. A `beam` package can convert where a caller wants Erlang's own
+`{ok, V} | {error, E}`. The one change worth making is documentation: the
+rule, *first letter lowered, nothing special-cased*, written where a
+`beam` package author will read it.
+
+**Q5 · A nested `run`.** *Leaning: refuse it with a named error,
+`{geng_rt, nested_run}`, and point at `call_blocking`.* Making it work would
+mean saving and restoring the scheduler's state around the inner tree while
+the outer one stalls. That is a blocking call inside a scheduler, which is
+what D375 rules out.
+
+**Q6 · A supervised tree as an OTP citizen.** *Leaning: three runtime
+changes.* (a) A tree cancelled by its parent exits with the parent's reason,
+so a `shutdown` is a `shutdown`. (b) `spawn_tree` starts the process with
+`proc_lib`, for `'$ancestors'` and crash reports. (c) The scheduler's
+`receive` takes system messages and answers them, `sys:get_status` at least,
+and drops any other message that is not its own. That puts a bound on §EI5's
+backlog, at the price of a foreign message to a Geng pid being dropped rather
+than kept. Both (c)'s drop and D286's are a rule the runtime already follows,
+applied to one more kind of message.
+
+**Q7 · `runtime = "beam"`.** *Leaning: build it.* `Compiler.Runtime.isBuilt`
+admits `beam`. A `beam`-target application may declare `beam` or `any`, and
+`node` is refused against the `beam` target. That needs §MF9.5's table of
+which runtimes each target reaches, and it can be tested now. The corpus's
+`geng-beam` projects and the two benches move to `runtime = "beam"`.
+
+**Q8 · The `beam` package.** *Leaning: one package, `geng/beam`,
+`runtime = "beam"`, written after Q7 and built in this order:* the platform
+(arguments, environment, exit status, which moves `geng_main`'s dropped
+argument and `set_exit_code` to real callers); then the OTP wrappers
+(`gen_server` with Geng callbacks that pass their parent to `run/2`, per
+§BM4 and §EI4, and a supervised `Task Never {}` over §EI5's `spawn_tree`);
+then `Pid`, `send`, `self` and a monitor into a `Source` (§BM5.2, D376). With
+it, `geng_rt_server` leaves the carried runtime and goes back to being
+`geng_rt_rules`' glue.
+
+**The steps, in order:**
+
+1. **Q7**, the runtime axis. It unblocks every package after it, and it
+   changes every `geng-beam` project's manifest, so it goes first and alone.
+2. **Q5 and Q6**, and `geng_rt_server` out of `Runtime.sources`: runtime-only
+   changes, each with `geng_rt_rules` rows, and §EI4's and §EI5's probes
+   written into rows.
+3. **Q1 and Q2**, the library build: link roots and export names, in the
+   frontend and in `Geng.Beam.Link`. `beam.py`'s link check has to learn a
+   program with no `main`.
+4. **Q3**, F3's normalizer on the BEAM, measured first, for extern results and
+   for roots.
+5. **Q8**, `geng/beam`, in the order above.
+6. **A gate for it.** A corpus case is a program run by `run.py`, and an
+   interop case is an Erlang driver calling a Geng library. *Leaning:* a
+   `corpus/interop/` of library projects, each with an Erlang driver and an
+   expected output, run by `beam.py` beside the link. That is where
+   `bench/beam-interop`'s probes go when steps 2–4 turn their findings into
+   rules.
+
+**Small things found on the way**, for whichever step touches them:
+`NO MAIN`'s text says *"producing an HTML file"* on a `beam` project and is
+followed by `Success!`, and a `Task`'s `-spec` is `any()`.

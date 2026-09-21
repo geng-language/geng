@@ -2321,7 +2321,8 @@ for, and it is still doing that job: `Task.parallel`'s remote scheduler, the
 first of those to get a Geng caller; the rest wait for §BM4's interop work,
 which is M2's second half and not this commit's. *Item 8's is done (§BM29): `Task.parallel`
 reaches `remote` and `kill_tree` from Geng, and `geng_rt_rules` holds them to
-seven rows of their own.*
+seven rows of their own.* *The interop work starts as a survey,
+`m2-interop.md` (2026-09-21).*
 
 ## BM21 · The `-file` attributes: a stack frame names a Geng line
 
