@@ -29,7 +29,7 @@ main() ->
     erlang:halt(0).
 
 show(Name, Value) ->
-    io:format("~s = ~0p~n", [Name, Value]).
+    io:format("~s = ~0kp~n", [Name, Value]).
 
 exported(M, F, A) ->
     {module, M} = code:ensure_loaded(M),

@@ -731,3 +731,183 @@ cases account for all of the movement from §EI12: fourteen passes, and stock
 Gren's two skips. `beam` holds both interop cases, the link at 134 of 134,
 and dialyzer at its 30 dead clauses. No golden moved, since no `js` root and
 no corpus program's `beam` roots changed. `cabal test` is 400/0.
+
+---
+
+## EI14 · D401: F3's normalizer on the BEAM — **DONE, 2026-09-21**
+
+§EI9's fourth step. What Erlang hands Geng is checked against its declared
+type: every argument of a root an Erlang program calls, and everything an
+`erlang` extern hands back. D401 asked for the cost to be measured before
+anything is decided about turning a check off, and §EI14.4 has it. Nothing is
+turned off.
+
+### EI14.1 · What is built
+
+- **`geng_in`**, a fourth carried runtime module beside `geng_rt`, `geng_prim`
+  and the escript writer. It holds F3's scalar rows. An integer of the right
+  kind is masked to its width. A value of the wrong kind, or one no Geng value
+  can be, is a **boundary crash**: `erlang:error({geng_boundary, Where, Given,
+  Says})`, raised where the value comes in, with `Where` naming the call and
+  the argument or result, `Given` the term, and `Says` what the type admits.
+  `String` is checked with `unicode:characters_to_binary/1`, a BIF. It
+  refuses surrogates, overlong forms, code points past U+10FFFF and truncated
+  sequences exactly as a `/utf8` match loop does, and costs 59 ns on 14 bytes
+  and 3.9 µs on 14 KB against the loop's 112 ns and 26 µs.
+- **`Geng.Beam.Inbound`** generates the rest from the declared type: one local
+  function `'$in$N'(Where, Value)` per type a module needs, the type
+  instantiated rather than abstracted over its parameters. So `Maybe Int` is a
+  `case` with two clauses and a local call, not a function handed a function.
+  A record gets F3's record row, exact fields, **extra fields dropped**, by
+  building the map afresh. A custom type gets its constructor row, the tag and
+  the arity. An `Array` is checked elementwise, or only as a tuple when its
+  element type is a variable. A function Erlang hands in is checked to be a
+  `fun/1` and wrapped so that what each step of its curried chain answers is
+  checked as it is applied. `Link.Program` now carries every data declaration
+  (`declared`), because a type may appear only in a root's signature.
+- **A root has two entries.** Its body is emitted as `'f$geng'`, and every
+  Geng reference to it calls that. `f/n` under the Geng name (D400) runs each
+  argument through its normalizer and calls `'f$geng'`, and `f/0` is the
+  curried chain over the checked `f/n`. So a check is paid by Erlang callers
+  and never by Geng ones. A root whose type has more arrows than its body has
+  parameters (`total = Array.foldl (+) 0`) answers a function, and
+  `geng_in:fn_out` wraps it so that the arguments Erlang applies it to are
+  checked. A module's `main` is not a checked root, since `geng_main` enters it
+  and nothing is handed in. The checked entry's `-spec` takes `term()` for
+  each argument (`Spec.boundary`), which is what it accepts.
+- **An extern's way back in.** A pure extern's result, what `Succeed` and
+  `Fail` are called with, the arguments an implementation applies a Geng
+  callback to, and each event it emits into a `Source` (through a new
+  `geng_rt:source_handle/2`) are all checked. D203's `{}` is `geng_in:unit`
+  now, the same substitution as before. An extern that is also a root is
+  checked both ways.
+- **Believed, not checked**: a type variable (D200), and the types whose
+  values are the runtime's rather than their declaration's (`Task`, `Source`,
+  `Process.Id`, `Extern.Handle` and the two `Transient`s, each declared with a
+  constructor the compiler replaces). A value inside a believed type is not
+  looked at.
+
+### EI14.2 · Two choices F3 left open, for the BEAM
+
+- **A float where the type says `Int` is a boundary crash.** JavaScript's
+  wrapper takes any `number` and truncates it with `| 0`, since a JavaScript
+  number is both. Erlang keeps integers and floats apart, so `1.5` is not an
+  `Int` of any width. `accept/ffi-normalization`'s `Int, 1.5 = 1` is a
+  JavaScript row and stays one.
+- **An integer where the type says `Float` is a crash too**, as F3's BEAM row
+  says ("a bare Erlang `float()` is accepted; the A1 sentinels are accepted;
+  anything else is a boundary crash"). `1` is not `1.0` to Erlang either.
+
+### EI14.3 · §EI3's ten, again
+
+| handed in | before | now |
+|---|---|---|
+| `{add, 1 bsl 40}` to `update` | `count` is `0`, silently | masked to `0` at the boundary: the same answer, now one every later operation agrees with |
+| `{add, 1.5}` | `badarith` in `geng_prim:wrap32` | boundary crash, `Boundary.msg, argument 1: 1.5 is not Int` |
+| `{subtract, 1}` | `case_clause` in `update` | boundary crash naming `Msg` and its three shapes |
+| a record missing `by` | `{badkey, by}` | boundary crash, `a record with the fields by, label` |
+| a record with an extra field | accepted, the field kept | accepted, the field dropped |
+| a list where an `Array` is | `badarg` in `tuple_to_list` | boundary crash, `Array, which is a tuple` |
+| `<<255, 254, 65>>` as a `String` | `3`, silently | boundary crash, `String, which is well-formed UTF-8` |
+| `"abc"`, a charlist | `function_clause` in `codepoints_in` | boundary crash, `String, which is a UTF-8 binary` |
+| `undefined` for a `Maybe` | `case_clause` | boundary crash naming `Maybe` and its two shapes |
+
+The two silent rows are the ones F3 exists for, and neither is silent now.
+
+### EI14.4 · What it costs
+
+`bench/beam-interop/f3/run.sh` builds `corpus/interop`'s `library-roots` and
+`normalize` as one library, then times each checked root against its own
+`'f$geng'`. Each figure is the best of five runs, each run in a fresh
+process. OTP 27.3.4.17, 16 schedulers.
+
+| µs a call | checked | unchecked | the check |
+|---|---:|---:|---:|
+| `int(7)` | 0.007 | 0.006 | 0.000 |
+| `describe({just, 4})` | 0.142 | 0.136 | 0.006 |
+| `update({add, 1}, S)`, `S`'s log empty | 0.211 | 0.176 | 0.035 |
+| the same, 10 strings in the log | 0.493 | 0.232 | 0.261 |
+| 100 strings | 3.140 | 0.714 | 2.427 |
+| 1,000 strings | 32.46 | 7.84 | 24.62 |
+| 10,000 strings | 327.3 | 49.8 | 277.5 |
+| `sumInts`, 10 `Int`s | 0.335 | 0.251 | 0.084 |
+| `sumInts`, 1,000 `Int`s | 34.50 | 21.43 | 13.07 |
+| `string`, 14 bytes | 0.060 | 0.044 | 0.017 |
+| `string`, 1,400 bytes | 3.636 | 3.229 | 0.407 |
+| `twice`, an Erlang fun called twice | 0.023 | 0.007 | 0.016 |
+| `give`, an extern's `Int` result, against calling the implementation | 0.024 | 0.010 | 0.014 |
+
+**A scalar costs nothing worth naming, and a structure costs its size.** A
+scalar argument, a small custom type, an extern's scalar result and a
+function's wrapping are each under 40 ns. That is a fifth of §EI2's 0.21 µs
+at most. A structure is walked whole on every call: about 25 ns per string of
+an `Array String`, most of it the UTF-8 check and rebuilding the tuple, and
+13 ns per `Int`. So a caller that hands a root the same large value every time
+pays for it every time. At 1,000 strings that is 3.1 times the call itself.
+
+That is exactly the `gen_server` whose state is a Geng value and whose
+callback is a root, if the server hands its state back through `update/2` on
+every call. **Not decided, and for Gilbert** (D401 said the cost comes first).
+The leaning is to keep every check, because a state that came out of Geng does
+not need to go back through a root. D406's `gen_server` wrapper is Geng's own,
+so it can hold the state and call `'update$geng'`. The check is then paid on
+the message, which is what an Erlang caller actually hands in. A per-root
+attribute that turns the check off is the other shape. It would make F3's
+sharp edge the author's choice, which F3 was written to prevent.
+
+### EI14.5 · Found on the way, and fixed
+
+- **A tree that crashed out of `geng_rt:run` left its scheduler behind.**
+  `run/2` erased its three process-dictionary keys only on the way out of a
+  tree that answered. A crash, a boundary crash now as much as a
+  `Debug.todo`, left every `{gp, _}` and `{scope, _}` entry in the caller's
+  process. So the next `run` in that process was refused as D403's
+  `nested_run`, and before D403 it was a `badmatch`. That means any
+  `gen_server` that caught a crash in its Geng callback could never run Geng
+  again. `run/2` now clears everything the scheduler owns in an `after`. A
+  `geng_rt_rules` row holds it (42 rows): it fails on the runtime as §EI12 left
+  it, with `{geng_failed, refused}`, and holds now. `corpus/interop/normalize`
+  found it, as its first row after a crash inside `run`.
+- **A type named in a spec had no module to be declared in.** A root's
+  signature may mention `Maybe` where nothing reaches a binding of `core`'s
+  `Maybe` module. The spec then named `'core@Maybe':'maybe'(…)`, a type in a
+  module that was never written, which `dialyzer` reports as unknown. The
+  emitter now writes a module for every home of a reached data declaration,
+  holding only its `-type`s when it defines nothing reached.
+
+### EI14.6 · What holds it
+
+- **`corpus/interop/normalize`**: 58 rows. Every scalar row of F3, masked and
+  crashing; an `Array`, a `Maybe`, a custom type and a record, each handed a
+  good value and a bad one; a root's curried entry; an Erlang function handed
+  in, answering well and badly and with the wrong arity; and each way an
+  `erlang` extern hands a value back (a pure result, `Succeed`, `Fail`, a
+  callback's argument, a `Source` event), each good and bad. Written from F3
+  and D367 before the first run. The first run differed only in how the
+  driver printed (a Latin-1 binary, map key order) and in the `nested_run`
+  rows, which were §EI14.5's bug.
+- **`dialyzer` over every interop build.** The checked entries and the
+  normalizers are emitted only for roots, and `prim-coverage` has none, so
+  `beam.py`'s `run_interop` now dialyzes each library it builds (with `core`'s
+  and the case's `Ext` sources) and compares the warnings, positions
+  stripped, with the case's `dialyzer` list. `normalize` lists one: *The
+  created fun has no local return*, which is the `Fail` handed to
+  `Boundary.emit`. Its failure type is `Never`, so calling it is a boundary
+  crash, and that is true. The other two cases list none.
+- `prim-coverage` reaches every one of `core`'s `erlang` externs with the new
+  wrappers, and dialyzer still finds its 30 dead clauses and nothing new;
+  every emitted form still names a Geng row.
+
+**Not covered**, and stated: a function *inside* a value that goes out (a
+record field that is a function) is not wrapped, only a root's own arrows are.
+A `Dict` or a `Set` is checked as the tree of constructors it is, and not
+for its ordering invariant, which a structural check cannot see. And the
+`'f$geng'` names are exported, as every emitted binding is (§EI13), since one
+emitted module calls another's.
+
+**The gates.** Eleven of eleven in 2,602 s, `fmt-fuzz` left out since no
+syntax moved. `run` is unchanged at 1,355 pass, 35 diverge and 162 skip, so
+every `geng-beam` program reaching `core`'s `erlang` externs through the new
+wrappers answers as before. `beam` holds 42 runtime rows (one more, §EI14.5),
+three interop cases, the link at 134 of 134, and dialyzer at `prim-coverage`'s
+30 dead clauses with 1,640 specs. No golden moved.

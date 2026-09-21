@@ -46,6 +46,7 @@ so that the two backends make the same program out of the same Core.
 
 import Dict exposing (Dict)
 import Geng.Beam.Erl as Erl
+import Geng.Beam.Inbound as Inbound
 import Geng.Beam.Link as Link
 import Geng.Beam.Prim as Prim
 import Geng.Beam.Spec as Spec
@@ -89,10 +90,17 @@ emit program =
         ctx =
             context program
 
+        -- A module that declares a reached type and defines nothing reached
+        -- still gets a file, holding only its `-type`s: another module's
+        -- `-spec` names the type there, and `dialyzer` reports a type in a
+        -- module that was never written as unknown. A library build is where
+        -- that first happened, since a root's signature may mention `Maybe`
+        -- where nothing reaches a binding of `core`'s `Maybe` (§EI14).
         homes =
             program.bindings
                 |> Array.map (\b -> b.name.home)
                 |> Array.prepend (Array.map (\e -> e.home) program.externs)
+                |> (\found -> found ++ Array.map (\d -> d.name.home) program.data)
                 |> distinctHomes
 
         emitted =
@@ -298,6 +306,8 @@ type alias Ctx =
     , externs : Dict Link.Key Ext
     , files : Dict Link.Key (Array Core.FileEntry)
     , specs : Spec.Table
+    , types : Inbound.Types
+    , checked : Set Link.Key
     }
 
 
@@ -363,7 +373,39 @@ context program =
             Dict.empty
             program.files
     , specs = Spec.table program
+    , types =
+        Array.foldl (\decl acc -> Dict.set (Link.key decl.name) decl acc)
+            Dict.empty
+            program.declared
+    , checked =
+        program.roots
+            |> Array.keepIf (\r -> not (isMainRoot program r))
+            |> Array.map Link.key
+            |> Set.fromArray
     }
+
+
+{-| A root that is a module's `main`, which `geng_main` enters and no Erlang
+caller hands anything to. Every other root is an entry point Erlang calls
+(D399), and gets a checked entry (D401).
+-}
+isMainRoot : Link.Program -> Core.QualName -> Bool
+isMainRoot program root =
+    root.name
+        == "main"
+        && Array.any
+            (\m -> m.home.package == root.home.package && m.home.module_ == root.home.module_)
+            program.mains
+
+
+{-| The name a checked root's body is emitted under, and the one every Geng
+reference to it calls, so that only Erlang pays for the check (D401,
+`m2-interop.md` §EI14). The root's own name is its checked entry, which is
+what D400 exports it under.
+-}
+rawName : String -> String
+rawName name =
+    name ++ "$geng"
 
 
 {-| The `-file` attribute a top-level form is written under (prototype §5.8).
@@ -465,7 +507,8 @@ module_ ctx program home =
                 |> Array.map
                     (\b ->
                         { name = b.name.name
-                        , result = definition ctx (fileAttr ctx b.name.home b.bind.binder.span) b.bind
+                        , at = fileAttr ctx b.name.home b.bind.binder.span
+                        , item = ABinding b.bind
                         }
                     )
 
@@ -475,18 +518,37 @@ module_ ctx program home =
                 |> Array.map
                     (\e ->
                         { name = e.extern.binder.name
-                        , result =
-                            when Dict.get (Link.key { home = e.home, name = e.extern.binder.name }) ctx.externs is
-                                Just ext ->
-                                    externDefinition ctx.specs (fileAttr ctx e.home e.extern.binder.span) ext
-
-                                Nothing ->
-                                    Err "no erlang row, and the linker kept it as an extern"
+                        , at = fileAttr ctx e.home e.extern.binder.span
+                        , item = AnExtern (Dict.get (Link.key { home = e.home, name = e.extern.binder.name }) ctx.externs)
                         }
                     )
 
+        -- F3's normalizers are made as the roots and externs that need them
+        -- are, and each is written under the `-file` of the one that made it.
+        folded =
+            Array.foldl
+                (\d acc ->
+                    when forms ctx home d.at d.item acc.state is
+                        Ok out ->
+                            { state = out.state
+                            , done =
+                                Array.pushLast
+                                    { name = d.name
+                                    , result = Ok (out.fns ++ normalizerForms d.at acc.state out.state)
+                                    }
+                                    acc.done
+                            }
+
+                        Err why ->
+                            { state = acc.state
+                            , done = Array.pushLast { name = d.name, result = Err why } acc.done
+                            }
+                )
+                { state = Inbound.empty, done = [] }
+                (bindings ++ externs)
+
         all =
-            bindings ++ externs
+            folded.done
 
         good =
             Array.mapAndKeepJust
@@ -504,7 +566,7 @@ module_ ctx program home =
         { name = name
         , text =
             preamble name
-                (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.export) d.fns) [] good)
+                (Array.foldl (\d acc -> acc ++ Array.keepIf (\e -> e /= "") (Array.map (\f -> f.export) d.fns)) [] good)
                 (Spec.declarations ctx.specs home)
                 ++ String.join "\n" (Array.foldl (\d acc -> acc ++ Array.map (\f -> f.at ++ f.spec ++ f.text) d.fns) [] good)
         }
@@ -520,6 +582,245 @@ module_ ctx program home =
             )
             all
     }
+
+
+{-| What a module defines: a binding, or an extern with its `erlang` row if it
+has one.
+-}
+type Item
+    = ABinding Core.Bind
+    | AnExtern (Maybe Ext)
+
+
+{-| One definition's forms, and a root's checked entry beside them when it is
+one Erlang calls (D401).
+-}
+forms : Ctx -> Core.ModuleName -> (Int -> String) -> Item -> Inbound.State -> Result String { fns : Array Fn, state : Inbound.State }
+forms ctx home at item state =
+    when item is
+        ABinding bind ->
+            let
+                k =
+                    Link.key { home = home, name = bind.binder.name }
+
+                arity =
+                    when bind.value.node is
+                        Core.ELam l ->
+                            Array.length l.binders
+
+                        _ ->
+                            0
+            in
+            if Set.member k ctx.checked then
+                definition ctx at { bind | binder = { name = rawName bind.binder.name, type_ = bind.binder.type_, span = bind.binder.span } }
+                    |> Result.andThen
+                        (\raw ->
+                            rootEntry ctx home at bind.binder.name bind.binder.type_ arity state
+                                |> Result.map (\entry -> { fns = raw ++ entry.fns, state = entry.state })
+                        )
+
+            else
+                definition ctx at bind
+                    |> Result.map (\fns -> { fns = fns, state = state })
+
+        AnExtern (Just ext) ->
+            let
+                k =
+                    Link.key { home = ext.home, name = ext.name }
+            in
+            if Set.member k ctx.checked then
+                externDefinition ctx at { ext | name = rawName ext.name } ext.name state
+                    |> Result.andThen
+                        (\raw ->
+                            rootEntry ctx home at ext.name ext.type_ (Array.length ext.args) raw.state
+                                |> Result.map (\entry -> { fns = raw.fns ++ entry.fns, state = entry.state })
+                        )
+
+            else
+                externDefinition ctx at ext ext.name state
+
+        AnExtern Nothing ->
+            Err "no erlang row, and the linker kept it as an extern"
+
+
+{-| The normalizers `after` made that `before` did not have, as forms. -}
+normalizerForms : (Int -> String) -> Inbound.State -> Inbound.State -> Array Fn
+normalizerForms at before after =
+    Inbound.functions after
+        |> Array.dropFirst (Array.length before.bodies)
+        |> Array.map (\text -> form at { export = "", spec = Nothing, text = text })
+
+
+
+-- A ROOT'S CHECKED ENTRY
+
+
+{-| The entry an Erlang caller reaches a root through (D399, D400, D401,
+`m2-interop.md` §EI14): each argument through F3's normalizer for its declared
+type, and then the root's own body under `rawName`.
+
+`f/n` is that, and `f/0` is the curried chain over it (C3), so a caller who
+takes the value and applies it is checked the same way. A root whose type has
+more arrows than its body has parameters — `total = Array.foldl (+) 0`, whose
+arity is nought — answers a function, and the arguments Erlang applies that
+function to come in as well, so it is wrapped by `geng_in:fn_out` with a
+normalizer per remaining argument.
+-}
+rootEntry : Ctx -> Core.ModuleName -> (Int -> String) -> String -> Core.Type -> Int -> Inbound.State -> Result String { fns : Array Fn, state : Inbound.State }
+rootEntry ctx home at name type_ arity state =
+    when splitAt type_ arity [] is
+        Nothing ->
+            Err ("the root's type has fewer arguments than its body has parameters, so it has no one type to check each against")
+
+        Just parts ->
+            let
+                label i =
+                    Erl.binary (home.module_ ++ "." ++ name ++ ", argument " ++ String.fromInt i)
+
+                params =
+                    Array.indexedMap (\i _ -> "A" ++ String.fromInt i) parts.args
+            in
+            normalizers ctx.types parts.args state
+                |> Result.andThen
+                    (\ins ->
+                        let
+                            called =
+                                Erl.atom (rawName name)
+                                    ++ "("
+                                    ++ String.join ", "
+                                        (Array.indexedMap
+                                            (\i pair -> Inbound.apply pair.norm (label (i + 1)) pair.param)
+                                            (Array.map2 (\n p -> { norm = n, param = p }) ins.norms params)
+                                        )
+                                    ++ ")"
+                        in
+                        outward ctx.types (label (arity + 1)) parts.result called ins.state
+                            |> Result.map
+                                (\out ->
+                                    let
+                                        atom =
+                                            Erl.atom name
+
+                                        valueSpec =
+                                            Just ("-spec " ++ atom ++ Spec.value ctx.specs type_ ++ ".\n")
+                                    in
+                                    { fns =
+                                        if arity == 0 then
+                                            [ form at
+                                                { export = atom ++ "/0"
+                                                , spec = valueSpec
+                                                , text = atom ++ "() ->\n    " ++ out.expr ++ ".\n"
+                                                }
+                                            ]
+
+                                        else
+                                            [ form at
+                                                { export = atom ++ "/" ++ String.fromInt arity
+                                                , spec =
+                                                    Spec.boundary ctx.specs type_ arity
+                                                        |> Maybe.map (\written -> "-spec " ++ atom ++ written ++ ".\n")
+                                                , text = atom ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ out.expr ++ ".\n"
+                                                }
+                                            , form at
+                                                { export = atom ++ "/0"
+                                                , spec = valueSpec
+                                                , text = atom ++ "() ->\n    " ++ curried atom arity ++ ".\n"
+                                                }
+                                            ]
+                                    , state = out.state
+                                    }
+                                )
+                    )
+
+
+{-| A Geng value on its way out to Erlang, wrapped when it is a function so that
+the arguments Erlang applies it to are checked as they come back in.
+-}
+outward : Inbound.Types -> String -> Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
+outward types label type_ value state =
+    when strip type_ is
+        Core.TFun f ->
+            normalizers types f.args state
+                |> Result.map
+                    (\ins ->
+                        if Array.all isSame ins.norms then
+                            { expr = value, state = ins.state }
+
+                        else
+                            { expr = "geng_in:fn_out(" ++ label ++ ", " ++ value ++ ", [" ++ String.join ", " (Array.map Inbound.ref ins.norms) ++ "])"
+                            , state = ins.state
+                            }
+                    )
+
+        _ ->
+            Ok { expr = value, state = state }
+
+
+isSame : Inbound.Norm -> Bool
+isSame norm =
+    when norm is
+        Inbound.Same ->
+            True
+
+        Inbound.Call _ ->
+            False
+
+
+normalizers : Inbound.Types -> Array Core.Type -> Inbound.State -> Result String { norms : Array Inbound.Norm, state : Inbound.State }
+normalizers types list state =
+    Array.foldl
+        (\t acc ->
+            Result.andThen
+                (\soFar ->
+                    Inbound.normalizer types t soFar.state
+                        |> Result.map (\r -> { norms = Array.pushLast r.norm soFar.norms, state = r.state })
+                )
+                acc
+        )
+        (Ok { norms = [], state = state })
+        list
+
+
+{-| A type's first `wanted` argument types and what is left after them, as
+`Geng.Beam.Spec.peel` splits it for a spec.
+-}
+splitAt : Core.Type -> Int -> Array Core.Type -> Maybe { args : Array Core.Type, result : Core.Type }
+splitAt type_ wanted taken =
+    if Array.length taken == wanted then
+        Just { args = taken, result = type_ }
+
+    else
+        when strip type_ is
+            Core.TFun f ->
+                let
+                    room =
+                        wanted - Array.length taken
+
+                    rest =
+                        Array.dropFirst room f.args
+                in
+                splitAt
+                    (if Array.length rest == 0 then
+                        f.result
+
+                     else
+                        Core.TFun { args = rest, result = f.result }
+                    )
+                    wanted
+                    (taken ++ Array.takeFirst room f.args)
+
+            _ ->
+                Nothing
+
+
+strip : Core.Type -> Core.Type
+strip type_ =
+    when type_ is
+        Core.TForall f ->
+            strip f.body
+
+        _ ->
+            type_
 
 
 {-| Every emitted module opens with the same four lines, and then its types.
@@ -695,7 +996,8 @@ curried name count =
 
 
 {-| An `@extern` with an `erlang` row, wrapped so that D387's convention meets
-the scheduler's.
+the scheduler's, and so that what the implementation hands back is F3's to
+check (D401, `m2-interop.md` §EI14).
 
 A `Task` extern is a start function: its Erlang arity is its Geng arguments
 then a `Succeed` and a `Fail`, and it answers a cancel `fun/0` or `none`.
@@ -704,9 +1006,15 @@ the same three lines for every extern there will ever be and because a second
 completion may arrive on any process.
 
 An `@externPure` is its arguments and answers the value.
+
+**Everything that comes back is checked against the declared type**: a pure
+result, what `Succeed` and `Fail` are called with, the arguments the
+implementation applies a Geng function to, and what it emits into a `Source`.
+`gengName` is the name the check reports, which is the extern's own even when
+the definition is emitted under `rawName` because the extern is also a root.
 -}
-externDefinition : Spec.Table -> (Int -> String) -> Ext -> Result String (Array Fn)
-externDefinition specs at ext =
+externDefinition : Ctx -> (Int -> String) -> Ext -> String -> Inbound.State -> Result String { fns : Array Fn, state : Inbound.State }
+externDefinition ctx at ext gengName state =
     let
         name =
             Erl.atom ext.name
@@ -717,140 +1025,183 @@ externDefinition specs at ext =
         params =
             Array.indexedMap (\i _ -> Erl.var ("a" ++ String.fromInt i) "x") ext.args
 
-        label =
-            Erl.binary (ext.home.package ++ ":" ++ ext.home.module_ ++ "." ++ ext.name)
+        label what =
+            Erl.binary ("the extern " ++ ext.home.module_ ++ "." ++ gengName ++ "'s " ++ what)
 
-        marshalled =
-            Array.map2 (\type_ param -> outbound type_ param) ext.args params
+        call args =
+            ext.module_ ++ ":" ++ Erl.atom ext.fn ++ "(" ++ String.join ", " args ++ ")"
     in
-    collect marshalled
-        |> Result.map
-            (\out ->
-                let
-                    body =
-                        if ext.pure then
-                            ext.module_ ++ ":" ++ Erl.atom ext.fn ++ "(" ++ String.join ", " out ++ ")"
-
-                        else
-                            "geng_rt:extern("
-                                ++ label
-                                ++ ", fun(Succeed, Fail) -> "
-                                ++ ext.module_
-                                ++ ":"
-                                ++ Erl.atom ext.fn
-                                ++ "("
-                                ++ String.join ", " (out ++ [ inboundSucceed ext, "Fail" ])
-                                ++ ") end)"
-                in
-                let
-                    valueSpec =
-                        Just ("-spec " ++ name ++ Spec.value specs ext.type_ ++ ".\n")
-                in
-                if count == 0 then
-                    [ form at
-                        { export = name ++ "/0"
-                        , spec = valueSpec
-                        , text = name ++ "() ->\n    " ++ body ++ ".\n"
-                        }
-                    ]
+    Array.foldl
+        (\pair acc ->
+            Result.andThen
+                (\soFar ->
+                    outbound ctx.types { callback = label "callback", source = label "source" } pair.type_ pair.param soFar.state
+                        |> Result.map (\r -> { out = Array.pushLast r.expr soFar.out, state = r.state })
+                )
+                acc
+        )
+        (Ok { out = [], state = state })
+        (Array.map2 (\t p -> { type_ = t, param = p }) ext.args params)
+        |> Result.andThen
+            (\marshalled ->
+                if ext.pure then
+                    Inbound.normalizer ctx.types (resultType ext.type_) marshalled.state
+                        |> Result.map
+                            (\r -> { body = Inbound.apply r.norm (label "result") (call marshalled.out), state = r.state })
 
                 else
-                    [ form at
-                        { export = name ++ "/" ++ String.fromInt count
-                        , spec =
-                            Spec.function specs ext.type_ count
-                                |> Maybe.map (\written -> "-spec " ++ name ++ written ++ ".\n")
-                        , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ body ++ ".\n"
-                        }
-                    , form at
-                        { export = name ++ "/0"
-                        , spec = valueSpec
-                        , text = name ++ "() ->\n    " ++ curried name count ++ ".\n"
-                        }
-                    ]
+                    completion ctx.types (label "success") (Maybe.withDefault (Core.TVar "?") (taskArg 1 ext.type_)) "Succeed" marshalled.state
+                        |> Result.andThen
+                            (\ok ->
+                                completion ctx.types (label "failure") (Maybe.withDefault (Core.TVar "?") (taskArg 0 ext.type_)) "Fail" ok.state
+                                    |> Result.map
+                                        (\err ->
+                                            { body =
+                                                "geng_rt:extern("
+                                                    ++ Erl.binary (ext.home.package ++ ":" ++ ext.home.module_ ++ "." ++ gengName)
+                                                    ++ ", fun(Succeed, Fail) -> "
+                                                    ++ call (marshalled.out ++ [ ok.expr, err.expr ])
+                                                    ++ " end)"
+                                            , state = err.state
+                                            }
+                                        )
+                            )
+            )
+        |> Result.map
+            (\built ->
+                let
+                    valueSpec =
+                        Just ("-spec " ++ name ++ Spec.value ctx.specs ext.type_ ++ ".\n")
+                in
+                { fns =
+                    if count == 0 then
+                        [ form at
+                            { export = name ++ "/0"
+                            , spec = valueSpec
+                            , text = name ++ "() ->\n    " ++ built.body ++ ".\n"
+                            }
+                        ]
+
+                    else
+                        [ form at
+                            { export = name ++ "/" ++ String.fromInt count
+                            , spec =
+                                Spec.function ctx.specs ext.type_ count
+                                    |> Maybe.map (\written -> "-spec " ++ name ++ written ++ ".\n")
+                            , text = name ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ built.body ++ ".\n"
+                            }
+                        , form at
+                            { export = name ++ "/0"
+                            , spec = valueSpec
+                            , text = name ++ "() ->\n    " ++ curried name count ++ ".\n"
+                            }
+                        ]
+                , state = built.state
+                }
             )
 
 
-{-| D203: an extern whose success type is the empty record succeeds with the
-empty record, whatever the implementation handed back.
-
-It is the one inbound check this backend makes, and it is the one that costs
-nothing to make: `Console.write`'s implementation calls `Succeed` with
-something because it has to call it with something, and what Geng gets is the
-value its type says. JavaScript's wrapper does the same substitution for the
-same reason. The scalar checks beside it there — `_Extern_Int`'s `| 0`,
-`_Extern_String`'s well-formedness test — are about what a host language can
-hand back that Geng's types do not allow, and what Erlang can hand back is a
-question for the commit that has externs with scalar results to hand to.
+{-| `Succeed` or `Fail` as the implementation is handed it: the continuation
+itself when the type checks nothing, and otherwise a `fun/1` that checks what
+it is called with first. D203's `{}` is one of these, and costs a call that
+ignores its argument.
 -}
-inboundSucceed : Ext -> String
-inboundSucceed ext =
-    if isUnit (Maybe.withDefault (Core.TVar "?") (okType ext.type_)) then
-        "fun(_) -> Succeed(#{}) end"
+completion : Inbound.Types -> String -> Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
+completion types label type_ continuation state =
+    Inbound.normalizer types type_ state
+        |> Result.map
+            (\r ->
+                { expr =
+                    when r.norm is
+                        Inbound.Same ->
+                            continuation
 
-    else
-        "Succeed"
+                        Inbound.Call _ ->
+                            "fun(X) -> " ++ continuation ++ "(" ++ Inbound.apply r.norm label "X" ++ ") end"
+                , state = r.state
+                }
+            )
 
 
-{-| The `ok` of an extern's `Task err ok`, past its arguments. -}
-okType : Core.Type -> Maybe Core.Type
-okType type_ =
+{-| An extern's result type, past its arguments. -}
+resultType : Core.Type -> Core.Type
+resultType type_ =
     when type_ is
         Core.TForall f ->
-            okType f.body
+            resultType f.body
 
         Core.TFun f ->
-            okType f.result
+            f.result
 
+        _ ->
+            type_
+
+
+{-| The `err` (0) or `ok` (1) of an extern's `Task err ok`, past its arguments. -}
+taskArg : Int -> Core.Type -> Maybe Core.Type
+taskArg index type_ =
+    when resultType type_ is
         Core.TCon c ->
-            Array.get 1 c.args
+            Array.get index c.args
 
         _ ->
             Nothing
 
 
-isUnit : Core.Type -> Bool
-isUnit type_ =
-    when type_ is
-        Core.TRecord r ->
-            Array.length r.fields == 0 && r.row == Nothing
-
-        _ ->
-            False
-
-
 {-| An argument on its way out to the host (D387, D194, F4).
 
-A `Source` crosses as F4's handle and never as the source itself. A function
-crosses as a plain n-ary `fun`: a Geng *value* is curried (C3), and an argument
-the wrapper marshals is not. Everything else is the value, because the two
-runtimes hold it the same way.
+A `Source` crosses as F4's handle and never as the source itself, and what the
+implementation emits into it is checked against the source's type on the way
+in. A function crosses as a plain n-ary `fun`: a Geng *value* is curried (C3),
+and an argument the wrapper marshals is not, and what the implementation
+applies it to comes into Geng, so each is checked. Everything else is the
+value, because the two runtimes hold it the same way.
 -}
-outbound : Core.Type -> String -> Result String String
-outbound type_ value =
+outbound : Inbound.Types -> { callback : String, source : String } -> Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
+outbound types labels type_ value state =
     when type_ is
         Core.TFun f ->
-            let
-                args =
-                    Array.indexedMap (\i _ -> "H" ++ String.fromInt i) f.args
-            in
-            Ok
-                ("fun("
-                    ++ String.join ", " args
-                    ++ ") -> "
-                    ++ Array.foldl (\arg acc -> "(" ++ acc ++ ")(" ++ arg ++ ")") value args
-                    ++ " end"
-                )
+            normalizers types f.args state
+                |> Result.map
+                    (\ins ->
+                        let
+                            args =
+                                Array.indexedMap (\i _ -> "H" ++ String.fromInt i) f.args
+                        in
+                        { expr =
+                            "fun("
+                                ++ String.join ", " args
+                                ++ ") -> "
+                                ++ Array.foldl
+                                    (\pair acc -> "(" ++ acc ++ ")(" ++ Inbound.apply pair.norm labels.callback pair.arg ++ ")")
+                                    value
+                                    (Array.map2 (\n a -> { norm = n, arg = a }) ins.norms args)
+                                ++ " end"
+                        , state = ins.state
+                        }
+                    )
 
         Core.TCon c ->
             if c.name.home.package == "core" && c.name.home.module_ == "Source" && c.name.name == "Source" then
-                Ok ("geng_rt:source_handle(" ++ value ++ ")")
+                Inbound.normalizer types (Maybe.withDefault (Core.TVar "?") (Array.first c.args)) state
+                    |> Result.map
+                        (\r ->
+                            { expr =
+                                when r.norm is
+                                    Inbound.Same ->
+                                        "geng_rt:source_handle(" ++ value ++ ")"
+
+                                    Inbound.Call _ ->
+                                        "geng_rt:source_handle(" ++ value ++ ", " ++ "fun(X) -> " ++ Inbound.apply r.norm labels.source "X" ++ " end)"
+                            , state = r.state
+                            }
+                        )
 
             else
-                Ok value
+                Ok { expr = value, state = state }
 
         _ ->
-            Ok value
+            Ok { expr = value, state = state }
 
 
 
@@ -1062,7 +1413,7 @@ primitive, for the same reason. So this refuses it, `cannot` names it, and
 `run.py` reports the case as a skip that says what is missing.
 -}
 globalCall : Ctx -> Core.QualName -> Array String -> Result String String
-globalCall _ q args =
+globalCall ctx q args =
     if q.home.package == "kernel" then
         Err
             ("the kernel module "
@@ -1071,7 +1422,15 @@ globalCall _ q args =
             )
 
     else
-        Ok (Erl.moduleAtom q.home ++ ":" ++ Erl.atom q.name ++ "(" ++ String.join ", " args ++ ")")
+        let
+            name =
+                if Set.member (Link.key q) ctx.checked then
+                    rawName q.name
+
+                else
+                    q.name
+        in
+        Ok (Erl.moduleAtom q.home ++ ":" ++ Erl.atom name ++ "(" ++ String.join ", " args ++ ")")
 
 
 globalValue : Ctx -> Core.QualName -> Result String String

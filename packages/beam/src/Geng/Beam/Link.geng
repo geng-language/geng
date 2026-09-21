@@ -80,6 +80,12 @@ homeKey home =
 `bindings` and `externs` are in name order rather than in an emission order,
 which is the one thing this does not compute.
 
+`declared` is every data declaration of every module, reached or not, and it
+is the other table the link carries: F3's normalizers (D401) check a value
+Erlang hands in against its declared type, and a type may be one the program
+names only in a root's signature and never builds, so its constructors are not
+among the ones the walk reached. `render` does not print it.
+
 `files` is the one table the link carries rather than computes: a `Span` holds
 a file *id* and that id indexes the table of the module the span was lowered in
 (C5), so a backend that wants the name behind a span needs the table beside the
@@ -96,6 +102,7 @@ type alias Program =
     , mains : Array { home : Core.ModuleName, main : Core.Main }
     , missing : Array Missing
     , files : Array { home : Core.ModuleName, table : Array Core.FileEntry }
+    , declared : Array Core.DataDecl
     }
 
 
@@ -436,6 +443,7 @@ link modules roots =
         modules
             |> Array.keepIf (\m -> Set.member (homeKey m.name) reachedHomes)
             |> Array.map (\m -> { home = m.name, table = m.files })
+    , declared = Array.mapAndFlatten .dataDecls modules
     }
 
 

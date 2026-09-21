@@ -284,6 +284,18 @@ completing once, possibly synchronously, and optionally returning a function
 that cancels, which is the kernel's `_Scheduler_binding` made public rather
 than a `Promise`.
 
+*Amended by D401 (geng-lang `m2-interop.md` §EI14, 2026-09-21).* **On the
+BEAM the normalizer is built**, generated from the declared type, for every
+`erlang` extern's way back in (a pure result, `Succeed`, `Fail`, a callback's
+arguments, a `Source`'s events) and for every argument of a root an Erlang
+program calls (D399). At a root the record and custom type rows apply again,
+because D192's narrowing is about what an *implementation file* may build and a
+root's caller hands in whatever the type says. Two rows read differently from
+JavaScript's, because Erlang keeps integers and floats apart. A float where the
+type says `Int` (or any integer width) is a boundary crash rather than
+truncated, and an integer where it says `Float` is a crash, as the `Float on
+BEAM` row already said. A crash is `{geng_boundary, Where, Given, Says}`.
+
 ## F4 · Ownership and lifetime — **DECIDED**
 
 **Geng owns all Geng memory. Only handles and copied bytes cross to C.**

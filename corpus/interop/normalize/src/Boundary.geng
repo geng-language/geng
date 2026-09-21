@@ -1,0 +1,206 @@
+module Boundary exposing
+    ( Msg(..)
+    , State
+    , bool
+    , bytes
+    , callWith
+    , char
+    , emitted
+    , float
+    , float32
+    , give
+    , int
+    , int16
+    , int64
+    , int8
+    , ints
+    , maybe
+    , msg
+    , point
+    , string
+    , task
+    , taskFailing
+    , twice
+    , uint16
+    , uint32
+    , uint64
+    , uint8
+    , unit
+    , update
+    )
+
+{-| D401: F3's normalizer at a library's boundary on the BEAM. Every root here
+is handed bad terms by `driver.erl`, and every `erlang` extern in
+`src/Ext/boundary_ext.erl` hands bad terms back. `give` is an extern and a
+root at once, so it is checked on the way in and on the way out.
+-}
+
+import Bytes exposing (Bytes)
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type Msg
+    = Add Int
+    | Reset
+    | Named { label : String, by : Int }
+
+
+type alias State =
+    { count : Int, log : Array String }
+
+
+int : Int -> Int
+int x =
+    x
+
+
+uint32 : UInt32 -> UInt32
+uint32 x =
+    x
+
+
+int8 : Int8 -> Int8
+int8 x =
+    x
+
+
+uint8 : UInt8 -> UInt8
+uint8 x =
+    x
+
+
+int16 : Int16 -> Int16
+int16 x =
+    x
+
+
+uint16 : UInt16 -> UInt16
+uint16 x =
+    x
+
+
+int64 : Int64 -> Int64
+int64 x =
+    x
+
+
+uint64 : UInt64 -> UInt64
+uint64 x =
+    x
+
+
+float : Float -> Float
+float x =
+    x
+
+
+float32 : Float32 -> Float32
+float32 x =
+    x
+
+
+bool : Bool -> Bool
+bool x =
+    x
+
+
+char : Char -> Char
+char x =
+    x
+
+
+string : String -> Int
+string s =
+    String.count s
+
+
+bytes : Bytes -> Int
+bytes b =
+    Bytes.length b
+
+
+unit : {} -> {}
+unit x =
+    x
+
+
+ints : Array Int -> Array Int
+ints xs =
+    xs
+
+
+maybe : Maybe Int -> Maybe Int
+maybe m =
+    m
+
+
+msg : Msg -> Msg
+msg m =
+    m
+
+
+point : { x : Int, y : Int } -> { x : Int, y : Int }
+point p =
+    p
+
+
+update : Msg -> State -> State
+update m state =
+    when m is
+        Add n ->
+            { state | count = state.count + n }
+
+        Reset ->
+            { state | count = 0 }
+
+        Named r ->
+            { state | count = state.count + r.by, log = Array.pushLast r.label state.log }
+
+
+{-| A function Erlang hands in: what it answers comes into Geng.
+-}
+twice : (Int -> Int) -> Int
+twice f =
+    f (f 1)
+
+
+@externPure(erlang, "boundary_ext", "give")
+give : String -> Int
+
+
+@externPure(erlang, "boundary_ext", "call_with")
+callWith : (Int -> Int) -> String
+
+
+@extern(erlang, "boundary_ext", "succeed_with")
+succeedWith : String -> Task String Int
+
+
+@extern(erlang, "boundary_ext", "fail_with")
+failWith : String -> Task Int {}
+
+
+@extern(erlang, "boundary_ext", "emit")
+emit : Source Int -> String -> Task Never {}
+
+
+task : String -> Task String Int
+task which =
+    succeedWith which
+
+
+taskFailing : String -> Task String {}
+taskFailing which =
+    failWith which
+        |> Task.mapError String.fromInt
+
+
+emitted : String -> Task Never (Maybe Int)
+emitted which =
+    Source.new
+        |> Task.andThen
+            (\source ->
+                emit source which
+                    |> Task.andThen (\_ -> Source.next source)
+            )

@@ -71,7 +71,8 @@ compiles instead is §BM19.3's own measurement.
 **A library is called from Erlang.** A `beam` build with no `main` is a
 library rooted at its modules' exposed values (D399, `m2-interop.md` §EI13),
 which no `run.py` case can be, so `corpus/interop/`'s cases are built here and
-called by their own Erlang drivers (`run_interop`).
+called by their own Erlang drivers (`run_interop`), and read by `dialyzer`,
+since the checked entries D401 gives a root (§EI14) are emitted nowhere else.
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
 OTP 27.3.4.17, §BM27), so nothing outside the checkout is needed.
@@ -966,6 +967,21 @@ def interop_one(ws, case) -> str | None:
         want = (case.path / "main.txt").read_text()
         if ran.returncode != 0 or ran.stdout != want:
             return f"the escript exited {ran.returncode} and printed {ran.stdout!r}, not {want!r}"
+
+    # The checked entries and F3's normalizers are emitted only for a library's
+    # roots, which `prim-coverage` has none of, so `dialyzer` reads each
+    # library too (§EI14). A warning is compared without its position, and the
+    # case lists the ones it expects: an extern whose failure type is `Never`
+    # is handed a `Fail` that can only crash, which is true and is reported.
+    if plt() is None:
+        externs = sorted((case.path / "src" / "Ext").glob("*.erl")) if (case.path / "src" / "Ext").is_dir() else []
+        found = sorted(
+            re.sub(r"^\S+:\d+:\d+: ", "", w)
+            for w in dialyze(sorted(ebin.glob("*.erl")) + sorted(CORE_EXT.glob("*.erl")) + externs, [], 600)
+        )
+        wanted = sorted(case.meta.get("dialyzer", []))
+        if found != wanted:
+            return "dialyzer says:\n  " + "\n  ".join(found or ["nothing"]) + "\nand the case expects:\n  " + "\n  ".join(wanted or ["nothing"])
     return None
 
 

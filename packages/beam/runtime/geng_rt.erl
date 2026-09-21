@@ -37,7 +37,7 @@
          source_new/0, source_next/1, source_close/1]).
 
 %% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
--export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, emit/2]).
+-export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
 
 %% `main`, and how a program ends (§E18.7).
 -export([run_main/1, set_exit_code/1, setup_io/0]).
@@ -154,11 +154,30 @@ run(Task, Parent) ->
         _ -> erlang:error({geng_rt, nested_run})
     end,
     put(geng_queue, []),
-    Main = new_proc(Task, fun(R) -> put(geng_result, R) end),
-    put(geng_main, Main),
-    R = sched(Parent),
-    [erase(K) || K <- [geng_queue, geng_result, geng_main]],
-    R.
+    try
+        Main = new_proc(Task, fun(R) -> put(geng_result, R) end),
+        put(geng_main, Main),
+        sched(Parent)
+    after
+        forget()
+    end.
+
+%% The scheduler's state, all of it, out of the process dictionary. A tree
+%% that answers has emptied most of it by then, and one that crashes has not:
+%% a boundary crash (D401) or a `Debug.todo` leaves every process and scope it
+%% had, and without this the next `run` in the same process -- a `gen_server`
+%% that caught the crash, an Erlang caller that tried again -- found them and
+%% was refused as a nested run (§EI14).
+forget() ->
+    [erase(K) || {K, _} <- get(), scheduler_key(K)],
+    ok.
+
+scheduler_key(geng_queue) -> true;
+scheduler_key(geng_result) -> true;
+scheduler_key(geng_main) -> true;
+scheduler_key({gp, _}) -> true;
+scheduler_key({scope, _}) -> true;
+scheduler_key(_) -> false.
 
 %% D404 · A tree in a process the runtime started for it (`spawn_tree`) owns
 %% its mailbox, so the scheduler answers `sys`'s messages and drops every
@@ -598,6 +617,14 @@ source_close({geng_source, Pid}) ->
 %% things an implementation may do to one, and not the source (F4).
 source_handle({geng_source, Pid} = S) ->
     #{emit => fun(V) -> emit(S, V) end,
+      close => fun() -> Pid ! close, ok end}.
+
+%% The same handle for a `Source` whose type checks something: each event
+%% passes through `Check` in the emitting process, so a bad one is a boundary
+%% crash in the implementation that emitted it rather than a value no Geng code
+%% expects in the reader's (F3, D401).
+source_handle({geng_source, Pid} = S, Check) ->
+    #{emit => fun(V) -> emit(S, Check(V)) end,
       close => fun() -> Pid ! close, ok end}.
 
 %% Emitting into a closed source is a no-op rather than an error: an event that

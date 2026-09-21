@@ -473,7 +473,12 @@ program. So each `corpus/interop/<name>/` is built with `geng make <modules>
 --output=lib`, held to its shape (`geng_main` and the escript exist exactly
 when the case has a `main.txt`), and called by the case's `driver.erl`, whose
 `main/0` prints what it got and must print `expected.txt`. A case with a `main`
-also runs its escript against `main.txt`.
+also runs its escript against `main.txt`. And `dialyzer` reads each library,
+since the checked entries and F3's normalizers (D401, §EI14) are emitted only
+for a library's roots and `prim-coverage` has none: the warnings, positions
+stripped, must be the case's `dialyzer` list, which is empty but for
+`normalize`'s one. `corpus/interop/normalize` is F3 on the BEAM row by row, 58
+terms handed to roots and handed back by `erlang` externs.
 
 Erlang comes from this repository's own devbox (`devbox.json` pins
 OTP 27.3.4.17, `m2-beam.md` §BM27, and `erl`, `erlc`, `escript` and `dialyzer` are in
@@ -652,7 +657,11 @@ corpus/interop/<name>/ `beam.py`'s, not `run.py`'s (m2-interop.md §EI13)
     driver.erl         module `driver`, whose `main/0` calls the build
     expected.txt       what the driver prints
     main.txt           optional: the build has a `main`, and its escript prints this
+    src/Ext/*.erl      optional: the `erlang` externs its modules declare
 ```
+
+`case.json`'s `dialyzer` lists the warnings `dialyzer` may give about the build,
+without their positions (§EI14); absent means none.
 
 There is no manifest in a case. The harness generates the project shell, so
 the corpus's package pins live in one place and a version bump is one edit

@@ -3,6 +3,7 @@ module Geng.Beam.Spec exposing
     , table
     , declarations
     , function
+    , boundary
     , value
     , census
     )
@@ -31,7 +32,7 @@ spec is *peeled* to the arity rather than read off the type, and a peel that
 does not reach the arity answers `Nothing`: no spec at all is better than one
 that lines the wrong type up with the right parameter.
 
-@docs Table, table, declarations, function, value, census
+@docs Table, table, declarations, function, boundary, value, census
 
 -}
 
@@ -239,6 +240,22 @@ function theTable type_ arity =
             (\peeled ->
                 "("
                     ++ String.join ", " peeled.args
+                    ++ ") -> "
+                    ++ render theTable Set.empty peeled.result
+            )
+
+
+{-| The `-spec` for a root's checked entry (D401, `m2-interop.md` §EI14): it
+takes whatever Erlang hands it, which is the point of it, and answers what the
+type says, because what it answers is Geng's.
+-}
+boundary : Table -> Core.Type -> Int -> Maybe String
+boundary theTable type_ arity =
+    peel theTable (strip type_) arity []
+        |> Maybe.map
+            (\peeled ->
+                "("
+                    ++ String.join ", " (Array.map (\_ -> "term()") peeled.args)
                     ++ ") -> "
                     ++ render theTable Set.empty peeled.result
             )

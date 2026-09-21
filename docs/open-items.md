@@ -4837,8 +4837,21 @@ and the examples. Added 2026-09-13.
       with the probes in `bench/beam-interop/`. Decided 2026-09-21: all eight
       as leaned, D399–D406 (§EI10), built in §EI9's order.* *Steps 1–3 built
       2026-09-21: D405 (§EI11), D403 and D404 (§EI12), D399 and D400, the
-      library build (§EI13), which also begins step 6's `corpus/interop/`.
-      Next is step 4, D401: F3's normalizer on the BEAM, measured first.*
+      library build (§EI13), which also begins step 6's `corpus/interop/`.*
+      *Step 4 built 2026-09-21: D401, F3's normalizer on the BEAM for roots and
+      `erlang` externs (§EI14), with its cost measured. Next is step 5, D406's
+      `geng/beam` package.*
+- [ ] **Gilbert: is any of D401's checks turned off?** (`m2-interop.md`
+      §EI14.4). Measured 2026-09-21: a scalar argument, a small custom type,
+      an extern's scalar result or a function's wrapping costs under 40 ns a
+      call, and a structure costs its size, about 25 ns per string of an
+      `Array String` and 13 ns per `Int`. A `gen_server` that hands its whole
+      Geng state back through a root on every call pays 3.1 times the call at a
+      1,000-string state. *Leaning: keep every check, and have D406's
+      `gen_server` wrapper hold the state on the Geng side and call the root's
+      unchecked `'f$geng'` entry, so that only the message is checked. The
+      other shape, a per-root attribute that turns the check off, makes F3's
+      sharp edge the author's choice. Not decided.*
 - [ ] **A refused `beam` build costs the last good one** (`m2-interop.md`
       §EI13). `Terminal.Beam.prepare` clears `<output>.ebin/`'s modules and
       makes `geng-build/` before the compiler runs, so a build refused for

@@ -1,0 +1,510 @@
+module Geng.Beam.Inbound exposing
+    ( Norm(..)
+    , State
+    , Types
+    , empty
+    , normalizer
+    , apply
+    , ref
+    , functions
+    )
+
+{-| F3's inbound normalizers, generated from a declared type (`docs/ffi.md`
+F3, geng-lang `m2-interop.md` D401, §EI14).
+
+A value Erlang hands to Geng is checked against the type the program declared
+for it before Geng code sees it. The scalar rows are `geng_in`, which the
+compiler carries beside `geng_rt`. What is generated here is everything F3's
+table says about a type that is the program's own: a record has exactly its
+fields (**extra fields dropped**, since a Geng record is exact), a custom type
+is one of its constructors at the constructor's arity, an `Array` is checked
+elementwise, and a function Erlang hands in is wrapped so that what it answers
+is checked when Geng calls it.
+
+**One function per type, per module.** A type that needs more than a scalar
+check is a local function `'$in$N'(Where, Value)` in the module that needs it,
+made once however many roots or externs mention the type. The type is
+instantiated rather than abstracted over its parameters, so `Maybe Int` and
+`Maybe String` are two functions and neither takes a function argument:
+applying a normalizer is then a local call. Recursion through a type's own
+constructors is a call to the function being made, so a recursive type needs
+no special case, and a type that would need infinitely many instances (a
+constructor field at a *bigger* instance of its own type) is refused rather
+than generated forever.
+
+**What is believed rather than checked** is D200's type variable, and the
+types whose values are the runtime's and not their declaration's: `Task`,
+`Source`, `Process.Id`, `Extern.Handle` and the two `Transient`s are declared
+with a constructor the compiler replaces, so their declarations say nothing
+about what a value of them is. A type whose declaration the program does not
+have is believed too, which no build this backend has seen reaches.
+-}
+
+import Dict exposing (Dict)
+import Geng.Beam.Erl as Erl
+import Geng.Beam.Link as Link
+import Geng.Core as Core
+
+
+{-| What checking one value costs: nothing, or a call to a function of two
+arguments, the boundary's name and the value.
+-}
+type Norm
+    = Same
+    | Call String
+
+
+{-| Every data declaration of the program, by its type's name. -}
+type alias Types =
+    Dict Link.Key Core.DataDecl
+
+
+{-| The normalizers a module has made so far, in the order it made them.
+
+`names` is keyed by the type's canonical rendering, so the same type met twice
+is one function.
+-}
+type alias State =
+    { names : Dict String String
+    , bodies : Array { name : String, body : String }
+    }
+
+
+empty : State
+empty =
+    { names = Dict.empty, bodies = [] }
+
+
+{-| How many instances one module may make before a type is taken to be one
+that grows without end.
+-}
+limit : Int
+limit =
+    2000
+
+
+{-| The normalizer for a type, made if this module has none yet. -}
+normalizer : Types -> Core.Type -> State -> Result String { norm : Norm, state : State }
+normalizer types type_ state =
+    when type_ is
+        Core.TForall f ->
+            normalizer types f.body state
+
+        Core.TVar _ ->
+            Ok { norm = Same, state = state }
+
+        Core.TRecord r ->
+            if Array.length r.fields == 0 && r.row == Nothing then
+                -- `{}`, D203's: whatever came, Geng gets the empty record.
+                Ok { norm = Call "geng_in:unit", state = state }
+
+            else
+                made types type_ state
+
+        Core.TFun _ ->
+            made types type_ state
+
+        Core.TCon c ->
+            when scalar c.name is
+                Just fn ->
+                    Ok { norm = Call fn, state = state }
+
+                Nothing ->
+                    if believed c.name then
+                        Ok { norm = Same, state = state }
+
+                    else if isArray c.name then
+                        made types type_ state
+
+                    else
+                        when Dict.get (Link.key c.name) types is
+                            Just _ ->
+                                made types type_ state
+
+                            Nothing ->
+                                Ok { norm = Same, state = state }
+
+
+{-| A normalizer applied to a value, as an Erlang expression. -}
+apply : Norm -> String -> String -> String
+apply norm where_ value =
+    when norm is
+        Same ->
+            value
+
+        Call fn ->
+            fn ++ "(" ++ where_ ++ ", " ++ value ++ ")"
+
+
+{-| A normalizer as a `fun/2` value, for a runtime helper that applies it. -}
+ref : Norm -> String
+ref norm =
+    when norm is
+        Same ->
+            "fun(_, X) -> X end"
+
+        Call fn ->
+            "fun " ++ fn ++ "/2"
+
+
+{-| The functions a module made, as Erlang forms without their `-file`
+attribute.
+-}
+functions : State -> Array String
+functions state =
+    Array.map (\b -> b.name ++ "(W, V) ->\n    " ++ b.body ++ ".\n") state.bodies
+
+
+
+-- MAKING ONE
+
+
+made : Types -> Core.Type -> State -> Result String { norm : Norm, state : State }
+made types type_ state =
+    let
+        k =
+            render type_
+    in
+    when Dict.get k state.names is
+        Just name ->
+            Ok { norm = Call name, state = state }
+
+        Nothing ->
+            if Dict.count state.names >= limit then
+                Err ("the type " ++ k ++ " needs more than " ++ String.fromInt limit ++ " normalizers, so it grows without end")
+
+            else
+                let
+                    name =
+                        Erl.atom ("$in$" ++ String.fromInt (Dict.count state.names))
+
+                    reserved =
+                        { state | names = Dict.set k name state.names }
+                in
+                body types type_ reserved
+                    |> Result.map
+                        (\out ->
+                            { norm = Call name
+                            , state = { names = out.state.names, bodies = Array.pushLast { name = name, body = out.body } out.state.bodies }
+                            }
+                        )
+
+
+body : Types -> Core.Type -> State -> Result String { body : String, state : State }
+body types type_ state =
+    when type_ is
+        Core.TFun f ->
+            normalizer types f.result state
+                |> Result.map
+                    (\r ->
+                        { body = "geng_in:fn(W, V, " ++ String.fromInt (Array.length f.args) ++ ", " ++ ref r.norm ++ ")"
+                        , state = r.state
+                        }
+                    )
+
+        Core.TRecord r ->
+            many types (Array.map .type_ r.fields) state
+                |> Result.map
+                    (\out ->
+                        let
+                            vars =
+                                Array.indexedMap (\i _ -> "X" ++ String.fromInt i) r.fields
+
+                            matched =
+                                Array.map2 (\f x -> Erl.atom f.field ++ " := " ++ x) r.fields vars
+
+                            built =
+                                Array.map2 (\f pair -> Erl.atom f.field ++ " => " ++ apply pair.norm "W" pair.var)
+                                    r.fields
+                                    (Array.map2 (\n x -> { norm = n, var = x }) out.norms vars)
+
+                            names =
+                                String.join ", " (Array.map .field r.fields)
+                        in
+                        { body =
+                            "case V of\n        #{"
+                                ++ String.join ", " matched
+                                ++ "} -> "
+                                ++ (when r.row is
+                                        Nothing ->
+                                            "#{" ++ String.join ", " built ++ "}"
+
+                                        Just _ ->
+                                            "V#{" ++ String.join ", " built ++ "}"
+                                   )
+                                ++ ";\n        _ -> geng_in:crash(W, V, "
+                                ++ Erl.binary ("a record with the fields " ++ names)
+                                ++ ")\n    end"
+                        , state = out.state
+                        }
+                    )
+
+        Core.TCon c ->
+            if isArray c.name then
+                when Array.first c.args is
+                    Just element ->
+                        normalizer types element state
+                            |> Result.map
+                                (\r ->
+                                    { body =
+                                        when r.norm is
+                                            Same ->
+                                                "geng_in:tuple(W, V)"
+
+                                            Call _ ->
+                                                "geng_in:array(W, V, " ++ ref r.norm ++ ")"
+                                    , state = r.state
+                                    }
+                                )
+
+                    Nothing ->
+                        Ok { body = "geng_in:tuple(W, V)", state = state }
+
+            else
+                when Dict.get (Link.key c.name) types is
+                    Just decl ->
+                        data types decl c.args state
+
+                    Nothing ->
+                        Ok { body = "V", state = state }
+
+        _ ->
+            Ok { body = "V", state = state }
+
+
+{-| A custom type at its arguments: one clause per constructor, and a crash
+that names the type and its constructors' Erlang shapes.
+-}
+data : Types -> Core.DataDecl -> Array Core.Type -> State -> Result String { body : String, state : State }
+data types decl args state =
+    let
+        bound =
+            Array.map2 (\p a -> { p = p, a = a }) decl.params args
+                |> Array.foldl (\pair acc -> Dict.set pair.p pair.a acc) Dict.empty
+    in
+    Array.foldl
+        (\ctor acc ->
+            Result.andThen
+                (\soFar ->
+                    many types (Array.map (substitute bound) ctor.fields) soFar.state
+                        |> Result.map
+                            (\out ->
+                                { clauses = Array.pushLast (clause ctor out.norms) soFar.clauses
+                                , state = out.state
+                                }
+                            )
+                )
+                acc
+        )
+        (Ok { clauses = [], state = state })
+        decl.ctors
+        |> Result.map
+            (\out ->
+                { body =
+                    "case V of\n        "
+                        ++ String.join ";\n        " out.clauses
+                        ++ ";\n        _ -> geng_in:crash(W, V, "
+                        ++ Erl.binary (decl.name.name ++ ", which is " ++ String.join " or " (Array.map shape decl.ctors))
+                        ++ ")\n    end"
+                , state = out.state
+                }
+            )
+
+
+clause : Core.Ctor -> Array Norm -> String
+clause ctor norms =
+    let
+        tag =
+            Erl.ctorAtom ctor.name.name
+    in
+    if Array.length norms == 0 then
+        tag ++ " -> " ++ tag
+
+    else
+        let
+            vars =
+                Array.indexedMap (\i _ -> "X" ++ String.fromInt i) norms
+        in
+        if Array.all isSame norms then
+            "{" ++ tag ++ ", " ++ String.join ", " (Array.map (\_ -> "_") norms) ++ "} -> V"
+
+        else
+            "{"
+                ++ tag
+                ++ ", "
+                ++ String.join ", " vars
+                ++ "} -> {"
+                ++ tag
+                ++ ", "
+                ++ String.join ", " (Array.map2 (\n x -> apply n "W" x) norms vars)
+                ++ "}"
+
+
+isSame : Norm -> Bool
+isSame norm =
+    when norm is
+        Same ->
+            True
+
+        Call _ ->
+            False
+
+
+{-| A constructor as an Erlang programmer would write a pattern for it. -}
+shape : Core.Ctor -> String
+shape ctor =
+    let
+        tag =
+            Erl.ctorAtom ctor.name.name
+    in
+    if Array.length ctor.fields == 0 then
+        tag
+
+    else
+        "{" ++ tag ++ String.repeat (Array.length ctor.fields) ", _" ++ "}"
+
+
+many : Types -> Array Core.Type -> State -> Result String { norms : Array Norm, state : State }
+many types list state =
+    Array.foldl
+        (\t acc ->
+            Result.andThen
+                (\soFar ->
+                    normalizer types t soFar.state
+                        |> Result.map (\r -> { norms = Array.pushLast r.norm soFar.norms, state = r.state })
+                )
+                acc
+        )
+        (Ok { norms = [], state = state })
+        list
+
+
+substitute : Dict String Core.Type -> Core.Type -> Core.Type
+substitute bound type_ =
+    when type_ is
+        Core.TVar name ->
+            Maybe.withDefault type_ (Dict.get name bound)
+
+        Core.TCon c ->
+            Core.TCon { c | args = Array.map (substitute bound) c.args }
+
+        Core.TFun f ->
+            Core.TFun { args = Array.map (substitute bound) f.args, result = substitute bound f.result }
+
+        Core.TRecord r ->
+            Core.TRecord { r | fields = Array.map (\f -> { f | type_ = substitute bound f.type_ }) r.fields }
+
+        Core.TForall f ->
+            Core.TForall { f | body = substitute (Array.foldl Dict.remove bound f.vars) f.body }
+
+
+
+-- WHICH TYPES ARE WHICH
+
+
+{-| F3's scalar rows, which are `geng_in`'s functions. -}
+scalar : Core.QualName -> Maybe String
+scalar name =
+    if name.home.package /= "core" then
+        Nothing
+
+    else
+        when { m = name.home.module_, n = name.name } is
+            { m = "Basics", n = "Int" } ->
+                Just "geng_in:int"
+
+            { m = "Basics", n = "UInt32" } ->
+                Just "geng_in:uint32"
+
+            { m = "Basics", n = "Int8" } ->
+                Just "geng_in:int8"
+
+            { m = "Basics", n = "UInt8" } ->
+                Just "geng_in:uint8"
+
+            { m = "Basics", n = "Int16" } ->
+                Just "geng_in:int16"
+
+            { m = "Basics", n = "UInt16" } ->
+                Just "geng_in:uint16"
+
+            { m = "Basics", n = "Int64" } ->
+                Just "geng_in:int64"
+
+            { m = "Basics", n = "UInt64" } ->
+                Just "geng_in:uint64"
+
+            { m = "Basics", n = "Float" } ->
+                Just "geng_in:float"
+
+            { m = "Basics", n = "Float32" } ->
+                Just "geng_in:float32"
+
+            { m = "Basics", n = "Bool" } ->
+                Just "geng_in:bool"
+
+            { m = "Basics", n = "Never" } ->
+                Just "geng_in:never"
+
+            { m = "Char", n = "Char" } ->
+                Just "geng_in:char"
+
+            { m = "String", n = "String" } ->
+                Just "geng_in:string"
+
+            { m = "Bytes", n = "Bytes" } ->
+                Just "geng_in:bytes"
+
+            _ ->
+                Nothing
+
+
+isArray : Core.QualName -> Bool
+isArray name =
+    name.home.package == "core" && name.home.module_ == "Array" && name.name == "Array"
+
+
+{-| The types a declaration does not describe (see the module's comment). -}
+believed : Core.QualName -> Bool
+believed name =
+    name.home.package
+        == "core"
+        && Array.member (name.home.module_ ++ "." ++ name.name)
+            [ "Task.Internal.Task"
+            , "Source.Source"
+            , "Process.Id"
+            , "Extern.Handle"
+            , "Array.Transient.Transient"
+            , "Bytes.Transient.Transient"
+            ]
+
+
+{-| A type written out canonically, which is what makes two mentions of one
+type one normalizer. Record fields are already alphabetical in Core.
+-}
+render : Core.Type -> String
+render type_ =
+    when type_ is
+        Core.TVar name ->
+            name
+
+        Core.TCon c ->
+            "(" ++ Link.key c.name ++ String.join "" (Array.map (\a -> " " ++ render a) c.args) ++ ")"
+
+        Core.TFun f ->
+            "(" ++ String.join ", " (Array.map render f.args) ++ " -> " ++ render f.result ++ ")"
+
+        Core.TRecord r ->
+            "{"
+                ++ (when r.row is
+                        Just row ->
+                            row ++ " | "
+
+                        Nothing ->
+                            ""
+                   )
+                ++ String.join ", " (Array.map (\f -> f.field ++ " : " ++ render f.type_) r.fields)
+                ++ "}"
+
+        Core.TForall f ->
+            render f.body

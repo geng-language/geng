@@ -549,6 +549,23 @@ otp_rows() ->
             run(Inner)
         end),
 
+    %% §EI14: a tree that crashes out of `run` leaves nothing behind, so the
+    %% process that caught the crash can run another. It was refused as a
+    %% nested run, since the crashed tree's state was still in the dictionary.
+    row("a run that crashes leaves no scheduler behind, and the next run in the process answers",
+        {caught, {ok, 2}, []},
+        fun() ->
+            Crashing = geng_rt:binding(fun(_) -> erlang:error(boom) end),
+            Caught = try run(task_and_then(fun(_) -> Crashing end, task_succeed(1))) of
+                         _ -> not_caught
+                     catch
+                         error:boom -> caught
+                     end,
+            Next = run(task_succeed(2)),
+            Left = [K || {K, _} <- get(), scheduler_key(K)],
+            {Caught, Next, Left}
+        end),
+
     %% D404 (a): the parent's exit is the tree's exit, after the releases.
     row("a parent's shutdown: the tree releases and exits shutdown, unreported",
         {shutdown, [{released, sup}], none},
@@ -740,3 +757,10 @@ main() ->
     {Ok, Bad} = get(?ROWS),
     io:format("~n~p rows: ~p held, ~p failed~n", [Ok + Bad, Ok, Bad]),
     halt(case Bad of 0 -> 0; _ -> 1 end).
+
+scheduler_key(geng_queue) -> true;
+scheduler_key(geng_result) -> true;
+scheduler_key(geng_main) -> true;
+scheduler_key({gp, _}) -> true;
+scheduler_key({scope, _}) -> true;
+scheduler_key(_) -> false.

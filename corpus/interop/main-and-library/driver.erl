@@ -10,4 +10,4 @@ main() ->
     erlang:halt(0).
 
 show(Name, Value) ->
-    io:format("~s = ~0p~n", [Name, Value]).
+    io:format("~s = ~0kp~n", [Name, Value]).
