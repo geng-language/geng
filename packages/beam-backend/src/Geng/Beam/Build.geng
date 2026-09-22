@@ -4,6 +4,7 @@ module Geng.Beam.Build exposing
     , isCore
     , link
     , emit
+    , erlangCalls
     )
 
 {-| A stage directory's bytes, linked and turned into Erlang.
@@ -19,7 +20,7 @@ It reads and writes nothing, which is what keeps this package's
 `runtime = "any"` honest: bytes in, text out, and the file system belongs to
 whoever called.
 
-@docs File, programFile, isCore, link, emit
+@docs File, programFile, isCore, link, emit, erlangCalls
 
 -}
 
@@ -133,3 +134,12 @@ collect =
                             Ok (Array.pushLast value kept)
         )
         (Ok [])
+
+
+{-| The Erlang functions a linked program's `erlang` rows call
+([`Geng.Beam.Emit.erlangCalls`](Geng-Beam-Emit#erlangCalls)), for the build to
+hold to the toolchain (D413).
+-}
+erlangCalls : Link.Program -> Array { extern : String, module_ : String, fn : String, arity : Int }
+erlangCalls =
+    Emit.erlangCalls

@@ -1,0 +1,17 @@
+module Main exposing (main)
+
+-- D413: a module name is global in a node, so `src/Ext/geng_rt.erl` would
+-- replace the runtime every program calls. It is refused before `erlc` runs,
+-- as two packages that each have `src/Ext/<name>.erl` are.
+
+import Console
+import Task exposing (Task)
+
+
+@externPure(erlang, "geng_rt", "twice")
+twice : Int -> Int
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (twice 2) ++ "\n")

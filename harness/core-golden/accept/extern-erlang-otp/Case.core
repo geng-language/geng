@@ -1,0 +1,102 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+extern pure byteCount : (String.String -> Basics.Int)
+  erlang "erlang" "byte_size"
+  body
+
+extern pure larger : (Basics.Int, Basics.Int -> Basics.Int)
+  erlang "erlang" "max"
+  body
+
+extern pure magnitude : (Basics.Int -> Basics.Int)
+  erlang "erlang" "abs"
+  body
+
+extern pure root : (Basics.Float -> Basics.Float)
+  erlang "math" "sqrt"
+  body
+
+
+byteCount : (String.String -> Basics.Int)
+byteCount =
+  \s ->
+    app
+      Bytes.length
+      app
+        Bytes.fromString
+        s
+
+larger : (Basics.Int, Basics.Int -> Basics.Int)
+larger =
+  \a, b ->
+    app
+      witapp
+        Basics.max
+        Basics.$i$Ord$Int
+      a
+      b
+
+magnitude : (Basics.Int -> Basics.Int)
+magnitude =
+  \n ->
+    app
+      witapp
+        Math.abs
+        Basics.$i$Num$Int
+        Basics.$i$Ord$Int
+      n
+
+root : (Basics.Float -> Basics.Float)
+root =
+  \x ->
+    app
+      Math.sqrt
+      x
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  array
+    record
+      .name =
+        "erlang:abs(-7)"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.magnitude
+            -7i32
+    record
+      .name =
+        "erlang:max(3, 9)"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.larger
+            3i32
+            9i32
+    record
+      .name =
+        "math:sqrt(2.0)"
+      .value =
+        app
+          String.fromFloat
+          app
+            Case.root
+            2.0f64
+    record
+      .name =
+        "erlang:byte_size(caf\u{E9})"
+      .value =
+        app
+          String.fromInt
+          app
+            Case.byteCount
+            "café"
+

@@ -5094,7 +5094,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       function was quoted and could be anything, and a module no package has
       built and failed when it ran — and found OTP 27's `else` missing from
       the emitter's reserved words (`accept/erlang-reserved-words`).*
-- [ ] **An `erlang` row naming a module no package has builds, and fails when
+- [x] **An `erlang` row naming a module no package has builds, and fails when
       it runs** (`m2-beam.md` §BM30). `@externPure(erlang, "probe_missing",
       "triple")` with no `src/Ext/probe_missing.erl` anywhere builds and
       answers `undefined function probe_missing:triple/1` at the call. D387's
@@ -5105,6 +5105,18 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       home. **It waits on a question:** may a row name an OTP module directly
       (`@externPure(erlang, "erlang", "phash2")`)? D387 says the module names
       the file, which says no, and the check would make it a rule.
+      *Gilbert, 2026-09-22: a row may name an OTP module. Built the same day
+      (`m2-beam.md` §BM32, D413): `src/Ext` modules may not collide with each
+      other or the runtime (checked before `erlc`) or shadow OTP, and each
+      row's function must be exported at D387's arity, checked after `erlc` by
+      `geng_check.erl` under the build's `escript`; three reject cases and
+      `accept/extern-erlang-otp`.*
+- [ ] **A row may not name a third-party Erlang library** (`m2-beam.md` §BM32).
+      D413 checks a row against the toolchain's code path, which is OTP's, so
+      a module a rebar3 release would bring — `jsx`, say — is refused as not
+      there. Nothing asks for one yet. When something does, the build needs to
+      be told where such modules are (a `geng.toml` key, or `ERL_LIBS`), and
+      the check reads it.
 - [x] **The backend reads a stage directory and links** (§BM17.8 commit 3).
       *Built 2026-09-20 (`m2-beam.md` §BM19.3). `packages/beam-backend` is a package
       with `Geng.Beam.Link` in it, `Core/Program.hs`'s `link` and

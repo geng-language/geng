@@ -1,0 +1,43 @@
+module Case exposing (results)
+
+{-| D413: an `erlang` row names a module of a package's `src/Ext`, or one of
+Erlang/OTP's. These name OTP's, with no file of their own. Each has a Geng body
+that answers the same (D222), so a JavaScript target, which has no `erlang`
+row to call, compiles the body, and every target prints what the BEAM does.
+-}
+
+import Bytes
+import Math
+
+
+@externPure(erlang, "erlang", "abs")
+magnitude : Int -> Int
+magnitude n =
+    Math.abs n
+
+
+@externPure(erlang, "erlang", "max")
+larger : Int -> Int -> Int
+larger a b =
+    max a b
+
+
+@externPure(erlang, "math", "sqrt")
+root : Float -> Float
+root x =
+    Math.sqrt x
+
+
+@externPure(erlang, "erlang", "byte_size")
+byteCount : String -> Int
+byteCount s =
+    Bytes.length (Bytes.fromString s)
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "erlang:abs(-7)", value = String.fromInt (magnitude -7) }
+    , { name = "erlang:max(3, 9)", value = String.fromInt (larger 3 9) }
+    , { name = "math:sqrt(2.0)", value = String.fromFloat (root 2) }
+    , { name = "erlang:byte_size(caf\\u{E9})", value = String.fromInt (byteCount "café") }
+    ]

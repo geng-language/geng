@@ -134,6 +134,18 @@ when it is a `fun/0` and nothing to cancel otherwise, so a row need not write
 type is the empty record succeeds with the empty record — `#{}` on the BEAM,
 since a record is a map — whatever the implementation passed to `Succeed`.
 
+*And by D411 and D413 (`m2-beam.md` §BM30, §BM32), 2026-09-22, on Gilbert's
+decision that a row may call Erlang/OTP directly.* An `erlang` row's module is
+**a module of a package's `src/Ext` or a module of Erlang/OTP**:
+`@externPure(erlang, "erlang", "phash2")` needs no file. Both names are bare
+atoms, the module without `@` (D411, checked by the front end). What a row
+names is held to the toolchain once `erlc` has run: each row's function must be
+exported at D387's arity by the module a node finds first with the build's
+modules on its code path, no `src/Ext` module may have an OTP module's name,
+and no two `src/Ext` files in a build may have one name, nor a name of the BEAM
+runtime's (D413). A module that is neither the build's nor OTP's — a
+third-party Erlang library a release would bring — is refused as not there.
+
 *Amended by D198 (`m1b-extern.md` §H13.1, §H14).* The `js` file is a **plain
 script**, not an ES module. The program the JS backend writes is one classic
 script, and an ES module's `export` is a syntax error inside it (measured on node

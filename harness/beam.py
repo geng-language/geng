@@ -219,13 +219,19 @@ def carried() -> list[Path]:
     The runtime minus the `*_rules` modules, which are this gate's -- one
     `main/0` each over §E18's rules and D387's calling convention, called by no
     program -- and then the escript writer, which is what D384's second
-    artifact is made by. It is the same list `geng_escript.erl` leaves out of
-    an archive, for the same reason.
+    artifact is made by, and D413's checker, which a build runs over what
+    `erlc` wrote. The runtime list is the same one `geng_escript.erl` leaves
+    out of an archive, for the same reason.
     """
     runtime = sorted(
         p for p in RUNTIME.glob("*.erl") if not p.stem.endswith("_rules")
     )
-    return runtime + [BUILD / "geng_escript.erl"]
+    return runtime + BUILD_TOOLS
+
+
+# The build's own two Erlang programs, carried beside the runtime and run with
+# `escript`, never loaded into a program.
+BUILD_TOOLS = [BUILD / "geng_escript.erl", BUILD / "geng_check.erl"]
 
 
 def literal(text: str) -> str:
@@ -261,14 +267,14 @@ def geng_name(path: Path) -> str:
 def embedded() -> str:
     """The text `Geng.Beam.Runtime` must have for the Erlang beside it."""
     files = carried()
-    writer = files[-1]
+    writer, checker = BUILD_TOOLS
     lines = [
-        "module Geng.Beam.Runtime exposing (sources, escriptWriter)",
+        "module Geng.Beam.Runtime exposing (sources, escriptWriter, externChecker)",
         "",
         "{-| The Erlang a BEAM build needs that no program emits.",
         "",
         "**This module is generated.** `./harness/beam.py --embed` writes it from",
-        "`packages/beam-backend/runtime/*.erl` and `packages/beam-backend/build/geng_escript.erl`, and a",
+        "`packages/beam-backend/runtime/*.erl` and `packages/beam-backend/build/*.erl`, and a",
         "plain run of that gate holds it to them, so the two cannot drift.",
         "",
         "It is carried rather than found on disk because the runtime is the backend's,",
@@ -278,7 +284,7 @@ def embedded() -> str:
         "`src/Ext/*.erl`: an extern's implementation belongs to the package that declares",
         "it, where `ffi.md` F1 puts it, and a build finds it at that package's own path.",
         "",
-        "@docs sources, escriptWriter",
+        "@docs sources, escriptWriter, externChecker",
         "",
         "-}",
         "",
@@ -289,7 +295,7 @@ def embedded() -> str:
         "sources : Array { name : String, text : String }",
         "sources =",
     ]
-    for index, path in enumerate(files[:-1]):
+    for index, path in enumerate(files[: -len(BUILD_TOOLS)]):
         head = "    [ " if index == 0 else "    , "
         lines.append(f'{head}{{ name = "{path.name}", text = {geng_name(path)} }}')
     lines += [
@@ -302,6 +308,15 @@ def embedded() -> str:
         "escriptWriter : { name : String, text : String }",
         "escriptWriter =",
         f'    {{ name = "{writer.name}", text = {geng_name(writer)} }}',
+        "",
+        "",
+        "{-| What holds each `erlang` row to a function the toolchain has, once `erlc`",
+        "has written the build's modules (D413). A build writes it out and runs",
+        "`escript` over it.",
+        "-}",
+        "externChecker : { name : String, text : String }",
+        "externChecker =",
+        f'    {{ name = "{checker.name}", text = {geng_name(checker)} }}',
     ]
     for path in files:
         lines += [

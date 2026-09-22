@@ -2,6 +2,7 @@ module Geng.Beam.Emit exposing
     ( File
     , Output
     , emit
+    , erlangCalls
     , reached
     )
 
@@ -40,7 +41,7 @@ count and nothing else — a binding that still carries a witness lambda has no
 arity and is called as a value — which is `Generate/CoreJS.hs`'s rule exactly,
 so that the two backends make the same program out of the same Core.
 
-@docs Output, File, emit
+@docs Output, File, emit, erlangCalls
 
 -}
 
@@ -492,6 +493,37 @@ arguments type_ =
         _ ->
             []
 
+
+
+
+{-| Every Erlang function the program's `erlang` rows call, as the emitted
+call names it: the module and function atoms, and the arity D387 gives it,
+which is the declared arguments, then a `Succeed` and a `Fail` for a `Task`
+extern. `extern` is the Geng declaration, as `Module.name`, for a report.
+
+The build asks the toolchain whether each is there (D413), because a row may
+name a module of the build's `src/Ext` or one of Erlang/OTP's, and only a node
+with both on its code path can say which, or that it is neither.
+-}
+erlangCalls : Link.Program -> Array { extern : String, module_ : String, fn : String, arity : Int }
+erlangCalls program =
+    (context program).externs
+        |> Dict.values
+        |> Array.map
+            (\ext ->
+                { extern = ext.home.module_ ++ "." ++ ext.name
+                , module_ = ext.module_
+                , fn = ext.fn
+                , arity =
+                    Array.length ext.args
+                        + (if ext.pure then
+                            0
+
+                           else
+                            2
+                          )
+                }
+            )
 
 
 -- A MODULE

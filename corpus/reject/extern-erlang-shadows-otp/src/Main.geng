@@ -1,0 +1,18 @@
+module Main exposing (main)
+
+-- D413: `src/Ext/lists.erl` compiles into a module `lists`, which would
+-- replace OTP's for every caller in the node, not only this program. The row
+-- that calls it is not what is wrong, so it is not reported: the module's name
+-- is.
+
+import Console
+import Task exposing (Task)
+
+
+@externPure(erlang, "lists", "twice")
+twice : Int -> Int
+
+
+main : Task Never {}
+main =
+    Console.write (String.fromInt (twice 2) ++ "\n")

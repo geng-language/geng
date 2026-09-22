@@ -3772,6 +3772,7 @@ built either. Both are one check in the build, which knows every package's
 row name an OTP module directly, as `@externPure(erlang, "erlang", "phash2")`
 would? D387 says the module names the file, which says no. `open-items.md`
 registers it.
+*Gilbert answered the same day: a row may. The check is §BM32, D413.*
 
 ## BM31 · A top-level value is computed once — **DONE, 2026-09-22 (D412)**
 
@@ -3900,3 +3901,75 @@ should have, `erlang-reserved-words` with no golden, which is recorded; no
 other golden moved, since D412 is the BEAM backend's and Core does not change.
 With it recorded, `core-golden` holds 138 items and `fmt` says formatting
 changed no Core. The fork's `cabal test` is 400 of 400.
+
+
+## BM32 · An `erlang` row calls a function that is there — **DONE, 2026-09-22 (D413)**
+
+§BM30 left a row whose module no package has building cleanly and failing
+when it ran, beside D387's refusal of two packages with one `src/Ext` module,
+which was never built. Both waited on whether a row may name an Erlang/OTP
+module directly, since a check that required the file would forbid it.
+**Gilbert's decision: it may.** `@externPure(erlang, "erlang", "phash2")` is a
+row, with no file of its own.
+
+That moves the check out of the front end. Only a node knows which modules OTP
+has, so the build asks one.
+
+**D413 · A BEAM build holds what each `erlang` row names to the toolchain.**
+Three rules, in the order the build meets them:
+
+1. **No two `src/Ext` modules in a build have one name, and none has the name
+   of a module of the BEAM runtime** (`geng_rt`, `geng_prim`, `geng_in`,
+   `geng_main`). A module name is global in a node: two packages' files would
+   compile into one `.beam`, the later over the earlier, and one package's
+   externs would call the other's code. `Terminal.Beam.distinctExterns`
+   refuses it before `erlc` runs, as `EXTERN MODULES COLLIDE`, naming both
+   files, the project's relative to it.
+2. **No `src/Ext` module has the name of an Erlang/OTP module**, which would
+   replace OTP's for everything in the node, not only this program.
+3. **Each row's function is exported, at the arity D387 gives the row, by the
+   module a node finds with the build's modules first on its code path** —
+   the declared arguments, and a `Succeed` and a `Fail` after them for a
+   `Task` extern. The report names the extern, the call, and the arities the
+   module does export, so a `Task` extern written against an OTP function's
+   own arity says what is missing.
+
+Rules 2 and 3 are `packages/beam-backend/build/geng_check.erl`, carried beside
+the escript writer as `Geng.Beam.Runtime.externChecker` and run with the
+build's `escript` after `erlc`, with the reached rows from
+`Geng.Beam.Build.erlangCalls`. It writes each problem on standard error and the
+build ends with `ERLANG EXTERNS DO NOT RESOLVE`. A row that calls a module the
+build shadows is not reported again, since the module OTP loads is its own.
+
+**Found on the way:** `Config.packages` names `core`'s root twice, as
+`corePath` and among the dependencies, so every build had given `erlc` each of
+`core`'s five `src/Ext` files twice. `externSources` lists a file once now; the
+first version of rule 1 caught it by refusing `core` against itself.
+
+**What it refuses that a release might want:** a module that is neither the
+build's nor OTP's, such as a third-party Erlang library a rebar3 release would
+bring. The check runs against the toolchain's code path, which has OTP and
+nothing else, and the decision was about OTP. `open-items.md` registers it.
+
+**What it costs:** 0.18 s a build, one `escript` start, of a 4.9 s build of a
+one-module program.
+
+**What holds it.** `reject/extern-erlang-not-found` is a module nothing has, an
+OTP function at an arity OTP does not export, and a `Task` extern written at
+its OTP function's own arity, beside one good row that is not reported.
+`reject/extern-erlang-shadows-otp` has `src/Ext/lists.erl`, and
+`reject/extern-erlang-module-collides` `src/Ext/geng_rt.erl`. The two-package
+case was probed by hand, an application's `src/Ext/geng_core_time.erl` against
+`core`'s, and refused naming both files; the corpus has no case with two
+packages that each carry `src/Ext`, and `core`'s path in the report is the
+machine's. `accept/extern-erlang-otp` calls `erlang:abs/1`, `erlang:max/2`,
+`math:sqrt/1` and `erlang:byte_size/1` with no file, each with a Geng body
+the JavaScript targets compile, and prints the same on seven targets.
+
+**The gates.** Ten in 2,676 s. `run` is 1,405 pass, 35 diverge, 168 skip: 28
+new passes, `extern-erlang-otp` on seven targets and the three reject cases on
+seven, and stock Gren's four skips of them. `core-golden` holds 139 items with
+the new case's golden; `passed/deps.sha256` moved only to add
+`extern-erlang-otp` beside `int-wrapping` as a user of the same specialized
+`core.Math`. `beam`, `cache`, `wire` and `fmt` pass. No Haskell changed, so
+`cabal test` was not rerun.

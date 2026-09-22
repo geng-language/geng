@@ -1,0 +1,33 @@
+module Main exposing (main)
+
+-- D413: an `erlang` row names a module of a package's `src/Ext` or of
+-- Erlang/OTP, and the build asks the toolchain whether the function is there
+-- at the row's arity. `hash` is right and is not reported. `seq` names
+-- `lists:seq/1`, which OTP does not have. `now` is a `Task`, so its function
+-- takes a Succeed and a Fail, and `erlang:monotonic_time/2` is not there
+-- either. `triple` names a module nothing has.
+
+import Console
+import Task exposing (Task)
+
+
+@externPure(erlang, "erlang", "phash2")
+hash : String -> Int
+
+
+@externPure(erlang, "lists", "seq")
+seq : Int -> Array Int
+
+
+@extern(erlang, "erlang", "monotonic_time")
+now : Task x Int
+
+
+@externPure(erlang, "probe_missing", "triple")
+triple : Int -> Int
+
+
+main : Task Never {}
+main =
+    now
+        |> Task.andThen (\t -> Console.write (String.fromInt (hash "x" + triple t + Array.length (seq 3)) ++ "\n"))
