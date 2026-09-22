@@ -5125,12 +5125,16 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       *Built 2026-09-22 (§EI21.4): `Generate.coreRoots`, and
       `corpus/interop/callback-roots`. Not covered: a module only a child
       specification names, and a dependency's callback module.*
-- [ ] **D416: call, cast, names and `send_after` from Geng** (§EI21). In
+- [x] **D416: call, cast, names and `send_after` from Geng** (§EI21). In
       `geng/beam`, the call made in a helper process as D375 requires and
       failing with a reason. The reply's check waits on D417. Decided
       2026-09-22.
       *Names and timers built 2026-09-22 (§EI21.7, `process-names`); the call
       and the cast wait on D419.*
+      *Built 2026-09-22 (§EI23.6): `Beam.Client`'s `call`, `callWithin` and
+      `cast`, over a `Pid`, with the reply checked at the caller's type by
+      D422's shape and the call waiting in a linked process of its own
+      (`corpus/interop/otp-call`).*
 - [ ] **D417: a type variable and a `Dict` at the boundary, at run time**
       (§EI21). Pin in `corpus/interop` what an extern whose result is a type
       variable, and one whose result holds a `Dict`, do with the terms Erlang

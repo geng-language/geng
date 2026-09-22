@@ -2509,3 +2509,47 @@ and the `Dict` row takes the map.
 and said what §EI23.5 above now records: D417's probe and the eighteen
 interop cases' `dialyzer` records. `run` is at 1,433 pass, 35 diverge and 172
 skip, with the new reject case on every target.
+
+### EI23.6 · Step 4, built: D416's call and cast
+
+`geng/beam` gains `Beam.Client`, the caller's side of a `gen_server` where
+`Beam.Server` is the callee's:
+
+| | |
+|---|---|
+| `call : Inbound reply => Pid -> request -> Task CallError reply` | five seconds, `gen_server`'s own default |
+| `callWithin : Inbound reply => Int -> Pid -> request -> Task CallError reply` | and this many milliseconds |
+| `cast : Pid -> request -> Task x {}` | answers as soon as it is sent |
+| `type CallError = NoServer | TimedOut | Crashed String` | the reason as Erlang prints it, without its stack |
+
+**It is D422's shape, and the first thing built on it.** The row answers a
+`Handle`, and `call` applies `inbound` to it, so the reply is checked at the
+type its caller declared. A `Pid` is what names the server, which
+`Beam.Process.whereis` answers for a registered one, so §EI21.7's names and
+this fit together without a second kind of reference.
+
+**The call waits in a process of its own** (D375), which `geng_client.erl`
+spawns, since `gen_server:call` blocks and an extern may not stop the
+scheduler. Cancelling the task kills it.
+
+**That process is linked**, which the case found the hard way. F3 refused
+what the implementation first handed `Fail` — the atoms were `timed_out` and
+`no_server` where D367's shapes are `timedOut` and `noServer` — and the
+boundary crash was raised in a process nothing watched, so the task waited
+for an answer that could never come. Linked, such a crash ends the tree with
+its reason (D376), and the `Fail` a wrong term reaches is a crash the caller
+sees.
+
+**`corpus/interop/otp-call`** has a Geng module calling an Erlang
+`gen_server` and a Geng one: a reply checked at the caller's type, the same
+call at a type the reply is not (a boundary crash naming the call), a cast
+followed by a call that sees what it did, a server that takes longer than the
+caller waits, one that crashes, and a name nothing is registered under. The
+servers are started by a keeper process, because `geng_rt:run` runs a tree in
+the process that calls it and a linked process ending abnormally ends the
+tree with its reason (D376) — so a server the driver itself linked would take
+the call that crashed it with it, rather than the call answering `Crashed`.
+It gives the same output with the specializer off.
+
+**The gates**, 10 of 10 in 2,645 s, at the first run. `beam` holds 19 interop
+cases, and nothing else moved.

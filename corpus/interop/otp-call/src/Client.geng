@@ -1,0 +1,99 @@
+module Client exposing
+    ( askCrash
+    , askErlang
+    , askGeng
+    , askGone
+    , askSlow
+    , askWrongShape
+    , bumpThenAsk
+    )
+
+{-| D416's call and cast, from Geng. Each root looks a server up by the name
+it was registered under and calls it, and answers a string so that the driver
+can print one line a call.
+-}
+
+import Beam.Client as Client exposing (CallError(..))
+import Beam.Process as Process exposing (Pid)
+import Task exposing (Task)
+
+
+type alias Count =
+    { count : Int }
+
+
+{-| An Erlang `gen_server` that answers `{count, N}` as a record. -}
+askErlang : String -> Task String String
+askErlang name =
+    with name (\server -> Client.call server { ask = "count" } |> Task.map (\reply -> inspect (reply : Count)))
+
+
+{-| The same call, at a type the server's reply is not: the reply is checked
+where it comes in (D422).
+-}
+askWrongShape : String -> Task String String
+askWrongShape name =
+    with name (\server -> Client.call server { ask = "count" } |> Task.map (\reply -> inspect (reply : Array Int)))
+
+
+{-| A cast, which is not waited on, and then a call that sees what it did. -}
+bumpThenAsk : String -> Task String String
+bumpThenAsk name =
+    with name
+        (\server ->
+            Client.cast server { bump = 2 }
+                |> Task.andThen (\_ -> Client.call server { ask = "count" })
+                |> Task.map (\reply -> inspect (reply : Count))
+        )
+
+
+{-| A server whose reply takes longer than the caller waits. -}
+askSlow : String -> Task String String
+askSlow name =
+    with name (\server -> Client.callWithin 50 server { ask = "slow" } |> Task.map (\reply -> inspect (reply : Count)))
+
+
+{-| A server that crashes on the request. -}
+askCrash : String -> Task String String
+askCrash name =
+    with name (\server -> Client.call server { ask = "crash" } |> Task.map (\reply -> inspect (reply : Count)))
+
+
+{-| A name nothing is registered under. -}
+askGone : String -> Task String String
+askGone name =
+    with name (\server -> Client.call server { ask = "count" } |> Task.map (\reply -> inspect (reply : Count)))
+
+
+{-| A `gen_server` whose callbacks are Geng, called the same way. -}
+askGeng : String -> Task String String
+askGeng name =
+    with name (\server -> Client.call server { ask = "count" } |> Task.map (\reply -> inspect (reply : Count)))
+
+
+with : String -> (Pid -> Task CallError String) -> Task String String
+with name use =
+    Process.whereis name
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Nothing ->
+                        Task.succeed "no such name"
+
+                    Just server ->
+                        use server
+                            |> Task.onError (\error -> Task.succeed (why error))
+            )
+
+
+why : CallError -> String
+why error =
+    when error is
+        NoServer ->
+            "no server"
+
+        TimedOut ->
+            "timed out"
+
+        Crashed reason ->
+            "crashed: " ++ reason

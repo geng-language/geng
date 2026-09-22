@@ -1,0 +1,71 @@
+module Beam.Client exposing
+    ( CallError(..)
+    , call
+    , callWithin
+    , cast
+    )
+
+{-| Calling a `gen_server` from Geng (geng-lang `m2-interop.md` D416, §EI23.6).
+
+`Beam.Server` is the callee's side. This is the caller's, and the server may
+be any `gen_server`: one whose callbacks are Geng, or an Erlang one a library
+brought. A `Pid` is what names it, which `Beam.Process.whereis` answers for a
+registered one.
+
+**The reply is checked at the type the caller asks for** (D419, D422). The
+row underneath answers an `Extern.Handle`, which is never looked inside, and
+the constraint here turns it into the `reply` its caller declared: a term
+that is not one is a boundary crash naming this call, rather than a
+`function_clause` wherever the value is first used.
+
+**The call is made in a process of its own** (D375). `gen_server:call`
+blocks, and an extern may not stop the scheduler that runs the task, so the
+implementation spawns a process to wait in. Cancelling the task kills it.
+
+@docs CallError, call, callWithin, cast
+
+-}
+
+import Beam.Process exposing (Pid)
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Task exposing (Task)
+
+
+{-| Why a call did not answer. `Crashed` carries the exit reason as Erlang
+printed it, since no Geng type holds an arbitrary one.
+-}
+type CallError
+    = NoServer
+    | TimedOut
+    | Crashed String
+
+
+{-| Call a server and wait five seconds, which is `gen_server`'s own default.
+-}
+call : Inbound reply => Pid -> request -> Task CallError reply
+call server request =
+    callWithin 5000 server request
+
+
+{-| Call a server and wait this many milliseconds. -}
+callWithin : Inbound reply => Int -> Pid -> request -> Task CallError reply
+callWithin milliseconds server request =
+    callExtern milliseconds server request
+        |> Task.map (inbound "Beam.Client.call's reply")
+
+
+{-| Send a server a request and answer as soon as it is sent, as
+`gen_server:cast` does. A cast to a server that is not there is not an error.
+-}
+cast : Pid -> request -> Task x {}
+cast server request =
+    castExtern server request
+
+
+@extern(erlang, "geng_client", "call")
+callExtern : Int -> Pid -> request -> Task CallError Handle
+
+
+@extern(erlang, "geng_client", "cast")
+castExtern : Pid -> request -> Task x {}

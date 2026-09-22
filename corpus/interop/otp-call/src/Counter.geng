@@ -1,0 +1,25 @@
+module Counter exposing (handleCall, handleCast, init)
+
+{-| A `gen_server` whose callbacks are Geng, for `Client` to call. -}
+
+import Beam.Server as Server exposing (Call, Cast, Init)
+import Task exposing (Task)
+
+
+type alias State =
+    { count : Int }
+
+
+init : {} -> Init State
+init _ =
+    Server.init (Task.succeed { count = 7 })
+
+
+handleCall : { ask : String } -> Call State { count : Int }
+handleCall _ =
+    Server.call (\state -> Task.succeed { reply = { count = state.count }, state = state })
+
+
+handleCast : { bump : Int } -> Cast State
+handleCast request =
+    Server.cast (\state -> Task.succeed { state | count = state.count + request.bump })
