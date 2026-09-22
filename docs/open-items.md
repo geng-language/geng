@@ -5159,6 +5159,11 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       thousand), not its checks. Two questions for Gilbert (§EI22.10):
       where the constraint sits, and a `Dict` nested in a checked
       structure.*
+      *Decided 2026-09-22 (§EI22.11): D422, rows stay unconstrained, the
+      constraint sits on the Geng function around a `Handle`-answering row,
+      and every type's `Inbound` instance is an identity row whose check is
+      `'$in$N'`; D423, a nested `Dict` or `Set` is built by its `core`
+      instance, handed to the generated check. To be built.*
 - [ ] **A nested `Dict` built in Erlang** (`m2-interop.md` §EI22.9 (a)).
       For a key type whose Erlang term order is Geng's `Ord` (`Int` and the
       sized integers, `Char`, `String`, `Bool`), a generated normalizer can

@@ -1829,7 +1829,7 @@ and `beam` is the one gate rerun.
 
 ---
 
-## EI22 · D419 and D420: the survey — **measured 2026-09-22 (§EI22.6–§EI22.9); two questions for Gilbert (§EI22.10)**
+## EI22 · D419 and D420: the survey — **measured 2026-09-22 (§EI22.6–§EI22.9); decided as D422 and D423 (§EI22.11)**
 
 D419 and D420 are both about how a value Erlang hands in becomes a Geng value,
 and they meet at one question: where the code that checks and builds it
@@ -2166,3 +2166,29 @@ Two decisions, each with a leaning.
 
 Nothing was built. The prototype is a bench, not a design, and `core` has no
 `Inbound` class yet.
+
+### EI22.11 · D422 and D423, decided 2026-09-22
+
+Gilbert took both leanings.
+
+**D422 · An `erlang` row is never constrained, and `Inbound`'s instances are
+D401's check.** A value only Erlang can supply (D421's third kind) comes out
+of its row as a `Handle`. The `Inbound` constraint goes on the Geng function
+around the row, which applies `inbound` to it (§EI22.8's `checkedCall`), and
+D421's refusal names that shape. The parser's rule that an extern is never
+constrained stands. `Inbound` is a class in `core`. Its instance for a type is
+derived by the compiler, and its method is an identity `erlang` row declared
+at the type. So the check at every type is D401's generated `'$in$N'`,
+reached statically for a monomorphic row and through a witness for a generic
+call, and one generator serves both paths. The boundary crash names the
+caller's `Where`, the method's first argument, and not the row.
+
+**D423 · A `Dict` or `Set` nested in a checked structure is built by its
+`core` instance, handed to the generated check.** `Dict` and `Set` have
+`Inbound` instances written in Geng in `core`, under `Ord` on the key, which
+take a map and fold `Dict.set` (D420). Where a `Dict` or `Set` sits inside a
+type that `'$in$N'` checks, the generated function takes that instance's
+method as an argument and calls it there, so no emitted Erlang names a Geng
+value. Every key type is accepted, the same way on both paths, at
+`Dict.set`'s cost. Building the tree in Erlang for the key types whose order
+agrees (§EI22.9 (a)) stays in the register, not bought.
