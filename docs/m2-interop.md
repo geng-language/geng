@@ -1506,3 +1506,215 @@ started running, as `erl -sname` does.
 **The gates.** `beam` and `fmt`, the two that read `corpus/interop`, both
 pass: `beam` in 445 s with ten interop cases, `fmt` in 908 s. The compiler did
 not change, so the other eight were not rerun.
+
+---
+
+## EI21 · What the grid port found, and what is done about it — **decided 2026-09-22**
+
+The first program built on `geng/beam` that is not a corpus case is
+`~/prj/beam-experiment/geng`: the `grid` job scheduler, already built
+there in Erlang, Elixir and Gleam, ported to Geng at compiler `6045a83d` and
+geng-lang `9de17c5`. It passes the experiment's five end-to-end tests and its
+supervision experiments. Everything it ran into is in that repository's
+`geng/FINDINGS.md`, numbered; this section cites those numbers as *G1.5* and so on.
+
+Gilbert went through the list on 2026-09-22. Most of it is what Geng
+chose (no tuples, one field per variant, no shadowing, D367's term shapes,
+D368's no-spawn) or what is registered already (32-bit `Int`, §BM28's array
+tail pattern). He agreed that five items are to be fixed; one report was the formatter's
+diagnosis and is really our own files.
+
+### EI21.1 · The five, and their decisions
+
+**D414 · A reached module that OTP calls into is a root without being named.**
+*G2.3*: `Grid.Scheduler` was a `Beam.Server` callback module, reached through
+another module's imports, and left off `geng make`'s command line. The build
+succeeded and the program died at start with `undefined function
+app@Grid@Scheduler:init/0` inside `geng_server:root/3`, because only a named
+module's exposed values are roots (D399). A module's being a callback module
+is visible in its types: its exposed `init` answers `Beam.Server.Init`, or an
+exposed value answers `Beam.Worker.Worker`. So on the `beam` target every
+module the program reaches whose exports include either is rooted as a named
+module is, and its exposed values are exported. The other fix, refusing the
+build and naming the module, was not taken: the refusal would always ask for
+the same missing word, and nothing is gained by making the author type it. The
+compiler knowing two of `geng/beam`'s type names is the same kind of
+knowledge as its knowing `Task`'s.
+
+**D415 · A `Beam.Server` can stop, and its `init` can decline.** *G1.5–G1.7*:
+the port's actors stop by an extern that asks their supervisor to terminate
+them, which from inside a call would lose the reply, so each has a `StopNow`
+message that exists only to stop after the callback. And an actor restarted
+for a job that has ended starts and then stops itself, since `init` has no
+`ignore`. Built: `init`'s `ignore`, and a call or cast whose task answers
+that the server stops, with reason `normal`, after the reply has gone out
+(`gen_server`'s `{stop, normal, Reply, State}`). Only `normal`: a server that
+should stop abnormally is one that has crashed, and a crash is already how a
+`Task Never` says so. A deferred reply (*G1.8*, no caller could tell the
+difference) and `terminate` stay in the register.
+
+**D416 · Geng calls and casts to a `gen_server`, names a process, and sends
+itself a message later.** *G1.1, G1.3, G1.4, G1.12*: every call between the
+port's processes is an extern of its own, and each call extern had to spawn a
+process to make the call, because an extern may not block the process running
+its tree (D375). That is the runtime's business to get right once. So
+`geng/beam` gets a call (with a timeout, failing with a reason rather than
+crashing, as the port's `CallError` does), a cast, a registered name to address
+either or a `send` by, and `send_after`. What a call's reply is checked
+against is D417's question, and D416 waits for its answer before that part is
+designed.
+
+**D417 · A type variable and a `Dict` at the boundary are probed and pinned
+before anything is built on them.** *G1.2, G5.2*: both compile in an extern's
+result, and neither was tried at run time. A type variable is believed (D200,
+§EI14.1), so a generic call extern hands its caller any term at all. A `Dict`
+is checked as the tree of constructors it is (§EI14.2), so an Erlang map, which
+is what an Erlang author would hand in, is a boundary crash, and a tree built
+by hand out of order passes. `corpus/interop` cases pin what each does today,
+and the decision about each is taken on what they show.
+
+**D418 · A `beam` build can be given a code path for third-party Erlang
+libraries.** *G2.1, G2.2*: the port's cowboy and esqlite come from `rebar3`
+beside `geng make`, with `ERL_LIBS` set by hand so that `erlc` finds
+`cowboy_handler`'s behaviour; `geng make` gives `erlc` no code path, and a
+`-include_lib` of a dependency's header fails outright. The register's
+"a row may not name a third-party Erlang library" said nothing asked for one;
+this does. The path goes to `erlc` and to D413's check, and where it comes
+from (a `geng.toml` key, `ERL_LIBS`, or both) is settled when it is built.
+
+### EI21.2 · The formatter report was our files
+
+*G6.1* says `geng fmt --check` on a lone file reported files that `geng fmt`
+then left unchanged, seen on `Geng.Beam.Emit`, `Geng.Beam.Erl` and
+`harness/wire-codec/Main.geng`. Reproduced on all three: `--check` flags each,
+and `geng fmt` **does** change each (on `Erl.geng`, one blank line of three
+before a doc comment). The formatter agrees with itself. What is true is that
+geng-lang's own Geng sources outside `corpus/` are not all formatted: 40 of
+the 101 tracked files. No gate said so, since `fmt.py` asks what formatting
+would do to a copy and is content when it changes one. The 40 are formatted,
+and `fmt.py` has a sixth check, which holds every tracked `.geng` outside
+`corpus/` to `--check` in one `node` run. `Geng.Beam.Runtime` is generated
+(`beam.py --embed`), and the generator now writes it as the formatter would,
+with its exposing list sorted and a printable non-ASCII character written as
+itself, so that the two checks can both hold. The three core-golden probes
+gained a blank line and no Core.
+
+### EI21.3 · What stays as it is
+
+Tabled on 2026-09-22, to be revisited if a second program asks: supervisors
+written in Geng (*G1.10*), process labels and reading the process tree
+(*G1.13*, *G1.14*), `Json.Decode`'s optional field with a default that still
+refuses a wrong type (*G5.1*), and `Math.roundFloat` unexposed (*G4.5*).
+
+### EI21.4 · D414 and D415, built
+
+**D414.** `Generate.coreRoots` roots, on `beam`, every module of the project's
+own package that the build compiled and whose exports include an `init`
+answering `Beam.Server.Init` or any value answering `Beam.Worker.Worker`
+(`callbackModule`; `Pkg.beam` names the package). On the grid port, `geng
+make Grid.Main Grid.Http`, which leaves out `Grid.Scheduler`, now exports
+its callbacks, where the old compiler emitted it with none. What it cannot
+reach stays the author's to name: a module that only a child specification
+mentions, which no import brings into the build, and a dependency's callback
+module, since `cores` holds every dependency module whether reached or not.
+`corpus/interop/callback-roots` names only `Front`, which imports a server
+module, a worker module and a plain one. The server and worker start under
+`geng_server` and `geng_worker`, and the plain module exports only what
+`Front` uses of it.
+
+**D415.** `Beam.Server` has `Next state = Continue state | Stop`, and
+`initOrStop`, `callOrStop` and `castOrStop` take a task that answers one.
+`init`, `call` and `cast` keep their types and are built on those three, so
+the D367 shapes underneath are `{init, Task}` with the task answering
+`{continue, State}` or `stop`, and `{call, F}` answering `#{next, reply}`.
+`geng_server` turns a `stop` from `init` into `ignore`, from a call into
+`{stop, normal, Reply, _}`, and from a cast or a message into `{stop, normal,
+_}`. `corpus/interop/otp-server-stop` runs a `transient` child through each
+case: `init` declining alone (`ignore`) and under a supervisor (`{ok,
+undefined}`, and a child with no process), a call that replies and then exits
+`normal`, a cast and a message that stop, none restarted, and nothing logged.
+It passed as written. `otp-server` is unchanged.
+
+**The gates**, for D414, D415, §EI21.2 and D417's probe together: 10 of 10
+in 2,611 s, `fmt-fuzz` left out since no syntax moved. `run` holds at 1,405
+pass, 35 diverge and 168 skip, and `beam` at 15 interop cases and a link of
+136 of 136. `core-golden` shows the three probes gained a blank line and no
+Core, and the wire report grew by 269 bytes, which is the `beam` package's
+longer modules. Compiler `c798eb99`.
+
+### EI21.5 · D417's probes: what crosses unchecked
+
+`corpus/interop/boundary-believed` hands an extern's result terms by name
+through three roots. The first run confirmed the prediction in shape and
+differed in two details (a `function_clause` where I had written `badarg`,
+and the boundary message naming the constructors), and the expectation
+records what ran.
+
+| extern's result | Erlang hands | what the Geng caller sees |
+|---|---|---|
+| `a` (`@externPure`), used as a `String` | `<<"hello">>` | `5`, right |
+| | `5` | `error function_clause`, inside `String.count`'s primitive |
+| | `"hello"` (a list) | `error function_clause`, the same |
+| `Task String a`, mapped by `String.count` | `5` through `Succeed` | `error function_clause` in the scheduler's run |
+| `Dict String Int` | `#{<<"a">> => 1, …}` | boundary crash: *not Dict, which is `{rBNode_gren_builtin, _}` or `rBEmpty_gren_builtin`* |
+| | the tree, in order | `count` 2, `get "a"` is `Just 1`, right |
+| | the tree with `c` left of `b` | `count` 2, `keys` `["c", "b"]`, `get "c"` is `Nothing`, **silently wrong** |
+
+**A believed term is worse than unchecked: it is a crash with no reason.**
+The failure lands wherever the value is first used, as a `function_clause`
+inside a primitive, and it names neither the extern nor the type. That is
+what keep-error-reasons forbids, and it is what a generic call extern gives
+every caller whose server answers the wrong thing. **A `Dict` is refused in
+the shape an Erlang author would write and accepted in a shape nobody should.**
+Building the red-black tree by hand is D367's promise read literally. Nobody
+will do it, and the one who does gets no check of the invariant that makes
+it a `Dict`.
+
+**Two questions, for Gilbert.**
+
+1. *What a type variable Erlang hands in is checked against.* **Leaning:** an
+   `erlang` extern may put a type variable where Erlang hands a value in only
+   under a constraint, `Inbound a =>`, whose witness is D401's normalizer at
+   the type. Every type has an instance, written by the compiler as the
+   structural `Eq` is, so no author writes one. R1 then specializes each use at
+   its type, and the backend emits the `'$in$N'` it already emits for a
+   monomorphic extern. D416's call becomes `call : Server request reply ->
+   request -> Task CallError reply` with `Inbound reply` on it, and its reply
+   is checked. An unconstrained type variable stays D200's, believed, for
+   `core`'s deliberate uses (`Json.Value`'s builders, `Stream`), which are
+   `js` rows. The alternative, refusing a type variable in an inbound position
+   of an `erlang` row outright, leaves D416 no generic call at all.
+2. *What shape a `Dict` and a `Set` cross in.* **Leaning:** an Erlang map, both
+   ways. `Dict` goes out as a map and comes in from one, converted at the
+   boundary by D401's normalizer with each key and value checked. `Set` goes
+   out as a map to `true` and comes in from one, which is `sets`' version 2
+   shape. The tree shape stops being accepted in, since it is not promised and
+   cannot be checked. The cost is a rebuild per crossing, *O(n log n)*, and is
+   D401's kind: a structure costs its size. D367's rule for every other
+   type is unchanged.
+
+### EI21.6 · The decisions, 2026-09-22
+
+Gilbert took both leanings.
+
+**D419 · A type variable that Erlang hands in is checked, under `Inbound`.**
+An `erlang` extern may put a type variable where Erlang hands Geng a value (a
+result, through `Succeed` or `Fail`, a callback's argument, a `Source`'s
+event) only when the variable is constrained by `Inbound`. The compiler
+supplies every type's instance, as it does the structural `Eq`, and the
+instance's witness is D401's normalizer at that type. R1 specializes each use,
+so the backend checks the value at the type the caller uses, as it does for a
+monomorphic extern. An unconstrained type variable in such a position is
+refused on `erlang` rows. It stays D200's, believed, on `js` rows, where
+`core` uses it on purpose. D416's call is the first user. Not yet counted:
+which `erlang` rows in `core` and the packages have such a variable today.
+The refusal will find them, and each is either given the constraint or
+named here with its reason.
+
+**D420 · A `Dict` and a `Set` cross the BEAM boundary as Erlang maps.** A
+`Dict k v` goes out as a map from each key to its value, and comes in from one,
+with each key and value checked and the tree rebuilt. A `Set a` goes out as a
+map from each member to `true`, `sets`' version 2 shape, and comes in from
+one. The tree shape is no longer accepted in, since it was never promised and
+cannot be checked for order. A crossing costs its size, *O(n log n)*,
+D401's rule. D367's shapes for every other type are unchanged.

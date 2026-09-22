@@ -1,7 +1,18 @@
 module Url.Parser.Query exposing
-  ( Parser, string, int, enum, custom
-  , map, map2, map3, map4, map5, map6, map7, map8
-  )
+    ( Parser
+    , custom
+    , enum
+    , int
+    , map
+    , map2
+    , map3
+    , map4
+    , map5
+    , map6
+    , map7
+    , map8
+    , string
+    )
 
 {-| In [the URI spec](https://tools.ietf.org/html/rfc3986), Tim Berners-Lee
 says a URL looks like this:
@@ -31,15 +42,13 @@ import Dict
 import Url.Parser.Internal as Q
 
 
-
 -- PARSERS
 
 
 {-| Parse a query like `?search=hat&page=2` into nice Gren data.
 -}
 type alias Parser a =
-  Q.QueryParser a
-
+    Q.QueryParser a
 
 
 -- PRIMITIVES
@@ -61,13 +70,13 @@ parameters for some reason.
 -}
 string : String -> Parser (Maybe String)
 string key =
-  custom key <| \stringList ->
-    when stringList is
-      [str] ->
-        Just str
+    custom key <| \stringList ->
+        when stringList is
+            [ str ] ->
+                Just str
 
-      _ ->
-        Nothing
+            _ ->
+                Nothing
 
 
 {-| Handle `Int` parameters. Maybe you want to show paginated search results:
@@ -87,13 +96,13 @@ or something like that.
 -}
 int : String -> Parser (Maybe Int)
 int key =
-  custom key <| \stringList ->
-    when stringList is
-      [str] ->
-        String.toInt str
+    custom key <| \stringList ->
+        when stringList is
+            [ str ] ->
+                String.toInt str
 
-      _ ->
-        Nothing
+            _ ->
+                Nothing
 
 
 {-| Handle enumerated parameters. Maybe you want a true-or-false parameter:
@@ -120,14 +129,13 @@ to get a parser of type `Parser Bool` that swallows any errors and defaults to
 -}
 enum : String -> Dict.Dict String a -> Parser (Maybe a)
 enum key dict =
-  custom key <| \stringList ->
-    when stringList is
-      [str] ->
-        Dict.get str dict
+    custom key <| \stringList ->
+        when stringList is
+            [ str ] ->
+                Dict.get str dict
 
-      _ ->
-        Nothing
-
+            _ ->
+                Nothing
 
 
 -- CUSTOM PARSERS
@@ -151,9 +159,8 @@ posts on screen at once. You could say:
 -}
 custom : String -> (Array String -> a) -> Parser a
 custom key func =
-  Q.Parser <| \dict ->
-    func (Maybe.withDefault [] (Dict.get key dict))
-
+    Q.Parser <| \dict ->
+        func (Maybe.withDefault [] (Dict.get key dict))
 
 
 -- MAPPING
@@ -169,7 +176,7 @@ default to `1` if there is any problem?
 -}
 map : (a -> b) -> Parser a -> Parser b
 map func (Q.Parser a) =
-  Q.Parser <| \dict -> func (a dict)
+    Q.Parser <| \dict -> func (a dict)
 
 
 {-| Combine two parsers. A query like `?search=hats&page=2` could be parsed
@@ -187,8 +194,8 @@ with something like this:
 -}
 map2 : (a -> b -> result) -> Parser a -> Parser b -> Parser result
 map2 func (Q.Parser a) (Q.Parser b) =
-  Q.Parser <| \dict ->
-    func (a dict) (b dict)
+    Q.Parser <| \dict ->
+        func (a dict) (b dict)
 
 
 {-| Combine three parsers. A query like `?search=hats&page=2&sort=ascending`
@@ -217,39 +224,36 @@ could be parsed with something like this:
 -}
 map3 : (a -> b -> c -> result) -> Parser a -> Parser b -> Parser c -> Parser result
 map3 func (Q.Parser a) (Q.Parser b) (Q.Parser c) =
-  Q.Parser <| \dict ->
-    func (a dict) (b dict) (c dict)
+    Q.Parser <| \dict ->
+        func (a dict) (b dict) (c dict)
 
 
-{-|-}
+{-| -}
 map4 : (a -> b -> c -> d -> result) -> Parser a -> Parser b -> Parser c -> Parser d -> Parser result
 map4 func (Q.Parser a) (Q.Parser b) (Q.Parser c) (Q.Parser d) =
-  Q.Parser <| \dict ->
-    func (a dict) (b dict) (c dict) (d dict)
+    Q.Parser <| \dict ->
+        func (a dict) (b dict) (c dict) (d dict)
 
 
-
-{-|-}
+{-| -}
 map5 : (a -> b -> c -> d -> e -> result) -> Parser a -> Parser b -> Parser c -> Parser d -> Parser e -> Parser result
 map5 func (Q.Parser a) (Q.Parser b) (Q.Parser c) (Q.Parser d) (Q.Parser e) =
-  Q.Parser <| \dict ->
-    func (a dict) (b dict) (c dict) (d dict) (e dict)
+    Q.Parser <| \dict ->
+        func (a dict) (b dict) (c dict) (d dict) (e dict)
 
 
-{-|-}
+{-| -}
 map6 : (a -> b -> c -> d -> e -> f -> result) -> Parser a -> Parser b -> Parser c -> Parser d -> Parser e -> Parser f -> Parser result
 map6 func (Q.Parser a) (Q.Parser b) (Q.Parser c) (Q.Parser d) (Q.Parser e) (Q.Parser f) =
-  Q.Parser <| \dict ->
-    func (a dict) (b dict) (c dict) (d dict) (e dict) (f dict)
+    Q.Parser <| \dict ->
+        func (a dict) (b dict) (c dict) (d dict) (e dict) (f dict)
 
 
-
-{-|-}
+{-| -}
 map7 : (a -> b -> c -> d -> e -> f -> g -> result) -> Parser a -> Parser b -> Parser c -> Parser d -> Parser e -> Parser f -> Parser g -> Parser result
 map7 func (Q.Parser a) (Q.Parser b) (Q.Parser c) (Q.Parser d) (Q.Parser e) (Q.Parser f) (Q.Parser g) =
-  Q.Parser <| \dict ->
-    func (a dict) (b dict) (c dict) (d dict) (e dict) (f dict) (g dict)
-
+    Q.Parser <| \dict ->
+        func (a dict) (b dict) (c dict) (d dict) (e dict) (f dict) (g dict)
 
 
 {-| If you need higher than eight, you can define a function like this:
@@ -267,5 +271,5 @@ And then you can chain it to do as many of these as you would like:
 -}
 map8 : (a -> b -> c -> d -> e -> f -> g -> h -> result) -> Parser a -> Parser b -> Parser c -> Parser d -> Parser e -> Parser f -> Parser g -> Parser h -> Parser result
 map8 func (Q.Parser a) (Q.Parser b) (Q.Parser c) (Q.Parser d) (Q.Parser e) (Q.Parser f) (Q.Parser g) (Q.Parser h) =
-  Q.Parser <| \dict ->
-    func (a dict) (b dict) (c dict) (d dict) (e dict) (f dict) (g dict) (h dict)
+    Q.Parser <| \dict ->
+        func (a dict) (b dict) (c dict) (d dict) (e dict) (f dict) (g dict) (h dict)

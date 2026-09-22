@@ -46,16 +46,16 @@ so that the two backends make the same program out of the same Core.
 -}
 
 import Dict exposing (Dict)
+import Float32
 import Geng.Beam.Erl as Erl
 import Geng.Beam.Inbound as Inbound
 import Geng.Beam.Link as Link
 import Geng.Beam.Prim as Prim
 import Geng.Beam.Spec as Spec
 import Geng.Core as Core
-import Float32
-import UInt32
 import Geng.Core.Prim as CorePrim
 import Set exposing (Set)
+import UInt32
 
 
 {-| One emitted file: the Erlang module's name, without the extension, and its
@@ -79,7 +79,6 @@ type alias Output =
     { files : Array File
     , cannot : Array { name : String, why : String }
     }
-
 
 
 -- THE PROGRAM
@@ -184,7 +183,6 @@ distinctHomes homes =
             )
             { seen = [], kept = [] }
         |> .kept
-
 
 
 -- WHICH PRIMITIVES A PROGRAM REACHES
@@ -297,7 +295,6 @@ primsIn e found =
                     found
 
 
-
 -- CONTEXT
 
 
@@ -394,8 +391,7 @@ caller hands anything to. Every other root is an entry point Erlang calls
 -}
 isMainRoot : Link.Program -> Core.QualName -> Bool
 isMainRoot program root =
-    root.name
-        == "main"
+    root.name == "main"
         && Array.any
             (\m -> m.home.package == root.home.package && m.home.module_ == root.home.module_)
             program.mains
@@ -492,8 +488,6 @@ arguments type_ =
 
         _ ->
             []
-
-
 
 
 {-| Every Erlang function the program's `erlang` rows call, as the emitted
@@ -683,7 +677,6 @@ normalizerForms at before after =
     Inbound.functions after
         |> Array.dropFirst (Array.length before.bodies)
         |> Array.map (\text -> form at { export = "", spec = Nothing, text = text })
-
 
 
 -- A ROOT'S CHECKED ENTRY
@@ -893,7 +886,6 @@ preamble name exports declared =
         ++ "\n"
 
 
-
 -- A DEFINITION
 
 
@@ -1089,7 +1081,6 @@ curried name count =
         Array.foldr (\arg acc -> "fun(" ++ arg ++ ") -> " ++ acc ++ " end")
             (name ++ "(" ++ String.join ", " args ++ ")")
             args
-
 
 
 -- AN EXTERN
@@ -1302,7 +1293,6 @@ outbound types labels type_ value state =
 
         _ ->
             Ok { expr = value, state = state }
-
 
 
 -- EXPRESSIONS
@@ -1922,7 +1912,6 @@ joinBlock ctx env binds body =
             )
 
 
-
 -- PATTERNS
 
 
@@ -2056,7 +2045,6 @@ subPatterns env path tag items =
         items
 
 
-
 -- LITERALS
 
 
@@ -2103,7 +2091,6 @@ patternLiteral lit =
 
         _ ->
             literal lit
-
 
 
 -- ARRAYS OF RESULTS

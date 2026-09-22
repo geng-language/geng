@@ -1,8 +1,14 @@
 module Url.Builder exposing
-  ( absolute, relative, crossOrigin, custom, Root(..)
-  , QueryParameter, string, int, toQuery
-  )
-
+    ( QueryParameter
+    , Root(..)
+    , absolute
+    , crossOrigin
+    , custom
+    , int
+    , relative
+    , string
+    , toQuery
+    )
 
 {-| In [the URI spec](https://tools.ietf.org/html/rfc3986), Tim Berners-Lee
 says a URL looks like this:
@@ -25,9 +31,7 @@ This module helps you create these!
 
 -}
 
-
 import Url
-
 
 
 -- BUILDERS
@@ -51,7 +55,7 @@ Notice that the URLs start with a slash!
 -}
 absolute : Array String -> Array QueryParameter -> String
 absolute pathSegments parameters =
-  "/" ++ String.join "/" pathSegments ++ toQuery parameters
+    "/" ++ String.join "/" pathSegments ++ toQuery parameters
 
 
 {-| Create a relative URL:
@@ -72,7 +76,7 @@ Notice that the URLs **do not** start with a slash!
 -}
 relative : Array String -> Array QueryParameter -> String
 relative pathSegments parameters =
-  String.join "/" pathSegments ++ toQuery parameters
+    String.join "/" pathSegments ++ toQuery parameters
 
 
 {-| Create a cross-origin URL.
@@ -99,8 +103,7 @@ so the appropriate `Access-Control-Allow-Origin` header must be enabled on the
 -}
 crossOrigin : String -> Array String -> Array QueryParameter -> String
 crossOrigin prePath pathSegments parameters =
-  prePath ++ "/" ++ String.join "/" pathSegments ++ toQuery parameters
-
+    prePath ++ "/" ++ String.join "/" pathSegments ++ toQuery parameters
 
 
 -- CUSTOM BUILDER
@@ -109,7 +112,8 @@ crossOrigin prePath pathSegments parameters =
 {-| Specify whether a [`custom`](#custom) URL is absolute, relative, or
 cross-origin.
 -}
-type Root = Absolute | Relative | CrossOrigin String
+type Root
+    = Absolute | Relative | CrossOrigin String
 
 
 {-| Create custom URLs that may have a hash on the end:
@@ -132,30 +136,29 @@ type Root = Absolute | Relative | CrossOrigin String
 -}
 custom : Root -> Array String -> Array QueryParameter -> Maybe String -> String
 custom root pathSegments parameters maybeFragment =
-  let
-    fragmentless =
-      rootToPrePath root ++ String.join "/" pathSegments ++ toQuery parameters
-  in
-  when maybeFragment is
-    Nothing ->
-      fragmentless
+    let
+        fragmentless =
+            rootToPrePath root ++ String.join "/" pathSegments ++ toQuery parameters
+    in
+    when maybeFragment is
+        Nothing ->
+            fragmentless
 
-    Just fragment ->
-      fragmentless ++ "#" ++ fragment
+        Just fragment ->
+            fragmentless ++ "#" ++ fragment
 
 
 rootToPrePath : Root -> String
 rootToPrePath root =
-  when root is
-    Absolute ->
-      "/"
+    when root is
+        Absolute ->
+            "/"
 
-    Relative ->
-      ""
+        Relative ->
+            ""
 
-    CrossOrigin prePath ->
-      prePath ++ "/"
-
+        CrossOrigin prePath ->
+            prePath ++ "/"
 
 
 -- QUERY PARAMETERS
@@ -164,8 +167,8 @@ rootToPrePath root =
 {-| Represents query parameter. Builder functions like `absolute` percent-encode
 all the query parameters they get, so you do not need to worry about it!
 -}
-type QueryParameter =
-  QueryParameter { key : String, value : String }
+type QueryParameter
+    = QueryParameter { key : String, value : String }
 
 
 {-| Create a percent-encoded query parameter.
@@ -178,7 +181,7 @@ type QueryParameter =
 -}
 string : String -> String -> QueryParameter
 string key value =
-  QueryParameter { key = (Url.percentEncode key), value = (Url.percentEncode value) }
+    QueryParameter { key = (Url.percentEncode key), value = (Url.percentEncode value) }
 
 
 {-| Create a percent-encoded query parameter.
@@ -191,7 +194,7 @@ So this is just a convenience function, making your code a bit shorter!
 -}
 int : String -> Int -> QueryParameter
 int key value =
-  QueryParameter { key = (Url.percentEncode key), value = (String.fromInt value) }
+    QueryParameter { key = (Url.percentEncode key), value = (String.fromInt value) }
 
 
 {-| Convert a Array of query parameters to a percent-encoded query. This
@@ -211,14 +214,14 @@ function is used by `absolute`, `relative`, etc.
 -}
 toQuery : Array QueryParameter -> String
 toQuery parameters =
-  when parameters is
-    [] ->
-      ""
+    when parameters is
+        [] ->
+            ""
 
-    _ ->
-      "?" ++ String.join "&" (Array.map toQueryPair parameters)
+        _ ->
+            "?" ++ String.join "&" (Array.map toQueryPair parameters)
 
 
 toQueryPair : QueryParameter -> String
 toQueryPair (QueryParameter { key, value }) =
-  key ++ "=" ++ value
+    key ++ "=" ++ value

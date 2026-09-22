@@ -1,0 +1,79 @@
+module Actor exposing
+    ( Info(..)
+    , Request(..)
+    , handleCall
+    , handleCast
+    , handleInfo
+    , init
+    )
+
+{-| D415: a `Beam.Server` whose every callback may stop it. `init` declines
+to start for a negative argument, `Finish` replies and then stops, `Quit`
+stops from a cast and `Done` from a message.
+-}
+
+import Beam.Server as Server
+import Task
+
+
+type Request
+    = Bump
+    | Finish
+    | Quit
+
+
+type Info
+    = Tick
+    | Done
+
+
+init : Int -> Server.Init Int
+init start =
+    Server.initOrStop
+        (Task.succeed
+            (if start < 0 then
+                Server.Stop
+
+             else
+                Server.Continue start
+            )
+        )
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall request =
+    Server.callOrStop
+        (\count ->
+            when request is
+                Finish ->
+                    Task.succeed { next = Server.Stop, reply = count }
+
+                _ ->
+                    Task.succeed { next = Server.Continue (count + 1), reply = count + 1 }
+        )
+
+
+handleCast : Request -> Server.Cast Int
+handleCast request =
+    Server.castOrStop
+        (\count ->
+            when request is
+                Quit ->
+                    Task.succeed Server.Stop
+
+                _ ->
+                    Task.succeed (Server.Continue (count + 1))
+        )
+
+
+handleInfo : Info -> Server.Cast Int
+handleInfo info =
+    Server.castOrStop
+        (\count ->
+            when info is
+                Done ->
+                    Task.succeed Server.Stop
+
+                Tick ->
+                    Task.succeed (Server.Continue (count + 10))
+        )

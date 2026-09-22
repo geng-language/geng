@@ -32,23 +32,35 @@ main =
                     when which is
                         "proto-parse" ->
                             when P.parse src is
-                                Ok _ -> "ok"
-                                Err e -> e.reason
+                                Ok _ ->
+                                    "ok"
+
+                                Err e ->
+                                    e.reason
 
                         "proto-encode" ->
                             when P.parse src is
-                                Ok v -> String.fromInt (String.count (P.encode v))
-                                Err e -> e.reason
+                                Ok v ->
+                                    String.fromInt (String.count (P.encode v))
+
+                                Err e ->
+                                    e.reason
 
                         "kernel-parse" ->
                             when D.decodeString D.value src is
-                                Ok _ -> "ok"
-                                Err _ -> "err"
+                                Ok _ ->
+                                    "ok"
+
+                                Err _ ->
+                                    "err"
 
                         _ ->
                             when D.decodeString D.value src is
-                                Ok v -> String.fromInt (String.count (E.encode 0 v))
-                                Err _ -> "err"
+                                Ok v ->
+                                    String.fromInt (String.count (E.encode 0 v))
+
+                                Err _ ->
+                                    "err"
             in
             Node.endSimpleProgram
                 (Stream.writeLineAsBytes (which ++ " " ++ String.fromInt n ++ " " ++ answer) env.stdout

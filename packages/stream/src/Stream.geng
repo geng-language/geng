@@ -1,43 +1,43 @@
-module Stream exposing 
-    ( Readable
-    , fromArray
-    , read
-    , readBytesAsString
-    , readUntilClosed
-    , cancelReadable
-    -- Writable
-    , Writable
-    , write
-    , writeStringAsBytes
-    , writeLineAsBytes
-    , enqueue
-    , closeWritable
-    , cancelWritable
+module Stream exposing
+    ( CustomTransformationAction(..)
     -- Error Handling
     , Error(..)
-    , errorToString
+    , Readable
     -- Transform
     , Transformation
+    -- Writable
+    , Writable
+    , awaitAndPipeThrough
+    , cancelReadable
+    , cancelWritable
+    , closeWritable
+    , customTransformation
+    , customTransformationWithOptions
+    , deflateCompression
+    , deflateDecompression
+    , deflateRawCompression
+    , deflateRawDecompression
+    , enqueue
+    , errorToString
+    , fromArray
+    , gzipCompression
+    , gzipDecompression
     , identityTransformation
     , identityTransformationWithOptions
     , nullTransformation
-    , CustomTransformationAction(..)
-    , customTransformation
-    , customTransformationWithOptions
-    , readable
-    , writable
     , pipeThrough
-    , awaitAndPipeThrough
     , pipeTo
+    , read
+    , readBytesAsString
+    , readUntilClosed
+    , readable
+    , textDecoder
     -- Custom streams
     , textEncoder
-    , textDecoder
-    , gzipCompression
-    , deflateCompression
-    , deflateRawCompression
-    , gzipDecompression
-    , deflateDecompression
-    , deflateRawDecompression
+    , writable
+    , write
+    , writeLineAsBytes
+    , writeStringAsBytes
     )
 
 {-| When moving a lot of data out and into memory, it's rare for the entire chunk of data to be moved
@@ -78,7 +78,7 @@ We have three kinds of streams: readable streams, writable streams, and transfor
 -}
 
 import Array exposing (Array)
-import Basics exposing (Bool, Int, (<|), (|>), (++), max)
+import Basics exposing ((++), (<|), (|>), Bool, Int, max)
 import Bytes exposing (Bytes)
 import Inspect
 import Maybe exposing (Maybe(..))
@@ -90,17 +90,17 @@ import Task exposing (Task)
 {-| A source of data. You can only read data out of a Readable stream, not write data into it.
 -}
 type Readable value
-    = -- Note: the value is a web stream, crossing externs at a type variable
-      -- (m1b-extern.md §H17)
-      Readable
+    -- Note: the value is a web stream, crossing externs at a type variable
+    -- (m1b-extern.md §H17)
+    = Readable
 
 
 {-| A destination for data. You can only write data into a Writable stream, not read data out of it.
 -}
 type Writable value
-    = -- Note: the value is a web stream, crossing externs at a type variable
-      -- (m1b-extern.md §H17)
-      Writable
+    -- Note: the value is a web stream, crossing externs at a type variable
+    -- (m1b-extern.md §H17)
+    = Writable
 
 
 {-| Different kind of errors that can happen when operating on a stream.
@@ -146,15 +146,15 @@ fromArray array =
         { writeCapacity = 1
         , readCapacity = Array.length array
         }
-    |> Task.andThen
-        (\idStream ->
-            Array.foldl 
-                (\value stream -> Task.andThen (enqueue value) stream)
-                (Task.succeed (writable idStream))
-                array
-                |> Task.andThen closeWritable
-                |> Task.map (\_ -> readable idStream)
-        )
+        |> Task.andThen
+            (\idStream ->
+                Array.foldl
+                    (\value stream -> Task.andThen (enqueue value) stream)
+                    (Task.succeed (writable idStream))
+                    array
+                    |> Task.andThen closeWritable
+                    |> Task.map (\_ -> readable idStream)
+            )
 
 
 {-| Read a value off the stream. The `Task` will not succeed until a value can be read.
@@ -187,7 +187,7 @@ readBytesAsString stream =
                         in
                         cancelReadable reason stream
                             |> Task.andThen (\_ -> Task.fail (Cancelled reason))
-            ) 
+            )
 
 
 {-| Reads values of the stream, incrementally building a value with the provided function, until
@@ -239,7 +239,6 @@ cancelReadableWith : error -> String -> stream -> Task error {}
 
 
 -- Writable
-
 
 
 {-| Write a value into the stream. The returned `Task` will only succeed when the written value is accepted, meaning
@@ -317,10 +316,10 @@ cancelWritableWith : error -> String -> stream -> Task error {}
 After data is written, and before it is placed on the readable stream, it goes through a transformation function. This function
 can alter the data, or even drop it entirely.
 -}
-type Transformation read write =
+type Transformation read write
     -- Note: the value is a web TransformStream, crossing externs at a type
     -- variable (m1b-extern.md §H17)
-    Transformation
+    = Transformation
 
 
 {-| A [Transformation](#Transformation) that doesn't actually transform the data written to the writable stream.
@@ -384,8 +383,8 @@ type CustomTransformationAction state value
 {-| Create your very own [Transformation](#Transformation). The stream-pair holds state and is free to alter,
 batch, combine or even drop whatever data is coming in.
 -}
-customTransformation
-    : (state -> input -> CustomTransformationAction state output)
+customTransformation :
+    (state -> input -> CustomTransformationAction state output)
     -> state
     -> Task x (Transformation input output)
 customTransformation fn initialState =
@@ -398,12 +397,13 @@ customTransformation fn initialState =
 
 {-| Same as [customTransformation](#customTransformation), except you can define the capacity for each stream.
 -}
-customTransformationWithOptions
-    : (state -> input -> CustomTransformationAction state output)
-    -> { initialState : state
-       , readCapacity : Int
-       , writeCapacity : Int
-       }
+customTransformationWithOptions :
+    (state -> input -> CustomTransformationAction state output)
+    ->
+        { initialState : state
+        , readCapacity : Int
+        , writeCapacity : Int
+        }
     -> Task x (Transformation input output)
 customTransformationWithOptions fn { initialState, readCapacity, writeCapacity } =
     customTransformationWith
@@ -422,8 +422,8 @@ through the four functions after it, since it cannot name a record's fields
 (D192).
 -}
 @extern(js, "Stream", "customTransformation")
-customTransformationWith
-    : (state -> input -> action)
+customTransformationWith :
+    (state -> input -> action)
     -> (action -> String)
     -> (action -> state)
     -> (action -> Array output)
@@ -434,8 +434,8 @@ customTransformationWith
     -> Task x transformation
 
 
-customTransformationActionWrapper
-    : (state -> input -> CustomTransformationAction state output)
+customTransformationActionWrapper :
+    (state -> input -> CustomTransformationAction state output)
     -> state
     -> input
     -> { ctor : String, state : state, send : Array output, cancelReason : String }
@@ -448,21 +448,21 @@ customTransformationActionWrapper toAction =
                 , send = []
                 , cancelReason = ""
                 }
-            
+
             Send { state = newState, send = sendValues } ->
                 { ctor = "Send"
                 , state = newState
                 , send = sendValues
                 , cancelReason = ""
                 }
-            
+
             Close lastValues ->
                 { ctor = "Close"
                 , state = state
                 , send = lastValues
                 , cancelReason = ""
                 }
-            
+
             Cancel reason ->
                 { ctor = "Cancel"
                 , state = state

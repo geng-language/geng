@@ -1,82 +1,154 @@
-module Crypto exposing 
-    ( SecureContext, getSecureContext
-    , getRandomInt8Values, getRandomUInt8Values
-    , getRandomInt16Values, getRandomUInt16Values
-    , getRandomInt32Values, getRandomUInt32Values
-    , randomUuidV4
-    , RsaOaepParams
-    , encryptWithRsaOaep
-    , RsaOaepDecryptionError(..), decryptWithRsaOaep
-    , AesCtrParams
-    , AesCtrEncryptionError(..), encryptWithAesCtr
-    , AesCtrDecryptionError(..), decryptWithAesCtr
+module Crypto exposing
+    ( AesCbcDecryptionError(..)
+    , AesCbcEncryptionError(..)
+    , AesCbcKey
     , AesCbcParams
-    , AesCbcEncryptionError(..), encryptWithAesCbc
-    , AesCbcDecryptionError(..), decryptWithAesCbc
-    , AesGcmParams, AesGcmTagLength(..)
-    , AesGcmEncryptionError(..), encryptWithAesGcm
-    , AesGcmDecryptionError(..), decryptWithAesGcm
-    , Signature
-    , signWithRsaSsaPkcs1V1_5
-    , verifyWithRsaSsaPkcs1V1_5
-    , RsaPssParams, RsaPssSigningError(..)
-    , signWithRsaPss, verifyWithRsaPss
-    , signWithEcdsa, verifyWithEcdsa
-    , signWithEd25519, verifyWithEd25519
-    , signWithHmac, verifyWithHmac
-    , DigestAlgorithm(..), digest
-    , Key, PublicKey, PrivateKey, KeyPair
-    , Extractable(..)
-    , RsaOaepKey, RsaPssKey, RsaSsaPkcs1V1_5Key
-    , RsaKeyParams, RsaKeyGenerationError(..)
-    , generateRsaOaepKeyPair, generateRsaPssKeyPair, generateRsaSsaPkcs1V1_5KeyPair
-    , AesCtrKey, AesCbcKey, AesGcmKey, AesKeyParams, AesLength(..)
-    , generateAesCtrKey, generateAesCbcKey, generateAesGcmKey
-    , EcdsaKey, EcKeyParams, EcNamedCurve(..)
-    , generateEcdsaKeyPair
-    , Ed25519Key, Ed25519KeyGenerationError(..)
-    , generateEd25519KeyPair
-    , HmacKey, HmacKeyParams, HmacKeyGenerationError(..)
-    , generateHmacKey
+    , AesCtrDecryptionError(..)
+    , AesCtrEncryptionError(..)
+    , AesCtrKey
+    , AesCtrParams
+    , AesGcmDecryptionError(..)
+    , AesGcmEncryptionError(..)
+    , AesGcmKey
+    , AesGcmParams
+    , AesGcmTagLength(..)
+    , AesKeyParams
+    , AesLength(..)
+    , DigestAlgorithm(..)
+    , EcKeyParams
+    , EcNamedCurve(..)
+    , EcdsaKey
+    , Ed25519Key
+    , Ed25519KeyGenerationError(..)
     , ExportKeyError(..)
-    , exportRsaOaepPublicKeyAsSpki, exportRsaOaepPublicKeyAsJwk
-    , exportRsaOaepPrivateKeyAsPkcs8, exportRsaOaepPrivateKeyAsJwk
-    , exportRsaPssPublicKeyAsSpki, exportRsaPssPublicKeyAsJwk
-    , exportRsaPssPrivateKeyAsPkcs8, exportRsaPssPrivateKeyAsJwk
-    , exportRsaSsaPkcs1V1_5PublicKeyAsSpki, exportRsaSsaPkcs1V1_5PublicKeyAsJwk
-    , exportRsaSsaPkcs1V1_5PrivateKeyAsPkcs8, exportRsaSsaPkcs1V1_5PrivateKeyAsJwk
-    , exportAesCtrKeyAsRaw, exportAesCtrKeyAsJwk
-    , exportAesCbcKeyAsRaw, exportAesCbcKeyAsJwk
-    , exportAesGcmKeyAsRaw, exportAesGcmKeyAsJwk
-    , exportEcdsaPublicKeyAsRaw, exportEcdsaPublicKeyAsSpki, exportEcdsaPublicKeyAsJwk
-    , exportEcdsaPrivateKeyAsPkcs8, exportEcdsaPrivateKeyAsJwk
-    , exportEd25519PublicKeyAsRaw, exportEd25519PublicKeyAsSpki, exportEd25519PublicKeyAsJwk
-    , exportEd25519PrivateKeyAsPkcs8, exportEd25519PrivateKeyAsJwk
-    , exportHmacKeyAsRaw, exportHmacKeyAsJwk
-    , ImportRsaKeyError(..)
-    , importRsaOaepPublicKeyFromJwk, importRsaOaepPublicKeyFromSpki
-    , importRsaOaepPrivateKeyFromJwk, importRsaOaepPrivateKeyFromPkcs8
-    , importRsaPssPublicKeyFromJwk, importRsaPssPublicKeyFromSpki
-    , importRsaPssPrivateKeyFromJwk, importRsaPssPrivateKeyFromPkcs8
-    , importRsaSsaPkcs1V1_5PublicKeyFromJwk, importRsaSsaPkcs1V1_5PublicKeyFromSpki
-    , importRsaSsaPkcs1V1_5PrivateKeyFromJwk, importRsaSsaPkcs1V1_5PrivateKeyFromPkcs8
+    , Extractable(..)
+    , HmacKey
+    , HmacKeyGenerationError(..)
+    , HmacKeyParams
     , ImportAesKeyError(..)
-    , importAesCtrKeyFromRaw, importAesCtrKeyFromJwk
-    , importAesCbcKeyFromRaw, importAesCbcKeyFromJwk
-    , importAesGcmKeyFromRaw, importAesGcmKeyFromJwk
     , ImportEcKeyError(..)
-    , importEcdsaPublicKeyFromRaw, importEcdsaPublicKeyFromSpki, importEcdsaPublicKeyFromJwk
-    , importEcdsaPrivateKeyFromPkcs8, importEcdsaPrivateKeyFromSpki, importEcdsaPrivateKeyFromJwk
     , ImportEd25519KeyError(..)
-    , importEd25519PublicKeyFromRaw, importEd25519PublicKeyFromSpki, importEd25519PublicKeyFromJwk
-    , importEd25519PrivateKeyFromPkcs8, importEd25519PrivateKeyFromJwk
     , ImportHmacKeyError(..)
-    , importHmacKeyFromJwk, importHmacKeyFromRaw
-    , Pbkdf2Key, Pbkdf2Params
-    , ImportPbkdf2KeyError(..), importPbkdf2KeyFromRaw
-    , Pbkdf2DeriveBitsError(..), deriveBitsWithPbkdf2
+    , ImportPbkdf2KeyError(..)
+    , ImportRsaKeyError(..)
+    , Key
+    , KeyPair
+    , Pbkdf2DeriveBitsError(..)
+    , Pbkdf2Key
+    , Pbkdf2Params
+    , PrivateKey
+    , PublicKey
+    , RsaKeyGenerationError(..)
+    , RsaKeyParams
+    , RsaOaepDecryptionError(..)
+    , RsaOaepKey
+    , RsaOaepParams
+    , RsaPssKey
+    , RsaPssParams
+    , RsaPssSigningError(..)
+    , RsaSsaPkcs1V1_5Key
+    , SecureContext
+    , Signature
+    , decryptWithAesCbc
+    , decryptWithAesCtr
+    , decryptWithAesGcm
+    , decryptWithRsaOaep
+    , deriveBitsWithPbkdf2
+    , digest
+    , encryptWithAesCbc
+    , encryptWithAesCtr
+    , encryptWithAesGcm
+    , encryptWithRsaOaep
+    , exportAesCbcKeyAsJwk
+    , exportAesCbcKeyAsRaw
+    , exportAesCtrKeyAsJwk
+    , exportAesCtrKeyAsRaw
+    , exportAesGcmKeyAsJwk
+    , exportAesGcmKeyAsRaw
+    , exportEcdsaPrivateKeyAsJwk
+    , exportEcdsaPrivateKeyAsPkcs8
+    , exportEcdsaPublicKeyAsJwk
+    , exportEcdsaPublicKeyAsRaw
+    , exportEcdsaPublicKeyAsSpki
+    , exportEd25519PrivateKeyAsJwk
+    , exportEd25519PrivateKeyAsPkcs8
+    , exportEd25519PublicKeyAsJwk
+    , exportEd25519PublicKeyAsRaw
+    , exportEd25519PublicKeyAsSpki
+    , exportHmacKeyAsJwk
+    , exportHmacKeyAsRaw
+    , exportRsaOaepPrivateKeyAsJwk
+    , exportRsaOaepPrivateKeyAsPkcs8
+    , exportRsaOaepPublicKeyAsJwk
+    , exportRsaOaepPublicKeyAsSpki
+    , exportRsaPssPrivateKeyAsJwk
+    , exportRsaPssPrivateKeyAsPkcs8
+    , exportRsaPssPublicKeyAsJwk
+    , exportRsaPssPublicKeyAsSpki
+    , exportRsaSsaPkcs1V1_5PrivateKeyAsJwk
+    , exportRsaSsaPkcs1V1_5PrivateKeyAsPkcs8
+    , exportRsaSsaPkcs1V1_5PublicKeyAsJwk
+    , exportRsaSsaPkcs1V1_5PublicKeyAsSpki
+    , generateAesCbcKey
+    , generateAesCtrKey
+    , generateAesGcmKey
+    , generateEcdsaKeyPair
+    , generateEd25519KeyPair
+    , generateHmacKey
+    , generateRsaOaepKeyPair
+    , generateRsaPssKeyPair
+    , generateRsaSsaPkcs1V1_5KeyPair
+    , getRandomInt16Values
+    , getRandomInt32Values
+    , getRandomInt8Values
+    , getRandomUInt16Values
+    , getRandomUInt32Values
+    , getRandomUInt8Values
+    , getSecureContext
+    , importAesCbcKeyFromJwk
+    , importAesCbcKeyFromRaw
+    , importAesCtrKeyFromJwk
+    , importAesCtrKeyFromRaw
+    , importAesGcmKeyFromJwk
+    , importAesGcmKeyFromRaw
+    , importEcdsaPrivateKeyFromJwk
+    , importEcdsaPrivateKeyFromPkcs8
+    , importEcdsaPrivateKeyFromSpki
+    , importEcdsaPublicKeyFromJwk
+    , importEcdsaPublicKeyFromRaw
+    , importEcdsaPublicKeyFromSpki
+    , importEd25519PrivateKeyFromJwk
+    , importEd25519PrivateKeyFromPkcs8
+    , importEd25519PublicKeyFromJwk
+    , importEd25519PublicKeyFromRaw
+    , importEd25519PublicKeyFromSpki
+    , importHmacKeyFromJwk
+    , importHmacKeyFromRaw
+    , importPbkdf2KeyFromRaw
+    , importRsaOaepPrivateKeyFromJwk
+    , importRsaOaepPrivateKeyFromPkcs8
+    , importRsaOaepPublicKeyFromJwk
+    , importRsaOaepPublicKeyFromSpki
+    , importRsaPssPrivateKeyFromJwk
+    , importRsaPssPrivateKeyFromPkcs8
+    , importRsaPssPublicKeyFromJwk
+    , importRsaPssPublicKeyFromSpki
+    , importRsaSsaPkcs1V1_5PrivateKeyFromJwk
+    , importRsaSsaPkcs1V1_5PrivateKeyFromPkcs8
+    , importRsaSsaPkcs1V1_5PublicKeyFromJwk
+    , importRsaSsaPkcs1V1_5PublicKeyFromSpki
+    , randomUuidV4
+    , signWithEcdsa
+    , signWithEd25519
+    , signWithHmac
+    , signWithRsaPss
+    , signWithRsaSsaPkcs1V1_5
+    , verifyWithEcdsa
+    , verifyWithEd25519
+    , verifyWithHmac
+    , verifyWithRsaPss
+    , verifyWithRsaSsaPkcs1V1_5
     )
-
 
 {-| 
 
@@ -416,22 +488,20 @@ To hash a password:
 
 -}
 
-
-import Array exposing ( Array )
-import Basics exposing ( clamp, toFloat, Never, Bool(..), Int, Integral, (>), (<), (<=), (>=), (==), (*), (^), (/), (/=), (|>), (&&) )
-import Inspect
-import String exposing ( String )
-import Task exposing ( Task )
-import Debug
-import Bytes exposing ( Bytes )
-import Bytes.Encode
-import Maybe exposing ( Maybe(..) )
-import Result exposing ( Result(..) )
-import Set exposing ( Set )
+import Array exposing (Array)
+import Basics exposing ((&&), (*), (/), (/=), (<), (<=), (==), (>), (>=), (^), (|>), Bool(..), Int, Integral, Never, clamp, toFloat)
 import Bitwise
-import Json.Encode
+import Bytes exposing (Bytes)
+import Bytes.Encode
+import Debug
+import Inspect
 import Json.Decode
-
+import Json.Encode
+import Maybe exposing (Maybe(..))
+import Result exposing (Result(..))
+import Set exposing (Set)
+import String exposing (String)
+import Task exposing (Task)
 
 
 -- RANDOM UUID
@@ -442,7 +512,6 @@ import Json.Decode
 randomUuidV4 : SecureContext -> Task x String
 randomUuidV4 _context =
     hostRandomUuid
-
 
 
 -- RANDOM VALUES
@@ -463,7 +532,7 @@ getRandomUInt8Values : Int -> Task x Bytes
 getRandomUInt8Values int =
     hostGetRandomValues (clamp 0 65536 int) "uint8"
 
- 
+
 {-| Get some `Bytes` of random, signed, 16-bit values equal to the length of the passed `Int`.
 with a maximum of 32768 values.
 -}
@@ -496,7 +565,6 @@ getRandomUInt32Values int =
     hostGetRandomValues (clamp 0 16384 int) "uint32"
 
 
-
 -- ENVIRONMENT
 
 
@@ -522,7 +590,6 @@ getSecureContext =
     hostGetContext SecureContext
 
 
-
 -- KEYS
 
 
@@ -541,9 +608,9 @@ type Extractable
 {-| A generated key.
 -}
 type Key key keyData
-    = Key 
+    = Key
         { key : key
-        , data : keyData 
+        , data : keyData
         }
 
 
@@ -569,7 +636,6 @@ type alias KeyPair a b =
     }
 
 
-
 -- RSA KEYS
 
 
@@ -583,7 +649,7 @@ type RsaOaepKey
 {-| A key generated for use with the RSA-PSS algorithm. Used to sign and verify 
 values.
 -}
-type RsaPssKey 
+type RsaPssKey
     = RsaPssKey
 
 
@@ -632,8 +698,8 @@ and decrypt data with [`decryptWithRsaOaep`](#decryptWithRsaOaep).
 -}
 generateRsaOaepKeyPair : SecureContext -> RsaKeyParams -> Task RsaKeyGenerationError (KeyPair RsaOaepKey RsaKeyParams)
 generateRsaOaepKeyPair _context params =
-    generateRsaKeyHelper 
-        "RSA-OAEP" 
+    generateRsaKeyHelper
+        "RSA-OAEP"
         [ "encrypt", "decrypt" ]
         params
 
@@ -645,7 +711,7 @@ and verify data with [`verifyWithRsaPss`](#verifyWithRsaPss).
 -}
 generateRsaPssKeyPair : SecureContext -> RsaKeyParams -> Task RsaKeyGenerationError (KeyPair RsaPssKey RsaKeyParams)
 generateRsaPssKeyPair _context params =
-    generateRsaKeyHelper 
+    generateRsaKeyHelper
         "RSA-PSS"
         [ "sign", "verify" ]
         params
@@ -659,17 +725,17 @@ Produces a `KeyPair` that can be used to sign data with
 -}
 generateRsaSsaPkcs1V1_5KeyPair : SecureContext -> RsaKeyParams -> Task RsaKeyGenerationError (KeyPair RsaSsaPkcs1V1_5Key RsaKeyParams)
 generateRsaSsaPkcs1V1_5KeyPair _context params =
-    generateRsaKeyHelper 
+    generateRsaKeyHelper
         "RSASSA-PKCS1-v1_5"
         [ "sign", "verify" ]
         params
 
 
-{-|-}
+{-| -}
 generateRsaKeyHelper : String -> Array String -> RsaKeyParams -> Task RsaKeyGenerationError (KeyPair a RsaKeyParams)
 generateRsaKeyHelper name permissions { modulusLength, hash, extractable } =
     let
-        clampedModulusLength = 
+        clampedModulusLength =
             clamp 2048 4096 modulusLength
     in
     if remainderBy 8 clampedModulusLength == 0 then
@@ -680,9 +746,9 @@ generateRsaKeyHelper name permissions { modulusLength, hash, extractable } =
             (digestAlgorithmToString hash)
             (extractableToBool extractable)
             permissions
+
     else
         Task.fail ModulusLengthNotDivisibleByEight
-
 
 
 -- AES KEYS
@@ -776,7 +842,6 @@ generateAesGcmKey _context { length, extractable } =
         [ "encrypt", "decrypt" ]
 
 
-
 -- ECD KEYS
 
 
@@ -822,7 +887,6 @@ generateEcdsaKeyPair _context { namedCurve, extractable } =
         [ "sign", "verify" ]
 
 
-
 -- ED25519 KEYS
 
 
@@ -855,15 +919,14 @@ generateEd25519KeyPair _context extractable =
         [ "sign", "verify" ]
 
 
-
 -- HMAC KEYS
 
 
 {-| A key generated and for use with the HMAC algorithm used to sign and verify 
 values.
 -}
-type HmacKey =
-    HmacKey
+type HmacKey
+    = HmacKey
 
 
 {-| Errors that can happen when generating a key for use with the RSA algorithm.
@@ -916,7 +979,7 @@ generateHmacKey _context { hash, length, extractable } =
                     clampedLength
                     (extractableToBool extractable)
                     [ "sign", "verify" ]
-            
+
             else
                 Task.fail HmacLengthNotDivisibleByEight
 
@@ -927,7 +990,6 @@ generateHmacKey _context { hash, length, extractable } =
                 0
                 (extractableToBool extractable)
                 [ "sign", "verify" ]
-
 
 
 -- EXPORT KEYS
@@ -967,163 +1029,163 @@ exportRsaOaepPrivateKeyAsJwk (PrivateKey key) =
     exportKeyAsJwk key
 
 
-{-|-}
+{-| -}
 exportRsaPssPublicKeyAsSpki : PublicKey RsaPssKey RsaKeyParams -> Task {} Bytes
-exportRsaPssPublicKeyAsSpki (PublicKey key)=
+exportRsaPssPublicKeyAsSpki (PublicKey key) =
     exportPublicKeyAsSpki key
 
 
-{-|-}
+{-| -}
 exportRsaPssPublicKeyAsJwk : PublicKey RsaPssKey RsaKeyParams -> Task {} Json.Encode.Value
 exportRsaPssPublicKeyAsJwk (PublicKey key) =
     exportPublicKeyAsJwk key
 
 
-{-|-}
-exportRsaPssPrivateKeyAsPkcs8 : PrivateKey RsaPssKey RsaKeyParams-> Task ExportKeyError Bytes
+{-| -}
+exportRsaPssPrivateKeyAsPkcs8 : PrivateKey RsaPssKey RsaKeyParams -> Task ExportKeyError Bytes
 exportRsaPssPrivateKeyAsPkcs8 (PrivateKey key) =
     exportKeyAsPkcs8 key
 
 
-{-|-}
+{-| -}
 exportRsaPssPrivateKeyAsJwk : PrivateKey RsaPssKey RsaKeyParams -> Task ExportKeyError Json.Encode.Value
 exportRsaPssPrivateKeyAsJwk (PrivateKey key) =
     exportKeyAsJwk key
 
 
-{-|-}
+{-| -}
 exportRsaSsaPkcs1V1_5PublicKeyAsSpki : PublicKey RsaSsaPkcs1V1_5Key RsaKeyParams -> Task {} Bytes
 exportRsaSsaPkcs1V1_5PublicKeyAsSpki (PublicKey key) =
     exportPublicKeyAsSpki key
 
 
-{-|-}
+{-| -}
 exportRsaSsaPkcs1V1_5PublicKeyAsJwk : PublicKey RsaSsaPkcs1V1_5Key RsaKeyParams -> Task {} Json.Encode.Value
 exportRsaSsaPkcs1V1_5PublicKeyAsJwk (PublicKey key) =
     exportPublicKeyAsJwk key
 
 
-{-|-}
+{-| -}
 exportRsaSsaPkcs1V1_5PrivateKeyAsPkcs8 : PrivateKey RsaSsaPkcs1V1_5Key RsaKeyParams -> Task ExportKeyError Bytes
-exportRsaSsaPkcs1V1_5PrivateKeyAsPkcs8 (PrivateKey key)=
+exportRsaSsaPkcs1V1_5PrivateKeyAsPkcs8 (PrivateKey key) =
     exportKeyAsPkcs8 key
 
 
-{-|-}
+{-| -}
 exportRsaSsaPkcs1V1_5PrivateKeyAsJwk : PrivateKey RsaSsaPkcs1V1_5Key RsaKeyParams -> Task ExportKeyError Json.Encode.Value
 exportRsaSsaPkcs1V1_5PrivateKeyAsJwk (PrivateKey key) =
     exportKeyAsJwk key
 
 
-{-|-}
+{-| -}
 exportAesCtrKeyAsRaw : Key AesCtrKey AesKeyParams -> Task ExportKeyError Bytes
 exportAesCtrKeyAsRaw =
     exportKeyAsRaw
 
 
-{-|-}
-exportAesCtrKeyAsJwk :  Key AesCtrKey AesKeyParams -> Task ExportKeyError Json.Encode.Value
+{-| -}
+exportAesCtrKeyAsJwk : Key AesCtrKey AesKeyParams -> Task ExportKeyError Json.Encode.Value
 exportAesCtrKeyAsJwk =
     exportKeyAsJwk
 
 
-{-|-}
+{-| -}
 exportAesCbcKeyAsRaw : Key AesCbcKey AesKeyParams -> Task ExportKeyError Bytes
 exportAesCbcKeyAsRaw =
     exportKeyAsRaw
 
 
-{-|-}
+{-| -}
 exportAesCbcKeyAsJwk : Key AesCbcKey AesKeyParams -> Task ExportKeyError Json.Encode.Value
 exportAesCbcKeyAsJwk =
     exportKeyAsJwk
 
 
-{-|-}
+{-| -}
 exportAesGcmKeyAsRaw : Key AesGcmKey AesKeyParams -> Task ExportKeyError Bytes
 exportAesGcmKeyAsRaw =
     exportKeyAsRaw
 
 
-{-|-}
+{-| -}
 exportAesGcmKeyAsJwk : Key AesGcmKey AesKeyParams -> Task ExportKeyError Json.Encode.Value
 exportAesGcmKeyAsJwk =
     exportKeyAsJwk
 
 
-{-|-}
+{-| -}
 exportEcdsaPublicKeyAsRaw : PublicKey EcdsaKey EcKeyParams -> Task {} Bytes
 exportEcdsaPublicKeyAsRaw (PublicKey key) =
     exportPublicKeyAsRaw key
 
 
-{-|-}
+{-| -}
 exportEcdsaPublicKeyAsSpki : PublicKey EcdsaKey EcKeyParams -> Task {} Bytes
 exportEcdsaPublicKeyAsSpki (PublicKey key) =
     exportPublicKeyAsSpki key
 
 
-{-|-}
+{-| -}
 exportEcdsaPublicKeyAsJwk : PublicKey EcdsaKey EcKeyParams -> Task {} Json.Encode.Value
 exportEcdsaPublicKeyAsJwk (PublicKey key) =
     exportPublicKeyAsJwk key
 
 
-{-|-}
+{-| -}
 exportEcdsaPrivateKeyAsPkcs8 : PrivateKey EcdsaKey EcKeyParams -> Task ExportKeyError Bytes
 exportEcdsaPrivateKeyAsPkcs8 (PrivateKey key) =
     exportKeyAsPkcs8 key
 
 
-{-|-}
+{-| -}
 exportEcdsaPrivateKeyAsJwk : PrivateKey EcdsaKey EcKeyParams -> Task ExportKeyError Json.Encode.Value
-exportEcdsaPrivateKeyAsJwk (PrivateKey key)=
+exportEcdsaPrivateKeyAsJwk (PrivateKey key) =
     exportKeyAsJwk key
 
 
-{-|-}
+{-| -}
 exportEd25519PublicKeyAsRaw : PublicKey Ed25519Key {} -> Task {} Bytes
 exportEd25519PublicKeyAsRaw (PublicKey key) =
     exportPublicKeyAsRaw key
 
 
-{-|-}
+{-| -}
 exportEd25519PublicKeyAsSpki : PublicKey Ed25519Key {} -> Task {} Bytes
 exportEd25519PublicKeyAsSpki (PublicKey key) =
     exportPublicKeyAsSpki key
 
 
-{-|-}
+{-| -}
 exportEd25519PublicKeyAsJwk : PublicKey Ed25519Key {} -> Task {} Json.Encode.Value
 exportEd25519PublicKeyAsJwk (PublicKey key) =
     exportPublicKeyAsJwk key
-    
 
-{-|-}
+
+{-| -}
 exportEd25519PrivateKeyAsPkcs8 : PrivateKey Ed25519Key {} -> Task ExportKeyError Bytes
 exportEd25519PrivateKeyAsPkcs8 (PrivateKey key) =
     exportKeyAsPkcs8 key
 
 
-{-|-}
+{-| -}
 exportEd25519PrivateKeyAsJwk : PrivateKey Ed25519Key {} -> Task ExportKeyError Json.Encode.Value
 exportEd25519PrivateKeyAsJwk (PrivateKey key) =
     exportKeyAsJwk key
 
 
-{-|-}
+{-| -}
 exportHmacKeyAsRaw : Key HmacKey HmacKeyParams -> Task ExportKeyError Bytes
 exportHmacKeyAsRaw =
     exportKeyAsRaw
 
 
-{-|-}
+{-| -}
 exportHmacKeyAsJwk : Key HmacKey HmacKeyParams -> Task ExportKeyError Json.Encode.Value
 exportHmacKeyAsJwk =
     exportKeyAsJwk
 
 
-{-|-}
+{-| -}
 exportKeyHelper : String -> Key a b -> Task ExportKeyError Bytes
 exportKeyHelper keyType (Key { key }) =
     hostExportKey KeyNotExportable keyType key
@@ -1139,41 +1201,40 @@ exportPublicKeyHelper keyType (Key { key }) =
     hostExportKey {} keyType key
 
 
-{-|-}
+{-| -}
 exportPublicKeyAsRaw : Key a b -> Task {} Bytes
 exportPublicKeyAsRaw =
     exportPublicKeyHelper "raw"
 
 
-{-|-}
+{-| -}
 exportKeyAsRaw : Key a b -> Task ExportKeyError Bytes
 exportKeyAsRaw =
     exportKeyHelper "raw"
 
 
-{-|-}
+{-| -}
 exportKeyAsPkcs8 : Key a b -> Task ExportKeyError Bytes
 exportKeyAsPkcs8 =
     exportKeyHelper "pkcs8"
 
 
-{-|-}
+{-| -}
 exportPublicKeyAsSpki : Key a b -> Task {} Bytes
 exportPublicKeyAsSpki =
     exportPublicKeyHelper "spki"
 
 
-{-|-}
+{-| -}
 exportPublicKeyAsJwk : Key a b -> Task {} Json.Encode.Value
 exportPublicKeyAsJwk key =
     exportJwkHelper {} key
 
 
-{-|-}
+{-| -}
 exportKeyAsJwk : Key a b -> Task ExportKeyError Json.Encode.Value
 exportKeyAsJwk key =
     exportJwkHelper KeyNotExportable key
-
 
 
 -- IMPORT KEYS
@@ -1182,8 +1243,7 @@ exportKeyAsJwk key =
 {-| Parameters required for importing a key using an RSA algorithm.
 -}
 type alias ImportRsaKeyParams =
-    { hash : DigestAlgorithm
-    }
+    { hash : DigestAlgorithm }
 
 
 {-| Errors that can happen when importing a key using an RSA algorithm. There are a few possible 
@@ -1200,7 +1260,7 @@ type ImportRsaKeyError
     = ImportRsaKeyError
 
 
-{-|-}
+{-| -}
 importRsaOaepPublicKeyFromJwk : SecureContext -> ImportRsaKeyParams -> Json.Encode.Value -> Task ImportRsaKeyError (PublicKey RsaOaepKey RsaKeyParams)
 importRsaOaepPublicKeyFromJwk _context { hash } jwk =
     hostImportRsaKeyFromJwk
@@ -1212,7 +1272,7 @@ importRsaOaepPublicKeyFromJwk _context { hash } jwk =
         [ "encrypt" ]
 
 
-{-|-}
+{-| -}
 importRsaOaepPublicKeyFromSpki : SecureContext -> ImportRsaKeyParams -> Bytes -> Task ImportRsaKeyError (PublicKey RsaOaepKey RsaKeyParams)
 importRsaOaepPublicKeyFromSpki _context { hash } bytes =
     hostImportRsaKey
@@ -1225,7 +1285,7 @@ importRsaOaepPublicKeyFromSpki _context { hash } bytes =
         [ "encrypt" ]
 
 
-{-|-}
+{-| -}
 importRsaPssPublicKeyFromJwk : SecureContext -> ImportRsaKeyParams -> Json.Encode.Value -> Task ImportRsaKeyError (PublicKey RsaPssKey RsaKeyParams)
 importRsaPssPublicKeyFromJwk _context { hash } jwk =
     hostImportRsaKeyFromJwk
@@ -1237,7 +1297,7 @@ importRsaPssPublicKeyFromJwk _context { hash } jwk =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importRsaPssPublicKeyFromSpki : SecureContext -> ImportRsaKeyParams -> Bytes -> Task ImportRsaKeyError (PublicKey RsaPssKey RsaKeyParams)
 importRsaPssPublicKeyFromSpki _context { hash } bytes =
     hostImportRsaKey
@@ -1250,7 +1310,7 @@ importRsaPssPublicKeyFromSpki _context { hash } bytes =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importRsaOaepPrivateKeyFromJwk : SecureContext -> Extractable -> ImportRsaKeyParams -> Json.Encode.Value -> Task ImportRsaKeyError (PrivateKey RsaOaepKey RsaKeyParams)
 importRsaOaepPrivateKeyFromJwk _context extractable { hash } jwk =
     hostImportRsaKeyFromJwk
@@ -1262,7 +1322,7 @@ importRsaOaepPrivateKeyFromJwk _context extractable { hash } jwk =
         [ "decrypt" ]
 
 
-{-|-}
+{-| -}
 importRsaOaepPrivateKeyFromPkcs8 : SecureContext -> Extractable -> ImportRsaKeyParams -> Bytes -> Task ImportRsaKeyError (PrivateKey RsaOaepKey RsaKeyParams)
 importRsaOaepPrivateKeyFromPkcs8 _context extractable { hash } bytes =
     hostImportRsaKey
@@ -1275,7 +1335,7 @@ importRsaOaepPrivateKeyFromPkcs8 _context extractable { hash } bytes =
         [ "decrypt" ]
 
 
-{-|-}
+{-| -}
 importRsaPssPrivateKeyFromJwk : SecureContext -> Extractable -> ImportRsaKeyParams -> Json.Encode.Value -> Task ImportRsaKeyError (PrivateKey RsaPssKey RsaKeyParams)
 importRsaPssPrivateKeyFromJwk _context extractable { hash } jwk =
     hostImportRsaKeyFromJwk
@@ -1287,7 +1347,7 @@ importRsaPssPrivateKeyFromJwk _context extractable { hash } jwk =
         [ "sign" ]
 
 
-{-|-}
+{-| -}
 importRsaPssPrivateKeyFromPkcs8 : SecureContext -> Extractable -> ImportRsaKeyParams -> Bytes -> Task ImportRsaKeyError (PrivateKey RsaPssKey RsaKeyParams)
 importRsaPssPrivateKeyFromPkcs8 _context extractable { hash } bytes =
     hostImportRsaKey
@@ -1300,7 +1360,7 @@ importRsaPssPrivateKeyFromPkcs8 _context extractable { hash } bytes =
         [ "sign" ]
 
 
-{-|-}
+{-| -}
 importRsaSsaPkcs1V1_5PublicKeyFromJwk : SecureContext -> ImportRsaKeyParams -> Json.Encode.Value -> Task ImportRsaKeyError (PublicKey RsaSsaPkcs1V1_5Key RsaKeyParams)
 importRsaSsaPkcs1V1_5PublicKeyFromJwk _context { hash } jwk =
     hostImportRsaKeyFromJwk
@@ -1312,7 +1372,7 @@ importRsaSsaPkcs1V1_5PublicKeyFromJwk _context { hash } jwk =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importRsaSsaPkcs1V1_5PublicKeyFromSpki : SecureContext -> ImportRsaKeyParams -> Bytes -> Task ImportRsaKeyError (PublicKey RsaSsaPkcs1V1_5Key RsaKeyParams)
 importRsaSsaPkcs1V1_5PublicKeyFromSpki _context { hash } bytes =
     hostImportRsaKey
@@ -1325,7 +1385,7 @@ importRsaSsaPkcs1V1_5PublicKeyFromSpki _context { hash } bytes =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importRsaSsaPkcs1V1_5PrivateKeyFromJwk : SecureContext -> Extractable -> ImportRsaKeyParams -> Json.Encode.Value -> Task ImportRsaKeyError (PrivateKey RsaSsaPkcs1V1_5Key RsaKeyParams)
 importRsaSsaPkcs1V1_5PrivateKeyFromJwk _context extractable { hash } jwk =
     hostImportRsaKeyFromJwk
@@ -1337,7 +1397,7 @@ importRsaSsaPkcs1V1_5PrivateKeyFromJwk _context extractable { hash } jwk =
         [ "sign" ]
 
 
-{-|-}
+{-| -}
 importRsaSsaPkcs1V1_5PrivateKeyFromPkcs8 : SecureContext -> Extractable -> ImportRsaKeyParams -> Bytes -> Task ImportRsaKeyError (PrivateKey RsaSsaPkcs1V1_5Key RsaKeyParams)
 importRsaSsaPkcs1V1_5PrivateKeyFromPkcs8 _context extractable { hash } bytes =
     hostImportRsaKey
@@ -1360,7 +1420,7 @@ type ImportAesKeyError
     = ImportAesKeyError
 
 
-{-|-}
+{-| -}
 importAesCtrKeyFromRaw : SecureContext -> Extractable -> Bytes -> Task ImportAesKeyError (Key AesCtrKey AesKeyParams)
 importAesCtrKeyFromRaw _context extractable bytes =
     hostImportAesKey
@@ -1371,7 +1431,7 @@ importAesCtrKeyFromRaw _context extractable bytes =
         [ "encrypt", "decrypt" ]
 
 
-{-|-}
+{-| -}
 importAesCtrKeyFromJwk : SecureContext -> Extractable -> Json.Encode.Value -> Task ImportAesKeyError (Key AesCtrKey AesKeyParams)
 importAesCtrKeyFromJwk _context extractable jwk =
     hostImportAesKeyFromJwk
@@ -1381,8 +1441,8 @@ importAesCtrKeyFromJwk _context extractable jwk =
         [ "encrypt", "decrypt" ]
 
 
-{-|-}
-importAesCbcKeyFromRaw : SecureContext -> Extractable -> Bytes ->  Task ImportAesKeyError (Key AesCbcKey AesKeyParams)
+{-| -}
+importAesCbcKeyFromRaw : SecureContext -> Extractable -> Bytes -> Task ImportAesKeyError (Key AesCbcKey AesKeyParams)
 importAesCbcKeyFromRaw _context extractable bytes =
     hostImportAesKey
         "raw"
@@ -1392,7 +1452,7 @@ importAesCbcKeyFromRaw _context extractable bytes =
         [ "encrypt", "decrypt" ]
 
 
-{-|-}
+{-| -}
 importAesCbcKeyFromJwk : SecureContext -> Extractable -> Json.Encode.Value -> Task ImportAesKeyError (Key AesCbcKey AesKeyParams)
 importAesCbcKeyFromJwk _context extractable jwk =
     hostImportAesKeyFromJwk
@@ -1402,7 +1462,7 @@ importAesCbcKeyFromJwk _context extractable jwk =
         [ "encrypt", "decrypt" ]
 
 
-{-|-}
+{-| -}
 importAesGcmKeyFromRaw : SecureContext -> Extractable -> Bytes -> Task ImportAesKeyError (Key AesGcmKey AesKeyParams)
 importAesGcmKeyFromRaw _context extractable bytes =
     hostImportAesKey
@@ -1413,7 +1473,7 @@ importAesGcmKeyFromRaw _context extractable bytes =
         [ "encrypt", "decrypt" ]
 
 
-{-|-}
+{-| -}
 importAesGcmKeyFromJwk : SecureContext -> Extractable -> Json.Encode.Value -> Task ImportAesKeyError (Key AesGcmKey AesKeyParams)
 importAesGcmKeyFromJwk _context extractable jwk =
     hostImportAesKeyFromJwk
@@ -1435,7 +1495,7 @@ type ImportEcKeyError
     = ImportEcKeyError
 
 
-{-|-}
+{-| -}
 importEcdsaPublicKeyFromRaw : SecureContext -> EcNamedCurve -> Bytes -> Task ImportEcKeyError (PublicKey EcdsaKey EcKeyParams)
 importEcdsaPublicKeyFromRaw _context namedCurve bytes =
     hostImportEcKey
@@ -1448,7 +1508,7 @@ importEcdsaPublicKeyFromRaw _context namedCurve bytes =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importEcdsaPublicKeyFromSpki : SecureContext -> EcNamedCurve -> Bytes -> Task ImportEcKeyError (PublicKey EcdsaKey EcKeyParams)
 importEcdsaPublicKeyFromSpki _context namedCurve bytes =
     hostImportEcKey
@@ -1461,7 +1521,7 @@ importEcdsaPublicKeyFromSpki _context namedCurve bytes =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importEcdsaPublicKeyFromJwk : SecureContext -> EcNamedCurve -> Json.Encode.Value -> Task ImportEcKeyError (PublicKey EcdsaKey EcKeyParams)
 importEcdsaPublicKeyFromJwk _context namedCurve jwk =
     hostImportEcKeyFromJwk
@@ -1473,7 +1533,7 @@ importEcdsaPublicKeyFromJwk _context namedCurve jwk =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importEcdsaPrivateKeyFromPkcs8 : SecureContext -> Extractable -> EcNamedCurve -> Bytes -> Task ImportEcKeyError (PrivateKey EcdsaKey EcKeyParams)
 importEcdsaPrivateKeyFromPkcs8 _context extractable namedCurve bytes =
     hostImportEcKey
@@ -1486,7 +1546,7 @@ importEcdsaPrivateKeyFromPkcs8 _context extractable namedCurve bytes =
         [ "sign" ]
 
 
-{-|-}
+{-| -}
 importEcdsaPrivateKeyFromSpki : SecureContext -> Extractable -> EcNamedCurve -> Bytes -> Task ImportEcKeyError (PrivateKey EcdsaKey EcKeyParams)
 importEcdsaPrivateKeyFromSpki _context extractable namedCurve bytes =
     hostImportEcKey
@@ -1499,7 +1559,7 @@ importEcdsaPrivateKeyFromSpki _context extractable namedCurve bytes =
         [ "sign" ]
 
 
-{-|-}
+{-| -}
 importEcdsaPrivateKeyFromJwk : SecureContext -> Extractable -> EcNamedCurve -> Json.Encode.Value -> Task ImportEcKeyError (PrivateKey EcdsaKey EcKeyParams)
 importEcdsaPrivateKeyFromJwk _context extractable namedCurve jwk =
     hostImportEcKeyFromJwk
@@ -1524,7 +1584,7 @@ type ImportEd25519KeyError
     | ImportEd25519KeyNotSupported
 
 
-{-|-}
+{-| -}
 importEd25519PublicKeyFromRaw : SecureContext -> Bytes -> Task ImportEd25519KeyError (PublicKey Ed25519Key {})
 importEd25519PublicKeyFromRaw _context bytes =
     hostImportEd25519Key
@@ -1535,7 +1595,7 @@ importEd25519PublicKeyFromRaw _context bytes =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importEd25519PublicKeyFromSpki : SecureContext -> Bytes -> Task ImportEd25519KeyError (PublicKey Ed25519Key {})
 importEd25519PublicKeyFromSpki _context bytes =
     hostImportEd25519Key
@@ -1546,7 +1606,7 @@ importEd25519PublicKeyFromSpki _context bytes =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importEd25519PublicKeyFromJwk : SecureContext -> Json.Encode.Value -> Task ImportEd25519KeyError (PublicKey Ed25519Key {})
 importEd25519PublicKeyFromJwk _context jwk =
     hostImportEd25519KeyFromJwk
@@ -1556,7 +1616,7 @@ importEd25519PublicKeyFromJwk _context jwk =
         [ "verify" ]
 
 
-{-|-}
+{-| -}
 importEd25519PrivateKeyFromPkcs8 : SecureContext -> Extractable -> Bytes -> Task ImportEd25519KeyError (PrivateKey Ed25519Key {})
 importEd25519PrivateKeyFromPkcs8 _context extractable bytes =
     hostImportEd25519Key
@@ -1567,7 +1627,7 @@ importEd25519PrivateKeyFromPkcs8 _context extractable bytes =
         [ "sign" ]
 
 
-{-|-}
+{-| -}
 importEd25519PrivateKeyFromJwk : SecureContext -> Extractable -> Json.Encode.Value -> Task ImportEd25519KeyError (PrivateKey Ed25519Key {})
 importEd25519PrivateKeyFromJwk _context extractable jwk =
     hostImportEd25519KeyFromJwk
@@ -1592,7 +1652,7 @@ type ImportHmacKeyError
     = ImportHmacKeyError
 
 
-{-|-}
+{-| -}
 importHmacKeyFromJwk : SecureContext -> Extractable -> DigestAlgorithm -> Maybe Int -> Json.Encode.Value -> Task ImportHmacKeyError (Key HmacKey HmacKeyParams)
 importHmacKeyFromJwk _context extractable hash passedLength jwk =
     when passedLength is
@@ -1615,7 +1675,7 @@ importHmacKeyFromJwk _context extractable hash passedLength jwk =
                 [ "sign", "verify" ]
 
 
-{-|-}
+{-| -}
 importHmacKeyFromRaw : SecureContext -> Extractable -> DigestAlgorithm -> Maybe Int -> Bytes -> Task ImportHmacKeyError (Key HmacKey HmacKeyParams)
 importHmacKeyFromRaw _context extractable hash passedLength bytes =
     when passedLength is
@@ -1623,7 +1683,7 @@ importHmacKeyFromRaw _context extractable hash passedLength bytes =
             hostImportHmacKey
                 "raw"
                 bytes
-                 "HMAC"
+                "HMAC"
                 (digestAlgorithmToString hash)
                 length
                 (extractableToBool extractable)
@@ -1640,7 +1700,6 @@ importHmacKeyFromRaw _context extractable hash passedLength bytes =
                 [ "sign", "verify" ]
 
 
-
 -- ENCRYPT
 
 
@@ -1649,14 +1708,13 @@ one parameter: a `label` consisting of some `Bytes`. The label is completely opt
 passing `Nothing` will not make the operation less secure.
 -}
 type alias RsaOaepParams =
-    { label : Maybe Bytes
-    }
+    { label : Maybe Bytes }
 
 
 {-| Encrypt some `Bytes` with a `PublicKey RsaOaepKey`. You can generate the apporpriate
 key with the [`generateRsaOaepKeyPair`](#generateRsaOaepKeyPair) function.
 -}
-encryptWithRsaOaep : RsaOaepParams  -> PublicKey RsaOaepKey RsaKeyParams -> Bytes -> Task x Bytes
+encryptWithRsaOaep : RsaOaepParams -> PublicKey RsaOaepKey RsaKeyParams -> Bytes -> Task x Bytes
 encryptWithRsaOaep { label } (PublicKey (Key { key })) bytes =
     hostEncryptWithRsaOaep label key bytes
 
@@ -1668,7 +1726,7 @@ function. There are two cases where this function can fail:
 This is captured by `AesCtrEncryptionErrorCounterTooLong`.
 - Any unknown or unexpected errors are captured with `AesCtrEncryptionError`.
 -}
-type AesCtrEncryptionError 
+type AesCtrEncryptionError
     = AesCtrEncryptionError
     | AesCtrEncryptionErrorCounterTooLong
 
@@ -1711,7 +1769,7 @@ function. There are a few cases where this function can fail:
 This is captured by `AesCbcEncryptionErrorIvTooLong`
 - Any unknown or unexpected errors are captured by `AesCbcDecryptionError`.
 -}
-type AesCbcEncryptionError 
+type AesCbcEncryptionError
     = AesCbcEncryptionErrorIvTooLong
     | AesCbcEncryptionError
 
@@ -1722,8 +1780,7 @@ type AesCbcEncryptionError
 be secret.
 -}
 type alias AesCbcParams =
-    { iv : Bytes
-    }
+    { iv : Bytes }
 
 
 {-| Encrypt some Bytes with a `Key AesCbcKey`. You can generate the apporpriate key 
@@ -1776,7 +1833,7 @@ function. There are a few cases where this function can fail:
 `AesGcmEncryptionErrorInvalidIvByteLegth`.
 - Any unknown or unexpected errors are captured with `AesCtrEncryptionError`.
 -}
-type AesGcmEncryptionError 
+type AesGcmEncryptionError
     = AesGcmEncryptionErrorInvalidIvByteLegth
     | AesGcmEncryptionError
 
@@ -1797,7 +1854,6 @@ encryptWithAesGcm { iv, additionalData, tagLength } (Key { key }) bytes =
         Task.fail AesGcmEncryptionErrorInvalidIvByteLegth
 
 
-
 -- DECRYPT
 
 
@@ -1807,8 +1863,8 @@ There are two cases where the function can fail:
 - The `label` used to encrypt the data does not match the label used when decrypting the data
 - The decryption algorithm fails due to the passed `Bytes` not being suitable for decryption (for whatever reason)
 -}
-type RsaOaepDecryptionError =
-    RsaOaepDecryptionError
+type RsaOaepDecryptionError
+    = RsaOaepDecryptionError
 
 
 {-| Decrypt some `Bytes` with a `PrivateKey RsaOaepKey`. You can generate the apporpriate key with the 
@@ -1827,7 +1883,7 @@ There are a few cases where this function can fail:
 by `AesCtrDecryptionErrorCounterTooLong`
 - Any unknown or unexpected errors are captured by `AesCtrDecryptionError`.
 -}
-type AesCtrDecryptionError 
+type AesCtrDecryptionError
     = AesCtrDecryptionError
     | AesCtrDecryptionErrorCounterTooLong
 
@@ -1869,7 +1925,7 @@ It's important to use the same `iv` value when encrypting and decrypting. Using 
 value will succeed, but the resulting `Bytes` will not match the `Bytes` originally encrypted.
 -}
 decryptWithAesCbc : AesCbcParams -> Key AesCbcKey AesKeyParams -> Bytes -> Task AesCbcDecryptionError Bytes
-decryptWithAesCbc { iv } (Key { key }) bytes = 
+decryptWithAesCbc { iv } (Key { key }) bytes =
     if Bytes.length iv == 16 then
         hostDecryptWithAesCbc
             iv
@@ -1891,7 +1947,7 @@ function. There are a few cases where this function can fail:
 This is captured with `AesCtrDecryptionError`.
 - Any unknown or unexpected errors are captured with `AesCtrDecryptionError`.
 -}
-type AesGcmDecryptionError 
+type AesGcmDecryptionError
     = AesGcmDecryptionErrorInvalidIvByteLegth
     | AesGcmDecryptionError
 
@@ -1912,16 +1968,14 @@ decryptWithAesGcm { iv, additionalData, tagLength } (Key { key }) bytes =
         Task.fail AesGcmDecryptionError
 
 
-
 -- SIGN & VERIFY TYPES
 
 
 {-| A handy alias for differentiating between artibrary `Bytes` and the `Bytes` of a generated
 signature (using a signing function).
 -}
-type alias Signature
-    = Bytes
-
+type alias Signature =
+    Bytes
 
 
 -- SIGN
@@ -1934,15 +1988,14 @@ to verify that the passed `Bytes` were signed with the passed key.
 signWithRsaSsaPkcs1V1_5 : PrivateKey RsaSsaPkcs1V1_5Key RsaKeyParams -> Bytes -> Task x Signature
 signWithRsaSsaPkcs1V1_5 (PrivateKey (Key { key })) bytes =
     hostSignWithRsaSsaPkcs1V1_5
-        key 
+        key
         bytes
 
 
 {-| The parameters needed to sign or verify with the RSA-PSS algorithm.
 -}
 type alias RsaPssParams =
-    { salt : Int
-    }
+    { salt : Int }
 
 
 {-| Errors that can happen when signing using the [`signWithRsaPss`](#signWithRsaPss) function. There are 
@@ -1964,19 +2017,19 @@ is just some `Bytes`). The `Signature` can be used with the cooresponding verifi
 to verify that the passed `Bytes` were signed with the passed key.
 -}
 signWithRsaPss : RsaPssParams -> PrivateKey RsaPssKey RsaKeyParams -> Bytes -> Task RsaPssSigningError Signature
-signWithRsaPss { salt } (PrivateKey (Key { key, data = { hash }})) bytes =
+signWithRsaPss { salt } (PrivateKey (Key { key, data = { hash } })) bytes =
     let
         clampedSaltBytes =
             clamp 0 2147483647 salt
 
-        {- Safari (Webkit) will error if the `salt` length is greater than the `hash` of the 
-        created key. The `maxSalt` values ensures consistent behavior across platforms.
+        {- Safari (Webkit) will error if the `salt` length is greater than the `hash` of the
+           created key. The `maxSalt` values ensures consistent behavior across platforms.
         -}
         maxSalt =
             when hash is
                 Sha256 ->
                     32
-                
+
                 Sha384 ->
                     48
 
@@ -2030,9 +2083,8 @@ The returned `Task` should not fail. If it does, please file a ticket!
 signWithHmac : Key HmacKey HmacKeyParams -> Bytes -> Task x Signature
 signWithHmac (Key { key }) bytes =
     hostSignWithHmac
-        key 
+        key
         bytes
-
 
 
 -- VERIFY
@@ -2110,7 +2162,6 @@ verifyWithHmac (Key { key }) signature bytes =
         bytes
 
 
-
 -- DIGEST
 
 
@@ -2148,7 +2199,6 @@ digestAlgorithmOutputBits hash =
 
         Sha512 ->
             512
-
 
 
 -- PBKDF2
@@ -2275,11 +2325,10 @@ pbkdf2MinIterations hash =
             210000
 
 
-
 -- UTILITIES
 
 
-{-|-}
+{-| -}
 ecNamedCurveToString : EcNamedCurve -> String
 ecNamedCurveToString namedCurve =
     when namedCurve is
@@ -2293,7 +2342,7 @@ ecNamedCurveToString namedCurve =
             "P-521"
 
 
-{-|-}
+{-| -}
 aesLengthToInt : AesLength -> Int
 aesLengthToInt length =
     when length is
@@ -2307,7 +2356,7 @@ aesLengthToInt length =
             256
 
 
-{-|-}
+{-| -}
 aesTagLengthToInt aesTagLength =
     when aesTagLength is
         AesGcmTagLength96 ->
@@ -2318,7 +2367,7 @@ aesTagLengthToInt aesTagLength =
 
         AesGcmTagLength112 ->
             112
-    
+
         AesGcmTagLength120 ->
             120
 
@@ -2326,18 +2375,18 @@ aesTagLengthToInt aesTagLength =
             128
 
 
-{-|-}
+{-| -}
 extractableToBool : Extractable -> Bool
 extractableToBool extractable =
     when extractable is
         CanBeExtracted ->
             True
-            
+
         CannotBeExtracted ->
             False
 
 
-{-|-}
+{-| -}
 digestAlgorithmToString : DigestAlgorithm -> String
 digestAlgorithmToString digestAlgorithm =
     when digestAlgorithm is
@@ -2351,23 +2400,22 @@ digestAlgorithmToString digestAlgorithm =
             "SHA-512"
 
 
-
 -- HOST
 
 
 {- Everything above reaches Web Crypto through the externs below, which are
-implemented in `src/Ext/Crypto.js` (`m1b-extern.md` §H17). They were kernel
-code, which named this module's constructors and record fields through the
-splicer. An extern cannot (D192), so:
+   implemented in `src/Ext/Crypto.js` (`m1b-extern.md` §H17). They were kernel
+   code, which named this module's constructors and record fields through the
+   splicer. An extern cannot (D192), so:
 
-  - a key crosses as the host's `CryptoKey`, at a type variable (D200), and
-    what a `Key` records about it crosses as scalars, which `keyFromHost`
-    turns into the record each kind of key keeps;
-  - an error crosses as the constructor it will be, handed in;
-  - an optional argument crosses as a flag or a zero, where the kernel was
-    handed `""` in its place;
-  - a JSON Web Key crosses as its text, since a `Json.Encode.Value` is wrapped
-    in a development build and an implementation cannot build or read one.
+     - a key crosses as the host's `CryptoKey`, at a type variable (D200), and
+       what a `Key` records about it crosses as scalars, which `keyFromHost`
+       turns into the record each kind of key keeps;
+     - an error crosses as the constructor it will be, handed in;
+     - an optional argument crosses as a flag or a zero, where the kernel was
+       handed `""` in its place;
+     - a JSON Web Key crosses as its text, since a `Json.Encode.Value` is wrapped
+       in a development build and an implementation cannot build or read one.
 -}
 
 
@@ -2381,7 +2429,6 @@ hostGetRandomValues : Int -> String -> Task x Bytes
 
 @extern(js, "Crypto", "getContext")
 hostGetContext : context -> Task {} context
-
 
 
 -- HOST: KEYS
@@ -2645,7 +2692,6 @@ jsonFromHost text =
             Json.Encode.null
 
 
-
 -- HOST: ENCRYPTION, SIGNING AND DIGESTS
 
 
@@ -2802,7 +2848,6 @@ deriveBitsWithPbkdf2With : error -> Bytes -> Int -> String -> Int -> key -> Task
 
 @extern(js, "Crypto", "digest")
 hostDigest : String -> Bytes -> Task x Bytes
-
 
 
 -- HOST: CONVERSIONS

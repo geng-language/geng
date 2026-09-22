@@ -1,0 +1,35 @@
+module Counter exposing (Request(..), handleCall, init, name)
+
+{-| A `Beam.Server` callback module that no command line names.
+-}
+
+import Beam.Server as Server
+import Task
+
+
+name : String
+name =
+    "counter"
+
+
+type Request
+    = Add Int
+    | Get
+
+
+init : { start : Int } -> Server.Init Int
+init config =
+    Server.init (Task.succeed config.start)
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall request =
+    Server.call
+        (\count ->
+            when request is
+                Add n ->
+                    Task.succeed { reply = count + n, state = count + n }
+
+                Get ->
+                    Task.succeed { reply = count, state = count }
+        )

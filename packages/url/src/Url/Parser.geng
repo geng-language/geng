@@ -1,10 +1,18 @@
 module Url.Parser exposing
-  ( Parser, string, int, s
-  , slash, map, oneOf, top, custom
-  , questionMark, query
-  , fragment
-  , parse
-  )
+    ( Parser
+    , custom
+    , fragment
+    , int
+    , map
+    , oneOf
+    , parse
+    , query
+    , questionMark
+    , s
+    , slash
+    , string
+    , top
+    )
 
 {-| In [the URI spec](https://tools.ietf.org/html/rfc3986), Tim Berners-Lee
 says a URL looks like this:
@@ -38,15 +46,11 @@ This module is primarily for parsing the `path` part.
 
 import Dict exposing (Dict)
 import Url exposing (Url)
-import Url.Parser.Query as Query
 import Url.Parser.Internal as Q
-
+import Url.Parser.Query as Query
 
 
 -- INFIX TABLE
-
-
-
 
 
 -- PARSERS
@@ -54,18 +58,17 @@ import Url.Parser.Internal as Q
 
 {-| Turn URLs like `/blog/42/cat-herding-techniques` into nice Gren data.
 -}
-type Parser a b =
-  Parser (State a -> Array (State b))
+type Parser a b
+    = Parser (State a -> Array (State b))
 
 
 type alias State value =
-  { visited : Array String
-  , unvisited : Array String
-  , params : Dict String (Array String)
-  , frag : Maybe String
-  , value : value
-  }
-
+    { visited : Array String
+    , unvisited : Array String
+    , params : Dict String (Array String)
+    , frag : Maybe String
+    , value : value
+    }
 
 
 -- PARSE SEGMENTS
@@ -80,7 +83,7 @@ type alias State value =
 -}
 string : Parser (String -> a) a
 string =
-  custom "STRING" Just
+    custom "STRING" Just
 
 
 {-| Parse a segment of the path as an `Int`.
@@ -92,7 +95,7 @@ string =
 -}
 int : Parser (Int -> a) a
 int =
-  custom "NUMBER" String.toInt
+    custom "NUMBER" String.toInt
 
 
 {-| Parse a segment of the path if it matches a given string. It is almost
@@ -109,24 +112,23 @@ The path segment must be an exact match!
 -}
 s : String -> Parser a a
 s str =
-  Parser <| \{ visited, unvisited, params, frag, value } ->
-    when Array.get 0 unvisited is
-      Nothing ->
-        []
+    Parser <| \{ visited, unvisited, params, frag, value } ->
+        when Array.get 0 unvisited is
+            Nothing ->
+                []
 
-      Just next ->
-        if next == str then
-          [ 
-            { visited = ([next] ++ visited) 
-            , unvisited = (Array.dropFirst 1 unvisited) 
-            , params = params 
-            , frag = frag 
-            , value = value 
-            } 
-          ]
+            Just next ->
+                if next == str then
+                    [ { visited = ([ next ] ++ visited)
+                      , unvisited = (Array.dropFirst 1 unvisited)
+                      , params = params
+                      , frag = frag
+                      , value = value
+                      }
+                    ]
 
-        else
-          []
+                else
+                    []
 
 
 {-| Create a custom path segment parser. Here is how it is used to define the
@@ -148,24 +150,24 @@ You can use it to define something like “only CSS files” like this:
 -}
 custom : String -> (String -> Maybe a) -> Parser (a -> b) b
 custom tipe stringToSomething =
-  Parser <| \{ visited, unvisited, params, frag, value } ->
-    when Array.get 0 unvisited is
-      Nothing ->
-        []
+    Parser <| \{ visited, unvisited, params, frag, value } ->
+        when Array.get 0 unvisited is
+            Nothing ->
+                []
 
-      Just next ->
-        when stringToSomething next is
-          Just nextValue ->
-            [ { visited = ([next] ++ visited) 
-              , unvisited = (Array.dropFirst 1 unvisited) 
-              , params = params 
-              , frag = frag 
-              , value = (value nextValue) 
-            } ]
+            Just next ->
+                when stringToSomething next is
+                    Just nextValue ->
+                        [ { visited = ([ next ] ++ visited)
+                          , unvisited = (Array.dropFirst 1 unvisited)
+                          , params = params
+                          , frag = frag
+                          , value = (value nextValue)
+                          }
+                        ]
 
-          Nothing ->
-            []
-
+                    Nothing ->
+                        []
 
 
 -- COMBINING PARSERS
@@ -196,8 +198,8 @@ Geng has no user-defined operators (D58), so what Gren's `url` wrote as
 -}
 slash : Parser a b -> Parser b c -> Parser a c
 slash (Parser parseBefore) (Parser parseAfter) =
-  Parser <| \state ->
-    Array.mapAndFlatten parseAfter (parseBefore state)
+    Parser <| \state ->
+        Array.mapAndFlatten parseAfter (parseBefore state)
 
 
 {-| Transform a path parser.
@@ -218,24 +220,25 @@ slash (Parser parseBefore) (Parser parseAfter) =
 -}
 map : a -> Parser a b -> Parser (b -> c) c
 map subValue (Parser parseArg) =
-  Parser <| \{ visited, unvisited, params, frag, value } ->
-    Array.map (mapState value) <| parseArg <|
-      { visited = visited
-      , unvisited = unvisited
-      , params = params 
-      , frag = frag 
-      , value = subValue 
-      }
+    Parser <| \{ visited, unvisited, params, frag, value } ->
+        Array.map (mapState value) <|
+            parseArg <|
+                { visited = visited
+                , unvisited = unvisited
+                , params = params
+                , frag = frag
+                , value = subValue
+                }
 
 
 mapState : (a -> b) -> State a -> State b
 mapState func { visited, unvisited, params, frag, value } =
-  { visited = visited 
-  , unvisited = unvisited 
-  , params = params 
-  , frag = frag 
-  , value = (func value)
-  }
+    { visited = visited
+    , unvisited = unvisited
+    , params = params
+    , frag = frag
+    , value = (func value)
+    }
 
 
 {-| Try a bunch of different path parsers.
@@ -270,8 +273,8 @@ If there are multiple parsers that could succeed, the first one wins.
 -}
 oneOf : Array (Parser a b) -> Parser a b
 oneOf parsers =
-  Parser <| \state ->
-    Array.mapAndFlatten (\(Parser parser) -> parser state) parsers
+    Parser <| \state ->
+        Array.mapAndFlatten (\(Parser parser) -> parser state) parsers
 
 
 {-| A parser that does not consume any path segments.
@@ -291,8 +294,7 @@ oneOf parsers =
 -}
 top : Parser a a
 top =
-  Parser <| \state -> [state]
-
+    Parser <| \state -> [ state ]
 
 
 -- QUERY
@@ -325,7 +327,7 @@ your blog website:
 -}
 questionMark : Parser a (query -> b) -> Query.Parser query -> Parser a b
 questionMark parser queryParser =
-  slash parser (query queryParser)
+    slash parser (query queryParser)
 
 
 {-| The [`Url.Parser.Query`](Url-Parser-Query) module defines its own
@@ -344,15 +346,14 @@ segments.
 -}
 query : Query.Parser query -> Parser (query -> a) a
 query (Q.Parser queryParser) =
-  Parser <| \{ visited, unvisited, params, frag, value } ->
-    [ { visited = visited 
-      , unvisited = unvisited 
-      , params = params 
-      , frag = frag 
-      , value = (value (queryParser params))
-      }
-    ]
-
+    Parser <| \{ visited, unvisited, params, frag, value } ->
+        [ { visited = visited
+          , unvisited = unvisited
+          , params = params
+          , frag = frag
+          , value = (value (queryParser params))
+          }
+        ]
 
 
 -- FRAGMENT
@@ -378,15 +379,14 @@ be handy for handling links to DOM elements within a page. Pages like this one!
 -}
 fragment : (Maybe String -> fragment) -> Parser (fragment -> a) a
 fragment toFrag =
-  Parser <| \{ visited, unvisited, params, frag, value } ->
-    [ { visited = visited 
-      , unvisited = unvisited 
-      , params = params 
-      , frag = frag 
-      , value = (value (toFrag frag))
-      }
-    ]
-
+    Parser <| \{ visited, unvisited, params, frag, value } ->
+        [ { visited = visited
+          , unvisited = unvisited
+          , params = params
+          , frag = frag
+          , value = (value (toFrag frag))
+          }
+        ]
 
 
 -- PARSE
@@ -434,32 +434,32 @@ the initial URL and any changes.
 -}
 parse : Parser (a -> a) a -> Url -> Maybe a
 parse (Parser parser) url =
-  getFirstMatch <| parser <|
-    { visited = [] 
-    , unvisited = (preparePath url.path) 
-    , params = (prepareQuery url.query) 
-    , frag = url.fragment 
-    , value = identity
-    }
+    getFirstMatch <|
+        parser <|
+            { visited = []
+            , unvisited = (preparePath url.path)
+            , params = (prepareQuery url.query)
+            , frag = url.fragment
+            , value = identity
+            }
 
 
 getFirstMatch : Array (State a) -> Maybe a
 getFirstMatch states =
-  when Array.get 0 states is
-    Nothing ->
-      Nothing
+    when Array.get 0 states is
+        Nothing ->
+            Nothing
 
-    Just state ->
-      when state.unvisited is
-        [] ->
-          Just state.value
+        Just state ->
+            when state.unvisited is
+                [] ->
+                    Just state.value
 
-        [""] ->
-          Just state.value
+                [ "" ] ->
+                    Just state.value
 
-        _ ->
-          getFirstMatch (Array.dropFirst 1 states)
-
+                _ ->
+                    getFirstMatch (Array.dropFirst 1 states)
 
 
 -- PREPARE PATH
@@ -467,30 +467,29 @@ getFirstMatch states =
 
 preparePath : String -> Array String
 preparePath path =
-  let
-    segments =
-      String.split "/" path
-  in
-  when Array.get 0 segments is
-    Just "" ->
-      removeFinalEmpty (Array.dropFirst 1 segments)
+    let
+        segments =
+            String.split "/" path
+    in
+    when Array.get 0 segments is
+        Just "" ->
+            removeFinalEmpty (Array.dropFirst 1 segments)
 
-    _ ->
-      removeFinalEmpty segments
+        _ ->
+            removeFinalEmpty segments
 
 
 removeFinalEmpty : Array String -> Array String
 removeFinalEmpty segments =
-  when Array.get 0 segments is
-    Nothing ->
-      []
+    when Array.get 0 segments is
+        Nothing ->
+            []
 
-    Just "" ->
-      []
+        Just "" ->
+            []
 
-    Just segment ->
-      [segment] ++ removeFinalEmpty (Array.dropFirst 1 segments)
-
+        Just segment ->
+            [ segment ] ++ removeFinalEmpty (Array.dropFirst 1 segments)
 
 
 -- PREPARE QUERY
@@ -498,39 +497,39 @@ removeFinalEmpty segments =
 
 prepareQuery : Maybe String -> Dict String (Array String)
 prepareQuery maybeQuery =
-  when maybeQuery is
-    Nothing ->
-      Dict.empty
+    when maybeQuery is
+        Nothing ->
+            Dict.empty
 
-    Just qry ->
-      Array.foldr addParam Dict.empty (String.split "&" qry)
+        Just qry ->
+            Array.foldr addParam Dict.empty (String.split "&" qry)
 
 
 addParam : String -> Dict String (Array String) -> Dict String (Array String)
 addParam segment dict =
-  when String.split "=" segment is
-    [rawKey, rawValue] ->
-      when Url.percentDecode rawKey is
-        Nothing ->
-          dict
+    when String.split "=" segment is
+        [ rawKey, rawValue ] ->
+            when Url.percentDecode rawKey is
+                Nothing ->
+                    dict
 
-        Just key ->
-          when Url.percentDecode rawValue is
-            Nothing ->
-              dict
+                Just key ->
+                    when Url.percentDecode rawValue is
+                        Nothing ->
+                            dict
 
-            Just value ->
-              Dict.update key (addToParametersHelp value) dict
+                        Just value ->
+                            Dict.update key (addToParametersHelp value) dict
 
-    _ ->
-      dict
+        _ ->
+            dict
 
 
 addToParametersHelp : a -> Maybe (Array a) -> Maybe (Array a)
 addToParametersHelp value maybeArray =
-  when maybeArray is
-    Nothing ->
-      Just [value]
+    when maybeArray is
+        Nothing ->
+            Just [ value ]
 
-    Just array ->
-      Just ([value] ++ array)
+        Just array ->
+            Just ([ value ] ++ array)

@@ -79,7 +79,6 @@ toValue v =
             E.object (Array.map (\p -> { key = p.key, value = toValue p.value }) pairs)
 
 
-
 -- INPUTS
 
 
@@ -138,7 +137,6 @@ edges =
     ]
 
 
-
 -- AGREEMENT
 
 
@@ -169,7 +167,6 @@ agreement c =
     c.name ++ ": " ++ one "checked" (checked c.text) ++ ", " ++ one "loose" (loose True c.text)
 
 
-
 -- TIMING
 
 
@@ -195,19 +192,29 @@ okOne m =
 
 rows : Array { name : String, rounds : Int, run : {} -> Int }
 rows =
-    Array.flatten <| Array.map
-        (\input ->
-            [ { name = "parse " ++ input.name ++ " geng", rounds = 20, run = \_ -> okResult (D.decodeString D.value input.text) }
-            , { name = "parse " ++ input.name ++ " JSON.parse alone", rounds = 20, run = \_ -> if parseOnly input.text then 1 else 0 }
-            , { name = "parse " ++ input.name ++ " checked", rounds = 20, run = \_ -> okOne (checked input.text) }
-            , { name = "parse " ++ input.name ++ " loose", rounds = 20, run = \_ -> okOne (loose True input.text) }
-            , { name = "parse " ++ input.name ++ " loose, no index check", rounds = 20, run = \_ -> okOne (loose False input.text) }
+    Array.flatten <|
+        Array.map
+            (\input ->
+                [ { name = "parse " ++ input.name ++ " geng", rounds = 20, run = \_ -> okResult (D.decodeString D.value input.text) }
+                , { name = "parse " ++ input.name ++ " JSON.parse alone"
+                  , rounds = 20
+                  , run =
+                        \_ ->
+                            if parseOnly input.text then
+                                1
+
+                            else
+                                0
+                  }
+                , { name = "parse " ++ input.name ++ " checked", rounds = 20, run = \_ -> okOne (checked input.text) }
+                , { name = "parse " ++ input.name ++ " loose", rounds = 20, run = \_ -> okOne (loose True input.text) }
+                , { name = "parse " ++ input.name ++ " loose, no index check", rounds = 20, run = \_ -> okOne (loose False input.text) }
+                ]
+            )
+            [ { name = "records", text = records }
+            , { name = "numbers", text = numbers }
+            , { name = "text", text = text }
             ]
-        )
-        [ { name = "records", text = records }
-        , { name = "numbers", text = numbers }
-        , { name = "text", text = text }
-        ]
 
 
 main : Task Never {}

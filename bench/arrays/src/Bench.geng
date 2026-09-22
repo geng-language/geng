@@ -72,7 +72,15 @@ keys =
 
 nearlySorted : Array Int
 nearlySorted =
-    Array.initialize 100000 0 (\i -> if modBy 100 i == 0 then pseudo i else i)
+    Array.initialize 100000
+        0
+        (\i ->
+            if modBy 100 i == 0 then
+                pseudo i
+
+            else
+                i
+        )
 
 
 chunked : Array Int
@@ -141,18 +149,49 @@ rows =
     , { name = "foldr x1M", rounds = 5, run = \_ -> Array.foldr (+) 0 million }
     , { name = "indexedFoldl x1M", rounds = 5, run = \_ -> Array.indexedFoldl (\i x acc -> i + x + acc) 0 million }
     , { name = "keepIf x1M", rounds = 5, run = \_ -> Array.length (Array.keepIf (\x -> modBy 2 x == 0) million) }
-    , { name = "mapAndKeepJust x1M", rounds = 5, run = \_ -> Array.length (Array.mapAndKeepJust (\x -> if modBy 2 x == 0 then Just x else Nothing) million) }
+    , { name = "mapAndKeepJust x1M"
+      , rounds = 5
+      , run =
+            \_ ->
+                Array.length
+                    (Array.mapAndKeepJust
+                        (\x ->
+                            if modBy 2 x == 0 then
+                                Just x
+
+                            else
+                                Nothing
+                        )
+                        million
+                    )
+      }
     , { name = "reverse x1M", rounds = 5, run = \_ -> sum (Array.reverse million) }
     , { name = "initialize x1M", rounds = 5, run = \_ -> Array.length (Array.initialize 1000000 0 pseudo) }
     , { name = "map2 x100k", rounds = 5, run = \_ -> sum (Array.map2 (+) hundredK hundredK) }
     , { name = "flatten 1000x1000", rounds = 5, run = \_ -> Array.length (Array.flatten chunks) }
     , { name = "mapAndFlatten 100k", rounds = 5, run = \_ -> Array.length (Array.mapAndFlatten (\x -> [ x, x ]) hundredK) }
     , { name = "get x1M", rounds = 5, run = \_ -> Array.foldl (\i acc -> acc + Maybe.withDefault 0 (Array.get i million)) 0 (Array.initialize 1000000 0 identity) }
-    , { name = "findFirst at the end x1M", rounds = 5, run = \_ -> when Array.findFirst (\x -> x == 999999) (Array.initialize 1000000 0 identity) is
-            Just found -> found.index
-            Nothing -> -1
+    , { name = "findFirst at the end x1M"
+      , rounds = 5
+      , run =
+            \_ ->
+                when Array.findFirst (\x -> x == 999999) (Array.initialize 1000000 0 identity) is
+                    Just found ->
+                        found.index
+
+                    Nothing ->
+                        -1
       }
-    , { name = "any at the end x1M", rounds = 5, run = \_ -> if Array.any (\x -> x == 999999) (Array.initialize 1000000 0 identity) then 1 else 0 }
+    , { name = "any at the end x1M"
+      , rounds = 5
+      , run =
+            \_ ->
+                if Array.any (\x -> x == 999999) (Array.initialize 1000000 0 identity) then
+                    1
+
+                else
+                    0
+      }
     , { name = "slice 1M", rounds = 5, run = \_ -> Array.length (Array.slice 100 900000 million) }
     , { name = "prepend 1M", rounds = 5, run = \_ -> Array.length (Array.prepend million million) }
     , { name = "intersperse 100k", rounds = 5, run = \_ -> Array.length (Array.intersperse 0 hundredK) }
@@ -175,10 +214,31 @@ rows =
     , { name = "popFirst x10k", rounds = 5, run = \_ -> popLoop 0 (Array.initialize 10000 0 pseudo) }
     , { name = "pushFirst x10k", rounds = 5, run = \_ -> Array.length (Array.foldl (\i acc -> Array.pushFirst i acc) [] (Array.initialize 10000 0 identity)) }
     , { name = "removeMany x5k", rounds = 5, run = \_ -> Array.length (Array.foldl (\_ acc -> Array.removeMany 0 1 acc) (Array.initialize 5000 0 identity) (Array.initialize 5000 0 identity)) }
-    , { name = "== of two equal 5k x100", rounds = 5, run = \_ -> Array.foldl (\_ n -> if fiveK == otherFiveK then n + 1 else n) 0 (Array.initialize 100 0 identity) }
-    , { name = "compare of two equal 100k", rounds = 5, run = \_ -> when compare hundredK (Array.initialize 100000 0 pseudo) is
-            EQ -> 1
-            _ -> 0
+    , { name = "== of two equal 5k x100"
+      , rounds = 5
+      , run =
+            \_ ->
+                Array.foldl
+                    (\_ n ->
+                        if fiveK == otherFiveK then
+                            n + 1
+
+                        else
+                            n
+                    )
+                    0
+                    (Array.initialize 100 0 identity)
+      }
+    , { name = "compare of two equal 100k"
+      , rounds = 5
+      , run =
+            \_ ->
+                when compare hundredK (Array.initialize 100000 0 pseudo) is
+                    EQ ->
+                        1
+
+                    _ ->
+                        0
       }
     ]
 

@@ -2,11 +2,11 @@ module Geng.Beam.Inbound exposing
     ( Norm(..)
     , State
     , Types
-    , empty
-    , normalizer
     , apply
-    , ref
+    , empty
     , functions
+    , normalizer
+    , ref
     )
 
 {-| F3's inbound normalizers, generated from a declared type (`docs/ffi.md`
@@ -153,7 +153,6 @@ attribute.
 functions : State -> Array String
 functions state =
     Array.map (\b -> b.name ++ "(W, V) ->\n    " ++ b.body ++ ".\n") state.bodies
-
 
 
 -- MAKING ONE
@@ -398,7 +397,6 @@ substitute bound type_ =
             Core.TForall { f | body = substitute (Array.foldl Dict.remove bound f.vars) f.body }
 
 
-
 -- WHICH TYPES ARE WHICH
 
 
@@ -467,8 +465,7 @@ isArray name =
 {-| The types a declaration does not describe (see the module's comment). -}
 believed : Core.QualName -> Bool
 believed name =
-    name.home.package
-        == "core"
+    name.home.package == "core"
         && Array.member (name.home.module_ ++ "." ++ name.name)
             [ "Task.Internal.Task"
             , "Source.Source"

@@ -1,0 +1,63 @@
+module Believed exposing
+    ( dictCount
+    , dictGet
+    , dictKeys
+    , length
+    , replyLength
+    )
+
+{-| D417: two things an `erlang` extern can hand Geng that the normalizer
+does not look at, or looks at as a tree. `anyTerm` and `reply` answer a type
+variable, which is believed (D200), and `dict` answers a `Dict`, which is
+checked constructor by constructor and not for its order (§EI14.2).
+`src/Ext/believed_ext.erl` hands each of them a term by name.
+-}
+
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+{-| `String.count` of what `anyTerm` answers, used as a `String`.
+-}
+length : String -> Int
+length which =
+    String.count (anyTerm which)
+
+
+{-| The same through a task, the shape a generic `gen_server` call has.
+-}
+replyLength : String -> Task String Int
+replyLength which =
+    reply which
+        |> Task.map String.count
+
+
+dictCount : String -> Int
+dictCount which =
+    Dict.count (dict which)
+
+
+dictGet : String -> String -> Maybe Int
+dictGet which key =
+    Dict.get key (dict which)
+
+
+dictKeys : String -> Array String
+dictKeys which =
+    Dict.keys (dict which)
+
+
+
+-- EXTERNS
+
+
+@externPure(erlang, "believed_ext", "any_term")
+anyTerm : String -> a
+
+
+@extern(erlang, "believed_ext", "reply")
+reply : String -> Task String a
+
+
+@externPure(erlang, "believed_ext", "dict")
+dict : String -> Dict String Int

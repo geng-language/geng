@@ -4882,6 +4882,9 @@ and the examples. Added 2026-09-13.
       not closed when the server stops. A `handleInfo` whose type does not hold
       a message the server is sent is a boundary crash, where `gen_server`'s
       default logs and drops it. None has a caller yet. Registered 2026-09-21.
+      *The grid port is the first caller (`m2-interop.md` §EI21): stopping
+      and `init`'s `ignore` are D415, built 2026-09-22 (§EI21.4, `otp-server-stop`); the
+      deferred reply and `terminate` stay here.*
 - [ ] **What `Beam.Process` does not do yet** (`m2-interop.md` §EI17.4). A
       `Beam.Server` cannot be told of a process ending in `handleInfo`: a
       monitor delivers into a `Source`, which a callback would have to block
@@ -4890,6 +4893,9 @@ and the examples. Added 2026-09-13.
       registered name to `send` to or look up, and no receive from a pid
       outside a server, which §EI7 rules out on purpose. None has a caller
       yet, and all of it is carried past M2 (§EI18.4). Registered 2026-09-21.
+      *Registered names have a caller now, the grid port, and are D416's
+      (§EI21), with a call and cast from Geng and `send_after`; the `Down`
+      into `handleInfo` and a link stay here.*
       *The `demonitor` property that `corpus/interop/process` does not hold
       was probed (§EI18.3): on one node the early answer cannot be told from
       the right one, in 3,000 adversarial rounds, so it is argued and not
@@ -5111,12 +5117,44 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       row's function must be exported at D387's arity, checked after `erlc` by
       `geng_check.erl` under the build's `escript`; three reject cases and
       `accept/extern-erlang-otp`.*
+- [x] **D414: a reached callback module is a root** (`m2-interop.md`
+      §EI21). A module whose exposed `init` answers `Beam.Server.Init`, or
+      that exposes a `Beam.Worker.Worker`, is rooted on `beam` whether or not
+      the build names it; the grid port died at start with `undefined
+      function app@Grid@Scheduler:init/0` for want of it. Decided 2026-09-22.
+      *Built 2026-09-22 (§EI21.4): `Generate.coreRoots`, and
+      `corpus/interop/callback-roots`. Not covered: a module only a child
+      specification names, and a dependency's callback module.*
+- [ ] **D416: call, cast, names and `send_after` from Geng** (§EI21). In
+      `geng/beam`, the call made in a helper process as D375 requires and
+      failing with a reason. The reply's check waits on D417. Decided
+      2026-09-22.
+- [ ] **D417: a type variable and a `Dict` at the boundary, at run time**
+      (§EI21). Pin in `corpus/interop` what an extern whose result is a type
+      variable, and one whose result holds a `Dict`, do with the terms Erlang
+      hands them, then decide each. Decided 2026-09-22.
+      *Probed 2026-09-22 (§EI21.5, `corpus/interop/boundary-believed`): a
+      believed term fails far from the boundary as a `function_clause`, and a
+      `Dict` refuses an Erlang map and accepts a hand-built tree out of order.
+      Two questions for Gilbert, with leanings: an `Inbound a` constraint for
+      a type variable Erlang hands in, and `Dict`/`Set` crossing as maps.*
+      *Decided 2026-09-22 (§EI21.6): D419, `Inbound a =>` on such a
+      variable, and D420, `Dict` and `Set` as maps. Both to be built; D416's
+      call waits on D419.*
+- [x] **Geng's own sources outside `corpus/` are not all formatted**
+      (§EI21.2). `geng fmt` rewrites `Geng.Beam.Emit`, `Geng.Beam.Erl` and
+      `harness/wire-codec/Main.geng`, and no gate reads them. Found
+      2026-09-22. *Fixed the same day: the 40 of 101 are formatted, `fmt.py`'s
+      check 6 holds every tracked `.geng` outside `corpus/` to `--check`, and
+      `beam.py --embed` writes `Geng.Beam.Runtime` as the formatter would.*
 - [ ] **A row may not name a third-party Erlang library** (`m2-beam.md` §BM32).
       D413 checks a row against the toolchain's code path, which is OTP's, so
       a module a rebar3 release would bring — `jsx`, say — is refused as not
       there. Nothing asks for one yet. When something does, the build needs to
       be told where such modules are (a `geng.toml` key, or `ERL_LIBS`), and
-      the check reads it.
+      the check reads it. *Something asks now: the grid port's cowboy and
+      esqlite, and `erlc`'s missing code path with them. D418, decided
+      2026-09-22 (§EI21).*
 - [x] **The backend reads a stage directory and links** (§BM17.8 commit 3).
       *Built 2026-09-20 (`m2-beam.md` §BM19.3). `packages/beam-backend` is a package
       with `Geng.Beam.Link` in it, `Core/Program.hs`'s `link` and

@@ -1,10 +1,14 @@
 module Beam.Server exposing
-    ( Init
-    , init
-    , Call
-    , call
+    ( Call
     , Cast
+    , Init
+    , Next(..)
+    , call
+    , callOrStop
     , cast
+    , castOrStop
+    , init
+    , initOrStop
     )
 
 {-| A `gen_server` whose callbacks are Geng (geng-lang `m2-interop.md` D406,
@@ -46,19 +50,45 @@ server without one drops it. A server with one crashes on a message its
 type cannot hold, as an argument would: give `handleInfo` a type that holds
 every message the server can be sent.
 
+**A server stops when a callback says so** (D415, §EI21). Each callback has
+a form whose task answers [`Next`](#Next): `Continue` with the state, or
+`Stop`. From `initOrStop`, `Stop` is `gen_server`'s `ignore`: the server does
+not start, and its supervisor keeps the child without a process. From
+`callOrStop`, the reply goes out first and the server then stops with reason
+`normal`, and from `castOrStop` it stops with `normal` too, so a `transient`
+child is not restarted and nothing is logged. There is no abnormal stop: a
+server that should end abnormally has crashed, and a crash is already how a
+`Task Never` says so.
+
+A module that exposes `init` answering `Init` is rooted by every `beam` build
+that reaches it, named or not, so OTP finds its callbacks (D414).
+
 ## Callbacks
 
-@docs Init, init, Call, call, Cast, cast
+@docs Init, init, initOrStop, Call, call, callOrStop, Cast, cast, castOrStop
+
+## Stopping
+
+@docs Next
 
 -}
 
 import Task exposing (Task)
 
 
-{-| What `init` answers: the task that makes the first state.
+{-| What `init` answers: the task that makes the first state, or declines
+to start.
 -}
 type Init state
-    = Init (Task Never state)
+    = Init (Task Never (Next state))
+
+
+{-| What a callback's task answers when it may stop the server: the state the
+next callback sees, or that there is none.
+-}
+type Next state
+    = Continue state
+    | Stop
 
 
 {-| The server's first state.
@@ -70,6 +100,31 @@ type Init state
 -}
 init : Task Never state -> Init state
 init task =
+    Init (Task.map Continue task)
+
+
+{-| The server's first state, or `Stop` for the server not to start, which is
+`gen_server`'s `ignore`: a supervisor keeps the child with no process, and
+does not restart it.
+
+    init : Int -> Server.Init State
+    init id =
+        Server.initOrStop
+            (Store.getJob id
+                |> Task.map
+                    (\found ->
+                        when found is
+                            Just job ->
+                                Server.Continue { job = job }
+
+                            Nothing ->
+                                Server.Stop
+                    )
+            )
+
+-}
+initOrStop : Task Never (Next state) -> Init state
+initOrStop task =
     Init task
 
 
@@ -77,7 +132,7 @@ init task =
 state.
 -}
 type Call state reply
-    = Call (state -> Task Never { reply : reply, state : state })
+    = Call (state -> Task Never { next : Next state, reply : reply })
 
 
 {-| Reply to a `gen_server:call`, and give the state the next callback sees.
@@ -97,17 +152,47 @@ type Call state reply
 -}
 call : (state -> Task Never { reply : reply, state : state }) -> Call state reply
 call respond =
+    Call (\state -> Task.map (\done -> { next = Continue done.state, reply = done.reply }) (respond state))
+
+
+{-| Reply to a `gen_server:call`, and then either go on with the state or stop
+with reason `normal`. The reply has gone out before the server stops, as
+`gen_server`'s `{stop, normal, Reply, State}` sends it.
+
+    handleCall : Request -> Server.Call State {}
+    handleCall request =
+        Server.callOrStop
+            (\state ->
+                when request is
+                    Finish ->
+                        Task.succeed { next = Server.Stop, reply = {} }
+
+                    Touch ->
+                        Task.succeed { next = Server.Continue state, reply = {} }
+            )
+
+-}
+callOrStop : (state -> Task Never { next : Next state, reply : reply }) -> Call state reply
+callOrStop respond =
     Call respond
 
 
 {-| What `handleCast` and `handleInfo` answer: the next state.
 -}
 type Cast state
-    = Cast (state -> Task Never state)
+    = Cast (state -> Task Never (Next state))
 
 
 {-| Handle a `gen_server:cast`, or a plain message, with no reply.
 -}
 cast : (state -> Task Never state) -> Cast state
 cast next =
+    Cast (\state -> Task.map Continue (next state))
+
+
+{-| Handle a `gen_server:cast`, or a plain message, and then either go on with
+the state or stop with reason `normal`.
+-}
+castOrStop : (state -> Task Never (Next state)) -> Cast state
+castOrStop next =
     Cast next

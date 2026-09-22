@@ -7,10 +7,10 @@ prints its name, a check value both builds must agree on, and milliseconds. -}
 import Bytes exposing (Bytes, Endianness(..))
 import Bytes.Decode as D
 import Bytes.Encode as E
+import Math
 import Node
 import Stream
 import Task exposing (Task)
-import Math
 import Time
 import UInt32
 
@@ -154,7 +154,27 @@ rows =
     , { name = "decode i32 LE x250k", rounds = 10, run = \_ -> count (D.decode (sumOf 250000 (D.signedInt32 LE)) million) }
     , { name = "decode i16 BE x500k", rounds = 10, run = \_ -> count (D.decode (sumOf 500000 (D.signedInt16 BE)) million) }
     , { name = "decode f32 LE x250k", rounds = 10, run = \_ -> count (D.decode (sumOf 250000 (D.map Math.truncate (D.float32 LE))) million) }
-    , { name = "decode f64 BE x125k", rounds = 10, run = \_ -> count (D.decode (sumOf 125000 (D.map (\f -> if isNaN f || isInfinite f then 1 else 0) (D.float64 BE))) million) }
+    , { name = "decode f64 BE x125k"
+      , rounds = 10
+      , run =
+            \_ ->
+                count
+                    (D.decode
+                        (sumOf 125000
+                            (D.map
+                                (\f ->
+                                    if isNaN f || isInfinite f then
+                                        1
+
+                                    else
+                                        0
+                                )
+                                (D.float64 BE)
+                            )
+                        )
+                        million
+                    )
+      }
     , { name = "decode string x50k", rounds = 10, run = \_ -> count (D.decode (sumOf 50000 (D.unsignedInt8 |> D.andThen D.string |> D.map String.count)) strings) }
     , { name = "decode bytes 16 x62k", rounds = 10, run = \_ -> count (D.decode (sumOf 62500 (D.map Bytes.length (D.bytes 16))) million) }
     , { name = "decode map5 record x50k", rounds = 10, run = \_ -> count (D.decode (sumOf 50000 recordD) records) }
@@ -166,7 +186,16 @@ rows =
     , { name = "encode bytes x50k", rounds = 10, run = \_ -> Bytes.length (E.encode (E.sequence (Array.map E.bytes pieces))) }
     , { name = "encode map5 record x50k", rounds = 10, run = \_ -> Bytes.length (E.encode (E.sequence (Array.map record (Array.range 0 49999)))) }
     , { name = "flatten 1000 chunks", rounds = 10, run = \_ -> Bytes.length (Bytes.flatten chunks) }
-    , { name = "eq 1M equal", rounds = 10, run = \_ -> if million == other then 1 else 0 }
+    , { name = "eq 1M equal"
+      , rounds = 10
+      , run =
+            \_ ->
+                if million == other then
+                    1
+
+                else
+                    0
+      }
     ]
 
 

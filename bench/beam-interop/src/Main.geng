@@ -1,8 +1,8 @@
 module Main exposing (main)
 
+import Console
 import Counter
 import Task exposing (Task)
-import Console
 
 
 main : Task Never {}
@@ -10,9 +10,23 @@ main =
     Counter.handle (Counter.Add 3) Counter.init
         |> Task.andThen (\r -> Counter.fast Counter.Reset r.state)
         |> Task.andThen (\r -> Task.race (Task.succeed r) [ Counter.held Console.write (Counter.Add 1) r.state ])
-        |> Task.map (\r -> String.fromInt r.reply ++ " " ++ String.fromInt (Counter.sumAll [ 1, 2 ]) ++ " " ++ String.fromFloat (Counter.sumAll [ 1.5 ]) ++ Counter.describe Nothing ++ String.fromInt (Counter.size "x") ++ (when Counter.classify 1 is
-            Ok _ -> "ok"
-            Err _ -> "err"))
+        |> Task.map
+            (\r ->
+                String.fromInt r.reply
+                    ++ " "
+                    ++ String.fromInt (Counter.sumAll [ 1, 2 ])
+                    ++ " "
+                    ++ String.fromFloat (Counter.sumAll [ 1.5 ])
+                    ++ Counter.describe Nothing
+                    ++ String.fromInt (Counter.size "x")
+                    ++ (when Counter.classify 1 is
+                            Ok _ ->
+                                "ok"
+
+                            Err _ ->
+                                "err"
+                       )
+            )
         |> Task.onError (\e -> Task.succeed e)
         |> Task.andThen Console.write
         |> Task.andThen (\_ -> Counter.reenter 41 |> Task.andThen (\n -> Console.write (" reenter " ++ String.fromInt n)))

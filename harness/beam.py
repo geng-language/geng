@@ -240,6 +240,10 @@ def literal(text: str) -> str:
     One line and not an array of them because nobody reads this module: what a
     diff of it has to do is stay small, and a file that changed is one line
     either way.
+
+    A printable character past ASCII (`§`, `·`) is written as itself and only a
+    control character is escaped, because that is what `geng fmt` makes of the
+    literal, and the module is held to being formatted (`fmt.py` check 6).
     """
     out = []
     for ch in text:
@@ -251,10 +255,10 @@ def literal(text: str) -> str:
             out.append("\\n")
         elif ch == "\t":
             out.append("\\t")
-        elif " " <= ch <= "~":
-            out.append(ch)
-        else:
+        elif ch < " " or "\x7f" <= ch <= "\x9f":
             out.append("\\u{%04X}" % ord(ch))
+        else:
+            out.append(ch)
     return '"' + "".join(out) + '"'
 
 
@@ -269,7 +273,7 @@ def embedded() -> str:
     files = carried()
     writer, checker = BUILD_TOOLS
     lines = [
-        "module Geng.Beam.Runtime exposing (sources, escriptWriter, externChecker)",
+        "module Geng.Beam.Runtime exposing (escriptWriter, externChecker, sources)",
         "",
         "{-| The Erlang a BEAM build needs that no program emits.",
         "",

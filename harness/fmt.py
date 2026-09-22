@@ -15,8 +15,8 @@ it existed; testing the tool that ships is the point of the gate.
     ./harness/fmt.py -v               # show the diffs
     ./harness/fmt.py --fmt-bin PATH   # a different front-end build
 
-Four checks over programs, in increasing strength, and a fifth over the
-formatter's own fixtures:
+Four checks over programs, in increasing strength, a fifth over the
+formatter's own fixtures, and a sixth over this repository's own sources:
 
 1. **It parses.** The formatter accepts every source the compiler accepts.
    This is not a formality: Geng has *two* parsers of its own syntax — the
@@ -54,6 +54,16 @@ formatter's own fixtures:
    `geng fmt` reads with, so this is the check that holds the fixtures to the
    formatter that ships (`docs/m1b-manifest.md` §MF10.7). It runs before check
    4, which it does not need.
+
+6. **This repository's own Geng is formatted.** Every tracked `.geng` file
+   outside `corpus/` — the packages, the benches, the harness's own programs
+   and probes — passes `geng fmt --check` as it is in the tree. Checks 1 to 3
+   ask what formatting *would* do, on a copy, and are content with a file that
+   formatting changes; nothing asked whether anybody had run it, and on
+   2026-09-22 40 of the 101 had not been (`docs/m2-interop.md` §EI21.2). It
+   runs first, in one `node` run, since it needs nothing the others make.
+   `corpus/` is left out: a reject case's layout is part of its expectation
+   (below), and every accept case's layout is check 4's question.
 
 **Reject cases get 1 to 3 only.** A reject case's `expected.txt` is the
 compiler's error report, which quotes source lines *by number*, so its
@@ -380,6 +390,30 @@ def fixtures(
     return failures
 
 
+def own_sources(fmt: Formatter, only: str | None) -> list[str]:
+    """Check 6: the tracked `.geng` files outside `corpus/` that
+    `geng fmt --check` says are not formatted, read back off its report."""
+    listed = subprocess.run(
+        ["git", "ls-files", "*.geng"], cwd=REPO, capture_output=True, text=True, check=True
+    ).stdout.split()
+    files = [f for f in listed if not f.startswith("corpus/") and (only is None or only in f)]
+    if not files:
+        return []
+    proc = subprocess.run(
+        [str(devbox_bin() / "node"), str(fmt.app), "fmt", "--check", *files],
+        capture_output=True,
+        env=fmt.env(),
+        cwd=REPO,
+        timeout=600,
+    )
+    if proc.returncode == 0:
+        return []
+    said = (proc.stdout + proc.stderr).decode("utf-8", "replace").split()
+    named = [f for f in files if f in said]
+    # A failure that names no file (it did not start, say) is a failure too.
+    return named or ["(geng fmt --check failed without naming a file)"]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("-f", "--filter", help="only sources whose path contains this")
@@ -408,6 +442,15 @@ def main() -> int:
     if why:
         print(f"formatter unavailable: {why}", file=sys.stderr)
         return 2
+
+    # 6 — THIS REPOSITORY'S OWN GENG IS FORMATTED, first, since it needs nothing
+    unformatted = own_sources(fmt, args.filter)
+    for name in unformatted:
+        print(f"[ FAIL ] {name}  is not formatted — run geng fmt on it")
+    if unformatted:
+        print(f"\n{len(unformatted)} of this repository's own source(s) not formatted")
+        return 1
+    print("[  ok  ] this repository's own sources outside corpus/ are formatted")
 
     roots = mirror(WORK / "first")
     files = sources(roots)

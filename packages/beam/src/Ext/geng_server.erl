@@ -8,6 +8,11 @@
 %% here: the state is Geng's own value, never handed back through a root, so
 %% it is never walked by a check (D407).
 %%
+%% Each task answers a `Next` (D415, §EI21): `{continue, State}`, or `stop`.
+%% From `init` a `stop` is `ignore`; from a call it is `{stop, normal, Reply,
+%% _}`, which sends the reply before the server stops; from a cast or a
+%% message it is `{stop, normal, _}`.
+%%
 %% Each task runs to its answer with `geng_rt:run/2` in the server's own
 %% process, one scheduler per process (D375), with the server's parent as the
 %% tree's parent, so a supervisor's `shutdown` during a callback cancels the
@@ -32,13 +37,17 @@ init({Module, Argument}) ->
     {module, Module} = code:ensure_loaded(Module),
     Parent = parent(),
     {init, Task} = root(Module, init, Argument),
-    {ok, State} = geng_rt:run(Task, Parent),
-    {ok, #{module => Module, parent => Parent, state => State}}.
+    case geng_rt:run(Task, Parent) of
+        {ok, {continue, State}} -> {ok, #{module => Module, parent => Parent, state => State}};
+        {ok, stop} -> ignore
+    end.
 
 handle_call(Request, _From, #{module := Module, parent := Parent, state := State} = S) ->
     {call, F} = root(Module, handleCall, Request),
-    {ok, #{reply := Reply, state := State2}} = geng_rt:run(F(State), Parent),
-    {reply, Reply, S#{state := State2}}.
+    case geng_rt:run(F(State), Parent) of
+        {ok, #{reply := Reply, next := {continue, State2}}} -> {reply, Reply, S#{state := State2}};
+        {ok, #{reply := Reply, next := stop}} -> {stop, normal, Reply, S}
+    end.
 
 handle_cast(Request, S) ->
     cast(handleCast, Request, S).
@@ -62,8 +71,10 @@ cast(Name, Given, #{module := Module, parent := Parent, state := State} = S) ->
             {noreply, S};
         true ->
             {cast, F} = root(Module, Name, Given),
-            {ok, State2} = geng_rt:run(F(State), Parent),
-            {noreply, S#{state := State2}}
+            case geng_rt:run(F(State), Parent) of
+                {ok, {continue, State2}} -> {noreply, S#{state := State2}};
+                {ok, stop} -> {stop, normal, S}
+            end
     end.
 
 %% A root of one argument is `f/1` when its body is a lambda of one parameter,

@@ -49,7 +49,7 @@ log x0 =
         hx0 =
             highWord x0
     in
-    if hx0 < 0x00100000 then
+    if hx0 < 0x100000 then
         if Bitwise.or (Bitwise.and hx0 0x7FFFFFFF) (lowWord x0) == 0 then
             -two54 / 0.0
 
@@ -75,10 +75,10 @@ logNormal hx0 x0 k0 =
     else
         let
             hx =
-                Bitwise.and hx0 0x000FFFFF
+                Bitwise.and hx0 0xFFFFF
 
             i =
-                Bitwise.and (hx + 0x95F64) 0x00100000
+                Bitwise.and (hx + 0x95F64) 0x100000
 
             x =
                 withHighWord (Bitwise.or hx (Bitwise.xor i 0x3FF00000)) x0
@@ -92,7 +92,7 @@ logNormal hx0 x0 k0 =
             dk =
                 toFloat k
         in
-        if Bitwise.and 0x000FFFFF (2 + hx) < 3 then
+        if Bitwise.and 0xFFFFF (2 + hx) < 3 then
             if f == 0.0 then
                 if k == 0 then
                     0.0

@@ -56,7 +56,7 @@ it needs the front-end built:
 
 ```bash
 ./scripts/vendor.sh && (cd vendor/gren-lang/compiler && devbox run build)
-./harness/fmt.py                        # all five checks
+./harness/fmt.py                        # all six checks
 ./harness/fmt.py --no-core              # all but the Core comparison
 ./harness/fmt.py -f string -v
 ```
@@ -68,6 +68,13 @@ own runner is a stock application and can read neither the fixtures nor the
 parser `geng fmt` reads them with, so this is where they are held
 (`docs/m1b-manifest.md` §MF10.7). `-f` narrows it too, by
 `fixtures/<Suite>/<Name>`.
+
+A sixth runs first: every tracked `.geng` file outside `corpus/` — the
+packages, the benches, the harness's own programs — passes `geng fmt --check`
+as it stands in the tree. The other checks format a copy and are content when
+formatting changes one, so until 2026-09-22 nothing said that 40 of the 101
+had never been formatted (`docs/m2-interop.md` §EI21.2). `-f` narrows it by
+path.
 
 `harness/fmt-known.txt` is its `divergence.txt`: a source the formatter cannot
 parse yet, with the upstream issue that says why. A listed file is reported as

@@ -1,17 +1,17 @@
 module Json.Proto exposing
-    ( Value(..)
-    , parse
-    , encode
-    , Decoder
-    , decodeString
-    , int
-    , float
-    , string
-    , bool
-    , field
+    ( Decoder
+    , Value(..)
     , array
+    , bool
+    , decodeString
+    , encode
+    , field
+    , float
+    , int
     , map2
     , map5
+    , parse
+    , string
     )
 
 {-| A prototype of `Json` as Geng source over D206's `str_` primitives, for
@@ -79,7 +79,6 @@ primAppend : String -> String -> String
 primFromDecimal : String -> Float
 
 
-
 -- PARSE
 
 
@@ -127,7 +126,7 @@ skipWs s end i =
             c =
                 codeAt s i
         in
-        if c == 0x20 || c == 0x0A || c == 0x0D || c == 0x09 then
+        if c == 0x20 || c == 0xA || c == 0xD || c == 0x9 then
             skipWs s end (primNext s i)
 
         else
@@ -364,7 +363,7 @@ unicodeEscape : String -> Int -> String -> Int -> StrStep
 unicodeEscape s end acc i =
     let
         push cp next =
-            scanString s end (primAppend acc (String.fromChar (Maybe.withDefault '\u{FFFD}' (Char.fromCode cp)))) next next
+            scanString s end (primAppend acc (String.fromChar (Maybe.withDefault '�' (Char.fromCode cp)))) next next
     in
     when hex4 s end (i + 2) is
         Nothing ->
@@ -376,7 +375,7 @@ unicodeEscape s end acc i =
                     when hex4 s end (i + 8) is
                         Just lo ->
                             if lo >= 0xDC00 && lo <= 0xDFFF then
-                                push (0x10000 + (u - 0xD800) * 0x0400 + (lo - 0xDC00)) (i + 12)
+                                push (0x10000 + (u - 0xD800) * 0x400 + (lo - 0xDC00)) (i + 12)
 
                             else
                                 push 0xFFFD (i + 6)
@@ -520,7 +519,6 @@ exponent s end i =
         i
 
 
-
 -- ENCODE
 
 
@@ -604,19 +602,19 @@ escapeChar c =
     else if c == 0x5C then
         "\\\\"
 
-    else if c == 0x0A then
+    else if c == 0xA then
         "\\n"
 
-    else if c == 0x0D then
+    else if c == 0xD then
         "\\r"
 
-    else if c == 0x09 then
+    else if c == 0x9 then
         "\\t"
 
-    else if c == 0x08 then
+    else if c == 0x8 then
         "\\b"
 
-    else if c == 0x0C then
+    else if c == 0xC then
         "\\f"
 
     else
@@ -686,7 +684,6 @@ number f =
 
             else
                 sign ++ primSlice ds 0 1 ++ "." ++ primSlice ds 1 k ++ "e" ++ expo
-
 
 
 -- DECODE

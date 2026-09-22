@@ -1,7 +1,7 @@
-module Counter exposing (State, Msg(..), init, update, handle, describe, total, fast, held, sumAll, size, reenter, Shape(..), classify)
+module Counter exposing (Msg(..), Shape(..), State, classify, describe, fast, handle, held, init, reenter, size, sumAll, total, update)
 
-import Task exposing (Task)
 import Process
+import Task exposing (Task)
 
 
 type alias State =
@@ -52,12 +52,16 @@ handle msg state =
 describe : Maybe Int -> String
 describe m =
     when m is
-        Just n -> "just " ++ String.fromInt n
-        Nothing -> "nothing"
+        Just n ->
+            "just " ++ String.fromInt n
+
+        Nothing ->
+            "nothing"
 
 
 total : Array Int -> Int
-total = Array.foldl (+) 0
+total =
+    Array.foldl (+) 0
 
 
 fast : Msg -> State -> Task String { reply : Int, state : State }
