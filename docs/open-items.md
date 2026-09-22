@@ -4996,7 +4996,7 @@ and the examples. Added 2026-09-13.
       target is 511 s where it was 410 s. The fork is unchanged — a stage
       directory is a directory of files, which is the seam being a seam. __All
       six are built.__*
-- [ ] **`Geng.Core.Wire`'s wrong-kind refusal is untested** (D379). Every
+- [x] **`Geng.Core.Wire`'s wrong-kind refusal is untested** (D379). Every
       reader in the harness reads whichever message a file's kind names, so
       `WantedModule` and `WantedProgram` — what a caller gets when it asks for
       one message and the file holds the other — are reached by nothing the
@@ -5007,6 +5007,11 @@ and the examples. Added 2026-09-13.
       `readProgram` and `writeProgram` as well now (D381), and check 7
       round-trips a stage directory's `program.corepb` with the modules beside
       it, but every caller still asks for the message the file's kind names.*
+      *Held 2026-09-22 (`m2-seam.md` §DS6.10): `wire-codec crossed` asks every
+      file for the other message, and `wire.py`'s check 8 requires
+      `WantedProgram` or `WantedModule` of 651 files and the header's own
+      refusal of 4 whose header is broken. Removing `readProgram`'s kind
+      comparison fails it.*
 - [x] **`GENG_DUMP_LINK` and `GENG_DUMP_PRIMS` report a link no build emits**:
       they link the front end's Core, before the passes, while every backend
       reads the passed Core, so the summary and the primitive table describe a
@@ -5072,7 +5077,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `src/Ext/`, `beam.py` compiles them and holds them to 12 rows, and the
       `Console.write` row checks the bytes on the file descriptor. A `beam`
       build of a `Console` program now answers `NO BACKEND FOR THE TARGET`.*
-- [ ] **A reject case, and a check, for a bad `erlang` row.** `checkJsExtern`
+- [x] **A reject case, and a check, for a bad `erlang` row.** `checkJsExtern`
       holds a `js` row's module to a module-name segment and its function to a
       JavaScript identifier, and `reject/extern-js-module-name` pins it. An
       `erlang` row is checked for nothing but its arity of two, so a module
@@ -5081,6 +5086,25 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       the front end. *The mirror of `reject/extern-target-gating` — a `beam`
       build of a module whose only row is `js` — was the other half of this
       item and is built: `reject/extern-target-gating-beam` (§BM23.5).*
+      *Built 2026-09-22 (`m2-beam.md` §BM30, D411): both names are bare atoms,
+      the module without `@`, checked by `checkErlangExtern` beside
+      `checkJsExtern`; `reject/extern-erlang-module-name` and
+      `extern-erlang-function-name` pin it. Probing first found the item's
+      premise half right — a bad module was an `erlc` syntax error, but the
+      function was quoted and could be anything, and a module no package has
+      built and failed when it ran — and found OTP 27's `else` missing from
+      the emitter's reserved words (`accept/erlang-reserved-words`).*
+- [ ] **An `erlang` row naming a module no package has builds, and fails when
+      it runs** (`m2-beam.md` §BM30). `@externPure(erlang, "probe_missing",
+      "triple")` with no `src/Ext/probe_missing.erl` anywhere builds and
+      answers `undefined function probe_missing:triple/1` at the call. D387's
+      other refusal is missing beside it: two packages each carrying
+      `src/Ext/<name>.erl` compile into one `.beam`, the later over the
+      earlier, silently. Both are one check in `Terminal.Beam`'s build, which
+      lists every package's `src/Ext` already and has every reached extern's
+      home. **It waits on a question:** may a row name an OTP module directly
+      (`@externPure(erlang, "erlang", "phash2")`)? D387 says the module names
+      the file, which says no, and the check would make it a rule.
 - [x] **The backend reads a stage directory and links** (§BM17.8 commit 3).
       *Built 2026-09-20 (`m2-beam.md` §BM19.3). `packages/beam-backend` is a package
       with `Geng.Beam.Link` in it, `Core/Program.hs`'s `link` and
@@ -5112,11 +5136,19 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       primitives spelled camelCase where `Core.Prim` spells them snake_case,
       and the empty record answered as `{}`, which is also what an empty
       `Array` is, where §BM17.3 makes a record a map.*
-- [ ] **A top-level value recomputes on every reference** (§BM19.4, prototype
+- [x] **A top-level value recomputes on every reference** (§BM19.4, prototype
       §3.7). `f/0` is the value and there is no tier 2: `core`'s
       `Unicode.Tables` and `String.Ryu.Tables` are the values that make a
       `persistent_term` memo matter, and §BM17.3 wants a program to measure
       before one is written.
+      *Measured and built 2026-09-22 (`m2-beam.md` §BM31, D412). The two
+      named values are Erlang literals already, free to reference. What did
+      recompute was a program's own value: `bench/protobuf-decode` reads
+      `input`, which encodes 185 KB, inside its loop, and on the BEAM encoded
+      it every round, 0.204 s against 0.074 s kept. A value that is not a
+      constant is now computed once and kept in `persistent_term`, through
+      `geng_rt:memo/2`; the bench goes from 4.4 s to 1.8 s at 20 rounds, and
+      `corpus/interop/value-once` counts the computations with an extern.*
 - [x] **A `-file` attribute on every emitted form** (§BM19.4, §BM20.3 item 1).
       The prototype's most reliable finding was six-for-six — every project
       threaded spans as far as the printer and none shipped the attribute —

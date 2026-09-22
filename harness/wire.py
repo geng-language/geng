@@ -71,6 +71,14 @@ check 4 is the pre-pass Core alone, so D92's measurement reads as it did.
      ordering and hash-consing, and D95's four deltas, in a second
      implementation in another language. It is the half of C10 that does not
      need a second *frontend*, one layer above check 2.
+  8. **The wrong message** (D379). Each file is asked for the message its
+     header's kind does not name: `readProgram` of every distinct module and
+     every authored one, `read` of the authored program and of
+     `kind-says-program`, whose bytes are a module's. Each must be refused by
+     name, `WantedProgram` or `WantedModule`, and a file whose header is
+     broken must be refused for the header first, since the kind is read from
+     it. Every other caller asks for the message the kind names, so this is
+     the only thing that reaches either refusal.
 
 The whole-program half of the serializer's gate is not here: it is
 `harness/run.py`'s `geng-hs-wire` target (D90), which runs the corpus through
@@ -1888,6 +1896,25 @@ def main() -> int:
         print(
             f"the Geng model: {len(distinct)} modules and {len(valid)} authored files read into "
             "Geng.Core and written back, tables and span deltas rebuilt, byte-identical"
+        )
+
+        # check 8
+        header_first = ["bad-magic", "version-six", "kind-unknown", "header-ended"]
+        crossed = (
+            [(path, "header: WantedProgram") for path in distinct]
+            + [(bad / f"{name}.corepb", "header: WantedProgram") for name, _ in VALID]
+            + [(bad / f"{name}.corepb", "header: WantedModule") for name, _ in VALID_PROGRAMS]
+            + [(bad / "kind-says-program.corepb", "header: WantedModule")]
+            + [(bad / f"{name}.corepb", GENG_SAYS[name].rpartition(" | ")[2]) for name in header_first]
+        )
+        asked = codec_says(harness, app, [path for path, _ in crossed], command="crossed")
+        for path, want in crossed:
+            got = asked.get(str(path))
+            if got != want:
+                failures.append(f"the wrong message: {label(path)}: said {got!r}, wanted {want!r}")
+        print(
+            f"the wrong message: {len(crossed) - len(header_first)} files asked for the message their kind "
+            f"does not name are refused by name, and {len(header_first)} with a broken header for the header"
         )
     except RuntimeError as exc:
         failures.append(f"generated codec: {exc}")

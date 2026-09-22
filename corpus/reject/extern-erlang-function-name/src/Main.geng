@@ -1,0 +1,19 @@
+module Main exposing (main)
+
+-- D387: an `erlang` extern's function is exported by `src/Ext/<module>.erl`, and
+-- it is written the way an Erlang author writes a function name, as a bare
+-- atom. `receive` is one of Erlang's reserved words, so it can only be an atom
+-- quoted, and the front end refuses it rather than leaving the module to
+-- define `'receive'/3`. The module string is a good one, so the refusal is the
+-- function's.
+
+import Task exposing (Task)
+
+
+@extern(erlang, "geng_mailbox", "receive")
+next : Task x Int
+
+
+main : String
+main =
+    "unreachable"

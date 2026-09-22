@@ -46,6 +46,9 @@
 %% supervised `Task Never {}` (D368).
 -export([run/1, run/2, spawn_tree/2, kill_tree/1]).
 
+%% D412 · a top-level value that is not a constant, computed once.
+-export([memo/2]).
+
 %% D404 · what `sys` calls back into, for a tree in a process of its own.
 -export([system_continue/3, system_terminate/4, system_get_state/1,
          system_code_change/4]).
@@ -809,4 +812,25 @@ kill_tree(Pid) ->
     receive
         {geng_killed, KRef} -> demonitor(M, [flush]), ok;
         {'DOWN', M, _, _, _} -> ok
+    end.
+
+%% ---------------------------------------------------------------------------
+%% D412 · A top-level value is computed once (m2-beam.md §BM31)
+%% ---------------------------------------------------------------------------
+
+%% The first reference to a value that is not a constant: compute it and keep it
+%% under `Key`, `{Module, Name}`, where the emitted `Name/0` looks first. Two
+%% processes that both find nothing both compute it; the second to finish takes
+%% the first's term rather than replacing it, because `persistent_term:put` over
+%% an existing key starts a global garbage collection and a new key does not.
+%% Between the second `get` and the `put` the race is still open, and losing it
+%% costs that collection and nothing else, since the two terms are equal.
+memo(Key, Compute) ->
+    V = Compute(),
+    case persistent_term:get(Key, '$geng_unset') of
+        '$geng_unset' ->
+            persistent_term:put(Key, V),
+            V;
+        Earlier ->
+            Earlier
     end.

@@ -704,3 +704,28 @@ the BEAM backend, and it is M2's next piece.
 With this **§DS5's six commits are built**, and the seam C11 and D1 asked for
 exists end to end: a Haskell front end, Core as files, a Geng program, Core as
 files again, and a backend.
+
+### DS6.10 · The wrong message is asked for — **2026-09-22**
+
+D379 gave the header a kind and `Geng.Core.Wire` two refusals for a caller
+that asked for one message and was handed the other, `WantedModule` and
+`WantedProgram`. Every reader the harness drives reads the message the file's
+kind names, so neither refusal was reached (`open-items.md`, "`Geng.Core.Wire`'s
+wrong-kind refusal is untested"). The Haskell side has had a caller since
+§DS6.6, in `Core.Stage`.
+
+`harness/wire-codec` gains `crossed`, which asks each file for the message its
+kind does not name — `readProgram` of a module file, `read` of anything else —
+and `wire.py` gains **check 8**, which runs it over every distinct module of
+the corpus, the authored modules, the authored program and
+`kind-says-program`, whose kind says program over a module's bytes. Each must
+be `header: WantedProgram` or `header: WantedModule`. Four files whose header
+is broken — `bad-magic`, `version-six`, `kind-unknown`, `header-ended` — must
+get their header refusal instead, since the kind is read from the header and
+cannot be compared before it.
+
+It passed as written: 651 files refused by name and 4 for the header. With
+`readProgram`'s kind comparison removed, the module files came back as
+protobuf refusals (`byte 10: UnknownField { number = 4, wireType = 2 }`,
+`byte 12: ReservedWireType 7`) rather than `WantedProgram`, which check 8
+fails on.

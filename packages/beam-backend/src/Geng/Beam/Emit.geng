@@ -614,7 +614,7 @@ forms ctx home at item state =
                             0
             in
             if Set.member k ctx.checked then
-                definition ctx at { bind | binder = { name = rawName bind.binder.name, type_ = bind.binder.type_, span = bind.binder.span } }
+                definition ctx home at { bind | binder = { name = rawName bind.binder.name, type_ = bind.binder.type_, span = bind.binder.span } }
                     |> Result.andThen
                         (\raw ->
                             rootEntry ctx home at bind.binder.name bind.binder.type_ arity state
@@ -622,7 +622,7 @@ forms ctx home at item state =
                         )
 
             else
-                definition ctx at bind
+                definition ctx home at bind
                     |> Result.map (\fns -> { fns = fns, state = state })
 
         AnExtern (Just ext) ->
@@ -909,14 +909,15 @@ entry that answers the curried chain (§3.6 of the prototype, §BM17.3).
 `f/0` and `f/n` cannot collide, because Erlang keys a function on its name
 *and* its arity, so nothing is renamed and both are the name Core gave.
 
-**What is not here is §3.7's tiering.** `f/0` recomputes its value on every
-reference. Geng is pure, so that is a cost and not a wrong answer, and the
-tier that matters — a `persistent_term` memo for `core`'s `Unicode.Tables` and
-`String.Ryu.Tables` — wants a program to measure before it is written
-(§BM17.3).
+**A value is computed once** (D412, §BM31), as it is on JavaScript. One that
+is a constant (`constant`) is written as its term, which `erlc` puts in the
+literal pool, so a reference costs nothing and there is nothing to keep. Any
+other is two forms: `f/0` answers the term `persistent_term` holds under
+`{Module, f}`, and on the first reference asks `geng_rt:memo/2` to compute it
+with `'f$value'/0`, which holds the body, and store it.
 -}
-definition : Ctx -> (Int -> String) -> Core.Bind -> Result String (Array Fn)
-definition ctx at bind =
+definition : Ctx -> Core.ModuleName -> (Int -> String) -> Core.Bind -> Result String (Array Fn)
+definition ctx home at bind =
     let
         name =
             Erl.atom bind.binder.name
@@ -960,13 +961,78 @@ definition ctx at bind =
             expr ctx emptyEnv bind.value
                 |> Result.map
                     (\body ->
-                        [ form at
-                            { export = name ++ "/0"
-                            , spec = Just valueSpec
-                            , text = name ++ "() ->\n    " ++ body ++ ".\n"
-                            }
-                        ]
+                        if constant bind.value then
+                            [ form at
+                                { export = name ++ "/0"
+                                , spec = Just valueSpec
+                                , text = name ++ "() ->\n    " ++ body ++ ".\n"
+                                }
+                            ]
+
+                        else
+                            let
+                                key =
+                                    "{" ++ Erl.moduleAtom home ++ ", " ++ name ++ "}"
+
+                                compute =
+                                    Erl.atom (bind.binder.name ++ "$value")
+                            in
+                            [ form at
+                                { export = name ++ "/0"
+                                , spec = Just valueSpec
+                                , text =
+                                    name
+                                        ++ "() ->\n    case persistent_term:get("
+                                        ++ key
+                                        ++ ", '$geng_unset') of\n        '$geng_unset' -> geng_rt:memo("
+                                        ++ key
+                                        ++ ", fun "
+                                        ++ compute
+                                        ++ "/0);\n        V -> V\n    end.\n"
+                                }
+                            , form at
+                                { export = ""
+                                , spec = Just ("-spec " ++ compute ++ Spec.value ctx.specs bind.binder.type_ ++ ".\n")
+                                , text = compute ++ "() ->\n    " ++ body ++ ".\n"
+                                }
+                            ]
                     )
+
+
+{-| Whether a top-level value is a constant, which D412 does not memoize: a
+literal, or a constructor, record or array of constants, which `expr` writes as
+an Erlang term that `erlc` puts in the literal pool; a reference to another
+top-level name, which is a call to a function that is itself a constant, a
+curried chain or memoized; or a crash, which nothing could store.
+
+Everything else computes something, and is computed once.
+-}
+constant : Core.Expr -> Bool
+constant e =
+    when e.node is
+        Core.ELit _ ->
+            True
+
+        Core.EGlobal _ ->
+            True
+
+        Core.ECrash _ ->
+            True
+
+        Core.ETyLam l ->
+            constant l.body
+
+        Core.ECtor c ->
+            Array.all constant c.args
+
+        Core.ERecord r ->
+            Array.all (\f -> constant f.value) r.fields
+
+        Core.EArray a ->
+            Array.all constant a.items
+
+        _ ->
+            False
 
 
 emptyEnv : Env
@@ -1031,7 +1097,7 @@ externDefinition ctx at ext gengName state =
             Erl.binary ("the extern " ++ ext.home.module_ ++ "." ++ gengName ++ "'s " ++ what)
 
         call args =
-            ext.module_ ++ ":" ++ Erl.atom ext.fn ++ "(" ++ String.join ", " args ++ ")"
+            Erl.atom ext.module_ ++ ":" ++ Erl.atom ext.fn ++ "(" ++ String.join ", " args ++ ")"
     in
     Array.foldl
         (\pair acc ->

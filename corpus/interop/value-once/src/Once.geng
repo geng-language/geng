@@ -1,0 +1,58 @@
+module Once exposing (constant, doubled, failing, racer, table, withTable)
+
+{-| D412: a top-level value is computed once on the BEAM.
+
+Geng is pure, so how often a value is computed is not something a Geng program
+can see. An `erlang` extern can: `count` answers what it is handed and counts
+each call under its label, in a table the driver reads. So `table` counts one
+computation for every time it is computed, and the driver asks how many there
+were after a thousand calls that read it.
+
+`racer`'s extern sleeps, so that fifty processes asking for it at once all find
+it absent and all compute it; they must all get the same answer. `failing`
+crashes after its count, so it is never stored, and is computed again.
+`constant` is a literal, which is not memoized at all.
+-}
+
+
+@externPure(erlang, "once_ext", "count")
+count : String -> Int -> Int
+
+
+@externPure(erlang, "once_ext", "slow")
+slow : String -> Int -> Int
+
+
+table : Array Int
+table =
+    Array.map (\n -> count "table" n) [ 1, 2, 3 ]
+        |> Array.map (\n -> n * 10)
+
+
+doubled : Array Int
+doubled =
+    Array.map (\n -> n * 2) table
+
+
+withTable : Int -> Int
+withTable n =
+    n + Array.foldl (+) 0 table
+
+
+racer : Int
+racer =
+    slow "racer" 7
+
+
+failing : Int
+failing =
+    if count "failing" 1 > 0 then
+        Debug.todo "failing is never stored"
+
+    else
+        0
+
+
+constant : Array Int
+constant =
+    [ 1, 2, 3 ]

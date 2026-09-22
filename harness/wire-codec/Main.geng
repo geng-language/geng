@@ -6,6 +6,7 @@ gate 1, §Q18, §Q19). Both are `geng/core-wire`, in `packages/core-wire`.
 
     node app check FILE...      one line per file
     node app identity FILE...   read each file into `Geng.Core` and write it back
+    node app crossed FILE...    ask each file for the message its kind does not name
     node app time ROUNDS FILE...  decode, canonical and read every file ROUNDS times, and say how long each took
 
 `check` prints, for each `.corepb` it is given,
@@ -32,6 +33,16 @@ from the content. It prints
 
 or what differed, or the refusal that stopped it. A file that `read` refuses
 has no round trip to make, so it prints that refusal.
+
+`crossed` is D379's other half: each file read with the reader its kind does
+not name, `readProgram` for a module file and `read` for anything else, which is
+what a caller that asked for the wrong message gets. It prints
+
+    NAME READ
+
+where `READ` is `Geng.Core.Wire.errorToString` of the refusal — `header:
+WantedModule` or `header: WantedProgram` for a file whose header is good — or
+`ACCEPTED`, which is always wrong.
 
 The timing run reads modules only.
 
@@ -136,6 +147,28 @@ roundTrip file =
 
                             Ok written ->
                                 verdict written
+    in
+    file.name ++ " " ++ said
+
+
+crossed : { name : String, data : Bytes } -> String
+crossed file =
+    let
+        isModule =
+            when body file.data is
+                Just b ->
+                    b.kind == UInt8.fromInt 0
+
+                Nothing ->
+                    False
+
+        said =
+            when (if isModule then Result.map (\_ -> {}) (Wire.readProgram file.data) else Result.map (\_ -> {}) (Wire.read file.data)) is
+                Ok _ ->
+                    "ACCEPTED"
+
+                Err error ->
+                    Wire.errorToString error
     in
     file.name ++ " " ++ said
 
@@ -252,6 +285,10 @@ start env =
                         read (Array.dropFirst 3 env.args)
                             |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> roundTrip f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
 
+                    Just "crossed" ->
+                        read (Array.dropFirst 3 env.args)
+                            |> Task.andThen (\files -> Stream.Log.string env.stdout (String.join "" (Array.map (\f -> crossed f ++ "\n") files)) |> Task.mapError (\_ -> "stdout"))
+
                     Just "time" ->
                         read (Array.dropFirst 4 env.args)
                             |> Task.andThen
@@ -296,7 +333,7 @@ start env =
                                 )
 
                     _ ->
-                        Task.fail "usage: app check FILE... | app identity FILE... | app time ROUNDS FILE..."
+                        Task.fail "usage: app check FILE... | app identity FILE... | app crossed FILE... | app time ROUNDS FILE..."
         in
         command
             |> Task.map (\_ -> {})

@@ -1,0 +1,20 @@
+module Main exposing (main)
+
+-- D387: an `erlang` extern's module is the Erlang module's own atom and the
+-- name of `src/Ext/<module>.erl`, so it is written as a bare atom. `GengTime` is
+-- JavaScript's spelling, the mirror of `extern-js-module-name`: it is refused in
+-- the `erlang` row and not in the `js` one. Before the front end checked it,
+-- the backend wrote it into a call unquoted, where Erlang reads it as a
+-- variable, and the build failed in `erlc`.
+
+import Task exposing (Task)
+
+
+@extern(js, "GengTime", "now")
+@extern(erlang, "GengTime", "now")
+now : Task x Int64
+
+
+main : String
+main =
+    "unreachable"

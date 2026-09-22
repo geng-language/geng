@@ -3708,3 +3708,195 @@ new case's seven passes and stock Gren's one skip, and nothing else moved.
 are `core.Task`'s hash, which has a binding more, and `prim-coverage`'s row.
 `wire`'s coverage and size reports moved with the corpus. `cabal test` is 400
 and 0.
+
+## BM30 · An `erlang` row's names are checked by the front end — **DONE, 2026-09-22 (D411)**
+
+`open-items.md`'s item said an `erlang` row was checked for nothing but its two
+names, so that a module that is not an atom, or a function that is not a
+function name, "is found by `erlc` at the end of a build". Probed before any
+code, on a `beam` build of a module with one extern, that was half right:
+
+| the row | what happened |
+|---|---|
+| `("Probe Ext", "triple it")`, with `src/Ext/Probe Ext.erl` declaring `-module('Probe Ext')` | `erlc`: `syntax error before: Ext`. The emitter wrote the row's module **bare** into the call and its function through `Erl.atom`, quoted |
+| `("probe_missing", "triple")`, no such file anywhere | **built**, and failed when it ran: `undefined function probe_missing:triple/1` |
+
+So a module that is not a bare atom was an `erlc` error whose message blamed
+either the row or the backend, a function could be any string at all, and a
+module no package has was not found by anything before the program ran.
+
+**D411 · Both names of an `erlang` row are bare atoms, checked where a `js`
+row's are.** `Canonicalize.Module.checkErlangExtern` runs beside
+`checkJsExtern`, on an extern with a Geng body and one without:
+
+- **the module** is a lowercase ASCII letter, then letters, digits and `_`,
+  and not one of Erlang's reserved words. It is the Erlang module's own atom
+  and the name of `src/Ext/<module>.erl` (D387, F1), which `erlc` holds to the
+  `-module` attribute, so it is written as an author writes a module name.
+  It may not have the `@` a bare atom allows: every module the backend emits
+  is `package@Module`, and without the `@` an extern's module can never be
+  one of them.
+- **the function** is a bare atom: the same, with `@` allowed.
+
+Quoting would let either be anything, and nothing needs it: every `erlang`
+row in `core`, `beam`, the corpus and the benches was already a bare atom. A
+refusal is `EXTERN MODULE NAME` or `EXTERN FUNCTION NAME`, the titles a `js`
+row's use, with an `erlang` row's rule in the hint.
+`reject/extern-erlang-module-name` is `extern-js-module-name`'s mirror, one
+declaration whose `GengTime` is refused in the `erlang` row and not the `js`
+one; `reject/extern-erlang-function-name` is a good module with the function
+`receive`.
+
+The emitter now writes the module through `Erl.atom` as it did the function,
+which changes no byte for a name the check lets through and keeps a Core file
+that did not come from this front end from reaching `erlc` as a syntax error.
+`THE BEAM TOOLCHAIN REFUSED THIS PROGRAM` stops blaming a row: what is left
+for `erlc` to refuse is a package's `src/Ext/*.erl` or the backend.
+
+**Found on the way, and fixed: OTP 27 reserves `else`.** Checking the reserved
+words against `erlc` found `else` refused as a bare atom, since OTP 27 turned
+`maybe` on by default, and `Geng.Beam.Erl.keywords` did not have it. A
+constructor's atom is its name with the first letter lowered, so any program
+with a constructor `Else` failed in `erlc` on the BEAM; probed with
+`type Branch = Then Int | Else Int` before the fix. `accept/erlang-reserved-words`
+names a constructor after every one of Erlang's 29 reserved words, and a
+function and a record field after each one that is not also a Geng keyword,
+and passes on all eight targets.
+
+**What the check does not reach** is the second row of the probe. A module
+string that is a good atom but names no package's file is found when the
+program calls it, and D387's other refusal — two packages each carrying
+`src/Ext/<name>.erl`, where `erlc` writes one `.beam` over the other — is not
+built either. Both are one check in the build, which knows every package's
+`src/Ext` and every reached extern's home, and it waits on a question: may a
+row name an OTP module directly, as `@externPure(erlang, "erlang", "phash2")`
+would? D387 says the module names the file, which says no. `open-items.md`
+registers it.
+
+## BM31 · A top-level value is computed once — **DONE, 2026-09-22 (D412)**
+
+D383 wrote the literal tier and left the memoizing one "measured before it is
+written", naming `core`'s `Unicode.Tables` and `String.Ryu.Tables` as the
+values that would decide it (§BM17.3, §BM20.2). The measurement was taken, and
+it did not come out where D383 expected.
+
+### BM31.1 · The two named values are already free
+
+Every value in both modules is emitted as an Erlang term: `pow5Hi/0` is a
+tuple of 326 integers, `upperRuns/0` a tuple of runs, `graphemeClasses/0` a
+map of integers. `erlc` puts a constant term in the module's literal pool, so a
+reference to one is a pointer and not a rebuild. D383's first tier already
+covers the two values its second tier was for.
+
+### BM31.2 · What does recompute, across the corpus
+
+Every accept case the BEAM runs, built and its emitted Erlang kept, 110 cases:
+a top-level value is an exported `f/0` with no `f/N` beside it (C3), and a
+literal is a body with no call, no `fun`, no binding and no variable.
+
+| | distinct values |
+|---|---:|
+| top-level values | 490 |
+| literals | 244 |
+| computed | 246 — 141 in cases, 73 in `core`, 32 in `protobuf` |
+
+The computed ones are of two kinds. Most are a case's own rows, built once.
+The rest are values a library builds out of functions: `Json.Decode.int`, a
+`{decoder, Fun}`; `Bytes.Decode.unsignedInt8`; a generated `decodeShape`,
+which is `Protobuf.Decode.message` applied to a record of funs. A nested
+message's decoder is referenced from inside its parent's field function, so it
+is built again at every occurrence of the field.
+
+### BM31.3 · The measurement
+
+`bench/protobuf-decode`'s program, on the BEAM: one `Demo.Shape` with 2,000
+children, 185,012 bytes encoded, decoded `ROUNDS` times, with the emitted
+Erlang then rewritten by hand so that a chosen set of computed values goes
+through a `persistent_term` memo. Seconds, `escript` or `erl -s`, three runs
+each, OTP 27.3.4.17:
+
+| build | 0 rounds | 20 rounds |
+|---|---:|---:|
+| as emitted | 0.33 | 4.68–4.84 |
+| every computed value memoized (31) | | 1.85–2.21 |
+| `Main`'s three only | | 1.70–1.79 |
+| `Demo`'s and the libraries' decoders only (28) | | 4.67–5.06 |
+
+**The decoders cost nothing to rebuild; the program's own value costs
+everything.** The bench reads `input`, a top-level value that builds `big` and
+encodes it, inside its loop. On JavaScript a top-level value is computed once,
+when its module is initialized, so `input` is encoded once. On the BEAM it was
+encoded at every reference: 0.204 s a round against 0.074 s once it is kept,
+where the decode itself is the 0.074. Nothing about the program says so, and
+the multiplier is the loop's count — a cost the program pays on one backend
+and not the other. D375 and D373 settled that for concurrency: code costs on
+the BEAM what it costs on JavaScript, and a cost only one backend has is paid
+where a call names it, as `Task.parallel` names its copy. A top-level
+reference names nothing.
+
+And the memo's own cost, measured in a loop of ten million on a `{decoder,
+Fun}` value: 8.5 ns to rebuild it, 18 ns to read it back from
+`persistent_term`; a `put` of a new key with a thousand already present, 1 µs;
+a `put` that replaces a key, 22 µs, since that is the one that starts a global
+garbage collection.
+
+### BM31.4 · D412
+
+**D412 · A top-level value that is not a constant is computed once, on its
+first reference, and kept in `persistent_term`.** `Emit.definition` writes a
+value one of two ways:
+
+- **a constant** — a literal, or a constructor, record or array of constants,
+  which `expr` writes as a term `erlc` pools; a reference to another top-level
+  name, which is a call to a constant, a curried chain or a memo; or a crash,
+  which nothing could keep — as its term, as before.
+- **anything else** as two forms. `f/0` reads `{Module, f}` from
+  `persistent_term` and answers it; if it is not there, it calls
+  `geng_rt:memo({Module, f}, fun 'f$value'/0)`, and `'f$value'/0`, not
+  exported, holds the body.
+
+`geng_rt:memo/2` computes the value, looks again, and keeps the term another
+process stored first rather than replacing it, because a `put` over an
+existing key is the one that costs a global collection. The window between
+that second look and the `put` is still open; losing it costs one collection
+and nothing else, since the two terms are equal.
+
+A value whose computation crashes is never stored and is computed again at the
+next reference, as it is now. A value computed during its own computation
+loops, as it does now. A value is kept for the life of the node, as a
+JavaScript module's value is kept for the life of the program. A decoder like
+`Json.Decode.int` pays 10 ns a reference for a memo it did not need; the rule
+has no exception for it because a rule that asked what a value costs to build
+would need to know, and one that says "a value is computed once" is the rule
+JavaScript already has.
+
+The bench, rebuilt by the compiler rather than by hand: **4.33–4.43 s at 20
+rounds before, 1.74–1.78 s after**, and 0.29 s with no rounds.
+
+### BM31.5 · What holds it
+
+`corpus/interop/value-once` builds a library whose values call an `erlang`
+extern that counts its calls in a table the driver reads, since how often a
+value is computed is otherwise invisible to Geng. `table`, three calls a
+computation, counts 3 after a thousand calls of a function that reads it and
+after `doubled`, another value built from it; fifty processes racing for
+`racer`, whose extern sleeps, get one answer; `failing`, which crashes after
+its count, counts 2 after two references; the names stored under the module
+are `doubled`, `racer` and `table` and not `constant` or `failing`. Run
+against the compiler before D412, `table` counted 3,003 and nothing was
+stored. The case goes through `dialyzer` with the rest of `corpus/interop`, and
+`prim-coverage`'s dialyzer run holds every memoized value's `-spec` beside its
+`'f$value'`.
+
+### BM31.6 · The gates, for §BM30 and §BM31 together
+
+Ten gates in 2,499 s. `run` is 1,377 pass, 35 diverge, 164 skip: 22 new passes,
+`erlang-reserved-words` on eight targets and the two reject cases on seven,
+and stock Gren's two skips of them; nothing else moved. `beam` holds eleven
+interop cases, the runtime's 41 rules rows, and `prim-coverage`'s `dialyzer`
+at 1,663 specs and 30 dead clauses, as before. `wire` has check 8
+(`m2-seam.md` §DS6.10). `core-golden` and `fmt` failed on the one thing they
+should have, `erlang-reserved-words` with no golden, which is recorded; no
+other golden moved, since D412 is the BEAM backend's and Core does not change.
+With it recorded, `core-golden` holds 138 items and `fmt` says formatting
+changed no Core. The fork's `cabal test` is 400 of 400.

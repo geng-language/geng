@@ -1,0 +1,211 @@
+module Case exposing (results)
+
+{-| Every one of Erlang's reserved words, as a Geng name.
+
+The BEAM backend writes a Geng name as an Erlang atom, bare where Erlang allows
+it and quoted where it does not, and a reserved word is where it does not. A
+constructor's atom is its name with the first letter lowered, so `Else` is the
+atom `else` and has to be quoted, which the backend did not know: OTP 27
+reserves `else` since it turned `maybe` on by default, and the backend's list
+was from before.
+
+The constructors run every reserved word. The functions and the record fields
+run every one that is not also a Geng keyword, since those cannot be Geng names
+at all.
+-}
+
+
+type Word
+    = After
+    | And
+    | Andalso
+    | Band
+    | Begin
+    | Bnot
+    | Bor
+    | Bsl
+    | Bsr
+    | Bxor
+    | Case
+    | Catch
+    | Cond
+    | Div
+    | Else
+    | End
+    | Fun
+    | If
+    | Let
+    | Maybe
+    | Not
+    | Of
+    | Or
+    | Orelse
+    | Receive
+    | Rem
+    | Try
+    | When
+    | Xor
+
+
+words : Array Word
+words =
+    [ After, And, Andalso, Band, Begin, Bnot, Bor, Bsl, Bsr, Bxor, Case, Catch, Cond, Div, Else, End, Fun, If, Let, Maybe, Not, Of, Or, Orelse, Receive, Rem, Try, When, Xor ]
+
+
+spell : Word -> String
+spell word =
+    when word is
+        After ->
+            "after"
+
+        And ->
+            "and"
+
+        Andalso ->
+            "andalso"
+
+        Band ->
+            "band"
+
+        Begin ->
+            "begin"
+
+        Bnot ->
+            "bnot"
+
+        Bor ->
+            "bor"
+
+        Bsl ->
+            "bsl"
+
+        Bsr ->
+            "bsr"
+
+        Bxor ->
+            "bxor"
+
+        Case ->
+            "case"
+
+        Catch ->
+            "catch"
+
+        Cond ->
+            "cond"
+
+        Div ->
+            "div"
+
+        Else ->
+            "else"
+
+        End ->
+            "end"
+
+        Fun ->
+            "fun"
+
+        If ->
+            "if"
+
+        Let ->
+            "let"
+
+        Maybe ->
+            "maybe"
+
+        Not ->
+            "not"
+
+        Of ->
+            "of"
+
+        Or ->
+            "or"
+
+        Orelse ->
+            "orelse"
+
+        Receive ->
+            "receive"
+
+        Rem ->
+            "rem"
+
+        Try ->
+            "try"
+
+        When ->
+            "when"
+
+        Xor ->
+            "xor"
+
+
+after : Int -> Int
+after n =
+    n + 1
+
+
+begin : Int -> Int
+begin n =
+    n * 2
+
+
+receive : Int -> Int
+receive n =
+    n - 3
+
+
+try : Int -> Int
+try n =
+    n * n
+
+
+maybe : Int
+maybe =
+    7
+
+
+fields : { after : Int, begin : Int, end : Int, receive : Int, catch : Int, fun : Int, maybe : Int, cond : Int, div : Int, rem : Int, xor : Int, orelse : Int }
+fields =
+    { after = 1
+    , begin = 2
+    , end = 3
+    , receive = 4
+    , catch = 5
+    , fun = 6
+    , maybe = 7
+    , cond = 8
+    , div = 9
+    , rem = 10
+    , xor = 11
+    , orelse = 12
+    }
+
+
+results : Array { name : String, value : String }
+results =
+    [ { name = "constructors", value = String.join " " (Array.map spell words) }
+    , { name = "constructors, matched", value = String.fromInt (Array.length (Array.keepIf (\w -> spell w == "else") words)) }
+    , { name = "functions", value = String.fromInt (try (receive (begin (after maybe)))) }
+    , { name = "fields"
+      , value =
+            String.fromInt
+                (fields.after
+                    + fields.begin
+                    + fields.end
+                    + fields.receive
+                    + fields.catch
+                    + fields.fun
+                    + fields.maybe
+                    + fields.cond
+                    + fields.div
+                    + fields.rem
+                    + fields.xor
+                    + fields.orelse
+                )
+      }
+    , { name = "a field updated", value = String.fromInt { fields | receive = 40 }.receive }
+    ]
