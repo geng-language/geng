@@ -861,6 +861,43 @@ def run_build_outputs(verbose: bool) -> int:
         f"{modules} modules, a {size // 1024} KB escript that runs with "
         f"nothing on the code path"
     )
+    return refused_keeps_last(ws, case, ebin, escript)
+
+
+def refused_keeps_last(ws, case, ebin: Path, escript: Path) -> int:
+    """A build the compiler refuses leaves the last good one as it was
+    (`m2-interop.md` §EI18): every module and the escript byte for byte, and
+    no `geng-build/` scratch. Before §EI18 the modules were cleared before the
+    compiler ran, so a type error cost the program a person already had.
+    """
+    def snapshot() -> dict[str, bytes]:
+        files = {p.name: p.read_bytes() for p in ebin.iterdir() if p.is_file()}
+        files["<escript>"] = escript.read_bytes()
+        return files
+
+    before = snapshot()
+    source = ws.dir / "src" / (case.entry_module.replace(".", "/") + ".geng")
+    original = source.read_text()
+    try:
+        source.write_text(original + "\n\nrefusedOnPurpose : Int\nrefusedOnPurpose =\n    \"not an Int\"\n")
+        refused = ws.compile(case.entry_module, "prim-coverage", 900)
+    finally:
+        source.write_text(original)
+    if refused.proc.returncode == 0:
+        print("FAIL a refused build: geng make accepted a String where an Int is declared")
+        return 1
+    problems = []
+    if (ebin / "geng-build").exists():
+        problems.append("its geng-build/ scratch was left behind")
+    after = snapshot()
+    if after != before:
+        lost = sorted(set(before) - set(after))
+        changed = sorted(n for n in set(before) & set(after) if before[n] != after[n])
+        problems.append(f"the last good build changed: {len(lost)} file(s) gone, {len(changed)} changed")
+    if problems:
+        print("FAIL a refused build: " + "; ".join(problems))
+        return 1
+    print(f"ok   a refused build keeps the last good one: {len(before) - 1} files and the escript unchanged")
     return 0
 
 

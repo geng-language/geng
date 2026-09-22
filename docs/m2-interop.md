@@ -1336,3 +1336,93 @@ D406 is built. Registered in `open-items.md` beside §EI16's:
   ends the tree.
 - a process cannot be registered or found by name, and `send` takes no
   registered name.
+
+---
+
+## EI18 · Closing the interop half — **2026-09-21**
+
+Gilbert's decisions of 2026-09-21, after §EI17: §EI9's sixth step is done,
+the refused-build bug is fixed before M2 closes, the `demonitor` property is
+probed, and what `geng_server` and `Beam.Process` leave is carried past M2
+as registered. `geng repl` is deleted next, as a step of its own (D410).
+
+### EI18.1 · Step 6 is done
+
+§EI9's sixth step was *a gate for it*: `corpus/interop/`, run by `beam.py`
+beside the link, and the place `bench/beam-interop`'s probes go once they are
+rules. It was built a case at a time from §EI13 on and never declared. Every
+finding in §EI1's table is now held:
+
+| finding | held by |
+|---|---|
+| only what `main` reaches is emitted, no build without one | `interop/library-roots`, `main-and-library` |
+| a constrained function exported only as `$sN` | `reject/beam-constrained-root` |
+| two bad terms answered silently wrongly; F3 not built | `interop/normalize` |
+| a nested `run` is a bare `badmatch` | a `geng_rt_rules` row |
+| a supervised tree exits `normal`, logged as `shutdown_error` | rules rows, `interop/otp-worker` |
+| a tree is not a `proc_lib` process and ignores `sys` | rules rows |
+| `runtime = "beam"` refused | `reject/runtime-node-for-beam`, `runtime-beam-for-js` |
+| `geng_rt_server` in every build | gone since §EI16 |
+
+The probes stay in `bench/beam-interop/` as evidence, and `run.sh` still
+reruns them. So §EI9 is finished, and so is M2's plan for its second half.
+
+### EI18.2 · A refused build keeps the last good one
+
+`Terminal.Beam.prepare` cleared `<output>.ebin/`'s modules before the
+compiler ran, so a build refused for a type error left an empty directory
+with the scratch in it where the program had been. Now `prepare` only makes
+the scratch directory afresh, since a stage an earlier build left there would
+be read as this one's. The modules are cleared in `buildStage`, once the
+backend has emitted a program to replace them. `abandon` removes the scratch
+whenever the build stops before that point: the compiler's refusal, the
+backend's, or any failure on the way. What is still lost is the case where
+`erlc` or the escript writer fails after the emit, which is the backend's bug
+and not the program's.
+
+`beam.py`'s build-outputs check now rebuilds `prim-coverage` with a
+`String` where an `Int` is declared. The refusal must leave all 95 files and
+the escript byte for byte, and no `geng-build/`. On the compiler as §EI17 left
+it, 95 files were gone and the scratch was left behind.
+
+### EI18.3 · The `demonitor` property, probed
+
+§EI17.3 found that `interop/process` passes with a `demonitor` that answers
+before its watcher has died. Two ways of holding it were tried, and neither
+can tell the two apart:
+
+- **Delaying the watcher's death.** `erlang:suspend_process` does not do it: a
+  suspended process that is sent `kill` is `DOWN` with `killed` at once.
+- **Racing it.** 3,000 rounds that kill the watched process and demonitor in
+  the same instant, with a marker sent after `demonitor` answers. No `Down`
+  arrived after the marker, with the right `demonitor` or the broken one. And
+  `is_process_alive` is `false` straight after `exit(W, kill)` in 100,000 of
+  100,000 tries, from the killer and from a third process.
+
+On one node, a `kill` has landed before anything the killer does next can be
+seen, so the wait never loses to the race it guards against. The watcher is
+always local, since `monitor` spawns it. So the wait stays, costs one message,
+and is argued rather than held. The open item says so and is closed.
+
+### EI18.4 · Carried past M2
+
+These stay in `open-items.md` with no caller:
+
+- `geng_server`: no stop, no deferred reply, no `terminate` (§EI16).
+- `Beam.Process`: no `'DOWN'` in `handleInfo`, no link, no registered names
+  (§EI17.4).
+
+### EI18.5 · Next: `geng repl` goes (D410)
+
+**D410 · `geng repl` is deleted** (D69, `warts.md` X13, `state-of-geng.md`
+§6 item 5). D69 said there is no REPL, not planned and not wanted, but the one
+inherited from Gren was still built and gated by `harness/repl.py`, and it is
+the main reason `Debug.js`'s untyped value walker survives. Gilbert confirmed
+D69 on 2026-09-21. It is a step of its own, in both repositories: the
+command in the fork, `repl.py` and its gate, and as much of the walker as
+only the REPL needs. How much that is gets measured, since an incomplete
+`case`'s crash message is the walker's other caller.
+
+**The gates.** Eleven of eleven in 2,558 s, `fmt-fuzz` left out since no
+syntax moved. `run` is unchanged at 1,355 pass, 35 diverge and 162 skip, no
+golden moved, and `beam` adds the refused-build check to its build outputs.

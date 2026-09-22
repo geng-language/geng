@@ -450,7 +450,10 @@ entered by nothing. So `geng make` builds `prim-coverage` and it is run
 own copy under `.gren/` and runs that. Same bytes, same status, or it fails
 (`m2-beam.md` §BM22.5, §BM24.5, §BM25.3). The third way also pins what
 `geng run` prints: its compile is headless, so standard output is the
-program's and nothing else.
+program's and nothing else. Then the same project is built again with a type
+error in it, and the refusal must leave every file of the last good build and
+the escript byte for byte, with no `geng-build/` scratch (`m2-interop.md`
+§EI18.2).
 
 **And the emitted Erlang does what its Core types say.** Every emitted form
 carries a `-spec` derived from its Core type and every reached data type a
