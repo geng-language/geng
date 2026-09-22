@@ -1,0 +1,84 @@
+module Remote exposing
+    ( Note(..)
+    , tell
+    , watch
+    )
+
+{-| `Beam.Process` across two nodes: `send` to a pid on another node, and
+monitors of processes there, whose `Down`s cross the distribution link.
+-}
+
+import Beam.Process as Process exposing (Down, Pid, Reason(..))
+import Source exposing (Source)
+import Task exposing (Task)
+
+
+type Note
+    = Plain String
+    | Record { text : String, count : Int }
+
+
+tell : Pid -> Note -> Task Never {}
+tell pid note =
+    Process.send pid note
+
+
+{-| Watches every process into one source and answers each `Down` in the order
+it arrived, as which of the pids it names and why.
+-}
+watch : Array Pid -> Task Never (Array String)
+watch pids =
+    Task.bracket Source.new Source.close <| \downs ->
+        Task.sequence (Array.map (\pid -> Process.monitor pid downs) pids)
+            |> Task.andThen (\_ -> read pids (Array.length pids) downs [])
+
+
+read : Array Pid -> Int -> Source Down -> Array String -> Task Never (Array String)
+read pids remaining downs seen =
+    if remaining <= 0 then
+        Task.succeed seen
+
+    else
+        Source.next downs
+            |> Task.andThen
+                (\next ->
+                    when next is
+                        Just down ->
+                            read pids (remaining - 1) downs (Array.pushLast (line pids down) seen)
+
+                        Nothing ->
+                            Task.succeed seen
+                )
+
+
+line : Array Pid -> Down -> String
+line pids down =
+    let
+        which =
+            Array.findFirst (\pid -> pid == down.pid) pids
+                |> Maybe.map (\found -> String.fromInt found.index)
+                |> Maybe.withDefault "?"
+    in
+    which ++ ": " ++ describe down.reason
+
+
+describe : Reason -> String
+describe reason =
+    when reason is
+        Normal ->
+            "normal"
+
+        Shutdown ->
+            "shutdown"
+
+        Killed ->
+            "killed"
+
+        NoProcess ->
+            "no process"
+
+        NoConnection ->
+            "no connection"
+
+        Other written ->
+            "other: " ++ written

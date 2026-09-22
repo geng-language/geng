@@ -4893,7 +4893,9 @@ and the examples. Added 2026-09-13.
       *The `demonitor` property that `corpus/interop/process` does not hold
       was probed (§EI18.3): on one node the early answer cannot be told from
       the right one, in 3,000 adversarial rounds, so it is argued and not
-      held.*
+      held.* *Two nodes do not observe it either, since the watcher, the helper
+      and the source are always on the tree's node (§EI20); what two nodes
+      hold instead is the remote case, `corpus/interop/process-remote`.*
 - [x] **A refused `beam` build costs the last good one** (`m2-interop.md`
       §EI13). `Terminal.Beam.prepare` clears `<output>.ebin/`'s modules and
       makes `geng-build/` before the compiler runs, so a build refused for

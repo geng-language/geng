@@ -1468,3 +1468,41 @@ touched.
 **The gates.** Ten of ten in 2,471 s. `run` is unchanged at 1,355 pass, 35
 diverge and 162 skip, and no golden moved, `core`'s `Debug` included: its
 walker was reachable only from a REPL entry, so no program's Core had it.
+
+---
+
+## EI20 · `Beam.Process` across two nodes — **DONE, 2026-09-21**
+
+§EI18.3 found the `demonitor` property unobservable on one node, and Gilbert
+asked whether two nodes would observe it. They run on this host: two named
+nodes over the local `epmd`, the second a `peer`.
+
+**They do not observe it, and the reason is structural.** The watched
+process may be on the other node, but everything on `demonitor`'s path is on
+the node that runs the tree: `monitor` spawns the watcher there, `demonitor`'s
+helper is spawned there, and so is the `Source`. The kill the wait guards
+against never crosses a node. Measured anyway, with the watched processes on
+the peer: 2,000 rounds racing a remote exit against `demonitor` saw no `Down`
+after `demonitor` answered, with the right implementation or the broken one.
+§EI18.3's conclusion stands.
+
+**What two nodes do hold is the remote case**, which nothing had reached.
+`corpus/interop/process-remote`'s driver makes itself a distributed node,
+starting `epmd` if none is running, and starts a peer with the build on its
+code path:
+
+- `send` to a pid on the peer delivers `Plain "over the link"` and a record
+  in D367's shape.
+- three of the peer's processes watched into one source, ended one at a time
+  with `shutdown`, `normal` and `{custom, 1}`: each `Down` arrives with its
+  reason and a `pid` that `==` finds among the three.
+- a watched process whose node is stopped is `Down` with `NoConnection`, the
+  one `Reason` no case had produced.
+
+It passed as written on its first run, and again with `epmd` stopped
+beforehand and a `PATH` of `/usr/bin:/bin`. The driver leaves the `epmd` it
+started running, as `erl -sname` does.
+
+**The gates.** `beam` and `fmt`, the two that read `corpus/interop`, both
+pass: `beam` in 445 s with ten interop cases, `fmt` in 908 s. The compiler did
+not change, so the other eight were not rerun.
