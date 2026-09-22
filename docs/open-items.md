@@ -5150,6 +5150,26 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       *Decided 2026-09-22, D421 (§EI22.5): refuse only a variable only
       Erlang can supply; a builder's is believed, and a free failure or
       never-answered variable is a run-time boundary crash.*
+      *Surveyed 2026-09-22 (§EI22.6–§EI22.10, `bench/inbound`): a
+      Geng-written instance costs 5 to 60 times D401's `'$in$N'`; an
+      instance can instead be an identity row at its type, whose wrapper is
+      `'$in$N'` (about 20 ns more), and a constraint can sit on a Geng
+      function around a row answering a `Handle`, so no extern is
+      constrained. A `Dict` crossing costs its `Dict.set`s (513 µs a
+      thousand), not its checks. Two questions for Gilbert (§EI22.10):
+      where the constraint sits, and a `Dict` nested in a checked
+      structure.*
+- [ ] **A nested `Dict` built in Erlang** (`m2-interop.md` §EI22.9 (a)).
+      For a key type whose Erlang term order is Geng's `Ord` (`Int` and the
+      sized integers, `Char`, `String`, `Bool`), a generated normalizer can
+      sort and build the tree in Erlang: 230 µs a thousand entries against
+      about 500 through `Dict.set`. Not bought: 2.2 times on a crossing that
+      already costs its size. Revisit if a program's profile shows it.
+- [ ] **`Outbound`: a `Dict` inside a value at a type variable going out**
+      (§EI22.9). A `Dict` at a concrete type can go out as a map by a
+      generated walk (88 µs a thousand entries, no order needed); one inside
+      `Beam.Process.send`'s `msg` goes out as the tree. Waits for something
+      that sends a `Dict` to an Erlang process that reads it.
 - [x] **Geng's own sources outside `corpus/` are not all formatted**
       (§EI21.2). `geng fmt` rewrites `Geng.Beam.Emit`, `Geng.Beam.Erl` and
       `harness/wire-codec/Main.geng`, and no gate reads them. Found

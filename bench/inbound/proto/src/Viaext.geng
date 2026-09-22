@@ -1,0 +1,51 @@
+module Viaext exposing (Kind(..), Shape, checkedCall, viaExtern)
+
+{-| §EI22 probe: an `Inbound` instance that is a monomorphic identity extern,
+so D401's wrapper is the check, and a constrained Geng function over an
+extern that answers a `Handle`.
+-}
+
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Task exposing (Task)
+
+
+type Kind
+    = Circle Float
+    | Square { side : Float, label : String }
+
+
+type alias Shape =
+    { kind : Kind, tags : Array String }
+
+
+type Box
+    = Box Shape
+
+
+instance Inbound Box where
+    inbound w t =
+        believeShape w t |> Box
+
+
+@externPure(erlang, "viaext", "believe")
+believeShape : String -> Handle -> Shape
+
+
+viaExtern : Handle -> Shape
+viaExtern h =
+    when inbound "Viaext.viaExtern" h is
+        Box s ->
+            s
+
+
+{-| D416's call as D419 would write it: the extern answers what Erlang
+answered, believed, and the constraint is on the Geng function around it.
+-}
+checkedCall : Inbound reply => Handle -> Task String reply
+checkedCall server =
+    callExtern server |> Task.map (inbound "Viaext.checkedCall's reply")
+
+
+@extern(erlang, "viaext", "call")
+callExtern : Handle -> Task String Handle

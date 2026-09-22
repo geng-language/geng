@@ -1,0 +1,105 @@
+module Inbound exposing
+    ( Inbound
+    , Tagged(..)
+    , crash
+    , field
+    , tagged
+    )
+
+{-| `m2-interop.md` §EI22's prototype of D419's `Inbound` class: the
+instances a structural derivation would write, written by hand, so that
+their cost can be set against D401's generated `'$in$N'`.
+
+A scalar instance is an `erlang` row whose implementation answers the term
+unchanged, so D401's wrapper around the row is the check. A custom type's
+instance asks `tagged` what the term is and checks each field through the
+field's own instance. A record has no instance (§G38), so the bench writes
+its check as a function, which is what the lowering would build in place.
+-}
+
+import Dict exposing (Dict)
+import Extern exposing (Handle)
+
+
+class Inbound a where
+    inbound : String -> Handle -> a
+
+
+instance Inbound Int where
+    inbound w t =
+        int w t
+
+
+instance Inbound String where
+    inbound w t =
+        string w t
+
+
+instance Inbound a => Inbound (Maybe a) where
+    inbound w t =
+        when tagged t is
+            Bare "nothing" ->
+                Nothing
+
+            Tagged { tag = "just", fields = [ x ] } ->
+                Just (inbound w x)
+
+            _ ->
+                crash w t "Maybe, which is nothing or {just, _}"
+
+
+instance Inbound a => Inbound (Array a) where
+    inbound w t =
+        when elements t is
+            Just xs ->
+                Array.map (inbound w) xs
+
+            Nothing ->
+                crash w t "Array, which is a tuple"
+
+
+instance (Inbound k, Ord k, Inbound v) => Inbound (Dict k v) where
+    inbound w t =
+        when pairs t is
+            Just ps ->
+                Array.foldl (\p d -> Dict.set (inbound w p.key) (inbound w p.value) d) Dict.empty ps
+
+            Nothing ->
+                crash w t "Dict, which is a map"
+
+
+{-| What a term is, as far as a custom type's instance needs to know: an atom,
+a tuple whose first element is an atom, or anything else.
+-}
+type Tagged
+    = Bare String
+    | Tagged { tag : String, fields : Array Handle }
+    | Untagged
+
+
+@externPure(erlang, "geng_inproto", "id")
+int : String -> Handle -> Int
+
+
+@externPure(erlang, "geng_inproto", "id")
+string : String -> Handle -> String
+
+
+@externPure(erlang, "geng_inproto", "tagged")
+tagged : Handle -> Tagged
+
+
+@externPure(erlang, "geng_inproto", "elements")
+elements : Handle -> Maybe (Array Handle)
+
+
+@externPure(erlang, "geng_inproto", "pairs")
+pairs : Handle -> Maybe (Array { key : Handle, value : Handle })
+
+
+@externPure(erlang, "geng_inproto", "field")
+field : String -> String -> Handle -> Handle
+
+
+@externPure(erlang, "geng_inproto", "crash")
+crash : String -> Handle -> String -> a

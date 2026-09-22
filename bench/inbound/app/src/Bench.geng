@@ -1,0 +1,234 @@
+module Bench exposing
+    ( callMaybe
+    , d401ArrayInt
+    , d401ArrayMsg
+    , d401DictInt
+    , d401DictString
+    , d401Int
+    , d401MaybeInt
+    , d401Msg
+    , d401Shape
+    , d401State
+    , fillDict
+    , handle
+    , leanArrayInt
+    , leanArrayMsg
+    , leanDictInt
+    , leanDictString
+    , leanInt
+    , leanMaybeInt
+    , leanMsg
+    , leanState
+    , protoArrayInt
+    , protoArrayMsg
+    , protoDictInt
+    , protoDictString
+    , protoInt
+    , protoMaybeInt
+    , protoMsg
+    , protoState
+    , viaShape
+    )
+
+{-| `m2-interop.md` §EI22's measurement. Each `d401` root hands its term to
+an `erlang` extern that answers it unchanged, so what it costs is D401's
+generated `'$in$N'` at the declared type; each `proto` root checks the same
+term through the prototype `Inbound` class. `handle` is the root call alone.
+-}
+
+import Dict exposing (Dict)
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Lean exposing (Lean)
+import Shapes exposing (Msg, State)
+import Task exposing (Task)
+import Viaext
+
+
+{-| D401's check at a type with no `Inbound` instance of its own making: the
+instance's method is an identity `erlang` row at the type, so its wrapper is
+`'$in$N'` (`Viaext`).
+-}
+viaShape : Handle -> Viaext.Shape
+viaShape =
+    Viaext.viaExtern
+
+
+d401Shape : Handle -> Viaext.Shape
+d401Shape =
+    giveShape
+
+
+{-| D416's call as D419 would have it, at `Maybe Int`. -}
+callMaybe : Handle -> Task String (Maybe Int)
+callMaybe =
+    Viaext.checkedCall
+
+
+{-| A `Dict Int Int` of `n` entries, at the driver's keys, built by `Dict.set`
+alone: what the `Dict` instances spend that is not checking.
+-}
+fillDict : Int -> Dict Int Int
+fillDict n =
+    Array.foldl (\i d -> Dict.set (modBy 100003 (i * 7919)) i d) Dict.empty (Array.range 1 n)
+
+
+handle : Handle -> Handle
+handle h =
+    h
+
+
+d401Int : Handle -> Int
+d401Int =
+    giveInt
+
+
+protoInt : Handle -> Int
+protoInt =
+    inbound "Bench.protoInt"
+
+
+d401MaybeInt : Handle -> Maybe Int
+d401MaybeInt =
+    giveMaybeInt
+
+
+protoMaybeInt : Handle -> Maybe Int
+protoMaybeInt =
+    inbound "Bench.protoMaybeInt"
+
+
+d401State : Handle -> State
+d401State =
+    giveState
+
+
+protoState : Handle -> State
+protoState =
+    Shapes.state "Bench.protoState"
+
+
+d401Msg : Handle -> Msg
+d401Msg =
+    giveMsg
+
+
+protoMsg : Handle -> Msg
+protoMsg =
+    inbound "Bench.protoMsg"
+
+
+d401ArrayInt : Handle -> Array Int
+d401ArrayInt =
+    giveArrayInt
+
+
+protoArrayInt : Handle -> Array Int
+protoArrayInt =
+    inbound "Bench.protoArrayInt"
+
+
+d401ArrayMsg : Handle -> Array Msg
+d401ArrayMsg =
+    giveArrayMsg
+
+
+protoArrayMsg : Handle -> Array Msg
+protoArrayMsg =
+    inbound "Bench.protoArrayMsg"
+
+
+d401DictString : Handle -> Dict String Int
+d401DictString =
+    giveDictString
+
+
+protoDictString : Handle -> Dict String Int
+protoDictString =
+    inbound "Bench.protoDictString"
+
+
+d401DictInt : Handle -> Dict Int Int
+d401DictInt =
+    giveDictInt
+
+
+protoDictInt : Handle -> Dict Int Int
+protoDictInt =
+    inbound "Bench.protoDictInt"
+
+
+leanInt : Handle -> Int
+leanInt =
+    lean "Bench.leanInt"
+
+
+leanMaybeInt : Handle -> Maybe Int
+leanMaybeInt =
+    lean "Bench.leanMaybeInt"
+
+
+leanState : Handle -> State
+leanState =
+    Shapes.leanState "Bench.leanState"
+
+
+leanMsg : Handle -> Msg
+leanMsg =
+    lean "Bench.leanMsg"
+
+
+leanArrayInt : Handle -> Array Int
+leanArrayInt =
+    lean "Bench.leanArrayInt"
+
+
+leanArrayMsg : Handle -> Array Msg
+leanArrayMsg =
+    lean "Bench.leanArrayMsg"
+
+
+leanDictString : Handle -> Dict String Int
+leanDictString =
+    lean "Bench.leanDictString"
+
+
+leanDictInt : Handle -> Dict Int Int
+leanDictInt =
+    lean "Bench.leanDictInt"
+
+
+@externPure(erlang, "bench_give", "give")
+giveInt : Handle -> Int
+
+
+@externPure(erlang, "bench_give", "give")
+giveMaybeInt : Handle -> Maybe Int
+
+
+@externPure(erlang, "bench_give", "give")
+giveState : Handle -> State
+
+
+@externPure(erlang, "bench_give", "give")
+giveMsg : Handle -> Msg
+
+
+@externPure(erlang, "bench_give", "give")
+giveArrayInt : Handle -> Array Int
+
+
+@externPure(erlang, "bench_give", "give")
+giveArrayMsg : Handle -> Array Msg
+
+
+@externPure(erlang, "bench_give", "give")
+giveDictString : Handle -> Dict String Int
+
+
+@externPure(erlang, "bench_give", "give")
+giveDictInt : Handle -> Dict Int Int
+
+
+@externPure(erlang, "bench_give", "give")
+giveShape : Handle -> Viaext.Shape

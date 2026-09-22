@@ -1,0 +1,90 @@
+module Lean exposing
+    ( Lean
+    , arg
+    , crash
+    , ctorOf
+    , field
+    )
+
+{-| `Inbound` again over leaner leaves (`m2-interop.md` §EI22): a custom
+type's instance asks `ctorOf` for the tag and `arg` for each field, so no
+row answers a structure D401's wrapper has to walk. What this costs against
+`Inbound` is what the leaves cost; what it costs against `'$in$N'` is what a
+Geng-written instance costs at best.
+-}
+
+import Dict exposing (Dict)
+import Extern exposing (Handle)
+
+
+class Lean a where
+    lean : String -> Handle -> a
+
+
+instance Lean Int where
+    lean w t =
+        int w t
+
+
+instance Lean String where
+    lean w t =
+        string w t
+
+
+instance Lean a => Lean (Maybe a) where
+    lean w t =
+        when ctorOf t is
+            "nothing" ->
+                Nothing
+
+            "just" ->
+                Just (lean w (arg 1 t))
+
+            _ ->
+                crash w t "Maybe, which is nothing or {just, _}"
+
+
+instance Lean a => Lean (Array a) where
+    lean w t =
+        Array.map (lean w) (elements w t)
+
+
+instance (Lean k, Ord k, Lean v) => Lean (Dict k v) where
+    lean w t =
+        Array.foldl (\p d -> Dict.set (lean w (arg 0 p)) (lean w (arg 1 p)) d) Dict.empty (pairs w t)
+
+
+@externPure(erlang, "geng_inlean", "id")
+int : String -> Handle -> Int
+
+
+@externPure(erlang, "geng_inlean", "id")
+string : String -> Handle -> String
+
+
+{-| The atom a term is, or the atom its first element is; otherwise `""`. -}
+@externPure(erlang, "geng_inlean", "ctor_of")
+ctorOf : Handle -> String
+
+
+{-| A tuple's element, counting its tag as 0. -}
+@externPure(erlang, "geng_inlean", "arg")
+arg : Int -> Handle -> Handle
+
+
+{-| A tuple's elements, believed, or a boundary crash. -}
+@externPure(erlang, "geng_inlean", "elements")
+elements : String -> Handle -> Array Handle
+
+
+{-| A map's entries as `{Key, Value}` tuples, or a boundary crash. -}
+@externPure(erlang, "geng_inlean", "pairs")
+pairs : String -> Handle -> Array Handle
+
+
+@externPure(erlang, "geng_inlean", "field")
+field : String -> String -> Handle -> Handle
+
+
+@externPure(erlang, "geng_inlean", "crash")
+crash : String -> Handle -> String -> a

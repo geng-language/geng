@@ -1829,7 +1829,7 @@ and `beam` is the one gate rerun.
 
 ---
 
-## EI22 · D419 and D420: the survey — **started 2026-09-22, nothing measured yet**
+## EI22 · D419 and D420: the survey — **measured 2026-09-22 (§EI22.6–§EI22.9); two questions for Gilbert (§EI22.10)**
 
 D419 and D420 are both about how a value Erlang hands in becomes a Geng value,
 and they meet at one question: where the code that checks and builds it
@@ -1956,3 +1956,213 @@ position where Erlang hands Geng a value is one of three things:
 By the census (§EI22.4), all 33 of today's rows are the first or second kind
 and build as they are. The second kind's run-time check is new for all 31 of
 those rows, and its cost is measured with the survey's first question.
+
+### EI22.6 · The prototype, and what it measures
+
+`bench/inbound/` (`run.sh` rebuilds it and reruns everything below) is a
+first-party package, `github.com/geng-language/inbound-proto`, since only a
+first-party package may declare a class. It declares `class Inbound a where
+inbound : String -> Handle -> a`, the `Where` and the term, with the instances
+§EI22.2's second way would derive written out by hand. An application,
+`Bench`, is built as a library and timed from `driver.erl`. Each measurement
+is the best of five rounds, each round in a fresh process, with the root call
+alone (9 ns) taken off. It was measured on OTP 27.3.4.17 with 16 schedulers,
+the fork at `77f882a1` and `core` at `f7911e9`.
+
+Three ways of checking the same term are timed:
+
+- **d401**: an `erlang` row that answers its argument unchanged, declared at
+  the type, so the cost is D401's generated `'$in$N'`.
+- **proto**: the `Inbound` class. A scalar instance is an identity row at
+  `Int` or `String`, so D401's wrapper is its check. A custom type's instance
+  asks a row, `tagged`, what the term is (`Bare "nothing"`, `Tagged { tag =
+  "just", fields = [ x ] }`) and checks each field through the field's own
+  instance. `Array` maps the element's instance over the tuple. `Dict` folds
+  `Dict.set` over the map's entries under `Ord k`. The record `State` has no
+  instance, since a record cannot have one (§G38), so its check is a function
+  of the kind the lowering would build.
+- **lean**: the same instances over leaner leaves. `ctorOf` answers only the
+  tag and `arg` one field, so no row answers a structure that D401's wrapper
+  then has to walk.
+
+**The specializer does what §EI22.1 needed.** Every instance comes out as a
+direct function per type (`'$i$Inbound$Maybe$inbound$s0'`, which calls
+`'$i$Inbound$Int$inbound'`), with no witness record left at run time. One
+thing the specializer does not do: an instance written point-free (`inbound =
+int`) emits as a curried `fun`, applied one argument at a time. The timings
+below have every instance eta-expanded, as a derived one would be.
+
+### EI22.7 · A Geng-written instance costs 5 to 60 times `'$in$N'`
+
+| type | d401 | proto | lean | proto / d401 | lean / d401 |
+|---|---:|---:|---:|---:|---:|
+| `Int` | 0.0 ns | 2.6 ns | 2.6 ns | — | — |
+| `Maybe Int` | 1.8 ns | 78 ns | 42 ns | 43 | 23 |
+| `State` (`{ count : Int, log : Array String }`, 2 strings) | 55 ns | 289 ns | 334 ns | 5.3 | 6.1 |
+| `Msg` (`Named { label, by }`) | 19 ns | 212 ns | 172 ns | 11 | 8.9 |
+| `Array Int`, 1,000 | 13.1 µs | 69 µs | 74 µs | 5.3 | 5.7 |
+| `Array Msg`, 1,000 | 20.7 µs | 196 µs | 168 µs | 9.5 | 8.1 |
+| `Dict String Int`, 1,000 | 36 µs\* | 780 µs | 647 µs | — | — |
+| `Dict Int Int`, 1,000 | 37 µs\* | 545 µs | 459 µs | — | — |
+
+\* d401's `Dict` column is today's check, a walk over a red-black tree handed
+in whole, which is a different job from D420's (building the tree from a map)
+and is not a baseline for it.
+
+The table is the third of three runs. The other two agree with it within 20%
+on every row but `Dict String Int`'s proto, which read 775 and 1,003 µs. The
+ratios for `Maybe Int` move most (43 to 62), since their denominator is 1 or 2
+ns.
+
+**The leaves are not where the cost is.** The lean leaves halve `Maybe Int`,
+the one type whose check is nearly all leaf, and change the rest by 20% at
+most, in both directions. What a Geng-written instance pays is its structure.
+At every level of the value it makes a call to a row, and then D401's wrapper
+checks what the row answered. On top of that come Geng's own case analysis
+and, for an `Array`, a partially applied instance in `Array.map`. `'$in$N'`
+is a single Erlang `case` per level with the scalar checks inline. So §EI22.2's
+second way, applied to every type, would make every checked boundary crossing
+5 to 60 times dearer than it is today.
+
+**A `Dict` crossing costs its rebuild, not its check.** `fillDict`, 1,000
+`Dict.set`s into an empty `Dict Int Int` with nothing checked, takes 513 µs.
+The lean instance's whole crossing takes 459 µs, and the proto's 545 µs, so
+the checks are in the noise of the build. Building the same tree in Erlang
+(`map_tree` in `driver.erl`: check each entry, `lists:sort`, and build a
+balanced tree) takes 230 µs. That is 2.2 times faster, but it is correct only
+where Erlang's term order is Geng's `Ord` (§EI22.9). Only the entries of that
+tree were compared against Geng's, not its colours against `Dict`'s
+invariant.
+
+**D421's second kind costs nothing measurable.** The check would hand an
+implementation `fun(X) -> geng_in:crash(...) end` in place of `Fail`, or in
+place of `Succeed` for a row that never answers. That `fun` has no free
+variables, so the compiler makes it a literal. Ten million calls of a start
+function handed one took 8.87 ns each, against 8.70 ns with the continuation
+itself.
+
+### EI22.8 · An instance can be D401's row, and a constraint needs no extern to carry it
+
+Two probes, both in `bench/inbound` (`proto/src/Viaext.geng`), answer §EI22.3's
+second and third questions differently from how §EI22.1 and §EI22.2 framed
+them.
+
+**An extern cannot be constrained, and does not need to be.** `checked :
+Inbound a => Handle -> a` under `@externPure` is a parse error (*UNEXPECTED
+SYMBOL … I was not expecting to see a => here*), and the parser says why:
+*an extern is never constrained, since there is no witness a host function
+could be handed* (`Parse.Declaration.externDecl`). D419 does not need that to
+change. The constraint can sit on a Geng function around a row that answers a
+`Handle`:
+
+```geng
+checkedCall : Inbound reply => Handle -> Task String reply
+checkedCall server =
+    callExtern server |> Task.map (inbound "Viaext.checkedCall's reply")
+
+@extern(erlang, "viaext", "call")
+callExtern : Handle -> Task String Handle
+```
+
+It specializes to `'checkedCall$s0'` with the `Maybe Int` instance applied in
+Geng. From Erlang, `{just, 5}` comes back as `{ok, {just, 5}}`, and `{just,
+<<"5">>}` as `{geng_boundary, …, <<"5">>, <<"Int">>}`. So the witness is
+neither an extra argument to the implementation nor something the emitted
+wrapper applies. It is Geng code applying a class method, the way
+`Json.Decode` applies a decoder. The row's own variable is then a `Handle`,
+and D421's third kind is refused with a message that can name this shape.
+
+**An `Inbound` instance can be D401's check.** `Viaext`'s instance for a
+type holding the record `Shape` is an identity row declared at `Shape`:
+
+```geng
+instance Inbound Box where
+    inbound w t =
+        believeShape w t |> Box
+
+@externPure(erlang, "viaext", "believe")
+believeShape : String -> Handle -> Shape
+```
+
+Its emitted body is `'$in$0'(…, viaext:believe(W, T))`. That is the
+generator D401 already has, reached through a witness, and it costs 105 ns
+against 86 ns for the same `Shape` through a plain row. The 19 ns is the call
+through the instance and the `Box`. A bad field is refused by `'$in$2'` as
+usual. The one flaw is that the crash names the row, *the extern
+Viaext.believeShape's result*, and not the caller's `Where`, since D401's
+wrapper labels a row by its own name.
+
+**So the two mechanisms are one** (question 2). If the compiler derives
+`Inbound T` for a type as an identity row at `T`, its check is `'$in$N'`,
+and a monomorphic row and a generic call are checked by the same generated
+function. No new kind of global is needed, and nothing emitted names a Geng
+value. What deriving that needs from the compiler is a derived instance whose
+method is an extern body. `Canonicalize.Derive` writes Geng bodies today.
+
+### EI22.9 · Where the two meet: a `Dict` inside a structure
+
+D420 in. §EI22.8's shape works for every type whose check `'$in$N'` can
+generate. A `Dict` is not one of them once it arrives as a map, since
+building it needs `Ord k`. `Dict`'s own instance can be written in Geng, in
+`core`:
+
+```geng
+instance (Inbound k, Ord k, Inbound v) => Inbound (Dict k v) where
+```
+
+That instance covers a `Dict` handed in directly, at a variable (a call whose
+reply is a `Dict`). It does not cover a `Dict` nested in a record or a
+constructor field that a generated `'$in$N'` is walking, because generated
+Erlang may not call a Geng value. Two ways through:
+
+- **(a) The generator builds the tree in Erlang**, as `map_tree` does, for a
+  key type whose Erlang term order is Geng's `Ord`: `Int` and the sized
+  integers, `Char`, `String` (`str_cmp` is `memcmp`, Erlang's binary order) and
+  `Bool` (`false < true` both ways). It excludes `Float`, whose NaN and
+  infinities are atoms that sort after every float (A1), and every custom
+  type, record and `Array`, which Erlang orders by size or tag first. A nested
+  `Dict` with any other key type is refused at build time, by name. This is
+  2.2 times faster than (b) (230 against about 500 µs a thousand entries).
+  The cost is that a generic call's reply accepts a `Dict (Maybe Int) v` that
+  a monomorphic row refuses.
+- **(b) The generated function is handed the instance.** A derived row for a
+  type that holds a `Dict` takes the `Dict`'s `inbound` as an argument, and
+  `'$in$N'` calls it where the `Dict` is. That is a function argument the
+  wrapper passes out and whose result it checks. Every key type is then
+  accepted the same way on both paths, at `Dict.set`'s cost. It needs the
+  generator to take parameters, and the derived row to be written with them.
+
+D420 out needs no class. A `Dict` going out to Erlang has a tree whose shape
+`core` declares, and turning it into a map needs no order: `tree_map` in
+`driver.erl` takes 88 µs for 1,000 entries. The backend can generate that
+where it generates the outbound wrappers now (`Emit.outbound`), for a
+concrete type. What stays open is a `Dict` inside a value at a type variable
+going out, `Beam.Process.send`'s `msg`. It goes out as the tree, as it does
+today, unless an `Outbound` constraint is added. That is question 4, and it is
+Gilbert's.
+
+### EI22.10 · For Gilbert
+
+Two decisions, each with a leaning.
+
+1. *Where D419's constraint sits, and what an instance is.* **Leaning:** an
+   `erlang` row is never constrained. A row whose value only Erlang can
+   supply answers a `Handle`, and the `Inbound` constraint goes on the Geng
+   function around it (§EI22.8), and D421's refusal says so. The compiler
+   derives `Inbound` for every type as an identity row at the type, so the
+   check is D401's `'$in$N'`, one generator for both paths, at about 20 ns
+   over D401 per crossing. The alternative, instances derived as Geng code
+   (§EI22.2's second way), costs 5 to 60 times as much (§EI22.7) and buys
+   nothing the row does not. The crash's `Where` should be the caller's,
+   which the derived row's wrapper can take from its first argument.
+2. *A `Dict` or `Set` nested in a checked structure* (§EI22.9). **Leaning:**
+   (b). One rule for every key type, the same on a monomorphic row and a
+   generic call, and `Dict`'s instance written once in `core`. The cost is
+   `Dict.set`'s, which D420 already accepted as *O(n log n)*. (a)'s 2.2 times
+   is the kind of saving the register should record against a measurement
+   and not buy now. Both it and `Outbound` for a `Dict` at a type variable
+   going out (question 4) are in `open-items.md`, the second to wait until
+   something sends a `Dict` to an Erlang process that reads it.
+
+Nothing was built. The prototype is a bench, not a design, and `core` has no
+`Inbound` class yet.

@@ -1,0 +1,81 @@
+module Shapes exposing
+    ( Msg(..)
+    , State
+    , leanState
+    , state
+    )
+
+{-| `corpus/interop/normalize`'s two program types, with the `Inbound`
+instance a structural derivation would write for `Msg`, and the check the
+lowering would build in place for the record `State`.
+-}
+
+import Extern exposing (Handle)
+import Inbound exposing (Inbound, Tagged(..), crash, field, tagged)
+import Lean exposing (Lean)
+
+
+type Msg
+    = Add Int
+    | Reset
+    | Named { label : String, by : Int }
+
+
+type alias State =
+    { count : Int, log : Array String }
+
+
+instance Inbound Msg where
+    inbound w t =
+        when tagged t is
+            Tagged { tag = "add", fields = [ x ] } ->
+                Add (inbound w x)
+
+            Bare "reset" ->
+                Reset
+
+            Tagged { tag = "named", fields = [ r ] } ->
+                Named
+                    { label = inbound w (field w "label" r)
+                    , by = inbound w (field w "by" r)
+                    }
+
+            _ ->
+                crash w t "Msg, which is {add, _} or reset or {named, _}"
+
+
+state : String -> Handle -> State
+state w t =
+    { count = inbound w (field w "count" t)
+    , log = inbound w (field w "log" t)
+    }
+
+
+instance Lean Msg where
+    lean w t =
+        when Lean.ctorOf t is
+            "add" ->
+                Add (lean w (Lean.arg 1 t))
+
+            "reset" ->
+                Reset
+
+            "named" ->
+                let
+                    r =
+                        Lean.arg 1 t
+                in
+                Named
+                    { label = lean w (Lean.field w "label" r)
+                    , by = lean w (Lean.field w "by" r)
+                    }
+
+            _ ->
+                Lean.crash w t "Msg, which is {add, _} or reset or {named, _}"
+
+
+leanState : String -> Handle -> State
+leanState w t =
+    { count = lean w (Lean.field w "count" t)
+    , log = lean w (Lean.field w "log" t)
+    }
