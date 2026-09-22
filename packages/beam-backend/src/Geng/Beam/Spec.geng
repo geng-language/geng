@@ -324,7 +324,21 @@ is C3's curried chain of `fun/1`s and for anything else is the value itself.
 -}
 value : Table -> Core.Type -> String
 value theTable type_ =
-    "() -> " ++ render theTable Set.empty type_
+    "() -> " ++ witnessed theTable type_
+
+
+{-| A binding's type as its value: a constrained one that the specializer left
+generic (D356, or `GENG_CORE_PASSES=none`) takes a witness per constraint
+first, and a witness is a record, so a map (R1, `m2-interop.md` §EI23).
+-}
+witnessed : Table -> Core.Type -> String
+witnessed theTable type_ =
+    when type_ is
+        Core.TForall f ->
+            Array.foldr (\_ acc -> "fun((map()) -> " ++ acc ++ ")") (render theTable Set.empty f.body) f.constraints
+
+        _ ->
+            render theTable Set.empty type_
 
 
 -- A TYPE

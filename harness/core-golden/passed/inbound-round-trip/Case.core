@@ -1,0 +1,646 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Shape
+  | 0 Case.Circle Basics.Float
+  | 1 Case.Square { label : String.String, side : Basics.Float }
+  | 2 Case.Dot
+
+
+derived instance Basics.Eq Case.Shape
+  eq =
+    Case.$i$Eq$Shape$eq
+
+derived instance Basics.Ord Case.Shape
+  compare =
+    Case.$i$Ord$Shape$compare
+
+derived instance Inspect.Inspect Case.Shape
+  inspect =
+    Case.$i$Inspect$Shape$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Shape$inspectAnnotation
+
+
+extern pure out : (a -> Extern.Handle)
+  js "Terms" "out"
+  erlang "inbound_terms" "out"
+
+
+$i$Eq$Shape$eq : (Case.Shape, Case.Shape -> Basics.Bool)
+$i$Eq$Shape$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Circle#0 _) ->
+        case
+          $0
+        of
+          (Case.Circle#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Circle#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Circle#0 $r0) ->
+                    app
+                      Basics.$i$Eq$Float$eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.Square#1 _) ->
+        case
+          $0
+        of
+          (Case.Square#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Square#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Square#1 $r0) ->
+                    let
+                      $m0 =
+                        app
+                          String.$i$Eq$String$eq
+                          access .label
+                            $l0
+                          access .label
+                            $r0
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            Basics.$i$Eq$Float$eq
+                            access .side
+                              $l0
+                            access .side
+                              $r0
+                        Basics.False#1 ->
+                          Basics.False#1
+
+
+              _ ->
+                Basics.False#1
+
+
+      Case.Dot#2 ->
+        case
+          $1
+        of
+          Case.Dot#2 ->
+            Basics.True#0
+          _ ->
+            Basics.False#1
+
+
+
+$i$Eq$Shape : { eq : (Case.Shape, Case.Shape -> Basics.Bool) }
+$i$Eq$Shape =
+  record
+    .eq =
+      Case.$i$Eq$Shape$eq
+
+$i$Inspect$Shape$inspect : (Case.Shape -> String.String)
+$i$Inspect$Shape$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Circle#0 _) ->
+        case
+          $0
+        of
+          (Case.Circle#0 $c0) ->
+            app
+              Inspect.ctor
+              "Circle"
+              array
+                app
+                  Inspect.arg
+                  app
+                    Inspect.$i$Inspect$Float$inspect
+                    $c0
+
+      (Case.Square#1 _) ->
+        case
+          $0
+        of
+          (Case.Square#1 $c0) ->
+            app
+              Inspect.ctor
+              "Square"
+              array
+                app
+                  Inspect.arg
+                  app
+                    Inspect.record
+                    array
+                      record
+                        .name =
+                          "label"
+                        .value =
+                          app
+                            Inspect.$i$Inspect$String$inspect
+                            access .label
+                              $c0
+                      record
+                        .name =
+                          "side"
+                        .value =
+                          app
+                            Inspect.$i$Inspect$Float$inspect
+                            access .side
+                              $c0
+
+      Case.Dot#2 ->
+        app
+          Inspect.ctor
+          "Dot"
+          array
+
+
+$i$Inspect$Shape$inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String)
+$i$Inspect$Shape$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Shape : { inspect : (Case.Shape -> String.String), inspectAnnotation : (Inspect.Proxy Case.Shape -> Maybe.Maybe String.String) }
+$i$Inspect$Shape =
+  record
+    .inspect =
+      Case.$i$Inspect$Shape$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Shape$inspectAnnotation
+
+$i$Ord$Shape$compare : (Case.Shape, Case.Shape -> Basics.Order)
+$i$Ord$Shape$compare =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Circle#0 _) ->
+        case
+          $0
+        of
+          (Case.Circle#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Circle#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Circle#0 $r0) ->
+                    app
+                      Basics.$i$Ord$Float$compare
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.LT#0
+
+
+      (Case.Square#1 _) ->
+        case
+          $0
+        of
+          (Case.Square#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Square#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Square#1 $r0) ->
+                    let
+                      $m0 =
+                        app
+                          String.$i$Ord$String$compare
+                          access .label
+                            $l0
+                          access .label
+                            $r0
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.EQ#1 ->
+                          app
+                            Basics.$i$Ord$Float$compare
+                            access .side
+                              $l0
+                            access .side
+                              $r0
+                        _ ->
+                          case
+                            $m0
+                          of
+                            $o ->
+                              $o
+
+
+
+              (Case.Circle#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Circle#0 $_0) ->
+                    Basics.GT#2
+
+              _ ->
+                Basics.LT#0
+
+
+      Case.Dot#2 ->
+        case
+          $1
+        of
+          Case.Dot#2 ->
+            Basics.EQ#1
+          (Case.Circle#0 _) ->
+            case
+              $1
+            of
+              (Case.Circle#0 $_0) ->
+                Basics.GT#2
+
+          (Case.Square#1 _) ->
+            case
+              $1
+            of
+              (Case.Square#1 $_0) ->
+                Basics.GT#2
+
+
+
+
+$i$Ord$Shape : { compare : (Case.Shape, Case.Shape -> Basics.Order) }
+$i$Ord$Shape =
+  record
+    .compare =
+      Case.$i$Ord$Shape$compare
+
+maybeOf : forall a. (Inbound.Inbound a) => (Extern.Handle -> Maybe.Maybe a)
+maybeOf =
+  \wit $w2 ->
+    app
+      access .inbound
+        record
+          .inbound =
+            app
+              Inbound.check
+              access .inbound
+                $w2
+      "Case.maybeOf"
+
+maybeOf$s0 : (Extern.Handle -> Maybe.Maybe Basics.Int)
+maybeOf$s0 =
+  app
+    access .inbound
+      record
+        .inbound =
+          app
+            Inbound.check
+            access .inbound
+              record
+                .inbound =
+                  Inbound.check
+    "Case.maybeOf"
+
+maybeOf$s1 : (Extern.Handle -> Maybe.Maybe { x : Basics.Int, y : Basics.Int })
+maybeOf$s1 =
+  app
+    access .inbound
+      record
+        .inbound =
+          app
+            Inbound.check
+            access .inbound
+              record
+                .inbound =
+                  Inbound.check
+    "Case.maybeOf"
+
+pairOf : forall a. (Inbound.Inbound a) => (Extern.Handle -> { first : a, rest : Array.Array a })
+pairOf =
+  \wit $w0 ->
+    app
+      access .inbound
+        record
+          .inbound =
+            app
+              Inbound.check
+              access .inbound
+                $w0
+      "Case.pairOf"
+
+pairOf$s0 : (Extern.Handle -> { first : Maybe.Maybe Basics.Int, rest : Array.Array (Maybe.Maybe Basics.Int) })
+pairOf$s0 =
+  app
+    access .inbound
+      record
+        .inbound =
+          app
+            Inbound.check
+            access .inbound
+              record
+                .inbound =
+                  app
+                    Inbound.check
+                    access .inbound
+                      record
+                        .inbound =
+                          Inbound.check
+    "Case.pairOf"
+
+pairOf$s1 : (Extern.Handle -> { first : String.String, rest : Array.Array String.String })
+pairOf$s1 =
+  app
+    access .inbound
+      record
+        .inbound =
+          app
+            Inbound.check
+            access .inbound
+              record
+                .inbound =
+                  Inbound.check
+    "Case.pairOf"
+
+pairOfMaybes : forall a. (Inbound.Inbound a) => (Extern.Handle -> { first : Maybe.Maybe a, rest : Array.Array (Maybe.Maybe a) })
+pairOfMaybes =
+  \wit $w1 ->
+    witapp
+      Case.pairOf
+      record
+        .inbound =
+          app
+            Inbound.check
+            access .inbound
+              $w1
+
+pairOfMaybes$s0 : (Extern.Handle -> { first : Maybe.Maybe Basics.Int, rest : Array.Array (Maybe.Maybe Basics.Int) })
+pairOfMaybes$s0 =
+  Case.pairOf$s0
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    int =
+      app
+        access .inbound
+          record
+            .inbound =
+              Inbound.check
+        "Case.int"
+        app
+          Case.out
+          7i32
+  in
+    let
+      maybeInt =
+        app
+          Case.maybeOf$s0
+          app
+            Case.out
+            Maybe.Just#0
+              5i32
+    in
+      let
+        maybePoint =
+          app
+            Case.maybeOf$s1
+            app
+              Case.out
+              Maybe.Nothing#1
+      in
+        let
+          maybes =
+            app
+              Case.pairOfMaybes$s0
+              app
+                Case.out
+                record
+                  .first =
+                    Maybe.Just#0
+                      1i32
+                  .rest =
+                    array
+                      Maybe.Nothing#1
+                      Maybe.Just#0
+                        3i32
+        in
+          let
+            pair =
+              app
+                Case.pairOf$s1
+                app
+                  Case.out
+                  record
+                    .first =
+                      "a"
+                    .rest =
+                      array
+                        "b"
+                        "c"
+          in
+            let
+              point =
+                app
+                  access .inbound
+                    record
+                      .inbound =
+                        Inbound.check
+                  "Case.point"
+                  app
+                    Case.out
+                    record
+                      .x =
+                        1i32
+                      .y =
+                        2i32
+            in
+              let
+                shapes =
+                  app
+                    access .inbound
+                      record
+                        .inbound =
+                          Inbound.check
+                    "Case.shapes"
+                    app
+                      Case.out
+                      array
+                        Case.Circle#0
+                          1.5f64
+                        Case.Square#1
+                          record
+                            .label =
+                              "s"
+                            .side =
+                              2.0f64
+                        Case.Dot#2
+              in
+                let
+                  text =
+                    app
+                      access .inbound
+                        record
+                          .inbound =
+                            Inbound.check
+                      "Case.text"
+                      app
+                        Case.out
+                        "héllo"
+                in
+                  array
+                    record
+                      .name =
+                        "Int"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Int$inspect
+                          int
+                    record
+                      .name =
+                        "String"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$String$inspect
+                          text
+                    record
+                      .name =
+                        "Point"
+                      .value =
+                        app
+                          access .inspect
+                            record
+                              .inspect =
+                                \$el ->
+                                  app
+                                    Inspect.record
+                                    array
+                                      record
+                                        .name =
+                                          "x"
+                                        .value =
+                                          app
+                                            Inspect.$i$Inspect$Int$inspect
+                                            access .x
+                                              $el
+                                      record
+                                        .name =
+                                          "y"
+                                        .value =
+                                          app
+                                            Inspect.$i$Inspect$Int$inspect
+                                            access .y
+                                              $el
+                              .inspectAnnotation =
+                                \$el ->
+                                  Inspect.none
+                          point
+                    record
+                      .name =
+                        "Array Shape"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Array$inspect$s0
+                          shapes
+                    record
+                      .name =
+                        "maybeOf at Int"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s0
+                          maybeInt
+                    record
+                      .name =
+                        "maybeOf at Point"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$Maybe$inspect$s2
+                          maybePoint
+                    record
+                      .name =
+                        "pairOf at String"
+                      .value =
+                        app
+                          access .inspect
+                            record
+                              .inspect =
+                                \$el ->
+                                  app
+                                    Inspect.record
+                                    array
+                                      record
+                                        .name =
+                                          "first"
+                                        .value =
+                                          app
+                                            Inspect.$i$Inspect$String$inspect
+                                            access .first
+                                              $el
+                                      record
+                                        .name =
+                                          "rest"
+                                        .value =
+                                          app
+                                            Inspect.$i$Inspect$Array$inspect$s4
+                                            access .rest
+                                              $el
+                              .inspectAnnotation =
+                                \$el ->
+                                  Inspect.none
+                          pair
+                    record
+                      .name =
+                        "pairOfMaybes at Int"
+                      .value =
+                        app
+                          access .inspect
+                            record
+                              .inspect =
+                                \$el ->
+                                  app
+                                    Inspect.record
+                                    array
+                                      record
+                                        .name =
+                                          "first"
+                                        .value =
+                                          app
+                                            Inspect.$i$Inspect$Maybe$inspect$s0
+                                            access .first
+                                              $el
+                                      record
+                                        .name =
+                                          "rest"
+                                        .value =
+                                          app
+                                            Inspect.$i$Inspect$Array$inspect$s3
+                                            access .rest
+                                              $el
+                              .inspectAnnotation =
+                                \$el ->
+                                  Inspect.none
+                          maybes
+

@@ -308,6 +308,7 @@ type alias Ctx =
     , specs : Spec.Table
     , types : Inbound.Types
     , checked : Set Link.Key
+    , checks : Dict String Inbound.Check
     }
 
 
@@ -382,6 +383,7 @@ context program =
             |> Array.keepIf (\r -> not (isMainRoot program r))
             |> Array.map Link.key
             |> Set.fromArray
+    , checks = Dict.empty
     }
 
 
@@ -543,6 +545,9 @@ module_ ctx program home =
         externs =
             program.externs
                 |> Array.keepIf (\e -> Erl.moduleAtom e.home == name)
+                -- Every reference to `Inbound.check` is the check made at its
+                -- type, so nothing calls the row and it is not written (§EI23).
+                |> Array.keepIf (\e -> not (Inbound.isCheck { home = e.home, name = e.extern.binder.name }))
                 |> Array.map
                     (\e ->
                         { name = e.extern.binder.name
@@ -624,51 +629,255 @@ type Item
 one Erlang calls (D401).
 -}
 forms : Ctx -> Core.ModuleName -> (Int -> String) -> Item -> Inbound.State -> Result String { fns : Array Fn, state : Inbound.State }
-forms ctx home at item state =
+forms ctx0 home at item state0 =
     when item is
         ABinding bind ->
-            let
-                k =
-                    Link.key { home = home, name = bind.binder.name }
-
-                arity =
-                    when bind.value.node is
-                        Core.ELam l ->
-                            Array.length l.binders
-
-                        _ ->
-                            0
-            in
-            if Set.member k ctx.checked then
-                definition ctx home at { bind | binder = { name = rawName bind.binder.name, type_ = bind.binder.type_, span = bind.binder.span } }
-                    |> Result.andThen
-                        (\raw ->
-                            rootEntry ctx home at bind.binder.name bind.binder.type_ arity state
-                                |> Result.map (\entry -> { fns = raw ++ entry.fns, state = entry.state })
-                        )
-
-            else
-                definition ctx home at bind
-                    |> Result.map (\fns -> { fns = fns, state = state })
+            checksFor ctx0 bind.value state0
+                |> Result.andThen (\found -> bindingForms { ctx0 | checks = found.checks } home at bind found.state)
 
         AnExtern (Just ext) ->
             let
                 k =
                     Link.key { home = ext.home, name = ext.name }
             in
-            if Set.member k ctx.checked then
-                externDefinition ctx at { ext | name = rawName ext.name } ext.name state
+            if Set.member k ctx0.checked then
+                externDefinition ctx0 at { ext | name = rawName ext.name } ext.name state0
                     |> Result.andThen
                         (\raw ->
-                            rootEntry ctx home at ext.name ext.type_ (Array.length ext.args) raw.state
+                            rootEntry ctx0 home at ext.name ext.type_ (Array.length ext.args) raw.state
                                 |> Result.map (\entry -> { fns = raw.fns ++ entry.fns, state = entry.state })
                         )
 
             else
-                externDefinition ctx at ext ext.name state
+                externDefinition ctx0 at ext ext.name state0
 
         AnExtern Nothing ->
             Err "no erlang row, and the linker kept it as an extern"
+
+
+{-| The checks each reference to `Inbound.check` in a binding stands for
+(D422, `m2-interop.md` §EI23), made into this module's normalizers before the
+binding is written, and found by the reference's type as it is.
+-}
+checksFor : Ctx -> Core.Expr -> Inbound.State -> Result String { checks : Dict String Inbound.Check, state : Inbound.State }
+checksFor ctx e state =
+    checkTypes e []
+        |> Array.foldl
+            (\t acc ->
+                Result.andThen
+                    (\soFar ->
+                        let
+                            k =
+                                Inbound.render t
+                        in
+                        if Dict.member k soFar.checks then
+                            Ok soFar
+
+                        else
+                            Inbound.check ctx.types t soFar.state
+                                |> Result.map (\r -> { checks = Dict.set k r.check soFar.checks, state = r.state })
+                    )
+                    acc
+            )
+            (Ok { checks = Dict.empty, state = state })
+
+
+{-| The type of every reference to `Inbound.check` in an expression. -}
+checkTypes : Core.Expr -> Array Core.Type -> Array Core.Type
+checkTypes e found =
+    let
+        each =
+            Array.foldl checkTypes
+
+        binds =
+            Array.foldl (\b acc -> checkTypes b.value acc)
+    in
+    when e.node is
+        Core.EGlobal q ->
+            if Inbound.isCheck q then
+                Array.pushLast e.type_ found
+
+            else
+                found
+
+        Core.EPrim p ->
+            each found p.args
+
+        Core.EVar _ ->
+            found
+
+        Core.ELit _ ->
+            found
+
+        Core.ELam l ->
+            checkTypes l.body found
+
+        Core.EApp a ->
+            each (checkTypes a.fn found) a.args
+
+        Core.ELet l ->
+            checkTypes l.body (binds found l.binds)
+
+        Core.ELetRec l ->
+            checkTypes l.body (binds found l.binds)
+
+        Core.ECase c ->
+            Array.foldl (\alt acc -> checkTypes alt.body acc)
+                (when c.fallback is
+                    Just f ->
+                        checkTypes f (checkTypes c.scrutinee found)
+
+                    Nothing ->
+                        checkTypes c.scrutinee found
+                )
+                c.alts
+
+        Core.ECtor c ->
+            each found c.args
+
+        Core.ERecord r ->
+            Array.foldl (\f acc -> checkTypes f.value acc) found r.fields
+
+        Core.EUpdate u ->
+            Array.foldl (\f acc -> checkTypes f.value acc) (checkTypes u.base found) u.fields
+
+        Core.EAccess a ->
+            checkTypes a.base found
+
+        Core.EArray a ->
+            each found a.items
+
+        Core.EJoin j ->
+            checkTypes j.body (binds found j.binds)
+
+        Core.EJump j ->
+            each found j.args
+
+        Core.ETyLam t ->
+            checkTypes t.body found
+
+        Core.ETyApp t ->
+            checkTypes t.fn found
+
+        Core.EWitLam w ->
+            checkTypes w.body found
+
+        Core.EWitApp w ->
+            each (checkTypes w.fn found) w.args
+
+        Core.ECrash crash ->
+            when crash is
+                Core.Todo todo ->
+                    checkTypes todo.message found
+
+                _ ->
+                    found
+
+
+{-| A reference to `Inbound.check` as the curried value C3 says a function is:
+its holes one at a time, then the boundary's name and the value. The holes
+are gathered into `Hs` by a `fun` head, so no name here can meet one the
+surrounding code bound.
+-}
+checkValue : Ctx -> Core.Type -> Result String String
+checkValue ctx type_ =
+    when Dict.get (Inbound.render type_) ctx.checks is
+        Nothing ->
+            Err ("a reference to Inbound.check at " ++ Inbound.render type_ ++ " that no check was made for")
+
+        Just c ->
+            let
+                inner =
+                    "fun(W) -> fun(V) -> " ++ Inbound.apply c.norm "W" "V" ++ " end end"
+
+                hs =
+                    Array.initialize c.holes 1 (\i -> "H" ++ String.fromInt i)
+            in
+            if c.holes == 0 then
+                Ok inner
+
+            else if usesHoles c.norm then
+                Ok
+                    (Array.foldr (\h acc -> "fun(" ++ h ++ ") -> " ++ acc ++ " end")
+                        ("(fun(Hs) -> " ++ inner ++ " end)({" ++ String.join ", " hs ++ "})")
+                        hs
+                    )
+
+            else
+                -- Every hole the specializer made concrete is checked inline,
+                -- so the holes are taken and dropped.
+                Ok (Array.foldr (\_ acc -> "fun(_) -> " ++ acc ++ " end") inner hs)
+
+
+{-| Whether a check calls the holes it was handed. -}
+usesHoles : Inbound.Norm -> Bool
+usesHoles norm =
+    when norm is
+        Inbound.CallH _ ->
+            True
+
+        Inbound.Hole _ ->
+            True
+
+        _ ->
+            False
+
+
+{-| A reference to `Inbound.check` applied to all its arguments: the check,
+called directly.
+-}
+checkCall : Ctx -> Core.Type -> Array String -> Result String String
+checkCall ctx type_ args =
+    when Dict.get (Inbound.render type_) ctx.checks is
+        Nothing ->
+            checkValue ctx type_
+                |> Result.map (\head -> applyOne head args)
+
+        Just c ->
+            if Array.length args == c.holes + 2 && not (usesHoles c.norm) then
+                Ok (Inbound.apply c.norm (Array.get c.holes args |> Maybe.withDefault "") (Array.get (c.holes + 1) args |> Maybe.withDefault ""))
+
+            else if Array.length args == c.holes + 2 then
+                Ok
+                    ("(fun(Hs, W, V) -> "
+                        ++ Inbound.apply c.norm "W" "V"
+                        ++ " end)({"
+                        ++ String.join ", " (Array.takeFirst c.holes args)
+                        ++ "}, "
+                        ++ String.join ", " (Array.dropFirst c.holes args)
+                        ++ ")"
+                    )
+
+            else
+                checkValue ctx type_
+                    |> Result.map (\head -> applyOne head args)
+
+
+bindingForms : Ctx -> Core.ModuleName -> (Int -> String) -> Core.Bind -> Inbound.State -> Result String { fns : Array Fn, state : Inbound.State }
+bindingForms ctx home at bind state =
+    let
+        k =
+            Link.key { home = home, name = bind.binder.name }
+
+        arity =
+            when bind.value.node is
+                Core.ELam l ->
+                    Array.length l.binders
+
+                _ ->
+                    0
+    in
+    if Set.member k ctx.checked then
+        definition ctx home at { bind | binder = { name = rawName bind.binder.name, type_ = bind.binder.type_, span = bind.binder.span } }
+            |> Result.andThen
+                (\raw ->
+                    rootEntry ctx home at bind.binder.name bind.binder.type_ arity state
+                        |> Result.map (\entry -> { fns = raw ++ entry.fns, state = entry.state })
+                )
+
+    else
+        definition ctx home at bind
+            |> Result.map (\fns -> { fns = fns, state = state })
 
 
 {-| The normalizers `after` made that `before` did not have, as forms. -}
@@ -789,7 +998,7 @@ isSame norm =
         Inbound.Same ->
             True
 
-        Inbound.Call _ ->
+        _ ->
             False
 
 
@@ -1207,7 +1416,7 @@ completion types label type_ continuation state =
                         Inbound.Same ->
                             continuation
 
-                        Inbound.Call _ ->
+                        _ ->
                             "fun(X) -> " ++ continuation ++ "(" ++ Inbound.apply r.norm label "X" ++ ") end"
                 , state = r.state
                 }
@@ -1282,7 +1491,7 @@ outbound types labels type_ value state =
                                     Inbound.Same ->
                                         "geng_rt:source_handle(" ++ value ++ ")"
 
-                                    Inbound.Call _ ->
+                                    _ ->
                                         "geng_rt:source_handle(" ++ value ++ ", " ++ "fun(X) -> " ++ Inbound.apply r.norm labels.source "X" ++ " end)"
                             , state = r.state
                             }
@@ -1322,7 +1531,11 @@ expr ctx env e =
                     Err ("a local `" ++ name ++ "` that nothing binds")
 
         Core.EGlobal q ->
-            globalValue ctx q
+            if Inbound.isCheck q then
+                checkValue ctx e.type_
+
+            else
+                globalValue ctx q
 
         Core.ELit lit ->
             literal lit
@@ -1463,17 +1676,21 @@ application ctx env e =
             (\out ->
                 when sp.head.node is
                     Core.EGlobal q ->
-                        let
-                            wanted =
-                                Maybe.withDefault 0 (Dict.get (Link.key q) ctx.arity)
-                        in
-                        if wanted > 0 && Array.length out >= wanted then
-                            globalCall ctx q (Array.takeFirst wanted out)
-                                |> Result.map (\head -> applyOne head (Array.dropFirst wanted out))
+                        if Inbound.isCheck q then
+                            checkCall ctx sp.head.type_ out
 
                         else
-                            globalValue ctx q
-                                |> Result.map (\head -> applyOne head out)
+                            let
+                                wanted =
+                                    Maybe.withDefault 0 (Dict.get (Link.key q) ctx.arity)
+                            in
+                            if wanted > 0 && Array.length out >= wanted then
+                                globalCall ctx q (Array.takeFirst wanted out)
+                                    |> Result.map (\head -> applyOne head (Array.dropFirst wanted out))
+
+                            else
+                                globalValue ctx q
+                                    |> Result.map (\head -> applyOne head out)
 
                     _ ->
                         expr ctx (down "h" env) sp.head

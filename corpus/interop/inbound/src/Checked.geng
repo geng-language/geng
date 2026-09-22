@@ -1,0 +1,144 @@
+module Checked exposing
+    ( Point
+    , Shape(..)
+    , Tree(..)
+    , adder
+    , bool
+    , char
+    , float
+    , int
+    , maybeInt
+    , maybePoint
+    , pairOfInts
+    , point
+    , reply
+    , shape
+    , shapes
+    , string
+    , tree
+    , unit
+    )
+
+{-| D422's shape: each root takes a term as a `Handle` and checks it with
+`inbound` at its own type. `maybeOf`, `pairOf` and `callChecked` are
+constrained, so the check reaches them as a witness and is made at the type
+their caller uses.
+-}
+
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Task exposing (Task)
+
+
+type alias Point =
+    { x : Int, y : Int }
+
+
+type Shape
+    = Circle Float
+    | Square { side : Float, label : String }
+    | Dot
+
+
+type Tree a
+    = Leaf
+    | Node { left : Tree a, value : a, right : Tree a }
+
+
+int : Handle -> Int
+int =
+    inbound "Checked.int"
+
+
+float : Handle -> Float
+float =
+    inbound "Checked.float"
+
+
+bool : Handle -> Bool
+bool =
+    inbound "Checked.bool"
+
+
+char : Handle -> Char
+char =
+    inbound "Checked.char"
+
+
+string : Handle -> String
+string =
+    inbound "Checked.string"
+
+
+unit : Handle -> {}
+unit =
+    inbound "Checked.unit"
+
+
+point : Handle -> Point
+point =
+    inbound "Checked.point"
+
+
+shape : Handle -> Shape
+shape =
+    inbound "Checked.shape"
+
+
+shapes : Handle -> Array Shape
+shapes =
+    inbound "Checked.shapes"
+
+
+tree : Handle -> Tree Int
+tree =
+    inbound "Checked.tree"
+
+
+{-| A function Erlang hands in, whose result is checked when Geng calls it. -}
+adder : Handle -> Int
+adder h =
+    (inbound "Checked.adder" h : Int -> Int) 41
+
+
+maybeInt : Handle -> Maybe Int
+maybeInt =
+    maybeOf
+
+
+maybePoint : Handle -> Maybe Point
+maybePoint =
+    maybeOf
+
+
+pairOfInts : Handle -> { first : Int, rest : Array Int }
+pairOfInts =
+    pairOf
+
+
+reply : Handle -> Task String (Maybe Point)
+reply =
+    callChecked
+
+
+maybeOf : Inbound a => Handle -> Maybe a
+maybeOf =
+    inbound "Checked.maybeOf"
+
+
+pairOf : Inbound a => Handle -> { first : a, rest : Array a }
+pairOf =
+    inbound "Checked.pairOf"
+
+
+{-| D416's call as D422 has it: the row answers what Erlang answered, as a
+`Handle`, and the constraint is on the function around it.
+-}
+callChecked : Inbound reply => Handle -> Task String reply
+callChecked server =
+    callExtern server
+        |> Task.map (inbound "Checked.callChecked's reply")
+
+
+@extern(erlang, "checked_ext", "call")
+callExtern : Handle -> Task String Handle

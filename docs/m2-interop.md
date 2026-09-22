@@ -2275,3 +2275,84 @@ witness. It becomes a map by a generated walk of the tree `core` declares
    `inbound` is on `js`. There `check` has no row, so a program that reaches
    it is refused by the target gate, which D419 allows, since it keeps `js`
    believed.
+
+### EI23.3 · Step 1, built: `Inbound` in `core`, and the check at every type
+
+**`core`** has `Inbound` (`src/Inbound.geng`), with `class Inbound a where
+inbound : String -> Handle -> a` and one row, `check`. Its `erlang` side,
+`geng_core_inbound:check/2`, raises `geng_internal` if it is ever called,
+since the backend replaces every reference with the check it generates, and
+it carries a `no_return()` spec for `dialyzer`. Its `js` side answers the
+term.
+
+**The `js` row was not in the plan.** Without it, importing `Inbound`
+without using it was refused on `js` (*EXTERNS DO NOT SERVE THE TARGET*),
+because the target gate reads every module a program is made of and not what
+it reaches. Step 2 has `Dict` and `Set` import `Inbound` for their instances,
+so every JavaScript program with a `Dict` would have been refused. So
+`inbound` on `js` believes the term, as D419 and D200 say it does, and
+§EI23.2's step 5 no longer has to say how `js` refuses it.
+
+**The front end.** `Type.Resolve.witnessFor` answers `FromInbound holes
+subject witnessType` for `Inbound` at any type with no written instance: a
+type constructor, a closed record or a function. The holes are
+`inboundHoles`: type variables and types with a written instance, each once,
+with a function's arguments not walked, since they go out. Each hole's
+witness comes from `witnessFor`, so an unconstrained variable is the
+resolver's own *UNCONSTRAINED TYPE VARIABLE*, which is D419's refusal
+(`reject/inbound-unconstrained`). `Core.Lower.Expression.inboundWitness`
+builds `{ inbound = Inbound.check h1 … hn }` with the reference typed at
+`H1 -> … -> Hn -> String -> Handle -> T`. The specializer needed nothing: a
+closed built table is its `Built` witness, keyed by its type, as a record's
+`Eq` is.
+
+**The BEAM backend.** Before a binding is written, `Emit.checksFor` finds its
+references to `Inbound.check` and makes each one's check into the module's
+normalizers (`Inbound.check`). The reference is then the curried value C3
+asks for, or, when all its arguments are there, a direct call. The generator
+takes holes: a subterm that is a hole's type is `Hole i`, a call to the
+`i`th function in the tuple `Hs`, and a type with a hole inside it gets a
+normalizer that takes `Hs` first. A hole the specializer made concrete, one
+with no variable in it and not a `Dict` or `Set`, is not called. It is
+checked inline, as the same check it would have been handed, so a
+specialized program's checks are D401's own functions. The row's extern is
+not written, since nothing calls it. The crash names the caller's `Where`.
+
+**The `js` backend** takes a reference's holes and drops them
+(`Generate.CoreJS.Expression.inboundCheck`). Before that, a reference with a
+hole called the two-argument row with the hole as its `Where`, and
+`maybeOf$s0` came out a string: *is not a function*.
+
+**A `-spec` that was wrong before this.** A constrained binding the
+specializer leaves generic takes a witness first, and its value's spec said
+it did not. No interop library had been checked by `dialyzer` unspecialized
+until this step's case asked for it. `Spec.value` now writes a `fun((map())
+-> …)` per constraint.
+
+**The cases.**
+
+- `corpus/interop/inbound`: 38 rows from Erlang, a good term and a bad one
+  at scalars, a record (an extra field dropped, a missing one refused), a
+  custom type, a recursive one, an `Array`, a function whose result is
+  checked when Geng calls it, a variable handed down `maybeOf` and `pairOf`,
+  and `callChecked`, D422's shape over a `Task` row. Every bad term is a
+  boundary crash naming the caller's `Where`. The case sets
+  `"unspecialized": true`, a new key: `beam.py` builds it again with
+  `GENG_CORE_PASSES=none`, where the holes carry the checks, and holds it to
+  the same output. It passed both ways, and identically before the
+  hole-needed filter was added.
+- `corpus/accept/inbound-round-trip`: values out through an identity row as a
+  `Handle` and back through `inbound`, directly and through two levels of
+  constrained helper, on every target: checked on the BEAM and believed on
+  JavaScript, with the same output.
+- `corpus/reject/inbound-unconstrained`: `inbound` at an unconstrained
+  variable, and at `Maybe a` with no constraint.
+
+**The gates**, 10 of 10 in 2,641 s and then 1,029 s for the two reruns,
+with `fmt-fuzz` left out, since no syntax moved. `core-golden` and `fmt`
+failed the first time for the same three expected reasons: the new accept
+case had no golden, and `deps.sha256` gained `core.Inbound`, with every other
+module's hash unchanged. They passed once those were recorded. `run` is at
+1,426 pass, 35 diverge and 171 skip, with the two new cases passing on every
+target that has what they need. `beam` passes with 17 interop cases, and the
+wire census grew with the new cases. `suites` passes 23 of 23.

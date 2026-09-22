@@ -1049,6 +1049,31 @@ def interop_one(ws, case) -> str | None:
                 + called.stderr
             )
 
+    if case.meta.get("unspecialized") and (case.path / "driver.erl").exists():
+        # A check a witness carries is made at the caller's type once the
+        # specializer has run, and through the holes it was handed where it has
+        # not (`m2-interop.md` §EI23), so a case that asks is built again with
+        # the passes off and held to the same output.
+        shutil.rmtree(ebin, ignore_errors=True)
+        rebuilt = ws.sh(ws.target.gren() + ["make", *modules, "--output=lib"], 900, {"GENG_CORE_PASSES": "none"})
+        if rebuilt.returncode != 0:
+            return "geng make refused it with GENG_CORE_PASSES=none:\n" + harness.normalize(rebuilt.stderr + rebuilt.stdout)
+        called = subprocess.run(
+            [tool("erl"), "-noshell", "-pa", str(ebin), "-pa", str(ws.dir / "driver"), "-s", "driver", "main"],
+            cwd=ws.dir,
+            env=run_env,
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        want = (case.path / "expected.txt").read_text()
+        if called.returncode != 0 or called.stdout != want:
+            return (
+                f"with GENG_CORE_PASSES=none the driver exited {called.returncode}:\n"
+                + "".join(difflib.unified_diff(want.splitlines(True), called.stdout.splitlines(True), "expected", "driver"))
+                + called.stderr
+            )
+
     if has_main:
         # The program run both ways a built one is entered (D384): the escript,
         # with the case's arguments and environment, and `erl -s geng_main main`

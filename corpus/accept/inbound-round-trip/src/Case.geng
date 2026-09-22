@@ -1,0 +1,89 @@
+module Case exposing (results)
+
+{-| D422: `inbound` at a type is the check the compiler makes for that type.
+Every value here goes out through `out`, an identity row, and comes back
+through `inbound`, at the type it was: directly, and through `maybeOf` and
+`pairOf`, whose constraint is a witness the compiler builds with a hole for the
+variable. On the BEAM each is checked, and passes. On JavaScript nothing is
+checked (D200), and the holes are taken and dropped. Both print the same.
+-}
+
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+
+
+type Shape
+    = Circle Float
+    | Square { side : Float, label : String }
+    | Dot
+
+
+type alias Point =
+    { x : Int, y : Int }
+
+
+@externPure(js, "Terms", "out")
+@externPure(erlang, "inbound_terms", "out")
+out : a -> Handle
+
+
+maybeOf : Inbound a => Handle -> Maybe a
+maybeOf =
+    inbound "Case.maybeOf"
+
+
+pairOf : Inbound a => Handle -> { first : a, rest : Array a }
+pairOf =
+    inbound "Case.pairOf"
+
+
+{-| Two levels of constraint: the hole `pairOf` is handed is `maybeOf`'s. -}
+pairOfMaybes : Inbound a => Handle -> { first : Maybe a, rest : Array (Maybe a) }
+pairOfMaybes =
+    pairOf
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        int : Int
+        int =
+            inbound "Case.int" (out 7)
+
+        text : String
+        text =
+            inbound "Case.text" (out "héllo")
+
+        point : Point
+        point =
+            inbound "Case.point" (out { x = 1, y = 2 })
+
+        shapes : Array Shape
+        shapes =
+            inbound "Case.shapes" (out [ Circle 1.5, Square { side = 2, label = "s" }, Dot ])
+
+        maybeInt : Maybe Int
+        maybeInt =
+            maybeOf (out (Just 5))
+
+        maybePoint : Maybe Point
+        maybePoint =
+            maybeOf (out (Nothing : Maybe Point))
+
+        pair : { first : String, rest : Array String }
+        pair =
+            pairOf (out { first = "a", rest = [ "b", "c" ] })
+
+        maybes : { first : Maybe Int, rest : Array (Maybe Int) }
+        maybes =
+            pairOfMaybes (out { first = Just 1, rest = [ Nothing, Just 3 ] })
+    in
+    [ { name = "Int", value = inspect int }
+    , { name = "String", value = inspect text }
+    , { name = "Point", value = inspect point }
+    , { name = "Array Shape", value = inspect shapes }
+    , { name = "maybeOf at Int", value = inspect maybeInt }
+    , { name = "maybeOf at Point", value = inspect maybePoint }
+    , { name = "pairOf at String", value = inspect pair }
+    , { name = "pairOfMaybes at Int", value = inspect maybes }
+    ]

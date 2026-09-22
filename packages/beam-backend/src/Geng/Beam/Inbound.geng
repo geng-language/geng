@@ -1,12 +1,16 @@
 module Geng.Beam.Inbound exposing
-    ( Norm(..)
+    ( Check
+    , Norm(..)
     , State
     , Types
     , apply
+    , check
     , empty
     , functions
+    , isCheck
     , normalizer
     , ref
+    , render
     )
 
 {-| F3's inbound normalizers, generated from a declared type (`docs/ffi.md`
@@ -32,6 +36,16 @@ no special case, and a type that would need infinitely many instances (a
 constructor field at a *bigger* instance of its own type) is refused rather
 than generated forever.
 
+**`Inbound.check` is this module's other client** (D422, D423,
+`m2-interop.md` §EI23). The compiler supplies an `Inbound` instance for every
+type but the ones `core` writes, as a reference to that one row typed at the
+instance's type, and applied first to the `inbound` of each **hole**: a
+subterm the generated check cannot walk itself, which is a type variable or a
+type with a written instance (`Dict`, `Set`). The normalizers made for such a
+reference take the holes as a tuple, `Hs`, before the boundary's name and the
+value, and call a hole's function wherever they meet a subterm of its type.
+A normalizer for a type with no hole in it is the ordinary one, shared.
+
 **What is believed rather than checked** is D200's type variable, and the
 types whose values are the runtime's and not their declaration's: `Task`,
 `Source`, `Process.Id`, `Extern.Handle` and the two `Transient`s are declared
@@ -46,12 +60,15 @@ import Geng.Beam.Link as Link
 import Geng.Core as Core
 
 
-{-| What checking one value costs: nothing, or a call to a function of two
-arguments, the boundary's name and the value.
+{-| What checking one value costs: nothing, a call to a function of two
+arguments, the boundary's name and the value, a call to one that takes the
+holes first, or a call to a hole's own function.
 -}
 type Norm
     = Same
     | Call String
+    | CallH String
+    | Hole Int
 
 
 {-| Every data declaration of the program, by its type's name. -}
@@ -66,7 +83,7 @@ is one function.
 -}
 type alias State =
     { names : Dict String String
-    , bodies : Array { name : String, body : String }
+    , bodies : Array { name : String, params : String, body : String }
     }
 
 
@@ -86,6 +103,64 @@ limit =
 {-| The normalizer for a type, made if this module has none yet. -}
 normalizer : Types -> Core.Type -> State -> Result String { norm : Norm, state : State }
 normalizer types type_ state =
+    normalizerIn types [] type_ state
+
+
+{-| The normalizer for a type under a reference's holes: a subterm that is one
+of them is that hole's call, and a type with a hole anywhere inside it is a
+function that takes them.
+-}
+normalizerIn : Types -> Array String -> Core.Type -> State -> Result String { norm : Norm, state : State }
+normalizerIn types holes type_ state =
+    when Array.findFirst (\h -> h /= "" && h == render type_) holes is
+        Just found ->
+            Ok { norm = Hole (found.index + 1), state = state }
+
+        Nothing ->
+            if mentions holes type_ && not (opaque type_) then
+                made types holes type_ state
+
+            else
+                plain types type_ state
+
+
+{-| A type whose normalizer never looks inside it: a scalar, or one whose
+declaration says nothing about its values.
+-}
+opaque : Core.Type -> Bool
+opaque type_ =
+    when type_ is
+        Core.TCon c ->
+            scalar c.name /= Nothing || believed c.name
+
+        _ ->
+            False
+
+
+{-| Whether any subterm of a type is one of the holes. -}
+mentions : Array String -> Core.Type -> Bool
+mentions holes type_ =
+    (render type_ /= "" && Array.member (render type_) holes)
+        || (when type_ is
+                Core.TVar _ ->
+                    False
+
+                Core.TCon c ->
+                    Array.any (mentions holes) c.args
+
+                Core.TFun f ->
+                    Array.any (mentions holes) f.args || mentions holes f.result
+
+                Core.TRecord r ->
+                    Array.any (\f -> mentions holes f.type_) r.fields
+
+                Core.TForall f ->
+                    mentions holes f.body
+           )
+
+
+plain : Types -> Core.Type -> State -> Result String { norm : Norm, state : State }
+plain types type_ state =
     when type_ is
         Core.TForall f ->
             normalizer types f.body state
@@ -99,10 +174,10 @@ normalizer types type_ state =
                 Ok { norm = Call "geng_in:unit", state = state }
 
             else
-                made types type_ state
+                made types [] type_ state
 
         Core.TFun _ ->
-            made types type_ state
+            made types [] type_ state
 
         Core.TCon c ->
             when scalar c.name is
@@ -114,12 +189,12 @@ normalizer types type_ state =
                         Ok { norm = Same, state = state }
 
                     else if isArray c.name then
-                        made types type_ state
+                        made types [] type_ state
 
                     else
                         when Dict.get (Link.key c.name) types is
                             Just _ ->
-                                made types type_ state
+                                made types [] type_ state
 
                             Nothing ->
                                 Ok { norm = Same, state = state }
@@ -135,8 +210,16 @@ apply norm where_ value =
         Call fn ->
             fn ++ "(" ++ where_ ++ ", " ++ value ++ ")"
 
+        CallH fn ->
+            fn ++ "(Hs, " ++ where_ ++ ", " ++ value ++ ")"
 
-{-| A normalizer as a `fun/2` value, for a runtime helper that applies it. -}
+        Hole i ->
+            "((erlang:element(" ++ String.fromInt i ++ ", Hs))(" ++ where_ ++ "))(" ++ value ++ ")"
+
+
+{-| A normalizer as a `fun/2` value, for a runtime helper that applies it.
+One that uses the holes closes over `Hs`, which is bound wherever it is used.
+-}
 ref : Norm -> String
 ref norm =
     when norm is
@@ -146,27 +229,206 @@ ref norm =
         Call fn ->
             "fun " ++ fn ++ "/2"
 
+        _ ->
+            "fun(W_, X_) -> " ++ apply norm "W_" "X_" ++ " end"
+
 
 {-| The functions a module made, as Erlang forms without their `-file`
 attribute.
 -}
 functions : State -> Array String
 functions state =
-    Array.map (\b -> b.name ++ "(W, V) ->\n    " ++ b.body ++ ".\n") state.bodies
+    Array.map (\b -> b.name ++ b.params ++ " ->\n    " ++ b.body ++ ".\n") state.bodies
+
+
+-- INBOUND.CHECK
+
+
+{-| What a reference to `Inbound.check` becomes: the number of holes it is
+applied to first, and the check of the value.
+-}
+type alias Check =
+    { holes : Int, norm : Norm }
+
+
+{-| Whether a global is `core`'s `Inbound.check`. -}
+isCheck : Core.QualName -> Bool
+isCheck q =
+    q.home.package == "core" && q.home.module_ == "Inbound" && q.name == "check"
+
+
+{-| The check a reference to `Inbound.check` stands for, from the reference's
+type: `String -> Handle -> T` with no holes, and `H1 -> … -> Hn -> String ->
+Handle -> T` with them, where each `Hi` is itself `String -> Handle -> Ti`.
+Holes are matched by type, so a subterm of `T` that is a hole's `Ti` is that
+hole's call.
+-}
+check : Types -> Core.Type -> State -> Result String { check : Check, state : State }
+check types type_ state =
+    when splitCheck type_ is
+        Nothing ->
+            Err ("Inbound.check at " ++ render type_ ++ ", which is not String -> Handle -> a with holes before it")
+
+        Just parts ->
+            -- A hole the specializer made concrete is checked inline, as the
+            -- same check it would have been handed; one still holding a type
+            -- variable, or a `Dict` or `Set`, which only Geng can build, is
+            -- called. An unused hole keeps its place, so the indices hold.
+            normalizerIn types
+                (Array.map
+                    (\h ->
+                        if needed h then
+                            render h
+
+                        else
+                            ""
+                    )
+                    parts.holes
+                )
+                parts.subject
+                state
+                |> Result.map (\r -> { check = { holes = Array.length parts.holes, norm = r.norm }, state = r.state })
+
+
+splitCheck : Core.Type -> Maybe { holes : Array Core.Type, subject : Core.Type }
+splitCheck type_ =
+    let
+        arrows =
+            flatten type_
+
+        holes =
+            Array.mapAndKeepJust holeSubject (Array.takeFirst (leading arrows.args) arrows.args)
+
+        rest =
+            Array.dropFirst (Array.length holes) arrows.args
+    in
+    if Array.length rest >= 2 && isNamed "String" "String" (Array.get 0 rest) && isNamed "Extern" "Handle" (Array.get 1 rest) then
+        Just { holes = holes, subject = rebuild (Array.dropFirst 2 rest) arrows.result }
+
+    else
+        Nothing
+
+
+{-| Whether a hole has to be called: its type still has a variable in it, or
+is a type only its written instance can build.
+-}
+needed : Core.Type -> Bool
+needed t =
+    when t is
+        Core.TVar _ ->
+            True
+
+        Core.TCon c ->
+            written c.name || Array.any needed c.args
+
+        Core.TFun f ->
+            Array.any needed f.args || needed f.result
+
+        Core.TRecord r ->
+            r.row /= Nothing || Array.any (\f -> needed f.type_) r.fields
+
+        Core.TForall f ->
+            needed f.body
+
+
+{-| The types `core` writes an `Inbound` instance for (D423). -}
+written : Core.QualName -> Bool
+written name =
+    name.home.package == "core"
+        && ((name.home.module_ == "Dict" && name.name == "Dict") || (name.home.module_ == "Set" && name.name == "Set"))
+
+
+{-| How many of the leading arguments are holes' functions. -}
+leading : Array Core.Type -> Int
+leading args =
+    Array.findFirst (\t -> holeSubject t == Nothing) args
+        |> Maybe.map .index
+        |> Maybe.withDefault (Array.length args)
+
+
+{-| A hole's function, `String -> Handle -> T`, and its `T`. -}
+holeSubject : Core.Type -> Maybe Core.Type
+holeSubject t =
+    let
+        arrows =
+            flatten t
+    in
+    if Array.length arrows.args >= 2 && isNamed "String" "String" (Array.get 0 arrows.args) && isNamed "Extern" "Handle" (Array.get 1 arrows.args) then
+        Just (rebuild (Array.dropFirst 2 arrows.args) arrows.result)
+
+    else
+        Nothing
+
+
+{-| A type's arrows all in one list, since Core may write `a -> b -> c` as one
+function type or as two nested.
+-}
+flatten : Core.Type -> { args : Array Core.Type, result : Core.Type }
+flatten t =
+    when t is
+        Core.TForall f ->
+            flatten f.body
+
+        Core.TFun f ->
+            let
+                inner =
+                    flatten f.result
+            in
+            { args = f.args ++ inner.args, result = inner.result }
+
+        _ ->
+            { args = [], result = t }
+
+
+rebuild : Array Core.Type -> Core.Type -> Core.Type
+rebuild args result =
+    if Array.isEmpty args then
+        result
+
+    else
+        Core.TFun { args = args, result = result }
+
+
+isNamed : String -> String -> Maybe Core.Type -> Bool
+isNamed module_ name t =
+    when t is
+        Just (Core.TCon c) ->
+            c.name.home.package == "core" && c.name.home.module_ == module_ && c.name.name == name && Array.isEmpty c.args
+
+        _ ->
+            False
 
 
 -- MAKING ONE
 
 
-made : Types -> Core.Type -> State -> Result String { norm : Norm, state : State }
-made types type_ state =
+made : Types -> Array String -> Core.Type -> State -> Result String { norm : Norm, state : State }
+made types holes type_ state =
     let
         k =
-            render type_
+            if Array.isEmpty holes then
+                render type_
+
+            else
+                render type_ ++ " with holes " ++ String.join ", " holes
+
+        call name =
+            if Array.isEmpty holes then
+                Call name
+
+            else
+                CallH name
+
+        params =
+            if Array.isEmpty holes then
+                "(W, V)"
+
+            else
+                "(Hs, W, V)"
     in
     when Dict.get k state.names is
         Just name ->
-            Ok { norm = Call name, state = state }
+            Ok { norm = call name, state = state }
 
         Nothing ->
             if Dict.count state.names >= limit then
@@ -180,20 +442,20 @@ made types type_ state =
                     reserved =
                         { state | names = Dict.set k name state.names }
                 in
-                body types type_ reserved
+                body types holes type_ reserved
                     |> Result.map
                         (\out ->
-                            { norm = Call name
-                            , state = { names = out.state.names, bodies = Array.pushLast { name = name, body = out.body } out.state.bodies }
+                            { norm = call name
+                            , state = { names = out.state.names, bodies = Array.pushLast { name = name, params = params, body = out.body } out.state.bodies }
                             }
                         )
 
 
-body : Types -> Core.Type -> State -> Result String { body : String, state : State }
-body types type_ state =
+body : Types -> Array String -> Core.Type -> State -> Result String { body : String, state : State }
+body types holes type_ state =
     when type_ is
         Core.TFun f ->
-            normalizer types f.result state
+            normalizerIn types holes f.result state
                 |> Result.map
                     (\r ->
                         { body = "geng_in:fn(W, V, " ++ String.fromInt (Array.length f.args) ++ ", " ++ ref r.norm ++ ")"
@@ -202,7 +464,7 @@ body types type_ state =
                     )
 
         Core.TRecord r ->
-            many types (Array.map .type_ r.fields) state
+            many types holes (Array.map .type_ r.fields) state
                 |> Result.map
                     (\out ->
                         let
@@ -242,7 +504,7 @@ body types type_ state =
             if isArray c.name then
                 when Array.first c.args is
                     Just element ->
-                        normalizer types element state
+                        normalizerIn types holes element state
                             |> Result.map
                                 (\r ->
                                     { body =
@@ -250,7 +512,7 @@ body types type_ state =
                                             Same ->
                                                 "geng_in:tuple(W, V)"
 
-                                            Call _ ->
+                                            _ ->
                                                 "geng_in:array(W, V, " ++ ref r.norm ++ ")"
                                     , state = r.state
                                     }
@@ -262,7 +524,7 @@ body types type_ state =
             else
                 when Dict.get (Link.key c.name) types is
                     Just decl ->
-                        data types decl c.args state
+                        data types holes decl c.args state
 
                     Nothing ->
                         Ok { body = "V", state = state }
@@ -274,8 +536,8 @@ body types type_ state =
 {-| A custom type at its arguments: one clause per constructor, and a crash
 that names the type and its constructors' Erlang shapes.
 -}
-data : Types -> Core.DataDecl -> Array Core.Type -> State -> Result String { body : String, state : State }
-data types decl args state =
+data : Types -> Array String -> Core.DataDecl -> Array Core.Type -> State -> Result String { body : String, state : State }
+data types holes decl args state =
     let
         bound =
             Array.map2 (\p a -> { p = p, a = a }) decl.params args
@@ -285,7 +547,7 @@ data types decl args state =
         (\ctor acc ->
             Result.andThen
                 (\soFar ->
-                    many types (Array.map (substitute bound) ctor.fields) soFar.state
+                    many types holes (Array.map (substitute bound) ctor.fields) soFar.state
                         |> Result.map
                             (\out ->
                                 { clauses = Array.pushLast (clause ctor out.norms) soFar.clauses
@@ -345,7 +607,7 @@ isSame norm =
         Same ->
             True
 
-        Call _ ->
+        _ ->
             False
 
 
@@ -363,13 +625,13 @@ shape ctor =
         "{" ++ tag ++ String.repeat (Array.length ctor.fields) ", _" ++ "}"
 
 
-many : Types -> Array Core.Type -> State -> Result String { norms : Array Norm, state : State }
-many types list state =
+many : Types -> Array String -> Array Core.Type -> State -> Result String { norms : Array Norm, state : State }
+many types holes list state =
     Array.foldl
         (\t acc ->
             Result.andThen
                 (\soFar ->
-                    normalizer types t soFar.state
+                    normalizerIn types holes t soFar.state
                         |> Result.map (\r -> { norms = Array.pushLast r.norm soFar.norms, state = r.state })
                 )
                 acc
