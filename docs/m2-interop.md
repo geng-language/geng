@@ -2192,3 +2192,86 @@ method as an argument and calls it there, so no emitted Erlang names a Geng
 value. Every key type is accepted, the same way on both paths, at
 `Dict.set`'s cost. Building the tree in Erlang for the key types whose order
 agrees (§EI22.9 (a)) stays in the register, not bought.
+
+---
+
+## EI23 · Building D419–D424 — **plan written 2026-09-22**
+
+### EI23.1 · Two gaps in D422 and D423, and D424
+
+Reading the compiler for the build found two places where D422's words, *an
+identity `erlang` row declared at the type*, do not reach. A third needed a
+decision.
+
+1. **A type with parameters.** A row declared at `Maybe a` gets a
+   `'$in$N'` that believes the `a`, since D401's generator treats a type
+   variable as believed. So the `a`'s check has to be handed in, which is
+   D423's mechanism (the generated check takes an instance's method as an
+   argument) applied to a type variable as well as to a `Dict`.
+2. **A record** has no instance and never will (§G38). The lowering already
+   builds a record's `Eq`, `Ord` and `Inspect` witness where it is used
+   (`Core.Lower.Expression.recordWitness`). `Inbound`'s has to be built the
+   same way, so there is no row to declare it on.
+
+Both gaps close if **the lowering builds every `Inbound` witness that no
+written instance supplies**, for every type and not only a record. The
+witness is the method table `{ inbound = check }`, where `check` is one row
+in `core`, `Inbound.check`, referred to with the node's type set to `String ->
+Handle -> T`. The backend emits `'$in$N'` at `T` wherever it meets that
+reference. That is D422's identity row at the type: the row is shared, and its
+type is per use. It needs no new Core node. The specializer's `retype`
+already rewrites every node's type in a specialized copy, so a check inside
+`checkedCall$s0` is at `Maybe Int` and not at `Maybe reply`. A written
+instance, `Dict`'s and `Set`'s (D423), is found by the resolver as any
+instance is.
+
+**Holes.** Where `T` still holds a type variable, or a type with a written
+instance (`Dict`, `Set`), those subterms are holes. The lowering resolves a
+witness for each (a witness parameter, or `Dict`'s instance applied to its
+key and value witnesses), and applies `check` to their methods first, so the
+reference's type is `(String -> Handle -> H1) -> … -> String -> Handle ->
+T`. The backend's generated check calls a hole's function at any subterm of
+that hole's type. After specialization a variable's hole is concrete, and
+checking it either inline or through the hole is the same check, since
+instances are coherent. So matching holes by type is safe. Before
+specialization, or where the specializer gives up (D356), the variable is
+still a variable and the hole is the only way to check it.
+
+3. **D424 · A `Dict` or `Set` where no witness reaches is refused.** It was
+decided by Gilbert on 2026-09-22. D401 has two inbound paths with no witness:
+an `erlang` row's declared result (and its `Succeed`, `Fail`, callback
+argument and `Source` event), and a root's argument. There the generated
+check could build the tree only by naming a Geng value, which it may not. So a
+`Dict` or `Set` in such a position, at any depth, is a build error that names
+the position. The author declares a `Handle` there and applies `inbound`,
+D422's shape, which makes the *O(n log n)* rebuild a visible call, as D373 and
+D375 make other costs visible. Going **out**, a `Dict` or `Set` needs no
+witness. It becomes a map by a generated walk of the tree `core` declares
+(88 µs for a thousand entries), wherever D401's outbound wrappers are. By the
+2026-09-22 census the only row this refuses is D417's own probe,
+`corpus/interop/boundary-believed`'s `dict`.
+
+### EI23.2 · The steps
+
+1. **`Inbound` in `core`, and the lowering's witness.** `core/src/Inbound.geng`
+   declares `class Inbound a where inbound : String -> Handle -> a` and the
+   row `check`. `Type.Resolve` answers a witness for `Inbound` at any type
+   with no written instance, and fails only for an extensible record or an
+   unconstrained variable. The latter is D419's refusal, as the resolver
+   already words it. `Core.Lower.Expression` builds the table. The BEAM
+   emitter turns each reference to `check` into the generated check, with the
+   caller's `Where` in the crash. No `Dict` yet. A `corpus/interop` case
+   holds a generic check at scalars, a record, a custom type, `Array`, a
+   function and a nested variable, with the specializer both on and off.
+2. **D423 and D424.** `Dict`'s and `Set`'s instances in `core`, over a row
+   answering a map's entries, and the generator's holes. `Dict` and `Set` go
+   out as maps. D424's refusal is added, and `boundary-believed` changes to the
+   `Handle` shape.
+3. **D421.** A failure variable, or the value variable of a row that never
+   answers, is handed a crashing continuation. A variable only Erlang can
+   supply is refused, and the refusal names D422's shape.
+4. **D416's call and cast**, on `Inbound reply`.
+5. **The documents.** `ffi.md` F3, `state-of-geng.md`'s classes, and what
+   `inbound` is on `js`. There `check` has no row, so a program that reaches
+   it is refused by the target gate, which D419 allows, since it keeps `js`
+   believed.

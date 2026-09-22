@@ -5164,6 +5164,9 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       and every type's `Inbound` instance is an identity row whose check is
       `'$in$N'`; D423, a nested `Dict` or `Set` is built by its `core`
       instance, handed to the generated check. To be built.*
+      *Decided 2026-09-22, D424 (§EI23.1): a `Dict` or `Set` where no
+      witness reaches (a row's declared result, a root's argument) is
+      refused; declare a `Handle` and apply `inbound`. Build plan in §EI23.2.*
 - [ ] **A nested `Dict` built in Erlang** (`m2-interop.md` §EI22.9 (a)).
       For a key type whose Erlang term order is Geng's `Ord` (`Int` and the
       sized integers, `Char`, `String`, `Bool`), a generated normalizer can
