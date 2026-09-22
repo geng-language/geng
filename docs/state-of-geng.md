@@ -1379,7 +1379,8 @@ measurement. The first review's items are kept with what became of them.
 5. **The REPL.** D69 says there is none, but `geng repl` is still built and
    gated, and it is now the only reason `Debug.js`'s value walker exists.
    Either delete it or amend D69; carrying both is incoherent. *Decided
-   2026-09-21, D410: delete it (`m2-interop.md` §EI18.5).*
+   2026-09-21, D410: delete it (`m2-interop.md` §EI18.5). Done the same day
+   (§EI19).*
 6. **The name.** *Decided 2026-09-13 as D174 and finished 2026-09-17*: the
    command, the manifest and package identity, and `.geng`.
 7. **Ordering after M2.** The plan is M3 native, M4 self-host, M5 WasmGC, then

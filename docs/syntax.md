@@ -437,7 +437,9 @@ calls the dev-only exception no longer drags a printer into every backend:
 C13's `debug_log` takes a `String`. One of the walker's three callers goes; the
 crash path and the REPL keep it, and Geng still has two printers, which is now a
 statement about a crash message and a development shell rather than about
-ordinary code. The cost is that `Debug.log` cannot be put on a function, a
+ordinary code. *The crash path stopped calling it at D335 and D410 deleted the
+REPL, so the walker is gone and `inspect` is Geng's one printer
+(`m2-interop.md` §EI19, 2026-09-21).* The cost is that `Debug.log` cannot be put on a function, a
 `Task`, or an abstract type whose author wrote no instance —
 `corpus/reject/debug-log-at-a-function` is that half.
 

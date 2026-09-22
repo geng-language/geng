@@ -451,16 +451,6 @@ class Target:
     def run_cmd(self, output: str) -> list[str]:
         raise NotImplementedError
 
-    def repl_ok(self) -> bool:
-        """Whether `harness/repl.py` has a question of its own for this target.
-
-        False only for `geng-hs-staged`: `Generate.repl` assembles its own
-        program and has no stages (`docs/m2-seam.md` §DS5's cross-cutting
-        risks), so a session there is `geng-hs`'s run a second time. `repl.py`
-        leaves it out of the default set; naming it with `-t` still works.
-        """
-        return True
-
     def runner(self, case: "Case") -> str:
         """The generated `Harness.Runner` for a case."""
         return runner_source(case.shape, case.meta, "task-main" in self.features)
@@ -513,20 +503,6 @@ class GrenJsTarget(Target):
 
     def run_cmd(self, output: str) -> list[str]:
         return ["node", output]
-
-    def repl_cmd(self) -> list[str]:
-        """The REPL, for `harness/repl.py`.
-
-        It is here rather than there because a target is a (compiler, backend,
-        runtime) triple and the REPL is that same triple entered a line at a
-        time. `harness/repl.py` imports this module for exactly this.
-        """
-        return self.gren() + ["repl"]
-
-    def repl_env(self) -> dict[str, str]:
-        """The environment a REPL session runs under, which is the same one
-        unless the target asserts something a session cannot satisfy."""
-        return self.env()
 
 
 class StockGren(GrenJsTarget):
@@ -791,26 +767,6 @@ class GengSpecialize(GengHaskell):
         e["GENG_SPECIALIZE_STRICT"] = "1"
         return e
 
-    def repl_env(self) -> dict[str, str]:
-        """The same, without the strict check.
-
-        D127 asks whether a *linked program* still carries a witness node, and
-        a program's roots are `main` — never constrained, so a witness left
-        behind is the pass giving up. A REPL session's roots are its
-        declarations, and one of those may be constrained on purpose:
-        `countDown n = if n <= 0 …` publishes the context §G33 infers for it,
-        and it has to keep the witness parameter because the call site that
-        would fix it is an entry the user has not typed yet. Asking the
-        program's question of a session would make an inferred context look
-        like a defect in the pass.
-
-        The pass itself still runs, so this target is still the specialized
-        one; what it drops is an assertion about a shape a REPL cannot have.
-        """
-        e = self.env()
-        e.pop("GENG_SPECIALIZE_STRICT", None)
-        return e
-
 
 class GengWire(GengHaskell):
     """The fork with every module put through the Core wire format.
@@ -912,9 +868,6 @@ class GengStaged(GengHaskell):
         self.name = "geng-hs-staged"
         self.description = "the geng fork, built as four processes over Core files, one of them Geng -> node"
         self.pass_app: Path | None = None
-
-    def repl_ok(self) -> bool:
-        return False
 
     def prepare(self) -> None:
         self.pass_app = build_core_pass(self)
@@ -1088,12 +1041,6 @@ class GengBeam(GengHaskell):
             if not (devbox_bin() / tool).exists():
                 return f"no {tool} in the devbox profile (`devbox.json` pins OTP 27.3.4.17)"
         return None
-
-    def repl_ok(self) -> bool:
-        # The REPL's assembly is in the compiler binary and calls a backend
-        # there directly, and this target's backend is a Geng package outside
-        # it that only `geng make` reaches (D382).
-        return False
 
     # What the compiler writes when it will not emit a program
     # (`Terminal.Beam.build`, verbatim on standard error).

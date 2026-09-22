@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run every gate at once, each into a log of its own.
 
-    ./harness/gates.py                    # all twelve, at the same time
+    ./harness/gates.py                    # all eleven, at the same time
     ./harness/gates.py --build            # `devbox run build` in the fork first
     ./harness/gates.py -g core-golden -g fmt
     ./harness/gates.py -j 4               # each gate's own worker count (default 3)
@@ -62,7 +62,6 @@ FORK = REPO / "vendor" / "gren-lang" / "compiler"
 GATES = {
     "run": ["run.py"],
     "core-golden": ["core-golden.py"],
-    "repl": ["repl.py"],
     "fmt": ["fmt.py"],
     "spike": ["spike.py"],
     "wire": ["wire.py"],

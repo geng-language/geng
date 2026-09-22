@@ -38,35 +38,9 @@ what C11's Geng port of the passes will be held to (D343). A case whose
 table: compiled with `GENG_DUMP_PRIMS`, it must reach every live primitive but
 those (`accept/prim-coverage`, `docs/m1b-int.md` §I21, D337).
 
-`./harness/repl.py` runs the other thing the corpus cannot reach: the **REPL**.
-A corpus case is a program with a `main`, compiled to a file and run; a REPL
-entry is a script per line, with no module wrapper and no export, printed by
-`Debug.toString`. It is the same differential shape — one session, every target,
-compare observable output — with the comparison against a reference target
-(`stock-gren` by default) rather than against a recording, because a REPL
-transcript is mostly the compiler's own prompts and reports and §8 says those
-are not the specification. `docs/m1a-js-on-core.md` §J17.
-
-```bash
-./harness/repl.py                       # every target this machine can run
-./harness/repl.py -t geng-hs -r stock-gren
-./harness/repl.py -v -f errors          # one session, with the diffs
-./harness/repl.py --list
-```
-
-A session is a directory under `harness/repl/`: `session.repl` holds the lines
-fed to the REPL, one per line, and an optional `src/` beside it holds project
-modules the session imports. `:exit` is appended by the runner, so a session
-file does not write it — forgetting it would be a timeout rather than a failure.
-
-An optional `divergence.txt` beside them is `corpus/**/divergence.txt`'s shape
-and does its job: a `# targets:` header naming the targets it excuses, a
-`# why:` and a `# resolved-by:`, and the transcript those targets actually
-produce. It exists because from M1b the fork *means* to differ from the
-reference — `compare` is a class method now, so it is not a value in `Basics`
-and every near-name list that offered it offers something else
-(`docs/m1b-classes.md` §G29.8). A target that agrees again while a record still
-names it is a failure, exactly as it is in the corpus.
+`harness/repl.py` was a gate for `geng repl` until D410 deleted the REPL on
+2026-09-21 (D69: there is no REPL; `docs/m2-interop.md` §EI18.5). Its sessions
+went with it.
 
 `./harness/fmt.py` is the formatter's gate (`docs/m1a-fmt.md` §F6, D86). Four
 checks over the corpus, the `core-golden` probes and the benches, and the first
@@ -547,16 +521,17 @@ Run it by itself: `suites.py`'s timing tests are among what it runs.
 
 `./harness/gates.py` runs `suites` alone first, since some of the packages'
 suites measure wall-clock time (`docs/m1b-test.md` §TS10.6), and then all the
-others at once (eleven since `beam.py` joined on 2026-09-20, ten since
+others at once (ten since D410 deleted `repl.py` on 2026-09-21, eleven since
+`beam.py` joined on 2026-09-20, ten since
 `suites.py` joined on
 2026-09-17, nine since `resolve.py` did the same day; the table below was measured with seven) and writes each one's output to
 `.harness-work/gates/<gate>.log`. `--build` runs `devbox run build` in the fork
 first, `-g` picks gates, and `-j` sets the workers inside each gate that takes
 them. `run.py` always had `-j`; `core-golden.py`, `fmt.py`, `wire.py` and
-`cache.py` took one on 2026-09-13, and `repl.py` runs one session's targets at
-once.
+`cache.py` took one on 2026-09-13, and `repl.py`, while it existed, ran one
+session's targets at once.
 
-Measured that day, on 16 CPUs:
+Measured that day, on 16 CPUs (`repl.py`'s row is history, D410):
 
 | gate | serial | on its own, with workers | all seven together, `-j 3` |
 |---|---|---|---|
@@ -588,8 +563,7 @@ totals were 452 s and 456 s. So the machine is CPU-bound, and the default is
 
 - **A work directory per gate.** `run.py` uses `.harness-work/<target>/w<n>`,
   `core-golden.py` `.harness-work/core-golden`, `fmt.py` `.harness-work/fmt`,
-  `cache.py` `.harness-work/cache`, `repl.py` `.harness-work/repl/<target>`,
-  `beam.py` `.harness-work/beam`, `spike.py` `.spike-work` and `wire.py`
+  `cache.py` `.harness-work/cache`, `beam.py` `.harness-work/beam`, `spike.py` `.spike-work` and `wire.py`
   `$TMPDIR/geng-wire`. `fmt.py` runs
   `core-golden.py` over its formatted sources, and that run used to share
   `core-golden.py`'s own directory. It passes `--work .harness-work/fmt/core-golden`
@@ -607,7 +581,7 @@ totals were 452 s and 456 s. So the machine is CPU-bound, and the default is
   `cache.py`'s per-case checks touch only their own project's `.gren/`, so its
   workers share one home; its three whole-cache checks, which delete that home's
   artifacts, run after every case has finished.
-- **Rename for what is shared.** `run.py`, `repl.py` and `wire.py` use the real
+- **Rename for what is shared.** `run.py` and `wire.py` use the real
   `~/.cache/geng`, and the dependencies' artifacts in it are written by
   `File.writeBinaryAtomic` (D101), so two compiles producing the same package's
   artifacts leave one whole file.

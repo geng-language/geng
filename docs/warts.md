@@ -633,7 +633,8 @@ gated. It prints through `Debug.js`'s untyped walker, which is why `Debug.js`
 survives at 229 lines since D335, and the emitted scheduler keeps numeric `$` tags for its
 rendering. A second backend with a REPL would need an `inspect`-based printer.
 Undecided since the first review (`state-of-geng.md` §6). *Decided
-2026-09-21, D410: `geng repl` is deleted (`m2-interop.md` §EI18.5).*
+2026-09-21, D410: `geng repl` is deleted (`m2-interop.md` §EI18.5). Done the
+same day (§EI19), and `Debug.js`'s walker went with it: 37 lines are left.*
 
 **X14 · `Process.spawn` and `kill` are in `core` until the concurrency package
 exists** (D248). P2 says they do not survive. They are `task_spawn` and

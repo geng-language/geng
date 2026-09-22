@@ -88,7 +88,6 @@ afterwards. Write down what was measured, not what is hoped.
 
 `./harness/run.py` is the criterion: one corpus program, every target, compare
 observable output. `./harness/core-golden.py` pins the Core the fork emits,
-`./harness/repl.py` does for a REPL session what `run.py` does for a program,
 `./harness/fmt.py` says the formatter does not change one, `./harness/spike.py`
 runs the Core → C spike and regenerates its finding, `./harness/wire.py`
 holds the Core wire format to C10's canonical profile with a second codec built
@@ -106,10 +105,9 @@ and the emitted Erlang to the `-spec`s derived from its Core types under
 `dialyzer` (`m2-beam.md` §BM19, §BM21, §BM26), and `./harness/fmt-fuzz.py` runs the formatter's fuzzers
 over Geng's syntax with the `gren-format` CLI built by the fork (§F18). `./harness/gates.py`
 runs all of them at once, each into
-`.harness-work/gates/<gate>.log`, all twelve in about 74 minutes (the eleven a
-non-syntax change needs are 2,328 s on 2026-09-20 with `geng-beam` the eighth
-target in `run`, and `fmt-fuzz` is 35 minutes on top), `suites` alone first because
-some suites measure wall-clock time and the other eleven together after it, instead
+`.harness-work/gates/<gate>.log`, all eleven (the ten a non-syntax change
+needs, and `fmt-fuzz`, 35 minutes on top), `suites` alone first because
+some suites measure wall-clock time and the others together after it, instead
 of run one after another
 (`harness/README.md`, "Running the gates together"). A change that moves any of them without an explanation in the
 same commit is not finished.

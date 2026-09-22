@@ -4850,10 +4850,12 @@ and the examples. Added 2026-09-13.
       D406 is built.* *§EI9's sixth step, the `corpus/interop/` gate,
       declared done 2026-09-21 (§EI18.1): every finding of the survey is held
       by a rule. §EI9 is finished.*
-- [ ] **Delete `geng repl`** (D410, `m2-interop.md` §EI18.5; D69, `warts.md`
+- [x] **Delete `geng repl`** (D410, `m2-interop.md` §EI18.5; D69, `warts.md`
       X13). The command in the fork, `harness/repl.py` and its gate, and the
       part of `Debug.js`'s walker that only the REPL needs, measured first.
-      Decided 2026-09-21; the next step.
+      Decided 2026-09-21; the next step. *Done 2026-09-21 (§EI19): all of the
+      walker went, since the REPL's printer was its last caller, so Geng has
+      one printer, `inspect`; the gates are ten.*
 - [x] **Gilbert: is any of D401's checks turned off?** (`m2-interop.md`
       §EI14.4). Measured 2026-09-21: a scalar argument, a small custom type,
       an extern's scalar result or a function's wrapping costs under 40 ns a

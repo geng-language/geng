@@ -1426,3 +1426,45 @@ only the REPL needs. How much that is gets measured, since an incomplete
 **The gates.** Eleven of eleven in 2,558 s, `fmt-fuzz` left out since no
 syntax moved. `run` is unchanged at 1,355 pass, 35 diverge and 162 skip, no
 golden moved, and `beam` adds the refused-build check to its build outputs.
+
+---
+
+## EI19 · D410: `geng repl` is deleted — **DONE, 2026-09-21**
+
+D410 as §EI18.5 set it out, in four checkouts. Measured in lines removed:
+
+| where | what went | lines |
+|---|---|---:|
+| `compiler`, Haskell | `terminal/Repl.hs`; `Command.Repl` and its decoder; `Build.fromRepl` and `ReplArtifacts`; `Generate.repl` and its link (`linkReplCore`, `replRoots`, `replBackend`); `CoreJS.generateForRepl` and `printForRepl`; `Exit.Repl`; `Dirs.getReplCache`; `Name.replModule`, and the parser's exemption for it; `haskeline` | |
+| `compiler`, Geng | `Terminal.Repl`; the `repl` command, its `--interpreter` flag and its branch in `Main` | |
+| `compiler`, together | | 1,134 |
+| `compiler-node` | `Compiler.Backend.Repl` and its encoder; `Compiler.Paths.repl` | 34 |
+| `core` | `Debug.js`'s untyped value walker, 229 lines to 37 | 200 |
+| geng-lang | `harness/repl.py`, its eleven sessions, and each target's `repl_ok`, `repl_cmd` and `repl_env` in `run.py` | 800 |
+
+`geng repl` now answers *I don't recognize this command: repl*, which is the
+front end's answer to any word it does not know. There is no retired-command
+message, since nobody uses Geng yet.
+
+**Geng has one printer now.** D158 left the walker two callers besides
+`Debug.log`, an incomplete `case`'s crash message and the REPL (§G46), and
+`syntax.md` says Geng *"still has two printers"* because of them. The crash
+message stopped calling it at D335, and nothing said so. So when the REPL went,
+`printForRepl` was the walker's only caller (`CoreJS.hs` was the only file
+naming `_Debug_toAnsiString`), and all of it went: the `Dict` and `Set`
+special case §G45 registered, and `Debug.js`'s kernel imports of `Dict` and
+`Set` with it. What `Debug.js` keeps is `Debug.log`'s `console.log`.
+`inspect` is the one printer. The numeric `$` tags on a task node stay. The
+REPL's printer was the reason they were numbers, and nothing else reads them
+but the scheduler, so changing them would change nothing.
+
+**The gates are ten** for a non-syntax change, and eleven with `fmt-fuzz`.
+`CLAUDE.md`, `gates.py` and `harness/README.md` say so. The README keeps its
+2026-09-13 timing table with `repl.py`'s row marked as history, since it is a
+measurement. The fork's `cabal test` is 400 of 400. The rebuilt front end is 23
+modules where it was 24, and nothing it compiles warns in the files this
+touched.
+
+**The gates.** Ten of ten in 2,471 s. `run` is unchanged at 1,355 pass, 35
+diverge and 162 skip, and no golden moved, `core`'s `Debug` included: its
+walker was reachable only from a REPL entry, so no program's Core had it.
