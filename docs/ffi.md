@@ -314,6 +314,37 @@ type says `Int` (or any integer width) is a boundary crash rather than
 truncated, and an integer where it says `Float` is a crash, as the `Float on
 BEAM` row already said. A crash is `{geng_boundary, Where, Given, Says}`.
 
+*Amended by D419–D425 (geng-lang `m2-interop.md` §EI23, 2026-09-22).* **On
+the BEAM a type variable no longer crosses unchecked.** D200's rule was that
+what an implementation hands back at a variable is believed, and D417's probe
+showed what that costs: a wrong term fails wherever Geng first uses it, as a
+bare `function_clause` naming neither the extern nor the type. So on an
+`erlang` row a variable Erlang hands Geng a value at is one of three things
+(D421):
+
+| the variable | what happens |
+|---|---|
+| one the row's own arguments supply — the argument is the variable, a function the row calls answers it, or it is in a record or an `Array`, `Maybe`, `Result`, `Dict` or `Set` of it (D222's builder) | believed, as D200 said: the value was made by Geng |
+| a `Task`'s failure or value that is wholly a variable the row mentions nowhere else | the implementation is handed a continuation that crashes at the boundary if it is ever called, since no term is a value of it |
+| anything else | refused, and the row answers an `Extern.Handle` instead |
+
+**The refused kind is what `Inbound` is for** (D419, D422). A row whose value
+only Erlang can supply answers a `Handle`, which is never looked inside, and
+the Geng function around it carries `Inbound reply =>` and applies
+`inbound "where"` to it. The compiler supplies every instance — it is the
+check this section already describes, made at whatever type the caller asked
+for — so a wrong term is a boundary crash naming that caller. An extern is
+never itself constrained: there is no witness a host function could be handed.
+On JavaScript nothing is checked, as the rows above have it, and `inbound`
+answers the term.
+
+**A `Dict` and a `Set` cross as Erlang maps** (D420, D425), in both
+directions: out, a map from each key to its value and a map from each member
+to `[]`, which is `sets`' version 2 shape; in, the tree is built from the map
+under a comparison generated from the key's type, which is what
+`classes.md` §2.2 means by a structural `Ord`. D367's shapes for every other
+type are unchanged.
+
 ## F4 · Ownership and lifetime — **DECIDED**
 
 **Geng owns all Geng memory. Only handles and copied bytes cross to C.**

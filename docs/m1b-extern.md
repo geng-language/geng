@@ -634,6 +634,12 @@ when its file is ported.
   JavaScript value, unnormalized. A package names a handle by wrapping it.
 - **D200** — item 3. A type variable crosses both ways unchecked; what the
   implementation returns there is believed. F3 states it as a second sharp edge.
+  *Narrowed on the BEAM 2026-09-22 by D419–D422 (`m2-interop.md` §EI23):
+  there, a variable an `erlang` row's own arguments supply is still believed,
+  a `Task`'s free failure or value crashes at the boundary if the
+  implementation calls it, and anything else is refused — the row answers a
+  `Handle` and the Geng function around it carries `Inbound`, whose check is
+  made at the type its caller asked for. On JavaScript D200 is unchanged.*
 - **D201** — item 4. Functions cross in argument position only, their own
   parameters and results being crossing types or type variables. No `Task`
   callback and no function result until `Source` needs one.

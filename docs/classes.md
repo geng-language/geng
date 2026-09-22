@@ -316,6 +316,18 @@ are gone.
 Seven, in two groups. *(Six when this was written; `Bits` was added by M0's
 amendment in §1.2 and the count was not updated with it.)*
 
+*Amended 2026-09-22 (D419, D422, `m2-interop.md` §EI23).* **There is an
+eighth, `Inbound`, and it is neither group's.** Its one method is `inbound :
+String -> Handle -> a`, and what an instance does is `ffi.md` F3's check at
+its type: a term only Erlang could have supplied, taken as the type the
+caller asked for, or a boundary crash naming that caller. Every type has one
+and nobody writes one, as with §1.1's three, but it is not derived
+structurally: the witness is built where it is used, out of the check the
+backend generates for the type, the way §G38's record witness is built. It is
+in `core`'s `Inbound` module, which is not default-imported, and a class the
+calling module cannot name is why the lowering builds that witness's type
+itself.
+
 ### 1.1 Open classes — derived structurally
 
 Per D10 these are *derivation-only* in v1: the compiler derives every instance,

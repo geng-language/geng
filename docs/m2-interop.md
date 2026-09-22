@@ -2553,3 +2553,21 @@ It gives the same output with the specializer off.
 
 **The gates**, 10 of 10 in 2,645 s, at the first run. `beam` holds 19 interop
 cases, and nothing else moved.
+
+### EI23.7 · Step 5: the documents
+
+`ffi.md` F3 gains the amendment for D419–D425: the table of what a variable
+on an `erlang` row is, what `Inbound` is for, and `Dict` and `Set` crossing as
+maps. `m1b-extern.md` records the narrowing beside D200 itself, since that is
+the decision this half undoes on the BEAM and leaves standing on JavaScript.
+`classes.md` §1 names the eighth class and says why it is neither group's: its
+instances are supplied at every type, as §1.1's three are, but they are not
+derived structurally — the witness is built where it is used, out of the check
+the backend generates, the way §G38's record witness is.
+`state-of-geng.md`'s class list has it too.
+
+With that, D419, D420, D421, D422, D424 (withdrawn) and D425 are built, and
+D416 is closed. What is left of this half is in `open-items.md`: a `Dict` at a
+type variable goes out as the tree, and a `Dict` whose key type is still a
+variable where the backend emits it — a site the specializer gave up on — is
+refused rather than built.

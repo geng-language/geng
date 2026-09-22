@@ -122,6 +122,14 @@ instance Ord a => Ord (Array a) where
   A transparent type (constructors exposed) gets them implicitly. An abstract
   type asks with `@derive(Eq, Ord, Inspect)`, or writes an `instance` when the
   structural answer would be wrong, as `Dict` and `Set` do.
+- **`Inbound` is supplied at every type by the compiler** (D419, D422). Its
+  one method, `inbound : String -> Handle -> a`, is the check `ffi.md` F3
+  generates for a type, reached through a constraint instead of from a
+  declared extern type, so a term only Erlang could have supplied is checked
+  at the type its caller asked for: `call : Inbound reply => … -> Task x
+  reply`. Nobody writes an instance, and no `erlang` extern is constrained —
+  the row answers an `Extern.Handle` and the Geng function around it carries
+  the constraint.
 - **The closed numeric classes** are `Num`, `Integral`, `Fractional` and `Bits`.
 - **`Appendable`** is an open class whose one method is `++`. D138 kept the
   operator: 852 uses in the trees measured.
