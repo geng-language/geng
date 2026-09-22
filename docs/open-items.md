@@ -5363,7 +5363,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       before specs, all 1,583 compared. It also found `dialyzer --raw`
       crashing on any warning, OTP 26 to 29.0-rc1, written up for `erlang/otp`
       and not filed.*
-- [ ] **D377's "a deadline racing an emit" lost an event once, and it has not
+- [x] **D377's "a deadline racing an emit" lost an event once, and it has not
       happened since.** `geng_rt_rules`' row races a `Source` read against a
       deadline 2,000 times and requires every event to arrive exactly once —
       in the race or in the drain after it. In a run of eleven gates at once
@@ -5390,6 +5390,10 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `geng_rt.erl` or `Source`. So it has now been seen twice, both times
       under the full gate load and never alone; the rule change above is
       Gilbert's call.
+      *Changed on Gilbert's word, 2026-09-22 (`m2-interop.md` §EI21.9): the
+      row closes the source only once the emitter has emitted and the source
+      has taken the event, so a loss is the give-back's alone. A broken
+      give-back fails it with 86 lost; three runs as it is lost none.*
 - [ ] **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). A build writes
       out the three runtime modules it carries and compiles them every time,
       which is 0.30 s of a 5.0 s build and about 46 s of the `geng-beam`

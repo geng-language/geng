@@ -186,6 +186,13 @@ source_rows() ->
 %% once — in the race, or in the drain after it — and never nowhere. §BM16's
 %% table is where the split between the two belongs; what is a rule is the
 %% first number being nought.
+%%
+%% The source is closed only once the emitter has emitted and the source has
+%% taken the event, so a loss can only be the give-back's. It used to close
+%% 2 ms after the race settled, and twice under ten gates at once (2026-09-20,
+%% 2026-09-22) it counted one event lost, which an emitter not yet run by then
+%% would also explain, since an emit into a closed source is dropped by design
+%% (open-items.md, geng-lang m2-interop.md §EI21.9).
 lost_events() ->
     N = 2000,
     {Lost, InRace, After} =
@@ -196,13 +203,26 @@ lost_events() ->
     io:format("     read in the race / after it: ~p~n", [{InRace, After}]).
 
 lost_once(I) ->
+    Meet = spawn_link(fun meet/0),
     {ok, R} =
         run(with_source(fun(S) ->
+            {geng_source, Source} = S,
             Emit = geng_rt:binding(fun(A) ->
-                spawn(fun() -> busy((I rem 100) * 4), geng_rt:emit(S, ev) end),
+                spawn(fun() ->
+                    busy((I rem 100) * 4),
+                    geng_rt:emit(S, ev),
+                    %% The source has taken the event once it answers an
+                    %% unpark sent after the emit: one sender, so in order. An
+                    %% unpark for a reference it never gave out changes nothing.
+                    Ref = make_ref(),
+                    Source ! {unpark, Ref, self()},
+                    receive {unparked, Ref} -> ok end,
+                    Meet ! emitted
+                end),
                 A(task_succeed(#{})),
                 none
             end),
+            Emitted = geng_rt:binding(fun(A) -> Meet ! {wait, A}, none end),
             %% The deadline is spread over the same range, independently, so
             %% that both orders happen whatever the scheduler's setup costs.
             Deadline = geng_rt:binding(fun(A) ->
@@ -212,7 +232,7 @@ lost_once(I) ->
             then(Emit,
                  task_and_then(
                      fun(Raced) ->
-                         then(sleep(2),
+                         then(Emitted,
                               then(geng_rt:source_close(S),
                                    map(fun(Rest) -> {Raced, Rest} end, drain(S, []))))
                      end,
@@ -224,6 +244,12 @@ lost_once(I) ->
         {timed_out, [ev]} -> {0, 0, 1};
         {timed_out, []} -> {1, 0, 0}
     end.
+
+%% Answers the wait once the emitter has emitted, in whichever order the two
+%% arrive.
+meet() ->
+    receive emitted -> ok end,
+    receive {wait, A} -> A(task_succeed(#{})) end.
 
 busy(0) -> ok;
 busy(N) -> _ = lists:seq(1, 200), busy(N - 1).

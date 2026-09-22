@@ -1797,6 +1797,36 @@ the file formatted, `fmt` and `beam` passed on the rerun: `beam` with 16
 interop cases and a link of 136 of 136. `run` holds 1,412 pass, 35 diverge
 and 169 skip, the new reject case on every target.
 
+
+### EI21.9 · D377's race row waits for the emit
+
+`geng_rt_rules`' "a deadline racing an emit, 2,000 times" lost one event on
+2026-09-20 and again on 2026-09-22, each time under ten gates at once and
+never alone (`open-items.md`). The register had named two explanations. One
+was the row's own window: it closed the source 2 ms after the race settled,
+and an emit into a closed source is dropped by design, so an emitter not yet
+run by then was counted as lost though nothing lost it. The other was
+D377's give-back failing. On the second sighting Gilbert had the row
+changed as the register proposed.
+
+**The source is closed once the emitter has emitted and the source has taken
+the event.** The emitter process, after `geng_rt:emit/2`, sends the source
+an `unpark` with a reference the source never gave out and waits for the
+answer. One sender, so the source handled the emit first, and an unknown
+reference changes nothing (`source_loop`'s third `unpark` clause). Then it
+tells a meeting process, which answers the binding the row now waits on in
+place of `sleep(2)`. So a count of lost events can only be the give-back's,
+and the rule is sharper than it was, not easier.
+
+**It still catches what it is for.** With the give-back broken in
+`geng_rt.erl`, the clause that puts a cancelled reader's event back dropping
+it instead, the row fails with 86 of 2,000 lost, and 1,040 read in the race
+and 874 after. With `geng_rt.erl` as it is, three runs of `beam.py` lost
+none, reading 1,031/969, 1,023/977 and 1,037/963 in the race and after. So
+both orders are still exercised. The rules are not part of the carried
+runtime, so `Geng.Beam.Runtime` did not change. Only `beam.py` reads them,
+and `beam` is the one gate rerun.
+
 ---
 
 ## EI22 · D419 and D420: the survey — **started 2026-09-22, nothing measured yet**
