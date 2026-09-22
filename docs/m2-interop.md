@@ -2450,3 +2450,62 @@ diverge and 171 skip, `beam` at 18 interop cases and a link of 137 of 137,
 and `core-golden`, `wire`, `cache` and the rest did not move: nothing in this
 step changed the Core a program compiles to, only the Erlang the backend
 writes from it.
+
+### EI23.5 · Step 3, built: D421's three kinds
+
+**The refusal** is `Canonicalize.Module.checkErlangVariables`, beside D411's
+checks on a row's names, and it is asked of a row with a Geng body too. It
+reads the declared type: the positions Erlang hands Geng a value at (a pure
+row's result, a `Task` row's failure and value, and, through them, what a
+function Erlang hands in answers), and the variables a row's own arguments
+hand Geng values of. A variable in the first that is in the second is D222's
+builder and is believed; one that appears nowhere else in the row's type is
+the second kind; anything else is refused as *EXTERN HANDS IN A TYPE
+VARIABLE*, and the message says to answer a `Handle` and put `Inbound` on the
+Geng function around the row, which is D422's shape.
+
+**What counts as handing Geng a value of a variable** had to be widened after
+the first build refused `core`. §EI22.4's census calls `Bytes.hostEndianness
+: endianness -> endianness -> Task x endianness` a builder, and it is one,
+but not by answering a function: the row is handed both values and gives one
+back. So the rule is the argument itself being the variable, a function the
+row calls answering it, or a record field or an `Array`, `Maybe`, `Result`,
+`Dict` or `Set` of it. A parameter of any other named type is not one: a
+`Server request reply` is a handle, and no `reply` crosses inside it, which
+is what makes D416's call the refused kind. All 33 rows build as they are.
+
+**Which variable is which** was sharpened by the first gate run. A *pure*
+row always answers, so a free variable in its result is Erlang's to supply and
+is refused; only a `Task`'s failure or value, which the implementation may
+never call, is the second kind, and only when the whole of that position is
+the variable. A variable inside a structure there — `Task x (Maybe a)` — is
+refused too, since the value around it does arrive and only the `a` could
+not be checked. One row is exempt by name: `Inbound.check`, whose result is a
+variable at every use and which no boundary reaches, since the backend puts
+the generated check in its place (D422).
+
+**The run-time check** is in `Emit.completion`. Where the type at a `Succeed`
+or a `Fail` is such a variable, the implementation is handed
+`geng_in:no_value(Where)` in place of the continuation, so calling it is a
+boundary crash that names the extern and which of the two it was. It is a
+named function with a `no_return()` spec rather than an inline `fun`, because
+`dialyzer` reports every created fun that cannot return, and an inline one
+would have added a warning to each of the eighteen interop cases' records. It
+costs nothing on the way through (§EI22.7).
+
+**The cases.** `corpus/reject/extern-erlang-variable` is the refusal, twice:
+at D416's own shape, where the variable is in the row's argument, and at a
+pure row whose result is a free variable. `corpus/interop/inbound` gains two rows whose
+implementations call the continuation anyway: `failNow : Handle -> Task x {}`
+and `neverAnswers : Handle -> Task String a`, each a boundary crash naming
+the extern and the position. The case still gives the same output with the
+specializer off. `corpus/interop/boundary-believed`, D417's probe, is
+rewritten to what its three findings have become: the row that answered a
+type variable answers a `Handle` and its caller checks it with `inbound`, the
+`Task` row's value is D421's second kind and crashes whatever the term is,
+and the `Dict` row takes the map.
+
+**The gates**, 10 of 10 in 2,633 s, after a first run in which `beam` failed
+and said what §EI23.5 above now records: D417's probe and the eighteen
+interop cases' `dialyzer` records. `run` is at 1,433 pass, 35 diverge and 172
+skip, with the new reject case on every target.

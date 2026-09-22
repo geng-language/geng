@@ -5,10 +5,12 @@ module Checked exposing
     , adder
     , bool
     , char
+    , failNow
     , float
     , int
     , maybeInt
     , maybePoint
+    , neverAnswers
     , pairOfInts
     , point
     , reply
@@ -142,3 +144,27 @@ callChecked server =
 
 @extern(erlang, "checked_ext", "call")
 callExtern : Handle -> Task String Handle
+
+
+{-| D421's second kind, twice: a `Task`'s failure variable, which appears
+nowhere else in the row, and the value of a row that never answers. No term
+is a value of either, so the implementation is handed a continuation that
+says so. `failNow`'s implementation calls `Fail` all the same, and
+`neverAnswers`'s calls `Succeed`.
+-}
+failNow : Handle -> Task x {}
+failNow =
+    failExtern
+
+
+@extern(erlang, "checked_ext", "fail_now")
+failExtern : Handle -> Task x {}
+
+
+neverAnswers : Handle -> Task String a
+neverAnswers =
+    neverExtern
+
+
+@extern(erlang, "checked_ext", "never_answers")
+neverExtern : Handle -> Task String a

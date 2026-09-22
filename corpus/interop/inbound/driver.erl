@@ -45,7 +45,9 @@ main() ->
         {"pairOfInts", fun() -> (C:pairOfInts())(#{first => 1, rest => {2, 3}}) end},
         {"pairOfInts, rest holding a float", fun() -> (C:pairOfInts())(#{first => 1, rest => {2, 3.0}}) end},
         {"reply just a point", fun() -> geng_rt:run((C:reply())({just, Point})) end},
-        {"reply just 5", fun() -> geng_rt:run((C:reply())({just, 5})) end}
+        {"reply just 5", fun() -> geng_rt:run((C:reply())({just, 5})) end},
+        {"failNow", fun() -> geng_rt:run((C:failNow())(whatever)) end},
+        {"neverAnswers", fun() -> geng_rt:run((C:neverAnswers())(whatever)) end}
     ]],
     erlang:halt(0).
 

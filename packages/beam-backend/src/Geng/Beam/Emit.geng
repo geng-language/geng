@@ -1428,10 +1428,10 @@ externDefinition ctx at ext gengName state =
                             (\r -> { body = Inbound.apply r.norm (label "result") (call marshalled.out), state = r.state })
 
                 else
-                    completion ctx.types (label "success") (Maybe.withDefault (Core.TVar "?") (taskArg 1 ext.type_)) "Succeed" marshalled.state
+                    completion ctx.types ext.args (label "success") (Maybe.withDefault (Core.TVar "?") (taskArg 1 ext.type_)) "Succeed" marshalled.state
                         |> Result.andThen
                             (\ok ->
-                                completion ctx.types (label "failure") (Maybe.withDefault (Core.TVar "?") (taskArg 0 ext.type_)) "Fail" ok.state
+                                completion ctx.types ext.args (label "failure") (Maybe.withDefault (Core.TVar "?") (taskArg 0 ext.type_)) "Fail" ok.state
                                     |> Result.map
                                         (\err ->
                                             { body =
@@ -1484,21 +1484,89 @@ itself when the type checks nothing, and otherwise a `fun/1` that checks what
 it is called with first. D203's `{}` is one of these, and costs a call that
 ignores its argument.
 -}
-completion : Inbound.Types -> String -> Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
-completion types label type_ continuation state =
-    Inbound.normalizer types type_ state
-        |> Result.map
-            (\r ->
-                { expr =
-                    when r.norm is
-                        Inbound.Same ->
-                            continuation
+completion : Inbound.Types -> Array Core.Type -> String -> Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
+completion types args label type_ continuation state =
+    when believedVar args type_ is
+        Just _ ->
+            -- D222's builder: the value was made by a Geng function the row
+            -- was handed, or is one of the values it was handed, so it is
+            -- Geng's already (D200, D421's first kind).
+            Ok { expr = continuation, state = state }
 
-                        _ ->
-                            "fun(X) -> " ++ continuation ++ "(" ++ Inbound.apply r.norm label "X" ++ ") end"
-                , state = r.state
-                }
-            )
+        Nothing ->
+            when type_ is
+                Core.TVar _ ->
+                    -- D421's second kind: a failure variable, or the value of
+                    -- a row that never answers. No value is right there, so
+                    -- the implementation is handed a continuation that says
+                    -- so rather than one that lets the term through.
+                    Ok { expr = "geng_in:no_value(" ++ label ++ ")", state = state }
+
+                _ ->
+                    Inbound.normalizer types type_ state
+                        |> Result.map
+                            (\r ->
+                                { expr =
+                                    when r.norm is
+                                        Inbound.Same ->
+                                            continuation
+
+                                        _ ->
+                                            "fun(X) -> " ++ continuation ++ "(" ++ Inbound.apply r.norm label "X" ++ ") end"
+                                , state = r.state
+                                }
+                            )
+
+
+{-| The variable a row's own arguments hand Geng values of, which the front
+end's `checkErlangVariables` calls D222's builder: the argument is the
+variable, a function the row calls answers it, or it is in something Geng
+built to hold values of it (`m2-interop.md` §EI23.5).
+-}
+believedVar : Array Core.Type -> Core.Type -> Maybe String
+believedVar args type_ =
+    when type_ is
+        Core.TVar name ->
+            if Array.any (\arg -> Array.member name (produces arg)) args then
+                Just name
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+produces : Core.Type -> Array String
+produces type_ =
+    when type_ is
+        Core.TForall f ->
+            produces f.body
+
+        Core.TVar name ->
+            [ name ]
+
+        Core.TFun f ->
+            produces f.result
+
+        Core.TRecord r ->
+            Array.mapAndFlatten (\f -> produces f.type_) r.fields
+
+        Core.TCon c ->
+            if holdsItsParameters c.name then
+                Array.mapAndFlatten produces c.args
+
+            else
+                []
+
+
+{-| The types whose parameters are the values they hold, rather than a name
+for what a handle stands for.
+-}
+holdsItsParameters : Core.QualName -> Bool
+holdsItsParameters name =
+    name.home.package == "core"
+        && Array.member name.name [ "Array", "Maybe", "Result", "Dict", "Set" ]
 
 
 {-| An extern's result type, past its arguments. -}

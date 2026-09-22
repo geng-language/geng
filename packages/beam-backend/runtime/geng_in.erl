@@ -34,7 +34,7 @@
          uint64/2, float/2, float32/2, bool/2, char/2, string/2, bytes/2,
          unit/2, never/2, array/3, tuple/2, fn/4, fn_out/4, crash/3]).
 -export([dict_out/3, set_out/2]).
--export([dict_in/5, set_in/4, cmp_plain/2, cmp_float/2, cmp_array/3]).
+-export([dict_in/5, set_in/4, cmp_plain/2, cmp_float/2, cmp_array/3, no_value/1]).
 
 -define(SIGN32, 16#80000000).
 -define(SIGN64, 16#8000000000000000).
@@ -301,3 +301,11 @@ cmp_array(A, B, Element, Index, Shared) ->
         0 -> cmp_array(A, B, Element, Index + 1, Shared);
         Order -> Order
     end.
+
+%% The continuation an implementation is handed where the type at it is a
+%% variable nothing in the row supplies (D421's second kind): a `Task`'s
+%% failure, or the value of a row that never answers. Calling it is a
+%% boundary crash naming the extern, since no term could be right there.
+-spec no_value(binary()) -> fun((term()) -> no_return()).
+no_value(Where) ->
+    fun(Given) -> crash(Where, Given, <<"a value, since the extern's type leaves this one a variable that nothing supplies">>) end.

@@ -6,22 +6,30 @@ module Believed exposing
     , replyLength
     )
 
-{-| D417: two things an `erlang` extern can hand Geng that the normalizer
-does not look at, or looks at as a tree. `anyTerm` and `reply` answer a type
-variable, which is believed (D200), and `dict` answers a `Dict`, which is
-checked constructor by constructor and not for its order (§EI14.2).
+{-| D417's probe, and what D419 to D425 did to each of the three things it
+found. `anyTerm` answered a type variable, which was believed (D200); it
+answers a `Handle` now, and `length` checks it with `inbound` at the type it
+uses it at, which is D422's shape. `reply`'s value is a variable that nothing
+in the row supplies, which is D421's second kind, so calling `Succeed` is a
+boundary crash whatever the term is. `dict` answered a `Dict`, which was
+checked constructor by constructor and not for its order; since D420 it is an
+Erlang map, built under a comparison generated from the key's type (D425), so
+the trees this case used to hand it are refused.
 `src/Ext/believed_ext.erl` hands each of them a term by name.
 -}
 
 import Dict exposing (Dict)
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
 import Task exposing (Task)
 
 
-{-| `String.count` of what `anyTerm` answers, used as a `String`.
+{-| `String.count` of what `anyTerm` answers, checked as the `String` it is
+used as (D422).
 -}
 length : String -> Int
 length which =
-    String.count (anyTerm which)
+    String.count (inbound "Believed.length" (anyTerm which))
 
 
 {-| The same through a task, the shape a generic `gen_server` call has.
@@ -51,7 +59,7 @@ dictKeys which =
 
 
 @externPure(erlang, "believed_ext", "any_term")
-anyTerm : String -> a
+anyTerm : String -> Handle
 
 
 @extern(erlang, "believed_ext", "reply")

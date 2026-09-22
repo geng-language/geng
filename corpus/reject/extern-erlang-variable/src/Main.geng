@@ -1,0 +1,31 @@
+module Main exposing (main)
+
+{-| D421's third kind twice over. `reply` is in the row's argument, so it is not a
+`Task`'s free failure variable, and no function the row is handed answers
+one, so it is not D222's builder either. Only Erlang could say what the value
+is, and nothing would check it.
+-}
+
+import Extern exposing (Handle)
+import Task exposing (Task)
+
+
+type Server request reply
+    = Server Handle
+
+
+@extern(erlang, "server_ext", "call")
+callExtern : Server request reply -> request -> Task String reply
+
+
+{-| A pure row always answers, so a free variable in its result is Erlang's
+to supply too, where a `Task`'s failure or value may never be called and is
+a run-time crash instead (D421).
+-}
+@externPure(erlang, "server_ext", "any_term")
+anyTerm : String -> a
+
+
+main : Task Never {}
+main =
+    Task.succeed {}
