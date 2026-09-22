@@ -146,6 +146,12 @@ and no two `src/Ext` files in a build may have one name, nor a name of the BEAM
 runtime's (D413). A module that is neither the build's nor OTP's — a
 third-party Erlang library a release would bring — is refused as not there.
 
+*And by D418 (`m2-interop.md` §EI21.8), 2026-09-22.* A `beam` application's
+`erlang-libraries`, directories of OTP applications as `ERL_LIBS` has them,
+are on the code path of `erlc`, of D413's check and of `geng run`. So a row, or
+a `src/Ext` module's behaviour or `-include_lib`, may name a third-party
+library that is there. Geng does not fetch them: `rebar3` does, beside it.
+
 *Amended by D198 (`m1b-extern.md` §H13.1, §H14).* The `js` file is a **plain
 script**, not an ES module. The program the JS backend writes is one classic
 script, and an ES module's `export` is a syntax error inside it (measured on node

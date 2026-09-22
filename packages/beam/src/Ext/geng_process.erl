@@ -7,6 +7,7 @@
 
 -module(geng_process).
 -export([self/2, send/4, monitor/4, demonitor/3, same/2]).
+-export([register/3, whereis/3, send_after/5, cancel_timer/3]).
 
 %% An extern's start function runs in the process hosting the tree, which is
 %% the process a message to this pid reaches.
@@ -53,6 +54,58 @@ demonitor({monitor, Watcher}, Succeed, _Fail) when erlang:is_pid(Watcher) ->
     none.
 
 same({pid, A}, {pid, B}) -> A =:= B.
+
+%% Names (D416, m2-interop.md §EI21). `register` makes the atom; `whereis`
+%% only looks one up, so a lookup never grows the atom table.
+register(Name, Succeed, Fail) ->
+    case name(Name, fun binary_to_atom/2) of
+        error ->
+            Fail(notAName);
+        {ok, undefined} ->
+            Fail(notAName);
+        {ok, Atom} ->
+            case erlang:process_info(erlang:self(), registered_name) of
+                {registered_name, Mine} ->
+                    Fail({alreadyNamed, atom_to_binary(Mine, utf8)});
+                _ ->
+                    try erlang:register(Atom, erlang:self()) of
+                        true -> Succeed(#{})
+                    catch
+                        error:badarg -> Fail(nameTaken)
+                    end
+            end
+    end,
+    none.
+
+whereis(Name, Succeed, _Fail) ->
+    Succeed(case name(Name, fun binary_to_existing_atom/2) of
+        {ok, Atom} ->
+            case erlang:whereis(Atom) of
+                P when erlang:is_pid(P) -> {just, {pid, P}};
+                _ -> nothing
+            end;
+        error ->
+            nothing
+    end),
+    none.
+
+name(Name, ToAtom) ->
+    try ToAtom(Name, utf8) of
+        Atom -> {ok, Atom}
+    catch
+        error:_ -> error
+    end.
+
+%% A timer is Erlang's own, `{timer, Ref}`: it is not the tree's, and ends
+%% only if the process it sends to does (D416).
+send_after(Ms, {pid, P}, Message, Succeed, _Fail) when erlang:is_pid(P) ->
+    Succeed({timer, erlang:send_after(Ms, P, Message)}),
+    none.
+
+cancel_timer({timer, Ref}, Succeed, _Fail) when erlang:is_reference(Ref) ->
+    _ = erlang:cancel_timer(Ref, [{async, false}, {info, false}]),
+    Succeed(#{}),
+    none.
 
 %% `Beam.Process.Reason`.
 reason(normal) -> normal;

@@ -84,6 +84,7 @@ import argparse
 import concurrent.futures
 import difflib
 import functools
+import os
 import queue
 import re
 import shutil
@@ -964,8 +965,37 @@ def run_interop(verbose: bool) -> int:
     return 1 if failed else 0
 
 
+def interop_libraries(ws, case) -> str | None:
+    """A case's third-party Erlang libraries (D418), as rebar3 would leave
+    them: each `libraries/<app>/src/*.erl` compiled into
+    `<libraries>/<app>/ebin` in the workspace, with its `.app` and its
+    `include/`, so that the case's `erlang-libraries` names an `ERL_LIBS`
+    directory."""
+    root = ws.dir / case.meta["libraries"]
+    shutil.rmtree(root, ignore_errors=True)
+    for app in sorted((case.path / "libraries").iterdir()):
+        dest = root / app.name
+        (dest / "ebin").mkdir(parents=True)
+        if (app / "include").is_dir():
+            shutil.copytree(app / "include", dest / "include")
+        for src in (app / "src").glob("*.app.src"):
+            shutil.copyfile(src, dest / "ebin" / src.name[: -len(".src")])
+        sources = sorted(str(p) for p in (app / "src").glob("*.erl"))
+        compiled = subprocess.run(
+            [tool("erlc"), "-I", str(app / "include"), "-o", str(dest / "ebin"), *sources],
+            capture_output=True,
+            text=True,
+        )
+        if compiled.returncode != 0:
+            return f"erlc refused the library {app.name}:\n" + compiled.stdout + compiled.stderr
+    return None
+
+
 def interop_one(ws, case) -> str | None:
     ws.stage(case)
+    # A case's own `[application]` keys (D418's `erlang-libraries`), and
+    # otherwise the workspace's plain manifest back, since cases share it.
+    ws.target.write_manifest(ws.dir, application=case.application)
     for old in ("lib", "driver"):
         path = ws.dir / old
         if path.is_dir():
@@ -973,6 +1003,12 @@ def interop_one(ws, case) -> str | None:
         elif path.exists():
             path.unlink()
     shutil.rmtree(ws.dir / "lib.ebin", ignore_errors=True)
+    run_env = dict(os.environ)
+    if "libraries" in case.meta:
+        problem = interop_libraries(ws, case)
+        if problem is not None:
+            return problem
+        run_env["ERL_LIBS"] = str(ws.dir / case.meta["libraries"])
 
     modules = case.meta.get("modules", [])
     built = ws.sh(ws.target.gren() + ["make", *modules, "--output=lib"], 900)
@@ -1000,6 +1036,7 @@ def interop_one(ws, case) -> str | None:
         called = subprocess.run(
             [tool("erl"), "-noshell", "-pa", str(ebin), "-pa", str(driver), "-s", "driver", "main"],
             cwd=ws.dir,
+            env=run_env,
             capture_output=True,
             text=True,
             timeout=300,
@@ -1047,15 +1084,21 @@ def interop_one(ws, case) -> str | None:
     # is handed a `Fail` that can only crash, which is true and is reported.
     if plt() is None:
         externs = sorted((case.path / "src" / "Ext").glob("*.erl")) if (case.path / "src" / "Ext").is_dir() else []
+        # A case's third-party libraries (D418) are read with it, as a real
+        # project's dependencies would be, or every call into one is unknown.
+        libraries = sorted((case.path / "libraries").glob("*/src/*.erl"))
+        includes = [arg for d in sorted((case.path / "libraries").glob("*/include")) for arg in ("-I", str(d))]
         found = sorted(
             re.sub(r"^\S+:\d+:\d+: ", "", w)
             for w in dialyze(
                 sorted(ebin.glob("*.erl"))
                 + sorted(CORE_EXT.glob("*.erl"))
                 + sorted((harness.BEAM_PLATFORM / "src" / "Ext").glob("*.erl"))
-                + externs,
-                [],
+                + externs
+                + libraries,
+                includes,
                 600,
+                run_env,
             )
         )
         wanted = sorted(case.meta.get("dialyzer", []))
@@ -1087,7 +1130,7 @@ def plt() -> str | None:
     return None
 
 
-def dialyze(sources: list[Path], extra: list[str], timeout: int) -> list[str]:
+def dialyze(sources: list[Path], extra: list[str], timeout: int, env: dict[str, str] | None = None) -> list[str]:
     """`dialyzer` over `sources`, as the lines it printed about them.
 
     `--src` and not the `.beam` files, because the emitted Erlang is what this
@@ -1101,6 +1144,7 @@ def dialyze(sources: list[Path], extra: list[str], timeout: int) -> list[str]:
         capture_output=True,
         text=True,
         timeout=timeout,
+        env=env,
     )
     found: list[str] = []
     for line in (proc.stdout + proc.stderr).splitlines():

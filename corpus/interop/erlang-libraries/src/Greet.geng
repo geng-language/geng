@@ -1,0 +1,29 @@
+module Greet exposing (greet, shout)
+
+{-| D418: a library whose externs use a third-party Erlang library, found
+through the application's `erlang-libraries`. `greet` goes through
+`src/Ext/greet_ext.erl`, which uses the library's behaviour and header, and
+`shout`'s row names the library's module itself.
+-}
+
+
+greet : String -> String
+greet name =
+    greetExtern name
+
+
+shout : String -> String
+shout text =
+    shoutExtern text
+
+
+
+-- EXTERNS
+
+
+@externPure(erlang, "greet_ext", "greet")
+greetExtern : String -> String
+
+
+@externPure(erlang, "greeter", "shout")
+shoutExtern : String -> String

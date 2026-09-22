@@ -3,10 +3,16 @@ module Beam.Process exposing
     , Monitor
     , Pid
     , Reason(..)
+    , RegisterError(..)
+    , Timer
+    , cancelTimer
     , demonitor
     , monitor
+    , register
     , self
     , send
+    , sendAfter
+    , whereis
     )
 
 {-| Erlang processes, from Geng (geng-lang `m2-interop.md` D406, §EI17).
@@ -43,6 +49,14 @@ would any Erlang term.
 ## Processes
 
 @docs Pid, self, send
+
+## Names
+
+@docs register, RegisterError, whereis
+
+## Timers
+
+@docs sendAfter, Timer, cancelTimer
 
 ## Monitors
 
@@ -155,6 +169,71 @@ type Reason
     | Other String
 
 
+{-| Give the Erlang process running this task's tree a name, as Erlang's
+`register` does, so that [`whereis`](#whereis) finds it. Its main use is in a
+`Beam.Server`'s `init`, which is the server's own process; a server started
+with a name by `geng_server:start_link/3` already has one.
+
+A name is an atom, and an atom is never freed, so a program that registers
+names it makes up as it goes will fill the atom table: register the fixed
+names of the processes a program is made of.
+-}
+register : String -> Task RegisterError {}
+register name =
+    registerExtern name
+
+
+{-| Why [`register`](#register) did not name the process: the name belongs to
+another process already, this process has a name already (the one given), or
+the string cannot be an atom (`undefined`, or longer than 255 characters).
+-}
+type RegisterError
+    = NameTaken
+    | AlreadyNamed String
+    | NotAName
+
+
+{-| The process registered under a name, if there is one, as Erlang's
+`whereis` answers. Looking up a name that has never been an atom answers
+`Nothing` without making it one.
+-}
+whereis : String -> Task x (Maybe Pid)
+whereis name =
+    whereisExtern name
+
+
+{-| A message on its way, until it is delivered or [`cancelTimer`](#cancelTimer)
+stops it.
+-}
+type Timer
+    = Timer Handle
+
+
+{-| Send a message to a process after a number of milliseconds, as Erlang's
+`erlang:send_after` does, without waiting for it. A negative delay is 0.
+
+The timer is Erlang's and does not belong to the task that set it: it fires
+however many tasks later, and ends only if the process it sends to ends first.
+In a `Beam.Server`, sending to [`self`](#self) is how a callback asks for a
+message to `handleInfo` later.
+
+    Process.self
+        |> Task.andThen (\me -> Process.sendAfter 1000 me Heartbeat)
+
+-}
+sendAfter : Int -> Pid -> msg -> Task x Timer
+sendAfter ms pid message =
+    sendAfterExtern (max 0 ms) pid message
+
+
+{-| Stop a timer. A timer that has fired already, or been stopped, is not an
+error, and a message it delivered before is not taken back.
+-}
+cancelTimer : Timer -> Task x {}
+cancelTimer timer =
+    cancelTimerExtern timer
+
+
 -- EXTERNS
 
 
@@ -168,6 +247,22 @@ sendExtern : Pid -> msg -> Task x {}
 
 @extern(erlang, "geng_process", "monitor")
 monitorExtern : Pid -> Source Down -> Task x Monitor
+
+
+@extern(erlang, "geng_process", "register")
+registerExtern : String -> Task RegisterError {}
+
+
+@extern(erlang, "geng_process", "whereis")
+whereisExtern : String -> Task x (Maybe Pid)
+
+
+@extern(erlang, "geng_process", "send_after")
+sendAfterExtern : Int -> Pid -> msg -> Task x Timer
+
+
+@extern(erlang, "geng_process", "cancel_timer")
+cancelTimerExtern : Timer -> Task x {}
 
 
 @extern(erlang, "geng_process", "demonitor")

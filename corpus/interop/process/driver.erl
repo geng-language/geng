@@ -25,7 +25,11 @@ main() ->
     show("tell {pid, nope}", fun() -> geng_rt:run(W:tell({pid, nope}, bare)) end),
 
     %% Six processes into one source: one already gone, and five ended one at a
-    %% time, in this order, by a helper, once each is watched.
+    %% time by a helper, once each is watched. They are printed by process and
+    %% not in the order they arrived: each monitor is a watcher process of its
+    %% own, so a Down emitted by one can overtake another's, and the helper
+    %% waiting for each process to end orders the exits, not the emits.
+    %% Nothing promises an order across monitors (§EI17, §EI21.8).
     Dead = spawn(fun() -> ok end),
     await_down(Dead),
     [P1, P2, P3, P4, P5] = Live = [waiter() || _ <- lists:seq(1, 5)],
@@ -38,8 +42,8 @@ main() ->
         P5 ! {exit, {custom, 1}}, await_down(P5)
     end),
     {ok, Seen} = geng_rt:run(W:watchAll(list_to_tuple([{pid, P} || P <- Live ++ [Dead]]))),
-    io:format("watchAll, in the order the Downs arrived:~n"),
-    [io:format("  which ~B: ~ts~n", [Which, Reason]) || #{which := Which, reason := Reason} <- tuple_to_list(Seen)],
+    io:format("watchAll, each Down by its process:~n"),
+    [io:format("  which ~B: ~ts~n", [Which, Reason]) || #{which := Which, reason := Reason} <- lists:sort(fun(#{which := A}, #{which := B}) -> A =< B end, tuple_to_list(Seen))],
 
     %% A stopped watch emits nothing: `first` is ended before `second`, and the
     %% one Down read is `second`'s.

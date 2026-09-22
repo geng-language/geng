@@ -1637,7 +1637,7 @@ It passed as written. `otp-server` is unchanged.
 
 **The gates**, for D414, D415, §EI21.2 and D417's probe together: 10 of 10
 in 2,611 s, `fmt-fuzz` left out since no syntax moved. `run` holds at 1,405
-pass, 35 diverge and 168 skip, and `beam` at 15 interop cases and a link of
+pass, 35 diverge and 168 skip, and `beam` at 14 interop cases and a link of
 136 of 136. `core-golden` shows the three probes gained a blank line and no
 Core, and the wire report grew by 269 bytes, which is the `beam` package's
 longer modules. Compiler `c798eb99`.
@@ -1718,3 +1718,211 @@ map from each member to `true`, `sets`' version 2 shape, and comes in from
 one. The tree shape is no longer accepted in, since it was never promised and
 cannot be checked for order. A crossing costs its size, *O(n log n)*,
 D401's rule. D367's shapes for every other type are unchanged.
+
+### EI21.7 · D416's first part: names and timers, built
+
+`Beam.Process` gains four functions over `geng_process`, none of which D419
+touches, since nothing in them hands Geng a type variable:
+
+| `Beam.Process` | Erlang | |
+|---|---|---|
+| `register : String -> Task RegisterError {}` | `register(Atom, self())` | fails with `NameTaken`, `AlreadyNamed String` (this process's name) or `NotAName` (`undefined`, or no atom: over 255 characters) |
+| `whereis : String -> Task x (Maybe Pid)` | `whereis/1` | by `binary_to_existing_atom`, so a lookup never makes an atom |
+| `sendAfter : Int -> Pid -> msg -> Task x Timer` | `erlang:send_after/3` | a negative delay is 0; the timer is Erlang's and ends only with the process it sends to |
+| `cancelTimer : Timer -> Task x {}` | `erlang:cancel_timer/2`, synchronous | cancelling a fired timer is not an error |
+
+A `Timer` is `{timer, Ref}`, D367's shape for the package's own handle type.
+`register` names the process running the tree, which in a `Beam.Server` is
+the server. That makes it an `init`'s tool, and the documentation says that
+an atom is never freed.
+
+`corpus/interop/process-names` holds it. A server registers itself in `init`,
+and `whereis` from Geng finds the same pid Erlang's does. A lookup of a name
+that was never an atom answers `Nothing` and leaves it not an atom. Each
+refusal comes back with its reason: registering twice, a name another process
+holds, `undefined`, and 256 characters. Of two timers set in `init`, the one
+cancelled never arrives. It passed as written.
+
+**What is left of D416** is the call and the cast. Both wait on D419, since
+a call's reply is a type variable Erlang hands in. The cast needs nothing
+from D419, but it is designed with the call so that the two take the same
+server reference.
+
+### EI21.8 · D418, built, and an ordering the `process` case overclaimed
+
+**D418.** An application's `[application]` table may have `erlang-libraries`,
+directories relative to the manifest, each holding OTP applications as
+`ERL_LIBS` has them (`rebar3`'s `_build/default/lib`). `compiler-node`'s
+`Compiler.Outline` reads and writes the key into `AppOutline.erlangLibraries`,
+and refuses it on an application whose target is not `beam`
+(`reject/erlang-libraries-on-js`). `Terminal.Beam` joins each to the project,
+refuses a directory that is not there (*AN ERLANG LIBRARY DIRECTORY IS
+MISSING*, since `ERL_LIBS` skips one silently), and starts `erlc` and D413's
+checker with `ERL_LIBS` set to the libraries, followed by whatever the
+environment had there. `geng run` starts the escript with the same setting.
+The Haskell half never sees the key.
+
+On a copy of the grid port, the key in place of `geng/build`'s hand-set
+`ERL_LIBS` builds with no `behaviour cowboy_handler undefined` warning.
+`corpus/interop/erlang-libraries` is a stand-in third-party library,
+`greeter`, with a module, a `-callback` behaviour and a header. `beam.py`
+compiles it into the workspace first, as `rebar3` would. The case's `src/Ext`
+module takes the behaviour and the header under `warnings_as_errors`, and a
+Geng row calls `greeter:shout/1` directly, which D413's check accepts because
+the library is on the code path. The driver finds `greeter` from the
+library's `ebin`. For the case, `beam.py` gained a case's own `[application]`
+keys and `libraries`, and gives `dialyzer` the library's sources, since
+without them every call into it is an unknown function.
+
+What D418 does not do. The escript does not carry the libraries, so a
+program run as `./app` needs them on `ERL_LIBS`, as it needs Erlang on
+`PATH`. Nothing fetches them. A package cannot declare them, because what a
+program links against is the application's to say.
+
+**`corpus/interop/process` claimed an order nothing promises.** Its
+`watchAll` printed the six `Down`s in the order they reached the source, and
+a helper ended the processes one at a time, waiting for each to end. That
+orders the exits and not the emits. Each monitor is a watcher process of its
+own (§EI17), and one watcher's `Down` can overtake another's. It did once on
+2026-09-22, under `beam.py` alone, with 4 before 3, after passing every run
+since §EI17. `Beam.Process` promises that each `Down` names its process, not
+an order across monitors. So the driver prints them by process, and the case
+holds what it was about: each `Down` arrives, with its reason.
+
+**The gates**, for §EI21.7 and §EI21.8 together: 8 of 10 on the first run.
+`fmt`'s check 6 found `Beam.Process` unformatted, which was this step's
+edit. `beam` lost one event in D377's "a deadline racing an emit", the
+register's unexplained failure, seen a second time (`open-items.md`). With
+the file formatted, `fmt` and `beam` passed on the rerun: `beam` with 16
+interop cases and a link of 136 of 136. `run` holds 1,412 pass, 35 diverge
+and 169 skip, the new reject case on every target.
+
+---
+
+## EI22 · D419 and D420: the survey — **started 2026-09-22, nothing measured yet**
+
+D419 and D420 are both about how a value Erlang hands in becomes a Geng value,
+and they meet at one question: where the code that checks and builds it
+lives. This section starts the way M1b's pieces did, with what reading the
+compiler says, before any code. Nothing below has been measured.
+
+### EI22.1 · What the backend knows about a use of an extern
+
+**Nothing about the type it is used at.** Core has `ETyApp`, and nothing
+produces it (`core.md` §G27: `Core.Lower.Expression` emits neither type node,
+and R1 erases only the two witness nodes). An extern `reply : String -> Task
+String a` is an `EGlobal` with its declared type, wherever it is used and at
+whatever type. So D401's approach for a monomorphic extern, a normalizer
+generated from the declared type, has no type to generate from when the
+declared type has a variable. What reaches a use is only what a witness
+carries: an `Inbound a =>` constraint becomes an `EWitLam` on the extern's
+callers and an `EWitApp` of the instance at each concrete use, and R1
+specializes those.
+
+**So the witness has to be the check.** `Inbound`'s one method is,
+conceptually, `Term -> a`. The extern's implementation is handed the witness,
+or the backend's wrapper around the row applies it to what the
+implementation answered, as it applies `'$in$N'` today.
+
+### EI22.2 · Where the instances come from
+
+The compiler supplies every instance, as it does the structural `Eq`, `Ord`
+and `Inspect` (`state-of-geng.md`, "Three open classes are derived structurally"). Two ways to write the body, to be
+decided by measurement:
+
+1. **The backend generates it**, as `Geng.Beam.Inbound` generates `'$in$N'`:
+   an instance is a reference the backend fills per type. That reuses D401's
+   generator, but it needs a new kind of global, one whose body no module has,
+   and every other backend has to supply one too. On `js`, `Inbound` would be
+   refused, since D419 keeps `js` rows believed.
+2. **The instance is Geng**, derived structurally over the type from a handful
+   of scalar instances in `core` (`Int`, `String`, …), each of which is an
+   `erlang` row onto `geng_in`. A record's instance checks its fields through
+   theirs, a custom type's its constructors through theirs. This is how
+   `Eq (Array (Maybe Int))` is already put together. It costs a call per
+   level where `'$in$N'` is one generated function per type, and that cost is
+   the measurement to make first.
+
+**D420 falls out of the second.** `Inbound (Dict k v)` would be written in
+`core` as Geng: an `erlang` row that answers a map's entries as an array of
+pairs, each checked through `Inbound k` and `Inbound v`, and then
+`Dict.fromArray` under `Ord k`. That is Geng code the link reaches through the
+witness, so the rule that an emitted helper may not name a Geng value is kept,
+and the key type's `Ord` is the one the program already has. Under the first
+way, the backend's generated normalizer would have to build a red-black tree
+in Erlang in Erlang's term order. That is Geng's order for `Int` and
+`String`, and not in general for a custom type.
+
+### EI22.3 · The questions the survey answers
+
+1. The cost of a structurally derived `Inbound` instance against D401's
+   `'$in$N'`, at `normalize`'s types and at a 1,000-entry `Array` and `Dict`.
+2. Whether D401's monomorphic path should become `Inbound` too, so that one
+   mechanism checks every inbound value, or whether the two live side by side.
+3. How an `Inbound`-constrained extern is written in a row: the witness as an
+   extra argument the implementation applies, or applied by the emitted
+   wrapper, as `'$in$N'` is now.
+4. What D420 does to a `Dict` going **out**: a map built from `Dict.foldl`
+   by the same kind of instance, an `Outbound` class, or a conversion in the
+   emitted wrapper.
+5. The census D419 left: which `erlang` rows in `core` and the packages have
+   a type variable Erlang hands in.
+
+### EI22.4 · The census, and what it does to D419's refusal
+
+Question 5 was answerable by reading, so it is answered. A scan of every
+`erlang` row in `core`'s and the packages' sources, 2026-09-22, found 33
+rows:
+
+- **31 answer `Task x …` with the failure a free variable.** That is the
+  idiom for an extern that never fails, and an implementation could still
+  call `Fail` with anything at all.
+- **7 put a variable in the value, on purpose.** Six are D222's builder
+  shape: `Time.nowWith : (Int64 -> posix) -> Task x posix`, `hereWith`,
+  `getZoneNameWith`, `Random.entropyWith`, `Bytes.hostEndianness` and
+  `Beam.getEnvironmentVariablesWith`. The value at the variable is made by
+  calling a Geng function the row was handed, so it is a Geng value already,
+  and believing it is right. One, `Beam.exitWithCodeExtern : Int -> Task x
+  a`, never answers.
+
+**So D419's second clause, as §EI21.6 records it, is wrong** (amended by D421, §EI22.5). "An
+unconstrained type variable in such a position is refused on `erlang` rows"
+would refuse 31 of 33 rows, and it rested on a premise the census spends:
+that `core`'s deliberate uses of D200 are `js` rows. They are `erlang` rows
+too. The first clause, `Inbound a =>` making a variable checked, is
+untouched. What the refusal should be is for Gilbert.
+
+**Leaning.** A variable no argument of the row can produce, one that
+appears in no function argument's result, is refused unless it is
+`Inbound`-constrained. A builder's variable stays believed, as D222 meant.
+A `Task`'s failure variable, and a value variable of a row that never
+answers, are checked at run time, not refused. Calling `Fail`, or
+`Succeed`, at an unconstrained variable is a boundary crash naming the
+extern, which needs no type at all, since any value there is wrong. By that
+rule D416's generic call must be constrained, all 33 rows build as they
+are, and the port's `CallError` shape still gets a checked reply.
+
+### EI22.5 · D421, decided 2026-09-22
+
+Gilbert took the leaning, after going through an example of each of the four
+kinds.
+
+**D421 · D419's refusal is for a variable only Erlang can supply.** It
+amends §EI21.6's second clause, and the first clause, that `Inbound`
+makes a variable checked, stands. On an `erlang` row, a type variable in a
+position where Erlang hands Geng a value is one of three things:
+
+1. **Produced by the row's own arguments**, when it appears in the result of
+   a function the row is handed (D222's builder, `Time.nowWith`). What
+   arrives there was made by Geng code, and it is believed, as D200 said.
+2. **A `Task`'s failure variable, or the value variable of a row that never
+   answers**, when it appears nowhere else (`Task x Posix`,
+   `exitWithCodeExtern : Int -> Task x a`). No value can be right there, so
+   calling `Fail` or `Succeed` at such a variable is a boundary crash naming
+   the extern, raised by the runtime without any type.
+3. **Anything else, which only Erlang can supply.** It is refused unless it
+   is constrained by `Inbound`. D416's generic call is this kind.
+
+By the census (§EI22.4), all 33 of today's rows are the first or second kind
+and build as they are. The second kind's run-time check is new for all 31 of
+those rows, and its cost is measured with the survey's first question.

@@ -1,0 +1,81 @@
+module Named exposing
+    ( Info(..)
+    , Request(..)
+    , handleCall
+    , handleInfo
+    , init
+    )
+
+{-| D416: a `Beam.Server` that names itself in `init`, sets two timers to
+itself and cancels one, and answers what `whereis` and `register` say.
+-}
+
+import Beam.Process as Process exposing (Pid, RegisterError(..))
+import Beam.Server as Server
+import Task exposing (Task)
+
+
+type Request
+    = Lookup String
+    | Register String
+    | Ticks
+
+
+type Info
+    = Tick String
+
+
+type alias State =
+    { ticks : Array String }
+
+
+type Reply
+    = Found (Maybe Pid)
+    | Registered (Result RegisterError {})
+    | Seen (Array String)
+
+
+init : String -> Server.Init State
+init name =
+    Server.init
+        (Process.register name
+            |> Task.onError (\_ -> Task.succeed {})
+            |> Task.andThen (\_ -> Process.self)
+            |> Task.andThen
+                (\me ->
+                    Process.sendAfter 30 me (Tick "kept")
+                        |> Task.andThen (\_ -> Process.sendAfter 30 me (Tick "cancelled"))
+                        |> Task.andThen Process.cancelTimer
+                )
+            |> Task.map (\_ -> { ticks = [] })
+        )
+
+
+handleCall : Request -> Server.Call State Reply
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Lookup name ->
+                    Process.whereis name
+                        |> Task.map (\found -> { reply = Found found, state = state })
+
+                Register name ->
+                    Process.register name
+                        |> Task.map Ok
+                        |> Task.onError (\problem -> Task.succeed (Err problem))
+                        |> Task.map (\result -> { reply = Registered result, state = state })
+
+                Ticks ->
+                    Task.succeed { reply = Seen state.ticks, state = state }
+        )
+
+
+handleInfo : Info -> Server.Cast State
+handleInfo info =
+    Server.cast
+        (\state ->
+            when info is
+                Tick which ->
+                    Task.succeed { state | ticks = Array.pushLast which state.ticks }
+        )

@@ -5129,6 +5129,8 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `geng/beam`, the call made in a helper process as D375 requires and
       failing with a reason. The reply's check waits on D417. Decided
       2026-09-22.
+      *Names and timers built 2026-09-22 (§EI21.7, `process-names`); the call
+      and the cast wait on D419.*
 - [ ] **D417: a type variable and a `Dict` at the boundary, at run time**
       (§EI21). Pin in `corpus/interop` what an extern whose result is a type
       variable, and one whose result holds a `Dict`, do with the terms Erlang
@@ -5141,13 +5143,20 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       *Decided 2026-09-22 (§EI21.6): D419, `Inbound a =>` on such a
       variable, and D420, `Dict` and `Set` as maps. Both to be built; D416's
       call waits on D419.*
+      *D419's refusal clause is spent by the census (§EI22.4): 31 of 33
+      `erlang` rows fail at a free variable and 7 use a variable on purpose.
+      For Gilbert, with a leaning: refuse only a variable no argument can
+      produce, and check the rest at run time.*
+      *Decided 2026-09-22, D421 (§EI22.5): refuse only a variable only
+      Erlang can supply; a builder's is believed, and a free failure or
+      never-answered variable is a run-time boundary crash.*
 - [x] **Geng's own sources outside `corpus/` are not all formatted**
       (§EI21.2). `geng fmt` rewrites `Geng.Beam.Emit`, `Geng.Beam.Erl` and
       `harness/wire-codec/Main.geng`, and no gate reads them. Found
       2026-09-22. *Fixed the same day: the 40 of 101 are formatted, `fmt.py`'s
       check 6 holds every tracked `.geng` outside `corpus/` to `--check`, and
       `beam.py --embed` writes `Geng.Beam.Runtime` as the formatter would.*
-- [ ] **A row may not name a third-party Erlang library** (`m2-beam.md` §BM32).
+- [x] **A row may not name a third-party Erlang library** (`m2-beam.md` §BM32).
       D413 checks a row against the toolchain's code path, which is OTP's, so
       a module a rebar3 release would bring — `jsx`, say — is refused as not
       there. Nothing asks for one yet. When something does, the build needs to
@@ -5155,6 +5164,10 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       the check reads it. *Something asks now: the grid port's cowboy and
       esqlite, and `erlc`'s missing code path with them. D418, decided
       2026-09-22 (§EI21).*
+      *Built 2026-09-22 (§EI21.8): `erlang-libraries` in a `beam`
+      application's manifest, as `ERL_LIBS` to `erlc`, D413's check and
+      `geng run`; `corpus/interop/erlang-libraries`,
+      `reject/erlang-libraries-on-js`.*
 - [x] **The backend reads a stage directory and links** (§BM17.8 commit 3).
       *Built 2026-09-20 (`m2-beam.md` §BM19.3). `packages/beam-backend` is a package
       with `Geng.Beam.Link` in it, `Core/Program.hs`'s `link` and
@@ -5371,6 +5384,12 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       the emit happened against when the close did, is the way to read a
       failure if one comes. Not done here because it rewrites a rule of §E18
       on the strength of one failure no one has seen twice.
+      *Seen a second time on 2026-09-22*, in ten gates at once, gating D416's
+      names and timers and D418 (`m2-interop.md` §EI21.7, §EI21.8): 1 lost,
+      914 read in the race and 1,085 after. Neither change touches
+      `geng_rt.erl` or `Source`. So it has now been seen twice, both times
+      under the full gate load and never alone; the rule change above is
+      Gilbert's call.
 - [ ] **Nothing caches the BEAM runtime's `erlc`** (§BM24.4). A build writes
       out the three runtime modules it carries and compiles them every time,
       which is 0.30 s of a 5.0 s build and about 46 s of the `geng-beam`
