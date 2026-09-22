@@ -2356,3 +2356,97 @@ module's hash unchanged. They passed once those were recorded. `run` is at
 1,426 pass, 35 diverge and 171 skip, with the two new cases passing on every
 target that has what they need. `beam` passes with 17 interop cases, and the
 wire census grew with the new cases. `suites` passes 23 of 23.
+
+### EI23.4 · D425, and step 2: a `Dict` and a `Set` cross as maps
+
+**What step 2 found.** D423 has a `Dict` nested in a checked type reached
+through a hole, and the resolver finds a hole by walking the type as it is
+written. A `Dict` inside a **constructor's field** — `type Holder = Holding
+(Dict Int String)` — is not in the type as written, so it is not a hole, and
+D424 refused it. Walking into the declaration is not open to the resolver
+either: it holds the interfaces of the modules this one imports, and a field's
+type may come from a module it does not import at all. The backend has every
+declaration and cannot call a Geng value. So neither half could build it.
+
+**D425 · A `Dict` and a `Set` coming in are built in Erlang, under a
+comparison generated from the key's type.** Decided by Gilbert on
+2026-09-22, in place of D423, and D424 is withdrawn with it. `classes.md`
+§2.2's structural rule is what a type without a written `Ord` means, and the
+written ones in the whole tree are `core`'s: the scalars, `String`, `Char`,
+`Bool` and `Array`. So a comparison can be generated from a key's type for
+every key a program can have, and it is: a custom type by its constructors'
+declaration order and then their fields, a record by its fields in
+alphabetical order, an `Array` element by element and then by length, and a
+scalar, `String`, `Char` or `Bool` by Erlang's own order, which is the same
+order. A `Float` has its own, since `Ord Float` puts a NaN last. A key type
+whose `Ord` is **written** and is not one this generator names is refused
+rather than ordered by a guess: `Link.Program.writtenOrd` carries the
+written instance heads from Core, which is the catch if `core` ever writes
+another one.
+
+What that buys: one rule for every key type, no holes for a `Dict`, no
+`Inbound` instance in `core`, no `Ord` constraint on a caller's signature,
+and D424's refusal is not needed, so an `erlang` row may declare a `Dict`
+again and a root may take one.
+
+**What is built.** `Geng.Beam.Inbound` generates the comparison (`$cmp$N`)
+and calls `geng_in:dict_in/5` or `geng_in:set_in/4`, which check each key and
+value, sort the entries by it, keep the later of two keys it calls equal, as
+folding `Dict.set` would, and build a balanced red-black tree: every node
+black but the deepest level's, which is red where the tree is not full, so
+every path holds the same number of black nodes. Going out, `Inbound.outward`
+generates `$out$N`, which turns a `Dict` into a map from each key to its
+value and a `Set` into a map from each member to `[]`, which is what
+`sets:from_list(L, [{version, 2}])` builds — **D420's text says `true`, and
+that is wrong about `sets`' version 2 shape**. It is applied to an extern's
+argument, a root's result, what a callback answers, and the value and failure
+of a `Task` a root hands back, which Erlang reads with `geng_rt:run`. A root
+whose result is converted gets `term()` for its result in its `-spec`, since
+the map is not the Geng type the spec would name.
+
+**Where a value still crosses as the tree**: at a type variable. `out : a ->
+Handle` hands a `Dict` out unconverted, because nothing at that position says
+it is one, which is D424's old note and stays registered. On JavaScript a
+`Dict` cannot cross a row at all — F3's rule for a `js` row is that only
+JavaScript's own values cross — so this is the BEAM's question only.
+
+**The cases.** `corpus/interop/inbound-collections`: a `Dict` and a `Set` in,
+at the top of a checked term, in a record's field and in a constructor's
+field, with a bad key, a bad value and a term that is not a map; and out, from
+a root's result, a `Task`'s value, an extern's argument and a callback's
+answer. It also holds **D425's rule to Geng's own `Ord`**: for ten key types —
+`Int`, `String`, `Char`, `Bool`, `Float` with its NaN and infinities, `Maybe
+Int`, `Array Int`, a record, a custom type with four constructors of
+different shapes, and `Maybe (Array Char)` — the keys the tree holds are in
+the order `Array.sort` gives and every key is found in it. With
+`geng_in:cmp_plain` reversed by hand, nine of the ten rows fail (the tenth is
+the `Float` row, which uses its own comparison), so the check catches what it
+is for. The case is built again with `GENG_CORE_PASSES=none` and gives the
+same output. `corpus/interop/boundary-believed`, D417's probe, records the
+change: the Erlang map its `dict` row hands back is now built, and the trees
+it used to accept are refused.
+
+**What it costs.** `bench/inbound` measures it now that it is built, and its
+`d401` column for a `Dict` is the generated build rather than the tree walk
+it was in §EI22.7: 586 µs for a thousand `String` keys and 360 µs for a
+thousand `Int` keys, against 1,141 and 659 for the prototype's Geng-written
+instance, so about **twice as fast**, which is §EI22.7's 2.2 measured again
+on the built thing. Each figure holds the whole crossing, since a root's
+`Dict` answer goes back out as a map (102 µs a thousand). The prototype
+package's module was renamed `Proto`, since `core` now has a module called
+`Inbound`.
+
+**A root with no parameters of its own** — `counts = inbound "…"` — is a
+function, and what it answers is the root's answer, so `geng_in:fn_out` takes
+the conversion as well. The bench found that: its roots are all point-free,
+and their `Dict`s went out as trees until `fn_out` grew the argument.
+
+**The gates**, 10 of 10, in 2,318 s and then 949 s for the two reruns.
+`fmt` and `beam` failed the first time for one reason: the roots in
+`bench/inbound` and in `inbound-collections` are point-free, so the `fn_out`
+fix above changed what they answer — a map where the recorded output said a
+tree — and two `bench` files were unformatted. `run` holds at 1,426 pass, 35
+diverge and 171 skip, `beam` at 18 interop cases and a link of 137 of 137,
+and `core-golden`, `wire`, `cache` and the rest did not move: nothing in this
+step changed the Core a program compiles to, only the Erlang the backend
+writes from it.

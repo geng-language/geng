@@ -32,7 +32,9 @@
 
 -export([int/2, uint32/2, int8/2, uint8/2, int16/2, uint16/2, int64/2,
          uint64/2, float/2, float32/2, bool/2, char/2, string/2, bytes/2,
-         unit/2, never/2, array/3, tuple/2, fn/4, fn_out/3, crash/3]).
+         unit/2, never/2, array/3, tuple/2, fn/4, fn_out/4, crash/3]).
+-export([dict_out/3, set_out/2]).
+-export([dict_in/5, set_in/4, cmp_plain/2, cmp_float/2, cmp_array/3]).
 
 -define(SIGN32, 16#80000000).
 -define(SIGN64, 16#8000000000000000).
@@ -174,8 +176,128 @@ chain(W, F, N, Result) ->
 %% 0` is `total/0` and answers a function). `Args` is one normalizer per
 %% argument, in order, and the chain it answers is curried as the Geng value
 %% is (C3), checking each argument as it is applied.
--spec fn_out(binary(), fun((term()) -> term()), [fun((binary(), term()) -> term())]) -> term().
-fn_out(_, F, []) ->
-    F;
-fn_out(W, F, [Arg | Args]) ->
-    fun(X) -> fn_out(W, F(Arg(W, X)), Args) end.
+%% `Out` converts what the function answers on its way out (D420, D425), and
+%% is the identity where nothing in the answer is a `Dict` or a `Set`.
+-spec fn_out(binary(), fun((term()) -> term()), [fun((binary(), term()) -> term())],
+             fun((term()) -> term())) -> term().
+fn_out(_, F, [], Out) ->
+    Out(F);
+fn_out(W, F, [Arg], Out) ->
+    fun(X) -> Out(F(Arg(W, X))) end;
+fn_out(W, F, [Arg | Args], Out) ->
+    fun(X) -> fn_out(W, F(Arg(W, X)), Args, Out) end.
+
+%% A `Dict` going out to Erlang is a map from each key to its value, each
+%% converted by `Key` and `Value` (D420).
+-spec dict_out(term(), fun((term()) -> term()), fun((term()) -> term())) -> map().
+dict_out(Tree, Key, Value) ->
+    dict_out(Tree, Key, Value, #{}).
+
+dict_out(rBEmpty_gren_builtin, _, _, Map) ->
+    Map;
+dict_out({rBNode_gren_builtin, #{key := K, value := V, left := L, right := R}}, Key, Value, Map) ->
+    dict_out(R, Key, Value, dict_out(L, Key, Value, Map#{Key(K) => Value(V)})).
+
+%% A `Set` going out is a map from each member to `[]`, which is what
+%% `sets:from_list(Members, [{version, 2}])` builds (D420).
+-spec set_out(term(), fun((term()) -> term())) -> map().
+set_out({set_gren_builtin, Tree}, Member) ->
+    dict_out(Tree, Member, fun(_) -> [] end).
+
+%% A `Dict` coming in is an Erlang map (D420). Each key and value is checked,
+%% and the tree is built from the entries in the order the key's comparison
+%% gives, which is what `Ord` gives in Geng (D425): the comparison is
+%% generated from the key's type by `Geng.Beam.Inbound`.
+%%
+%% Two keys the comparison calls equal are one entry, and the later of them
+%% wins, as it would if `Dict.set` were folded over them.
+-spec dict_in(binary(), term(), fun((binary(), term()) -> term()),
+              fun((binary(), term()) -> term()), fun((term(), term()) -> integer())) -> term().
+dict_in(W, V, Key, Value, Cmp) when erlang:is_map(V) ->
+    Entries = [{Key(W, K), Value(W, Val)} || {K, Val} <- maps:to_list(V)],
+    Sorted = one_per_key(lists:sort(fun({A, _}, {B, _}) -> Cmp(A, B) =< 0 end, Entries), Cmp),
+    tree(Sorted);
+dict_in(W, V, _, _, _) ->
+    crash(W, V, <<"Dict, which is a map">>).
+
+%% A `Set` coming in is a map whose keys are its members, whatever it maps
+%% them to: `sets:from_list(L, [{version, 2}])` maps each to `[]`.
+-spec set_in(binary(), term(), fun((binary(), term()) -> term()),
+             fun((term(), term()) -> integer())) -> term().
+set_in(W, V, Member, Cmp) when erlang:is_map(V) ->
+    Members = [Member(W, K) || K <- maps:keys(V)],
+    Sorted = one_per_key([{K, #{}} || K <- lists:sort(fun(A, B) -> Cmp(A, B) =< 0 end, Members)], Cmp),
+    {set_gren_builtin, tree(Sorted)};
+set_in(W, V, _, _) ->
+    crash(W, V, <<"Set, which is a map">>).
+
+one_per_key([{K1, _} = First, {K2, _} = Second | Rest], Cmp) ->
+    case Cmp(K1, K2) of
+        0 -> one_per_key([Second | Rest], Cmp);
+        _ -> [First | one_per_key([Second | Rest], Cmp)]
+    end;
+one_per_key(Entries, _) ->
+    Entries.
+
+%% Sorted entries as a balanced red-black tree: every node black but the
+%% deepest level's, which is red where the tree is not full, so every path
+%% holds the same number of black nodes and no red node has a red parent.
+tree(Entries) ->
+    {Tree, []} = subtree(Entries, erlang:length(Entries), levels(erlang:length(Entries)), 1),
+    Tree.
+
+levels(N) -> levels(N + 1, 0).
+levels(1, Found) -> Found;
+levels(N, Found) -> levels(N bsr 1, Found + 1).
+
+subtree(Entries, 0, _, _) ->
+    {rBEmpty_gren_builtin, Entries};
+subtree(Entries, N, Depth, Level) ->
+    Left = (N - 1) div 2,
+    {Before, [{K, V} | Rest]} = subtree(Entries, Left, Depth, Level + 1),
+    {After, Tail} = subtree(Rest, N - 1 - Left, Depth, Level + 1),
+    Color = case Level > Depth of
+                true -> red;
+                false -> black
+            end,
+    {{rBNode_gren_builtin, #{color => Color, key => K, value => V, left => Before, right => After}}, Tail}.
+
+%% `classes.md` §2.2's order for the key types whose `Ord` instance `core`
+%% writes and Erlang's own order matches: an integer, a `String` (a binary,
+%% and UTF-8's byte order is code point order), a `Char` and a `Bool`.
+-spec cmp_plain(term(), term()) -> integer().
+cmp_plain(A, B) when A < B -> -1;
+cmp_plain(A, B) when A > B -> 1;
+cmp_plain(_, _) -> 0.
+
+%% `Ord Float`, which puts a NaN after every number and calls two NaNs equal.
+-spec cmp_float(term(), term()) -> integer().
+cmp_float(A, B) ->
+    case {geng_prim:f64_isnan(A), geng_prim:f64_isnan(B)} of
+        {true, true} -> 0;
+        {true, false} -> 1;
+        {false, true} -> -1;
+        {false, false} ->
+            case geng_prim:f64_lt(A, B) of
+                true -> -1;
+                false ->
+                    case geng_prim:f64_lt(B, A) of
+                        true -> 1;
+                        false -> 0
+                    end
+            end
+    end.
+
+%% `Ord (Array a)`: element by element, and a prefix is before what it is a
+%% prefix of.
+-spec cmp_array(tuple(), tuple(), fun((term(), term()) -> integer())) -> integer().
+cmp_array(A, B, Element) ->
+    cmp_array(A, B, Element, 1, erlang:min(erlang:tuple_size(A), erlang:tuple_size(B))).
+
+cmp_array(A, B, _, Index, Shared) when Index > Shared ->
+    cmp_plain(erlang:tuple_size(A), erlang:tuple_size(B));
+cmp_array(A, B, Element, Index, Shared) ->
+    case Element(erlang:element(Index, A), erlang:element(Index, B)) of
+        0 -> cmp_array(A, B, Element, Index + 1, Shared);
+        Order -> Order
+    end.

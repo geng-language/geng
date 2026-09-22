@@ -1,6 +1,7 @@
 module Geng.Beam.Spec exposing
     ( Table
     , boundary
+    , boundaryConverted
     , census
     , declarations
     , function
@@ -265,6 +266,15 @@ function theTable type_ arity =
                     ++ ") -> "
                     ++ render theTable Set.empty peeled.result
             )
+
+
+{-| A root's entry whose result goes out converted (D420): a `Dict` or `Set`
+in it is a map, which no Geng type describes, so the result is `term()`.
+-}
+boundaryConverted : Table -> Core.Type -> Int -> Maybe String
+boundaryConverted theTable type_ arity =
+    peel theTable (strip type_) arity []
+        |> Maybe.map (\peeled -> "(" ++ String.join ", " (Array.map (\_ -> "term()") peeled.args) ++ ") -> term()")
 
 
 {-| The `-spec` for a root's checked entry (D401, `m2-interop.md` §EI14): it

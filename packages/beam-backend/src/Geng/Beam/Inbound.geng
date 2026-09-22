@@ -1,15 +1,20 @@
 module Geng.Beam.Inbound exposing
     ( Check
     , Norm(..)
+    , Out(..)
     , State
     , Types
     , apply
+    , applyOut
     , check
     , empty
     , functions
+    , holdsCollection
     , isCheck
     , normalizer
+    , outward
     , ref
+    , refOut
     , render
     )
 
@@ -58,6 +63,7 @@ import Dict exposing (Dict)
 import Geng.Beam.Erl as Erl
 import Geng.Beam.Link as Link
 import Geng.Core as Core
+import Set exposing (Set)
 
 
 {-| What checking one value costs: nothing, a call to a function of two
@@ -319,7 +325,7 @@ needed t =
             True
 
         Core.TCon c ->
-            written c.name || Array.any needed c.args
+            Array.any needed c.args
 
         Core.TFun f ->
             Array.any needed f.args || needed f.result
@@ -329,13 +335,6 @@ needed t =
 
         Core.TForall f ->
             needed f.body
-
-
-{-| The types `core` writes an `Inbound` instance for (D423). -}
-written : Core.QualName -> Bool
-written name =
-    name.home.package == "core"
-        && ((name.home.module_ == "Dict" && name.name == "Dict") || (name.home.module_ == "Set" && name.name == "Set"))
 
 
 {-| How many of the leading arguments are holes' functions. -}
@@ -501,7 +500,13 @@ body types holes type_ state =
                     )
 
         Core.TCon c ->
-            if isArray c.name then
+            if isDict c.name then
+                collection types holes "geng_in:dict_in" c.args state
+
+            else if isSet c.name then
+                collection types holes "geng_in:set_in" c.args state
+
+            else if isArray c.name then
                 when Array.first c.args is
                     Just element ->
                         normalizerIn types holes element state
@@ -531,6 +536,304 @@ body types holes type_ state =
 
         _ ->
             Ok { body = "V", state = state }
+
+
+{-| A `Dict` or a `Set` coming in, which is an Erlang map (D420): each key
+and value is checked by its own normalizer, and the tree is built in Erlang
+under a comparator generated from the key's type (D425), so that the order
+the tree holds is the one `Ord` gives in Geng.
+-}
+collection : Types -> Array String -> String -> Array Core.Type -> State -> Result String { body : String, state : State }
+collection types holes helper args state =
+    when Array.first args is
+        Nothing ->
+            Err "a Dict or a Set with no key type"
+
+        Just keyType ->
+            many types holes args state
+                |> Result.andThen
+                    (\parts ->
+                        comparator types keyType parts.state
+                            |> Result.map
+                                (\cmp ->
+                                    { body =
+                                        helper
+                                            ++ "(W, V, "
+                                            ++ String.join ", " (Array.map ref parts.norms)
+                                            ++ ", "
+                                            ++ cmp.fn
+                                            ++ ")"
+                                    , state = cmp.state
+                                    }
+                                )
+                    )
+
+
+-- THE KEY'S ORDER
+
+
+{-| A comparison for a key type, as a `fun/2` answering `-1`, `0` or `1`
+(D425).
+
+`classes.md` §2.2's structural rule is what a type without a written `Ord`
+means: a custom type by its constructors' declaration order and then their
+fields, a record by its fields in alphabetical order, an `Array`
+element by element and then by length. The written instances this knows are
+`core`'s, and they are the scalars, `String`, `Char`, `Bool` and `Array`. A
+type with a written `Ord` this does not know is refused rather than ordered
+by a guess, which is what `Link.Program.writtenOrd` is for.
+-}
+comparator : Types -> Core.Type -> State -> Result String { fn : String, state : State }
+comparator types type_ state =
+    when type_ is
+        Core.TForall f ->
+            comparator types f.body state
+
+        Core.TVar name ->
+            Err
+                ("a Dict or a Set whose key is the type variable `"
+                    ++ name
+                    ++ "` here, so the order its tree is built under is not known. The specializer leaves a variable only where it gave up on a site (D356); name the type at the boundary"
+                )
+
+        Core.TFun _ ->
+            Err "a Dict or a Set whose key is a function, which has no Ord"
+
+        Core.TRecord r ->
+            if r.row /= Nothing then
+                Err "a Dict or a Set whose key is an open record, which has no Ord"
+
+            else
+                comparatorMade types type_ state
+
+        Core.TCon c ->
+            when plainOrder c.name is
+                Just fn ->
+                    Ok { fn = fn, state = state }
+
+                Nothing ->
+                    if isArray c.name || Dict.member (Link.key c.name) types then
+                        comparatorMade types type_ state
+
+                    else
+                        Err ("a Dict or a Set whose key is " ++ c.name.name ++ ", which this backend has no Ord for")
+
+
+{-| The key types whose comparison is one call: `core`'s written instances,
+which are Erlang's own order for every one but the floats.
+-}
+plainOrder : Core.QualName -> Maybe String
+plainOrder name =
+    if name.home.package /= "core" then
+        Nothing
+
+    else
+        when { m = name.home.module_, n = name.name } is
+            { m = "Basics", n = "Float" } ->
+                Just "fun geng_in:cmp_float/2"
+
+            { m = "Basics", n = "Float32" } ->
+                Just "fun geng_in:cmp_float/2"
+
+            _ ->
+                if scalar name /= Nothing || (name.home.module_ == "String" && name.name == "String") then
+                    -- An integer compares as a number, a `String` as a binary,
+                    -- which is UTF-8's byte order and so code point order
+                    -- (`str_cmp` is `memcmp`), and a `Bool` as an atom, where
+                    -- `false` is before `true`. All three are Erlang's own.
+                    Just "fun geng_in:cmp_plain/2"
+
+                else
+                    Nothing
+
+
+comparatorMade : Types -> Core.Type -> State -> Result String { fn : String, state : State }
+comparatorMade types type_ state =
+    let
+        k =
+            "cmp " ++ render type_
+    in
+    when Dict.get k state.names is
+        Just name ->
+            Ok { fn = "fun " ++ name ++ "/2", state = state }
+
+        Nothing ->
+            if Dict.count state.names >= limit then
+                Err ("the type " ++ render type_ ++ " needs more than " ++ String.fromInt limit ++ " comparisons, so it grows without end")
+
+            else
+                let
+                    name =
+                        Erl.atom ("$cmp$" ++ String.fromInt (Dict.count state.names))
+
+                    reserved =
+                        { state | names = Dict.set k name state.names }
+                in
+                comparatorBody types type_ reserved
+                    |> Result.map
+                        (\out ->
+                            { fn = "fun " ++ name ++ "/2"
+                            , state = { names = out.state.names, bodies = Array.pushLast { name = name, params = "(A, B)", body = out.body } out.state.bodies }
+                            }
+                        )
+
+
+comparatorBody : Types -> Core.Type -> State -> Result String { body : String, state : State }
+comparatorBody types type_ state =
+    when type_ is
+        Core.TRecord r ->
+            comparatorMany types (Array.map .type_ r.fields) state
+                |> Result.map
+                    (\got ->
+                        { body =
+                            chain
+                                (Array.map2
+                                    (\f fn -> fn ++ "(erlang:map_get(" ++ Erl.atom f.field ++ ", A), erlang:map_get(" ++ Erl.atom f.field ++ ", B))")
+                                    r.fields
+                                    got.fns
+                                )
+                        , state = got.state
+                        }
+                    )
+
+        Core.TCon c ->
+            if isArray c.name then
+                comparatorMany types c.args state
+                    |> Result.map
+                        (\got ->
+                            { body = "geng_in:cmp_array(A, B, " ++ String.join ", " got.fns ++ ")"
+                            , state = got.state
+                            }
+                        )
+
+            else
+                when Dict.get (Link.key c.name) types is
+                    Just decl ->
+                        comparatorData types decl c.args state
+
+                    Nothing ->
+                        Err ("a Dict or a Set whose key is " ++ c.name.name ++ ", whose declaration this build does not have")
+
+        _ ->
+            Err ("a Dict or a Set whose key is " ++ render type_ ++ ", which has no Ord")
+
+
+{-| A custom type's order: its constructors' declaration order first, then
+their fields in order (`classes.md` §2.2).
+-}
+comparatorData : Types -> Core.DataDecl -> Array Core.Type -> State -> Result String { body : String, state : State }
+comparatorData types decl args state =
+    let
+        bound =
+            Array.map2 (\p a -> { p = p, a = a }) decl.params args
+                |> Array.foldl (\pair acc -> Dict.set pair.p pair.a acc) Dict.empty
+    in
+    Array.indexedFoldl
+        (\index ctor acc ->
+            Result.andThen
+                (\soFar ->
+                    comparatorMany types (Array.map (substitute bound) ctor.fields) soFar.state
+                        |> Result.map
+                            (\got ->
+                                let
+                                    tag =
+                                        Erl.ctorAtom ctor.name.name
+
+                                    pattern side =
+                                        if Array.length ctor.fields == 0 then
+                                            tag
+
+                                        else
+                                            "{" ++ tag ++ ", " ++ String.join ", " (Array.indexedMap (\i _ -> side ++ String.fromInt i) ctor.fields) ++ "}"
+
+                                    fields =
+                                        Array.indexedMap (\i fn -> fn ++ "(A" ++ String.fromInt i ++ ", B" ++ String.fromInt i ++ ")") got.fns
+                                in
+                                { clauses =
+                                    Array.pushLast
+                                        { index = index
+                                        , pattern = pattern
+                                        , same =
+                                            if Array.isEmpty fields then
+                                                "0"
+
+                                            else
+                                                chain fields
+                                        }
+                                        soFar.clauses
+                                , state = got.state
+                                }
+                            )
+                )
+                acc
+        )
+        (Ok { clauses = [], state = state })
+        decl.ctors
+        |> Result.map
+            (\got ->
+                { body =
+                    "case {geng_in:cmp_plain("
+                        ++ indexOf got.clauses "A"
+                        ++ ", "
+                        ++ indexOf got.clauses "B"
+                        ++ "), A, B} of\n        "
+                        ++ String.join ";\n        "
+                            (Array.map
+                                (\one -> "{0, " ++ one.pattern "A" ++ ", " ++ one.pattern "B" ++ "} -> " ++ one.same)
+                                got.clauses
+                                ++ [ "{Order, _, _} -> Order" ]
+                            )
+                        ++ "\n    end"
+                , state = got.state
+                }
+            )
+
+
+{-| A constructor's declaration index, as an Erlang expression over the value.
+-}
+indexOf : Array { index : Int, pattern : String -> String, same : String } -> String -> String
+indexOf clauses side =
+    "(case "
+        ++ side
+        ++ " of "
+        ++ String.join "; "
+            (Array.map
+                (\one -> one.pattern (side ++ "i") ++ " -> " ++ String.fromInt one.index)
+                clauses
+            )
+        ++ " end)"
+
+
+comparatorMany : Types -> Array Core.Type -> State -> Result String { fns : Array String, state : State }
+comparatorMany types list state =
+    Array.foldl
+        (\t acc ->
+            Result.andThen
+                (\soFar ->
+                    comparator types t soFar.state
+                        |> Result.map (\r -> { fns = Array.pushLast r.fn soFar.fns, state = r.state })
+                )
+                acc
+        )
+        (Ok { fns = [], state = state })
+        list
+
+
+{-| Comparisons in order, each taken only while the ones before it were
+equal.
+-}
+chain : Array String -> String
+chain comparisons =
+    when Array.popFirst comparisons is
+        Nothing ->
+            "0"
+
+        Just { first, rest } ->
+            if Array.isEmpty rest then
+                "(" ++ first ++ ")"
+
+            else
+                "case " ++ first ++ " of\n        0 -> " ++ chain rest ++ ";\n        Order -> Order\n    end"
 
 
 {-| A custom type at its arguments: one clause per constructor, and a crash
@@ -767,3 +1070,267 @@ render type_ =
 
         Core.TForall f ->
             render f.body
+
+
+-- GOING OUT
+
+
+{-| What a value Geng hands Erlang costs: nothing, or a call to a function of
+the value that answers Erlang's shape for it. Only a `Dict` and a `Set` have a
+shape of their own going out (D420): a map from each key to its value, and a
+map from each member to `[]`, `sets`' version 2 shape. Anything that holds
+neither goes out as it is.
+-}
+type Out
+    = Kept
+    | Converted String
+
+
+{-| The conversion for a type, made if this module has none yet. -}
+outward : Types -> Core.Type -> State -> Result String { out : Out, state : State }
+outward types type_ state =
+    if holdsCollection types Set.empty type_ then
+        outMade types type_ state
+
+    else
+        Ok { out = Kept, state = state }
+
+
+{-| A conversion applied to a value, as an Erlang expression. -}
+applyOut : Out -> String -> String
+applyOut out value =
+    when out is
+        Kept ->
+            value
+
+        Converted fn ->
+            fn ++ "(" ++ value ++ ")"
+
+
+{-| A conversion as a `fun/1` value. -}
+refOut : Out -> String
+refOut out =
+    when out is
+        Kept ->
+            "fun(X) -> X end"
+
+        Converted fn ->
+            "fun " ++ fn ++ "/1"
+
+
+{-| Whether a `Dict` or a `Set` is anywhere in a value of the type, through
+records, arrays and the program's own custom types. A type variable holds
+none that this could convert, since its value goes out as it is (D424). A
+function holds none either: what it answers goes out only when Erlang calls
+it, and that is its caller's to convert.
+-}
+holdsCollection : Types -> Set String -> Core.Type -> Bool
+holdsCollection types seen type_ =
+    when type_ is
+        Core.TForall f ->
+            holdsCollection types seen f.body
+
+        Core.TVar _ ->
+            False
+
+        Core.TFun _ ->
+            False
+
+        Core.TRecord r ->
+            Array.any (\f -> holdsCollection types seen f.type_) r.fields
+
+        Core.TCon c ->
+            if isDict c.name || isSet c.name then
+                True
+
+            else if scalar c.name /= Nothing || believed c.name then
+                False
+
+            else if isArray c.name then
+                Array.any (holdsCollection types seen) c.args
+
+            else
+                let
+                    k =
+                        render type_
+                in
+                if Set.member k seen then
+                    False
+
+                else
+                    when Dict.get (Link.key c.name) types is
+                        Just decl ->
+                            let
+                                bound =
+                                    Array.map2 (\p a -> { p = p, a = a }) decl.params c.args
+                                        |> Array.foldl (\pair acc -> Dict.set pair.p pair.a acc) Dict.empty
+                            in
+                            Array.any
+                                (\ctor -> Array.any (\t -> holdsCollection types (Set.set k seen) (substitute bound t)) ctor.fields)
+                                decl.ctors
+
+                        Nothing ->
+                            False
+
+
+outMade : Types -> Core.Type -> State -> Result String { out : Out, state : State }
+outMade types type_ state =
+    let
+        k =
+            "out " ++ render type_
+    in
+    when Dict.get k state.names is
+        Just name ->
+            Ok { out = Converted name, state = state }
+
+        Nothing ->
+            if Dict.count state.names >= limit then
+                Err ("the type " ++ render type_ ++ " needs more than " ++ String.fromInt limit ++ " conversions, so it grows without end")
+
+            else
+                let
+                    name =
+                        Erl.atom ("$out$" ++ String.fromInt (Dict.count state.names))
+
+                    reserved =
+                        { state | names = Dict.set k name state.names }
+                in
+                outBody types type_ reserved
+                    |> Result.map
+                        (\out ->
+                            { out = Converted name
+                            , state = { names = out.state.names, bodies = Array.pushLast { name = name, params = "(V)", body = out.body } out.state.bodies }
+                            }
+                        )
+
+
+outBody : Types -> Core.Type -> State -> Result String { body : String, state : State }
+outBody types type_ state =
+    when type_ is
+        Core.TForall f ->
+            outBody types f.body state
+
+        Core.TRecord r ->
+            outMany types (Array.map .type_ r.fields) state
+                |> Result.map
+                    (\got ->
+                        { body =
+                            Array.map2 (\f o -> { field = f.field, out = o }) r.fields got.outs
+                                |> Array.keepIf (\p -> p.out /= Kept)
+                                |> Array.map (\p -> Erl.atom p.field ++ " := " ++ applyOut p.out ("erlang:map_get(" ++ Erl.atom p.field ++ ", V)"))
+                                |> (\updates -> "V#{" ++ String.join ", " updates ++ "}")
+                        , state = got.state
+                        }
+                    )
+
+        Core.TCon c ->
+            if isDict c.name then
+                outMany types c.args state
+                    |> Result.map
+                        (\got ->
+                            { body = "geng_in:dict_out(V, " ++ String.join ", " (Array.map refOut got.outs) ++ ")"
+                            , state = got.state
+                            }
+                        )
+
+            else if isSet c.name then
+                outMany types c.args state
+                    |> Result.map
+                        (\got ->
+                            { body = "geng_in:set_out(V, " ++ String.join ", " (Array.map refOut got.outs) ++ ")"
+                            , state = got.state
+                            }
+                        )
+
+            else if isArray c.name then
+                outMany types c.args state
+                    |> Result.map
+                        (\got ->
+                            { body = "erlang:list_to_tuple([" ++ applyOut (Maybe.withDefault Kept (Array.first got.outs)) "X" ++ " || X <- erlang:tuple_to_list(V)])"
+                            , state = got.state
+                            }
+                        )
+
+            else
+                when Dict.get (Link.key c.name) types is
+                    Just decl ->
+                        outData types decl c.args state
+
+                    Nothing ->
+                        Ok { body = "V", state = state }
+
+        _ ->
+            Ok { body = "V", state = state }
+
+
+{-| A custom type going out: one clause per constructor that holds something
+to convert, and the value as it is for the rest.
+-}
+outData : Types -> Core.DataDecl -> Array Core.Type -> State -> Result String { body : String, state : State }
+outData types decl args state =
+    let
+        bound =
+            Array.map2 (\p a -> { p = p, a = a }) decl.params args
+                |> Array.foldl (\pair acc -> Dict.set pair.p pair.a acc) Dict.empty
+    in
+    Array.foldl
+        (\ctor acc ->
+            Result.andThen
+                (\soFar ->
+                    outMany types (Array.map (substitute bound) ctor.fields) soFar.state
+                        |> Result.map
+                            (\got ->
+                                if Array.all (\o -> o == Kept) got.outs then
+                                    soFar |> (\s -> { s | state = got.state })
+
+                                else
+                                    let
+                                        tag =
+                                            Erl.ctorAtom ctor.name.name
+
+                                        vars =
+                                            Array.indexedMap (\i _ -> "X" ++ String.fromInt i) got.outs
+                                    in
+                                    { clauses =
+                                        Array.pushLast
+                                            ("{" ++ tag ++ ", " ++ String.join ", " vars ++ "} -> {" ++ tag ++ ", " ++ String.join ", " (Array.map2 applyOut got.outs vars) ++ "}")
+                                            soFar.clauses
+                                    , state = got.state
+                                    }
+                            )
+                )
+                acc
+        )
+        (Ok { clauses = [], state = state })
+        decl.ctors
+        |> Result.map
+            (\got ->
+                { body = "case V of\n        " ++ String.join ";\n        " (got.clauses ++ [ "_ -> V" ]) ++ "\n    end"
+                , state = got.state
+                }
+            )
+
+
+outMany : Types -> Array Core.Type -> State -> Result String { outs : Array Out, state : State }
+outMany types list state =
+    Array.foldl
+        (\t acc ->
+            Result.andThen
+                (\soFar ->
+                    outward types t soFar.state
+                        |> Result.map (\r -> { outs = Array.pushLast r.out soFar.outs, state = r.state })
+                )
+                acc
+        )
+        (Ok { outs = [], state = state })
+        list
+
+
+isDict : Core.QualName -> Bool
+isDict name =
+    name.home.package == "core" && name.home.module_ == "Dict" && name.name == "Dict"
+
+
+isSet : Core.QualName -> Bool
+isSet name =
+    name.home.package == "core" && name.home.module_ == "Set" && name.name == "Set"

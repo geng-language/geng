@@ -1,0 +1,220 @@
+module Collections exposing
+    ( Holder(..)
+    , Report
+    , Suit(..)
+    , Tally
+    , byMaybeKey
+    , counts
+    , handedOut
+    , holder
+    , members
+    , orderArray
+    , orderBool
+    , orderChar
+    , orderCustom
+    , orderFloat
+    , orderInt
+    , orderMaybe
+    , orderNested
+    , orderRecord
+    , orderString
+    , ordered
+    , passedToErlang
+    , reply
+    , replyCounts
+    , tally
+    , tallyOut
+    , throughCallback
+    )
+
+{-| D420 and D423 at the boundary: `Dict` and `Set` in through `inbound`, and
+out through a root's result, a `Task`'s value, an extern's argument and a
+callback's answer.
+-}
+
+import Dict exposing (Dict)
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Set exposing (Set)
+import Task exposing (Task)
+
+
+type alias Tally =
+    { name : String, counts : Dict String Int, tags : Set String }
+
+
+type Holder
+    = Empty
+    | Holding (Dict Int String)
+
+
+counts : Handle -> Dict String Int
+counts =
+    inbound "Collections.counts"
+
+
+members : Handle -> Set Int
+members =
+    inbound "Collections.members"
+
+
+tally : Handle -> Tally
+tally =
+    inbound "Collections.tally"
+
+
+holder : Handle -> Holder
+holder =
+    inbound "Collections.holder"
+
+
+{-| A key whose order is Geng's `Ord` (`Nothing` first, constructor order),
+not Erlang's term order (the atom `nothing` after the tuple `{just, _}`):
+built under `Ord`, `keys` answers Geng's order.
+-}
+byMaybeKey : Handle -> Array (Maybe Int)
+byMaybeKey h =
+    Dict.keys (inbound "Collections.byMaybeKey" h : Dict (Maybe Int) String)
+
+
+{-| The keys of what came in, in `Dict`'s order, to show the tree is built
+and not believed.
+-}
+ordered : Handle -> Array String
+ordered h =
+    Dict.keys (counts h)
+
+
+{-| D425: the tree the backend built from the map is in the order `Ord` gives
+in Geng, and every key is found in it. `Dict.keys` walks the tree, so a tree
+built under a comparison that does not match Geng's `Ord` is not what Geng's
+own `sort` answers, and a lookup for a key the tree holds misses.
+-}
+type alias Report =
+    { sorted : Bool, found : Bool, count : Int }
+
+
+report : (Eq k, Ord k) => Dict k Int -> Report
+report dict =
+    let
+        keys =
+            Dict.keys dict
+    in
+    { sorted = keys == Array.sort keys
+    , found = Array.all (\k -> Dict.member k dict) keys
+    , count = Array.length keys
+    }
+
+
+type Suit
+    = Clubs
+    | Diamonds { high : Bool }
+    | Hearts Int
+    | Spades
+
+
+orderInt : Handle -> Report
+orderInt h =
+    report (inbound "Collections.orderInt" h : Dict Int Int)
+
+
+orderString : Handle -> Report
+orderString h =
+    report (inbound "Collections.orderString" h : Dict String Int)
+
+
+orderChar : Handle -> Report
+orderChar h =
+    report (inbound "Collections.orderChar" h : Dict Char Int)
+
+
+orderBool : Handle -> Report
+orderBool h =
+    report (inbound "Collections.orderBool" h : Dict Bool Int)
+
+
+orderFloat : Handle -> Report
+orderFloat h =
+    report (inbound "Collections.orderFloat" h : Dict Float Int)
+
+
+orderMaybe : Handle -> Report
+orderMaybe h =
+    report (inbound "Collections.orderMaybe" h : Dict (Maybe Int) Int)
+
+
+orderArray : Handle -> Report
+orderArray h =
+    report (inbound "Collections.orderArray" h : Dict (Array Int) Int)
+
+
+orderRecord : Handle -> Report
+orderRecord h =
+    report (inbound "Collections.orderRecord" h : Dict { a : Int, b : String } Int)
+
+
+orderCustom : Handle -> Report
+orderCustom h =
+    report (inbound "Collections.orderCustom" h : Dict Suit Int)
+
+
+orderNested : Handle -> Report
+orderNested h =
+    report (inbound "Collections.orderNested" h : Dict (Maybe (Array Char)) Int)
+
+
+{-| A `Dict` a root answers goes out as a map. -}
+handedOut : Int -> Dict String Int
+handedOut n =
+    Array.range 1 n
+        |> Array.foldl (\i d -> Dict.set (String.fromInt i) (i * i) d) Dict.empty
+
+
+tallyOut : String -> Tally
+tallyOut name =
+    { name = name
+    , counts = Dict.singleton "a" 1
+    , tags = Set.fromArray [ "x", "y" ]
+    }
+
+
+{-| A `Task`'s value, converted when Erlang runs it. -}
+reply : Int -> Task String (Set Int)
+reply n =
+    Task.succeed (Set.fromArray (Array.range 1 n))
+
+
+{-| A generic call over a `Handle`, at a `Dict`. -}
+replyCounts : Handle -> Task String (Dict String Int)
+replyCounts =
+    callChecked
+
+
+callChecked : Inbound reply => Handle -> Task String reply
+callChecked server =
+    callExtern server
+        |> Task.map (inbound "Collections.callChecked's reply")
+
+
+@extern(erlang, "collections_ext", "call")
+callExtern : Handle -> Task String Handle
+
+
+{-| An extern's argument: the row sees a map. -}
+passedToErlang : Int -> Int
+passedToErlang n =
+    sizeOf (handedOut n)
+
+
+@externPure(erlang, "collections_ext", "size_of")
+sizeOf : Dict String Int -> Int
+
+
+{-| What a callback answers goes out: the row calls it and reads a map. -}
+throughCallback : Int -> Int
+throughCallback n =
+    callBack (\m -> handedOut m) n
+
+
+@externPure(erlang, "collections_ext", "call_back")
+callBack : (Int -> Dict String Int) -> Int -> Int

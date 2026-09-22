@@ -103,7 +103,28 @@ type alias Program =
     , missing : Array Missing
     , files : Array { home : Core.ModuleName, table : Array Core.FileEntry }
     , declared : Array Core.DataDecl
+    -- | The types whose `Ord` instance is written rather than derived
+    -- structurally, by their key. A `Dict` crossing the boundary is built
+    -- in Erlang under a comparator generated from the key's type (D425),
+    -- and that generator reproduces a structural `Ord` and the written ones
+    -- it names. Any other written one it has not been taught is refused
+    -- rather than guessed at.
+    , writtenOrd : Set Key
     }
+
+
+{-| The type an instance head names, when it names one. -}
+headKey : Core.Type -> Maybe Key
+headKey type_ =
+    when type_ is
+        Core.TForall f ->
+            headKey f.body
+
+        Core.TCon c ->
+            Just (key c.name)
+
+        _ ->
+            Nothing
 
 
 {-| A name Core cannot supply, and the least-named binding that wanted it. -}
@@ -444,6 +465,12 @@ link modules roots =
             |> Array.keepIf (\m -> Set.member (homeKey m.name) reachedHomes)
             |> Array.map (\m -> { home = m.name, table = m.files })
     , declared = Array.mapAndFlatten .dataDecls modules
+    , writtenOrd =
+        modules
+            |> Array.mapAndFlatten .instances
+            |> Array.keepIf (\i -> i.origin == Core.Written && i.className.name == "Ord" && i.className.home.package == "core")
+            |> Array.mapAndKeepJust (\i -> headKey i.head)
+            |> Set.fromArray
     }
 
 

@@ -5167,17 +5167,30 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       *Decided 2026-09-22, D424 (§EI23.1): a `Dict` or `Set` where no
       witness reaches (a row's declared result, a root's argument) is
       refused; declare a `Handle` and apply `inbound`. Build plan in §EI23.2.*
-- [ ] **A nested `Dict` built in Erlang** (`m2-interop.md` §EI22.9 (a)).
+      *Superseded 2026-09-22 by D425 (§EI23.4), on Gilbert's decision, after
+      a `Dict` in a constructor's field turned out to be reachable by
+      neither half: the BEAM builds a `Dict` and a `Set` from a map under a
+      comparison generated from the key's type. D423's holes for them and
+      D424's refusal are both withdrawn, and `core` needs no instance.
+      Built the same day.*
+- [x] **A nested `Dict` built in Erlang** (`m2-interop.md` §EI22.9 (a)).
       For a key type whose Erlang term order is Geng's `Ord` (`Int` and the
       sized integers, `Char`, `String`, `Bool`), a generated normalizer can
       sort and build the tree in Erlang: 230 µs a thousand entries against
       about 500 through `Dict.set`. Not bought: 2.2 times on a crossing that
       already costs its size. Revisit if a program's profile shows it.
+      *Bought 2026-09-22 as D425 (§EI23.4), and for every key type rather
+      than those five, since a comparison generated from the key's type is
+      what `classes.md` §2.2 means by a structural `Ord`. It was taken for
+      reach and not for speed: it is the only way a `Dict` in a
+      constructor's field can be built at all.*
 - [ ] **`Outbound`: a `Dict` inside a value at a type variable going out**
-      (§EI22.9). A `Dict` at a concrete type can go out as a map by a
-      generated walk (88 µs a thousand entries, no order needed); one inside
-      `Beam.Process.send`'s `msg` goes out as the tree. Waits for something
-      that sends a `Dict` to an Erlang process that reads it.
+      (§EI22.9, §EI23.4). A `Dict` at a concrete type goes out as a map by a
+      generated walk (built 2026-09-22: an extern's argument, a root's
+      result, a callback's answer and a `Task`'s value); one at a type
+      variable — `Beam.Process.send`'s `msg`, or `out : a -> Handle` — goes
+      out as the tree, since nothing there says it is a `Dict`. Waits for
+      something that sends a `Dict` to an Erlang process that reads it.
 - [x] **Geng's own sources outside `corpus/` are not all formatted**
       (§EI21.2). `geng fmt` rewrites `Geng.Beam.Emit`, `Geng.Beam.Erl` and
       `harness/wire-codec/Main.geng`, and no gate reads them. Found

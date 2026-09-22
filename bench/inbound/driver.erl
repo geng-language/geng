@@ -1,4 +1,5 @@
-%% m2-interop.md §EI22's timings: each root of `app/src/Bench.geng` over the
+%% m2-interop.md §EI22's timings, and since D425 (§EI23.4) the d401 column
+%% for a Dict is the map the backend builds the tree from, not a tree: each root of `app/src/Bench.geng` over the
 %% same term, in a fresh process, best of five rounds, in ns per call with
 %% the root call alone (`handle`) taken off. `map_tree` is D420's other way,
 %% a normalizer that builds the tree in Erlang (§EI22.2's first), written by
@@ -13,10 +14,10 @@ main() ->
     Ints = list_to_tuple(lists:seq(1, 1000)),
     SMap = maps:from_list([{integer_to_binary(I * 7919 rem 100003), I} || I <- lists:seq(1, 1000)]),
     IMap = maps:from_list([{I * 7919 rem 100003, I} || I <- lists:seq(1, 1000)]),
-    STree = (?M:protoDictString())(SMap),
-    ITree = (?M:protoDictInt())(IMap),
-    true = same_dict(STree, map_tree(SMap)),
-    true = same_dict(STree, (?M:leanDictString())(SMap)),
+    %% Since D425 a root's Dict goes out as the map it came from (§EI23.4).
+    SMap = (?M:protoDictString())(SMap),
+    SMap = (?M:leanDictString())(SMap),
+    STree = map_tree(SMap),
     Base = time(fun ?M:handle/1, 7, 200000),
     io:format("root call alone: ~.1f ns~n", [Base]),
     Rows = [
@@ -26,12 +27,12 @@ main() ->
         {"Msg", {named, #{label => <<"x">>, by => 2}}, 200000, 0},
         {"ArrayInt", Ints, 2000, 1000},
         {"ArrayMsg", Msgs, 2000, 1000},
-        {"DictString", {dict, STree, SMap}, 200, 1000},
-        {"DictInt", {dict, ITree, IMap}, 200, 1000}
+        {"DictString", SMap, 200, 1000},
+        {"DictInt", IMap, 200, 1000}
     ],
     io:format("~-11s ~10s ~10s ~10s ~7s ~7s~n", ["type", "d401 ns", "proto ns", "lean ns", "proto/", "lean/"]),
     [row(Row, Base) || Row <- Rows],
-    true = same_dict(ITree, ?M:fillDict(1000)),
+    true = erlang:is_map(?M:fillDict(1000)),
     Fill = time(fun ?M:fillDict/1, 1000, 200) - Base,
     io:format("~-11s ~10.1f   (1,000 Dict.set into an empty Dict Int Int, no check)~n", ["fillDict", Fill]),
     TM = time(fun tree_map/1, STree, 200),
@@ -50,7 +51,6 @@ main() ->
 
 row({Name, Term, N, _Size}, Base) ->
     {D401Term, ProtoTerm} = case Term of
-        {dict, T, M} -> {T, M};
         _ -> {Term, Term}
     end,
     D = time(?M:(list_to_atom("d401" ++ Name))(), D401Term, N) - Base,

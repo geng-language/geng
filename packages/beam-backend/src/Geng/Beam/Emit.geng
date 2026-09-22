@@ -937,8 +937,24 @@ rootEntry ctx home at name type_ arity state =
                                         atom =
                                             Erl.atom name
 
+                                        -- A result that went out as a map is not
+                                        -- the Geng type the spec would name (D420).
+                                        isConverted =
+                                            Inbound.holdsCollection ctx.types Set.empty parts.result
+
                                         valueSpec =
-                                            Just ("-spec " ++ atom ++ Spec.value ctx.specs type_ ++ ".\n")
+                                            if isConverted then
+                                                Just ("-spec " ++ atom ++ "() -> term().\n")
+
+                                            else
+                                                Just ("-spec " ++ atom ++ Spec.value ctx.specs type_ ++ ".\n")
+
+                                        boundarySpec =
+                                            if isConverted then
+                                                Spec.boundaryConverted ctx.specs type_ arity
+
+                                            else
+                                                Spec.boundary ctx.specs type_ arity
                                     in
                                     { fns =
                                         if arity == 0 then
@@ -953,7 +969,7 @@ rootEntry ctx home at name type_ arity state =
                                             [ form at
                                                 { export = atom ++ "/" ++ String.fromInt arity
                                                 , spec =
-                                                    Spec.boundary ctx.specs type_ arity
+                                                    boundarySpec
                                                         |> Maybe.map (\written -> "-spec " ++ atom ++ written ++ ".\n")
                                                 , text = atom ++ "(" ++ String.join ", " params ++ ") ->\n    " ++ out.expr ++ ".\n"
                                                 }
@@ -975,21 +991,83 @@ the arguments Erlang applies it to are checked as they come back in.
 outward : Inbound.Types -> String -> Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
 outward types label type_ value state =
     when strip type_ is
+        Core.TCon c ->
+            if isTask c.name then
+                taskOut types c.args value state
+
+            else
+                converted types type_ value state
+
         Core.TFun f ->
             normalizers types f.args state
-                |> Result.map
+                |> Result.andThen
                     (\ins ->
-                        if Array.all isSame ins.norms then
-                            { expr = value, state = ins.state }
+                        -- What the function answers goes out too: a root with
+                        -- no parameters of its own is a function, and its
+                        -- answer is the root's (D420, §EI23.4).
+                        Inbound.outward types f.result ins.state
+                            |> Result.map
+                                (\r ->
+                                    if Array.all isSame ins.norms && r.out == Inbound.Kept then
+                                        { expr = value, state = r.state }
 
-                        else
-                            { expr = "geng_in:fn_out(" ++ label ++ ", " ++ value ++ ", [" ++ String.join ", " (Array.map Inbound.ref ins.norms) ++ "])"
-                            , state = ins.state
-                            }
+                                    else
+                                        { expr =
+                                            "geng_in:fn_out("
+                                                ++ label
+                                                ++ ", "
+                                                ++ value
+                                                ++ ", ["
+                                                ++ String.join ", " (Array.map Inbound.ref ins.norms)
+                                                ++ "], "
+                                                ++ Inbound.refOut r.out
+                                                ++ ")"
+                                        , state = r.state
+                                        }
+                                )
                     )
 
         _ ->
-            Ok { expr = value, state = state }
+            converted types type_ value state
+
+
+{-| A `Task` a root answers, whose value and failure go out to Erlang when
+Erlang runs it: each is converted in the task itself, since `geng_rt:run`
+answers whatever the task ended with (D420).
+-}
+taskOut : Inbound.Types -> Array Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
+taskOut types args value state =
+    Inbound.outward types (Maybe.withDefault (Core.TVar "?") (Array.get 1 args)) state
+        |> Result.andThen
+            (\ok ->
+                Inbound.outward types (Maybe.withDefault (Core.TVar "?") (Array.get 0 args)) ok.state
+                    |> Result.map
+                        (\err ->
+                            let
+                                succeeded =
+                                    when ok.out is
+                                        Inbound.Kept ->
+                                            value
+
+                                        _ ->
+                                            "geng_rt:task_and_then(fun(X) -> geng_rt:task_succeed(" ++ Inbound.applyOut ok.out "X" ++ ") end, " ++ value ++ ")"
+                            in
+                            { expr =
+                                when err.out is
+                                    Inbound.Kept ->
+                                        succeeded
+
+                                    _ ->
+                                        "geng_rt:task_on_error(fun(X) -> geng_rt:task_fail(" ++ Inbound.applyOut err.out "X" ++ ") end, " ++ succeeded ++ ")"
+                            , state = err.state
+                            }
+                        )
+            )
+
+
+isTask : Core.QualName -> Bool
+isTask name =
+    name.home.package == "core" && String.startsWith "Task" name.home.module_ && name.name == "Task"
 
 
 isSame : Inbound.Norm -> Bool
@@ -1468,17 +1546,25 @@ outbound types labels type_ value state =
                             args =
                                 Array.indexedMap (\i _ -> "H" ++ String.fromInt i) f.args
                         in
-                        { expr =
-                            "fun("
-                                ++ String.join ", " args
-                                ++ ") -> "
-                                ++ Array.foldl
-                                    (\pair acc -> "(" ++ acc ++ ")(" ++ Inbound.apply pair.norm labels.callback pair.arg ++ ")")
-                                    value
-                                    (Array.map2 (\n a -> { norm = n, arg = a }) ins.norms args)
-                                ++ " end"
+                        { called =
+                            Array.foldl
+                                (\pair acc -> "(" ++ acc ++ ")(" ++ Inbound.apply pair.norm labels.callback pair.arg ++ ")")
+                                value
+                                (Array.map2 (\n a -> { norm = n, arg = a }) ins.norms args)
+                        , args = args
                         , state = ins.state
                         }
+                    )
+                |> Result.andThen
+                    (\made ->
+                        -- What the callback answers goes out to Erlang (D420).
+                        Inbound.outward types f.result made.state
+                            |> Result.map
+                                (\r ->
+                                    { expr = "fun(" ++ String.join ", " made.args ++ ") -> " ++ Inbound.applyOut r.out made.called ++ " end"
+                                    , state = r.state
+                                    }
+                                )
                     )
 
         Core.TCon c ->
@@ -1498,10 +1584,19 @@ outbound types labels type_ value state =
                         )
 
             else
-                Ok { expr = value, state = state }
+                converted types type_ value state
 
         _ ->
-            Ok { expr = value, state = state }
+            converted types type_ value state
+
+
+{-| A value going out as Erlang's shape for it: a `Dict` or a `Set`
+anywhere inside becomes a map (D420), and anything else is the value.
+-}
+converted : Inbound.Types -> Core.Type -> String -> Inbound.State -> Result String { expr : String, state : Inbound.State }
+converted types type_ value state =
+    Inbound.outward types type_ state
+        |> Result.map (\r -> { expr = Inbound.applyOut r.out value, state = r.state })
 
 
 -- EXPRESSIONS
