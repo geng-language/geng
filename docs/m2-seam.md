@@ -7,6 +7,12 @@ run for it: the facts are file and line citations, checked by hand, and the
 proposals in §DS5 are kept apart from them. As with the other surveys, these
 sections stay as written when the work lands below them.
 
+*Checked against the tree on 2026-09-22, at `e386e51`. §DS5's six commits are
+built (§DS6.9) and the seam has carried a second backend since; what a re-check
+moves is a fact about the pipeline that M2's later work changed, chiefly the
+REPL, which D410 deleted, and the stage switches, which a shipping `geng make`
+now sets for itself. **§DS7 is where the seam stands.***
+
 Governing decisions: **D1** (the BEAM backend is Geng reading serialized
 Core), **C11** (`core.md`: the passes become a Geng program between the wire
 and every backend), **D320** (the target gate runs before any backend),
@@ -49,7 +55,7 @@ their line numbers have moved:
 |---|---|
 | `Generate.hs:264` | `linkCore`: `chooseExterns Core.ExternJs` |
 | `:358` | `dumpCore` |
-| `:474` | `linkReplCore` |
+| `:474` | `linkReplCore` *(deleted with the REPL, D410)* |
 | `:562` | `externFiles`: `ExternImpl Core.ExternJs` |
 
 `:400` is the C spike's `Core.ExternC`. There is a map from language to
@@ -70,6 +76,13 @@ last two exist for the harness, but each pays a wire round trip.
 which calls `CoreJS.generateForRepl`. `linkReplCore` (:462–475) hardcodes
 `checkReached Target.Js` and `ExternJs`, and the result is piped to `node`.
 Nothing else imports `Generate`.
+
+*Gone, 2026-09-21: **D410 deleted `geng repl`** (`m2-interop.md` §EI19), and
+with it `Repl.hs`, `Generate.repl`, `linkReplCore` and
+`CoreJS.generateForRepl`. So the assembly that had no stages and the one
+caller of `Generate` that was not a build are both gone, which is why three of
+this document's later paragraphs about the REPL are marked below rather than
+still true.*
 
 **The harness's targets are environment switches on one binary.** In
 `harness/run.py`:
@@ -104,7 +117,8 @@ Each switch is an `unsafePerformIO` global in `C/compiler/src/Core/Dump.hs`
   written into the declaring module, so dependency modules change too. What
   it runs is set by `GENG_CORE_PASSES`.
 - **The Geng side reads and cannot write.** `packages/core-wire` has
-  `Geng.Core.V6`, 3,683 generated lines with `encode*` functions for the
+  `Geng.Core.V6` *(regenerated as `Geng.Core.V7` at D378, §DS6.4)*, 3,683
+  generated lines with `encode*` functions for the
   messages, and `Geng.Core.Wire.read`, 1,182 lines, which exposes `read` only.
   It returns the generated messages with every index still an index. There is
   no Geng model of Core, and no writer that rebuilds the wire's tables
@@ -153,6 +167,12 @@ any design is speculation. So the seam does **not** add a fold stage, and the
 gate stays where it is. Once the driver has stages, adding one later is a
 change to one function.
 
+*The condition is met, 2026-09-22: the BEAM backend works, runs the corpus and
+has a platform package of its own (`m2-interop.md` §EI15). `Platform` is still
+not built, and it is now ripe rather than waiting — the register carries it,
+and the ordering problem this section states is unchanged, since the gate still
+runs on raw Core before any fold could.*
+
 ## DS5 · The work, as small commits
 
 These are proposals. Each is meant to leave every gate green.
@@ -196,7 +216,9 @@ These are proposals. Each is meant to leave every gate green.
   400 modules each time.
 - The switches in `Dump.hs` are process globals, and they have to reach every
   stage.
-- The REPL stays JavaScript and node.
+- The REPL stays JavaScript and node. *It stayed, and then went: D410 deleted
+  it (§DS6.7's exclusion with it), so the one part of the pipeline the seam
+  could not reach is no longer there to reach.*
 
 Steps 1–3 are ordinary refactoring in the fork. Step 4 has the one decision.
 Steps 5 and 6 are where the BEAM backend's own pipeline starts.
@@ -216,8 +238,9 @@ is `served` the other way round, and total, because each target has one
 language. `linkCore`, `dumpCore` and `externFiles` take the build's target and
 choose rows by `Target.language target`. `linkReplCore`, and the REPL's
 `externFiles`, pass `Target.Js`, which is the only target the REPL is checked
-against. The C spike's `Core.ExternC` stays a literal, because the spike is
-not a target (§X10).
+against. *Both went with the REPL at D410, so `Target.language` has no caller
+that is not a build.* The C spike's `Core.ExternC` stays a literal, because the
+spike is not a target (§X10).
 
 `externFiles` still writes `src/Ext/<Module>.js` into its error, and still
 calls the row a `js` row: only `js` gets past `checkReached`, and the function
@@ -414,6 +437,15 @@ spike: this is not a CLI surface the language commits to. It is how §DS5's
 fifth commit will drive a build that is three processes, and how the BEAM
 backend's own pipeline starts.
 
+*And how it still runs. A shipping `geng make` on a `beam` project sets
+`GENG_STAGE_WRITE=passed:<dir>` itself and reads the directory back with the
+Geng backend (`m2-beam.md` §BM23.1), so this switch is not only the harness's:
+it is the seam a user's build crosses. Because it is a developer's switch as
+well, a `beam` build refuses to start when the person already set either
+variable, rather than overriding it (§BM23.3), and it removes the directory
+once the Erlang is written, leaving it where it is when the build fails
+(§BM23.2).*
+
 **A stopped build writes no output.** `Generate.make` returns a
 `Maybe B.Builder` and `Make` writes nothing for a `Nothing`, which also tidied
 `Make`'s seven branches into one `build shape path names`. The alternative —
@@ -508,8 +540,15 @@ session on this target is `geng-hs`'s run a second time. `Target.repl_ok` says
 so and `repl.py`'s default set skips it; `-t geng-hs-staged` still runs it for
 anyone who wants to see that.
 
+*`repl.py` was deleted with the REPL on 2026-09-21 (D410), along with every
+target's `repl_ok`, `repl_cmd` and `repl_env`. The exclusion this paragraph
+describes is not a thing the harness has any more, and the gates a non-syntax
+change runs are ten rather than eleven.*
+
 **What it cost and what it caught.** 186 case-runs, all green on the first
-run — the seam needed no fix to survive the corpus. The target is 410 s where
+run — the seam needed no fix to survive the corpus. *206 as of 2026-09-22,
+still all green, the corpus having grown to 138 accept and 68 reject cases.*
+The target is 410 s where
 `geng-hs` is 93 s at `-j 3`, 4.4×, because stages 2 and 3 each redo the front
 end (§DS6.6) and each writes or reads 67 `.corepb` files. In the gate `run` is
 **1,302 case-runs, 1,146 pass, 33 diverge, 123 skip** — the 186 are added and
@@ -603,7 +642,7 @@ emitter cannot find, on the first module that mentions it.
 
 | | |
 |---|---|
-| `wire.py` check 7 | **634 distinct module files** — 223 as the frontend lowered them, and 411 more whose content only the passes produce — read into `Geng.Core` and written back byte-identical, and the four authored valid files with them, `valid-program` included |
+| `wire.py` check 7 | **634 distinct module files** — 223 as the frontend lowered them, and 411 more whose content only the passes produce — read into `Geng.Core` and written back byte-identical, and the four authored valid files with them, `valid-program` included *(665 as of 2026-09-22, with the corpus)* |
 | by hand, before the gate | 1,484 `.corepb` files across ten cases chosen for what they contain — classes, instances derived and written, externs with bodies, `Debug.todo`, records with rows, floats and NaN, array patterns with tails — all identical, and a stage directory's `program.corepb` beside them |
 | the round trip's cost | 2,017 ms for one `node` project's 74 `.corepb` files, about 27 ms a module, on `--optimize`d output |
 | what a read alone costs | over the same files, five rounds: `decode` 2,244 ms, `canonical` 4,726 ms, `read` 5,323 ms — so a read is 2.4 times a plain decode, and the round trip costs about twice a read again |
@@ -701,6 +740,14 @@ makes it the right first one. And a resumed stage still runs the front end
 not a stage of the compiler. The stage that runs without the Haskell binary is
 the BEAM backend, and it is M2's next piece.
 
+*It was built next, and it is a stage of the compiler in the sense this
+paragraph means: `Geng.Beam` reads a stage directory and writes Erlang, with no
+Haskell in that step at all (`m2-beam.md` §BM19.3, §BM19.4). What it still
+shares with the pass above is that the process is started after a front end
+ran — a `beam` build is one `geng make`, which stages its own Core and reads it
+back (§BM23). A passing identity pass in every staged build is what said that
+was safe to do.*
+
 With this **§DS5's six commits are built**, and the seam C11 and D1 asked for
 exists end to end: a Haskell front end, Core as files, a Geng program, Core as
 files again, and a backend.
@@ -724,8 +771,74 @@ is broken — `bad-magic`, `version-six`, `kind-unknown`, `header-ended` — mus
 get their header refusal instead, since the kind is read from the header and
 cannot be compared before it.
 
-It passed as written: 651 files refused by name and 4 for the header. With
+It passed as written: 651 files refused by name and 4 for the header (670 and
+4 as of 2026-09-22, with the corpus). With
 `readProgram`'s kind comparison removed, the module files came back as
 protobuf refusals (`byte 10: UnknownField { number = 4, wireType = 2 }`,
 `byte 12: ReservedWireType 7`) rather than `WantedProgram`, which check 8
 fails on.
+
+
+---
+
+## DS7 · Where the seam stands, 2026-09-22
+
+§DS5's six commits were built in two days and the seam has carried a second
+backend since. This section is the check of the document against the tree.
+
+### DS7.1 · The table the seam was designed around has one entry, and that is the answer
+
+§DS5 item 2 proposed `backendFor :: Target -> Maybe Backend`, a table the
+second backend would join. It is still
+
+```haskell
+Target.Js   -> Just javaScript
+Target.Beam -> Nothing
+```
+
+and **`Nothing` is what a `beam` build wants**. A `beam` build stops at the
+passed stage, writes its Core, and the Geng side reads the directory and emits
+Erlang; the Haskell binary has no BEAM backend to look up and needs none
+(`m2-beam.md` §BM23: *the compiler binary did not change at all*). So the
+prediction in §DS3 — that a backend's input is what `Generate` hands
+`CoreJS.generate` — held exactly, and the prediction in §DS5 item 2 — that the
+table is where a backend is added — held only for a backend written in Haskell.
+A backend on the far side of the seam is added by a row in a manifest and a
+branch in the front end, which is D382's end state and is what §BM23.1 built.
+
+That is the strongest thing this document can say about its own design: the
+seam was specified as a cut, and when the second backend arrived it went in on
+the other side of the cut without the first side learning its name.
+
+### DS7.2 · What crosses it, and what holds each crossing
+
+| | held by |
+|---|---|
+| the format: a `.corepb` is a header, a kind and one message (D378, D379) | `wire.py`'s codec built from the schema, and the fork's `cabal test` |
+| the tables and span deltas rebuilt from content alone, in a second language (D381) | `wire.py` check 7: **665 modules and 4 authored files**, read into `Geng.Core` and written back byte-identical |
+| a reader that is handed the other message | `wire.py` check 8: **670 files** refused by name, 4 broken headers refused for the header (§DS6.10) |
+| a stage directory surviving being written and read | `geng-hs-staged`: **206 case-runs**, every accept and reject case of the corpus, built as four processes |
+| the Geng process between two stages asserting it is an identity | `harness/core-pass`, which exits 1 on a file whose bytes it did not reproduce (§DS6.9) |
+| the passes seeing what the front end wrote | `core-golden.py`'s `passed/` goldens, recorded from a one-process build and matched by stage 2 (§DS6.7) |
+| what a pass does to a program, visible | `core-golden.py`'s link files, both links in one file (D380, §DS6.5) |
+
+And the seam's other consumer is not a gate at all: every `geng make` on a
+`beam` project crosses it, which is the shipping use this document's switches
+turned out to have (§DS6.6's amendment).
+
+### DS7.3 · What is open
+
+Nothing in the seam itself. Two things this document names are open elsewhere:
+
+- **`Platform` as folded constants** (§DS4). The condition Gilbert set — that
+  the BEAM backend works first — is met, so it is ripe rather than waiting. The
+  ordering problem §DS4 states is unchanged: D320's gate runs on raw Core,
+  before any fold could remove a dead branch, and the package-level checks have
+  no build target in hand.
+- **The staged target's cost.** `geng-hs-staged` is the price of the one claim
+  M2 rests on, and it is paid on every gate run: stages 2 and 3 each redo the
+  front end (§DS6.6), because a resumed process needs the kernel chunks, the
+  extern files and the target gate, none of which is on the wire. Putting those
+  on the wire is what would make a stage runnable without the Haskell binary,
+  and nothing has asked for it — the BEAM backend, which is the case that would
+  have wanted it, gets what it needs from a build that stages its own Core.
