@@ -827,6 +827,7 @@ M2's work, in the order it was built:
 | fdlibm | `m2-fdlibm.md`, D391–D395 | nine transcendentals in Geng, bit-for-bit with StrictMath on all seven targets |
 | the `geng/beam` package | `m2-interop.md` §EI15–§EI17, §EI27.1, D406–D409, D429 | `Beam.Server`, `Beam.Worker`, `Beam.Process`, `Beam.Supervisor`: OTP callbacks, pids, monitors (into a `Source` or, D429, as a message to a server), names, timers, and supervision trees declared in Geng with dynamic children (D436) |
 | a library build | §EI13, D399, D400 | a build with no `main` is an OTP application Erlang calls into, its roots the named modules' exposed values |
+| OTP applications and releases | `m2-otp-app.md`, D432–D438 | every build is an OTP application with a computed `.app`; `geng release` makes a release with ERTS, a tarball, a start script, and an appup and relup that upgrade a running node |
 | calling out | §EI23.6, D416, D422 | `Beam.Client.call`, `callWithin` and `cast`, with the reply checked at the caller's type |
 | the boundary's classes | §EI23, §EI25, D419–D428 | `Inbound` and `Outbound`, supplied at every type, so nothing crosses unchecked or in Geng's own representation |
 

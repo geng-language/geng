@@ -328,10 +328,11 @@ and workers and `restart_application` restarts them all (§OA5). *Built,
 
 **D437 · `geng release`**, on `systools` alone: the `.rel`, the boot script,
 `sys.config`, `vm.args`, a tarball, and a start script in relx's shape.
-*To build, checkpoint D.*
+*Built, §OA12.*
 
 **D438 · The build writes the `.appup`**: `restart_application` for every
-step, which is D371 in OTP's terms. *To build, checkpoint E.*
+step, which is D371 in OTP's terms. *Built, §OA12: `geng release` writes it,
+and the relup, when the release directory holds an earlier version.*
 
 ## OA9 · D432–D435 built — 2026-09-23
 
@@ -500,3 +501,50 @@ state (§OA5). What is still exposed is a Geng server an *Erlang* supervisor
 starts, which the upgrade does not own; `Beam.Server`'s documentation says so
 and says to prefer a tree, and state carried across an upgrade is D440's
 `code_change` item, not this one.
+
+## OA12 · D437 and D438 built: `geng release`, and an upgrade it can make — 2026-09-23
+
+`geng release Module… [--output=DIR]` builds the project as `geng make` does,
+into `.gren/release/<name>`, and makes an OTP release of the application in
+`DIR`, `release/` by default. It asks for `[application] name` and `version`
+and refuses without them, since a release's version is what an upgrade is
+from and to. Everything is OTP's own `systools`, run by a fourth carried build
+tool, `build/geng_release.erl`:
+
+| in the release directory | what it is |
+|---|---|
+| `erts-*/`, `lib/<app>-<vsn>/` | the runtime and every application the release needs: the build's, the ones its `.app` names, closed over theirs, and `sasl` for `release_handler` |
+| `releases/<vsn>/` | the `.rel`, `start.boot`, and `sys.config` and `vm.args` (`-sname <name>`), written once and kept by later releases so they can be edited |
+| `releases/<name>-<vsn>.tar.gz` | the tarball to deploy, `vm.args` included (`systools` packs `sys.config` and the relup and not it) |
+| `releases/RELEASES`, `start_erl.data` | `release_handler`'s own files, naming this version as the one that boots |
+| `bin/<name>` | the start script in relx's shape: `foreground [args]`, `daemon` (`run_erl`), `stop`, `ping`, `eval EXPR`, `remote`, `upgrade VSN`; a command's helper node boots `start_clean`, so running one never starts the application twice |
+
+**A directory that already holds an earlier version is upgraded (D438).** The
+new version goes beside the old one, the application's `.appup` is written as
+`restart_application` from and to every earlier version, `systools:make_relup`
+writes the relup, and the tarball carries both. Deploying is copying the
+tarball into a running installation's `releases/` and `bin/<name> upgrade
+<vsn>`, which moves it where `release_handler` looks (`releases/<vsn>/<name>.tar.gz`)
+and unpacks, installs and makes it permanent.
+
+**Measured**, by `beam.py`'s new release check over `corpus/interop/otp-tree`
+as the application `tree`, and by hand over `bench/otp-app`:
+
+| | answer |
+|---|---|
+| `tree` 0.1.0, deployed and started with `bin/tree daemon`: `add 5`, `get` | `{5,5}` |
+| `tree` 0.2.0 released into the same directory, then `bin/tree upgrade 0.2.0` on the running deployment | `"0.2.0"` |
+| the tree's `store` after it | a new process, `get` answers `0`: v2's code on a fresh state |
+| `release_handler:which_releases()` | `[{"0.2.0",permanent},{"0.1.0",old}]` |
+| `bin/tree stop`, then `ping` | nothing answers |
+| `bench/otp-app`'s `hello`, a `main`: `bin/hello foreground status x y`, and `exit` | prints its arguments and exits 4; exits 5 |
+
+**Found on the way, each fixed in the tool before it was measured:** a
+second release into a directory whose ERTS had been copied out of the
+read-only Nix store was refused (`eacces`) when it unpacked over it, so the
+tarball is unpacked beside the directory and only what is missing moved in;
+`release_handler` unpacks `"<vsn>/<name>"` and not a tarball named for its
+version, which is where relx puts it too; `release_handler` rewrites
+`start_erl.data` with no newline, which made the script's `read` fail under
+`set -e` and every command after an upgrade exit silently; and the new
+version's `releases/<vsn>/` had no `vm.args`, which `extra_files` now packs.

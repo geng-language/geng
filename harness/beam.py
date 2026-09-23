@@ -85,6 +85,7 @@ import concurrent.futures
 import difflib
 import functools
 import os
+import time
 import queue
 import re
 import shutil
@@ -230,9 +231,9 @@ def carried() -> list[Path]:
     return runtime + BUILD_TOOLS
 
 
-# The build's own three Erlang programs, carried beside the runtime and run with
+# The build's own four Erlang programs, carried beside the runtime and run with
 # `escript`, never loaded into a program.
-BUILD_TOOLS = [BUILD / "geng_escript.erl", BUILD / "geng_check.erl", BUILD / "geng_appfile.erl"]
+BUILD_TOOLS = [BUILD / "geng_escript.erl", BUILD / "geng_check.erl", BUILD / "geng_appfile.erl", BUILD / "geng_release.erl"]
 
 
 def literal(text: str) -> str:
@@ -272,9 +273,9 @@ def geng_name(path: Path) -> str:
 def embedded() -> str:
     """The text `Geng.Beam.Runtime` must have for the Erlang beside it."""
     files = carried()
-    writer, checker, app_writer = BUILD_TOOLS
+    writer, checker, app_writer, release_writer = BUILD_TOOLS
     lines = [
-        "module Geng.Beam.Runtime exposing (appWriter, escriptWriter, externChecker, sources)",
+        "module Geng.Beam.Runtime exposing (appWriter, escriptWriter, externChecker, releaseWriter, sources)",
         "",
         "{-| The Erlang a BEAM build needs that no program emits.",
         "",
@@ -289,7 +290,7 @@ def embedded() -> str:
         "`src/Ext/*.erl`: an extern's implementation belongs to the package that declares",
         "it, where `ffi.md` F1 puts it, and a build finds it at that package's own path.",
         "",
-        "@docs sources, escriptWriter, externChecker, appWriter",
+        "@docs sources, escriptWriter, externChecker, appWriter, releaseWriter",
         "",
         "-}",
         "",
@@ -331,6 +332,15 @@ def embedded() -> str:
         "appWriter : { name : String, text : String }",
         "appWriter =",
         f'    {{ name = "{app_writer.name}", text = {geng_name(app_writer)} }}',
+        "",
+        "",
+        "{-| What `geng release` assembles a release with, from a build's application:",
+        "the `.rel`, the boot script, the tarball, the appup and relup from an earlier",
+        "version, and the start script, with OTP's own `systools` (D437, D438).",
+        "-}",
+        "releaseWriter : { name : String, text : String }",
+        "releaseWriter =",
+        f'    {{ name = "{release_writer.name}", text = {geng_name(release_writer)} }}',
     ]
     for path in files:
         lines += [
@@ -771,6 +781,99 @@ def run_file_attrs(app: Path, ws, stage: Path, verbose: bool) -> int:
         for name in sorted(sources):
             print(f"ok   -file {name}")
     print(f"ok   the -file attributes: {forms} forms over {len(sources)} Geng sources")
+    return 0
+
+
+def run_release(verbose: bool) -> int:
+    """D437, D438 · `geng release`, and an upgrade of a running node with what it
+    made (`m2-otp-app.md` §OA12).
+
+    `corpus/interop/otp-tree`'s sources, as an application named `tree` with its
+    tree (D436): released at 0.1.0, the release directory copied as a
+    deployment and started with its own `bin/tree daemon`, then released at
+    0.2.0 into the same directory, which writes the appup and relup, and the
+    running deployment upgraded with `bin/tree upgrade 0.2.0`. The server the
+    tree owns is a new process after the upgrade, with a fresh state, and
+    `release_handler` has 0.2.0 permanent and 0.1.0 old. The node gets a name
+    of its own in `vm.args`, which a later release keeps.
+    """
+    target = harness.TARGETS["geng-beam"]
+    missing = target.available()
+    if missing:
+        print(f"skip the release: {missing}")
+        return 0
+    cases = [c for c in harness.load_cases(["interop"]) if c.name == "otp-tree"]
+    if not cases:
+        print("FAIL the release: there is no interop/otp-tree to release")
+        return 1
+    case = cases[0]
+    ws = harness.Workspace(target, 0, WORK / "release")
+    ws.stage(case)
+    rel = ws.dir / "rel"
+    deploy = ws.dir / "deploy"
+    for d in (rel, deploy):
+        if d.exists():
+            subprocess.run(["chmod", "-R", "u+w", str(d)], check=False)
+            shutil.rmtree(d)
+    node = f"gengtree{os.getpid()}"
+    script = deploy / "bin" / "tree"
+
+    def release(version: str) -> str | None:
+        ws.target.write_manifest(ws.dir, application={**case.application, "name": "tree", "version": version})
+        made = ws.sh(ws.target.gren() + ["release", "Tree", "--output=rel"], 900)
+        if made.returncode != 0:
+            return f"geng release {version} was refused:\n" + harness.normalize(made.stderr + made.stdout)
+        return None
+
+    def cmd(*args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([str(script), *args], capture_output=True, text=True, timeout=120)
+
+    problem = release("0.1.0")
+    if problem:
+        print(f"FAIL the release: {problem}")
+        return 1
+    (rel / "releases" / "0.1.0" / "vm.args").write_text(f"-sname {node}\n")
+    shutil.copytree(rel, deploy, symlinks=True)
+    started = cmd("daemon")
+    rows: list[tuple[str, str]] = []
+    try:
+        for _ in range(100):
+            if cmd("ping").stdout.strip() == "pong":
+                break
+            time.sleep(0.1)
+        rows.append(("0.1.0: add 5, get", cmd("eval", "{gen_server:call(store, {add, 5}), gen_server:call(store, get)}.").stdout.strip()))
+        before = cmd("eval", "whereis(store).").stdout.strip()
+        (rel / "releases" / "0.2.0").mkdir(parents=True, exist_ok=True)
+        (rel / "releases" / "0.2.0" / "vm.args").write_text(f"-sname {node}\n")
+        problem = release("0.2.0")
+        if problem:
+            print(f"FAIL the release: {problem}")
+            return 1
+        shutil.copy2(rel / "releases" / "tree-0.2.0.tar.gz", deploy / "releases" / "tree-0.2.0.tar.gz")
+        rows.append(("upgrade 0.2.0", cmd("upgrade", "0.2.0").stdout.strip()))
+        after = cmd("eval", "whereis(store).").stdout.strip()
+        rows.append(("the store after it: a new process, get", f"{after != before}, " + cmd("eval", "gen_server:call(store, get).").stdout.strip()))
+        rows.append(("releases", cmd("eval", "[{V, S} || {_, V, _, S} <- release_handler:which_releases()].").stdout.strip()))
+    finally:
+        cmd("stop")
+        for _ in range(100):
+            if cmd("ping").returncode != 0:
+                break
+            time.sleep(0.1)
+    rows.append(("after stop, ping answers", "nothing" if cmd("ping").returncode != 0 else "pong"))
+    want = [
+        ("0.1.0: add 5, get", "{5,5}"),
+        ("upgrade 0.2.0", '"0.2.0"'),
+        ("the store after it: a new process, get", "True, 0"),
+        ("releases", '[{"0.2.0",permanent},{"0.1.0",old}]'),
+        ("after stop, ping answers", "nothing"),
+    ]
+    if rows != want or started.returncode != 0:
+        print("FAIL the release: geng release and an upgrade with it are not what D437 and D438 say")
+        for (name, got), (_, expect) in zip(rows, want):
+            print(f"     {name}: {got!r}, want {expect!r}")
+        return 1
+    print("ok   geng release: a release, a running deployment upgraded from 0.1.0 to 0.2.0 in place, its tree restarted")
     return 0
 
 
@@ -1450,6 +1553,7 @@ def main() -> int:
     code |= run_prim_diff(args.verbose)
     code |= run_unspecialized(args.verbose)
     code |= run_interop(args.verbose)
+    code |= run_release(args.verbose)
     if not args.no_link:
         code |= run_link(args.jobs, args.filter, args.verbose)
     print("the BEAM runtime, core's erlang rows and the link hold" if code == 0 else "they do not hold")

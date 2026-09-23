@@ -5679,7 +5679,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       a `Dict` as the tree Geng holds it as. No corpus case reaches it. The
       first program that does decides whether `Out` grows `Hole` and `CallH`
       as `Norm` has them; the shape to copy is `Inbound.normalizerIn`.
-- [ ] **A `beam` build is not an OTP application** (`m2-otp-app.md`,
+- [x] **A `beam` build is not an OTP application** (`m2-otp-app.md`,
       surveyed 2026-09-23 at Gilbert's request, to support it with as much of
       the BEAM's normal output as possible). A build writes an escript and
       `<output>.ebin/` with no `.app`, so no release tool can take it, and the
@@ -5695,14 +5695,14 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       D371's whole-build replacement, leaves a Geng server under another
       application's supervisor running v2's code on v1's state. §OA7 has
       seven questions for Gilbert. *Gilbert took all seven, 2026-09-23, as
-      D432–D438 (§OA8). **Built** (§OA9): D432, `[application] name` and
+      D432–D438 (§OA8), **all built by 2026-09-23** (§OA9, §OA11, §OA12). **Built** (§OA9): D432, `[application] name` and
       `version`; D433, `<output>.otp/`, an OTP application with a computed
       `.app`, `src/`, `src/ext/` and a `rebar.config`; D434, `geng_app` as
       every application's start module, a `main` stopping the node with
       `init:stop`, and a stop that erases the kept values D412 made, which an
       upgrade otherwise met as `badfun`; D435, one build to a release.
-      **To build**: D436 `Beam.Supervisor`, D437 `geng release`, D438 the
-      `.appup`.*
+      Then D436, `Beam.Supervisor` (§OA11), and D437 and D438, `geng
+      release` with its appup and relup (§OA12).*
 
 ### M2 — a top-tier BEAM target (D440)
 
@@ -5728,7 +5728,12 @@ work first, since the rest stands on an application that owns its processes.
       task, nested and dynamic supervisors, and the application's tree named
       by `[application] supervisor`; a `restart_application` upgrade now
       restarts every server the tree owns.*
-- [ ] **`geng release`** (D437) and **the generated `.appup`** (D438).
+- [x] **`geng release`** (D437) and **the generated `.appup`** (D438).
+      *Built 2026-09-23 (`m2-otp-app.md` §OA12): a release with ERTS, a
+      tarball and a start script, all from `systools`; an earlier version in
+      the directory gets an appup and relup, and `bin/<name> upgrade` installs
+      the new one on a running node. `beam.py` upgrades a running deployment
+      of `otp-tree` from 0.1.0 to 0.2.0 on every run.*
 - [ ] **Logging: a portable `Log` API whose BEAM row is OTP's `logger`.**
       Levels, a message and structured metadata, so a Geng program's lines
       join the crash and supervisor reports in one stream, under the
