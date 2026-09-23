@@ -591,7 +591,8 @@ Registered as D440's performance item, not built:
 ### TT10.3 · What each fix is worth — the survey's first measurement
 
 Measured by hand-editing the Erlang the backend emitted for `fib`, each row
-adding one fix to the one above, `fib 27` in the benchmark's VM:
+adding one fix to the one above, `fib 27` in the benchmark's VM
+(`bench/languages/perf_fib.erl`, which reruns it):
 
 | | µs | against Erlang's 1,182 |
 |---|---|---|
