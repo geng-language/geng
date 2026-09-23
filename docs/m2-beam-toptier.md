@@ -587,3 +587,31 @@ Registered as D440's performance item, not built:
 4. **The 32-bit wrap where it can be proved unneeded** — a range the compiler
    knows — or not at all on the BEAM, which would change D2's semantics and is
    not proposed.
+
+### TT10.3 · What each fix is worth — the survey's first measurement
+
+Measured by hand-editing the Erlang the backend emitted for `fib`, each row
+adding one fix to the one above, `fib 27` in the benchmark's VM:
+
+| | µs | against Erlang's 1,182 |
+|---|---|---|
+| as emitted | 8,517 | 7.2× |
+| + the recursion a local call (fix 3) | 8,098 | 6.9× |
+| + `+` and `-` as the primitive's expression (fixes 1, 2) | 6,172 | 5.2× |
+| + `<` as Erlang's operator on two `Int`s | **1,970** | **1.7×** |
+
+**The comparison is most of it**: `n < 2` goes through `'lt$s2'`, the `Ord`
+instance's `compare`, which answers an ordering atom, and a match on the atom,
+three remote calls and an allocation-free but branching round trip for what
+Erlang does in one instruction. With every operator inline, what is left is
+D2's 32-bit wrap, at about 1.7×. Local calls are worth 5%, which moves fix 3
+last.
+
+The other three workloads are not only operators: `map_sum` and
+`word_count` are `Dict`'s balanced tree, whose every step compares keys through
+the same `Ord` chain, against Erlang's hash map; and `server_calls` pays, per
+call, `Beam.Client.call`'s waiting process (D375, a `spawn_link` so the
+scheduler is not blocked) and `geng_rt:run`'s setup in the server. Each is its
+own question for the survey: how much of `Dict`'s cost the inline comparison
+removes, and whether a call can wait in the scheduler's own mailbox instead of
+a process of its own.
