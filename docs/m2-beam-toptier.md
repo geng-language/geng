@@ -1,0 +1,154 @@
+# M2 · A top-tier BEAM target: the D440 items
+
+Status: **written 2026-09-23 as the design of D440's items, one section each,
+before each is built.** D440 keeps M2 open until Geng is a top-tier choice for
+BEAM programs (`beam-production.md`, `open-items.md` "M2 — a top-tier BEAM
+target"); the supervision tree, `geng release` and the appup are
+`m2-otp-app.md` §OA10–§OA12. What is here is each remaining item's shape, for
+Gilbert, and then what was built.
+
+---
+
+## TT1 · Logging — a strawman
+
+**Status: a strawman for Gilbert, nothing built.** The questions at the end are
+the ones to answer before it is.
+
+### TT1.1 · What it is for, and what it is not
+
+A log line is a diagnostic about the program, for whoever runs it: not the
+program's output, which is `Console.write`, and not a crash, which is how a
+`Task Never` already says it cannot go on. On the BEAM the bar is OTP's
+`logger`, since that is where supervisor and crash reports already go, where a
+release's `sys.config` sets levels and handlers, and what every Erlang and
+Elixir library logs through. A Geng log line that does not reach `logger` is a
+second logging system in the node, which is the one thing a top-tier BEAM
+language must not have. So:
+
+- **General, not BEAM-specific** (D440): every platform logs, and the API is
+  the same everywhere. The BEAM's row is OTP's `logger`; JavaScript's is a
+  line on standard error.
+- **A package now**, `geng/log` in `packages/log`, `runtime = "any"`, rows for
+  both targets. Whether it becomes part of `core` or stays a package of the
+  standard collection is M7's question (D439), and moving it costs nothing.
+
+### TT1.2 · The API
+
+```gren
+module Log exposing
+    ( Level(..), log, logWith
+    , emergency, alert, critical, error, warning, notice, info, debug
+    , Field, string, int, float, bool
+    )
+
+{-| OTP's eight levels, which are syslog's, most severe first. -}
+type Level
+    = Emergency
+    | Alert
+    | Critical
+    | Error
+    | Warning
+    | Notice
+    | Info
+    | Debug
+
+log : Level -> String -> Task x {}
+logWith : Level -> String -> Array Field -> Task x {}
+
+error : String -> Task x {}        -- log Error, and one for each level
+debug : String -> Task x {}
+
+{-| A structured field: a key and a typed value. -}
+type Field
+string : String -> String -> Field
+int : String -> Int -> Field
+float : String -> Float -> Field
+bool : String -> Bool -> Field
+```
+
+Used:
+
+```gren
+Log.logWith Log.Warning "job rejected"
+    [ Log.string "job" job.id
+    , Log.int "queued" (Array.length state.queue)
+    ]
+```
+
+- **A log call never fails** (`Task x {}`), as `Console.write` never does. A
+  handler that crashes is `logger`'s to remove, as it does for Erlang's.
+- **Fields are typed**, so they reach `logger` as the terms a JSON or
+  structured handler renders as numbers and booleans rather than strings, and
+  no Geng value's representation leaks into a log (D367's shapes are for
+  Erlang code, not for log readers).
+- **The message is a `String`**, built before the call. A `debug` line in a
+  hot loop costs its string even when debug is off; §TT1.5 asks whether that
+  wants a lazy form.
+
+### TT1.3 · On the BEAM
+
+`logWith level message fields` is
+
+```erlang
+logger:log(Level, #{message => Message, Key => Value, ...}, #{domain => [geng]})
+```
+
+a report whose keys are the fields' (as atoms? §TT1.5), from the process that
+runs the task, so `logger` adds its time, `pid` and group leader as for any
+Erlang call.
+
+- **Levels, handlers, formatters and overload protection are OTP's**, set
+  where every BEAM program sets them: a release's `sys.config`
+  (`kernel`'s `logger_level` and `logger`), or `logger:set_primary_config/2`.
+  OTP's default primary level is `notice`, so `info` and `debug` are dropped
+  until a release asks for them.
+- **`domain => [geng]`** lets a handler or filter select or drop Geng's lines
+  as a group, as OTP's own `[otp, sasl]` lines are selected.
+- **In an escript** there is no `sys.config`; the default handler writes to
+  standard output. The runtime would point it at standard error at start, so
+  that a log line is never part of a program's output — which also moves
+  OTP's own crash reports there, where they belong.
+
+### TT1.4 · On JavaScript
+
+One line on standard error, in the browser the console method of the level:
+
+```
+2026-09-23T14:05:01.123Z warning job rejected job=j-17 queued=4
+```
+
+- **Time in UTC**, ISO 8601 with milliseconds; the level's name; the message;
+  each field as `key=value`, a string value quoted when it holds a space or a
+  `=`.
+- **The level threshold is `notice` unless `GENG_LOG_LEVEL` says otherwise**,
+  read once, matching OTP's default so one program logs the same lines on
+  both targets.
+
+### TT1.5 · Questions
+
+1. **The eight levels, or fewer?** OTP has eight and so does syslog;
+   `Emergency`, `Alert` and `Critical` are rare outside operating-system
+   daemons. *Leaning: all eight*, since the BEAM is the bar and a handler
+   configured for `critical` should see Geng's.
+2. **Process metadata.** OTP's `logger:set_process_metadata/1` attaches fields
+   (a request id) to every line a process logs after it. The Geng shape would
+   be scoped, `Log.withFields : Array Field -> Task x a -> Task x a`, so the
+   fields hold for that task and what it runs, `Task.parallel` children
+   included. *Leaning: yes, in the first version*, since it is what makes a
+   log of a busy server readable; its cost is the runtime carrying the fields
+   with the tree.
+3. **Where the line came from.** Erlang's `?LOG_*` macros add `mfa`, `file`
+   and `line`. Geng can do the same only with the compiler's help, handing
+   the call site's module and line to `log`, as `Debug.todo` is handed its
+   place. *Leaning: yes, but after the first version*: it is a compiler change
+   and the API does not move for it.
+4. **A lazy message** — `Log.debugWith : (() -> String) -> Task x {}`, whose
+   function runs only when the level is on. *Leaning: not in the first
+   version*; add it when a program measures the cost.
+5. **Field keys as atoms.** OTP report keys are usually atoms, and an atom is
+   never freed, so a program that makes keys up as it goes fills the table,
+   as D416 says of registered names. *Leaning: atoms, documented as fixed
+   names*, since that is what every Erlang handler expects.
+6. **Setting the level from Geng** (`Log.setLevel`). *Leaning: no*: the level
+   is the operator's, in `sys.config` or `GENG_LOG_LEVEL`, not the program's.
+7. **The escript's handler on standard error** (§TT1.3). *Leaning: yes.*
