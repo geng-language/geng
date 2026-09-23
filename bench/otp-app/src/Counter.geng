@@ -1,0 +1,44 @@
+module Counter exposing
+    ( Request(..)
+    , handleCall
+    , init
+    )
+
+{-| The OTP-application survey's server (`m2-otp-app.md`): a `Beam.Server`
+counting its calls, whose `Count` answers `step` more than the count, so that a
+second build with another step is a second version of the same program.
+`Seed` reads entropy, which is `crypto` on the BEAM.
+-}
+
+import Beam.Server as Server
+import Random
+import Task exposing (Task)
+
+
+type Request
+    = Count
+    | Seed
+
+
+step : Int
+step =
+    0
+
+
+init : {} -> Server.Init Int
+init _ =
+    Server.init (Task.succeed 0)
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall request =
+    Server.call
+        (\count ->
+            when request is
+                Count ->
+                    Task.succeed { reply = count + step, state = count + 1 }
+
+                Seed ->
+                    Random.seedFromEntropy
+                        |> Task.map (\_ -> { reply = count + step, state = count })
+        )

@@ -5679,6 +5679,22 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       a `Dict` as the tree Geng holds it as. No corpus case reaches it. The
       first program that does decides whether `Out` grows `Hole` and `CallH`
       as `Norm` has them; the shape to copy is `Inbound.normalizerIn`.
+- [ ] **A `beam` build is not an OTP application** (`m2-otp-app.md`,
+      surveyed 2026-09-23 at Gilbert's request, to support it with as much of
+      the BEAM's normal output as possible). A build writes an escript and
+      `<output>.ebin/` with no `.app`, so no release tool can take it, and the
+      manifest has no name or version to give one. Measured: with an `.app`
+      written by hand, a build is an ordinary application — `systools` makes
+      and boots a release of it in embedded mode, `rebar3` and `mix` compile
+      its Erlang on OTP 28 and release it — but two Geng builds in one release
+      are refused as 21 duplicate modules, since R1 and D426 make every
+      Geng-compiled module the build's own; the `applications` list must be
+      computed, since `core`'s `Random` row needs `crypto` and an embedded
+      release without it answers `undef`; a `main` must stop the node with
+      `init:stop(Status)`, not `halt`; and a `restart_application` upgrade,
+      D371's whole-build replacement, leaves a Geng server under another
+      application's supervisor running v2's code on v1's state. §OA7 has
+      seven questions for Gilbert.
 
 ### Pre-M3 gate — looked at again before M3 starts
 
