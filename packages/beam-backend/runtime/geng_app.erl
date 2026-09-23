@@ -53,7 +53,12 @@ stop(App) ->
     ok.
 
 init({Tree, Start}) ->
-    {ok, {#{strategy => one_for_one, intensity => 0, period => 1}, tree(Tree) ++ main(Start)}}.
+    {ok, App} = application:get_application(),
+    {ok, {#{strategy => one_for_one, intensity => 0, period => 1}, watch(App) ++ tree(Tree) ++ main(Start)}}.
+
+%% D440 · the watch that holds every node to one build (`geng_nodes`).
+watch(App) ->
+    [#{id => geng_nodes, start => {geng_nodes, start_link, [App]}, restart => permanent, type => worker}].
 
 tree(none) ->
     [];

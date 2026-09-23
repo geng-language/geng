@@ -10,7 +10,7 @@
 
 -module(geng_supervisor).
 -behaviour(supervisor).
--export([erase/1, start_link/1, start_dynamic/1, init/1]).
+-export([erase/1, start_link/1, start_link/2, start_dynamic/1, init/1]).
 -export([start_child/4, terminate_child/4]).
 
 %% A Geng value as a `Handle`, unchanged: a `Server.Spec` or a task a child
@@ -20,13 +20,21 @@ erase(Value) -> Value.
 start_link(Tree) ->
     supervisor:start_link(?MODULE, {tree, Tree}).
 
-start_dynamic(Name) ->
-    supervisor:start_link({local, Name}, ?MODULE, dynamic).
+start_link(Id, Tree) ->
+    supervisor:start_link(?MODULE, {tree, Id, Tree}).
 
+start_dynamic(Name) ->
+    supervisor:start_link({local, Name}, ?MODULE, {dynamic, Name}).
+
+init({tree, Id, Tree}) ->
+    %% D440 · what observer and `sys` call a nested tree: its id.
+    proc_lib:set_label({geng_supervisor, Id}),
+    init({tree, Tree});
 init({tree, {supervisor, #{strategy := Strategy, intensity := Intensity, period := Period, children := Children}}}) ->
     {ok, {#{strategy => strategy(Strategy), intensity => Intensity, period => Period},
           [child(C) || C <- erlang:tuple_to_list(Children)]}};
-init(dynamic) ->
+init({dynamic, Name}) ->
+    proc_lib:set_label({geng_supervisor, Name}),
     {ok, {#{strategy => one_for_one, intensity => 1, period => 5}, []}}.
 
 strategy(oneForOne) -> one_for_one;
@@ -46,10 +54,10 @@ child({child, #{id := Id, start := Start, restart := Restart, shutdown := Shutdo
             Common#{start => {geng_server, start_spec, [{local, Name}, Spec]},
                     shutdown => Shutdown, type => worker};
         {startWorker, Task} ->
-            Common#{start => {geng_worker, start_task, [Task]},
+            Common#{start => {geng_worker, start_task, [Name, Task]},
                     shutdown => Shutdown, type => worker};
         {startTree, Tree} ->
-            Common#{start => {?MODULE, start_link, [Tree]},
+            Common#{start => {?MODULE, start_link, [Name, Tree]},
                     shutdown => infinity, type => supervisor};
         startDynamic ->
             Common#{start => {?MODULE, start_dynamic, [Name]},

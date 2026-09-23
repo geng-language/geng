@@ -10,6 +10,10 @@ main() ->
     [Top] = [P || {supervisor, P, supervisor, _} <- supervisor:which_children(top(lib))],
     io:format("the tree's children: ~0p~n", [lists:sort([Id || {Id, _, _, _} <- supervisor:which_children(Top)])]),
     io:format("notes: ~0p~n", [notes()]),
+    Children = supervisor:which_children(Top),
+    io:format("labels: ~0p~n", [lists:sort([proc_lib:get_label(P) || {_, P, _, _} <- Children])]),
+    io:format("geng:name and geng:module: ~0p, ~0p, ~0p~n",
+              [geng:name('app@Store'), geng:name('github_dcom@geng_hlanguage@beam@Beam@Supervisor'), geng:module("Tree")]),
 
     io:format("store: add 5 ~0p, get ~0p~n", [gen_server:call(store, {add, 5}), gen_server:call(store, get)]),
     ok = gen_server:cast(store, bump),

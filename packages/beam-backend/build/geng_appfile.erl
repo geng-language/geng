@@ -71,12 +71,20 @@ write(Ebin, Src, App, Vsn, Start, Tree) ->
     Needs = needs(Ebin, Modules),
     Keys = [{description, "the Geng application " ++ atom_to_list(App)}, {vsn, Vsn}]
         ++ [{modules, Modules}, {registered, []}, {applications, Needs},
-            {mod, {geng_app, []}}, {env, [{geng_start, Start}, {geng_supervisor, Tree}]}],
+            {mod, {geng_app, []}},
+            {env, [{geng_start, Start}, {geng_supervisor, Tree}, {geng_build, build(Ebin, Modules)}]}],
     ok = file:write_file(filename:join(Ebin, atom_to_list(App) ++ ".app"), term({application, App, Keys})),
     %% rebar3 and mix compile from `src`, and fill `modules` in themselves.
     SrcKeys = [K || K = {Key, _} <- Keys, Key =/= modules],
     ok = file:write_file(filename:join(Src, atom_to_list(App) ++ ".app.src"), term({application, App, SrcKeys})),
     halt(0).
+
+%% D440 · the build's identity: a digest over the code of every module it
+%% wrote (`beam_lib:md5/1`, which leaves out the compile information and so
+%% the path it was built at), which `geng_nodes` compares across nodes.
+build(Ebin, Modules) ->
+    Digests = [begin {ok, {_, D}} = beam_lib:md5(filename:join(Ebin, atom_to_list(M) ++ ".beam")), D end || M <- Modules],
+    binary:encode_hex(erlang:md5(Digests), lowercase).
 
 %% `kernel` and `stdlib` first, then every other application in name order.
 needs(Ebin, Modules) ->

@@ -1007,7 +1007,8 @@ def application_problem(otp: Path, name: str, start: str, tree: str | None = Non
     None: its `ebin/<name>.app` names every module `ebin` holds and nothing
     else, the applications it needs begin with `kernel` and `stdlib`, it
     starts through `geng_app` with `start` (D434) and the manifest's
-    supervision tree, `tree`, if it names one (D436); `src/` holds every module's
+    supervision tree, `tree`, if it names one (D436), and carries the build's
+    identity, a 32-character digest (D440, `geng_nodes`); `src/` holds every module's
     Erlang, the rows' under `src/ext`; and `rebar.config` is there, so that
     `rebar3` and `mix` take the directory as it is (`m2-otp-app.md` §OA8).
     """
@@ -1020,14 +1021,17 @@ def application_problem(otp: Path, name: str, start: str, tree: str | None = Non
          f'{{ok, [{{application, {name}, K}}]}} = file:consult("{app}"), '
          f'M = lists:sort([list_to_atom(filename:basename(F, ".beam")) || F <- filelib:wildcard("{otp}/ebin/*.beam")]), '
          f'S = lists:sort([list_to_atom(filename:basename(F, ".erl")) || F <- filelib:wildcard("{otp}/src/*.erl") ++ filelib:wildcard("{otp}/src/ext/*.erl")]), '
+         'Env = proplists:get_value(env, K), '
          'io:format("~0p~n", [{lists:sort(proplists:get_value(modules, K)) =:= M, S =:= M, '
          'lists:prefix([kernel, stdlib], proplists:get_value(applications, K)), '
-         'proplists:get_value(mod, K), proplists:get_value(env, K)}]), halt().'],
+         'proplists:get_value(mod, K), '
+         '[proplists:get_value(geng_start, Env), proplists:get_value(geng_supervisor, Env), '
+         'byte_size(proplists:get_value(geng_build, Env))]}]), halt().'],
         capture_output=True, text=True, timeout=120,
     )
     got = probe.stdout.strip()
     erl_tree = "none" if tree is None else "{app@" + tree.replace(".", "@") + ",geng_supervisor}"
-    expect = f"{{true,true,true,{{geng_app,[]}},[{{geng_start,{want}}},{{geng_supervisor,{erl_tree}}}]}}"
+    expect = f"{{true,true,true,{{geng_app,[]}},[{want},{erl_tree},32]}}"
     if got != expect:
         return f"its {name}.app is not what D433 says: {got or probe.stderr.strip()} where {expect} is right"
     if not (otp / "rebar.config").exists():

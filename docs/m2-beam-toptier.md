@@ -480,3 +480,48 @@ and the node runner need of a platform, what a BEAM runner is (an escript, a
 `geng test` command, a release), and what process-aware testing looks like in
 Geng — a server started under test, a message awaited with a deadline — against
 ExUnit's and Common Test's.
+
+---
+
+## TT8 · What the console shows — built 2026-09-23
+
+No question for Gilbert. Two things a person at an Erlang shell, observer or a
+release's `remote` meets:
+
+- **Process labels** (`proc_lib:set_label/1`, OTP 27): a tree's server is
+  `{geng_server, Id}`, its worker `{geng_worker, Id}`, a nested or dynamic
+  supervisor `{geng_supervisor, Id}`, a module-based server
+  `{geng_server, Module}`, and each application's build watch
+  `{geng_nodes, App}` (§TT9). Observer and `sys:get_status/1` show them.
+- **The runtime's `geng` module**, since there is no Geng REPL (D410):
+  `geng:name('app@Grid@Store')` is `<<"Grid.Store">>`,
+  `geng:name('github_dcom@geng_hlanguage@beam@Beam@Server')` is
+  `<<"github.com/geng-language/beam Beam.Server">>`, `geng:module("Grid.Store")`
+  is `'app@Grid@Store'`, and `geng:modules()` lists every loaded Geng module
+  with its Geng name.
+
+`interop/otp-tree` holds both: its tree's children's labels, and the `geng`
+module's answers.
+
+## TT9 · One build across nodes, checked — built 2026-09-23
+
+No question for Gilbert: D371 already says every node that exchanges closures
+runs one build, and this is that rule checked rather than stated.
+
+- **A build has an identity**: the `.app` writer records `geng_build`, a digest
+  over `beam_lib:md5/1` of every module the build wrote — the code, not the
+  path it was built at — in the application's environment.
+- **Every Geng application runs `geng_nodes`**, which on a distributed node
+  watches nodes connect (`net_kernel:monitor_nodes/1`) and asks each one, over
+  `rpc`, for its build of the same application. A different one is an `error`
+  in the domain `[geng]`: the application, the node, both digests, and "a
+  closure or a task sent between them fails with badfun". A node that does not
+  run the application is nothing, and neither is a node that is not
+  distributed.
+- **It logs; it does not disconnect.** A moment with two builds is also what a
+  rolling upgrade is, and what to do is the operator's.
+
+`interop/build-check` holds it: the application running on a distributed
+driver, a peer loading the same build (reconnected: nothing logged), then the
+peer's build made another (reconnected: the error, naming the node and both
+builds).

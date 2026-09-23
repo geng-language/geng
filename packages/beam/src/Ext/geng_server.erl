@@ -46,6 +46,9 @@ init({Source, Argument}) ->
     %% message rather than killing the process under it (D376).
     process_flag(trap_exit, true),
     loaded(Source),
+    %% D440 · what observer and `sys` call the process: the id a tree gave it,
+    %% or the module Erlang named.
+    proc_lib:set_label({geng_server, label(Source)}),
     Parent = parent(),
     {init, Task} = initial(Source, Argument),
     case geng_rt:run(Task, Parent) of
@@ -169,6 +172,9 @@ callback(Module, Name, Given) ->
     root(Module, Name, Given).
 
 just({just, F}) -> F.
+
+label({spec, Id, _}) -> Id;
+label(Module) -> Module.
 
 what(handleCall) -> <<"call request">>;
 what(handleCast) -> <<"cast request">>;

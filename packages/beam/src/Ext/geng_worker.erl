@@ -9,7 +9,7 @@
 %% supervisor, which is the tree's parent (D376, D404).
 
 -module(geng_worker).
--export([start_link/3, start_task/1]).
+-export([start_link/3, start_task/1, start_task/2]).
 
 start_link(Module, Function, Arguments) ->
     {module, Module} = code:ensure_loaded(Module),
@@ -29,3 +29,13 @@ root(Module, Function, Arguments) ->
 %% call and nothing from Erlang to check.
 start_task(Task) ->
     {ok, geng_rt:spawn_tree(Task, fun(_) -> ok end)}.
+
+%% The same, labelled with the tree's id for it, which observer and `sys`
+%% show (D440). The label is set in the worker's own process, before its task.
+start_task(Id, Task) ->
+    Labelled = geng_rt:binding(fun(Answer) ->
+        proc_lib:set_label({geng_worker, Id}),
+        Answer({succeed, #{}}),
+        none
+    end),
+    {ok, geng_rt:spawn_tree(geng_rt:task_and_then(fun(_) -> Task end, Labelled), fun(_) -> ok end)}.
