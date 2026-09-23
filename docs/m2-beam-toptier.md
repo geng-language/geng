@@ -296,3 +296,187 @@ The same in both, in both schedulers:
 3. **Does a `Process.spawn`ed fiber inherit it?** *Leaning yes*: it is started
    by the task it is spawned from, and a request's work spawned off is still
    that request's.
+
+---
+
+## TT3 · Application configuration — built 2026-09-23
+
+No question for Gilbert: its shape follows from D419 and from where OTP keeps
+configuration. `Beam.Application` in the `beam` package:
+
+```gren
+getEnv : Inbound a => String -> Task ConfigError a              -- the calling code's application
+getEnvOf : Inbound a => String -> String -> Task ConfigError a  -- a named one
+type ConfigError = NotSet String | NoApplication
+```
+
+- **The value is checked at the type the program asks for**, through
+  `Inbound`, on the Geng function around a row that answers a `Handle` (D422):
+  a value of the wrong type is a boundary crash naming the key, so a
+  misconfigured release stops where it reads the key.
+- **The calling code's application** is the one whose group leader its
+  process has (`application:get_application/0`): a `Beam.Supervisor` tree's
+  servers and workers are their application's (D436), and an escript's `main`
+  or an Erlang process that is no application's gets `NoApplication`.
+- **A `String` is a binary**, so `sys.config` writes `<<"text">>`; a quoted
+  `"text"` there is an Erlang list and a boundary crash, which the module's
+  documentation says. A key is an atom, so a fixed name.
+
+**What holds it** is `corpus/interop/app-config`: the application `lib`, its
+environment set before it starts as a release's `sys.config` would:
+
+| row | answer |
+|---|---|
+| a tree server reads `port`, `peers` and `limits` in its `init` | `8080`, `{<<"a">>,<<"b">>}` as an `Array String`, and `limits` as a record |
+| `getEnvOf "lib" "port"`, `"limits"` | `{ok, 8080}`, `{ok, #{max => 3, name => <<"small">>}}` |
+| a key that is not set | `{error, {notSet, <<"nope">>}}` |
+| `getEnv` from a process that is no application's | `{error, noApplication}` |
+| `port` set to the list `"8080"`, read as an `Int` | a boundary crash at "the application environment's lib.port" |
+
+---
+
+## TT4 · A state machine: `gen_statem` — a strawman
+
+**Status: a strawman for Gilbert, nothing built.**
+
+`big-experiment` ran one `gen_statem` per job for admission
+(`beam-production.md` §1). What a state machine has that a server does not:
+the state is a value the machine switches on, events arrive as calls, casts,
+messages and **timeouts the machine sets** (a state timeout, cancelled by
+leaving the state; an event timeout, cancelled by any event; named generic
+ones), and an event can be **postponed** until the state changes.
+
+### TT4.1 · The API
+
+A `Beam.StateMachine.Spec`, started by a `Beam.Supervisor` tree as a
+`Server.Spec` is (D436), with the machine's states a Geng custom type — so
+`gen_statem`'s `handle_event_function` mode, one function over every state,
+since a Geng state is a value rather than an atom:
+
+```gren
+type Event call cast info
+    = Call call
+    | Cast cast
+    | Info info
+    | StateTimeout
+    | EventTimeout
+    | Timeout String            -- a named generic timeout
+
+type Action reply
+    = Reply reply               -- answers the Call being handled
+    | Postpone                  -- hand this event again after the next state change
+    | StateTimeoutAfter Int     -- ms; cancelled when the state changes
+    | EventTimeoutAfter Int     -- ms; cancelled by any event
+    | TimeoutAfter String Int   -- a named timeout
+    | CancelTimeout String
+
+type Next state data
+    = Stay data
+    | GoTo state data
+    | Stop
+
+spec :
+    (Inbound call, Inbound cast, Inbound info, Outbound reply)
+    =>
+    { init : Task Never { state : state, data : data }
+    , handle : Event call cast info -> state -> data -> Task Never { next : Next state data, actions : Array (Action reply) }
+    }
+    -> Spec state data
+
+Supervisor.stateMachine : String -> StateMachine.Spec state data -> Supervisor.Child
+```
+
+- **Every callback is a `Task Never`**, as a server's is (D368), and what
+  Erlang sends is checked at the machine's types (D419).
+- **A call is answered by a `Reply` action**, which may come in a later
+  event, after a postpone — `gen_statem`'s own deferred reply, which a server
+  does not have (D431).
+
+### TT4.2 · Questions
+
+1. **`handle_event_function` only**, one `handle` over every state? *Leaning
+   yes*: `state_functions` needs a state to be an atom naming a function.
+2. **State enter calls** (`state_enter`, a callback when a state is entered):
+   *leaning yes, as an optional `withEnter`*, since it is where a state's
+   timeout is usually set.
+3. **One reply type per machine**, as a server has? *Leaning yes.*
+4. **Named timeouts by `String`** (atoms, so fixed names)? *Leaning yes.*
+
+---
+
+## TT5 · ETS: a typed table — a strawman
+
+**Status: a strawman for Gilbert, nothing built.**
+
+`big-experiment`'s hot data was six ETS tables read without going through a
+process (`beam-production.md` §1). What a Geng table needs: its keys and
+values typed, its ownership a process's (a table ends with its owner), and
+reads other processes make without a call.
+
+### TT5.1 · The API
+
+`Beam.Table` in the `beam` package:
+
+```gren
+type Table key value
+
+type Access
+    = Private                   -- only the owner reads and writes
+    | Protected                 -- the owner writes, any process reads
+    | Public                    -- any process reads and writes
+
+new :
+    (Inbound key, Outbound key, Inbound value, Outbound value)
+    => { name : Maybe String, access : Access, readConcurrency : Bool }
+    -> Task x (Table key value)
+
+insert : Table k v -> k -> v -> Task x {}
+lookup : Table k v -> k -> Task x (Maybe v)
+delete : Table k v -> k -> Task x {}
+size : Table k v -> Task x Int
+foldl : (k -> v -> acc -> acc) -> acc -> Table k v -> Task x acc
+named : (Inbound key, Inbound value, …) => String -> Task x (Maybe (Table key value))
+```
+
+- **A table is owned by the process that runs the task that made it** —
+  a server's, a worker's — and ends with it, as OTP's does; a tree's server
+  owning its application's tables makes them the application's (D436).
+- **Keys and values cross as D367's shapes through `Outbound`**, and a value
+  read back is checked through `Inbound`, since a `Public` table can be
+  written by Erlang.
+- **A set table, keys unique.** An ordered set orders by Erlang's term order,
+  which is not Geng's `Ord` for every type (D425's finding), so it waits.
+
+### TT5.2 · Questions
+
+1. **Check every read** (`Inbound`), or believe what the table's own typed
+   writers put there? *Leaning check*, measured, with a believed form only if
+   the cost asks for one — a `Public` table is Erlang's to write too.
+2. **Named tables** (`named`, an atom so a fixed name), for a reader that did
+   not make the table? *Leaning yes.*
+3. **Ordered sets, match specs, `select`**: *leaning later*, each when a
+   program asks.
+
+---
+
+## TT6 · State migration across an upgrade — to survey first
+
+What D438's `restart_application` cannot do is keep a server's state: the
+tree's servers restart on a fresh one (§OA12). Erlang keeps it with
+`{update, Module, {advanced, Extra}}` and `code_change/3`. For Geng the
+survey has to answer, with probes: can a Geng server stay alive across a
+whole-build upgrade at all, when its callbacks are v1's funs (a spec holds
+them) and a purge makes them `badfun` (§OA9's finding)? If the spec is
+replaced from the new build, how does v2 read v1's state, which is v1's
+representation — through `Inbound` at a declared v1 type, or a migration the
+program writes over a `Handle`? And what of `upgrades.md`'s finding that data
+outlives code in mailboxes and tables too. Nothing is proposed before that.
+
+## TT7 · Testing on the BEAM — to survey first
+
+The ported test suites run on node only (`harness/suites.py`), so nothing
+tests a `beam` program in its own runtime. The survey: what `gren-lang/test`
+and the node runner need of a platform, what a BEAM runner is (an escript, a
+`geng test` command, a release), and what process-aware testing looks like in
+Geng — a server started under test, a message awaited with a deadline — against
+ExUnit's and Common Test's.

@@ -1,0 +1,74 @@
+module Config exposing
+    ( Limits
+    , Request(..)
+    , fromHere
+    , limitsOf
+    , missing
+    , portOf
+    , supervisor
+    )
+
+{-| `Beam.Application` (§TT3): a server that reads its application's
+configuration when it starts, and roots that read a named application's.
+-}
+
+import Beam.Application as Application exposing (ConfigError)
+import Beam.Server as Server
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Task exposing (Task)
+
+
+type alias Limits =
+    { max : Int, name : String }
+
+
+type alias Settings =
+    { port : Int, peers : Array String, limits : Limits }
+
+
+type Request
+    = Get
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne
+        [ Supervisor.server "cfg"
+            (Server.spec { init = Server.init settings, handleCall = handleCall })
+        ]
+
+
+{-| Read in the server's own process, which is the application's. -}
+settings : Task Never Settings
+settings =
+    Task.map3 (\port peers limits -> { port = port, peers = peers, limits = limits })
+        (Application.getEnv "port")
+        (Application.getEnv "peers")
+        (Application.getEnv "limits")
+        |> Task.onError (\_ -> Task.succeed { port = 0, peers = [], limits = { max = 0, name = "unset" } })
+
+
+handleCall : Request -> Server.Call Settings Settings
+handleCall _ =
+    Server.call (\s -> Task.succeed { reply = s, state = s })
+
+
+portOf : Task ConfigError Int
+portOf =
+    Application.getEnvOf "lib" "port"
+
+
+limitsOf : Task ConfigError Limits
+limitsOf =
+    Application.getEnvOf "lib" "limits"
+
+
+missing : Task ConfigError Int
+missing =
+    Application.getEnvOf "lib" "nope"
+
+
+{-| `getEnv` from a process that is no application's. -}
+fromHere : Task ConfigError Int
+fromHere =
+    Application.getEnv "port"

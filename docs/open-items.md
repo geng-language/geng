@@ -5745,10 +5745,12 @@ work first, since the rest stands on an application that owns its processes.
       `setLevel` added; step 1 built 2026-09-23 (§TT1.7, `packages/log`,
       `interop/log`, `accept/log-lines`); step 2, `Log.withFields` over a
       per-fiber context in both schedulers, is next.*
-- [ ] **Application configuration**: reading the application environment
+- [x] **Application configuration**: reading the application environment
       (`sys.config`, `application:get_env`) from Geng, checked at the type the
       program asks for (`Inbound`), so a misconfigured release fails at the
-      read with the key's name. BEAM-only.
+      read with the key's name. BEAM-only. *Built 2026-09-23
+      (`m2-beam-toptier.md` §TT3, `interop/app-config`): `Beam.Application`'s
+      `getEnv` and `getEnvOf`.*
 - [ ] **A state machine**: `gen_statem` with Geng callbacks, as `Beam.Server`
       is `gen_server`'s — typed states and events, timeouts, postponement.
       `big-experiment` used one per job for admission.
