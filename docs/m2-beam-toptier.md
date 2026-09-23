@@ -209,3 +209,90 @@ renders nothing. Each kept line is two row calls.
 and the `log` package's module.
 
 **Step 2**, `Log.withFields`, is the scheduler's per-fiber context, and is next.
+
+---
+
+## TT2 · A task's context, for `Log.withFields` — a strawman
+
+**Status: a strawman for Gilbert, nothing built.** D441 took `Log.withFields`
+into the first version of logging; building step 1 found that it cannot live
+in the `log` package, because a row cannot tell which fiber called it — on
+JavaScript the scheduler is the compiler's and a row sees only its arguments —
+so the fields a task is running under have to be the scheduler's to carry.
+That is a new capability of `core`'s `Task`, not of logging, which is why it
+is here as its own question.
+
+### TT2.1 · What it has to do
+
+`Log.withFields [ Log.string "request" id ] (handle request)` must put the
+field on every line `handle request` logs, and on every line of every task it
+starts — `Task.concurrent`, `Task.race`, `Task.parallel` children, a
+`Process.spawn` — and on no line of any other task running at the same time,
+in the same Erlang process or the same JavaScript event loop. When the task
+ends, by succeeding, failing or being cancelled, the fields end with it.
+
+That is a **fiber-local, inherited, scoped context**: what Kotlin's coroutine
+context, Java's scoped values and OpenTelemetry's baggage are. OTP's
+`logger:set_process_metadata/1` is the process-wide version, and it is the
+wrong grain here, since one Geng process's fibers share one Erlang process.
+
+### TT2.2 · Two shapes
+
+**A · String baggage** (leaning). The context is a `Dict String String`:
+
+```gren
+Task.withContext : Dict String String -> Task x a -> Task x a   -- adds to it
+Task.context : Task x (Dict String String)
+```
+
+`Log.withFields` adds its fields rendered as strings, and `Log.logWith` reads
+the context and puts it on the line. **Sound by construction**: every value is
+a `String`, so no two libraries can disagree about a key's type. General enough
+for what contexts are used for — request and trace ids, a tenant, a user —
+which is why OpenTelemetry's baggage is strings too. What it gives up is typed
+context values: a context field reaches `logger` as a binary even when it was
+an `Int`.
+
+**B · Typed locals.**
+
+```gren
+Task.Local a                                   -- a key, made once, at the top level
+Task.local : String -> a -> Local a            -- a name and a default
+Task.with : Local a -> a -> Task x b -> Task x b
+Task.get : Local a -> Task x a
+```
+
+More general — any value, typed — but **unsound when two keys share a name**:
+Geng values have no identity, so a key is its name, and two libraries that
+both call `Task.local "request"` at different types would read each other's
+value as their own type. Making it sound needs the compiler to make each key
+unique, which is a language feature of its own.
+
+### TT2.3 · What either costs
+
+The same in both, in both schedulers:
+
+- **A context on each fiber**: JavaScript's process record (`{id, root,
+  stack, wait, cancel}` in `Generate/CoreJS/Prim.hs`) and `geng_rt`'s fiber
+  records gain a `context`, which a child fiber copies from its parent when it
+  is created, and a `Task.parallel` child is handed as it is handed its root
+  (D430).
+- **`withContext` as a stack frame** that sets the context for its task and
+  restores the one before it when the task succeeds, fails or is cancelled,
+  the way a `bracket`'s release frame unwinds.
+- **Two new primitives** in `core`, so the primitive table, `geng_prim_rules`,
+  the prim-diff and `core-golden` move, and a corpus case on every target: a
+  context seen by a child, not seen by a sibling, gone after the task, and
+  restored after a failure and after a cancellation.
+- **What it costs a program that never uses it**: a field copied at each
+  fiber's creation, measured before and after on `bench/`'s task benchmarks.
+
+### TT2.4 · Questions
+
+1. **A or B?** *Leaning A*: sound, enough for what contexts are for, and the
+   smaller change to `core`.
+2. **In `core`'s `Task`, or a module of its own** (`Task.Context`)? *Leaning a
+   module of its own*, since most programs never touch it.
+3. **Does a `Process.spawn`ed fiber inherit it?** *Leaning yes*: it is started
+   by the task it is spawned from, and a request's work spawned off is still
+   that request's.
