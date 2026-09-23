@@ -8,6 +8,7 @@ module Beam.Process exposing
     , cancelTimer
     , demonitor
     , monitor
+    , monitorMessage
     , register
     , self
     , send
@@ -41,8 +42,9 @@ handed each message checked against its declared type. A tree in a process
 of the runtime's own, a program's `main`, a `Beam.Worker` or a
 `Task.parallel` child, drops every message that is not the runtime's, so
 that nothing can pile up in a mailbox nothing reads (D404, D409). So a
-server is how Geng receives from Erlang, and a [`Source`](Source) is how a
-monitor delivers.
+server is how Geng receives from Erlang. A monitor delivers into a
+[`Source`](Source), or, for a server, as a message to `handleInfo`
+([`monitorMessage`](#monitorMessage)).
 
 This is sending to a foreign process, which the BEAM has and JavaScript does
 not. It is not `concurrency-native.md`'s Geng-to-Geng channel, which is still
@@ -63,7 +65,7 @@ would any Erlang term.
 
 ## Monitors
 
-@docs Monitor, monitor, demonitor, Down, Reason
+@docs Monitor, monitor, monitorMessage, demonitor, Down, Reason
 
 -}
 
@@ -138,10 +140,56 @@ monitor pid downs =
     monitorExtern pid downs
 
 
+{-| Watch a process, and when it ends, send the message `toMessage` makes of
+its [`Down`](#Down) to the Erlang process running this task's tree. In a
+`Beam.Server` that is the server, so this is how a server learns that a
+process it depends on has ended: the message reaches `handleInfo` between
+callbacks, checked against its declared type as every message is, and needs
+nothing to block on.
+
+    type Info
+        = WorkerDown Process.Down
+        | Result Int
+
+    handleCall : Request -> Server.Call State {}
+    handleCall request =
+        Server.call
+            (\state ->
+                when request is
+                    Watch worker ->
+                        Process.monitorMessage worker WorkerDown
+                            |> Task.map (\_ -> { reply = {}, state = state })
+            )
+
+The watch is Erlang's own monitor, held by that process, so it keeps
+Erlang's order: **a process's `Down` arrives after every message it sent to
+the process watching it.** A worker that sends its result and then ends is
+seen to send it first. A process that has already ended, or never existed,
+is `Down` at once with [`NoProcess`](#Reason).
+
+The message goes where [`self`](#self) points. Outside a server that is a
+process whose mailbox the runtime drops foreign messages from, so the
+message is lost there: watch with [`monitor`](#monitor) and a `Source`
+instead. A `Task.parallel` child is a process of its own, and a watch it
+starts sends to it and not to the server.
+
+[`demonitor`](#demonitor) stops the watch, and once it completes the message
+will not arrive, even if the process has already ended. Only the process that
+started a watch can stop it: stopping one from a `Task.parallel` child of
+that process is a crash.
+
+-}
+monitorMessage : Outbound msg => Pid -> (Down -> msg) -> Task x Monitor
+monitorMessage pid toMessage =
+    monitorMessageExtern pid (\down -> outbound (toMessage down))
+
+
 {-| Stop a watch. Once this completes nothing more is emitted for it, but a
 `Down` emitted before may already be in the source, as Erlang's `demonitor`
-without `flush` leaves one in the mailbox. Stopping a watch that has ended is
-not an error.
+without `flush` leaves one in the mailbox. A watch made by
+[`monitorMessage`](#monitorMessage) is stopped as `demonitor` with `flush`
+stops one: its message will not arrive afterwards, even if it was already
+sent. Stopping a watch that has ended is not an error.
 -}
 demonitor : Monitor -> Task x {}
 demonitor watch =
@@ -251,6 +299,10 @@ sendExtern : Pid -> Handle -> Task x {}
 
 @extern(erlang, "geng_process", "monitor")
 monitorExtern : Pid -> Source Down -> Task x Monitor
+
+
+@extern(erlang, "geng_process", "monitor_message")
+monitorMessageExtern : Pid -> (Down -> Handle) -> Task x Monitor
 
 
 @extern(erlang, "geng_process", "register")

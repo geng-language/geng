@@ -72,6 +72,13 @@ handle_info({'EXIT', _, normal}, S) ->
     {noreply, S};
 handle_info({'EXIT', _, Reason}, S) ->
     {stop, Reason, S};
+%% A `'DOWN'` for a watch `Beam.Process.monitorMessage` made is the Geng
+%% message it stands for (D429), and goes to `handleInfo` as any message does.
+handle_info({'DOWN', _, process, _, _} = Down, S) ->
+    case geng_process:down(Down) of
+        {message, Message} -> cast(handleInfo, Message, S);
+        none -> cast(handleInfo, Down, S)
+    end;
 handle_info(Message, S) ->
     cast(handleInfo, Message, S).
 

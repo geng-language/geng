@@ -1,0 +1,53 @@
+module Slow exposing
+    ( Request(..)
+    , handleCall
+    , init
+    )
+
+{-| A probe for a deferred reply (`gen_server:reply/2`, `m2-interop.md`
+§EI16, §EI18.4): a `Beam.Server` whose `Fetch` waits 100 ms on a slow
+backend, called by five callers at once, and a `Ping` sent while they wait.
+A callback runs to its answer in the server's own process, so what it shows
+is how a Geng server with a slow call behaves today, and the one way it has
+to do slow work at once, which is inside a single callback.
+-}
+
+import Beam.Server as Server
+import Process
+import Task exposing (Task)
+
+
+type Request
+    = Fetch Int
+    | FetchMany (Array Int)
+    | Ping
+
+
+init : {} -> Server.Init {}
+init _ =
+    Server.init (Task.succeed {})
+
+
+handleCall : Request -> Server.Call {} (Array Int)
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Fetch n ->
+                    backend n
+                        |> Task.map (\v -> { reply = [ v ], state = state })
+
+                FetchMany ns ->
+                    Task.parallel (Array.map backend ns)
+                        |> Task.map (\vs -> { reply = vs, state = state })
+
+                Ping ->
+                    Task.succeed { reply = [], state = state }
+        )
+
+
+{-| A backend that answers in 100 ms. -}
+backend : Int -> Task Never Int
+backend n =
+    Process.sleep 100
+        |> Task.map (\_ -> n * 10)

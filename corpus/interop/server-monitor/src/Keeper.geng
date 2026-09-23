@@ -1,0 +1,148 @@
+module Keeper exposing
+    ( Info(..)
+    , Request(..)
+    , State
+    , handleCall
+    , handleInfo
+    , init
+    )
+
+{-| D429: a `Beam.Server` that watches the processes it is told about with
+`monitorMessage`, so that each one's end reaches `handleInfo` as a message of
+its own type, between callbacks, with nothing to block on. Each watch has a
+label, so what the server saw can be printed: a worker's result and then its
+end, in that order, and the reason it ended.
+-}
+
+import Beam.Process as Proc exposing (Pid)
+import Beam.Server as Server
+import Process
+import Task exposing (Task)
+
+
+type alias State =
+    { watches : Array Watched
+    , seen : Array String
+    }
+
+
+type alias Watched =
+    { label : String, pid : Pid, watch : Proc.Monitor }
+
+
+type Request
+    = Watch { label : String, pid : Pid }
+    | Unwatch String
+    | UnwatchAfter { label : String, ms : Int }
+    | UnwatchInChild String
+    | Seen
+
+
+type Info
+    = WorkerDown Proc.Down
+    | Result { label : String, n : Int }
+
+
+init : {} -> Server.Init State
+init _ =
+    Server.init (Task.succeed { watches = [], seen = [] })
+
+
+handleCall : Request -> Server.Call State (Array String)
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Watch { label, pid } ->
+                    Proc.monitorMessage pid WorkerDown
+                        |> Task.map
+                            (\watch ->
+                                { reply = []
+                                , state = { state | watches = Array.pushLast { label = label, pid = pid, watch = watch } state.watches }
+                                }
+                            )
+
+                Unwatch label ->
+                    unwatch label state
+                        |> Task.map (\next -> { reply = [], state = next })
+
+                UnwatchAfter { label, ms } ->
+                    -- The watched process ends while this callback sleeps, so
+                    -- its 'DOWN' is in the mailbox when the watch is stopped.
+                    Process.sleep (toFloat ms)
+                        |> Task.andThen (\_ -> unwatch label state)
+                        |> Task.map (\next -> { reply = [], state = next })
+
+                UnwatchInChild label ->
+                    -- A Task.parallel child is a process of its own, and the
+                    -- watch is the server's: stopping it there is a crash.
+                    Task.parallel [ unwatch label state ]
+                        |> Task.map (\_ -> { reply = [], state = state })
+
+                Seen ->
+                    Task.succeed { reply = state.seen, state = { state | seen = [] } }
+        )
+
+
+handleInfo : Info -> Server.Cast State
+handleInfo info =
+    Server.cast
+        (\state ->
+            when info is
+                Result { label, n } ->
+                    Task.succeed (saw (label ++ " result " ++ String.fromInt n) state)
+
+                WorkerDown down ->
+                    Task.succeed
+                        (saw (labelOf down.pid state ++ " down " ++ reason down.reason)
+                            { state | watches = Array.keepIf (\w -> w.pid /= down.pid) state.watches }
+                        )
+        )
+
+
+unwatch : String -> State -> Task Never State
+unwatch label state =
+    when Array.findFirst (\w -> w.label == label) state.watches is
+        Just found ->
+            Proc.demonitor found.value.watch
+                |> Task.map (\_ -> { state | watches = Array.keepIf (\w -> w.label /= label) state.watches })
+
+        Nothing ->
+            Task.succeed state
+
+
+saw : String -> State -> State
+saw line state =
+    { state | seen = Array.pushLast line state.seen }
+
+
+labelOf : Pid -> State -> String
+labelOf pid state =
+    when Array.findFirst (\w -> w.pid == pid) state.watches is
+        Just found ->
+            found.value.label
+
+        Nothing ->
+            "unwatched"
+
+
+reason : Proc.Reason -> String
+reason r =
+    when r is
+        Proc.Normal ->
+            "normal"
+
+        Proc.Shutdown ->
+            "shutdown"
+
+        Proc.Killed ->
+            "killed"
+
+        Proc.NoProcess ->
+            "noProcess"
+
+        Proc.NoConnection ->
+            "noConnection"
+
+        Proc.Other text ->
+            "other " ++ text

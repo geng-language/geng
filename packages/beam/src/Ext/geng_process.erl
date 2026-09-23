@@ -1,12 +1,14 @@
 %% `Beam.Process`'s externs (geng-lang m2-interop.md D406, §EI17): a pid, a
-%% send, and a monitor that delivers into a `Source`.
+%% send, and a monitor that delivers into a `Source` or as a message (D429).
 %%
-%% A `Pid` is `{pid, P}` and a `Monitor` `{monitor, Watcher}`, D367's shape for
+%% A `Pid` is `{pid, P}` and a `Monitor` `{monitor, Watcher}`, or
+%% `{monitor, {Host, Ref}}` for D429's, D367's shape for
 %% the package's own types, and a `Down` is the map its record is. Each `Task`
 %% extern takes its arguments and then a `Succeed` and a `Fail` (D387).
 
 -module(geng_process).
--export([self/2, send/4, monitor/4, demonitor/3, same/2]).
+-export([self/2, send/4, monitor/4, monitor_message/4, demonitor/3, same/2]).
+-export([down/1]).
 -export([register/3, whereis/3, send_after/5, cancel_timer/3]).
 
 %% An extern's start function runs in the process hosting the tree, which is
@@ -42,6 +44,45 @@ monitor({pid, P}, #{emit := Emit}, Succeed, _Fail) when erlang:is_pid(P) ->
     end),
     fun() -> erlang:exit(Watcher, kill), ok end.
 
+%% D429 · A monitor whose `Down` is a message to the host. It is the host's
+%% own monitor, unlike `monitor/4`'s, so Erlang's order holds: the `'DOWN'`
+%% arrives after every message the watched process sent the host. What turns
+%% it into the Geng message is kept in the host's dictionary under the
+%% monitor's reference, and `geng_server` asks `down/1` for it before
+%% `handleInfo` sees the `'DOWN'`. A host that is not a server never asks: the
+%% scheduler drops the `'DOWN'` with every other foreign message (D404, D409).
+monitor_message({pid, P}, ToMessage, Succeed, _Fail) when erlang:is_pid(P) ->
+    Ref = erlang:monitor(process, P),
+    erlang:put({geng_monitor, Ref}, ToMessage),
+    Succeed({monitor, {erlang:self(), Ref}}),
+    none.
+
+%% The Geng message a `'DOWN'` for a `monitor_message/4` watch stands for, or
+%% `none` for any other.
+down({'DOWN', Ref, process, P, Reason}) ->
+    case erlang:erase({geng_monitor, Ref}) of
+        undefined -> none;
+        ToMessage -> {message, ToMessage(#{pid => {pid, P}, reason => reason(Reason)})}
+    end;
+down(_) ->
+    none.
+
+%% A `monitor_message/4` watch is the host's own, so only the host can stop it,
+%% and `flush` takes a `'DOWN'` already delivered back out of the mailbox. From
+%% any other process `erlang:demonitor/2` would do nothing and say nothing, so
+%% that is a crash naming what happened.
+demonitor({monitor, {Owner, Ref}}, Succeed, _Fail) when erlang:is_reference(Ref) ->
+    case erlang:self() of
+        Owner ->
+            erlang:demonitor(Ref, [flush]),
+            _ = erlang:erase({geng_monitor, Ref}),
+            Succeed(#{}),
+            none;
+        _ ->
+            erlang:error({geng_demonitor_elsewhere, Owner,
+                <<"a watch made by Beam.Process.monitorMessage is stopped only by the "
+                  "process that made it, which is not this one">>})
+    end;
 %% Answers once the watcher has ended, so nothing is emitted for this monitor
 %% afterwards. The wait is a helper's, because a monitor held by the host would
 %% put a `'DOWN'` in its mailbox, for the reason `monitor/4` gives.

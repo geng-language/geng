@@ -823,14 +823,14 @@ M2's work, in the order it was built:
 | `-spec`s and `dialyzer` | §BM26, D386 | every emitted form carries its Core type, and the gate holds the two to each other |
 | the shapes that cross | `ffi.md` F3, D367, D401 | a record is a map, a custom type a tagged tuple, an `Array` a tuple; what Erlang hands in is checked against the declared type |
 | fdlibm | `m2-fdlibm.md`, D391–D395 | nine transcendentals in Geng, bit-for-bit with StrictMath on all seven targets |
-| the `geng/beam` package | `m2-interop.md` §EI15–§EI17, D406–D409 | `Beam.Server`, `Beam.Worker`, `Beam.Process`: OTP callbacks, pids, monitors, names, timers |
+| the `geng/beam` package | `m2-interop.md` §EI15–§EI17, §EI27.1, D406–D409, D429 | `Beam.Server`, `Beam.Worker`, `Beam.Process`: OTP callbacks, pids, monitors (into a `Source` or, D429, as a message to a server), names, timers |
 | a library build | §EI13, D399, D400 | a build with no `main` is an `.ebin` OTP calls into, its roots the named modules' exposed values |
 | calling out | §EI23.6, D416, D422 | `Beam.Client.call`, `callWithin` and `cast`, with the reply checked at the caller's type |
 | the boundary's classes | §EI23, §EI25, D419–D428 | `Inbound` and `Outbound`, supplied at every type, so nothing crosses unchecked or in Geng's own representation |
 
 The BEAM is held by `harness/beam.py`, which is the eleventh gate: the Geng
 linker against the compiler's own link on 137 of 138 programs, the primitive
-table, every `-file` attribute, `dialyzer`, and 20 `corpus/interop` cases
+table, every `-file` attribute, `dialyzer`, and 24 `corpus/interop` cases
 driven by Erlang.
 
 **The first program outside the corpus** is the `grid` job scheduler in

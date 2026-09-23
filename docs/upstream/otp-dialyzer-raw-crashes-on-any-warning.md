@@ -3,7 +3,7 @@
 **Repository:** `erlang/otp`
 **Found against:** Erlang/OTP 27.2, `erts` 15.2, Dialyzer 5.3, and again on 27.3.4.17 (Dialyzer 5.3.1.1), which this repository's devbox pins since 2026-09-21; also reproduced on OTP 26 (Dialyzer 5.1.3), 28 (5.4) and 29.0-rc1 (6.0)
 **Reproduction:** in https://github.com/gilramir/gren-bug-reports, `2026-09-20-dialyzer-raw-crash`; `./run.sh` does every step below and ends by saying `BUG REPRODUCED` or `NOT REPRODUCED`.
-**Filed:** not yet filed.
+**Filed:** 2026-09-23, as [otp#11695](https://github.com/erlang/otp/issues/11695).
 
 ## Summary
 

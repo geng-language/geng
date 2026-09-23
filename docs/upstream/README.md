@@ -62,13 +62,13 @@ corpus entry changes colour on its own.
 | `test-suite-does-not-build.md` | `gren-lang/test` | — | not yet filed |
 | `test-int52-low-half-signed.md` | `gren-lang/test` | — | not yet filed |
 | `test-simplify-check-is-substring.md` | `gren-lang/test` | — | not yet filed |
-| `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | not yet filed |
+| `otp-dialyzer-raw-crashes-on-any-warning.md` | `erlang/otp` | — | [otp#11695](https://github.com/erlang/otp/issues/11695) |
 
 Forty-five of the forty-six were found against **stock `gren` 0.6.6**,
 `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22; the `erlang/otp` one
-against the Erlang/OTP 27 this repository's devbox pins. Twenty-one have been
+against the Erlang/OTP 27 this repository's devbox pins. Twenty-two have been
 filed. Two were already recorded upstream, one was reviewed and judged not
-worth filing, and **twenty-two are waiting for review**, the rows above saying
+worth filing, and **twenty-one are waiting for review**, the rows above saying
 not yet filed. Of the first of them:
 
 - The `chompUntilEndOr` column and the unit-counted column were both found

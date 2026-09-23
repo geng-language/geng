@@ -1,0 +1,55 @@
+module Linker exposing
+    ( Request(..)
+    , handleCall
+    , init
+    )
+
+{-| A probe for a link to a pid (`m2-interop.md` §EI17.4): a `Beam.Server`
+with a prototype `link` row, which is `erlang:link/1` in whatever process runs
+it, linking to an Erlang helper process and then ending each way either side
+ends, and once from inside a `Task.parallel` child, which is a process of its
+own (D375).
+-}
+
+import Beam.Process exposing (Pid)
+import Beam.Server as Server
+import Task exposing (Task)
+
+
+type Request
+    = Link Pid
+    | LinkInChild Pid
+    | Ping
+    | Finish
+
+
+init : {} -> Server.Init {}
+init _ =
+    Server.init (Task.succeed {})
+
+
+handleCall : Request -> Server.Call {} {}
+handleCall request =
+    Server.callOrStop
+        (\state ->
+            when request is
+                Link pid ->
+                    link pid
+                        |> Task.map (\_ -> { next = Server.Continue state, reply = {} })
+
+                LinkInChild pid ->
+                    Task.parallel [ link pid ]
+                        |> Task.map (\_ -> { next = Server.Continue state, reply = {} })
+
+                Ping ->
+                    Task.succeed { next = Server.Continue state, reply = {} }
+
+                Finish ->
+                    Task.succeed { next = Server.Stop, reply = {} }
+        )
+
+
+{-| What `Beam.Process.link` would be: `erlang:link/1` from the process running
+the task. -}
+@extern(erlang, "linker_ext", "link")
+link : Pid -> Task Never {}

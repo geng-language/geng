@@ -1,0 +1,73 @@
+module Holder exposing
+    ( Request(..)
+    , State
+    , handleCall
+    , init
+    )
+
+{-| A probe for `terminate` (`m2-interop.md` §EI16, §EI18.4): a
+`Beam.Server` whose state holds what a Geng server can hold across callbacks
+on the BEAM — a `Source`, a `Time.every` ticking into it, and a process an
+`erlang` row started for it — stopped each way a server stops, so that what
+is left behind shows what a `terminate` callback would be for.
+
+There is no `bracket` around any of them: a `bracket` ends with the callback
+that opened it, and these are the state's, which outlives every callback.
+-}
+
+import Beam.Server as Server
+import Source exposing (Source)
+import Task exposing (Task)
+import Time
+
+
+type alias State =
+    { ticks : Source {}
+    , ticker : Time.Timer
+    , helper : Helper
+    , count : Int
+    }
+
+
+type Helper
+    = Helper Int
+
+
+type Request
+    = Count
+    | Finish
+
+
+init : {} -> Server.Init State
+init _ =
+    Server.init
+        (Source.new
+            |> Task.andThen
+                (\ticks ->
+                    Time.every 5 ticks (\_ -> {})
+                        |> Task.andThen
+                            (\ticker ->
+                                startHelper
+                                    |> Task.map (\helper -> { ticks = ticks, ticker = ticker, helper = helper, count = 0 })
+                            )
+                )
+        )
+
+
+handleCall : Request -> Server.Call State Int
+handleCall request =
+    Server.callOrStop
+        (\state ->
+            when request is
+                Count ->
+                    Task.succeed { next = Server.Continue { state | count = state.count + 1 }, reply = state.count }
+
+                Finish ->
+                    Task.succeed { next = Server.Stop, reply = state.count }
+        )
+
+
+{-| An Erlang process standing in for what an `erlang` row can hand a server
+to keep: a port's owner, a connection, a registry entry. -}
+@extern(erlang, "holder_ext", "start_helper")
+startHelper : Task Never Helper

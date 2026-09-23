@@ -3411,7 +3411,7 @@ reproduces in six lines of Erlang with no Geng involved, on OTP 26, 27, 28 and
 same way. It is not in the OTP tracker.
 `docs/upstream/otp-dialyzer-raw-crashes-on-any-warning.md` is the write-up and
 `gren-bug-reports/2026-09-20-dialyzer-raw-crash` the runnable reproduction,
-waiting for review like the rest. It blocks nothing here, which is why the gate
+waiting for review like the rest. *Filed 2026-09-23 as [otp#11695](https://github.com/erlang/otp/issues/11695).* It blocks nothing here, which is why the gate
 above compares two ordinary runs rather than parsing terms.
 
 ### BM26.6 · What is left
@@ -3518,7 +3518,7 @@ gives the same bits over all three sweeps and timings within 5% of each other:
 `core`'s `log` 321 ns on 27.2 and 316 ns on 27.3.4.17, `pow` 1,422 and 1,386,
 `math:log` 12.7 and 12.7. `m2-fdlibm.md`'s BEAM figures stand as measured.
 
-The unfiled `dialyzer --raw` crash (§BM26.5) still reproduces on 27.3.4.17,
+The `dialyzer --raw` crash (§BM26.5, since filed as [otp#11695](https://github.com/erlang/otp/issues/11695)) still reproduces on 27.3.4.17,
 Dialyzer 5.3.1.1, and its report says so.
 
 ## BM28 · The emitter's four refusals: two were reachable — **DONE, 2026-09-21 (D397)**
@@ -4087,7 +4087,7 @@ exposed values (D399, `m2-interop.md` §EI13).
 | a refused build keeps the last good one | 98 files and the escript unchanged | `m2-interop.md` §EI18 |
 | `dialyzer` against the types the front end proved | **1,671 specs**, nothing returning what its type forbids, **30 dead clauses** | §BM26.4 |
 | the emitter with the Core passes off | `accept/let-rec-groups` | §BM28.3 |
-| Erlang calling Geng, and programs run both ways | **20 `corpus/interop` cases** | `m2-interop.md` §EI9 |
+| Erlang calling Geng, and programs run both ways | **24 `corpus/interop` cases** (four added 2026-09-23, §EI27) | `m2-interop.md` §EI9 |
 
 And the corpus, which is the criterion (`run.py`): of **138** accept cases the
 `geng-beam` target passes **111**, diverges on **2** and skips **25**, every

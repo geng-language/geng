@@ -4956,7 +4956,26 @@ and the examples. Added 2026-09-13.
       default logs and drops it. None has a caller yet. Registered 2026-09-21.
       *The grid port is the first caller (`m2-interop.md` §EI21): stopping
       and `init`'s `ignore` are D415, built 2026-09-22 (§EI21.4, `otp-server-stop`); the
-      deferred reply and `terminate` stay here.*
+      deferred reply and `terminate` stay here.* *Both probed 2026-09-23
+      (§EI27.2, §EI27.3, `probe-server-stop`, `probe-slow-call`): a slow call
+      holds every caller behind it, and a deferred reply alone does not help
+      without a place to run the work, which Geng does not have by design;
+      `terminate` would cover every stop but `kill`, but only for what an
+      author remembers to close, and what a stopped server leaks today is
+      mostly the runtime's (the entry below). Both are §EI27.5's questions
+      for Gilbert, leaning hold.*
+- [ ] **The runtime's processes outlive the process that made them**
+      (`m2-interop.md` §EI27.2, found by `probe-server-stop` 2026-09-23). A
+      `Time.every` ticker is a bare `spawn`, linked to and watching nothing,
+      and an open `Source` stays alive when its creator ends, so a server
+      keeping a ticker into a source in its state leaves both behind however
+      it stops, and the ticker fills a queue nobody can read: 86 KB ten
+      seconds after the stop at a 5 ms tick, about 29 MB an hour for each
+      stopped server, and a set per restart. The candidate: the ticker ends
+      with its host, as `monitor`'s watcher already does, and a `Source` ends
+      with the tree it belongs to, which needs the tree's root handed to a
+      `Task.parallel` child, since a child may make a source and hand it up.
+      §EI27.5 question 1, for Gilbert, leaning yes.
 - [ ] **What `Beam.Process` does not do yet** (`m2-interop.md` §EI17.4). A
       `Beam.Server` cannot be told of a process ending in `handleInfo`: a
       monitor delivers into a `Source`, which a callback would have to block
@@ -4968,6 +4987,13 @@ and the examples. Added 2026-09-13.
       *Registered names have a caller now, the grid port, and are D416's
       (§EI21), with a call and cast from Geng and `send_after`; the `Down`
       into `handleInfo` and a link stay here.*
+      *The `Down` into `handleInfo` is **D429**, built 2026-09-23 (§EI27.1,
+      `corpus/interop/server-monitor`): `monitorMessage`, the host's own
+      monitor so Erlang's order holds, turned into the Geng message by
+      `geng_server`. A link was probed (§EI27.4, `probe-link`): it behaves as
+      Erlang's does, and a link made in a `Task.parallel` child belongs to the
+      child and is gone with it. §EI27.5 question 4, leaning no: the row that
+      starts a process links it.*
       *The `demonitor` property that `corpus/interop/process` does not hold
       was probed (§EI18.3): on one node the early answer cannot be told from
       the right one, in 3,000 adversarial rounds, so it is argued and not
@@ -5529,7 +5555,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       tree emits to a count. The head of every form lands on the row it did
       before specs, all 1,583 compared. It also found `dialyzer --raw`
       crashing on any warning, OTP 26 to 29.0-rc1, written up for `erlang/otp`
-      and not filed.*
+      and filed 2026-09-23 as [otp#11695](https://github.com/erlang/otp/issues/11695).*
 - [x] **D377's "a deadline racing an emit" lost an event once, and it has not
       happened since.** `geng_rt_rules`' row races a `Source` read against a
       deadline 2,000 times and requires every event to arrive exactly once —

@@ -13,8 +13,9 @@ lands below them.
 on is dated and says what it built, so what a re-check moves is a sentence
 looking forward that a later section overtook: each is marked where it stands.
 **§EI26 is where this half stands**, with every decision from D399 to D428 and
-what is open. `m2-beam.md` §BM33 is the backend's own summary, and this half's
-numbers are in it rather than repeated here.*
+what is open; §EI27 builds D429 and probes the rest of what was open.
+`m2-beam.md` §BM33 is the backend's own summary, and this half's numbers are in
+it rather than repeated here.*
 
 Governing decisions: **D367** (a stable term shape for `beam`-only packages),
 **D368** (a supervised Geng task is a `Task Never {}`), **D370** (Geng-to-Geng
@@ -2958,8 +2959,215 @@ found by this check, is done:
   handle is closed when the server stops (§EI16, §EI18.4).
 - **A `'DOWN'` in `handleInfo`, and a link to a pid** (§EI17.4). A monitor
   delivers into a `Source` a callback would have to block on.
+  *All three probed and the `'DOWN'` built on 2026-09-23 (§EI27): D429 is
+  `monitorMessage`, and the probes turned the rest into §EI27.5's questions.*
 - **An outward walk has no holes** (§EI25.3). `Outbound.out` at a type that
   still holds a variable is refused by name rather than converted.
 
 The three that are open each wait for a program that asks, which is how the
 five of §EI21 arrived.
+
+---
+
+## EI27 · The server's three open items: one built, two probed — 2026-09-23
+
+§EI26.3 left three things on `geng_server` and `Beam.Process` waiting for a
+program that asks. Gilbert's call on 2026-09-23 was to build the one that fills
+a gap an OTP program meets early, a monitor's `Down` reaching `handleInfo`, and
+to write probe programs for the other two, a deferred reply with `terminate`
+and a link to a pid, so that what each would mean is measured before anything
+is decided. The probes are `corpus/interop` cases, as D417's
+`boundary-believed` was (§EI21.5): they record today's behaviour, and a case is
+rewritten when a decision changes it. With them and D429's case, `corpus/interop` is
+24 cases.
+
+### EI27.1 · D429: a monitor's `Down` as a message to `handleInfo`
+
+**D429 · `Beam.Process.monitorMessage : Outbound msg => Pid -> (Down -> msg)
+-> Task x Monitor`.** When the watched process ends, the message `toMessage`
+makes of its `Down` goes to the process running the tree; in a `Beam.Server`
+that is the server, so it reaches `handleInfo` between callbacks, checked
+against the declared type as any message is. It is §EI17.4's sketch with one
+change that reading the runtime forced.
+
+The sketch had `monitor`'s watcher process *send* the message rather than emit
+it. That loses Erlang's order: the watcher's message and the watched process's
+own last messages come from two senders, and Erlang orders signals only per
+pair, so a worker that sends its result and then ends could be seen to end
+first. D429's watch is instead **the host's own `erlang:monitor`**, so the
+`'DOWN'` comes from the watched process's side of one pair and arrives after
+everything it sent. `monitor/4`'s watcher existed because a raw `'DOWN'` in a
+server's mailbox reaches `handleInfo`, which no Geng type holds; D429 answers
+that the other way round:
+
+- `geng_process:monitor_message/4` keeps the Geng function (`toMessage`
+  followed by the `Outbound` walk, D428) in the host's process dictionary under
+  the monitor's reference, and answers `{monitor, {Host, Ref}}`.
+- `geng_server:handle_info/2` asks `geng_process:down/1` about every `'DOWN'`
+  before `handleInfo` sees it. One of D429's becomes the Geng message; any
+  other goes to `handleInfo` unchanged, as before.
+- A host that is not a server never asks. Its scheduler owns its mailbox and
+  drops the `'DOWN'` with every other foreign message (D404, D409), so outside a
+  server the message is lost, and `monitor` with a `Source` is the watch to
+  use there. The documentation says so.
+- `demonitor` of a D429 watch is `erlang:demonitor(Ref, [flush])`, so once it
+  completes the message will not arrive **even if the process had already
+  ended** and its `'DOWN'` was waiting behind the callback that stopped it,
+  which is a stronger promise than `monitor`'s. Only the process that made the
+  watch can stop it, since `erlang:demonitor/2` from any other would do
+  nothing and say nothing, and a `Task.parallel` child is a process of its own
+  (D375). From one, it is a crash, `geng_demonitor_elsewhere`, naming the
+  owner.
+
+**What holds it** is `corpus/interop/server-monitor`, whose driver prints:
+
+| row | what it shows |
+|---|---|
+| 500 workers, each sending the server a result and then ending | 1,000 lines; the result before the `Down` for all 500 |
+| every `Reason` | `Normal`, `Shutdown`, `Killed`, `Other "{gone,1}"`, and `NoProcess` for a pid that had ended before it was watched |
+| a watch stopped, then its process killed | nothing arrives |
+| a process killed while a callback sleeps, then the watch stopped in that callback | nothing arrives: the `flush` took the queued `'DOWN'` out |
+| a watch stopped from a `Task.parallel` child | the call and the server both exit `geng_demonitor_elsewhere` |
+
+The first row holds the order Erlang documents, but on one node it does not
+show that the relayed design would have broken it, since local delivery
+happens to be prompt; the reason for D429's shape is the documented guarantee,
+not the measurement. Three runs of the case, three passes.
+
+### EI27.2 · The `terminate` probe: what a stopped server leaves
+
+`corpus/interop/probe-server-stop` has a server whose `init` makes the three
+things a Geng server can keep across callbacks on the BEAM, with no `bracket`
+around any, since a `bracket` ends with the callback that opened it: a
+`Source`, a `Time.every` ticking into it every 5 ms, and a process an `erlang`
+row started (standing in for a port's owner or a connection). `core` on the
+BEAM has nothing else a state can hold: its `erlang` rows are the console,
+time, `sleep`, randomness and the two boundary classes. It is stopped each way
+a server stops:
+
+| stopped by | the server exits | of the 4 processes its start made, alive after | the ticker still delivering |
+|---|---|---|---|
+| its supervisor's shutdown | `shutdown` | the helper, the source, the ticker | yes |
+| a callback's `Stop` | `normal` | the helper, the source, the ticker | yes |
+| a crash on a bad request | `geng_boundary` | the helper, the source, the ticker | yes |
+
+**Every stop leaks all three, and two of them are the runtime's.** The ticker
+(`geng_core_time:every`) is a bare `spawn`, linked to nothing and watching
+nothing, so it runs until `Time.cancel`; a `Source` watches its creator but
+stays alive when the creator ends with it open, for the reason `source_loop`
+gives — a fiber the creator handed it to may still read it. Together they
+make a queue nobody can read that grows for ever: measured 5 KB one second
+after the stop, 33 KB at five, 86 KB at ten, about 40 bytes an event, which is
+**about 29 MB an hour for each stopped server at a 5 ms tick**. A supervisor
+restarting that server leaks a set per restart.
+
+What a `terminate` callback would be is small: an optional exposed `terminate
+: state -> Task Never {}`, which `geng_server:terminate/2` runs when the module
+has one. `gen_server` calls it on a callback's `stop`, on a crash in a callback,
+and on the parent's exit when the server traps exits, which it does (D376); it
+is not called on `kill`. So it would cover all three rows, **but only for an
+author who remembers to cancel and close**, and the leak is there without any
+mistake in sight: nothing in `Time.every`'s documentation says the ticker
+outlives the process that asked for it.
+
+The other answer is that the runtime's processes end with what owns them, as
+`monitor`'s watcher already does ("it watches the host too, and ends with it",
+`geng_process.erl`). For the ticker that is a monitor on the host; for a
+`Source` it is harder, because the host is the wrong owner — a `Task.parallel`
+child can make a source and hand it to its parent, and then end — so the owner
+is the tree's root process, which a child would have to be told. The helper
+is a third case and neither answer's: an `erlang` row that starts a process on
+a server's behalf links it, as any Erlang author would, and §EI27.4 shows that
+link doing the right thing on each abnormal stop.
+
+### EI27.3 · The deferred-reply probe: a slow call
+
+`corpus/interop/probe-slow-call` has a server whose `Fetch` waits 100 ms on a
+slow backend. Five callers send one each at once, and a sixth sends `Ping` 10
+ms later. Measured in 100 ms bands from the moment the fetches were sent:
+
+| what | answered in band, quiet | under ten gates at once |
+|---|---|---|
+| the five `Fetch` | 1, 2, 3, 4, 5 — one at a time | 1, 4, 6, 7, 10 |
+| the `Ping` | 5, after every fetch | 10, after every fetch |
+| the same five as one `FetchMany`, `Task.parallel` inside one callback | 1 | 1 |
+
+The bands were the case's first expected output, and the gate run under load
+broke them, so the case holds only what load cannot move: no two fetches
+answered within 50 ms of each other (a server answering at once answers them
+together; the backend's 100 ms is a floor and load only stretches it), the
+ping after every fetch, and `FetchMany` in less than the 500 ms that five one
+at a time must take.
+
+A callback runs to its answer in the server's own process, so **a slow call
+holds every caller behind it**, a cheap one included, and N callers wait N
+times the latency. Concurrency inside one callback is there; concurrency
+*across* calls is not, and a deferred reply alone would not give it: Erlang's
+idiom is `{noreply, S}`, a spawned worker, and `gen_server:reply/2` from the
+worker, and the spawned worker is D55's unscoped spawn, which a Geng callback
+cannot do (D368). What a Geng server could do with a deferred reply is keep the
+caller's `From` in its state, hand the work to a process the supervisor
+started (a `Beam.Worker` pool, or Erlang), and reply from the `handleInfo` that
+receives the result — with D429 to learn if the worker died. So the API would
+be a callback form that is handed an opaque `Replier reply` and a
+`Server.reply : Outbound reply => Replier reply -> reply -> Task x {}`, and the
+work lives elsewhere. The grid port met this and did not need it (its
+FINDINGS.md 1.8: "No caller can tell").
+
+### EI27.4 · The link probe
+
+`corpus/interop/probe-link` gives a server a prototype row that is
+`erlang:link/1` in whatever process runs it, links it to an Erlang helper that
+does not trap exits, and ends one side:
+
+| what ends | linked to the server | the server | the helper |
+|---|---|---|---|
+| the helper crashes | yes | exits `boom` | exits `boom` |
+| the helper ends normally | yes | lives on | exits `normal` |
+| the server stops with `Stop` | yes | exits `normal` | **lives on** |
+| the server crashes on a bad request | yes | exits `geng_boundary` | exits `geng_boundary` |
+| the server is shut down | yes | exits `shutdown` | exits `shutdown` |
+| linked from a `Task.parallel` child, then the helper crashes | **no** | lives on | exits `boom` |
+
+The first five are Erlang's rules with `geng_server`'s own exit rule
+(§EI16.1), and the third is Erlang's gotcha: a normal exit does not take a
+linked process that does not trap. The last row is what a `Beam.Process.link`
+would add that Erlang does not have: **the link belongs to whichever process
+runs the task, and a Geng author cannot see which that is.** In a
+`Task.parallel` child it is the child's, gone when the child ends, so the
+server never hears of the crash it linked to catch. Outside a server a link's
+abnormal exit ends the whole tree (D376), which is §EI17.4's reason there was
+no link.
+
+What a link gives that D429 does not is the other direction: the helper
+ending when the server does. That is the helper's business, and the row that
+starts it is where it is done, in Erlang, where the process is visible.
+
+### EI27.5 · What is for Gilbert
+
+Four questions, each with the probe that answers it:
+
+1. **Should the runtime's own processes end with what owns them** (§EI27.2)?
+   The ticker by a monitor on its host; a `Source` when the tree it belongs to
+   ends, which needs the tree's root handed to a child. *Leaning yes*: the
+   leak needs no author mistake, grows without bound, and `monitor`'s watcher
+   is already built this way.
+2. **`terminate`** (§EI27.2)? Small to build and covers every stop but `kill`,
+   but only for the resources an author remembers. *Leaning: not until (1) is
+   decided*, since (1) removes the leak it would mostly be used for, and what
+   is left is an `erlang` row's own process, which the row links.
+3. **A deferred reply** (§EI27.3)? It is half of the Erlang idiom, and the
+   other half is a place to run the work that Geng does not have by design.
+   *Leaning: hold*, with the probe as the measurement of what it costs a
+   server to have a slow call (N callers × the latency).
+4. **`Beam.Process.link`** (§EI27.4)? *Leaning no*: D429 gives a server the
+   notification, a row that starts a process links it itself, and a link from
+   Geng binds to a process the author cannot see. `ffi.md` F2 or `Beam`'s
+   documentation would say that a row starting a process for a server links it.
+
+**The gates.** Nine of ten at the first run, in 2,757 s: `run` unchanged at
+1,440 pass, 35 diverge and 173 skip, no golden moved, and `beam` failing on
+`probe-slow-call`'s bands under the load of the other nine (§EI27.3). With
+the case holding only what load cannot move, `beam` passes alone, **24
+interop cases**, the link at 138 of 138. `fmt-fuzz` left out, since no syntax
+moved; `geng fmt --check` holds `Beam/Process.geng`.
