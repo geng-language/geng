@@ -176,3 +176,36 @@ both runtimes, since a Geng process's fibers share one Erlang process and OTP's
 per-process metadata would put one fiber's request id on another's lines.
 **Step 1** is everything else; **step 2** is a per-fiber context in both
 schedulers, inherited by children, with `withFields` on it.
+
+### TT1.7 · Step 1 built — 2026-09-23
+
+`packages/log`, `github.com/geng-language/log` 0.1.0, `runtime = "any"`: `Log`
+as §TT1.2 has it with `setLevel`, a `js` row (`src/Ext/Log.js`) and an `erlang`
+row (`src/Ext/geng_log.erl`). The runtime's `run_main/3` points the default
+`logger` handler at standard error when the program owns its node (an escript,
+or `erl -s geng_main`), and leaves a release's handlers to its `sys.config`.
+
+**Two things the extern rules changed from §TT1.2's sketch.** A record does not
+cross to a JavaScript row (`ffi.md` F2), so the fields reach the BEAM through
+`Outbound` (D428), as their D367 shape, and JavaScript as the rendered
+`key=value` strings. And a row may not take a function of `{}`, which the
+sketch had as the lazy renderer, so a line asks first whether its level is on —
+`logger:allow/2` on the BEAM, the threshold on JavaScript — and a dropped line
+renders nothing. Each kept line is two row calls.
+
+**What holds it:**
+
+| case | answer |
+|---|---|
+| `interop/log`, the primary level at start | `notice` |
+| eight lines, one per level | the six at `notice` and above reach the handler |
+| `logWith Warning "job rejected"` with four fields | a report `#{message, job => <<"j-17">>, queued => 4, load => 0.5, retry => false}` in the domain `[geng]` |
+| its `report_cb` | `job rejected job=j-17 load=0.5 queued=4 retry=false` |
+| `setLevel Debug`, then eight lines | the primary level is `debug`, and all eight reach the handler |
+| `accept/log-lines` on every JavaScript target | standard error, time taken off, is the case's `stderr-js`: six levels, the fields as `key=value` with a spaced value quoted, `debug` once `setLevel Debug`, nothing below `error` once `setLevel Error` |
+| the same case on `geng-beam` | standard output is only `done`: no log line is output |
+
+`run.py` gains the case key `stderr-js`; `core-golden` records the new case
+and the `log` package's module.
+
+**Step 2**, `Log.withFields`, is the scheduler's per-fiber context, and is next.

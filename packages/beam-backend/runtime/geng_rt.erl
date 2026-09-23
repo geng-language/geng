@@ -795,6 +795,7 @@ run_main(Task, Args, Parent) ->
     process_flag(trap_exit, true),
     put(geng_owned, true),
     setup_io(),
+    [logger_to_stderr() || Parent =:= undefined],
     try run(Task, Parent) of
         {ok, _} -> persistent_term:get({geng_rt, status});
         {error, E} -> crashed(E)
@@ -808,6 +809,21 @@ run_main(Task, Args, Parent) ->
                 _ -> crashed({exit, Why, Stack})
             end;
         Class:Reason:Stack -> crashed({Class, Reason, Stack})
+    end.
+
+%% D441 · a program that owns its node, the escript or `erl -s geng_main`,
+%% logs to standard error, so that no log line is part of its output: `Log`'s
+%% lines and OTP's own reports. The default handler writes to standard output
+%% and its `type` cannot be changed while it runs, so it is added again. A
+%% release's handlers are its `sys.config`'s, and are left alone.
+logger_to_stderr() ->
+    case logger:get_handler_config(default) of
+        {ok, #{module := logger_std_h, config := #{type := standard_io}} = Config} ->
+            ok = logger:remove_handler(default),
+            ok = logger:add_handler(default, logger_std_h,
+                     (maps:with([level, filter_default, filters, formatter], Config))#{config => #{type => standard_error}});
+        _ ->
+            ok
     end.
 
 %% §E18.7's second row: a crash is reported on standard error and the status

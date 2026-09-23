@@ -5741,7 +5741,10 @@ work first, since the rest stands on an application that owns its processes.
       on standard error. General and not BEAM-specific, because every
       program logs; where it finally lives (`core`, P1, or a package of the
       standard collection) is M7's question (D439), so it is built as a
-      package now.
+      package now. *Decided as D441 (`m2-beam-toptier.md` §TT1.6), with
+      `setLevel` added; step 1 built 2026-09-23 (§TT1.7, `packages/log`,
+      `interop/log`, `accept/log-lines`); step 2, `Log.withFields` over a
+      per-fiber context in both schedulers, is next.*
 - [ ] **Application configuration**: reading the application environment
       (`sys.config`, `application:get_env`) from Geng, checked at the type the
       program asks for (`Inbound`), so a misconfigured release fails at the

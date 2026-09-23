@@ -1,0 +1,40 @@
+module Logs exposing (everyLevel, rejected, verbose)
+
+{-| `Log` on the BEAM (D441): each line is a `logger` report in the domain
+`[geng]`, its fields typed terms, kept at OTP's primary level, which
+`setLevel` moves for the node.
+-}
+
+import Log
+import Task exposing (Task)
+
+
+everyLevel : Task Never {}
+everyLevel =
+    Task.sequence
+        [ Log.emergency "one"
+        , Log.alert "two"
+        , Log.critical "three"
+        , Log.error "four"
+        , Log.warning "five"
+        , Log.notice "six"
+        , Log.info "seven"
+        , Log.debug "eight"
+        ]
+        |> Task.map (\_ -> {})
+
+
+rejected : Task Never {}
+rejected =
+    Log.logWith Log.Warning
+        "job rejected"
+        [ Log.string "job" "j-17"
+        , Log.int "queued" 4
+        , Log.float "load" 0.5
+        , Log.bool "retry" False
+        ]
+
+
+verbose : Task Never {}
+verbose =
+    Log.setLevel Log.Debug

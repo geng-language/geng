@@ -126,6 +126,8 @@ LOCAL_PACKAGES = {
     # `node` depends on `url` too, which was published Gren and is this
     # repository's since 5b (D298).
     "github.com/geng-language/url": REPO / "packages" / "url",
+    # `Log`, D441 (`m2-beam-toptier.md` §TT1).
+    "github.com/geng-language/log": REPO / "packages" / "log",
 }
 
 # The fork's shell, which names packages by identifier (D295): `node` is
@@ -592,6 +594,8 @@ class GengHaskell(GrenJsTarget):
             # `decodeWithReason` (§Q16), which are the fork's `core` only.
             features=PLATFORM
             | {
+                # D441's `Log`, which is `packages/log` in the project shell.
+                "log",
                 "task-bracket",
                 "task-race",
                 # D373's `Task.parallel`, which only the fork's `core` has.
@@ -1550,6 +1554,25 @@ def run_accept(ws: Workspace, case: Case, timeout: int) -> Result:
                 diff_text(want_crash + "\n", got_crash + "\n", "case.json", "actual"),
             )
         return Result(case, ws.target.name, PASS)
+
+    # D441 · a case may say what a JavaScript target writes on standard error,
+    # each line's leading time taken off, since `Log`'s lines are the program's
+    # diagnostics and not its output. The BEAM's lines are `logger`'s, and
+    # `corpus/interop/log` holds those.
+    want_stderr = case.meta.get("stderr-js")
+    if want_stderr is not None and isinstance(ws.target, GrenJsTarget) and not isinstance(ws.target, GengBeam) and run.returncode == 0 and got == want:
+        got_stderr = [
+            re.sub(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z ", "", line)
+            for line in normalize(run.stderr).splitlines()
+        ]
+        if got_stderr != list(want_stderr):
+            return Result(
+                case,
+                ws.target.name,
+                FAIL,
+                "standard error does not match the case's stderr-js",
+                diff_text("\n".join(want_stderr) + "\n", "\n".join(got_stderr) + "\n", "case.json", "actual"),
+            )
 
     if run.returncode == 0 and got == want:
         if recorded is not None:

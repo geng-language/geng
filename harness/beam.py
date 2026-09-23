@@ -681,6 +681,7 @@ SOURCE_ROOTS = {
     "github.com/geng-language/protobuf": REPO / "packages" / "protobuf" / "src",
     "github.com/geng-language/stream": REPO / "packages" / "stream" / "src",
     "github.com/geng-language/url": REPO / "packages" / "url" / "src",
+    "github.com/geng-language/log": REPO / "packages" / "log" / "src",
 }
 
 
@@ -1277,6 +1278,7 @@ def interop_one(ws, case) -> str | None:
                 sorted((otp / "src").glob("*.erl"))
                 + sorted(CORE_EXT.glob("*.erl"))
                 + sorted((harness.BEAM_PLATFORM / "src" / "Ext").glob("*.erl"))
+                + sorted((REPO / "packages" / "log" / "src" / "Ext").glob("*.erl"))
                 + externs
                 + libraries,
                 includes,

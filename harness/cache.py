@@ -100,6 +100,7 @@ import importlib.util
 import json
 import queue
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -252,7 +253,9 @@ class Project:
             observed += f"\n[exit {proc.returncode}]"
         crash = normalize(proc.stderr.decode("utf-8", "replace")).splitlines()
         if crash:
-            observed += "\n" + crash[0]
+            # A `Log` line starts with the time it was written (D441), which two
+            # runs of one program never share; the rest of it they do.
+            observed += "\n" + re.sub(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z ", "", crash[0])
         return observed
 
 

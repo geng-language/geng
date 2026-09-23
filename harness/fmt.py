@@ -135,6 +135,7 @@ PACKAGE_SRCS = {
     "url": "packages/url/src",
     "stream": "packages/stream/src",
     "crypto": "packages/crypto/src",
+    "log": "packages/log/src",
     "protobuf": "packages/protobuf/src",
     "core-wire": "packages/core-wire/src",
     "beam-backend": "packages/beam-backend/src",

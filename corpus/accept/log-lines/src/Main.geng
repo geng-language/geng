@@ -1,0 +1,40 @@
+module Main exposing (main)
+
+{-| `Log` (D441): a line per level and a line with fields, the threshold
+moved with `setLevel`. What reaches standard error is the case's `stderr-js`,
+checked on JavaScript with each line's time taken off; on the BEAM a line is
+`logger`'s (`corpus/interop/log`), and what both targets must agree on is that
+no line is part of the program's output.
+-}
+
+import Console
+import Log
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Task.sequence
+        [ Log.emergency "one"
+        , Log.alert "two"
+        , Log.critical "three"
+        , Log.error "four"
+        , Log.warning "five"
+        , Log.notice "six"
+        , Log.info "dropped: below notice"
+        , Log.debug "dropped: below notice"
+        , Log.logWith Log.Warning
+            "job rejected"
+            [ Log.string "job" "j-17"
+            , Log.int "queued" 4
+            , Log.float "load" 0.5
+            , Log.bool "retry" False
+            , Log.string "why" "no room = full"
+            ]
+        , Log.setLevel Log.Debug
+        , Log.debug "kept after setLevel Debug"
+        , Log.setLevel Log.Error
+        , Log.warning "dropped: below error"
+        , Log.error "kept at error"
+        ]
+        |> Task.andThen (\_ -> Console.write "done\n")

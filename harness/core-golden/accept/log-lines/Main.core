@@ -1,0 +1,90 @@
+module Main
+
+-- exports
+  Main.main
+
+-- files
+  0 Main
+
+main task
+
+
+main : Task.Internal.Task Basics.Never {  }
+main =
+  app
+    Basics.apR
+    app
+      Task.sequence
+      array
+        app
+          Log.emergency
+          "one"
+        app
+          Log.alert
+          "two"
+        app
+          Log.critical
+          "three"
+        app
+          Log.error
+          "four"
+        app
+          Log.warning
+          "five"
+        app
+          Log.notice
+          "six"
+        app
+          Log.info
+          "dropped: below notice"
+        app
+          Log.debug
+          "dropped: below notice"
+        app
+          Log.logWith
+          Log.Warning#4
+          "job rejected"
+          array
+            app
+              Log.string
+              "job"
+              "j-17"
+            app
+              Log.int
+              "queued"
+              4i32
+            app
+              Log.float
+              "load"
+              0.5f64
+            app
+              Log.bool
+              "retry"
+              Basics.False#1
+            app
+              Log.string
+              "why"
+              "no room = full"
+        app
+          Log.setLevel
+          Log.Debug#7
+        app
+          Log.debug
+          "kept after setLevel Debug"
+        app
+          Log.setLevel
+          Log.Error#3
+        app
+          Log.warning
+          "dropped: below error"
+        app
+          Log.error
+          "kept at error"
+    app
+      Task.andThen
+      \$0 ->
+        app
+          Console.write
+          "done
+"
+

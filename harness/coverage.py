@@ -70,6 +70,7 @@ PACKAGES = {
     "url": "packages/url",
     "stream": "packages/stream",
     "crypto": "packages/crypto",
+    "log": "packages/log",
     "protobuf": "packages/protobuf",
     "core-wire": "packages/core-wire",
     "compiler-common": "vendor/gren-lang/compiler-common",

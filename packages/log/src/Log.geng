@@ -1,0 +1,293 @@
+module Log exposing
+    ( Field
+    , Level(..)
+    , alert
+    , bool
+    , critical
+    , debug
+    , emergency
+    , error
+    , float
+    , info
+    , int
+    , log
+    , logWith
+    , notice
+    , setLevel
+    , string
+    , warning
+    )
+
+{-| Diagnostics about a program, for whoever runs it (geng-lang
+`m2-beam-toptier.md` D441).
+
+A log line is not the program's output, which is `Console.write`, and not a
+crash. It has a [`Level`](#Level), a message, and [fields](#Field):
+
+    Log.logWith Log.Warning "job rejected"
+        [ Log.string "job" job.id
+        , Log.int "queued" (Array.length state.queue)
+        ]
+
+**On the BEAM a line is OTP's `logger`'s**: a report of the message and the
+fields under the domain `[geng]`, so a release's `sys.config` sets its levels,
+handlers and formatters, as it does for every Erlang and Elixir library, and
+Geng's lines are in one stream with the supervisor and crash reports. A
+program run as an escript logs to standard error.
+
+**On JavaScript a line is written to standard error** — in a browser, to the
+console method of its level — as the time in UTC, the level, the message and
+each field as `key=value`:
+
+    2026-09-23T14:05:01.123Z warning job rejected job=j-17 queued=4
+
+**The level at which lines are kept is `Notice` unless something says
+otherwise**, which is OTP's default: `Info` and `Debug` are dropped until
+[`setLevel`](#setLevel), a release's `sys.config`, or on JavaScript the
+`GENG_LOG_LEVEL` environment variable (`info`, `debug`, …) asks for them.
+
+Logging never fails: a line that cannot be written is dropped, as OTP drops
+one a failing handler cannot take.
+
+## Logging
+
+@docs Level, log, logWith, emergency, alert, critical, error, warning, notice, info, debug
+
+## Fields
+
+@docs Field, string, int, float, bool
+
+## The level
+
+@docs setLevel
+
+-}
+
+import Extern exposing (Handle)
+import Outbound exposing (Outbound)
+import Task exposing (Task)
+
+
+{-| How severe a line is, most severe first. These are OTP's eight, which are
+syslog's.
+-}
+type Level
+    = Emergency
+    | Alert
+    | Critical
+    | Error
+    | Warning
+    | Notice
+    | Info
+    | Debug
+
+
+{-| A line at a level. -}
+log : Level -> String -> Task x {}
+log level message =
+    logWith level message []
+
+
+{-| A line at a level, with fields. -}
+logWith : Level -> String -> Array Field -> Task x {}
+logWith level message fields =
+    let
+        name =
+            levelName level
+    in
+    enabledExtern name
+        |> Task.andThen
+            (\kept ->
+                if kept then
+                    logExtern name message (outbound fields) (Array.map rendered fields)
+
+                else
+                    Task.succeed {}
+            )
+
+
+{-| `log Emergency` -}
+emergency : String -> Task x {}
+emergency =
+    log Emergency
+
+
+{-| `log Alert` -}
+alert : String -> Task x {}
+alert =
+    log Alert
+
+
+{-| `log Critical` -}
+critical : String -> Task x {}
+critical =
+    log Critical
+
+
+{-| `log Error` -}
+error : String -> Task x {}
+error =
+    log Error
+
+
+{-| `log Warning` -}
+warning : String -> Task x {}
+warning =
+    log Warning
+
+
+{-| `log Notice` -}
+notice : String -> Task x {}
+notice =
+    log Notice
+
+
+{-| `log Info` -}
+info : String -> Task x {}
+info =
+    log Info
+
+
+{-| `log Debug` -}
+debug : String -> Task x {}
+debug =
+    log Debug
+
+
+{-| A key and a typed value, which a structured handler renders as what it is.
+
+**A key is a fixed name.** On the BEAM it becomes an atom, as every Erlang
+handler expects a report's keys to be, and an atom is never freed: a program
+that makes its keys up as it goes fills the atom table. Put what varies in the
+value.
+-}
+type Field
+    = Field { key : String, value : Value }
+
+
+type Value
+    = Text String
+    | Whole Int
+    | Real Float
+    | Truth Bool
+
+
+{-| A field whose value is a string. -}
+string : String -> String -> Field
+string key value =
+    Field { key = key, value = Text value }
+
+
+{-| A field whose value is an `Int`. -}
+int : String -> Int -> Field
+int key value =
+    Field { key = key, value = Whole value }
+
+
+{-| A field whose value is a `Float`. -}
+float : String -> Float -> Field
+float key value =
+    Field { key = key, value = Real value }
+
+
+{-| A field whose value is a `Bool`. -}
+bool : String -> Bool -> Field
+bool key value =
+    Field { key = key, value = Truth value }
+
+
+{-| Keep lines at this level and every more severe one, from now on.
+
+This is for a program that owns its node or its process, a command-line tool
+whose `--verbose` or `--debug` asks for more. On the BEAM it sets `logger`'s
+primary level, which is the whole node's: in an OTP release, where the
+operator's `sys.config` sets the level, this overrides it for everything in the
+node, so a release's own code should leave the level to its configuration.
+-}
+setLevel : Level -> Task x {}
+setLevel level =
+    setLevelExtern (levelName level)
+
+
+levelName : Level -> String
+levelName level =
+    when level is
+        Emergency ->
+            "emergency"
+
+        Alert ->
+            "alert"
+
+        Critical ->
+            "critical"
+
+        Error ->
+            "error"
+
+        Warning ->
+            "warning"
+
+        Notice ->
+            "notice"
+
+        Info ->
+            "info"
+
+        Debug ->
+            "debug"
+
+
+{-| A field as JavaScript's line writes it: `key=value`, a string quoted when
+it would not read back as one word.
+-}
+rendered : Field -> String
+rendered (Field field) =
+    field.key
+        ++ "="
+        ++ (when field.value is
+                Text text ->
+                    if String.isEmpty text || String.any (\c -> c == ' ' || c == '=' || c == '"' || c == '\n') text then
+                        "\"" ++ String.replace "\"" "\\\"" (String.replace "\n" "\\n" text) ++ "\""
+
+                    else
+                        text
+
+                Whole n ->
+                    String.fromInt n
+
+                Real x ->
+                    String.fromFloat x
+
+                Truth b ->
+                    if b then
+                        "true"
+
+                    else
+                        "false"
+           )
+
+
+-- EXTERNS
+
+
+{-| Whether a line at a level is kept, asked first so that a dropped line costs
+no rendering: `logger:allow/2` on the BEAM, the threshold on JavaScript.
+-}
+@extern(js, "Log", "enabled")
+@extern(erlang, "geng_log", "enabled")
+enabledExtern : String -> Task x Bool
+
+
+{-| A kept line. The fields go to the BEAM through `Outbound` (D428), as their
+D367 shape, and to JavaScript rendered: a record does not cross to a JavaScript
+row (`ffi.md` F2), and on JavaScript `outbound` is the value itself, which the
+row does not read.
+-}
+@extern(js, "Log", "log")
+@extern(erlang, "geng_log", "log")
+logExtern : String -> String -> Handle -> Array String -> Task x {}
+
+
+@extern(js, "Log", "setLevel")
+@extern(erlang, "geng_log", "set_level")
+setLevelExtern : String -> Task x {}
