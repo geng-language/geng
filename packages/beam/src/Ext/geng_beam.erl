@@ -22,8 +22,19 @@ environment_variables(With, Succeed, _Fail) ->
 
 %% `io:put_chars` is synchronous, so what the program wrote has reached the
 %% port by now, and `halt/1` flushes the port.
+%%
+%% In a release the node is the release's, and `main` is an application's
+%% (geng-lang m2-otp-app.md D434): the program ends with `init:stop/1`, which
+%% stops every application in order and then exits with the status. The task
+%% never answers, so nothing after it runs, as with `halt`.
 exit_with_code(Code, _Succeed, _Fail) ->
-    erlang:halt(Code).
+    case persistent_term:get({geng_rt, in_release}, false) of
+        true ->
+            init:stop(Code),
+            none;
+        false ->
+            erlang:halt(Code)
+    end.
 
 set_exit_code(Code, Succeed, _Fail) ->
     geng_rt:set_exit_code(Code),

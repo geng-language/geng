@@ -12,7 +12,7 @@ cd "$here"
 node "$root/vendor/gren-lang/compiler/app" make Main --output=app
 # The probes' gen_server glue, which a build no longer carries (§EI12) and the
 # runtime's rules no longer use (§EI16).
-erlc -pa app.ebin triv.erl sup_probe.erl geng_rt_server.erl
+erlc -pa app.otp/ebin triv.erl sup_probe.erl geng_rt_server.erl
 status=0; ./app || status=$?; echo " (exit $status)"
 escript probe.escript
 escript probe2.escript

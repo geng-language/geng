@@ -137,26 +137,31 @@ The argument is the escript's command line, and `main/0`'s is what follows
 `geng_rt:run_main/2`, which is where `Beam.getEnvironment` reads it (D406,
 `m2-interop.md` §EI15).
 
-`geng_rt:run_main/2` answers a status and does not halt, because the process
-that hosts the tree is not always the one that owns the node (§E18.7); here it
-is, so this halts with what it answered.
+`geng_rt:run_main/3` answers a status and does not halt, because the process
+that hosts the tree is not always the one that owns the node (§E18.7). In the
+escript it is, so `main/1` halts with what it answered. `run/2` is the same
+without the halt, for `geng_app` to run `main` in a release, where the node is
+the release's and ends with `init:stop/1` instead, and where the tree's parent
+is the application's supervisor (geng-lang `m2-otp-app.md` D434).
 -}
 mainFile : Link.Program -> File
 mainFile program =
     { name = "geng_main"
     , text =
-        preamble "geng_main" [ "main/0", "main/1" ] { types = [], exports = [] }
+        preamble "geng_main" [ "main/0", "main/1", "run/2" ] { types = [], exports = [] }
             ++ "-spec main() -> no_return().\n"
             ++ "main() ->\n    main(init:get_plain_arguments()).\n\n"
             ++ "-spec main([string()]) -> no_return().\n"
-            ++ "main(Args) ->\n    erlang:halt("
+            ++ "main(Args) ->\n    erlang:halt(run(Args, undefined)).\n\n"
+            ++ "-spec run([string()], pid() | undefined) -> integer().\n"
+            ++ "run(Args, Parent) ->\n    "
             ++ (when Array.first program.mains is
                     Just found ->
                         "geng_rt:run_main("
                             ++ Erl.moduleAtom found.home
                             ++ ":"
                             ++ Erl.atom "main"
-                            ++ "(), Args)"
+                            ++ "(), Args, Parent)"
 
                     Nothing ->
                         -- Not reached: `emit` writes this file only for a
@@ -164,7 +169,7 @@ mainFile program =
                         -- because the `when` has to answer something.
                         "erlang:error({geng_crash, no_main})"
                )
-            ++ ").\n"
+            ++ ".\n"
     }
 
 

@@ -1,0 +1,39 @@
+module Hello exposing (main)
+
+{-| The OTP-application survey's program (`m2-otp-app.md` §OA9): a `main` run
+as an application in a release, which ends in the way its first argument says.
+
+  - `status`: writes its arguments and sets the status 4, then completes.
+  - `exit`: `Beam.exitWithCode 5`, and nothing after it runs.
+  - `hold`: waits inside a `bracket`, so a node stopped from outside shows
+    whether the release ran.
+-}
+
+import Beam
+import Console
+import Process
+import Task exposing (Task)
+
+
+main : Task Never {}
+main =
+    Beam.getEnvironment
+        |> Task.andThen
+            (\env ->
+                when Array.first env.args is
+                    Just "status" ->
+                        Console.write ("args " ++ String.join " " env.args ++ "\n")
+                            |> Task.andThen (\_ -> Beam.setExitCode 4)
+
+                    Just "exit" ->
+                        Beam.exitWithCode 5
+                            |> Task.andThen (\_ -> Console.write "after\n")
+
+                    Just "hold" ->
+                        Task.bracket (Console.write "acquired\n")
+                            (\_ -> Console.write "released\n")
+                            (\_ -> Process.sleep 60000)
+
+                    _ ->
+                        Console.write "no mode\n"
+            )

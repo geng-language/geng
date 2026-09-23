@@ -230,10 +230,17 @@ def mirror(dest: Path) -> dict[str, Path]:
     roots["corpus"] = dest / "corpus"
     shutil.copytree(GOLDEN / "probe", dest / "probe")
     roots["probe"] = dest / "probe"
+    # Other tools' build output is not a bench's source: rebar3's and mix's
+    # `_build`, `_checkouts` and `deps` hold symlinks that dangle once a build
+    # moves on (`bench/otp-app`, `m2-otp-app.md`), a deployed release is a
+    # copy of OTP, and a build's own `.otp`/`.ebin` holds Erlang, not Geng.
     shutil.copytree(
         REPO / "bench",
         dest / "bench",
-        ignore=shutil.ignore_patterns("gren_packages", ".gren", "app", "out*"),
+        ignore=shutil.ignore_patterns(
+            "gren_packages", ".gren", "app", "out*",
+            "_build", "_checkouts", "deps", "deploy", "*.otp", "*.ebin",
+        ),
     )
     roots["bench"] = dest / "bench"
     shutil.copytree(CORE_SRC, dest / "core", ignore=shutil.ignore_patterns("*.js"))

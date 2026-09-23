@@ -5694,7 +5694,15 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `init:stop(Status)`, not `halt`; and a `restart_application` upgrade,
       D371's whole-build replacement, leaves a Geng server under another
       application's supervisor running v2's code on v1's state. §OA7 has
-      seven questions for Gilbert.
+      seven questions for Gilbert. *Gilbert took all seven, 2026-09-23, as
+      D432–D438 (§OA8). **Built** (§OA9): D432, `[application] name` and
+      `version`; D433, `<output>.otp/`, an OTP application with a computed
+      `.app`, `src/`, `src/ext/` and a `rebar.config`; D434, `geng_app` as
+      every application's start module, a `main` stopping the node with
+      `init:stop`, and a stop that erases the kept values D412 made, which an
+      upgrade otherwise met as `badfun`; D435, one build to a release.
+      **To build**: D436 `Beam.Supervisor`, D437 `geng release`, D438 the
+      `.appup`.*
 
 ### Pre-M3 gate — looked at again before M3 starts
 

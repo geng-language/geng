@@ -1,6 +1,7 @@
 # M2 · A `beam` build as an OTP application: a survey
 
-Status: **survey, written 2026-09-23, before any code.** Gilbert asked whether
+Status: **survey, written 2026-09-23, before any code; its answers are
+§OA8 (D432–D438), and what is built is §OA9 on.** Gilbert asked whether
 Geng on the BEAM takes part in OTP releases, and then asked for it to be
 supported, with as much of the BEAM's normal output as possible. This document
 measures what a `beam` build is against what OTP and its build tools expect,
@@ -273,3 +274,129 @@ The order to build in, whatever the answers: the `.app` and the layout (OQ1,
 OQ2) are what everything else stands on and what `rebar3` and `mix` need; the
 `main` (OQ3) next; the release and the upgrade (OQ6, OQ7) after; and OQ4 before
 any upgrade is promised.
+
+---
+
+## OA8 · Gilbert's answers: all seven, D432–D438 — 2026-09-23
+
+Gilbert took every leaning of §OA7, and for OQ4, which had none, the fuller
+of the two: a supervision tree declared in Geng, so that an upgrade restarts
+every server the application owns. The decisions, and where each is built:
+
+**D432 · A `beam` application's manifest names it: `[application] name` and
+`version`.** `name` is an Erlang atom that needs no quotes — a lower-case
+letter, then letters, digits and underscores — since it is also the
+application's directory and its `.app` file's; `version` is a semantic
+version. Both are `beam`'s only, and refused on another target. A build
+without them names the application after its `--output`, made an atom, at
+0.0.0; a release asks for both (D437). A name OTP or `ERL_LIBS` already has is
+refused when the build writes the `.app`, since a release cannot hold two
+applications of one name. *Built, §OA9.*
+
+**D433 · A build writes `<output>.otp/`, an OTP application directory, in
+place of `<output>.ebin/`** (D388 amended): `ebin/` with every `.beam` and
+`<name>.app`, `src/` with every emitted module's and the runtime's Erlang and
+`<name>.app.src`, `src/ext/` with each package's `src/Ext` rows copied in, and
+a `rebar.config`. So `erl -pa`, `systools`, relx, `rebar3` and `mix` take it as
+it is. The `.app` lists every module the build wrote, and the applications it
+needs are **computed** from the modules' imports on the build's own code path
+(§OA2.3), `erlang-libraries`' included. The rows are a directory down so that
+`src/*.erl` stays what the build emitted and nothing reads a package's module
+twice. *Built, §OA9.*
+
+**D434 · Every Geng application starts through the runtime's `geng_app`, and a
+`main` is an application.** The `.app` names `geng_app` as `mod` and says in
+its environment what it starts: `library`, a supervisor with no children, or
+`{main, geng_main}`, a supervisor running `main` as a worker whose tree's
+parent is that supervisor. When `main` ends the node stops with
+`init:stop(Status)`, which stops every application first; `Beam.exitWithCode`
+does the same inside a release, and both keep `halt` in the escript. Stopping
+the application erases the values its modules kept (D412), because a kept
+value can hold a fun of the code an upgrade purges (§OA9). *Built, §OA9.*
+
+**D435 · One Geng build to a release.** A build is one application with
+`core` and the runtime inside it (§OA2.1), so two collide, and `systools`
+refuses them by name (§OA3). Two Geng components of one system are built
+together, as one build with several roots. Written down, not worked around.
+*Built as the rule D437's release holds, §OA9.*
+
+**D436 · `Beam.Supervisor`: an application's supervision tree, declared in
+Geng.** A Geng module the manifest names as the application's supervisor
+exposes the tree; `geng_app` starts it, so the application owns its servers
+and workers and `restart_application` restarts them all (§OA5). *To build,
+checkpoint C.*
+
+**D437 · `geng release`**, on `systools` alone: the `.rel`, the boot script,
+`sys.config`, `vm.args`, a tarball, and a start script in relx's shape.
+*To build, checkpoint D.*
+
+**D438 · The build writes the `.appup`**: `restart_application` for every
+step, which is D371 in OTP's terms. *To build, checkpoint E.*
+
+## OA9 · D432–D435 built — 2026-09-23
+
+In the fork, the manifest (`compiler-node` `Compiler.Outline`), the build
+(`Terminal.Beam`) and the backend; here, `geng_app` and the build's new tool,
+`build/geng_appfile.erl`, carried as the other two are.
+
+**What a build is now.** `bench/otp-app/lib-counter.otp/`, from a manifest
+with `name = "counter"` and `version = "0.1.0"`:
+
+| | |
+|---|---|
+| `ebin/` | 22 `.beam` and `counter.app`: 22 modules, `applications` `[kernel, stdlib, crypto]`, `mod` `{geng_app, []}`, `env` `[{geng_start, library}]` |
+| `src/` | 10 emitted and runtime `.erl` and `counter.app.src` |
+| `src/ext/` | 12 rows, `core`'s and `geng/beam`'s |
+| `rebar.config` | `{erl_opts, []}` and a line saying what the directory is |
+
+A name that is not an atom is refused as the manifest is read ("is not an OTP
+application's name: … such as \"grid\" or \"job_store\""), and `stdlib` is
+refused when the `.app` is written, naming where OTP's is.
+
+**§OA3 to §OA5 again, with the builds' own applications**, by
+`bench/otp-app/run.sh`, whose probes no longer write an `.app` or assemble a
+checkout:
+
+| what | answer |
+|---|---|
+| a release of `counter` without `crypto` | **refused by `systools`: `undefined_applications, [crypto]`** — where a hand-written `.app` booted and failed at the first entropy |
+| a release of `counter` | `ok`; booted embedded, `0`, `1`, and entropy `2` |
+| a release of `counter` and `other` | refused, `duplicate_modules`, 18 of them (D435) |
+| `rebar3` with `lib-counter.otp` as the checkout, unchanged | the release as in §OA4 |
+| `mix` with `path: "../lib-counter.otp", manager: :rebar3` | `{0, 1}` |
+| `restart_application` from `counter` 0.1.0 to 0.2.0 | the server answers `1002`, `1003`, entropy **`1004`** |
+
+The last row failed before `geng_app` existed, and that is the finding of this
+step. The upgrade went through, the counts came back on v2's code, and
+`seed` crashed with **`badfun` on a fun of the old `geng_rt`**: D412 keeps
+`Random.seedFromEntropy` in `persistent_term` under `{core@Random,
+seedFromEntropy}`, a key v2's code shares with v1's, and the term v1 kept
+holds v1's funs, which the purge removed. §OA5's hand-edited upgrade had not
+called it. Every Geng application now stops through `geng_app:stop/1`, which
+erases the kept values of its own modules, so `restart_application`'s stop
+clears them before the purge and v2 computes its own.
+
+**A `main` in a release** (D434), `bench/otp-app/hello`, application `hello`:
+
+| how it ends | release | escript |
+|---|---|---|
+| completes after `setExitCode 4` | prints its arguments, exits 4 | the same |
+| `Beam.exitWithCode 5` | exits 5, nothing after it | the same |
+| the node stopped from outside inside a `bracket` | `acquired`, `released`, exits 0 | — |
+
+The third row is why `main` runs with the supervisor as its tree's parent,
+through `geng_rt:run_main/3`: `init:stop` shuts the supervisor down, the
+shutdown cancels the tree, and the release handler runs. `run_main/3` lets
+that cancellation through as the exit it is rather than reporting it as a
+crash, which is what a parent's shutdown would otherwise have been.
+
+**What moved in the gates.** `interop/platform-exit` recorded `dialyzer`'s
+"The created fun has no local return" for `exitWithCode`'s row, whose
+function never returned; inside a release it does now, after `init:stop`, and
+the warning is gone from the case's record. `beam.py` holds every build's
+application to D433 (`application_problem`: the `.app` names exactly the
+modules `ebin` holds, `src` and `src/ext` hold exactly their Erlang, `kernel`
+and `stdlib` first, `geng_app` with the right start, `rebar.config` there), the
+build outputs check's program and all 24 interop cases; the carried runtime is
+7 files, and prim-coverage's specs are 1,672, the one more being `geng_main`'s
+`run/2`.

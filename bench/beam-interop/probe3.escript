@@ -1,5 +1,5 @@
 #!/usr/bin/env escript
-%%! -pa app.ebin -pa .
+%%! -pa app.otp/ebin -pa .
 -mode(compile).
 main(_) ->
     io:format("classify: ~p ~p ~p~n", [('app@Counter':classify(1)), 'app@Counter':classify(0), 'app@Counter':classify(-4)]),

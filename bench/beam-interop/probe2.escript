@@ -1,5 +1,5 @@
 #!/usr/bin/env escript
-%%! -pa app.ebin -pa .
+%%! -pa app.otp/ebin -pa .
 -mode(compile).
 us(F, N) -> {T, _} = timer:tc(fun() -> loop(F, N) end), round(T / N * 1000) / 1000.
 loop(_, 0) -> ok;

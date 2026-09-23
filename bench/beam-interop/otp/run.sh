@@ -13,4 +13,4 @@ printf '[application]\ngeng = "0.6.0 <= v < 0.7.0"\nruntime = "beam"\ntarget = "
 cd "$work"
 node "$root/vendor/gren-lang/compiler/app" make Bench --output=lib > /dev/null
 erlc -o "$work" "$here/otp.erl"
-erl -noshell -pa lib.ebin -pa "$work" -s otp main
+erl -noshell -pa lib.otp/ebin -pa "$work" -s otp main

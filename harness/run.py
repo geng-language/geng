@@ -984,7 +984,7 @@ class GengBeam(GengHaskell):
     own front end imports (D382), so **a build is one process, and this target
     runs the command a person would**:
 
-        geng make Main --output=app    -> app, and app.ebin/ beside it
+        geng make Main --output=app    -> app, and app.otp/ beside it
 
     Inside it, `geng make` runs the binary with `GENG_STAGE_WRITE` set, links
     and emits the Core it left, writes out the runtime it carries, runs `erlc`

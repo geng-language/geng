@@ -40,7 +40,7 @@
 -export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
 
 %% `main`, and how a program ends (§E18.7).
--export([run_main/1, run_main/2, args/0, set_exit_code/1, setup_io/0]).
+-export([run_main/1, run_main/2, run_main/3, args/0, set_exit_code/1, setup_io/0]).
 
 %% A tree run from Erlang: a `gen_server` whose callback is Geng (§BM4), or a
 %% supervised `Task Never {}` (D368).
@@ -270,6 +270,8 @@ killed(Parent, From, KRef, Why) ->
         undefined -> ok;
         _ -> From ! {geng_killed, KRef}
     end,
+    %% Not a scheduler key, so `forget/0` leaves it for `run_main/3` to read.
+    put(geng_cancelled, true),
     exit(Why).
 
 sched_to_end(Parent) ->
@@ -778,7 +780,13 @@ run_main(Task) -> run_main(Task, []).
 %% than the scheduler's process's, since a `Task.parallel` child is another
 %% process of the same program, so they are `persistent_term`s: written once or
 %% a few times, and read from anywhere.
-run_main(Task, Args) ->
+run_main(Task, Args) -> run_main(Task, Args, undefined).
+
+%% D434 · `Parent` is the process whose exit cancels the tree, as `run/2`'s
+%% is: the application's supervisor when `main` runs in a release, so that its
+%% shutdown runs `main`'s release handlers; `undefined` in the escript, whose
+%% node is the program's.
+run_main(Task, Args, Parent) ->
     persistent_term:put({geng_rt, args}, Args),
     persistent_term:put({geng_rt, status}, 0),
     %% D376 · the process hosting a tree traps exits, so a foreign process an
@@ -787,10 +795,18 @@ run_main(Task, Args) ->
     process_flag(trap_exit, true),
     put(geng_owned, true),
     setup_io(),
-    try run(Task) of
+    try run(Task, Parent) of
         {ok, _} -> persistent_term:get({geng_rt, status});
         {error, E} -> crashed(E)
     catch
+        %% Cancelled by its parent, the supervisor of a release that is
+        %% stopping: the release handlers have run, and it ends as its parent
+        %% asked, which is no crash of the program's (D434).
+        exit:Why:Stack when Parent =/= undefined ->
+            case get(geng_cancelled) of
+                true -> exit(Why);
+                _ -> crashed({exit, Why, Stack})
+            end;
         Class:Reason:Stack -> crashed({Class, Reason, Stack})
     end.
 

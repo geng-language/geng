@@ -17,6 +17,12 @@ into an escript and a directory of modules (D384). It ends when that task
 completes, with the status set by [`setExitCode`](#setExitCode), or sooner
 with [`exit`](#exit) or [`exitWithCode`](#exitWithCode).
 
+**In an OTP release a program is an application** (geng-lang `m2-otp-app.md`
+D434): its `main` runs under the application's supervisor, and when it ends
+the node stops with `init:stop` and the status, which stops every application
+of the release in order first. The escript's node is the program's, and it
+halts.
+
 `Beam.Server` and `Beam.Worker` are the other side: Geng code that an Erlang
 program starts, as a `gen_server` or as a child of a supervisor (§EI16).
 
@@ -92,8 +98,11 @@ The task never completes. What the program has written to standard output and
 standard error is written through first, as it is when `main` completes, but
 nothing else still running is waited for.
 
-**This ends the Erlang node**, which for an escript is the program. A library
-that an Erlang program loads should not call it: the node is the host's.
+**This ends the Erlang node**, which for an escript is the program. In an OTP
+release it is the release's, and the node stops in order instead: every
+application's supervisors shut down, and then it exits with the status
+(geng-lang `m2-otp-app.md` D434). A library that an Erlang program loads should
+not call it: the node is the host's.
 -}
 exitWithCode : Int -> Task x a
 exitWithCode code =

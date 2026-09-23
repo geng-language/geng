@@ -12,5 +12,5 @@ build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 cp -r "$here/app" "$here/proto" "$build/"
 (cd "$build/app" && node "$repo/vendor/gren-lang/compiler/app" make Bench --output=lib >/dev/null)
-erlc -o "$build/app/lib.ebin" "$here/driver.erl"
-erl -noshell -pa "$build/app/lib.ebin" -s driver main -s init stop
+erlc -o "$build/app/lib.otp/ebin" "$here/driver.erl"
+erl -noshell -pa "$build/app/lib.otp/ebin" -s driver main -s init stop

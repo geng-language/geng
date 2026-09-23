@@ -1,5 +1,5 @@
 #!/usr/bin/env escript
-%%! -pa app.ebin
+%%! -pa app.otp/ebin
 -mode(compile).
 
 us(F, N) ->

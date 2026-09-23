@@ -2824,6 +2824,11 @@ stay.
 the reason the harness's driver empties its own: a module left from a different
 program is a module that compiles into this one.
 
+*Amended by D433, 2026-09-23 (`m2-otp-app.md` §OA8): the directory is
+`<output>.otp/`, an OTP application — `ebin/` with the `.beam` files and
+`<name>.app`, `src/` with the Erlang, each package's rows under `src/ext/`, and
+a `rebar.config` — still named after the output for this section's reason.*
+
 ### BM23.3 · The three refusals
 
 | what | what happens |

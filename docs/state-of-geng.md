@@ -551,7 +551,7 @@ codec and the Haskell one to C10's profile against each other.
 | extern language | `js` (built) | `erlang` (built) | `c` (accepted by the parser; no backend) | `js` (D77) | `java` (designed; refused today) |
 | what crosses an extern | JS's own types; records built by Geng functions (D192); nothing is checked (D200) | D367's shapes, **checked against the declared type** at every boundary (D401), with `Dict` and `Set` as Erlang maps both ways (D425, D428) | handles | host objects | designed as identity, except `null` |
 | stack exhaustion | `RangeError` | the process's own limit, which OTP grows | guard page and handler (D19) | exception handling | `StackOverflowError` |
-| what a program is | a `node` script, or a bundle | an `.ebin` directory of modules and an escript, or a library OTP calls into (D399) | an executable | a module | a jar |
+| what a program is | a `node` script, or a bundle | an OTP application directory, `<output>.otp/`, and an escript, or a library OTP calls into (D399, D433) | an executable | a module | a jar |
 
 What each platform gives up for portability:
 
@@ -826,7 +826,7 @@ M2's work, in the order it was built:
 | the shapes that cross | `ffi.md` F3, D367, D401 | a record is a map, a custom type a tagged tuple, an `Array` a tuple; what Erlang hands in is checked against the declared type |
 | fdlibm | `m2-fdlibm.md`, D391–D395 | nine transcendentals in Geng, bit-for-bit with StrictMath on all seven targets |
 | the `geng/beam` package | `m2-interop.md` §EI15–§EI17, §EI27.1, D406–D409, D429 | `Beam.Server`, `Beam.Worker`, `Beam.Process`: OTP callbacks, pids, monitors (into a `Source` or, D429, as a message to a server), names, timers |
-| a library build | §EI13, D399, D400 | a build with no `main` is an `.ebin` OTP calls into, its roots the named modules' exposed values |
+| a library build | §EI13, D399, D400 | a build with no `main` is an OTP application Erlang calls into, its roots the named modules' exposed values |
 | calling out | §EI23.6, D416, D422 | `Beam.Client.call`, `callWithin` and `cast`, with the reply checked at the caller's type |
 | the boundary's classes | §EI23, §EI25, D419–D428 | `Inbound` and `Outbound`, supplied at every type, so nothing crosses unchecked or in Geng's own representation |
 
@@ -886,7 +886,7 @@ on the wrong branch silently builds the wrong thing.
 
 | command | what it is |
 |---|---|
-| `geng make` | Geng compilation: Core, three passes, then JS, or Erlang compiled by `erlc` into an `.ebin` and an escript |
+| `geng make` | Geng compilation: Core, three passes, then JS, or Erlang compiled by `erlc` into an OTP application (`<output>.otp/`, D433) and an escript |
 | `geng run` | make and run: `node` for the js target, the escript for beam |
 | `geng fmt [--check]` | canonical and zero-option (D62); keeps the author's flat-or-expanded choice |
 | `geng protobuf` | reads proto3 and generates one Geng module per file |

@@ -13,4 +13,4 @@ printf '[application]\ngeng = "0.6.0 <= v < 0.7.0"\nruntime = "beam"\ntarget = "
 cd "$work"
 node "$root/vendor/gren-lang/compiler/app" make Library Boundary --output=lib > /dev/null
 erlc -o "$work" "$here/f3.erl"
-erl -noshell -pa lib.ebin -pa "$work" -s f3 main
+erl -noshell -pa lib.otp/ebin -pa "$work" -s f3 main

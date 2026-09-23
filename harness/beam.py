@@ -230,9 +230,9 @@ def carried() -> list[Path]:
     return runtime + BUILD_TOOLS
 
 
-# The build's own two Erlang programs, carried beside the runtime and run with
+# The build's own three Erlang programs, carried beside the runtime and run with
 # `escript`, never loaded into a program.
-BUILD_TOOLS = [BUILD / "geng_escript.erl", BUILD / "geng_check.erl"]
+BUILD_TOOLS = [BUILD / "geng_escript.erl", BUILD / "geng_check.erl", BUILD / "geng_appfile.erl"]
 
 
 def literal(text: str) -> str:
@@ -272,9 +272,9 @@ def geng_name(path: Path) -> str:
 def embedded() -> str:
     """The text `Geng.Beam.Runtime` must have for the Erlang beside it."""
     files = carried()
-    writer, checker = BUILD_TOOLS
+    writer, checker, app_writer = BUILD_TOOLS
     lines = [
-        "module Geng.Beam.Runtime exposing (escriptWriter, externChecker, sources)",
+        "module Geng.Beam.Runtime exposing (appWriter, escriptWriter, externChecker, sources)",
         "",
         "{-| The Erlang a BEAM build needs that no program emits.",
         "",
@@ -289,7 +289,7 @@ def embedded() -> str:
         "`src/Ext/*.erl`: an extern's implementation belongs to the package that declares",
         "it, where `ffi.md` F1 puts it, and a build finds it at that package's own path.",
         "",
-        "@docs sources, escriptWriter, externChecker",
+        "@docs sources, escriptWriter, externChecker, appWriter",
         "",
         "-}",
         "",
@@ -322,6 +322,15 @@ def embedded() -> str:
         "externChecker : { name : String, text : String }",
         "externChecker =",
         f'    {{ name = "{checker.name}", text = {geng_name(checker)} }}',
+        "",
+        "",
+        "{-| What writes a build's OTP application resource file, `<name>.app`, once",
+        "`erlc` has written the modules, with the applications they call computed",
+        "from their imports (D433). A build writes it out and runs `escript` over it.",
+        "-}",
+        "appWriter : { name : String, text : String }",
+        "appWriter =",
+        f'    {{ name = "{app_writer.name}", text = {geng_name(app_writer)} }}',
     ]
     for path in files:
         lines += [
@@ -779,7 +788,7 @@ def run_build_outputs(verbose: bool) -> int:
 
     So this builds one program with **`geng make`**, the way a person would,
     and runs it three ways: the escript from a directory holding nothing but
-    itself, `erl -pa` over the `<output>.ebin` the same build left, and
+    itself, `erl -pa` over the `<output>.otp/ebin` the same build left, and
     **`geng run`**, which builds the same program again into `.gren/` and runs
     the escript it wrote. Same bytes, same status, all three.
     `accept/prim-coverage`, the largest program the corpus has.
@@ -817,9 +826,14 @@ def run_build_outputs(verbose: bool) -> int:
         return 1
 
     escript = ws.dir / "prim-coverage"
-    ebin = ws.dir / "prim-coverage.ebin"
+    otp = ws.dir / "prim-coverage.otp"
+    ebin = otp / "ebin"
     if not escript.exists() or not ebin.is_dir():
         print("FAIL the build outputs: a build left one of the two artifacts out")
+        return 1
+    problem = application_problem(otp, "prim_coverage", "main")
+    if problem:
+        print(f"FAIL the build outputs: {problem}")
         return 1
 
     # A directory holding nothing but the escript, which is the claim that
@@ -881,17 +895,52 @@ def run_build_outputs(verbose: bool) -> int:
         f"{modules} modules, a {size // 1024} KB escript that runs with "
         f"nothing on the code path"
     )
-    return refused_keeps_last(ws, case, ebin, escript)
+    return refused_keeps_last(ws, case, otp, escript)
 
 
-def refused_keeps_last(ws, case, ebin: Path, escript: Path) -> int:
+def application_problem(otp: Path, name: str, start: str) -> str | None:
+    """D433 · what is wrong with the OTP application a build left in `otp`, or
+    None: its `ebin/<name>.app` names every module `ebin` holds and nothing
+    else, the applications it needs begin with `kernel` and `stdlib`, it
+    starts through `geng_app` with `start` (D434); `src/` holds every module's
+    Erlang, the rows' under `src/ext`; and `rebar.config` is there, so that
+    `rebar3` and `mix` take the directory as it is (`m2-otp-app.md` §OA8).
+    """
+    app = otp / "ebin" / f"{name}.app"
+    if not app.exists():
+        return f"it wrote no ebin/{name}.app"
+    want = "library" if start == "library" else "{main,geng_main}"
+    probe = subprocess.run(
+        [tool("erl"), "-noshell", "-eval",
+         f'{{ok, [{{application, {name}, K}}]}} = file:consult("{app}"), '
+         f'M = lists:sort([list_to_atom(filename:basename(F, ".beam")) || F <- filelib:wildcard("{otp}/ebin/*.beam")]), '
+         f'S = lists:sort([list_to_atom(filename:basename(F, ".erl")) || F <- filelib:wildcard("{otp}/src/*.erl") ++ filelib:wildcard("{otp}/src/ext/*.erl")]), '
+         'io:format("~p~n", [{lists:sort(proplists:get_value(modules, K)) =:= M, S =:= M, '
+         'lists:prefix([kernel, stdlib], proplists:get_value(applications, K)), '
+         'proplists:get_value(mod, K), proplists:get_value(env, K)}]), halt().'],
+        capture_output=True, text=True, timeout=120,
+    )
+    got = probe.stdout.strip()
+    expect = f"{{true,true,true,{{geng_app,[]}},[{{geng_start,{want}}}]}}"
+    if got != expect:
+        return f"its {name}.app is not what D433 says: {got or probe.stderr.strip()} where {expect} is right"
+    if not (otp / "rebar.config").exists():
+        return "it wrote no rebar.config"
+    return None
+
+
+def refused_keeps_last(ws, case, otp: Path, escript: Path) -> int:
     """A build the compiler refuses leaves the last good one as it was
     (`m2-interop.md` §EI18): every module and the escript byte for byte, and
     no `geng-build/` scratch. Before §EI18 the modules were cleared before the
     compiler ran, so a type error cost the program a person already had.
     """
     def snapshot() -> dict[str, bytes]:
-        files = {p.name: p.read_bytes() for p in ebin.iterdir() if p.is_file()}
+        files = {
+            str(p.relative_to(otp)): p.read_bytes()
+            for p in otp.rglob("*")
+            if p.is_file() and "geng-build" not in p.relative_to(otp).parts
+        }
         files["<escript>"] = escript.read_bytes()
         return files
 
@@ -907,7 +956,7 @@ def refused_keeps_last(ws, case, ebin: Path, escript: Path) -> int:
         print("FAIL a refused build: geng make accepted a String where an Int is declared")
         return 1
     problems = []
-    if (ebin / "geng-build").exists():
+    if (otp / "geng-build").exists():
         problems.append("its geng-build/ scratch was left behind")
     after = snapshot()
     if after != before:
@@ -930,7 +979,7 @@ INTEROP = REPO / "corpus" / "interop"
 
 def run_interop(verbose: bool) -> int:
     """Every `corpus/interop/` case: `geng make <modules> --output=lib`, then
-    `driver:main/0` over `lib.ebin`, held to `expected.txt`.
+    `driver:main/0` over `lib.otp/ebin`, held to `expected.txt`.
 
     A `run.py` case is a program, and what a library build makes is not one:
     its roots are the named modules' exposed values, so the only way to see
@@ -1002,7 +1051,7 @@ def interop_one(ws, case) -> str | None:
             shutil.rmtree(path)
         elif path.exists():
             path.unlink()
-    shutil.rmtree(ws.dir / "lib.ebin", ignore_errors=True)
+    shutil.rmtree(ws.dir / "lib.otp", ignore_errors=True)
     run_env = dict(os.environ)
     if "libraries" in case.meta:
         problem = interop_libraries(ws, case)
@@ -1015,13 +1064,17 @@ def interop_one(ws, case) -> str | None:
     if built.returncode != 0:
         return "geng make refused it:\n" + harness.normalize(built.stderr + built.stdout)
 
-    ebin = ws.dir / "lib.ebin"
+    otp = ws.dir / "lib.otp"
+    ebin = otp / "ebin"
     escript = ws.dir / "lib"
     has_main = (case.path / "main.txt").exists()
     if (ebin / "geng_main.beam").exists() != has_main:
         return f"geng_main.beam is {'missing' if has_main else 'there'}, and the case {'has' if has_main else 'has no'} main.txt"
     if escript.exists() != has_main:
         return f"the escript is {'missing' if has_main else 'there'}, and the case {'has' if has_main else 'has no'} main.txt"
+    problem = application_problem(otp, "lib", "main" if has_main else "library")
+    if problem:
+        return problem
 
     if (case.path / "driver.erl").exists():
         driver = ws.dir / "driver"
@@ -1054,7 +1107,7 @@ def interop_one(ws, case) -> str | None:
         # specializer has run, and through the holes it was handed where it has
         # not (`m2-interop.md` §EI23), so a case that asks is built again with
         # the passes off and held to the same output.
-        shutil.rmtree(ebin, ignore_errors=True)
+        shutil.rmtree(otp, ignore_errors=True)
         rebuilt = ws.sh(ws.target.gren() + ["make", *modules, "--output=lib"], 900, {"GENG_CORE_PASSES": "none"})
         if rebuilt.returncode != 0:
             return "geng make refused it with GENG_CORE_PASSES=none:\n" + harness.normalize(rebuilt.stderr + rebuilt.stdout)
@@ -1116,7 +1169,7 @@ def interop_one(ws, case) -> str | None:
         found = sorted(
             re.sub(r"^\S+:\d+:\d+: ", "", w)
             for w in dialyze(
-                sorted(ebin.glob("*.erl"))
+                sorted((otp / "src").glob("*.erl"))
                 + sorted(CORE_EXT.glob("*.erl"))
                 + sorted((harness.BEAM_PLATFORM / "src" / "Ext").glob("*.erl"))
                 + externs
@@ -1209,7 +1262,7 @@ def run_dialyzer(verbose: bool) -> int:
 
     It reads the program `run_build_outputs` just built with `geng make`,
     because that is the Erlang a user gets: the emitted modules and the
-    runtime beside them in `<output>.ebin`. The `src/Ext/*.erl` a package
+    runtime beside them in `<output>.otp/src`. The `src/Ext/*.erl` a package
     carries are the third piece and live at that package's own root (F1), so
     they are named here -- without them every extern is an unknown function
     and `dialyzer` says so instead of checking anything.
@@ -1219,9 +1272,9 @@ def run_dialyzer(verbose: bool) -> int:
         print(f"skip dialyzer: {missing}")
         return 0
 
-    ebin = WORK / "outputs" / "w0" / "prim-coverage.ebin"
-    if not ebin.is_dir():
-        print("FAIL dialyzer: the build outputs check left no prim-coverage.ebin to read")
+    src = WORK / "outputs" / "w0" / "prim-coverage.otp" / "src"
+    if not src.is_dir():
+        print("FAIL dialyzer: the build outputs check left no prim-coverage.otp to read")
         return 1
 
     why = plt()
@@ -1230,7 +1283,7 @@ def run_dialyzer(verbose: bool) -> int:
         sys.stdout.write(why)
         return 1
 
-    sources = [ebin, CORE_EXT]
+    sources = [src, CORE_EXT]
     base = dialyze(sources, [], 900)
     with_specs = dialyze(sources, ["-Wmissing_return"], 900)
 
@@ -1259,7 +1312,7 @@ def run_dialyzer(verbose: bool) -> int:
         return 1
 
     specs = sum(
-        path.read_text().count("\n-spec ") for path in ebin.glob("*.erl")
+        path.read_text().count("\n-spec ") for path in src.glob("*.erl")
     )
     print(
         f"ok   dialyzer holds prim-coverage to its Core types: {specs} specs, "
