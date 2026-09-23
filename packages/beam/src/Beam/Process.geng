@@ -46,6 +46,14 @@ server is how Geng receives from Erlang. A monitor delivers into a
 [`Source`](Source), or, for a server, as a message to `handleInfo`
 ([`monitorMessage`](#monitorMessage)).
 
+**There is no link** (D431). To learn that a process has ended, monitor it:
+[`monitorMessage`](#monitorMessage) in a server, [`monitor`](#monitor) and a
+`Source` elsewhere. To have a process end with the Geng code that uses it, the
+`erlang` row that starts it links it, in Erlang, where the process is visible.
+A link from Geng would belong to whichever Erlang process runs the task, which
+in a `Task.parallel` child is the child's, gone when the child ends; and
+outside a server a linked process's crash ends the whole tree (D376).
+
 This is sending to a foreign process, which the BEAM has and JavaScript does
 not. It is not `concurrency-native.md`'s Geng-to-Geng channel, which is still
 an open question (D370): a Geng server a message reaches checks it as it

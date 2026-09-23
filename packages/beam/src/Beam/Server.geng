@@ -65,6 +65,30 @@ is already how a `Task Never` says so.
 A module that exposes `init` answering `Init` is rooted by every `beam` build
 that reaches it, named or not, so OTP finds its callbacks (D414).
 
+**One callback at a time.** A call is answered when its callback's task
+completes, and the server runs no other callback meanwhile, so a slow call
+holds every caller behind it, a cheap one included: five callers of a call
+that waits 100 ms are answered 100 ms apart. There is no deferred reply
+(`gen_server:reply/2`) on purpose for now (D431): replying later only helps
+when the work runs somewhere else, and a callback cannot start a process
+(D368). Work that can be batched runs at once inside one callback with
+`Task.parallel`; work that cannot belongs outside the server, in the caller or
+in a process a supervisor started, with the server keeping only the state.
+
+**When a server stops**, by a callback's `Stop`, a crash, or its supervisor,
+there is no `terminate` callback (D431), and what its state held goes as
+follows. A `Source` ends with the server, open or not, and a `Time.every`
+timer delivering into one stops (D430). A monitor, a timer from
+`Beam.Process.sendAfter` and a registered name are the process's and end with
+it. A callback's `Task.bracket` releases run if its supervisor stops the server
+in the middle of one, but the state is not a `bracket`'s and nothing is
+released for it. **A
+process an `erlang` row started for the server is not ended**: the row links
+it, in Erlang, so that it ends when the server crashes or is shut down. A
+link does not end it when the server stops normally, by `Stop`, since a normal
+exit does not take a linked process that does not trap exits; a row whose
+process must end then too has it monitor the server instead.
+
 ## Callbacks
 
 @docs Init, init, initOrStop, Call, call, callOrStop, Cast, cast, castOrStop

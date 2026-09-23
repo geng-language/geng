@@ -3171,3 +3171,78 @@ Four questions, each with the probe that answers it:
 the case holding only what load cannot move, `beam` passes alone, **24
 interop cases**, the link at 138 of 138. `fmt-fuzz` left out, since no syntax
 moved; `geng fmt --check` holds `Beam/Process.geng`.
+
+---
+
+## EI28 · Gilbert's answers to §EI27.5: D430 built, D431 holds the rest — 2026-09-23
+
+Question 1 taken, and built the same day; questions 2, 3 and 4 held, with the
+documentation made good where each author reads it.
+
+### EI28.1 · D430: a source lasts as long as the tree that made it
+
+**D430 · A `Source` belongs to its tree's root — the Erlang process running
+the outermost tree — and ends when that process does, open or not; `emit` into
+an ended source answers `closed`, and `Time.every`'s ticker stops there.** The
+root is a server, `main`'s process, a worker's, or the Erlang process that
+called a library root. A `Task.parallel` child is handed its parent's root at
+spawn (`geng_root` in its dictionary), because a child may make a source and
+answer it to its parent; the creator, which is what a source watched before,
+would end it with the child.
+
+It is safe because every Geng reader of a source is in its root's tree, and
+every process of the tree ends with the root (D376): nothing is left that
+could read it. The one reader outside is a source handed on in a message,
+which Inbound believes (§EI23) and nothing promises (D370); it is answered as
+a closed, drained source is, `[]`, rather than left waiting on a process that
+is gone. Built in `geng_rt.erl`:
+
+- `root/0`, and `remote/1` putting the parent's root in the child;
+- `source_new/0` monitoring the root, and the source loop ending on its
+  `'DOWN'`, answering a parked reader `[]`, where before it stayed alive while
+  open;
+- `emit/2` answering `closed` for a source that has ended, and `ok` otherwise,
+  so F4's handle tells an implementation when to stop. A source is on its
+  root's node, so an emitter on another node is answered `ok`;
+- `source_next/1` answering `[]` at once for an ended source;
+- **a parked read's cancel watching the source.** The handshake that D377
+  gave the cancel waits for the source to say whether it answered, and a
+  `Task.parallel` child reading its root's source is cancelled because its
+  root died, by which time the source has ended and says nothing. Found by
+  reading the handshake before the rule existed, and held by a row.
+
+`core`'s `geng_core_time:tick/3` ends when `emit` answers `closed`. `Source`'s
+and `Time.every`'s documentation say how long each lasts, and `ffi.md` F4's
+rules for a source gain the rule and `emit`'s answer.
+
+**What holds it.** `geng_rt_rules` gains five rows (46 held): an open source
+outlives the task that made it and ends with its root; a source a parallel
+child made ends with the root and not the child; an ended source answers
+`closed` to `emit` and `[]` to `next`; a reader outside the tree parked when
+the root ends is answered `[]`; and a parallel child parked on its root's
+source ends when the root is killed. `geng_core_ext_rules` gains one (14 held):
+the ticker ends when `emit` answers `closed`. `corpus/interop/probe-server-stop`
+is rewritten to what D430 made of it: after each of the three stops, of the
+four processes the server's start made, **only the row's helper is alive**,
+where the source and the ticker were too.
+
+### EI28.2 · D431: `terminate`, a deferred reply and a link are held
+
+**D431 · `geng_server` has no `terminate` and no deferred reply, and
+`Beam.Process` has no `link`, until a program asks; each is documented where
+its author looks for it.** §EI27's probes are the measurement each waits on:
+
+| held | why, from the probe | written down in |
+|---|---|---|
+| `terminate` | since D430 what a stopped server leaves is only a process an `erlang` row started, and the row links it | `Beam.Server`: what goes and what stays when a server stops; `ffi.md` F4, "A process a row starts" |
+| a deferred reply | replying later helps only when the work runs elsewhere, and a callback cannot start a process (D368); a slow call holds every caller behind it | `Beam.Server`: one callback at a time, and where slow work goes |
+| `link` | a link from Geng binds to the process running the task, which a `Task.parallel` child's is; D429 gives a server the notification, and the row links what it starts | `Beam.Process`: there is no link, and what to use instead; `ffi.md` F4 |
+
+`probe-slow-call` and `probe-link` stay as they are: each is what its item
+would change, and a case is rewritten when a decision does.
+
+**The gates.** Ten of ten at the first run, in 2,640 s: `run` unchanged at
+1,440 pass, 35 diverge and 173 skip, no golden moved, and `beam` with the
+rules at 46 and 14 rows, 24 interop cases and the link at 138 of 138.
+`fmt-fuzz` left out, since no syntax moved; `geng fmt --check` holds
+`Beam/Server.geng` and `Beam/Process.geng`.

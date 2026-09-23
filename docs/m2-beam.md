@@ -4076,9 +4076,9 @@ exposed values (D399, `m2-interop.md` §EI13).
 |---|---|---|
 | the carried runtime against the Erlang beside it | **5 files** | §BM24.1, D389 |
 | `erlc +warnings_as_errors` over hand-written Erlang | **13 modules**, no warnings — the runtime's six and `core`'s seven `src/Ext` | §BM19.1, §BM19.2 |
-| §E18's rules, rule by rule | **41 rows** | §BM19.1 |
+| §E18's rules, rule by rule | **46 rows** (five added for D430, `m2-interop.md` §EI28) | §BM19.1 |
 | the primitive table's edges | **237 rows** | §BM19.5–§BM19.10 |
-| D387's calling convention over `core`'s rows | **13 rows** | §BM19.2 |
+| D387's calling convention over `core`'s rows | **14 rows** (one added for D430) | §BM19.2 |
 | the differential against the JavaScript the other backend emits | **38,349 rows over 145 primitives, 0 disagreed** | §BM19.5 |
 | the prim table, each name at the code the compiler gave it | **168 names** | §BM19.4 |
 | the Geng linker against the compiler's own | **138 of 138 programs** | §BM19.3 |

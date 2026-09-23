@@ -5,8 +5,12 @@
 %% Starts `Holder` three times under a supervisor and stops it each way a
 %% server stops: its supervisor's shutdown, a callback's `Stop`, and a crash
 %% on a request no Geng value can be. After each, it prints which of the
-%% processes the server's start made are still alive, by what they run, and
-%% whether the ticker is still delivering into the source nobody reads.
+%% processes the server's start made are still alive, by what they run.
+%%
+%% Before D430 the source and the ticker were alive after every stop, the
+%% ticker filling a queue nobody could read (m2-interop.md §EI27.2). They end
+%% with the server now, and what is left is the process the erlang row
+%% started, which nothing of Geng's owns: that row's to link.
 main() ->
     register(observer, self()),
     ok = logger:remove_handler(default),
@@ -38,10 +42,8 @@ stop_way(Sup, Name, Stop) ->
     timer:sleep(50),
     Left = [P || P <- Made, is_process_alive(P)],
     Kinds = lists:sort([kind(P, Helper) || P <- Left]),
-    Ticking = ticking(Left),
-    io:format("~s: the server exits ~0kp; of the ~B processes its start made, alive after: ~0kp; "
-              "the ticker still delivering: ~s~n",
-              [Name, reason(Why), length(Made), Kinds, Ticking]),
+    io:format("~s: the server exits ~0kp; of the ~B processes its start made, alive after: ~0kp~n",
+              [Name, reason(Why), length(Made), Kinds]),
     [exit(P, kill) || P <- Left],
     _ = supervisor:delete_child(Sup, holder),
     ok.
@@ -63,19 +65,6 @@ by_function(P) ->
         {current_function, {geng_core_time, _, _}} -> ticker;
         {current_function, {erlang, hibernate, _}} -> source;
         Other -> Other
-    end.
-
-%% The source's reductions grow while the ticker still emits into it.
-ticking(Left) ->
-    Sources = [P || P <- Left, by_function(P) =:= source],
-    case Sources of
-        [] -> "no source left";
-        [S | _] ->
-            {reductions, R1} = process_info(S, reductions),
-            timer:sleep(100),
-            {reductions, R2} = process_info(S, reductions),
-            {message_queue_len, _} = process_info(S, message_queue_len),
-            atom_to_list(R2 > R1)
     end.
 
 reason({Reason, _Stack}) when is_tuple(Reason) -> element(1, Reason);

@@ -527,6 +527,16 @@ Rules:
   scope's cancellation running the bracket.
 - **Closed is a value.** `next` after `close` returns `Nothing`, never a crash;
   `close` twice is a no-op.
+- **A source lasts as long as the tree that made it** (D430, `m2-interop.md`
+  §EI28). On the BEAM that is the Erlang process running the outermost tree —
+  a server, `main`'s, a worker's, or the Erlang caller of a library root, and a
+  `Task.parallel` child is handed its parent's — and the source ends with it,
+  open or not. Every Geng reader of it has ended too. An implementation's
+  `emit` into an ended source is dropped and answers `closed` where it answers
+  `ok` otherwise, so an implementation that emits for as long as it is let —
+  `Time.every`'s ticker — stops there instead of filling a queue nobody can
+  read, which is what a server keeping a timer in its state did before
+  (§EI27.2). On JavaScript a program is one tree, and `emit` answers nothing.
 - **This is not a fifth effect.** `Source.new` allocates and `next` blocks, but
   neither reaches outside the process; they are scheduler primitives, and they
   join `Task.andThen` in `core.md` C13's `task_*` group. Every runtime that
@@ -545,6 +555,26 @@ leave, because the browser and node packages rebuild TEA on it. That is
 `concurrency-native.md` §N6. `Scheduler.js` already had the mailbox and the
 `RECEIVE` node (it is backend-emitted helpers since D246), so the M1b cost is the two runtime functions and the extern
 argument convention, not a scheduler.
+
+### A process a row starts — **DECIDED (D431)**, BEAM
+
+An `erlang` row may start a process: a port's owner, a connection, a helper a
+`Beam.Server` keeps a handle to. Nothing of Geng's owns that process, so **the
+row links it**, in Erlang, where the process is visible — `spawn_link`, or
+`link/1` from the row's start function, which runs in the process hosting the
+tree (D387). Then it ends when that process crashes or is shut down, as an
+Erlang author would arrange. Two things the row author should know, both
+measured by `corpus/interop/probe-link` (`m2-interop.md` §EI27.4):
+
+- A normal exit does not take a linked process that does not trap exits, so a
+  server that stops with `Stop` leaves it running. A process that must end then
+  too monitors the process it serves instead.
+- The process hosting the tree is the one running the task, which in a
+  `Task.parallel` child is the child's, and it ends when the child does.
+
+Geng itself has no `link` and no `terminate`, and a `Beam.Server` has no
+deferred reply; each is held until a program asks (D431), and what a server's
+state holds when it stops is in `Beam.Server`'s documentation.
 
 ## F5 · The embedding ABI — **DECIDED**
 

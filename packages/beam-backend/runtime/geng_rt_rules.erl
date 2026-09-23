@@ -415,6 +415,83 @@ parallel_rows() ->
              length([P || P <- P2, is_process_alive(P)])}
         end).
 
+%% ---- D430 · a source ends with its tree's root --------------------------------
+
+%% A process of its own that runs `Task` as a tree's root, hands the test what
+%% it answered, and then waits to be told to end.
+root_answering(Task) ->
+    Self = self(),
+    Root = spawn(fun() ->
+        {ok, V} = run(Task),
+        Self ! {answered, self(), V},
+        receive finish -> ok end
+    end),
+    receive {answered, Root, V} -> {Root, V} after 5000 -> error(no_answer) end.
+
+finish(Root) ->
+    M = monitor(process, Root),
+    Root ! finish,
+    receive {'DOWN', M, process, _, _} -> ok end.
+
+source_alive({geng_source, Pid}) ->
+    timer:sleep(20),
+    is_process_alive(Pid).
+
+lifetime_rows() ->
+    row("an open source outlives the task that made it, and ends with its root",
+        {true, false},
+        fun() ->
+            {Root, S} = root_answering(geng_rt:source_new()),
+            Before = source_alive(S),
+            finish(Root),
+            {Before, source_alive(S)}
+        end),
+
+    row("a source made in a parallel child ends with the root, not the child",
+        {true, false},
+        fun() ->
+            {Root, [S]} = root_answering(geng_rt:parallel([geng_rt:source_new()])),
+            Before = source_alive(S),
+            finish(Root),
+            {Before, source_alive(S)}
+        end),
+
+    row("an ended source: emit answers closed, next answers []",
+        {closed, {ok, []}},
+        fun() ->
+            {Root, S} = root_answering(geng_rt:source_new()),
+            finish(Root),
+            _ = source_alive(S),
+            {geng_rt:emit(S, x), run(geng_rt:source_next(S))}
+        end),
+
+    row("a reader outside the tree, parked when the root ends, is answered []",
+        {ok, []},
+        fun() ->
+            {Root, S} = root_answering(geng_rt:source_new()),
+            erlang:send_after(30, Root, finish),
+            run(geng_rt:source_next(S))
+        end),
+
+    %% The cancel of a parked read is a handshake with the source. A
+    %% `Task.parallel` child reading its root's source is cancelled because the
+    %% root died, by which time the source has ended too and answers nothing.
+    row("a parallel child parked on its root's source ends when the root is killed",
+        false,
+        fun() ->
+            Self = self(),
+            Spy = geng_rt:binding(fun(A) -> Self ! {child, self()}, A(task_succeed(ok)), none end),
+            Root = spawn(fun() ->
+                run(task_and_then(fun(S) -> geng_rt:parallel([then(Spy, geng_rt:source_next(S))]) end,
+                                  geng_rt:source_new()))
+            end),
+            Child = receive {child, C} -> C after 5000 -> error(no_child) end,
+            timer:sleep(20),
+            exit(Root, kill),
+            timer:sleep(200),
+            is_process_alive(Child)
+        end).
+
 %% ---- D283 · task_spawn and task_kill ------------------------------------------
 
 process_rows() ->
@@ -797,6 +874,7 @@ main() ->
     start(),
     process_flag(trap_exit, true),
     source_rows(),
+    lifetime_rows(),
     scope_rows(),
     parallel_rows(),
     process_rows(),

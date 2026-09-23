@@ -563,9 +563,11 @@ parallel(Tasks) -> scope([remote(T) || T <- Tasks], all).
 remote(T) ->
     {binding, fun(Answer) ->
         Owner = self(),
+        Root = root(),
         Pid = spawn_link(fun() ->
             process_flag(trap_exit, true),
             put(geng_owned, true),
+            put(geng_root, Root),
             Answer(case run(T, Owner) of
                        {ok, V} -> {succeed, V};
                        {error, E} -> {fail, E}
@@ -592,12 +594,22 @@ call_blocking(Fun) ->
 %% Erlang process of its own — a `make_ref()` cannot be sent to, and an alias
 %% delivers only to its creator, while a `race` child reading its parent's
 %% source is an idiom in the corpus (§BM5).
+%%
+%% D430 · A source belongs to its tree's root, the Erlang process running the
+%% outermost tree -- a server, `main`'s process, a worker's, or the Erlang
+%% process that called a library root -- and ends when it does, open or not.
+%% Every Geng reader of it is in that tree, and every process of the tree ends
+%% with the root (D376), so nothing is left that could read it; before D430 an
+%% open source watched only its creator and outlived it, and whatever still
+%% emitted into it filled a queue nobody could read (m2-interop.md §EI27.2).
+%% The root and not the creator, because a `Task.parallel` child may make a
+%% source and answer it to its parent.
 %% ---------------------------------------------------------------------------
 
 source_new() ->
     {binding, fun(Answer) ->
-        Creator = self(),
-        Pid = spawn(fun() -> monitor(process, Creator), source_loop_entry() end),
+        Root = root(),
+        Pid = spawn(fun() -> monitor(process, Root), source_loop_entry() end),
         Answer({succeed, {geng_source, Pid}}),
         none
     end}.
@@ -606,16 +618,37 @@ source_new() ->
 %% a `Maybe`, so that nothing here names a Geng constructor (D254).
 source_next({geng_source, Pid}) ->
     {binding, fun(Answer) ->
-        Ref = make_ref(),
-        Pid ! {next, Ref, Answer},
-        %% Cancelling a parked read is a handshake: the source may already have
-        %% answered this reader, whose kill would take the event with it, so
-        %% the source says which it was and puts a taken event back first.
-        fun() ->
-            Pid ! {unpark, Ref, self()},
-            receive {unparked, Ref} -> ok end
-        end
+        next_from(Pid, Answer)
     end}.
+
+%% D430 · A source that has ended answers as a closed and drained one does. Only
+%% a reader outside the root's tree can ask one, since the tree ended with it: a
+%% source handed on in a message, which nothing promises (D370).
+next_from(Pid, Answer) ->
+    case ended(Pid) of
+        true ->
+            Answer({succeed, []}),
+            none;
+        false ->
+            next_parked(Pid, Answer)
+    end.
+
+next_parked(Pid, Answer) ->
+    Ref = make_ref(),
+    Pid ! {next, Ref, Answer},
+    %% Cancelling a parked read is a handshake: the source may already have
+    %% answered this reader, whose kill would take the event with it, so the
+    %% source says which it was and puts a taken event back first. A source
+    %% that has ended says nothing, which is the cancel of a `Task.parallel`
+    %% child whose root has just died (D430), so the wait watches it too.
+    fun() ->
+        M = monitor(process, Pid),
+        Pid ! {unpark, Ref, self()},
+        receive
+            {unparked, Ref} -> demonitor(M, [flush]), ok;
+            {'DOWN', M, process, _, _} -> ok
+        end
+    end.
 
 source_close({geng_source, Pid}) ->
     {binding, fun(Answer) -> Pid ! close, Answer({succeed, #{}}), none end}.
@@ -636,7 +669,27 @@ source_handle({geng_source, Pid} = S, Check) ->
 
 %% Emitting into a closed source is a no-op rather than an error: an event that
 %% arrives while a program is shutting down is the ordinary case.
-emit({geng_source, Pid}, V) -> Pid ! {emit, V}, ok.
+%%
+%% D430 · Emitting into a source that has ended answers `closed`, and one that
+%% is there answers `ok`, so an implementation that emits for as long as it is
+%% let (`Time.every`'s ticker) knows when to stop. A source is on its root's
+%% node, so an emitter on another node is always answered `ok`.
+emit({geng_source, Pid}, V) ->
+    case ended(Pid) of
+        true -> closed;
+        false -> Pid ! {emit, V}, ok
+    end.
+
+ended(Pid) when node(Pid) =:= node() -> not is_process_alive(Pid);
+ended(_) -> false.
+
+%% D430 · The Erlang process running the outermost tree: this one, unless this
+%% is a `Task.parallel` child, which is handed its parent's.
+root() ->
+    case get(geng_root) of
+        undefined -> self();
+        Root -> Root
+    end.
 
 source_loop_entry() -> source_loop(queue:new(), none, false, none).
 
@@ -691,13 +744,13 @@ source_loop(Q, Parked, Closed, Last) ->
                 none -> ok
             end,
             source_loop(Q, none, true, Last);
-        %% The creator is gone. A closed source it made has nothing left to
-        %% say; an open one may still be read by a fiber the creator handed it
-        %% to, and it stays until it is closed.
-        {'DOWN', _, process, _, _} when Closed ->
-            ok;
+        %% The root is gone, and every reader in its tree with it (D430). A
+        %% reader parked from outside the tree is told the source is closed.
         {'DOWN', _, process, _, _} ->
-            source_loop(Q, Parked, Closed, Last)
+            case Parked of
+                {_, Answer} -> Answer({succeed, []});
+                none -> ok
+            end
     end.
 
 %% ---------------------------------------------------------------------------

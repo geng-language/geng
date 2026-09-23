@@ -4963,8 +4963,11 @@ and the examples. Added 2026-09-13.
       `terminate` would cover every stop but `kill`, but only for what an
       author remembers to close, and what a stopped server leaks today is
       mostly the runtime's (the entry below). Both are §EI27.5's questions
-      for Gilbert, leaning hold.*
-- [ ] **The runtime's processes outlive the process that made them**
+      for Gilbert, leaning hold.* *Held by Gilbert 2026-09-23 as **D431**
+      (§EI28.2), and documented where a server's author reads it:
+      `Beam.Server` says a server runs one callback at a time and where slow
+      work goes, and what goes and what stays when a server stops.*
+- [x] **The runtime's processes outlive the process that made them**
       (`m2-interop.md` §EI27.2, found by `probe-server-stop` 2026-09-23). A
       `Time.every` ticker is a bare `spawn`, linked to and watching nothing,
       and an open `Source` stays alive when its creator ends, so a server
@@ -4975,7 +4978,12 @@ and the examples. Added 2026-09-13.
       with its host, as `monitor`'s watcher already does, and a `Source` ends
       with the tree it belongs to, which needs the tree's root handed to a
       `Task.parallel` child, since a child may make a source and hand it up.
-      §EI27.5 question 1, for Gilbert, leaning yes.
+      §EI27.5 question 1, for Gilbert, leaning yes. *Gilbert took it
+      2026-09-23, built the same day as **D430** (§EI28.1): a source belongs
+      to its tree's root and ends with it, a `Task.parallel` child is handed
+      its parent's root, `emit` into an ended source answers `closed`, and
+      the ticker stops there. `probe-server-stop` now leaves only the row's
+      helper.*
 - [ ] **What `Beam.Process` does not do yet** (`m2-interop.md` §EI17.4). A
       `Beam.Server` cannot be told of a process ending in `handleInfo`: a
       monitor delivers into a `Source`, which a callback would have to block
@@ -4993,7 +5001,9 @@ and the examples. Added 2026-09-13.
       `geng_server`. A link was probed (§EI27.4, `probe-link`): it behaves as
       Erlang's does, and a link made in a `Task.parallel` child belongs to the
       child and is gone with it. §EI27.5 question 4, leaning no: the row that
-      starts a process links it.*
+      starts a process links it.* *Held by Gilbert 2026-09-23 as **D431**
+      (§EI28.2): `Beam.Process` says there is no link and what to use, and
+      `ffi.md` F4 says a row that starts a process links it.*
       *The `demonitor` property that `corpus/interop/process` does not hold
       was probed (§EI18.3): on one node the early answer cannot be told from
       the right one, in 3,000 adversarial rounds, so it is argued and not

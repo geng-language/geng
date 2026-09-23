@@ -230,7 +230,9 @@ crashing (`warts.md` X16).
   managers are now listeners that take the caller's `Source`, for example
   `Time.every : Float -> Source msg -> (Posix -> msg) -> Task x Timer` with
   `Time.cancel` (D260). A `Source` has one reader, which is not enforced
-  (D245).
+  (D245), and lasts as long as the tree that made it: on the BEAM it ends
+  with the Erlang process running that tree, and a timer delivering into it
+  stops (D430).
 - **`Console`** is `core`'s: `write` and `writeErr : String -> Task x {}`,
   adding no newline and completing when the write has landed (D259).
 - **`core` shrank.** `Crypto` and `Stream` are the packages

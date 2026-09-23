@@ -159,6 +159,26 @@ time_rows() ->
             _ = flush_ticks(),
             Stopped = receive {tick, _} -> still_ticking after 30 -> stopped end,
             {Ticked, Stopped}
+        end),
+
+    %% D430 · a source ends with its tree's root, and `emit` then answers
+    %% `closed`: the ticker ends there rather than ticking for ever into it.
+    row("Time.every's ticker ends when emit answers closed",
+        {3, false},
+        fun() ->
+            Self = self(),
+            Counter = counters:new(1, []),
+            Handle = #{emit => fun(_) ->
+                                   counters:add(Counter, 1, 1),
+                                   case counters:get(Counter, 1) >= 3 of
+                                       true -> closed;
+                                       false -> Self ! tick, ok
+                                   end
+                               end,
+                       close => fun() -> ok end},
+            {ok, H} = call(fun geng_core_time:every/5, [5.0, Handle, fun(Ms) -> Ms end]),
+            timer:sleep(100),
+            {counters:get(Counter, 1), is_process_alive(H)}
         end).
 
 flush_ticks() ->
