@@ -804,9 +804,11 @@ order:
 | 5 · `geng.toml`, URL identifiers, `geng.lock`, resolution, `runtime` and `target`, `.geng` | D289, D290, D295–D326, `m1b-manifest.md` | 2026-09-17 |
 | 6 · `gren-lang/test` and `test-runner-node` ported; `core`'s own suite builds | D291–D294, D327, `m1b-test.md` | 2026-09-17 |
 
-`core`'s own suite passes 731 on the port, where stock ran 741 at the fork
-point, and each of the ten is accounted for (`m1b-test.md` §TS7.1). The suite
-found no defect in `core`.
+`core`'s own suite passes on the port, where stock ran 741 at the fork point,
+and each of the ten differences is accounted for (`m1b-test.md` §TS7.1). It
+found no defect in `core`. It was 731 then and is **805** since §TS10 added 74
+tests for what the coverage survey found, which `harness/suites.py` holds it
+to.
 
 - **M2 · the BEAM — the backend and its interop half are built** (2026-09-18
   to 2026-09-22, `m2-beam.md` and `m2-interop.md`).

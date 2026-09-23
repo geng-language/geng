@@ -23,6 +23,23 @@ questions as O10–O12, and those are now closed as D75–D77.
 Conventions: `DESIGN §n` is `DESIGN.md`; paths under `core/` and `compiler/`
 are the Gren checkout in `vendor/gren-lang/`.
 
+**Swept against the tree on 2026-09-22**, with M2's BEAM backend and its
+interop half built, as `warts.md` and `state-of-geng.md` were the same day.
+Eight items were open with the work behind them done, and each is ticked where
+it stands with what closed it: D417's boundary probe (built as D419–D425 and
+D427–D428), `Outbound` (built as D428, under the name this register gave it),
+the driver's backend seam (D378–D382), `core`'s own test suite (§TS7, and 805
+tests since §TS10), the two dead kernel names the JS backend emitted (gone
+with `Utils.js` at D333), the REPL printing a `Char` as a number (deleted with
+the REPL at D410, and an incomplete `when` never printed one — it is a
+compile-time refusal), `Data.Char`'s three askers (two, since `terminal/Repl.hs`
+went), and the `bench/` projects pinned to stock (one left, the other three
+deleted with the language features they measured). Three more were still open
+but said something untrue about the tree, and say what is true now: the
+specializer's port is M4's and 874 lines rather than M2's and 637,
+`Platform.target`'s condition is met, and the formatter library's suite is
+mostly bought by §F18.
+
 ---
 
 ## What closing O10–O12 changed
@@ -168,6 +185,16 @@ from a run.
 - [ ] **The `bench/` projects cannot be built by both compilers any more, and
       four of them are pinned to the one that cannot build them** (2026-09-12;
       the count was five until `dependency-gap` was deleted).
+      *One is left, 2026-09-22: `effect-managers`, `flags` and `ports` are
+      gone with the language features they measured, and every other project
+      in `bench/` is a `geng.toml` on the vendored trees — the fifteen the
+      decisions cite, `fdlibm`, `inbound`, `beam-interop` and `beam-survey`
+      among them. `deep-tail-recursion` still has a `gren.json` naming
+      published `core` 7.4.2 and `node` 6.1.3, and a `gren_packages/` cache
+      beside it. It measures what D397 built on the BEAM and what the pre-M3
+      gate asks on JavaScript, so it is worth porting rather than deleting —
+      but it is a decision, not housekeeping, and it is the whole of what this
+      item still holds.*
       The paragraph above says stock stops being an oracle at M1b; this is the
       same fact outside the corpus, and it has been true for longer than anyone
       noticed.
@@ -439,11 +466,18 @@ from a run.
       someone forgot an export is the worst failure a test framework has. This
       lands *with* the runner, not after it.
 - [ ] **Specialization is written twice**, once in Haskell at M1b and once in
-      Geng at M2 (`core.md` C11). The one accepted duplication in the plan.
+      Geng at M4 (`core.md` C11). The one accepted duplication in the plan.
       *The Haskell half landed 2026-09-08 — `Core/Pass/Specialize.hs`, §G27. It
       is 480 lines, which is the size the M2 port has to be budgeted at.* *It is
       637 lines as of 2026-09-13, after D140's built witnesses and the rest of
       the class work; that is the budget now.*
+      *Not M2's after all, and bigger: **874 lines** on 2026-09-22, with
+      `Case.hs`'s 656 and `TailCall.hs`'s 177 beside it. M2 did not need the
+      port — D382's seam has the BEAM backend read the Core the Haskell passes
+      already produced (`m2-seam.md`), so the passes stayed where they were —
+      and the port is M4's, with self-hosting. The budget grows with every
+      class decision that touches it, so it is measured when it is picked up
+      and not before.*
 
 ### M1a — the formatter
 
@@ -1429,7 +1463,20 @@ from a run.
       work that changes formatter *layout*, and it is a milestone-sized item of
       its own when it is.
 
-- [ ] **`core`'s own test suite cannot build in this checkout either**
+      *Something did need it, and most of it is bought (`m1a-fmt.md` §F18,
+      2026-09-19). Geng's own syntax was the formatter layout change this item
+      was waiting for. `vendor/gilramir/gren-format`'s CLI is a `geng.toml`
+      application built by the fork, `gren-diff` is vendored and ported, the
+      CLI's own suite is 92 tests in `harness/suites.py`, and
+      `harness/fmt-fuzz.py` is the eleventh gate: the library's idempotency
+      fuzzer, both halves of the matrix with its comment axis and
+      `gen-random.py`, over Geng's syntax, at 1,852 s. What is still stock is
+      the library's own test **application** (`tests/gren.json` and the
+      published dependencies behind it), so the AST-equivalence and
+      divergence-catalogue runs that go through it are the part left — a
+      narrower item than the one written above.*
+
+- [x] **`core`'s own test suite cannot build in this checkout either**
       (`m1b-str.md` §T21.4, found 2026-09-12). `core/tests` pins published
       `gren-lang/test` 5.0.0, whose `MicroDictExtra.updateWithDefault` is
       `UNCONSTRAINED TYPE VARIABLE` against the fork's `Ord`-keyed `Dict` — D131
@@ -1441,7 +1488,9 @@ from a run.
       suite has not been built against them.* *__Done__ (§TS7, 2026-09-17):
       `core/tests` is a `geng.toml` application on the ports and passes 731,
       where stock ran 741 at the pin, every difference accounted for, and
-      `harness/suites.py` runs it as a gate (D327).*
+      `harness/suites.py` runs it as a gate (D327). It is **805** since §TS10
+      added 74 tests for what the coverage survey found, and the gate holds it
+      to that count.*
 
 - [x] ~~**`Math.maxSafeInteger` and `Math.minSafeInteger` are typed `Int` and
       hold `±(2^53 - 1)`**~~ — **done 2026-09-11** with D2's flag day
@@ -1759,12 +1808,14 @@ from a run.
         `compiler-common`'s `Compiler.ModuleName` uses the ASCII `Char`
         predicates, so the two may already disagree about a module name with a
         non-ASCII letter in it. That has not been probed.
-      - `terminal/Repl.hs` uses `Char.isAlphaNum` to classify a line.
+      - ~~`terminal/Repl.hs` uses `Char.isAlphaNum` to classify a line.~~
+        *Gone with the REPL (D410): `terminal/` holds `Main`, `Command`,
+        `Make`, `Docs` and `Package/`.*
       - `Reporting/Render/Code.hs` uses `Data.Char` only to colour a name in an
         error message.
 
-      None of them decides what a program means. The first is the one to
-      probe.
+      None of them decides what a program means. **Two** places since
+      2026-09-21, and the `Build.hs` one is still the one to probe.
 
       *__Probed__ (`m1b-str.md` §T24.5, 2026-09-13), and it found a different
       problem. `Build.hs`'s check is unreachable from `geng make`. The rule that
@@ -1910,7 +1961,7 @@ from a run.
       `tr_` row for it) or moving the transient's three functions below `Array`.
       Not measured, and nothing in the corpus partitions a large array.
 
-- [ ] **The REPL and an incomplete `case` print a `Char` as a number**
+- [x] **The REPL and an incomplete `case` print a `Char` as a number**
       (D159, §T12.2, 2026-09-12). `'x'` prints `120 : Char` and
       `String.toArray "hi"` prints `[104, 105] : Array Char`. The kernel's
       untyped walker cannot tell a `Char` from an `Int`, and a `Char` is a
@@ -1924,6 +1975,13 @@ from a run.
       which does have the entry's type — would fix `'x'` and leave
       `[104, 105]`, so it is not the fix. `harness/repl/values/divergence.txt`
       carries both rows.
+      *Closed 2026-09-22, both halves, and neither by the fix above. The REPL
+      is deleted (D410, `m2-interop.md` §EI19), and with it the walker, the
+      gate and the divergence file this entry cites. The incomplete `when` is
+      a **compile-time** refusal — `MISSING PATTERNS`, whose missing
+      possibility prints as `_`, checked again today — so nothing there
+      renders a value at all. `inspect` is the one printer, which is the
+      close §G45.6 asked for, reached by deleting the other one.*
 
 ### M1b — classes, the milestone's spine
 
@@ -4342,7 +4400,7 @@ referenced rather than repeated.
       against a released API decides then how a JSON value crosses an extern,
       which `Crypto`'s JWK answered for small values (D205) and nothing has
       answered for a large one.
-- [ ] **The backend still emits two kernel names, and one is undefined**
+- [x] **The backend still emits two kernel names, and one is undefined**
       (`m1b-source.md` §SO24.3). `Generate.CoreJS.Expression` writes
       `_Utils_cmp` for its `lt`/`gt`/`le`/`ge` rows and `_Utils_ap` for a run of
       `++` with no literal in it. §H18.4 found the comparison rows unreachable,
@@ -4351,6 +4409,9 @@ referenced rather than repeated.
       longer defines `_Utils_ap`, and neither name has a link edge, which is
       how D288's `_Utils_update` failed once its accidental import chain went.
       Delete the rows, or make them helpers.
+      *Deleted, with `Utils.js` itself, by D333 (`m1b-classes.md` §G51):
+      `Generate/CoreJS/Expression.hs` carries a comment where the rows were,
+      saying nothing reached them. Found closed 2026-09-22.*
 - [ ] **`Json.Value.Value` has a derived `Ord` nobody decided on**
       (`m1b-test.md` §TS6.5, D293). D218 and `m1b-json.md` §O13 gave `Value` a
       written `Eq` and `Inspect`, and no `Ord`. §O13.2 writes the `Eq` for two
@@ -4585,13 +4646,17 @@ The next session starts here.
       `NOT_IN_A_PRE_PASS_DUMP` census then empties.
       *Built as D343 (`m1a-wire.md` §B25), 2026-09-18. `join` 1,918 and `jump`
       5,166 in the census's post-pass column; `harness/core-golden/passed/`.*
-- [ ] **The driver's backend seam** (X20). Under D1 and C11 every stage after
+- [x] **The driver's backend seam** (X20). Under D1 and C11 every stage after
       the frontend reads the wire, so the driver dispatches on the target
       rather than validating it: `Generate.dev` and `prod` stop returning
       `CoreJS.GeneratedResult`, the extern language stops being the literal
       `Core.ExternJs` at three call sites, and the harness gains a two-stage
       build. The first M2 commits are this refactor; the BEAM survey says
       what the second backend needs from it.
+      *Surveyed and built 2026-09-19 to 2026-09-20 (`m2-seam.md`, D378–D382):
+      a build stops at a stage and writes Core under `GENG_STAGE_WRITE`, a
+      backend is a program that reads it, and `Geng.Beam` is the first one.
+      The harness runs it as the `geng-hs-staged` and `geng-beam` targets.*
 - [x] **Retire the kernel names that are already primitives or literals**
       (X21): `Math.js`'s five constants as Geng literals, `sqrt` over
       `f64_sqrt`, `toFloat` over `i32_to_f64`, `not`/`and`/`or`/`xor` as Geng
@@ -4965,6 +5030,11 @@ and the examples. Added 2026-09-13.
       *Gilbert, 2026-09-19: it waits until the BEAM backend works, and is
       designed then against two real platforms (`m2-seam.md` §DS4). The
       driver seam adds no fold stage for it.*
+      *The condition is met, 2026-09-22: the BEAM backend works, and a program
+      that wants to branch on its platform now has two real ones to be
+      designed against. Still not built, and now ripe rather than waiting —
+      the first caller decides its shape, and the grid port did not ask for
+      it.*
 - [x] **`Task.race` around `Source.next` loses events, on every backend**
       (`m2-beam.md` §BM5.1). The race's loser can take an event and finish,
       and a loser's result is discarded. The fork's five JavaScript targets
@@ -5145,7 +5215,7 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       `cast`, over a `Pid`, with the reply checked at the caller's type by
       D422's shape and the call waiting in a linked process of its own
       (`corpus/interop/otp-call`).*
-- [ ] **D417: a type variable and a `Dict` at the boundary, at run time**
+- [x] **D417: a type variable and a `Dict` at the boundary, at run time**
       (§EI21). Pin in `corpus/interop` what an extern whose result is a type
       variable, and one whose result holds a `Dict`, do with the terms Erlang
       hands them, then decide each. Decided 2026-09-22.
@@ -5187,6 +5257,12 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       comparison generated from the key's type. D423's holes for them and
       D424's refusal are both withdrawn, and `core` needs no instance.
       Built the same day.*
+      *Closed 2026-09-22: D419, D420, D421, D422 and D425 are built (§EI23.3–
+      §EI23.6), D423 and D424 withdrawn, and D416's call and cast built on
+      them. What the probe asked — what an extern's type variable and a
+      `Dict` do with the terms Erlang hands them — is answered in every
+      direction, including the two this item did not think to ask about,
+      which §EI25 built as D427 and D428.*
 - [x] **A nested `Dict` built in Erlang** (`m2-interop.md` §EI22.9 (a)).
       For a key type whose Erlang term order is Geng's `Ord` (`Int` and the
       sized integers, `Char`, `String`, `Bool`), a generated normalizer can
@@ -5198,13 +5274,22 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       what `classes.md` §2.2 means by a structural `Ord`. It was taken for
       reach and not for speed: it is the only way a `Dict` in a
       constructor's field can be built at all.*
-- [ ] **`Outbound`: a `Dict` inside a value at a type variable going out**
+- [x] **`Outbound`: a `Dict` inside a value at a type variable going out**
       (§EI22.9, §EI23.4). A `Dict` at a concrete type goes out as a map by a
       generated walk (built 2026-09-22: an extern's argument, a root's
       result, a callback's answer and a `Task`'s value); one at a type
       variable — `Beam.Process.send`'s `msg`, or `out : a -> Handle` — goes
       out as the tree, since nothing there says it is a `Dict`. Waits for
       something that sends a `Dict` to an Erlang process that reads it.
+      *Something did, the same day: the grid port, written again, cast a
+      `Dict` from one Geng server to another and the receiving check refused
+      the tree (`m2-interop.md` §EI24.3). Built as **D428** (§EI25.3), with
+      the name this item gave it: `Outbound` is a class in `core` whose
+      instance the compiler supplies at every type, as `Inbound`'s is, and
+      `Beam.Client.call`, `cast`, `Beam.Process.send` and `sendAfter` carry
+      it, so their rows take a `Handle` and the value is converted before it
+      crosses. A server's reply is D427. What is left is the walk's holes,
+      registered below.*
 - [x] **Geng's own sources outside `corpus/` are not all formatted**
       (§EI21.2). `geng fmt` rewrites `Geng.Beam.Emit`, `Geng.Beam.Erl` and
       `harness/wire-codec/Main.geng`, and no gate reads them. Found

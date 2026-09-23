@@ -706,7 +706,8 @@ does nothing.
 **X17 · The ported test suites run on node only.** `gren-lang/test`'s
 `runThunk` is a `js`-only `@externPure` with no Geng body, so the test framework
 itself does not build for another backend (`m1b-test.md` §TS2.3). `core`'s 731
-tests will not run on the BEAM until it has one. *Still true on 2026-09-22:
+tests — 805 since §TS10 — will not run on the BEAM until it has one.
+*Still true on 2026-09-22:
 `runThunkWith` has one `js` row, and `harness/suites.py`'s 23 suites are all
 node. What the BEAM has instead is the accept corpus and
 `corpus/interop`, which is a weaker claim about `core` than its own suite.*
