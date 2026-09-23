@@ -525,3 +525,65 @@ runs one build, and this is that rule checked rather than stated.
 driver, a peer loading the same build (reconnected: nothing logged), then the
 peer's build made another (reconnected: the error, naming the node and both
 builds).
+
+---
+
+## TT10 · The benchmark against Erlang, Elixir and Gleam — measured 2026-09-23
+
+`bench/languages/run.sh`: the same four workloads written as each language
+would write them, run in **one VM, OTP 28, 16 schedulers**, timed by one
+driver; each run once to warm up and then five times, the median reported,
+every language's answer checked against Erlang's before its time counts. OTP
+28 because Elixir 1.20 needs it; Geng's side is built with this repository's
+OTP 27 toolchain, whose `.beam` files the newer VM loads. Elixir and Gleam
+come from `~/prj/beam-experiment`'s devbox.
+
+| workload | Erlang | Elixir | Gleam | Geng |
+|---|---|---|---|---|
+| `fib 27`, naive recursion | 1,182 µs | 1.11× | 1.40× | **7.16×** |
+| `map_sum 200000`: 200,000 inserts, then a fold | 114,875 µs | 0.70× | 1.44× | **4.46×** |
+| `word_count`: 200,000 words split and counted | 90,571 µs | 1.04× | 2.62× | **7.34×** |
+| `server_calls 100000`: synchronous calls to a counter server, from the same language | 90,557 µs | 0.99× | 1.35× | **4.48×** |
+
+**Geng is 4.5 to 7.3 times Erlang's time on every workload**, where Elixir is
+Erlang's equal and Gleam within 1.4–2.6×. `beam-production.md` §4 had
+"performance never measured" as the sixth thing Geng lacks; it is the first
+now.
+
+### TT10.1 · Where the time goes, for `fib`
+
+The emitted Erlang (`app@Bench:'fib$geng'`) makes every operator a chain of
+remote calls: `n < 2` is `core@Basics:'lt$s2'` → `'$i$Ord$Int$compare'` →
+`geng_prim:i32_lt`, answering an ordering atom that is then matched; `+` is
+`'$i$Num$Int$add'` → `addInt` → `geng_prim:i32_add` → `wrap32`; and the
+recursion itself is a qualified, remote call. Erlang cannot inline across
+modules, so each is paid. Measured in plain Erlang, `fib 27` three ways:
+
+| | µs | against plain |
+|---|---|---|
+| plain Erlang | 1,235 | 1.00× |
+| the same with D2's 32-bit wrap on each `+` and `-`, inline | 2,343 | 1.90× |
+| the same through a chain of remote calls shaped like Geng's | 6,565 | 5.32× |
+
+So **most of it is the call chains**, and the 32-bit wrap (D2: `Int` is 32
+bits, and wraps) is roughly a doubling of its own. The map and string
+workloads add `Dict`'s balanced tree against Erlang's hash map and `Ord`
+through the same chains.
+
+### TT10.2 · What would close it — for Gilbert
+
+Registered as D440's performance item, not built:
+
+1. **An inliner in the Core passes**: small non-recursive functions — an
+   instance method that is one call, a specialized comparison — inlined at
+   their call sites across modules, which every backend gains from, and
+   JavaScript's too.
+2. **Primitives emitted inline by the BEAM emitter**: `geng_prim:i32_add(A,
+   B)` as the expression it is, and a comparison as Erlang's operator when both
+   sides are `Int`.
+3. **Local calls for a module's own functions**, not qualified ones, except
+   where a hot upgrade needs the qualified call (§OA5 — which a whole-build
+   upgrade by `restart_application` does not).
+4. **The 32-bit wrap where it can be proved unneeded** — a range the compiler
+   knows — or not at all on the BEAM, which would change D2's semantics and is
+   not proposed.

@@ -1,0 +1,103 @@
+module Bench exposing
+    ( Request(..)
+    , calls
+    , fib
+    , handleCall
+    , init
+    , mapSum
+    , wordCount
+    )
+
+{-| The Geng side of `m2-beam-toptier.md` §TT10's benchmark: each workload as
+a Geng program would write it, called from the Erlang driver as a library's
+roots, the server's calls made by a Geng task through `Beam.Client`.
+-}
+
+import Beam.Client as Client exposing (CallError)
+import Beam.Process exposing (Pid)
+import Beam.Server as Server
+import Dict exposing (Dict)
+import Task exposing (Task)
+
+
+fib : Int -> Int
+fib n =
+    if n < 2 then
+        n
+
+    else
+        fib (n - 1) + fib (n - 2)
+
+
+mapSum : Int -> Int
+mapSum n =
+    fill 1 n Dict.empty
+        |> Dict.foldl (\_ v s -> s + v) 0
+
+
+fill : Int -> Int -> Dict Int Int -> Dict Int Int
+fill i n d =
+    if i > n then
+        d
+
+    else
+        fill (i + 1) n (Dict.set i (modBy 1000 i) d)
+
+
+wordCount : String -> Int
+wordCount text =
+    String.split " " text
+        |> Array.foldl
+            (\w d ->
+                Dict.update w
+                    (\found ->
+                        when found is
+                            Just c ->
+                                Just (c + 1)
+
+                            Nothing ->
+                                Just 1
+                    )
+                    d
+            )
+            Dict.empty
+        |> Dict.count
+
+
+type Request
+    = Add
+    | Get
+
+
+init : {} -> Server.Init Int
+init _ =
+    Server.init (Task.succeed 0)
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall request =
+    Server.call
+        (\count ->
+            when request is
+                Add ->
+                    Task.succeed { reply = count + 1, state = count + 1 }
+
+                Get ->
+                    Task.succeed { reply = count, state = count }
+        )
+
+
+{-| N calls to the server, then its count. -}
+calls : Pid -> Int -> Task CallError Int
+calls server n =
+    if n == 0 then
+        Client.call server Get
+
+    else
+        added server
+            |> Task.andThen (\_ -> calls server (n - 1))
+
+
+added : Pid -> Task CallError Int
+added server =
+    Client.call server Add

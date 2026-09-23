@@ -5768,10 +5768,18 @@ work first, since the rest stands on an application that owns its processes.
       on node only (`harness/suites.py`), so nothing tests a `beam` program in
       its own runtime; and process-aware testing (a server under test, a
       message awaited) as ExUnit has it.
-- [ ] **A benchmark against Erlang, Elixir and Gleam**: the `grid` port timed
+- [x] **A benchmark against Erlang, Elixir and Gleam**: the `grid` port timed
       beside the other three at the same load, and the costs Geng adds
       measured where they are paid (the checked boundary, the scheduler in the
-      process dictionary, §BM19.1).
+      process dictionary, §BM19.1). *Measured 2026-09-23
+      (`m2-beam-toptier.md` §TT10, `bench/languages`): Geng is 4.5–7.3×
+      Erlang on all four workloads, Elixir its equal, Gleam 1.4–2.6×; for
+      `fib` most of it is cross-module call chains and the rest D2's 32-bit
+      wrap.*
+- [ ] **Geng's speed on the BEAM** (§TT10.2), from the benchmark: a Core
+      inliner across modules, primitives emitted inline, local calls for a
+      module's own functions, and the 32-bit wrap only where needed. To
+      survey and build under D440, measured against `bench/languages`.
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there
