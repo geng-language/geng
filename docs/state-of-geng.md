@@ -856,6 +856,7 @@ What is left, and where it may run:
 | `protobuf` steps 7–8: user schemas with `import`, a conformance runner | registered |
 | publishing a first-party package; `core` in an install (D307) | registered |
 | **M3 · native C**, which the M1a spike already proved Core carries | next milestone |
+| **M7 · before the public release**: the `geng` command reviewed, the standard library reviewed as one large collection of packages, and operating-system strings readable as bytes (D439, `open-items.md` "M7") | after M6, before Geng is public |
 
 ### 4.2 · The numbers
 
@@ -1435,7 +1436,9 @@ measurement. The first review's items are kept with what became of them.
 6. **The name.** *Decided 2026-09-13 as D174 and finished 2026-09-17*: the
    command, the manifest and package identity, and `.geng`.
 7. **Ordering after M2.** The plan is M3 native, M4 self-host, M5 WasmGC, then
-   M6 JVM. Native before WasmGC follows SEED.md's priorities. If the browser
+   M6 JVM, then **M7, the review before the public release** (D439, added
+   2026-09-23): the command-line tool and the standard library, once every
+   platform is done. Native before WasmGC follows SEED.md's priorities. If the browser
    matters more than native to you now, M5 could move ahead of M3; nothing
    technical forces the order.
 8. **Processes on the BEAM** (§5.6). *The six questions were answered by the

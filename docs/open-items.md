@@ -5745,6 +5745,46 @@ Not scheduled work, but constraints on scheduled work.
       `geng_alloc()`, and D6's ban on Cheney-on-the-MTA. These are now what keep
       D5's *successor* trigger — a multi-threaded native runtime — affordable.
 
+### M7 — before the public release (D439)
+
+**D439 · A milestone after every platform is built and before Geng is released
+to the public: the `geng` command and the standard library, reviewed.**
+Recorded 2026-09-23 at Gilbert's request. Nothing here is scheduled before M7,
+and each item starts as a survey, as every milestone piece has, measured against the
+platforms as they are by then.
+
+- [ ] **The command-line tool, as a person meets it.** Every command and flag
+      of `geng` (`make`, `run`, `fmt`, `init`, the package commands,
+      `protobuf`, and `release` once D437 is built), their names, defaults,
+      help text and reports, reviewed together rather than as each milestone
+      left it. What each platform added — `--erlc`/`--escript`, `.otp/`
+      outputs, a backend that is a separate program (D382) — was designed
+      for that platform alone.
+- [ ] **The standard library's shape.** Gilbert's direction: **one large,
+      varied collection of packages that comes with the language**, as Go's
+      standard library, Python's and OTP's applications do, rather than a
+      small `core` (D73, P1) and first-party packages found one at a time.
+      To survey: what the collection holds and how it is versioned against
+      the compiler (with it, as OTP's are, or on its own); what stays `core`,
+      which `portable-core.md` P1 keeps small on purpose so that every backend
+      carries it; how a package that only some platforms can run (`beam`,
+      `node`, `browser`) sits in one collection (D24, D318); and what is
+      missing, measured against the programs written by then —
+      `~/prj/beam-experiment`'s ports (§EI21, §EI24), the corpus, the
+      ported suites — and against what Go's, Python's and OTP's cover.
+- [ ] **An operating-system string is bytes before it is a `String`.**
+      Environment variables and program arguments reach Geng today only as
+      `String`, repaired to UTF-8 with U+FFFD for each byte that is not part
+      of a character (`m2-interop.md` §EI15.3 on the BEAM; node's decoding on
+      JavaScript), so a value that is not UTF-8 loses its bytes before a
+      program can see them. **Gilbert may need to run Geng in an EUC-KR
+      locale**, where a Korean value in the environment is exactly that. The
+      fix is an API that answers the bytes — `Bytes`, beside the `String`
+      form — on every platform, with the decoding the program's to choose,
+      and a corpus case run under a non-UTF-8 locale (`platform-c-locale` is
+      the `C` locale only). File paths and anything else the operating system
+      hands over as bytes belong in the same survey.
+
 ### Standing constraint — keeping the JVM reachable (D173)
 
 Not scheduled work either. `docs/jvm.md` §V5 has the reasoning; D173 makes the

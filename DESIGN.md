@@ -1056,6 +1056,16 @@ gated on byte-identical Core.
 - **M5 · WASM**, and the runtime/effect layer per target.
 - **M6 · JVM** (D173, `docs/jvm.md`). *Added 2026-09-13.* Deferred, not
   optional: every milestone before it is held to `jvm.md` §V5.
+- **M7 · Before the public release: the command-line tool and the standard
+  library** (D439). *Added 2026-09-23.* Once every platform is built and
+  before Geng is released to the public, a review of `geng` as a person meets
+  it and of the libraries that come with it — with a standard library in view
+  that is one large, varied collection of packages, as Go's, Python's and
+  OTP's are, rather than a small `core` and scattered packages — and the
+  fixes such a review is already known to need: an operating-system string,
+  an environment variable or an argument, readable as the bytes it is, since a
+  program may run in a locale that is not UTF-8, such as EUC-KR
+  (`open-items.md`, "M7").
 
 The trade, accepted knowingly: this route keeps a Haskell dependency around
 longer than SEED.md wants. What it buys is that the restructuring happens once,
