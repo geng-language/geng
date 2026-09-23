@@ -4308,7 +4308,7 @@ referenced rather than repeated.
       `Basics.js` is deleted. No corpus program links a kernel module. The
       splicer still serves `Debug.js`, which is `warts.md` X21's, so whether
       it outlives M2 is that item's question now, not A9's.*
-- [ ] **Four kernel names that no step of item 3 or item 4 owns**
+- [x] **Four kernel names that no step of item 3 or item 4 owns**
       (`m1b-extern.md` §H18.3). `Utils.js` needs an `Ord` primitive at `Int`,
       `Float`, `Bool` and `Char` — its `_Utils_compare` is the one genuine
       curried kernel call left in `core` — and a home for `_Utils_update`, which
@@ -4325,6 +4325,13 @@ referenced rather than repeated.
       `Generate.CoreJS.printForRepl` — so whether `geng repl` should print
       through a value walker at all, now that D158 made `inspect` the way values
       become text, is a question nobody has asked.
+      *Closed 2026-09-22 (`warts.md` X3, X21): every name here is gone.
+      `Utils.js` went at D333, `Bitwise.js` at D345, `Basics.js` at D344 and
+      A9's port, and `Math.js` with the rest of A9. The walker question was
+      answered by deleting its only caller: D410 deleted `geng repl`
+      (`m2-interop.md` §EI19), and `Debug.js` is 37 lines holding `log` alone,
+      which `core.md` C13's `debug_log` primitive covers. One kernel name is
+      what a new backend inherits.*
 - [x] ~~**`Sqlite` still needs the kernel splicer**~~ (D204, `m1b-extern.md`
       §H16.3). *Removed from the fork's `node` by D284 (`m1b-source.md`
       §SO24), with its kernel file, `FilePath.js`, which only it used, and its

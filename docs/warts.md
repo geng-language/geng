@@ -6,8 +6,10 @@ and what is not right yet:
 
 - **§1–§3:** where Geng on JavaScript is slower, larger or worse-behaved than
   Gren was.
-- **§4–§5:** what the next backends — the BEAM at M2, native C at M3, WasmGC at
-  M5, the JVM at M6 — inherit from the way M1b was built.
+- **§4–§5:** what the next backends inherit from the way M1b was built. The
+  BEAM is no longer one of them: M2 built it, so §5.1 is a record of what was
+  inherited and what it turned out to cost, and native C at M3, WasmGC at M5
+  and the JVM at M6 are what is left.
 - **§6:** where the documents describe something other than the tree.
 - **§9:** a ledger, per platform, of the number operations that cost
   considerably more than the host's (opened 2026-09-21).
@@ -17,6 +19,12 @@ Nothing in §1–§6 is new work. Almost every item is already registered in
 record. What this document adds is all of them in one place, ranked. The
 exceptions are marked **new**: things found while checking this document against
 the tree at `93feddf`.
+
+*Checked against the tree again on 2026-09-22, with M2's BEAM backend and its
+interop half built (`c99c794`). Every count in §4 and §5 was re-measured, and
+what the BEAM answered is written where the question was asked. An entry whose
+italics say "built" or "closed" is kept rather than deleted, because what was
+inherited is the thing a later backend will inherit too.*
 
 **§7 is the decision** taken over the whole document on 2026-09-17: what is
 fixed before M2 (D332), what is deliberately left, and the rule on what has to
@@ -359,6 +367,10 @@ body (D222) that walks `JSON.parse`'s answer into Geng values. `m1b-json.md`
 - **The gates.** Nine gates took 989 s run together (§MF10.4), and
   `suites.py` runs for 55 s beside them. 96% of a cold compile is the Haskell
   backend, built at `-O0`. Whether to build it optimized has not been asked.
+  *2026-09-22: eleven gates, 2,592 s together — `beam.py` (1,164 s) and
+  `fmt-fuzz.py` (1,852 s) are the two M2 added, and `suites.py` runs alone
+  first, at 63 s, because some suites measure wall-clock time. The `-O0`
+  question is still unasked.*
 
 ## 3 · JavaScript: behaviour worse than Gren's
 
@@ -413,8 +425,10 @@ fails, or fails differently, on Geng.
   (`m1a-lowering.md` §L4); `accept/debug-todo` holds it.* It answered a
   JavaScript closure at any type, where stock 0.6.6 crashes. It was a fork
   regression (`m1b-extern.md` §H18.4).
-- **The REPL prints a `Char` as a number** (`120 : Char`), because it prints
-  through `Debug.js`'s untyped walker rather than `inspect` (§H18.3).
+- ~~**The REPL prints a `Char` as a number**~~ (`120 : Char`), because it
+  printed through `Debug.js`'s untyped walker rather than `inspect` (§H18.3).
+  *Gone with the REPL on 2026-09-21 (D410): `inspect` is the one printer, and
+  the walker it disagreed with is deleted.*
 - **Self tail recursion depends on the tail-call pass.** A build without the
   passes crashes at 200,000 levels where the pass makes a loop. Only the
   `geng-hs-nopasses` harness target runs that way, so no user build is exposed
@@ -435,7 +449,12 @@ second backend will meet first.
   2, then 3 at D340, and it is 4: `Json.Value` declares `shortestDigits` of its
   own); `node` has 83,
   `crypto` 30, `stream` 16 and `url` 2. None but `core`'s ten has an `erlang`
-  or `c` row.
+  or `c` row. *Re-counted 2026-09-22: `core`'s ten are unchanged and its pure
+  ones are **six**, since `Inbound.check` (D422) and `Outbound.out` (D428) are
+  `@externPure`s with a `js` row and an `erlang` row each, both of which a
+  backend replaces with what it generates rather than calls. The `beam`
+  package is the first with `erlang` rows and no `js` row at all: 15 of them
+  and one pure. `node`, `crypto`, `stream` and `url` are still `js` only.*
 - **What that means for a BEAM build.** D320's target gate runs before any
   backend, so a BEAM build of any program that uses `Console`, `Time`,
   `Random`, `Process` or `Bytes` was refused at once. *Answered 2026-09-20:
@@ -455,15 +474,22 @@ second backend will meet first.
 **X2 · What a new backend owes `core`, in total.**
 - **The primitive table.** 162 typed primitives: numeric and conversion 109,
   `str_` 18, `bytes_`/`bt_` 8, `arr_` 7, `tr_` 7, `task_`/`source_` 13. All 170
-  codes must decode, including the 7 retired ones.
+  codes must decode, including the 7 retired ones. *Now **175 live of 183
+  codes** (`core.md` C13 keeps the running count): `i32_clz` at D345, D342's
+  eight narrow conversions at D348, fdlibm's three word primitives at D391 and
+  `task_parallel` at D398. `Geng.Beam.Prim` answers 168 of them by name, which
+  `harness/beam.py` holds to the table the compiler gave it.*
 - **The rest.** `core`'s 12 externs, a scheduler, record update, and the 26
-  names that are still kernel JavaScript (X3).
+  names that are still kernel JavaScript (X3). *16 extern declarations and
+  **one** kernel name as of 2026-09-22 (X3, X21).*
 - **The shape rules.**
   - Codes are append-only.
   - A primitive answers a sentinel, never a Geng constructor (D254).
   - A helper the backend emits may not name a Geng value.
 
-**X3 · Five kernel files survive, and three have no owner.**
+**X3 · Five kernel files survive, and three have no owner.** *One survives, as
+of 2026-09-21, and it has an owner: `Debug.js` is 37 lines and holds `log`
+alone (X21, D344, D345, D410, A9's port).*
 - **`Math.js` and `Basics.pow`** wait on fdlibm (A9), which is allowed to run
   *beside* M2. So the kernel splicer cannot be deleted before A9 lands.
   `Math.sqrt` still goes through the kernel too, although `f64_sqrt` exists and
@@ -479,13 +505,23 @@ second backend will meet first.
   moved from the JavaScript backend into the lowering (X21).*
 - **`Debug.js`.** `log`, and a value walker of about 130 lines in a 229-line
   file, which only the REPL uses.
-  *`todo` left with D335; it is `ECrash Todo`, which each backend emits itself.*
+  *`todo` left with D335; it is `ECrash Todo`, which each backend emits itself.
+  The value walker left with the REPL (D410), and `Math.js` and `Basics.js`
+  were deleted by A9's port (D391–D395), so `Debug.js` is the only kernel file
+  in the tree and `Debug.log` the only live kernel name.*
 
 Until these become primitives or Geng, every backend hand-writes all 26 names (24
 since D333) in
 its own kernel. The C spike already had to (`Utils.compare`, `Basics.and`). This
 is registered as "Four kernel names that no step owns" (`m1b-extern.md`
 §H18.1–§H18.5).
+
+*What the BEAM actually owed, 2026-09-22: one name. `Geng.Beam.Emit.globalCall`
+refuses a `kernel` home by name, so the backend never had to hand-write a
+kernel at all — the two accept cases that reach one are skipped and say why
+(X4), and `Debug.log` is `core.md` C13's `debug_log` primitive rather than a
+kernel reference on that side. A second backend inherits one name, not 26,
+which is the whole of what X3 asked for.*
 
 **X4 · Transcendental math is still the host's.** ***Closed 2026-09-21*** (`m2-fdlibm.md`
 §FD13): all ten are fdlibm in Geng, the same bits on both backends, and the BEAM
@@ -594,7 +630,9 @@ any backend until a primitive or a rewrite fixes it:
   WasmGC at M5 (D328, `m1b-ryu.md` §Y16.6). The port is kept for exactly that,
   and `String.fromFloat32` still calls it on every backend (§Y16.4).
 
-**X10 · Specialization is written twice, and moves to Geng at M2.** The Haskell
+**X10 · Specialization is written twice, and moves to Geng at M4.** *It did
+not move at M2: D382's seam lets the BEAM backend read the Core the Haskell
+passes produced, so the port waits for self-hosting.* The Haskell
 `Specialize.hs` is 874 lines, the budget for the port (648 before D351, D353,
 D355 and D357). D169 made all three passes default-on, so the port inherits
 that default. One gap travels with it, registered:
@@ -611,8 +649,8 @@ A local constrained definition is specialized since D357 (`m1b-classes.md`
   every package the fork builds, which is where it would have been caught.*
 - **Older Unicode.** The formatter's "printable" tables are hand-written at
   Unicode 15.0, against `core`'s generated 17.0.0.
-- **Not using the pinned database.** `Build.hs` and the REPL still ask
-  Haskell's `Data.Char`.
+- **Not using the pinned database.** `Build.hs` still asks Haskell's
+  `Data.Char`. *The REPL did too, until D410 deleted it.*
 
 **X12 · The wire schema is still version 5 with reserved fields.** *Closed
 2026-09-17 by D336 (`m1a-wire.md` §B24): version 6 stamps it, and every
@@ -656,12 +694,22 @@ does nothing.
   - ~~any case for `Debug.todo`~~ — `accept/debug-todo` since D335.
 - **Run on one backend only.** `inspect-format`'s byte-identity claim has run
   on JavaScript and nowhere else (`core.md` C12, `representation.md` R6,
-  `ffi.md` F8).
+  `ffi.md` F8). *Not so since 2026-09-20: `geng-beam` is a `run.py` target and
+  runs the whole accept corpus, so every case that is not skipped is held to
+  the same expected output on both backends. The two exceptions are named
+  (X4), and the 35 divergences each carry a `divergence.txt`. What is still
+  one-backend-only is the reject corpus's wording and the suites (X17).*
+- *Cases written for the second backend do exist now: `corpus/interop/`, 20 of
+  them, each an Erlang driver calling into a Geng build, which is the shape
+  the list above was asking for.*
 
 **X17 · The ported test suites run on node only.** `gren-lang/test`'s
 `runThunk` is a `js`-only `@externPure` with no Geng body, so the test framework
 itself does not build for another backend (`m1b-test.md` §TS2.3). `core`'s 731
-tests will not run on the BEAM until it has one.
+tests will not run on the BEAM until it has one. *Still true on 2026-09-22:
+`runThunkWith` has one `js` row, and `harness/suites.py`'s 23 suites are all
+node. What the BEAM has instead is the accept corpus and
+`corpus/interop`, which is a weaker claim about `core` than its own suite.*
 
 **X18 · Packaging reaches no further than node.**
 - **No browser.** There is no browser package, and a task `main` builds for
@@ -669,30 +717,58 @@ tests will not run on the BEAM until it has one.
 - **Unchecked axes.** `runtime` is not checked against `target`, so a
   `browser` application built for `beam` reaches the extern gate before
   anything says it is odd (§MF9.5). `geng init` never writes `target`.
+  *Fixed by D405 (`m2-interop.md` §EI11): `Compiler.Outline.runtimesFor` is
+  the table of which runtimes a target admits, `runtime = "beam"` exists and
+  is the node platform, and two reject cases hold the pairs it refuses.*
 - **Nothing published.** Nothing first-party is published, and the resolver is
   gated over `git://` only.
 - **No host dependencies.** There is no design for npm, hex or Maven
   dependencies. It is to be decided per extern language (`jvm.md` §V4.5).
+  *The BEAM took the first half of it as D418 (`m2-interop.md` §EI21.8): a
+  `beam` application's `[application] erlang-libraries` names directories of
+  OTP applications, which reach `erlc`, D413's check and `geng run`. Nothing
+  fetches them — `rebar3` does that beside `geng make` in the grid port — so
+  what is designed is the code path, not the dependency.*
 
 ## 5 · Platform by platform
 
-### 5.1 · BEAM (M2)
+### 5.1 · BEAM (M2) — **built; this is the record of what it cost**
 
-- **The survey's open questions** (`state-of-geng.md` §5.6, `open-items.md` "M2
-  — the BEAM survey"). Questions 1, 3 and 4 decide whether a Geng `gen_server`
-  is pleasant to write:
-  1. what a fiber sees when a linked foreign process dies;
-  2. whether a `beam` package may expose a raw `spawn`;
-  3. how Erlang runs a Geng function that returns a `Task`;
-  4. typed `send` to a pid;
-  5. publishing the O(n) message cost;
-  6. distribution and hot code loading, where R1's specialized copies are
-     compiled into callers.
-- **B2 · No `erlang` rows anywhere** (X1). The BEAM also needs a platform
-  package with what `node` provides, extern file discovery (`src/Ext/*.erl`?)
-  and an Erlang task-extern shape (X7).
+M2 built the backend (`m2-beam.md`) and its interop half (`m2-interop.md`).
+Each item below is kept with what the answer turned out to be, because the
+question is the one M3, M5 and M6 will be asked in their turn.
+
+- **The survey's six open questions** (`state-of-geng.md` §5.6) are answered:
+  1. *what a fiber sees when a linked foreign process dies* — a tree runs in
+     one process with one scheduler (D375), a link's abnormal exit stops it
+     with that reason, and a `Beam.Server` traps its parent's so a supervisor's
+     `shutdown` cancels the callback and runs its releases (§EI16);
+  2. *a raw `spawn` in a `beam` package* — refused: D368 gives a task a life of
+     its own only as an OTP child or a `Task.parallel` child, so its errors are
+     handled before OTP sees them;
+  3. *how Erlang runs a Geng function that returns a `Task`* — `geng_rt:run/2`,
+     and every root is an entry point Erlang calls with its arguments checked
+     (D399, D401);
+  4. *typed `send` to a pid* — `Beam.Process.send`, with `Beam.Client.call` and
+     `cast` beside it (D416), and what arrives at a server checked against the
+     callback's declared type;
+  5. *publishing the O(n) message cost* — published, and it is worse than the
+     question assumed: every child of `Task.concurrent`, `race` and `map2`
+     copies what it captures, not only a message (§BM2), which is why D375
+     made a tree's fibers green threads in one process;
+  6. *distribution and hot code loading* — `Beam.Process` reaches across two
+     nodes (§EI20) and nothing else is designed. Hot code loading is still
+     untouched, and R1 still makes it awkward.
+- **B2 · No `erlang` rows anywhere** (X1). *Answered: `core`'s ten have one
+  each (D387), `src/Ext/*.erl` is the discovery rule, D387 is the task-extern
+  shape — a row takes its arguments, then `Succeed` and `Fail`, and answers a
+  cancel fun — and `packages/beam` is the platform package. What still has no
+  `erlang` row is `node`, `crypto`, `stream` and `url`, which is right: their
+  implementations are the host's.*
 - **B3 · The passes become a Geng program** shared by the JS and BEAM backends
   (D41, C11): 648 lines of `Specialize.hs`, plus `Case` and `TailCall` (X10).
+  *Not done, and M2 did not need it: the BEAM backend reads the Core the
+  Haskell passes already produced, across the wire (D382). It is M4's.*
 - **B4 · Representation costs, accepted** (R2, D25, D32):
   - records as maps;
   - a mask after `Int` arithmetic, about 1.5×;
@@ -703,17 +779,37 @@ tests will not run on the BEAM until it has one.
     only 7 of 20 rows. Printing must go through Geng's Ryu, which is built and
     agrees with Erlang's digits over 3,401,741 doubles, though Erlang lays out
     1.2% of them differently (`m1b-ryu.md` §Y15).
+  - *Measured, 2026-09-21: the estimates held, and the float one has a second
+    part nobody had costed. Every float operation is a remote call into
+    `core@Basics` and another into `geng_prim`, with a guard and a `try`, so
+    float-dense code pays about 2× on top of the algorithm — which is most of
+    why the fdlibm transcendentals are 16–78× the host's on the BEAM against
+    1–5× on JavaScript (§9.2, `m2-fdlibm.md` §FD3). The first lever, if one is
+    wanted, is inlining the guarded float operations in the emitter.*
 - **B5 · `Source` is `make_ref()` plus a selective receive** (F4). No arbitrary
   mailbox patterns in v1. P8's `main` inside a `gen_server` under a supervisor
   is design only. *The BEAM survey measured it (`m2-beam.md` §BM5): a `make_ref()` cannot
   be sent to, and an alias reaches only its creator, so a `Source` is a
-  process holding the mailbox.*
+  process holding the mailbox. P8 is built too: a Geng module is a
+  `gen_server`'s callback module (D406), and a build with no `main` is a
+  library OTP starts (D399).*
 - **B6 · `Json.Value` has no host-value boundary.** The only JavaScript-value
   walk was `Platform.js` (D220), deleted with ports. Nothing designs how an
-  Erlang term becomes a `Json.Value`.
+  Erlang term becomes a `Json.Value`. *Still nothing does, and nothing has
+  asked: `core`'s JSON parser is pure Geng on the BEAM and needs no term walk
+  (the grid port ran every message through it). What a term becomes instead is
+  D401's check at a declared type, which answers the general question — a
+  term is checked into the type the program named — without giving
+  `Json.Value` a host boundary.*
 - **B7 · Record marshalling** (X7): F2 promises identity, and the JS backend
   found identity does not survive optimization. The BEAM backend has to
-  choose.
+  choose. *It chose neither. D367 promises a shape — a record is a map keyed
+  by its fields' names as atoms — and D401 **checks** what arrives against the
+  declared type rather than believing it, so a wrong term is a boundary crash
+  naming where it came in. D425 and D428 finished the thought in both
+  directions: a `Dict` or a `Set` crosses as an Erlang map, out as well as in,
+  and `Inbound` and `Outbound` carry the conversion where a row's declared type
+  cannot. D200's "a type variable is believed" now holds on JavaScript only.*
 
 ### 5.2 · Native C (M3)
 
@@ -837,6 +933,21 @@ documents are next touched.
 documents rather than changes to `core` — D338 (`core.md` C13) and D339
 (`portable-core.md` P1) — and every stale row is edited, so no row's "tree has"
 column is contradicted by its document any more.*
+
+*2026-09-22, a second pass, with M2 built. What this document itself had wrong
+is edited above and listed here, since a reader who took §4 and §5 on trust
+would have taken four wrong numbers with them:*
+
+| this document said | the tree has | where |
+|---|---|---|
+| §4 X2: "162 typed primitives … all 170 codes" | 175 live of 183 codes, and `Geng.Beam.Prim` answers 168 by name | X2 |
+| §4 X2 and X3: "`core`'s 12 externs" and "all 26 names that are still kernel JavaScript" | 10 `@extern` and 6 `@externPure` declarations, and **one** kernel name, `Debug.log` | X1, X3, X21 |
+| §4 X3: "five kernel files survive, and three have no owner" | one file, 37 lines, `log` alone | X3 |
+| §5.1: the BEAM's six questions, B2, B5, B6 and B7 as open | all answered, and B7 by a third answer nobody had proposed: a promised shape that is **checked** (D367, D401) | §5.1 |
+| §7's "left alone": the REPL's fate "is decided with M4's Geng front end" | decided at D410 and deleted, with its gate and its walker | §7, X13 |
+
+*And one thing outside this document: `open-items.md`'s "Four kernel names
+that no step owns" was still open with every name in it gone, and is closed.*
 
 ---
 
@@ -1185,10 +1296,10 @@ The decision is whether either is worth it before a program is seen to pay.
 | §1 row 10, `Task.map2` | collector-shaped; no program in the tree has the shape |
 | `Array.partition` | not measured; measure before anything |
 | §2 build time, the backend at `-O0` | try an optimized build of the gates binary once; a one-line experiment, not a decision |
-| §3 REPL prints a `Char` as a number; X13 against D69 | the REPL's fate is decided with M4's Geng front end, not here |
+| §3 REPL prints a `Char` as a number; X13 against D69 | ~~the REPL's fate is decided with M4's Geng front end, not here~~ *decided sooner: D410 deleted `geng repl`, its gate and its walker on 2026-09-21, so the row and X13 are closed* |
 | X3's other names (`i32_clz`, `Basics.not` and friends as values, `Math.js`) | `Math.js` waits on A9; the rest are small and go when a backend needs them. *Brought forward by the gap review as X21; `Basics.not` and friends went at D344* |
 | A9, fdlibm | allowed beside M2 (registered); on the day a second backend exists, the transcendental cases go into `divergence.txt` rather than passing by accident |
-| X10, the specializer in Geng; X7, an Erlang FFI shape; X17, `runThunk`; X18 | M2's own work, and M2's survey decides their order |
+| X10, the specializer in Geng; X7, an Erlang FFI shape; X17, `runThunk`; X18 | ~~M2's own work, and M2's survey decides their order~~ *X7 is answered (D367, D387, D401: a promised shape, checked); X18's `runtime`/`target` axis is D405; X10 waits for M4 and X17 for a `runThunk` that is not JavaScript* |
 | N1–N10, W1–W4, J1–J2 | M3, M5 and M6's |
 
 ---
@@ -1248,10 +1359,10 @@ backend receives those link items with nothing to resolve them against. What
 
 | file | live names |
 |---|---|
-| `Math.js` | `pi`, `e`, `maxSafeInteger`, `minSafeInteger`, `maxFloat`, `sqrt`, `log`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` (four more are dead: `round`, `floor`, `ceiling`, `truncate`) |
-| `Basics.js` | `pow`, `toFloat`, `not`, `and`, `or`, `xor` |
-| `Bitwise.js` | `countLeadingZeros` |
-| `Debug.js` | `log`; the file also imports `Dict` and `Set`, which are JS-only link edges |
+| `Math.js` | `pi`, `e`, `maxSafeInteger`, `minSafeInteger`, `maxFloat`, `sqrt`, `log`, `log10`, `sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2` (four more are dead: `round`, `floor`, `ceiling`, `truncate`) — *file deleted by A9's port* |
+| `Basics.js` | `pow`, `toFloat`, `not`, `and`, `or`, `xor` — *file deleted: the booleans and `toFloat` at D344, `pow` by A9* |
+| `Bitwise.js` | `countLeadingZeros` — *file deleted at D345, which appended `i32_clz`* |
+| `Debug.js` | `log`; the file also imports `Dict` and `Set`, which are JS-only link edges — *the walker went with the REPL (D410) and the file is 37 lines; `log` is the one kernel name left* |
 
 Most can leave now without waiting for fdlibm: the five constants are Geng
 literals, `sqrt` is `f64_sqrt`, `toFloat` is `i32_to_f64`, the four booleans are
