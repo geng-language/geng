@@ -152,3 +152,27 @@ One line on standard error, in the browser the console method of the level:
 6. **Setting the level from Geng** (`Log.setLevel`). *Leaning: no*: the level
    is the operator's, in `sys.config` or `GENG_LOG_LEVEL`, not the program's.
 7. **The escript's handler on standard error** (§TT1.3). *Leaning: yes.*
+
+### TT1.6 · Gilbert's answers: D441
+
+**D441 · Logging is `geng/log`'s `Log`, as §TT1.2–§TT1.4 have it, with the
+leanings of §TT1.5 taken but one.** Gilbert, 2026-09-23. All eight levels;
+`Log.withFields` in the first version; the call site's location after it, with
+the compiler's help; no lazy message yet; field keys as atoms, documented as
+fixed names; the escript's handler on standard error.
+
+**The one he changed: `Log.setLevel : Level -> Task x {}` is in.** A command-line
+program's `--verbose` or `--debug` is the program's to turn into a level, so
+the program sets it. On JavaScript it moves the threshold `GENG_LOG_LEVEL`
+started at; on the BEAM it is `logger:set_primary_config(level, L)`, the
+node's primary level, which is what a CLI's flag means because its node is its
+own. In a release the operator's `sys.config` sets the level, and `setLevel`
+overrides it for the whole node; its documentation says so.
+
+**Built in two steps**, for a reason found designing the build rather than
+before: fields scoped to a task have to travel with the task through the
+scheduler — across `andThen`, into `concurrent` and `parallel` children — on
+both runtimes, since a Geng process's fibers share one Erlang process and OTP's
+per-process metadata would put one fiber's request id on another's lines.
+**Step 1** is everything else; **step 2** is a per-fiber context in both
+schedulers, inherited by children, with `withFields` on it.
