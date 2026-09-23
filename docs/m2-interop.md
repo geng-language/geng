@@ -2893,7 +2893,7 @@ before calling a half finished.
 |---|---|---|
 | D399, D400 | the library build, and a constrained root refused by name | built, §EI13 |
 | D401 | F3's normalizer generated from the declared type | built, §EI14 |
-| D402 | D367's spelling kept: first letter lowered, nothing special-cased | taken; its documentation half is **not done** (§EI26.3) |
+| D402 | D367's spelling kept: first letter lowered, nothing special-cased | taken; its documentation half written 2026-09-22, `ffi.md` F2 (§EI26.3) |
 | D403, D404 | a nested `run` refused by name; a supervised tree as an OTP process | built, §EI12 |
 | D405 | `runtime = "beam"` | built, §EI11 |
 | D406 | the `geng/beam` package: platform, OTP wrappers, `Pid` and monitors | built, §EI15–§EI17 |
@@ -2944,16 +2944,16 @@ D404 and D409. The numbers the gate reports are in `m2-beam.md` §BM33.2.
 
 ### EI26.3 · What is open
 
-Four things, all registered in `open-items.md`, none blocking:
+Three things, all registered in `open-items.md`, none blocking. A fourth,
+found by this check, is done:
 
-- **D402's documentation half is not done.** The decision says the spelling
-  rule — *a constructor's atom is its name with the first letter lowered, and
-  nothing is special-cased*, so `{err, E}` rather than `{error, E}` — is
-  written *where a `beam` package author will read it*. It is written here
-  (§EI3) and in `m2-beam.md` §BM19.4, which is where a compiler author reads
-  it. `ffi.md` F2's table carries `{just, X}` and `nothing` as examples but not
-  the rule, and the `beam` package's own documentation does not mention it.
-  Found by this check, 2026-09-22.
+- **D402's documentation half** was not written where a `beam` package author
+  reads the rule — *a constructor's atom is its name with the first letter
+  lowered, and nothing is special-cased*, so `{err, E}` rather than
+  `{error, E}`. It was here (§EI3) and in `m2-beam.md` §BM19.4, which is where
+  a compiler author reads it. *Written the same day, 2026-09-22: `ffi.md` F2
+  carries it as an amendment beside D192's, and `Beam.Process`'s module
+  documentation already stated it for a message.*
 - **`geng_server`'s deferred reply and `terminate`**, so that a state holding a
   handle is closed when the server stops (§EI16, §EI18.4).
 - **A `'DOWN'` in `handleInfo`, and a link to a pid** (§EI17.4). A monitor
@@ -2961,5 +2961,5 @@ Four things, all registered in `open-items.md`, none blocking:
 - **An outward walk has no holes** (§EI25.3). `Outbound.out` at a type that
   still holds a variable is refused by name rather than converted.
 
-The first is a paragraph. The other three each wait for a program that asks,
-which is how the five of §EI21 arrived.
+The three that are open each wait for a program that asks, which is how the
+five of §EI21 arrived.
