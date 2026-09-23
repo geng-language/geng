@@ -4974,6 +4974,19 @@ and the examples. Added 2026-09-13.
       held.* *Two nodes do not observe it either, since the watcher, the helper
       and the source are always on the tree's node (§EI20); what two nodes
       hold instead is the remote case, `corpus/interop/process-remote`.*
+- [ ] **D402's spelling rule is not written where a `beam` package author
+      reads it** (`m2-interop.md` §EI10, §EI26.3). D402 kept D367's spelling —
+      a constructor's atom is its name with the first letter lowered and
+      nothing is special-cased, so a `Result` is `{ok, V}` and `{err, E}` and
+      not Erlang's `{error, E}`, a `Maybe` is `{just, V}` and `nothing`, and
+      `HTTPError` is `hTTPError` — and the decision's own words are that the
+      rule is documented where such an author will read it. It is written in
+      `m2-interop.md` §EI3 and `m2-beam.md` §BM19.4, which is where a compiler
+      author reads it; `ffi.md` F2's table gives `{just, X}` and `nothing` as
+      rows without stating the rule, and the `beam` package's own
+      documentation does not mention it. A paragraph in F2 beside the table is
+      the fix. Found 2026-09-22 while checking `m2-interop.md` against the
+      tree.
 - [x] **A refused `beam` build costs the last good one** (`m2-interop.md`
       §EI13). `Terminal.Beam.prepare` clears `<output>.ebin/`'s modules and
       makes `geng-build/` before the compiler runs, so a build refused for

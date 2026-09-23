@@ -9,6 +9,13 @@ by the programs in `bench/beam-interop/` (`run.sh` rebuilds and reruns all of
 them). As with the other surveys, these sections stay as written when the work
 lands below them.
 
+*Checked against the tree on 2026-09-22, at `f362317`. Every section from §EI11
+on is dated and says what it built, so what a re-check moves is a sentence
+looking forward that a later section overtook: each is marked where it stands.
+**§EI26 is where this half stands**, with every decision from D399 to D428 and
+what is open. `m2-beam.md` §BM33 is the backend's own summary, and this half's
+numbers are in it rather than repeated here.*
+
 Governing decisions: **D367** (a stable term shape for `beam`-only packages),
 **D368** (a supervised Geng task is a `Task Never {}`), **D370** (Geng-to-Geng
 send waits), **D375** and **D376** (the scheduler and its exit rule), **D24**
@@ -408,6 +415,13 @@ it, `geng_rt_server` leaves the carried runtime and goes back to being
 took the first):
 `NO MAIN`'s text says *"producing an HTML file"* on a `beam` project and is
 followed by `Success!`, and a `Task`'s `-spec` is `any()`.
+
+*Where they ended up. The HTML wording no longer reaches a `beam` build, which
+has its own `NO MAIN` (§EI13). `Success!` after a refusal from the generate
+stage is unchanged, on both targets. And a `Task`'s `any()` is not a defect but
+§BM26.2's rule: the link keeps a declaration only where the program reaches its
+constructors, and a `Task`'s values are the scheduler's nodes, so deriving an
+atom from `type Task err ok = Task` would have been a confident lie.*
 
 ---
 
@@ -1335,7 +1349,9 @@ D406 is built. Registered in `open-items.md` beside §EI16's:
   (§EI7), and nothing to link to a pid, since a link's exit is D376's and
   ends the tree.
 - a process cannot be registered or found by name, and `send` takes no
-  registered name.
+  registered name. *Built the next day as D416's first part (§EI21.7):
+  `register`, `whereis`, `sendAfter` and `cancelTimer`. `send` still takes a
+  `Pid`, and a name is looked up first.*
 
 ---
 
@@ -1411,6 +1427,11 @@ These stay in `open-items.md` with no caller:
 - `geng_server`: no stop, no deferred reply, no `terminate` (§EI16).
 - `Beam.Process`: no `'DOWN'` in `handleInfo`, no link, no registered names
   (§EI17.4).
+
+*The grid port was the caller the next day, and it took two of the five
+(§EI21). Stopping and `init`'s `ignore` are D415, and registered names are
+D416's first part. What is still carried, and still registered, is the deferred
+reply, `terminate`, a `'DOWN'` in `handleInfo` and a link to a pid.*
 
 ### EI18.5 · Next: `geng repl` goes (D410)
 
@@ -1622,6 +1643,13 @@ module, a worker module and a plain one. The server and worker start under
 `geng_server` and `geng_worker`, and the plain module exports only what
 `Front` uses of it.
 
+*Amended by D426 (§EI25.1), after the port was written a second time and this
+rooting turned out to do nothing for the shape it was quoted against: "the
+modules the build compiled" is what the named roots reach, and nothing in that
+program imports a server. A `beam` build compiles every Geng module of the
+project now, and D414 roots the callback modules out of that set. §EI24.2 is
+the finding.*
+
 **D415.** `Beam.Server` has `Next state = Continue state | Stop`, and
 `initOrStop`, `callOrStop` and `castOrStop` take a task that answers one.
 `init`, `call` and `cast` keep their types and are built on those three, so
@@ -1747,6 +1775,11 @@ cancelled never arrives. It passed as written.
 a call's reply is a type variable Erlang hands in. The cast needs nothing
 from D419, but it is designed with the call so that the two take the same
 server reference.
+
+*Built at §EI23.6, once D419 to D425 were, and D416 is closed: `Beam.Client`'s
+`call`, `callWithin` and `cast` over a `Pid`, with the reply checked at the
+type the caller declared. Since D428 (§EI25.3) a call's request and a cast's
+message carry `Outbound` as well, so what goes out is in Erlang's shapes too.*
 
 ### EI21.8 · D418, built, and an ordering the `process` case overclaimed
 
@@ -2193,6 +2226,13 @@ value. Every key type is accepted, the same way on both paths, at
 `Dict.set`'s cost. Building the tree in Erlang for the key types whose order
 agrees (§EI22.9 (a)) stays in the register, not bought.
 
+*D423 is superseded by **D425** (§EI23.4), decided the same day once building
+it showed where its mechanism does not reach: a `Dict` in a constructor's field
+is in neither half's reach, since the resolver has only its imports'
+interfaces and the backend may not call a Geng value. So the BEAM builds the
+tree itself, under a comparison generated from the key's type, and D424 — the
+refusal that went with D423 — is withdrawn with it.*
+
 ---
 
 ## EI23 · Building D419–D424 — **plan written 2026-09-22**
@@ -2250,6 +2290,12 @@ witness. It becomes a map by a generated walk of the tree `core` declares
 (88 µs for a thousand entries), wherever D401's outbound wrappers are. By the
 2026-09-22 census the only row this refuses is D417's own probe,
 `corpus/interop/boundary-believed`'s `dict`.
+
+***D424 is withdrawn*** (§EI23.4). D425 replaced the mechanism it rested on:
+the BEAM builds a `Dict` or a `Set` from an Erlang map itself, under a
+comparison generated from the key's type, so there is no position where no
+witness reaches and nothing to refuse. `boundary-believed`'s `dict` row takes
+the map.
 
 ### EI23.2 · The steps
 
@@ -2819,3 +2865,101 @@ identities on JavaScript.
 `corpus/interop/otp-call`, `otp-server` and the rest hold what a reply and a
 message were before: a type with no collection in it is converted by neither
 half and emits no walk.
+
+**The gates.** 8 of 11 at the first run, then 3 of 3. The three were each this
+step's own bookkeeping rather than a claim about the code: `fmt`'s check 6
+wanted `Emit.geng` formatted after the edit, `core-golden` wanted `--update`
+for `core`'s new `Outbound` module, and `beam` wanted the case's `dialyzer`
+row for the dead clause `core`'s specialized `Dict.set` leaves in
+`server-collections`, which is the line `platform` and `platform-c-locale`
+already record. `run` holds **1,648 case-runs — 1,440 pass, 35 diverge, 173
+skip**, and `beam` **20 interop cases** with the link at 138 of 138.
+
+---
+
+## EI26 · Where this half stands, 2026-09-22
+
+§EI9 planned six steps and they are done (§EI18.1). What came after them was
+not planned at all: a real program, the grid port, written on what had been
+built and then written again on what its own findings changed (§EI21, §EI24).
+**Eight of this half's thirty decisions come straight from it** — D414 to D418
+and D426 to D428 — and the seven of D419 to D425 come from D417, which is the
+probe it asked for. That is the argument for writing a second real program
+before calling a half finished.
+
+### EI26.1 · The decisions, and what became of each
+
+| | | |
+|---|---|---|
+| D399, D400 | the library build, and a constrained root refused by name | built, §EI13 |
+| D401 | F3's normalizer generated from the declared type | built, §EI14 |
+| D402 | D367's spelling kept: first letter lowered, nothing special-cased | taken; its documentation half is **not done** (§EI26.3) |
+| D403, D404 | a nested `run` refused by name; a supervised tree as an OTP process | built, §EI12 |
+| D405 | `runtime = "beam"` | built, §EI11 |
+| D406 | the `geng/beam` package: platform, OTP wrappers, `Pid` and monitors | built, §EI15–§EI17 |
+| D407 | every one of D401's checks stays on | taken, §EI14.7 |
+| D408 | a callback is a root of the message alone | built, §EI16 |
+| D409 | `main`'s process and a `parallel` child's own their mailboxes | built, §EI17 |
+| D410 | `geng repl` is deleted | built, §EI19 |
+| D411, D412, D413 | an `erlang` row's names, a top-level value computed once, a row that resolves | built, `m2-beam.md` §BM30–§BM32 |
+| D414 | a callback module is a root without being named | built, §EI21.4, **amended by D426** |
+| D415 | a `Beam.Server` can stop, and its `init` can decline | built, §EI21.4 |
+| D416 | call, cast, registered names, timers | closed, §EI21.7 and §EI23.6 |
+| D417 | what crosses unchecked, probed before anything was built on it | done, §EI21.5 — it gave D419 and D420 |
+| D418 | `erlang-libraries` on `ERL_LIBS` | built, §EI21.8 |
+| D419, D421, D422 | `Inbound`; the three kinds of variable on a row; a row is never constrained | built, §EI23.3 and §EI23.5 |
+| D420, D425 | a `Dict` and a `Set` cross as Erlang maps, built by the backend under a generated comparison | built, §EI23.4 |
+| D423, D424 | the `core`-instance mechanism, and the refusal that went with it | **superseded and withdrawn** by D425 |
+| D426 | a `beam` build compiles the whole project | built, §EI25.1 |
+| D427, D428 | a server's reply is an outward site; `Outbound` for the rows that take anything | built, §EI25.2, §EI25.3 |
+
+**The shape the half settled into**, which no single decision states: *a value
+crossing the BEAM boundary is converted and checked at the type the program
+declared, in both directions, by code the backend generates.* D401 built the
+inbound half from a declared type, D419–D422 extended it to a type only the
+caller knows, D425 made collections cross as Erlang's own shapes, and D427 and
+D428 closed the two places going out that had no declared type to convert from.
+D200's "believed" survives only where the row's own arguments supply the value,
+and on JavaScript, where it is unchanged.
+
+### EI26.2 · What holds it
+
+`corpus/interop/` is §EI9's sixth step and is **20 cases**, each a library or a
+program `beam.py` builds and calls from an Erlang driver of its own, with
+`dialyzer` run over every build. They are the record of this half: `normalize`
+is F3 row by row, `inbound` and `inbound-collections` are D419–D425 in both
+directions, `otp-server`, `otp-server-stop`, `otp-worker` and `otp-call` are
+the wrappers and the client, `process`, `process-names` and `process-remote`
+are `Beam.Process` on one node and two, `server-collections` is D427 and D428,
+`library-roots` and `main-and-library` are D399, `callback-roots` is D414 and
+D426, `boundary-believed` is D417's probe rewritten as what it found,
+`value-once` is D412, `erlang-libraries` is D418, and `platform`,
+`platform-c-locale` and `platform-exit` are D406's platform.
+
+Beside them: `accept/inbound-round-trip` and `accept/outbound-round-trip` hold
+the two directions as each other's inverse on **all seven Geng targets**, which
+is what says the classes are identities on JavaScript; `reject/` holds each
+refusal this half added; and `geng_rt_rules` is 41 rows over §E18 and D403,
+D404 and D409. The numbers the gate reports are in `m2-beam.md` §BM33.2.
+
+### EI26.3 · What is open
+
+Four things, all registered in `open-items.md`, none blocking:
+
+- **D402's documentation half is not done.** The decision says the spelling
+  rule — *a constructor's atom is its name with the first letter lowered, and
+  nothing is special-cased*, so `{err, E}` rather than `{error, E}` — is
+  written *where a `beam` package author will read it*. It is written here
+  (§EI3) and in `m2-beam.md` §BM19.4, which is where a compiler author reads
+  it. `ffi.md` F2's table carries `{just, X}` and `nothing` as examples but not
+  the rule, and the `beam` package's own documentation does not mention it.
+  Found by this check, 2026-09-22.
+- **`geng_server`'s deferred reply and `terminate`**, so that a state holding a
+  handle is closed when the server stops (§EI16, §EI18.4).
+- **A `'DOWN'` in `handleInfo`, and a link to a pid** (§EI17.4). A monitor
+  delivers into a `Source` a callback would have to block on.
+- **An outward walk has no holes** (§EI25.3). `Outbound.out` at a type that
+  still holds a variable is refused by name rather than converted.
+
+The first is a paragraph. The other three each wait for a program that asks,
+which is how the five of §EI21 arrived.
