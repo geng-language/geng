@@ -846,6 +846,7 @@ What is left, and where it may run:
 
 | item | when |
 |---|---|
+| **a top-tier BEAM target** (D440): every gap `beam-production.md` found — a Geng supervision tree with dynamic children, `geng release` and appups, logging, application configuration, `gen_statem`, state migration, ETS, testing on the BEAM, a benchmark — `open-items.md` "M2 — a top-tier BEAM target" | before M3 |
 | **the pre-M3 gate** — mutual tail recursion on JavaScript, and the rest of `open-items.md`'s "Pre-M3 gate" | before M3 |
 | `warts.md` §9's per-platform ledger of number operations slower than the host | as each backend is measured |
 | the outward walk's holes (§EI25.3), and a `Dict` at a type variable | when a program asks |

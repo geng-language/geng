@@ -5704,6 +5704,77 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       **To build**: D436 `Beam.Supervisor`, D437 `geng release`, D438 the
       `.appup`.*
 
+### M2 — a top-tier BEAM target (D440)
+
+**D440 · Geng is to be a top-tier choice for BEAM programs, and M2 stays open
+until it is: every gap `beam-production.md` found, built before M3 starts.**
+Gilbert's direction, 2026-09-23, on the review of Erlang, Elixir, Gleam and
+Geng in production (`beam-production.md` §4, §6). What is BEAM-only goes in the
+`geng/beam` package; what every platform has (logging) gets a portable API
+whose BEAM row is OTP's, so the BEAM gets the full benefit and nothing is
+BEAM-shaped that need not be. Each item starts as a survey where its shape is
+not obvious. The order below is the order to build in: the OTP application
+work first, since the rest stands on an application that owns its processes.
+
+- [ ] **A supervision tree declared in Geng** (D436, `m2-otp-app.md` §OA8),
+      with **dynamic children**: a supervisor Geng code adds a child to and
+      removes one from, which is `DynamicSupervisor` in Elixir and a
+      `simple_one_for_one` in Erlang. Starting a child under a supervisor is
+      D368's one way a Geng task gets a life of its own, so it is inside that
+      decision, not an exception to it. `big-experiment` partitioned 600k such
+      children 16 ways (`beam-production.md` §1).
+- [ ] **`geng release`** (D437) and **the generated `.appup`** (D438).
+- [ ] **Logging: a portable `Log` API whose BEAM row is OTP's `logger`.**
+      Levels, a message and structured metadata, so a Geng program's lines
+      join the crash and supervisor reports in one stream, under the
+      release's handlers, levels and rotation; on JavaScript, a leveled line
+      on standard error. General and not BEAM-specific, because every
+      program logs; where it finally lives (`core`, P1, or a package of the
+      standard collection) is M7's question (D439), so it is built as a
+      package now.
+- [ ] **Application configuration**: reading the application environment
+      (`sys.config`, `application:get_env`) from Geng, checked at the type the
+      program asks for (`Inbound`), so a misconfigured release fails at the
+      read with the key's name. BEAM-only.
+- [ ] **A state machine**: `gen_statem` with Geng callbacks, as `Beam.Server`
+      is `gen_server`'s — typed states and events, timeouts, postponement.
+      `big-experiment` used one per job for admission.
+- [ ] **State migration across an upgrade** (`code_change`): a server's
+      state carried from v1's type to v2's rather than lost to a restart,
+      which `restart_application` (D438) cannot do. The hard one: v1's state
+      is a Geng value of v1's representation, so v2 needs a typed way to read
+      it (`Inbound` at v1's type, or a declared migration). A survey first,
+      held against `upgrades.md`'s finding that data outlives code.
+- [ ] **ETS**: a typed table — keys and values checked in and out as
+      `Inbound`/`Outbound` do — with the access and ownership modes
+      `big-experiment`'s hot data used (public, read-concurrent, owned by a
+      supervised process).
+- [ ] **A test framework that runs on the BEAM**: today the ported suites run
+      on node only (`harness/suites.py`), so nothing tests a `beam` program in
+      its own runtime; and process-aware testing (a server under test, a
+      message awaited) as ExUnit has it.
+- [ ] **A benchmark against Erlang, Elixir and Gleam**: the `grid` port timed
+      beside the other three at the same load, and the costs Geng adds
+      measured where they are paid (the checked boundary, the scheduler in the
+      process dictionary, §BM19.1).
+- [ ] **What the console shows**: process labels (`proc_lib:set_label`) so
+      observer names Geng's processes, and a way to read a Geng term and a
+      mangled module name (`app@Grid@Store`) in the Erlang shell, since there
+      is no Geng REPL (D410).
+- [ ] **One build across nodes, checked** (D371, §BM7): two nodes exchanging
+      closures must run the same build, and nothing checks it; a build
+      identity compared when nodes meet.
+- [ ] **`terminate`, reviewed once D436's supervision trees are built**
+      (Gilbert, 2026-09-23). D431 held it because a stopped server's leak was
+      mostly the runtime's, which D430 fixed; with trees that own their
+      servers, what a server has to release when its application stops is
+      the question to review. A deferred reply and a link stay held under
+      D431.
+- [ ] **The M2 items that were waiting for a program**: the scheduler's
+      state in the process dictionary (§BM19.1), the uncached runtime `erlc`
+      (§BM24.4), and the outward walk's holes (§EI25.3), each closed or
+      decided rather than left.
+
 ### Pre-M3 gate — looked at again before M3 starts
 
 Opened 2026-09-21. Questions tabled on purpose, to be decided before the native

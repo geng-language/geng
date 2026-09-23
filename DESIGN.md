@@ -1049,7 +1049,12 @@ gated on byte-identical Core.
   byte-identical to Haskell's. Neither was on the milestone list.
 - **M2 · Second backend from Core — BEAM.** Written in Geng, consuming
   serialized Core. Proves the IR boundary is real, and builds the self-hosting
-  muscle on 4k lines instead of 38k.
+  muscle on 4k lines instead of 38k. *Widened 2026-09-23 (D440): M2 stays open
+  until Geng is a top-tier choice for BEAM programs — an OTP application with
+  a supervision tree, releases and upgrades, logging, configuration, a state
+  machine, ETS, testing on the BEAM and a benchmark against Erlang, Elixir and
+  Gleam (`beam-production.md`, `open-items.md` "M2 — a top-tier BEAM
+  target").*
 - **M3 · Native.** Backend + GC + C ABI.
 - **M4 · Self-host the frontend**, incrementally, gated on byte-identical Core
   against the Haskell frontend per phase.

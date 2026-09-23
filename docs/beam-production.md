@@ -159,3 +159,8 @@ already somewhere are **a `logger` API, reading the application environment,
 `gen_statem`, a dynamic supervisor, `code_change`, ETS, and a benchmark against
 the other three** — for Gilbert to take into `open-items.md`, or into M7's
 standard-library survey (D439), as he chooses.
+
+*Gilbert took all of them into M2, 2026-09-23, as **D440**: Geng is to be a
+top-tier choice for BEAM programs before M3 starts. Logging is built as a
+portable API whose BEAM row is OTP's `logger`, since every platform logs.
+`open-items.md` "M2 — a top-tier BEAM target" is the list, in build order.*

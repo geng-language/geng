@@ -400,3 +400,61 @@ and `stdlib` first, `geng_app` with the right start, `rebar.config` there), the
 build outputs check's program and all 24 interop cases; the carried runtime is
 7 files, and prim-coverage's specs are 1,672, the one more being `geng_main`'s
 `run/2`.
+
+## OA10 · D436's design: a supervision tree declared in Geng
+
+Written before it is built, from what reading the tree and one probe found.
+
+**A server is named by its callbacks, not by its module.** The first design
+had `Supervisor.server "Grid.Store" argument`, a module named by a string, as
+an Erlang child specification names one. The typed alternative, handing
+`Store.init` itself and recovering its module in Erlang with
+`erlang:fun_info/2`, was probed and fails: an `erlang` row receives a Geng
+function wrapped in a fun of the calling module (D194's marshalling), so
+`fun_info` answers the caller, `app@Tree`, for a direct reference, an
+eta-expansion, a pipe and a record field alike, with the passes on and off.
+So the tree takes **the callbacks as Geng values** instead, and names no
+module at all:
+
+    store : Server.Spec Store.State
+    store =
+        Server.spec { init = Store.init config, handleCall = Store.handleCall }
+            |> Server.withCast Store.handleCast
+
+    supervisor : Supervisor
+    supervisor =
+        Supervisor.oneForOne
+            [ Supervisor.server "store" store
+            , Supervisor.worker "sweeper" Sweep.run
+            , Supervisor.dynamic "jobs"
+            ]
+
+- **What Erlang hands a server is still checked.** A module-based server's
+  request is checked at its root (D401); a spec's is checked by `Inbound`,
+  whose witness `Server.spec`'s constraint carries — `spec : (Inbound request,
+  Outbound reply) => …` — so a request that is not a `request` is the same
+  named boundary crash, and a reply leaves through `Outbound` as D427's does.
+- **The state stays Geng's.** `Spec state` keeps its callbacks at their types;
+  a `Child` has no type parameter, so `Supervisor.server` hands the spec to
+  Erlang through a row taking any value and answering a `Handle`, which D421
+  believes since the row's own argument supplies it. `geng_server` holds the
+  state as it does for a module-based server and never walks it (D407).
+- **`geng_server` gets a second kind of callback source**: the module, as
+  now, or the spec's functions; everything after the lookup is shared.
+- **A worker is its task** (`Supervisor.worker id task`), started by
+  `geng_worker` from the value rather than from a root.
+- **A child** has an id, a restart (`Permanent`, `Transient`, `Temporary`)
+  and a shutdown; a server is registered locally under its id, so Erlang and
+  `Beam.Client` reach it by name; a nested tree is `Supervisor.tree id sup`.
+- **Dynamic children** (D440): `Supervisor.dynamic id` is a supervisor
+  registered under its id with no children, and
+  `Supervisor.startChild : String -> Child -> Task StartError Pid` and
+  `terminateChild` add and remove them from Geng — D368's one way a task
+  gets a life of its own, an OTP child.
+- **The application's tree** is the `supervisor` value of the module the
+  manifest names, `[application] supervisor = "Grid.Tree"`; the compiler roots
+  every project module that exposes a `Beam.Supervisor.Supervisor`, as D414
+  roots a callback module; `geng_app` starts it, beside `main` when there is
+  one, and the `.app` writer refuses a named module that exposes none. So
+  `restart_application` stops and starts every process the tree owns, which is
+  §OA5's hole closed for everything the application starts.
