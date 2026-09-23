@@ -1,0 +1,60 @@
+module Tree exposing
+    ( Note(..)
+    , addJob
+    , removeJob
+    , supervisor
+    )
+
+{-| D436: an application's supervision tree, declared in Geng and named by the
+manifest's `supervisor`: a server, a worker, and a dynamic supervisor Geng
+code adds jobs to and removes them from.
+-}
+
+import Beam.Process as Process exposing (Pid)
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Process as Sleep
+import Store
+import Task exposing (Task)
+
+
+type Note
+    = Started String
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne
+        [ Supervisor.server "store" Store.spec
+        , Supervisor.worker "sweeper" (announce "sweeper")
+        , Supervisor.dynamic "jobs"
+        ]
+        |> Supervisor.withIntensity { restarts = 5, seconds = 10 }
+
+
+{-| Tells the driver's `observer` it started, then waits. -}
+announce : String -> Task Never {}
+announce name =
+    Process.whereis "observer"
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Just pid ->
+                        Process.send pid (Started name)
+
+                    Nothing ->
+                        Task.succeed {}
+            )
+        |> Task.andThen (\_ -> Sleep.sleep 3600000)
+
+
+addJob : String -> Task Supervisor.StartError Pid
+addJob id =
+    Supervisor.startChild "jobs"
+        (Supervisor.worker id (announce id)
+            |> Supervisor.withRestart Supervisor.Temporary
+        )
+
+
+removeJob : String -> Task Never {}
+removeJob id =
+    Supervisor.terminateChild "jobs" id

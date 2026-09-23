@@ -29,7 +29,8 @@ main(_) ->
     rel("two", [counter, other, crypto]),
     io:format("a release of two: ~0p~n", [short(systools:make_script("rel/two", [{path, Path}, local, silent]))]),
 
-    Call = "logger:remove_handler(default), {ok, P} = geng_server:start_link(app@Counter, #{}), unlink(P), "
+    %% The release starts `counter`, whose tree starts `counter_srv` (D436).
+    Call = "logger:remove_handler(default), P = counter_srv, "
            "Seed = fun({'EXIT', {{undef, [{M, F, _, _} | _]}, _}}) -> {undef, M, F}; (V) -> V end, "
            "io:format(\"~0p~n\", [{code:get_mode(), gen_server:call(P, count), gen_server:call(P, count), "
            "Seed(catch gen_server:call(P, seed))}]), halt().",

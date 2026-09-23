@@ -9,7 +9,7 @@
 %% supervisor, which is the tree's parent (D376, D404).
 
 -module(geng_worker).
--export([start_link/3]).
+-export([start_link/3, start_task/1]).
 
 start_link(Module, Function, Arguments) ->
     {module, Module} = code:ensure_loaded(Module),
@@ -23,3 +23,9 @@ root(Module, Function, Arguments) ->
         true -> erlang:apply(Module, Function, Arguments);
         false -> lists:foldl(fun(A, F) -> F(A) end, Module:Function(), Arguments)
     end.
+
+%% A worker a `Beam.Supervisor` tree declares (geng-lang m2-otp-app.md D436):
+%% its task is a Geng value the tree already holds, so there is no root to
+%% call and nothing from Erlang to check.
+start_task(Task) ->
+    {ok, geng_rt:spawn_tree(Task, fun(_) -> ok end)}.

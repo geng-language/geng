@@ -1,0 +1,46 @@
+module Store exposing
+    ( Bump(..)
+    , Request(..)
+    , spec
+    )
+
+{-| D436: a server declared as a value, `Server.spec`, for a tree to start.
+Its requests are checked through `Inbound` rather than at a root, and its
+state is an `Int` the wrapper holds.
+-}
+
+import Beam.Server as Server
+import Task exposing (Task)
+
+
+type Request
+    = Add Int
+    | Get
+
+
+type Bump
+    = Bump
+
+
+spec : Server.Spec Int
+spec =
+    Server.spec { init = Server.init (Task.succeed 0), handleCall = handleCall }
+        |> Server.withCast handleCast
+
+
+handleCall : Request -> Server.Call Int Int
+handleCall request =
+    Server.call
+        (\count ->
+            when request is
+                Add n ->
+                    Task.succeed { reply = count + n, state = count + n }
+
+                Get ->
+                    Task.succeed { reply = count, state = count }
+        )
+
+
+handleCast : Bump -> Server.Cast Int
+handleCast _ =
+    Server.cast (\count -> Task.succeed (count + 1))

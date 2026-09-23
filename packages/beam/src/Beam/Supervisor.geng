@@ -1,0 +1,238 @@
+module Beam.Supervisor exposing
+    ( Child
+    , Restart(..)
+    , StartError(..)
+    , Supervisor
+    , dynamic
+    , oneForAll
+    , oneForOne
+    , restForOne
+    , server
+    , startChild
+    , terminateChild
+    , tree
+    , withIntensity
+    , withRestart
+    , withShutdown
+    , worker
+    )
+
+{-| An OTP supervision tree, declared in Geng (geng-lang `m2-otp-app.md`
+D436, §OA10).
+
+A supervisor starts its children in order, restarts one that ends as its
+[`Restart`](#Restart) says, and stops them in the reverse order when it stops.
+A child is a server, a worker, a supervisor of its own, or a dynamic
+supervisor Geng code adds children to later:
+
+    supervisor : Supervisor
+    supervisor =
+        Supervisor.oneForOne
+            [ Supervisor.server "store" store
+            , Supervisor.worker "sweeper" Sweep.run
+            , Supervisor.dynamic "jobs"
+            ]
+
+**An application's tree** is the `supervisor` value of the module its
+`geng.toml` names, `[application] supervisor = "Grid.Tree"`: the application
+starts it, and stopping the application stops everything in it, which is what
+lets an upgrade replace the whole build (D434, D438).
+
+**A server is named by its callbacks**, a [`Server.Spec`](Beam-Server#Spec),
+not by its module, so the compiler checks its argument, its requests and its
+replies. It is registered locally under its id, so Erlang and
+[`Beam.Client`](Beam-Client) reach it by name; an id is an atom, and an atom is
+never freed, so ids are fixed names, not ones a program makes up as it goes.
+
+A task started this way is an OTP child, which is the one way a Geng task is
+given a life of its own (D368): its supervisor is its parent, its errors are
+handled before it starts (`Task Never`), and a shutdown cancels it with its
+release handlers run.
+
+## Supervisors
+
+@docs Supervisor, oneForOne, oneForAll, restForOne, withIntensity
+
+## Children
+
+@docs Child, server, worker, tree, dynamic, Restart, withRestart, withShutdown
+
+## Dynamic children
+
+@docs startChild, terminateChild, StartError
+
+-}
+
+import Beam.Process exposing (Pid)
+import Beam.Server as Server
+import Extern exposing (Handle)
+import Task exposing (Task)
+
+
+{-| A supervisor: how it restarts its children, how often it may before it
+gives up itself, and the children.
+-}
+type Supervisor
+    = Supervisor
+        { strategy : Strategy
+        , intensity : Int
+        , period : Int
+        , children : Array Child
+        }
+
+
+type Strategy
+    = OneForOne
+    | OneForAll
+    | RestForOne
+
+
+{-| A supervisor that restarts only the child that ended. -}
+oneForOne : Array Child -> Supervisor
+oneForOne children =
+    supervisorOf OneForOne children
+
+
+{-| A supervisor that restarts every child when one ends. -}
+oneForAll : Array Child -> Supervisor
+oneForAll children =
+    supervisorOf OneForAll children
+
+
+{-| A supervisor that restarts the child that ended and every child started
+after it.
+-}
+restForOne : Array Child -> Supervisor
+restForOne children =
+    supervisorOf RestForOne children
+
+
+supervisorOf : Strategy -> Array Child -> Supervisor
+supervisorOf strategy children =
+    Supervisor { strategy = strategy, intensity = 1, period = 5, children = children }
+
+
+{-| How many restarts in how many seconds the supervisor allows before it ends
+itself, for its own supervisor to handle. OTP's default is one in five.
+-}
+withIntensity : { restarts : Int, seconds : Int } -> Supervisor -> Supervisor
+withIntensity limit (Supervisor s) =
+    Supervisor { s | intensity = max 0 limit.restarts, period = max 1 limit.seconds }
+
+
+{-| One child of a supervisor. -}
+type Child
+    = Child
+        { id : String
+        , start : Start
+        , restart : Restart
+        , shutdown : Int
+        }
+
+
+type Start
+    = StartServer Handle
+    | StartWorker Handle
+    | StartTree Supervisor
+    | StartDynamic
+
+
+{-| When a child that has ended is started again: `Permanent` always,
+`Transient` only when it ended abnormally, `Temporary` never.
+-}
+type Restart
+    = Permanent
+    | Transient
+    | Temporary
+
+
+{-| A server, registered locally under its id. -}
+server : String -> Server.Spec state -> Child
+server id spec =
+    childOf id (StartServer (erase spec)) 5000
+
+
+{-| A worker: a task run under the supervisor. A task that completes ends the
+child with reason `normal`.
+-}
+worker : String -> Task Never {} -> Child
+worker id task =
+    childOf id (StartWorker (erase task)) 5000
+
+
+{-| A supervisor of its own, as a child. -}
+tree : String -> Supervisor -> Child
+tree id sup =
+    childOf id (StartTree sup) 0
+
+
+{-| A supervisor with no children to begin with, registered locally under its
+id, which [`startChild`](#startChild) adds children to.
+-}
+dynamic : String -> Child
+dynamic id =
+    childOf id StartDynamic 0
+
+
+childOf : String -> Start -> Int -> Child
+childOf id start shutdown =
+    Child { id = id, start = start, restart = Permanent, shutdown = shutdown }
+
+
+{-| When the child is started again once it has ended. `Permanent` unless
+this says otherwise.
+-}
+withRestart : Restart -> Child -> Child
+withRestart restart (Child c) =
+    Child { c | restart = restart }
+
+
+{-| How many milliseconds a server or a worker is given to stop when its
+supervisor stops it, before it is killed: 5000 unless this says otherwise. A
+supervisor child is given as long as its own children take.
+-}
+withShutdown : Int -> Child -> Child
+withShutdown ms (Child c) =
+    Child { c | shutdown = max 0 ms }
+
+
+{-| Why [`startChild`](#startChild) did not start the child: there is no dynamic
+supervisor of that name, a child with that id is already there, or the child's
+start failed, as Erlang prints the reason.
+-}
+type StartError
+    = NoSupervisor
+    | AlreadyStarted
+    | StartFailed String
+
+
+{-| Start a child under the dynamic supervisor registered under a name, and
+answer its process. The child's id is its own among that supervisor's
+children.
+-}
+startChild : String -> Child -> Task StartError Pid
+startChild name child =
+    startChildExtern name (erase child)
+
+
+{-| Stop the child of that id under the dynamic supervisor of that name, and
+remove it. A child that is not there is not an error.
+-}
+terminateChild : String -> String -> Task x {}
+terminateChild name id =
+    terminateChildExtern name id
+
+
+-- EXTERNS
+
+
+@externPure(erlang, "geng_supervisor", "erase")
+erase : a -> Handle
+
+
+@extern(erlang, "geng_supervisor", "start_child")
+startChildExtern : String -> Handle -> Task StartError Pid
+
+
+@extern(erlang, "geng_supervisor", "terminate_child")
+terminateChildExtern : String -> String -> Task x {}

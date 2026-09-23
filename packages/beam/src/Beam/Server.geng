@@ -3,12 +3,16 @@ module Beam.Server exposing
     , Cast
     , Init
     , Next(..)
+    , Spec
     , call
     , callOrStop
     , cast
     , castOrStop
     , init
     , initOrStop
+    , spec
+    , withCast
+    , withInfo
     )
 
 {-| A `gen_server` whose callbacks are Geng (geng-lang `m2-interop.md` D406,
@@ -65,6 +69,15 @@ is already how a `Task Never` says so.
 A module that exposes `init` answering `Init` is rooted by every `beam` build
 that reaches it, named or not, so OTP finds its callbacks (D414).
 
+**Who starts it decides how it is upgraded.** A server a
+[`Beam.Supervisor`](Beam-Supervisor) tree starts, from a [`Spec`](#Spec),
+belongs to the Geng application, and an upgrade that replaces the whole build
+(`restart_application`) stops it and starts it again on the new code. A
+module-based server an Erlang supervisor starts belongs to that supervisor's
+application: the same upgrade leaves it running, and it goes on with the old
+version's state under the new version's code (geng-lang `m2-otp-app.md` §OA5,
+§OA11). Prefer a tree for a server the application owns.
+
 **One callback at a time.** A call is answered when its callback's task
 completes, and the server runs no other callback meanwhile, so a slow call
 holds every caller behind it, a cheap one included: five callers of a call
@@ -97,8 +110,15 @@ process must end then too has it monitor the server instead.
 
 @docs Next
 
+## A server a Geng supervisor starts
+
+@docs Spec, spec, withCast, withInfo
+
 -}
 
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Outbound exposing (Outbound)
 import Task exposing (Task)
 
 
@@ -222,3 +242,62 @@ the state or stop with reason `normal`.
 castOrStop : (state -> Task Never (Next state)) -> Cast state
 castOrStop next =
     Cast next
+
+
+{-| A server as a value: its callbacks, for a [`Beam.Supervisor`](Beam-Supervisor)
+tree to start (geng-lang `m2-otp-app.md` D436, §OA10), with no module named.
+
+A module-based server is started by Erlang, which names the module; a spec is
+started by a Geng supervisor, which has the callbacks themselves, so the
+compiler checks that the argument, the requests and the replies are the types
+the callbacks take.
+-}
+type Spec state
+    = Spec
+        { init : Init state
+        , call : String -> Handle -> Call state Handle
+        , cast : Maybe (String -> Handle -> Cast state)
+        , info : Maybe (String -> Handle -> Cast state)
+        }
+
+
+{-| A server's first state and how it answers a call.
+
+    store : Server.Spec Store.State
+    store =
+        Server.spec { init = Store.init config, handleCall = Store.handleCall }
+
+**What Erlang sends it is checked, as a root's argument is** (D401): a call's
+request against `request`, through the `Inbound` constraint, so a term that
+is not one is a boundary crash naming the server, and the reply leaves through
+`Outbound`, so a `Dict` in it goes out as an Erlang map (D427).
+-}
+spec : (Inbound request, Outbound reply) => { init : Init state, handleCall : request -> Call state reply } -> Spec state
+spec def =
+    Spec
+        { init = def.init
+        , call = \place handle -> mapReply outbound (def.handleCall (inbound place handle))
+        , cast = Nothing
+        , info = Nothing
+        }
+
+
+{-| Handle a `gen_server:cast`, the request checked against its type. A server
+without one drops a cast.
+-}
+withCast : Inbound request => (request -> Cast state) -> Spec state -> Spec state
+withCast handle (Spec s) =
+    Spec { s | cast = Just (\place term -> handle (inbound place term)) }
+
+
+{-| Handle a message that is neither a call nor a cast, checked against its
+type. A server without one drops such a message.
+-}
+withInfo : Inbound message => (message -> Cast state) -> Spec state -> Spec state
+withInfo handle (Spec s) =
+    Spec { s | info = Just (\place term -> handle (inbound place term)) }
+
+
+mapReply : (a -> b) -> Call state a -> Call state b
+mapReply f (Call respond) =
+    Call (\state -> Task.map (\done -> { next = done.next, reply = f done.reply }) (respond state))

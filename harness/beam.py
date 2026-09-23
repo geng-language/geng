@@ -898,11 +898,12 @@ def run_build_outputs(verbose: bool) -> int:
     return refused_keeps_last(ws, case, otp, escript)
 
 
-def application_problem(otp: Path, name: str, start: str) -> str | None:
+def application_problem(otp: Path, name: str, start: str, tree: str | None = None) -> str | None:
     """D433 · what is wrong with the OTP application a build left in `otp`, or
     None: its `ebin/<name>.app` names every module `ebin` holds and nothing
     else, the applications it needs begin with `kernel` and `stdlib`, it
-    starts through `geng_app` with `start` (D434); `src/` holds every module's
+    starts through `geng_app` with `start` (D434) and the manifest's
+    supervision tree, `tree`, if it names one (D436); `src/` holds every module's
     Erlang, the rows' under `src/ext`; and `rebar.config` is there, so that
     `rebar3` and `mix` take the directory as it is (`m2-otp-app.md` §OA8).
     """
@@ -915,13 +916,14 @@ def application_problem(otp: Path, name: str, start: str) -> str | None:
          f'{{ok, [{{application, {name}, K}}]}} = file:consult("{app}"), '
          f'M = lists:sort([list_to_atom(filename:basename(F, ".beam")) || F <- filelib:wildcard("{otp}/ebin/*.beam")]), '
          f'S = lists:sort([list_to_atom(filename:basename(F, ".erl")) || F <- filelib:wildcard("{otp}/src/*.erl") ++ filelib:wildcard("{otp}/src/ext/*.erl")]), '
-         'io:format("~p~n", [{lists:sort(proplists:get_value(modules, K)) =:= M, S =:= M, '
+         'io:format("~0p~n", [{lists:sort(proplists:get_value(modules, K)) =:= M, S =:= M, '
          'lists:prefix([kernel, stdlib], proplists:get_value(applications, K)), '
          'proplists:get_value(mod, K), proplists:get_value(env, K)}]), halt().'],
         capture_output=True, text=True, timeout=120,
     )
     got = probe.stdout.strip()
-    expect = f"{{true,true,true,{{geng_app,[]}},[{{geng_start,{want}}}]}}"
+    erl_tree = "none" if tree is None else "{app@" + tree.replace(".", "@") + ",geng_supervisor}"
+    expect = f"{{true,true,true,{{geng_app,[]}},[{{geng_start,{want}}},{{geng_supervisor,{erl_tree}}}]}}"
     if got != expect:
         return f"its {name}.app is not what D433 says: {got or probe.stderr.strip()} where {expect} is right"
     if not (otp / "rebar.config").exists():
@@ -1072,7 +1074,7 @@ def interop_one(ws, case) -> str | None:
         return f"geng_main.beam is {'missing' if has_main else 'there'}, and the case {'has' if has_main else 'has no'} main.txt"
     if escript.exists() != has_main:
         return f"the escript is {'missing' if has_main else 'there'}, and the case {'has' if has_main else 'has no'} main.txt"
-    problem = application_problem(otp, "lib", "main" if has_main else "library")
+    problem = application_problem(otp, "lib", "main" if has_main else "library", case.application.get("supervisor"))
     if problem:
         return problem
 

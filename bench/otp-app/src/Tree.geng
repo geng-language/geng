@@ -1,0 +1,18 @@
+module Tree exposing (supervisor)
+
+{-| The survey's application tree (`m2-otp-app.md` §OA11): `Counter` as a
+server the application owns, registered as `counter_srv`, so that an upgrade
+that restarts the application restarts it too (D436, D438).
+-}
+
+import Beam.Server as Server
+import Beam.Supervisor as Supervisor exposing (Supervisor)
+import Counter
+
+
+supervisor : Supervisor
+supervisor =
+    Supervisor.oneForOne
+        [ Supervisor.server "counter_srv"
+            (Server.spec { init = Counter.init {}, handleCall = Counter.handleCall })
+        ]

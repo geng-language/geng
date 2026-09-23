@@ -323,8 +323,8 @@ together, as one build with several roots. Written down, not worked around.
 **D436 · `Beam.Supervisor`: an application's supervision tree, declared in
 Geng.** A Geng module the manifest names as the application's supervisor
 exposes the tree; `geng_app` starts it, so the application owns its servers
-and workers and `restart_application` restarts them all (§OA5). *To build,
-checkpoint C.*
+and workers and `restart_application` restarts them all (§OA5). *Built,
+§OA10, §OA11, with dynamic children (D440).*
 
 **D437 · `geng release`**, on `systools` alone: the `.rel`, the boot script,
 `sys.config`, `vm.args`, a tarball, and a start script in relx's shape.
@@ -458,3 +458,45 @@ module at all:
   one, and the `.app` writer refuses a named module that exposes none. So
   `restart_application` stops and starts every process the tree owns, which is
   §OA5's hole closed for everything the application starts.
+
+## OA11 · D436 built: an application's tree, declared in Geng — 2026-09-23
+
+§OA10's design, built as written. In the `beam` package: `Beam.Supervisor`
+(`oneForOne`, `oneForAll`, `restForOne`, `withIntensity`; `server`, `worker`,
+`tree`, `dynamic`; `withRestart`, `withShutdown`; `startChild`,
+`terminateChild`), `Beam.Server.Spec` with `spec`, `withCast` and `withInfo`,
+and `geng_supervisor.erl`, which turns a tree's D367 shape into OTP child
+specifications; `geng_server` takes a spec as its second source of callbacks
+and `geng_worker` a task value. In the runtime, `geng_app` starts the tree
+before `main`. In the fork, `[application] supervisor` (`compiler-node`), the
+`.app` writer holding the named module to exporting `supervisor/0`, and
+`Generate.hs` rooting every project module that exposes a
+`Beam.Supervisor.Supervisor`, beside D414's callback modules.
+
+**What holds it** is `corpus/interop/otp-tree`, a library whose manifest says
+`supervisor = "Tree"`, started by its driver as the application it is:
+
+| row | answer |
+|---|---|
+| the tree's children | `jobs`, `store`, `sweeper` |
+| the worker | announced itself |
+| `store`, a spec: a call, another, a cast | `5`, `5`, then `6` |
+| a request no `Request` can be | a boundary crash at **"the server store's call request"**, and the supervisor restarts it: `0` |
+| `addJob "j1"` from Geng, then again | `{ok, pid}`, then `{error, alreadyStarted}` |
+| `removeJob "j1"` | the dynamic supervisor has no children |
+| `application:stop` | `store` and `jobs` are gone |
+
+**§OA5's hole, closed for what an application owns.** `bench/otp-app`'s
+counter moved out of `host`'s Erlang supervisor into its own application's
+tree (`Tree.geng`), and the same `restart_application` upgrade now restarts it:
+
+| | the server's pid | its three answers |
+|---|---|---|
+| 0.1.0 | `<0.319.0>` | `0`, `1`, `2` |
+| after `upgrade 0.2.0` | **`<0.365.0>`, a new process** | `1000`, `1001`, `1002`: v2's code on a fresh state |
+
+Before D436 the same upgrade left the old process running v2's code on v1's
+state (§OA5). What is still exposed is a Geng server an *Erlang* supervisor
+starts, which the upgrade does not own; `Beam.Server`'s documentation says so
+and says to prefer a tree, and state carried across an upgrade is D440's
+`code_change` item, not this one.

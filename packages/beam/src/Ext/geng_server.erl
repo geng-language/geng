@@ -18,10 +18,17 @@
 %% tree's parent, so a supervisor's `shutdown` during a callback cancels the
 %% tree and its release handlers run (§BM4, §EI4). A callback is a
 %% `Task Never`, so `run` always answers `{ok, _}`.
+%%
+%% D436 · The callbacks come from one of two places (m2-otp-app.md §OA10): a
+%% Geng module Erlang names, whose exposed values are roots and so check what
+%% they are handed (D401), or a `Beam.Server.Spec` a Geng supervisor started,
+%% `{spec, #{init, call, cast, info}}`, whose functions take a `Handle` and
+%% check it through `Inbound` themselves, and whose reply is already outbound.
+%% Everything after the lookup is the same.
 
 -module(geng_server).
 -behaviour(gen_server).
--export([start_link/2, start_link/3]).
+-export([start_link/2, start_link/3, start_spec/2]).
 -export([init/1, handle_call/3, handle_cast/2, handle_info/2]).
 
 start_link(Module, Argument) ->
@@ -30,20 +37,24 @@ start_link(Module, Argument) ->
 start_link(Name, Module, Argument) ->
     gen_server:start_link(Name, ?MODULE, {Module, Argument}, []).
 
-init({Module, Argument}) ->
+%% A server a `Beam.Supervisor` tree declares, registered under its id.
+start_spec({local, Id} = Name, Spec) ->
+    gen_server:start_link(Name, ?MODULE, {{spec, Id, Spec}, none}, []).
+
+init({Source, Argument}) ->
     %% Trapping exits is how the parent's exit reaches a running tree as a
     %% message rather than killing the process under it (D376).
     process_flag(trap_exit, true),
-    loaded(Module),
+    loaded(Source),
     Parent = parent(),
-    {init, Task} = root(Module, init, Argument),
+    {init, Task} = initial(Source, Argument),
     case geng_rt:run(Task, Parent) of
-        {ok, {continue, State}} -> {ok, #{module => Module, parent => Parent, state => State}};
+        {ok, {continue, State}} -> {ok, #{module => Source, parent => Parent, state => State}};
         {ok, stop} -> ignore
     end.
 
 handle_call(Request, _From, #{module := Module, parent := Parent, state := State} = S) ->
-    {call, F} = root(Module, handleCall, Request),
+    {call, F} = callback(Module, handleCall, Request),
     case geng_rt:run(F(State), Parent) of
         {ok, #{reply := Reply, next := {continue, State2}}} -> {reply, out(Module, Reply), S#{state := State2}};
         {ok, #{reply := Reply, next := stop}} -> {stop, normal, out(Module, Reply), S}
@@ -54,6 +65,8 @@ handle_call(Request, _From, #{module := Module, parent := Parent, state := State
 %% emits the walk as `handleCall$reply'/1 beside the root when the reply's type
 %% holds a collection, and emits nothing when it does not, which is the reply
 %% of every server that does not carry one.
+out({spec, _, _}, Reply) ->
+    Reply;
 out(Module, Reply) ->
     case erlang:function_exported(Module, 'handleCall$reply', 1) of
         true -> Module:'handleCall$reply'(Reply);
@@ -88,7 +101,7 @@ cast(Name, Given, #{module := Module, parent := Parent, state := State} = S) ->
         false ->
             {noreply, S};
         true ->
-            {cast, F} = root(Module, Name, Given),
+            {cast, F} = callback(Module, Name, Given),
             case geng_rt:run(F(State), Parent) of
                 {ok, {continue, State2}} -> {noreply, S#{state := State2}};
                 {ok, stop} -> {stop, normal, S}
@@ -100,7 +113,9 @@ cast(Name, Given, #{module := Module, parent := Parent, state := State} = S) ->
 %% directory holds: a child specification naming a module that does not exist,
 %% or a dependency's callback module, which a build roots only for its own
 %% package. Saying so beats the `badmatch' on `{error, nofile}' this was.
--spec loaded(module()) -> ok.
+-spec loaded(module() | {spec, atom(), term()}) -> ok.
+loaded({spec, _, _}) ->
+    ok;
 loaded(Module) ->
     case code:ensure_loaded(Module) of
         {module, Module} ->
@@ -125,8 +140,39 @@ root(Module, Name, Argument) ->
         false -> (Module:Name())(Argument)
     end.
 
+exposes({spec, _, {spec, #{cast := Cast, info := Info}}}, Name) ->
+    case Name of
+        handleCast -> Cast =/= nothing;
+        handleInfo -> Info =/= nothing
+    end;
 exposes(Module, Name) ->
     erlang:function_exported(Module, Name, 1) orelse erlang:function_exported(Module, Name, 0).
+
+%% `init`'s answer: the root called with the argument, or the spec's own,
+%% whose argument its supervisor closed over.
+initial({spec, _, {spec, #{init := Init}}}, none) ->
+    Init;
+initial(Module, Argument) ->
+    root(Module, init, Argument).
+
+%% A callback's answer for what Erlang handed in. A spec's function is Geng's,
+%% curried (C3): the place a boundary crash names, then the term.
+callback({spec, Id, {spec, Callbacks}}, Name, Given) ->
+    Place = <<"the server ", (erlang:atom_to_binary(Id, utf8))/binary, "'s ", (what(Name))/binary>>,
+    F = case Name of
+        handleCall -> maps:get(call, Callbacks);
+        handleCast -> just(maps:get(cast, Callbacks));
+        handleInfo -> just(maps:get(info, Callbacks))
+    end,
+    (F(Place))(Given);
+callback(Module, Name, Given) ->
+    root(Module, Name, Given).
+
+just({just, F}) -> F.
+
+what(handleCall) -> <<"call request">>;
+what(handleCast) -> <<"cast request">>;
+what(handleInfo) -> <<"message">>.
 
 %% `gen_server`'s parent, as `gen` finds it: the process that started this one,
 %% which `proc_lib` records by name when it has one.

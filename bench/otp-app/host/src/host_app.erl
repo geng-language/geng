@@ -3,11 +3,10 @@
 -behaviour(supervisor).
 -export([start/2, stop/1, init/1]).
 
-%% An Erlang application whose supervisor runs a Geng server, as a release
-%% that uses a Geng library would: the server's code is the Geng application's,
-%% and its process is this one's.
+%% An Erlang application that depends on the Geng one. Since D436 the Geng
+%% server is the Geng application's own, started by its tree as
+%% `counter_srv`, so this supervises nothing of Geng's: an upgrade that
+%% restarts the Geng application restarts everything running its code.
 start(_, _) -> supervisor:start_link({local, host_sup}, ?MODULE, []).
 stop(_) -> ok.
-init([]) ->
-    {ok, {#{strategy => one_for_one, intensity => 10, period => 10},
-          [#{id => counter_srv, start => {geng_server, start_link, [{local, counter_srv}, 'app@Counter', #{}]}}]}}.
+init([]) -> {ok, {#{strategy => one_for_one}, []}}.

@@ -5716,13 +5716,18 @@ BEAM-shaped that need not be. Each item starts as a survey where its shape is
 not obvious. The order below is the order to build in: the OTP application
 work first, since the rest stands on an application that owns its processes.
 
-- [ ] **A supervision tree declared in Geng** (D436, `m2-otp-app.md` §OA8),
+- [x] **A supervision tree declared in Geng** (D436, `m2-otp-app.md` §OA8),
       with **dynamic children**: a supervisor Geng code adds a child to and
       removes one from, which is `DynamicSupervisor` in Elixir and a
       `simple_one_for_one` in Erlang. Starting a child under a supervisor is
       D368's one way a Geng task gets a life of its own, so it is inside that
       decision, not an exception to it. `big-experiment` partitioned 600k such
-      children 16 ways (`beam-production.md` §1).
+      children 16 ways (`beam-production.md` §1). *Built 2026-09-23
+      (`m2-otp-app.md` §OA11, `corpus/interop/otp-tree`): `Beam.Supervisor`,
+      servers named by their callbacks (`Beam.Server.spec`), workers by their
+      task, nested and dynamic supervisors, and the application's tree named
+      by `[application] supervisor`; a `restart_application` upgrade now
+      restarts every server the tree owns.*
 - [ ] **`geng release`** (D437) and **the generated `.appup`** (D438).
 - [ ] **Logging: a portable `Log` API whose BEAM row is OTP's `logger`.**
       Levels, a message and structured metadata, so a Geng program's lines

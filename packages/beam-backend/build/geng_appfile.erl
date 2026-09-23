@@ -5,12 +5,14 @@
 %% version its manifest gives (D432). A build runs this with the toolchain's
 %% `escript` once `erlc` has written the modules:
 %%
-%%     escript geng_appfile.erl EBIN SRC NAME VSN START
+%%     escript geng_appfile.erl EBIN SRC NAME VSN START TREE
 %%
 %% It writes `EBIN/NAME.app` and `SRC/NAME.app.src`. Every Geng application's
 %% start module is the runtime's `geng_app` (D434), and `START` is what it
 %% starts, the application's `geng_start` environment value: `library`, or
-%% `main` for a build with a `main`, which `geng_main` runs.
+%% `main` for a build with a `main`, which `geng_main` runs. `TREE` is `none`,
+%% or the module whose `supervisor` value is the application's tree (D436),
+%% which must export it, or the manifest named a module that has none.
 %%
 %% **The applications it needs are computed, not written down** (§OA2.3): each
 %% module's imports, every module the build does not have mapped to the
@@ -28,11 +30,11 @@
 -module(geng_appfile).
 -export([main/1]).
 
-main([Ebin, Src, Name, Vsn, Start]) ->
+main([Ebin, Src, Name, Vsn, Start, Tree]) ->
     App = list_to_atom(Name),
     case code:lib_dir(App) of
         {error, bad_name} ->
-            write(Ebin, Src, App, Vsn, start(Start));
+            write(Ebin, Src, App, Vsn, start(Start), tree(Ebin, Tree));
         Dir ->
             io:put_chars(standard_error,
                 io_lib:format(
@@ -46,12 +48,30 @@ main([Ebin, Src, Name, Vsn, Start]) ->
 start("library") -> library;
 start("main") -> {main, geng_main}.
 
-write(Ebin, Src, App, Vsn, Start) ->
+tree(_, "none") ->
+    none;
+tree(Ebin, Module) ->
+    M = list_to_atom(Module),
+    true = code:add_patha(Ebin),
+    case code:ensure_loaded(M) =:= {module, M} andalso erlang:function_exported(M, supervisor, 0) of
+        true ->
+            {M, geng_supervisor};
+        false ->
+            io:put_chars(standard_error,
+                io_lib:format(
+                    "geng.toml's [application] supervisor names the module whose `supervisor`~n"
+                    "value is the application's tree, and ~s exposes no~n"
+                    "`supervisor : Beam.Supervisor.Supervisor`.~n",
+                    [Module])),
+            halt(1)
+    end.
+
+write(Ebin, Src, App, Vsn, Start, Tree) ->
     Modules = lists:sort([list_to_atom(filename:basename(F, ".beam")) || F <- filelib:wildcard(filename:join(Ebin, "*.beam"))]),
     Needs = needs(Ebin, Modules),
     Keys = [{description, "the Geng application " ++ atom_to_list(App)}, {vsn, Vsn}]
         ++ [{modules, Modules}, {registered, []}, {applications, Needs},
-            {mod, {geng_app, []}}, {env, [{geng_start, Start}]}],
+            {mod, {geng_app, []}}, {env, [{geng_start, Start}, {geng_supervisor, Tree}]}],
     ok = file:write_file(filename:join(Ebin, atom_to_list(App) ++ ".app"), term({application, App, Keys})),
     %% rebar3 and mix compile from `src`, and fill `modules` in themselves.
     SrcKeys = [K || K = {Key, _} <- Keys, Key =/= modules],

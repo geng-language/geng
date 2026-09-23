@@ -8,6 +8,14 @@
 %% | `library` | nothing: a library's roots are for Erlang to call |
 %% | `{main, M}` | `main`, as a worker; when it ends, `init:stop/1` with its status |
 %%
+%% and, before either, the application's supervision tree when its manifest
+%% names one (D436): `geng_supervisor` is `{Module, Starter}`, `Module`'s
+%% `supervisor` value the tree and `Starter` the `beam` package's module that
+%% turns it into OTP child specifications. The tree is this supervisor's first
+%% child, so `main` starts after everything the tree starts, and stopping the
+%% application stops all of it, which is what lets `restart_application`
+%% replace the whole build (D438, `m2-otp-app.md` §OA5).
+%%
 %% **A `main` stops the node with `init:stop(Status)`, not `erlang:halt/1`**
 %% (D434). In a release the node is the release's: `init:stop/1` stops every
 %% application in reverse order, supervisors' shutdowns and all, and then exits
@@ -31,7 +39,8 @@
 start(_Type, _Args) ->
     {ok, App} = application:get_application(),
     Start = application:get_env(App, geng_start, library),
-    case supervisor:start_link(?MODULE, Start) of
+    Tree = application:get_env(App, geng_supervisor, none),
+    case supervisor:start_link(?MODULE, {Tree, Start}) of
         {ok, Pid} -> {ok, Pid, App};
         Other -> Other
     end.
@@ -43,15 +52,26 @@ stop(App) ->
     _ = [persistent_term:erase(Key) || Key <- Kept],
     ok.
 
-init(library) ->
-    {ok, {#{strategy => one_for_one}, []}};
-init({main, Module}) ->
-    {ok, {#{strategy => one_for_one, intensity => 0, period => 1},
-          [#{id => main,
-             start => {?MODULE, start_main, [Module, self()]},
-             restart => temporary,
-             shutdown => infinity,
-             type => worker}]}}.
+init({Tree, Start}) ->
+    {ok, {#{strategy => one_for_one, intensity => 0, period => 1}, tree(Tree) ++ main(Start)}}.
+
+tree(none) ->
+    [];
+tree({Module, Starter}) ->
+    [#{id => supervisor,
+       start => {Starter, start_link, [Module:supervisor()]},
+       restart => permanent,
+       shutdown => infinity,
+       type => supervisor}].
+
+main(library) ->
+    [];
+main({main, Module}) ->
+    [#{id => main,
+       start => {?MODULE, start_main, [Module, self()]},
+       restart => temporary,
+       shutdown => infinity,
+       type => worker}].
 
 %% `main` in a process of its own, linked to the supervisor, which is its
 %% tree's parent; its status is the node's. `Module` is the build's
