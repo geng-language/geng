@@ -234,6 +234,57 @@ declaration passes to the extern, as the kernel's `Time.now` already takes
 `millisToPosix`. The rows above still describe the representation; they no
 longer promise an extern may read or build it.
 
+*Amended by D367 and D402 (`m2-beam.md` §BM5.2 and §BM19.4, `m2-interop.md`
+§EI3 and §EI10), for the BEAM, where the promise runs the other way.* D192's
+narrowing is JavaScript's, and its reason is `--optimize`, which renames every
+record field and numbers every constructor tag from a table an implementation
+file cannot know. **The BEAM backend renames nothing** — code size is not what
+it optimizes and atoms are interned — so D367 promises these shapes to a
+`beam`-only package, the same in every build, and an `erlang` implementation
+may read and build them. The spelling is this, and **nothing in it is
+special-cased**:
+
+| Geng | Erlang |
+|---|---|
+| a constructor with fields | a tuple headed by its atom: `BigCircle 1.0` is `{bigCircle, 1.0}` |
+| a nullary constructor | the bare atom: `UnitSquare` is `unitSquare` |
+| the atom itself | the constructor's name with **its first letter lowered**, and nothing else changed, so `HTTPError` is `hTTPError` |
+| a record | a map keyed by its fields' own names as atoms: `{ by = 1 }` is `#{by => 1}` |
+
+**The lowering is `A`–`Z` to `a`–`z` and nothing else** (`Erl.ctorAtom`, which
+writes the map out rather than calling a general case conversion, so that it is
+visibly injective). A module may not declare two constructors with one name, so
+no two can meet; and a lowered name cannot collide with another constructor's,
+since a constructor starts with an uppercase letter. That letter need not be
+ASCII — both frontends accept `type Éa` (`m1b-str.md` §T23.1) — and one that is
+not is left as it is, which makes the atom a quoted one with the character
+escaped, since `Erl.atom` keeps the emitted file ASCII (`m2-beam.md` §BM20.1).
+Built and run to check rather than read off the emitter, 2026-09-22:
+`type Shape = Éa Int | Plain` emits
+`-type shape() :: {'\x{C9}a', integer()} | plain`. It is still one atom per
+constructor.
+
+Read literally the rule gives
+**`{ok, V}` and `{err, E}`** for a `Result` — not Erlang's `{error, E}` —
+**`{just, V}` and `nothing`** for a `Maybe`, not a bare value or `undefined`,
+and `true` and `false` for a `Bool`. `Ok` and the two `Bool` constructors are
+the only places where the rule happens to land on Erlang's own spelling, and
+that is luck rather than a case in the compiler. A package that wants to hand
+an Erlang caller `{ok, V} | {error, E}` converts at its own boundary, which is
+one `case`. The alternative, a per-type override, was rejected because it makes
+the shape depend on something other than the Geng declaration, which is what
+D367 exists to avoid (`m2-interop.md` §EI9 Q4).
+
+Two kinds of value are not their declaration's shape. **A `Dict` and a `Set`
+cross as Erlang maps** in both directions (D420, D425), which F3's amendment
+below states. And the types whose values are the runtime's — `Task`, `Source`,
+`Process.Id`, `Extern.Handle` and the two `Transient`s, each declared with a
+constructor the compiler replaces — are the runtime's shapes, so nothing may
+be read out of one. An `Extern.Handle` is the Erlang term itself, which is why
+a package's own handle type is a one-field constructor around it and crosses by
+the rule above: `Beam.Process`'s `Pid` is `{pid, P}` and its `Timer` is
+`{timer, Ref}`.
+
 Rejected: narrow on every host (one rule everywhere, but it throws away the free
 identity marshalling R2 hands us, so every DOM call and every OTP interop call
 would encode and decode structures already in the host's native shape); wide on

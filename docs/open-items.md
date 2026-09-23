@@ -4974,7 +4974,7 @@ and the examples. Added 2026-09-13.
       held.* *Two nodes do not observe it either, since the watcher, the helper
       and the source are always on the tree's node (§EI20); what two nodes
       hold instead is the remote case, `corpus/interop/process-remote`.*
-- [ ] **D402's spelling rule is not written where a `beam` package author
+- [x] **D402's spelling rule is not written where a `beam` package author
       reads it** (`m2-interop.md` §EI10, §EI26.3). D402 kept D367's spelling —
       a constructor's atom is its name with the first letter lowered and
       nothing is special-cased, so a `Result` is `{ok, V}` and `{err, E}` and
@@ -4986,7 +4986,21 @@ and the examples. Added 2026-09-13.
       rows without stating the rule, and the `beam` package's own
       documentation does not mention it. A paragraph in F2 beside the table is
       the fix. Found 2026-09-22 while checking `m2-interop.md` against the
-      tree.
+      tree. *Written the same day: `ffi.md` F2 carries the rule as an
+      amendment beside D192's, since the two promises run in opposite
+      directions — `--optimize` is why a JavaScript extern may not read a
+      record or a constructor, and the BEAM renaming nothing is why an
+      `erlang` one may. It states the four shapes, that `Ok` and the two
+      `Bool` constructors are the only places the rule lands on Erlang's own
+      spelling, that a package converts at its own boundary if it wants
+      `{error, E}`, and the two kinds of value that are not their
+      declaration's shape (a `Dict` and a `Set`, and the types whose values
+      are the runtime's). Checking it found a second thing: `Erl.lowerAscii`'s
+      comment said a constructor's first character is an ASCII upper-case
+      letter, which is D171's rule for a **module** name and not a type's —
+      both frontends accept `type Éa` (`m1b-str.md` §T23.1). Built one: it
+      emits `{'\x{C9}a', integer()}`, one atom per constructor as before.
+      The comment says that now.*
 - [x] **A refused `beam` build costs the last good one** (`m2-interop.md`
       §EI13). `Terminal.Beam.prepare` clears `<output>.ebin/`'s modules and
       makes `geng-build/` before the compiler runs, so a build refused for

@@ -146,9 +146,13 @@ ctorAtom name =
             atom (String.fromChar (lowerAscii first) ++ rest)
 
 
-{-| `A`..`Z` and nothing else. A Geng constructor's first character is an ASCII
-uppercase letter — `ascii-module-names` and the same rule for a type — so this
-is the whole of the map, and writing it out is what makes it visibly injective.
+{-| `A`..`Z` and nothing else, written out so that the map is visibly
+injective. A constructor's first character need not be ASCII: D171's rule is a
+module name's, and both frontends accept `type Éa` (`m1b-str.md` §T23.1). Such
+a name is left as it is and `atom` quotes and escapes it — `Éa` is
+`'\x{C9}a'`, checked by building one — which is still one atom per
+constructor, since a constructor starts with an upper-case letter and no
+lowered name can meet another's.
 -}
 lowerAscii : Char -> Char
 lowerAscii c =
