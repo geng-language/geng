@@ -18,6 +18,11 @@ the constraint here turns it into the `reply` its caller declared: a term
 that is not one is a boundary crash naming this call, rather than a
 `function_clause` wherever the value is first used.
 
+**The request and the message go out as Erlang's shapes** (D428). The rows
+take a `Handle`, so the type a `Dict` or a `Set` inside them would be
+converted from is the `Outbound` constraint's to supply, as the reply's is
+`Inbound`'s.
+
 **The call is made in a process of its own** (D375). `gen_server:call`
 blocks, and an extern may not stop the scheduler that runs the task, so the
 implementation spawns a process to wait in. Cancelling the task kills it.
@@ -29,6 +34,7 @@ implementation spawns a process to wait in. Cancelling the task kills it.
 import Beam.Process exposing (Pid)
 import Extern exposing (Handle)
 import Inbound exposing (Inbound)
+import Outbound exposing (Outbound)
 import Task exposing (Task)
 
 
@@ -43,29 +49,29 @@ type CallError
 
 {-| Call a server and wait five seconds, which is `gen_server`'s own default.
 -}
-call : Inbound reply => Pid -> request -> Task CallError reply
+call : (Inbound reply, Outbound request) => Pid -> request -> Task CallError reply
 call server request =
     callWithin 5000 server request
 
 
 {-| Call a server and wait this many milliseconds. -}
-callWithin : Inbound reply => Int -> Pid -> request -> Task CallError reply
+callWithin : (Inbound reply, Outbound request) => Int -> Pid -> request -> Task CallError reply
 callWithin milliseconds server request =
-    callExtern milliseconds server request
+    callExtern milliseconds server (outbound request)
         |> Task.map (inbound "Beam.Client.call's reply")
 
 
 {-| Send a server a request and answer as soon as it is sent, as
 `gen_server:cast` does. A cast to a server that is not there is not an error.
 -}
-cast : Pid -> request -> Task x {}
+cast : Outbound request => Pid -> request -> Task x {}
 cast server request =
-    castExtern server request
+    castExtern server (outbound request)
 
 
 @extern(erlang, "geng_client", "call")
-callExtern : Int -> Pid -> request -> Task CallError Handle
+callExtern : Int -> Pid -> Handle -> Task CallError Handle
 
 
 @extern(erlang, "geng_client", "cast")
-castExtern : Pid -> request -> Task x {}
+castExtern : Pid -> Handle -> Task x {}

@@ -1,0 +1,441 @@
+module Case
+
+-- exports
+  Case.results
+
+-- files
+  0 Case
+
+data Case.Holding
+  | 0 Case.Counts (Dict.Dict String.String Basics.Int)
+  | 1 Case.Names (Set.Set String.String)
+  | 2 Case.Plain Basics.Int
+
+
+derived instance Basics.Eq Case.Holding
+  eq =
+    Case.$i$Eq$Holding$eq
+
+derived instance Inspect.Inspect Case.Holding
+  inspect =
+    Case.$i$Inspect$Holding$inspect
+  inspectAnnotation =
+    Case.$i$Inspect$Holding$inspectAnnotation
+
+
+extern pure keep : (Extern.Handle -> Extern.Handle)
+  js "Terms" "keep"
+  erlang "outbound_terms" "keep"
+
+
+$i$Eq$Holding$eq : (Case.Holding, Case.Holding -> Basics.Bool)
+$i$Eq$Holding$eq =
+  \$0, $1 ->
+    case
+      $0
+    of
+      (Case.Counts#0 _) ->
+        case
+          $0
+        of
+          (Case.Counts#0 $l0) ->
+            case
+              $1
+            of
+              (Case.Counts#0 _) ->
+                case
+                  $1
+                of
+                  (Case.Counts#0 $r0) ->
+                    app
+                      Dict.$i$Eq$Dict$eq$s1
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.Names#1 _) ->
+        case
+          $0
+        of
+          (Case.Names#1 $l0) ->
+            case
+              $1
+            of
+              (Case.Names#1 _) ->
+                case
+                  $1
+                of
+                  (Case.Names#1 $r0) ->
+                    app
+                      Set.$i$Eq$Set$eq$s0
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+      (Case.Plain#2 _) ->
+        case
+          $0
+        of
+          (Case.Plain#2 $l0) ->
+            case
+              $1
+            of
+              (Case.Plain#2 _) ->
+                case
+                  $1
+                of
+                  (Case.Plain#2 $r0) ->
+                    app
+                      Basics.$i$Eq$Int$eq
+                      $l0
+                      $r0
+
+              _ ->
+                Basics.False#1
+
+
+
+
+$i$Eq$Holding : { eq : (Case.Holding, Case.Holding -> Basics.Bool) }
+$i$Eq$Holding =
+  record
+    .eq =
+      Case.$i$Eq$Holding$eq
+
+$i$Inspect$Holding$inspect : (Case.Holding -> String.String)
+$i$Inspect$Holding$inspect =
+  \$0 ->
+    case
+      $0
+    of
+      (Case.Counts#0 _) ->
+        case
+          $0
+        of
+          (Case.Counts#0 $c0) ->
+            app
+              Inspect.ctor
+              "Counts"
+              array
+                app
+                  Inspect.arg
+                  app
+                    Dict.$i$Inspect$Dict$inspect$s1
+                    $c0
+
+      (Case.Names#1 _) ->
+        case
+          $0
+        of
+          (Case.Names#1 $c0) ->
+            app
+              Inspect.ctor
+              "Names"
+              array
+                app
+                  Inspect.arg
+                  app
+                    Set.$i$Inspect$Set$inspect$s0
+                    $c0
+
+      (Case.Plain#2 _) ->
+        case
+          $0
+        of
+          (Case.Plain#2 $c0) ->
+            app
+              Inspect.ctor
+              "Plain"
+              array
+                app
+                  Inspect.arg
+                  app
+                    Inspect.$i$Inspect$Int$inspect
+                    $c0
+
+
+
+$i$Inspect$Holding$inspectAnnotation : (Inspect.Proxy Case.Holding -> Maybe.Maybe String.String)
+$i$Inspect$Holding$inspectAnnotation =
+  \$0 ->
+    Inspect.none
+
+$i$Inspect$Holding : { inspect : (Case.Holding -> String.String), inspectAnnotation : (Inspect.Proxy Case.Holding -> Maybe.Maybe String.String) }
+$i$Inspect$Holding =
+  record
+    .inspect =
+      Case.$i$Inspect$Holding$inspect
+    .inspectAnnotation =
+      Case.$i$Inspect$Holding$inspectAnnotation
+
+roundTrip : forall a. (Inbound.Inbound a, Outbound.Outbound a) => (String.String, a -> a)
+roundTrip =
+  \wit $w0, $w1 ->
+    \place, value ->
+      app
+        access .inbound
+          $w0
+        place
+        app
+          Case.keep
+          app
+            access .outbound
+              $w1
+            value
+
+roundTrip$s0 : (String.String, Array.Array (Dict.Dict String.String Basics.Int) -> Array.Array (Dict.Dict String.String Basics.Int))
+roundTrip$s0 =
+  \place, value ->
+    app
+      access .inbound
+        record
+          .inbound =
+            Inbound.check
+      place
+      app
+        Case.keep
+        app
+          access .outbound
+            record
+              .outbound =
+                Outbound.out
+          value
+
+roundTrip$s1 : (String.String, Basics.Int -> Basics.Int)
+roundTrip$s1 =
+  \place, value ->
+    app
+      access .inbound
+        record
+          .inbound =
+            Inbound.check
+      place
+      app
+        Case.keep
+        app
+          access .outbound
+            record
+              .outbound =
+                Outbound.out
+          value
+
+roundTrip$s2 : (String.String, Case.Holding -> Case.Holding)
+roundTrip$s2 =
+  \place, value ->
+    app
+      access .inbound
+        record
+          .inbound =
+            Inbound.check
+      place
+      app
+        Case.keep
+        app
+          access .outbound
+            record
+              .outbound =
+                Outbound.out
+          value
+
+roundTrip$s3 : (String.String, Dict.Dict String.String Basics.Int -> Dict.Dict String.String Basics.Int)
+roundTrip$s3 =
+  \place, value ->
+    app
+      access .inbound
+        record
+          .inbound =
+            Inbound.check
+      place
+      app
+        Case.keep
+        app
+          access .outbound
+            record
+              .outbound =
+                Outbound.out
+          value
+
+roundTrip$s4 : (String.String, Set.Set String.String -> Set.Set String.String)
+roundTrip$s4 =
+  \place, value ->
+    app
+      access .inbound
+        record
+          .inbound =
+            Inbound.check
+      place
+      app
+        Case.keep
+        app
+          access .outbound
+            record
+              .outbound =
+                Outbound.out
+          value
+
+roundTrip$s5 : (String.String, { counts : Dict.Dict String.String Basics.Int, tag : String.String } -> { counts : Dict.Dict String.String Basics.Int, tag : String.String })
+roundTrip$s5 =
+  \place, value ->
+    app
+      access .inbound
+        record
+          .inbound =
+            Inbound.check
+      place
+      app
+        Case.keep
+        app
+          access .outbound
+            record
+              .outbound =
+                Outbound.out
+          value
+
+results : Array.Array { name : String.String, value : String.String }
+results =
+  let
+    counts =
+      app
+        Dict.fromStringPairs
+        array
+          record
+            .key =
+              "b"
+            .value =
+              2i32
+          record
+            .key =
+              "a"
+            .value =
+              1i32
+  in
+    let
+      names =
+        app
+          Set.fromArray$s0
+          array
+            "z"
+            "y"
+    in
+      array
+        record
+          .name =
+            "Int"
+          .value =
+            app
+              Inspect.$i$Inspect$Int$inspect
+              app
+                Case.roundTrip$s1
+                "Case.int"
+                7i32
+        record
+          .name =
+            "Dict"
+          .value =
+            app
+              Dict.$i$Inspect$Dict$inspect$s1
+              app
+                Case.roundTrip$s3
+                "Case.counts"
+                counts
+        record
+          .name =
+            "Set"
+          .value =
+            app
+              Set.$i$Inspect$Set$inspect$s0
+              app
+                Case.roundTrip$s4
+                "Case.names"
+                names
+        record
+          .name =
+            "Dict in a constructor"
+          .value =
+            app
+              Case.$i$Inspect$Holding$inspect
+              app
+                Case.roundTrip$s2
+                "Case.holding"
+                Case.Counts#0
+                  counts
+        record
+          .name =
+            "Set in a constructor"
+          .value =
+            app
+              Case.$i$Inspect$Holding$inspect
+              app
+                Case.roundTrip$s2
+                "Case.holdingSet"
+                Case.Names#1
+                  names
+        record
+          .name =
+            "a constructor with neither"
+          .value =
+            app
+              Case.$i$Inspect$Holding$inspect
+              app
+                Case.roundTrip$s2
+                "Case.plain"
+                Case.Plain#2
+                  3i32
+        record
+          .name =
+            "Dict in a record"
+          .value =
+            app
+              access .inspect
+                record
+                  .inspect =
+                    \$el ->
+                      app
+                        Inspect.record
+                        array
+                          record
+                            .name =
+                              "counts"
+                            .value =
+                              app
+                                Dict.$i$Inspect$Dict$inspect$s1
+                                access .counts
+                                  $el
+                          record
+                            .name =
+                              "tag"
+                            .value =
+                              app
+                                Inspect.$i$Inspect$String$inspect
+                                access .tag
+                                  $el
+                  .inspectAnnotation =
+                    \$el ->
+                      Inspect.none
+              app
+                Case.roundTrip$s5
+                "Case.record"
+                record
+                  .counts =
+                    counts
+                  .tag =
+                    "r"
+        record
+          .name =
+            "Array of Dicts"
+          .value =
+            app
+              Inspect.$i$Inspect$Array$inspect$s0
+              app
+                Case.roundTrip$s0
+                "Case.array"
+                array
+                  counts
+                  Dict.empty
+

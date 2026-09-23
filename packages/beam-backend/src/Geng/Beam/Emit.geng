@@ -309,6 +309,7 @@ type alias Ctx =
     , types : Inbound.Types
     , checked : Set Link.Key
     , checks : Dict String Inbound.Check
+    , outs : Dict String Inbound.Conversion
     }
 
 
@@ -384,6 +385,7 @@ context program =
             |> Array.map Link.key
             |> Set.fromArray
     , checks = Dict.empty
+    , outs = Dict.empty
     }
 
 
@@ -546,8 +548,11 @@ module_ ctx program home =
             program.externs
                 |> Array.keepIf (\e -> Erl.moduleAtom e.home == name)
                 -- Every reference to `Inbound.check` is the check made at its
-                -- type, so nothing calls the row and it is not written (§EI23).
+                -- type, and every reference to `Outbound.out` the conversion
+                -- made at its type, so nothing calls either row and neither is
+                -- written (§EI23, D428).
                 |> Array.keepIf (\e -> not (Inbound.isCheck { home = e.home, name = e.extern.binder.name }))
+                |> Array.keepIf (\e -> not (Inbound.isOut { home = e.home, name = e.extern.binder.name }))
                 |> Array.map
                     (\e ->
                         { name = e.extern.binder.name
@@ -633,7 +638,12 @@ forms ctx0 home at item state0 =
     when item is
         ABinding bind ->
             checksFor ctx0 bind.value state0
-                |> Result.andThen (\found -> bindingForms { ctx0 | checks = found.checks } home at bind found.state)
+                |> Result.andThen
+                    (\found ->
+                        outsFor ctx0 bind.value found.state
+                            |> Result.map (\made -> { checks = found.checks, outs = made.outs, state = made.state })
+                    )
+                |> Result.andThen (\found -> bindingForms { ctx0 | checks = found.checks, outs = found.outs } home at bind found.state)
 
         AnExtern (Just ext) ->
             let
@@ -682,19 +692,53 @@ checksFor ctx e state =
             (Ok { checks = Dict.empty, state = state })
 
 
-{-| The type of every reference to `Inbound.check` in an expression. -}
-checkTypes : Core.Expr -> Array Core.Type -> Array Core.Type
-checkTypes e found =
+{-| The conversion each reference to `Outbound.out` in a binding stands for
+(D428), made before the binding is written, as its checks are.
+-}
+outsFor : Ctx -> Core.Expr -> Inbound.State -> Result String { outs : Dict String Inbound.Conversion, state : Inbound.State }
+outsFor ctx e state =
+    outTypes e []
+        |> Array.foldl
+            (\t acc ->
+                Result.andThen
+                    (\soFar ->
+                        let
+                            k =
+                                Inbound.render t
+                        in
+                        if Dict.member k soFar.outs then
+                            Ok soFar
+
+                        else
+                            Inbound.conversion ctx.types t soFar.state
+                                |> Result.map (\r -> { outs = Dict.set k r.conversion soFar.outs, state = r.state })
+                    )
+                    acc
+            )
+            (Ok { outs = Dict.empty, state = state })
+
+
+{-| The type of every reference to `Outbound.out` in an expression. -}
+outTypes : Core.Expr -> Array Core.Type -> Array Core.Type
+outTypes e found =
+    collectTypes Inbound.isOut e found
+
+
+{-| The type of every reference to a row a backend replaces — `Inbound.check`
+(§EI23) or `Outbound.out` (D428) — in an expression.
+-}
+collectTypes : (Core.QualName -> Bool) -> Core.Expr -> Array Core.Type -> Array Core.Type
+collectTypes wanted e found =
     let
         each =
-            Array.foldl checkTypes
+            Array.foldl (collectTypes wanted)
 
         binds =
-            Array.foldl (\b acc -> checkTypes b.value acc)
+            Array.foldl (\b acc -> collectTypes wanted b.value acc)
     in
     when e.node is
         Core.EGlobal q ->
-            if Inbound.isCheck q then
+            if wanted q then
                 Array.pushLast e.type_ found
 
             else
@@ -710,25 +754,25 @@ checkTypes e found =
             found
 
         Core.ELam l ->
-            checkTypes l.body found
+            collectTypes wanted l.body found
 
         Core.EApp a ->
-            each (checkTypes a.fn found) a.args
+            each (collectTypes wanted a.fn found) a.args
 
         Core.ELet l ->
-            checkTypes l.body (binds found l.binds)
+            collectTypes wanted l.body (binds found l.binds)
 
         Core.ELetRec l ->
-            checkTypes l.body (binds found l.binds)
+            collectTypes wanted l.body (binds found l.binds)
 
         Core.ECase c ->
-            Array.foldl (\alt acc -> checkTypes alt.body acc)
+            Array.foldl (\alt acc -> collectTypes wanted alt.body acc)
                 (when c.fallback is
                     Just f ->
-                        checkTypes f (checkTypes c.scrutinee found)
+                        collectTypes wanted f (collectTypes wanted c.scrutinee found)
 
                     Nothing ->
-                        checkTypes c.scrutinee found
+                        collectTypes wanted c.scrutinee found
                 )
                 c.alts
 
@@ -736,42 +780,48 @@ checkTypes e found =
             each found c.args
 
         Core.ERecord r ->
-            Array.foldl (\f acc -> checkTypes f.value acc) found r.fields
+            Array.foldl (\f acc -> collectTypes wanted f.value acc) found r.fields
 
         Core.EUpdate u ->
-            Array.foldl (\f acc -> checkTypes f.value acc) (checkTypes u.base found) u.fields
+            Array.foldl (\f acc -> collectTypes wanted f.value acc) (collectTypes wanted u.base found) u.fields
 
         Core.EAccess a ->
-            checkTypes a.base found
+            collectTypes wanted a.base found
 
         Core.EArray a ->
             each found a.items
 
         Core.EJoin j ->
-            checkTypes j.body (binds found j.binds)
+            collectTypes wanted j.body (binds found j.binds)
 
         Core.EJump j ->
             each found j.args
 
         Core.ETyLam t ->
-            checkTypes t.body found
+            collectTypes wanted t.body found
 
         Core.ETyApp t ->
-            checkTypes t.fn found
+            collectTypes wanted t.fn found
 
         Core.EWitLam w ->
-            checkTypes w.body found
+            collectTypes wanted w.body found
 
         Core.EWitApp w ->
-            each (checkTypes w.fn found) w.args
+            each (collectTypes wanted w.fn found) w.args
 
         Core.ECrash crash ->
             when crash is
                 Core.Todo todo ->
-                    checkTypes todo.message found
+                    collectTypes wanted todo.message found
 
                 _ ->
                     found
+
+
+{-| The type of every reference to `Inbound.check` in an expression. -}
+checkTypes : Core.Expr -> Array Core.Type -> Array Core.Type
+checkTypes =
+    collectTypes Inbound.isCheck
 
 
 {-| A reference to `Inbound.check` as the curried value C3 says a function is:
@@ -807,6 +857,34 @@ checkValue ctx type_ =
                 -- Every hole the specializer made concrete is checked inline,
                 -- so the holes are taken and dropped.
                 Ok (Array.foldr (\_ acc -> "fun(_) -> " ++ acc ++ " end") inner hs)
+
+
+{-| A reference to `Outbound.out` as the value C3 says a function is: the
+conversion made at its type, as a `fun/1` (D428).
+-}
+outValue : Ctx -> Core.Type -> Result String String
+outValue ctx type_ =
+    when Dict.get (Inbound.render type_) ctx.outs is
+        Nothing ->
+            Err ("a reference to Outbound.out at " ++ Inbound.render type_ ++ " that no conversion was made for")
+
+        Just c ->
+            Ok ("fun(V) -> " ++ Inbound.applyOut c.out "V" ++ " end")
+
+
+{-| A reference to `Outbound.out` applied to the value it converts. -}
+outCall : Ctx -> Core.Type -> Array String -> Result String String
+outCall ctx type_ args =
+    when { conversion = Dict.get (Inbound.render type_) ctx.outs, given = Array.get 0 args } is
+        { conversion = Just c, given = Just value } ->
+            if Array.length args == 1 then
+                Ok (Inbound.applyOut c.out value)
+
+            else
+                outValue ctx type_ |> Result.map (\head -> applyOne head args)
+
+        _ ->
+            outValue ctx type_ |> Result.map (\head -> applyOne head args)
 
 
 {-| Whether a check calls the holes it was handed. -}
@@ -931,6 +1009,11 @@ rootEntry ctx home at name type_ arity state =
                                     ++ ")"
                         in
                         outward ctx.types (label (arity + 1)) parts.result called ins.state
+                            |> Result.andThen
+                                (\made ->
+                                    replyForm ctx at name type_ made.state
+                                        |> Result.map (\reply -> { expr = made.expr, fns = reply.fns, state = reply.state })
+                                )
                             |> Result.map
                                 (\out ->
                                     let
@@ -957,7 +1040,7 @@ rootEntry ctx home at name type_ arity state =
                                                 Spec.boundary ctx.specs type_ arity
                                     in
                                     { fns =
-                                        if arity == 0 then
+                                        (if arity == 0 then
                                             [ form at
                                                 { export = atom ++ "/0"
                                                 , spec = valueSpec
@@ -965,7 +1048,7 @@ rootEntry ctx home at name type_ arity state =
                                                 }
                                             ]
 
-                                        else
+                                         else
                                             [ form at
                                                 { export = atom ++ "/" ++ String.fromInt arity
                                                 , spec =
@@ -979,10 +1062,88 @@ rootEntry ctx home at name type_ arity state =
                                                 , text = atom ++ "() ->\n    " ++ curried atom arity ++ ".\n"
                                                 }
                                             ]
+                                        )
+                                            ++ out.fns
                                     , state = out.state
                                     }
                                 )
                     )
+
+
+{-| A `Beam.Server` callback's reply, on its way out (D427, `m2-interop.md`
+§EI25).
+
+A reply leaves Geng for whoever called the server, so a `Dict` or a `Set`
+inside it crosses as an Erlang map, as one does at every other place a value
+goes out (D425). It is the one value of a server's answer that crosses:
+`geng_server` keeps the state and hands it straight back to Geng, and the
+`Next` around it is the runtime's own shape.
+
+The walk is a form of its own, `f$reply/1`, exported beside the root, and
+`geng_server` applies it when the module has one. A reply whose type holds no
+collection has none, and nothing is applied to it — which is every server the
+corpus had before this.
+-}
+replyForm : Ctx -> (Int -> String) -> String -> Core.Type -> Inbound.State -> Result String { fns : Array Fn, state : Inbound.State }
+replyForm ctx at name type_ state =
+    when serverReply type_ is
+        Nothing ->
+            Ok { fns = [], state = state }
+
+        Just reply ->
+            if Inbound.holdsCollection ctx.types Set.empty reply then
+                Inbound.outward ctx.types reply state
+                    |> Result.map
+                        (\r ->
+                            let
+                                atom =
+                                    Erl.atom (name ++ "$reply")
+                            in
+                            { fns =
+                                [ form at
+                                    { export = atom ++ "/1"
+                                    , spec = Just ("-spec " ++ atom ++ "(term()) -> term().\n")
+                                    , text = atom ++ "(R) ->\n    " ++ Inbound.applyOut r.out "R" ++ ".\n"
+                                    }
+                                ]
+                            , state = r.state
+                            }
+                        )
+
+            else
+                Ok { fns = [], state = state }
+
+
+{-| The `reply` of a root that answers `Beam.Server.Call state reply`, which
+the backend knows by name as it knows `Beam.Server.Init` (D414).
+-}
+serverReply : Core.Type -> Maybe Core.Type
+serverReply type_ =
+    when answerOf type_ is
+        Core.TCon c ->
+            if
+                c.name.home.package == "github.com/geng-language/beam"
+                    && c.name.home.module_ == "Beam.Server"
+                    && c.name.name == "Call"
+            then
+                Array.get 1 c.args
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| What a type answers when every argument it takes has been given. -}
+answerOf : Core.Type -> Core.Type
+answerOf type_ =
+    when strip type_ is
+        Core.TFun f ->
+            answerOf f.result
+
+        other ->
+            other
 
 
 {-| A Geng value on its way out to Erlang, wrapped when it is a function so that
@@ -1697,6 +1858,9 @@ expr ctx env e =
             if Inbound.isCheck q then
                 checkValue ctx e.type_
 
+            else if Inbound.isOut q then
+                outValue ctx e.type_
+
             else
                 globalValue ctx q
 
@@ -1841,6 +2005,9 @@ application ctx env e =
                     Core.EGlobal q ->
                         if Inbound.isCheck q then
                             checkCall ctx sp.head.type_ out
+
+                        else if Inbound.isOut q then
+                            outCall ctx sp.head.type_ out
 
                         else
                             let

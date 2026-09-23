@@ -1,5 +1,6 @@
 module Geng.Beam.Inbound exposing
     ( Check
+    , Conversion
     , Norm(..)
     , Out(..)
     , State
@@ -7,10 +8,12 @@ module Geng.Beam.Inbound exposing
     , apply
     , applyOut
     , check
+    , conversion
     , empty
     , functions
     , holdsCollection
     , isCheck
+    , isOut
     , normalizer
     , outward
     , ref
@@ -261,6 +264,68 @@ type alias Check =
 isCheck : Core.QualName -> Bool
 isCheck q =
     q.home.package == "core" && q.home.module_ == "Inbound" && q.name == "check"
+
+
+{-| Whether a global is `core`'s `Outbound.out` (D428). -}
+isOut : Core.QualName -> Bool
+isOut q =
+    q.home.package == "core" && q.home.module_ == "Outbound" && q.name == "out"
+
+
+{-| What a reference to `Outbound.out` stands for. -}
+type alias Conversion =
+    { holes : Int, out : Out }
+
+
+{-| The conversion a reference to `Outbound.out` stands for, from the
+reference's type: `T -> Handle`, with `H1 -> … -> Hn -> T -> Handle` when the
+witness was handed holes, each `Hi` itself a `Ti -> Handle`.
+
+A hole is a subterm the walk cannot make itself, which going out means a type
+variable: what it holds is the enclosing definition's to say, and only its
+witness knows. The generated walk has no way to call one — `Out` is a
+conversion or nothing — so a reference that has a hole is refused here rather
+than converted without it, which would hand Erlang a `Dict` as the tree Geng
+holds it as. Every site the specializer made concrete has none.
+-}
+conversion : Types -> Core.Type -> State -> Result String { conversion : Conversion, state : State }
+conversion types type_ state =
+    when splitOut type_ is
+        Nothing ->
+            Err ("Outbound.out at " ++ render type_ ++ ", which is not t -> Handle with holes before it")
+
+        Just parts ->
+            if Array.any needed parts.holes then
+                Err
+                    ("Outbound.out at "
+                        ++ render type_
+                        ++ ", whose value still holds a type variable, so what crosses is not known here. "
+                        ++ "The specializer gave this site up; a caller at one type does not reach it."
+                    )
+
+            else
+                outward types parts.subject state
+                    |> Result.map (\r -> { conversion = { holes = Array.length parts.holes, out = r.out }, state = r.state })
+
+
+{-| `H1 -> … -> Hn -> T -> Handle` taken apart. Every argument but the last is
+a hole: unlike `Inbound.check`'s `String -> Handle -> t`, a hole here is not
+told apart from the subject by its shape, since both answer a `Handle`.
+-}
+splitOut : Core.Type -> Maybe { holes : Array Core.Type, subject : Core.Type }
+splitOut type_ =
+    let
+        arrows =
+            flatten type_
+    in
+    if Array.length arrows.args >= 1 && isNamed "Extern" "Handle" (Just arrows.result) then
+        Just
+            { holes = Array.dropLast 1 arrows.args
+            , subject = Maybe.withDefault (Core.TVar "?") (Array.last arrows.args)
+            }
+
+    else
+        Nothing
 
 
 {-| The check a reference to `Inbound.check` stands for, from the reference's

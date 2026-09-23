@@ -24,7 +24,10 @@ or start a process: a Geng task is given a life of its own only as an OTP
 child (`Beam.Worker`, `Beam.Server`), which keeps its errors handled (D368).
 
 **A message leaves as its Geng value, in the shape every `beam` package is
-promised (D367).** A record is a map keyed by its fields' names as atoms, and
+promised (D367).** The `Outbound` constraint is what converts it there
+(D428), since the row takes a `Handle` and has no declared type to convert
+from: a `Dict` or a `Set` in a message is an Erlang map, as it is at every
+other crossing. A record is a map keyed by its fields' names as atoms, and
 a custom type is a tuple headed by its constructor's name with the first
 letter lowered, or that bare atom when the constructor has no fields:
 `Tick` is `tick`, `Add 5` is `{add, 5}`, `Ok {}` is `{ok, #{}}`, and a `Pid`
@@ -65,6 +68,7 @@ would any Erlang term.
 -}
 
 import Extern exposing (Handle)
+import Outbound exposing (Outbound)
 import Source exposing (Source)
 import Task exposing (Task)
 
@@ -101,9 +105,9 @@ does not fail, and a message to a process that has ended is dropped.
 
 reaches the server as `{forward, #{text => <<"hi">>}}`.
 -}
-send : Pid -> msg -> Task x {}
+send : Outbound msg => Pid -> msg -> Task x {}
 send pid message =
-    sendExtern pid message
+    sendExtern pid (outbound message)
 
 
 {-| A watch on a process, until it ends or [`demonitor`](#demonitor) stops it.
@@ -221,9 +225,9 @@ message to `handleInfo` later.
         |> Task.andThen (\me -> Process.sendAfter 1000 me Heartbeat)
 
 -}
-sendAfter : Int -> Pid -> msg -> Task x Timer
+sendAfter : Outbound msg => Int -> Pid -> msg -> Task x Timer
 sendAfter ms pid message =
-    sendAfterExtern (max 0 ms) pid message
+    sendAfterExtern (max 0 ms) pid (outbound message)
 
 
 {-| Stop a timer. A timer that has fired already, or been stopped, is not an
@@ -242,7 +246,7 @@ selfExtern : Task x Pid
 
 
 @extern(erlang, "geng_process", "send")
-sendExtern : Pid -> msg -> Task x {}
+sendExtern : Pid -> Handle -> Task x {}
 
 
 @extern(erlang, "geng_process", "monitor")
@@ -258,7 +262,7 @@ whereisExtern : String -> Task x (Maybe Pid)
 
 
 @extern(erlang, "geng_process", "send_after")
-sendAfterExtern : Int -> Pid -> msg -> Task x Timer
+sendAfterExtern : Int -> Pid -> Handle -> Task x Timer
 
 
 @extern(erlang, "geng_process", "cancel_timer")

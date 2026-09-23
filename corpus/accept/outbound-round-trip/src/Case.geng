@@ -1,0 +1,60 @@
+module Case exposing (results)
+
+{-| D428: `outbound` at a type is the conversion the compiler makes for that
+type, and `inbound` is the check. Every value here goes out through
+`outbound`, through an identity row, and comes back through `inbound` at the
+type it was.
+
+On the BEAM the two are real work in opposite directions: a `Dict` leaves as
+an Erlang map and is built again from one, under the comparison generated for
+its key. On JavaScript both are the value (D200). Both print the same, which
+is what a round trip is for.
+-}
+
+import Dict exposing (Dict)
+import Extern exposing (Handle)
+import Inbound exposing (Inbound)
+import Outbound exposing (Outbound)
+import Set exposing (Set)
+
+
+type Holding
+    = Counts (Dict String Int)
+    | Names (Set String)
+    | Plain Int
+
+
+{-| A row that hands the term straight back: what crosses is what the
+conversion made of it.
+-}
+@externPure(js, "Terms", "keep")
+@externPure(erlang, "outbound_terms", "keep")
+keep : Handle -> Handle
+
+
+{-| Out and back at one type, which is every constraint this case carries. -}
+roundTrip : (Outbound a, Inbound a) => String -> a -> a
+roundTrip place value =
+    inbound place (keep (outbound value))
+
+
+results : Array { name : String, value : String }
+results =
+    let
+        counts : Dict String Int
+        counts =
+            Dict.fromStringPairs [ { key = "b", value = 2 }, { key = "a", value = 1 } ]
+
+        names : Set String
+        names =
+            Set.fromArray [ "z", "y" ]
+    in
+    [ { name = "Int", value = inspect (roundTrip "Case.int" 7) }
+    , { name = "Dict", value = inspect (roundTrip "Case.counts" counts) }
+    , { name = "Set", value = inspect (roundTrip "Case.names" names) }
+    , { name = "Dict in a constructor", value = inspect (roundTrip "Case.holding" (Counts counts)) }
+    , { name = "Set in a constructor", value = inspect (roundTrip "Case.holdingSet" (Names names)) }
+    , { name = "a constructor with neither", value = inspect (roundTrip "Case.plain" (Plain 3)) }
+    , { name = "Dict in a record", value = inspect (roundTrip "Case.record" { counts = counts, tag = "r" }) }
+    , { name = "Array of Dicts", value = inspect (roundTrip "Case.array" [ counts, Dict.empty ]) }
+    ]

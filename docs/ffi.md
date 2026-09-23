@@ -345,6 +345,21 @@ under a comparison generated from the key's type, which is what
 `classes.md` §2.2 means by a structural `Ord`. D367's shapes for every other
 type are unchanged.
 
+*Amended 2026-09-22 (D427, D428, `m2-interop.md` §EI25).* **Every place a
+value leaves Geng converts it, including the two that had no declared type to
+convert from.** A `Beam.Server` callback's reply is one: the backend emits the
+walk for the reply type beside the root and the runtime applies it, so an
+Erlang caller and a Geng one both read a map. The other is a row that takes
+anything at all — a cast's message, a call's request, a `send` — where the
+declared type is a variable and there is nothing to convert from. That is what
+`Outbound` is for, and it is `Inbound` read backwards: the row takes a
+`Handle`, the Geng function around it carries `Outbound request =>` and
+applies `outbound`, and the compiler supplies every instance as the conversion
+it generates for the type. So the rule is whole: **no value crosses in Geng's
+own representation**, and a message between two Geng servers is in Erlang's
+shapes like any other. On JavaScript `outbound` answers the value, as
+`inbound` does.
+
 ## F4 · Ownership and lifetime — **DECIDED**
 
 **Geng owns all Geng memory. Only handles and copied bytes cross to C.**

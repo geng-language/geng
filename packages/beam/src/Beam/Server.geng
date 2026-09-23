@@ -53,12 +53,14 @@ every message the server can be sent.
 **A server stops when a callback says so** (D415, §EI21). Each callback has
 a form whose task answers [`Next`](#Next): `Continue` with the state, or
 `Stop`. From `initOrStop`, `Stop` is `gen_server`'s `ignore`: the server does
-not start, and its supervisor keeps the child without a process. From
-`callOrStop`, the reply goes out first and the server then stops with reason
-`normal`, and from `castOrStop` it stops with `normal` too, so a `transient`
-child is not restarted and nothing is logged. There is no abnormal stop: a
-server that should end abnormally has crashed, and a crash is already how a
-`Task Never` says so.
+not start, and its supervisor keeps the child without a process. Whoever
+asked a dynamic supervisor for the child is answered `{ok, undefined}`, which
+is not an error and is worth matching where an Erlang caller expects a pid.
+From `callOrStop`, the reply goes out first and the server then stops with
+reason `normal`, and from `castOrStop` it stops with `normal` too, so a
+`transient` child is not restarted and nothing is logged. There is no
+abnormal stop: a server that should end abnormally has crashed, and a crash
+is already how a `Task Never` says so.
 
 A module that exposes `init` answering `Init` is rooted by every `beam` build
 that reaches it, named or not, so OTP finds its callbacks (D414).

@@ -1,0 +1,85 @@
+module Client exposing
+    ( askAll
+    , askKeys
+    , mergeThenAll
+    )
+
+{-| The same server, asked from Geng. `Beam.Client.call` checks the reply at
+the type declared here, so a `Dict` inside one has to have crossed as an
+Erlang map for this to answer at all (D425, D427).
+-}
+
+import Beam.Client as Client
+import Beam.Process as Process exposing (Pid)
+import Dict
+import Set
+import Store exposing (Reply(..), Request(..))
+import Task exposing (Task)
+
+
+askAll : String -> Task Never String
+askAll name =
+    call name All
+
+
+askKeys : String -> Task Never String
+askKeys name =
+    call name Keys
+
+
+{-| A cast whose message is a `Dict`, from Geng: it goes out as an extern's
+argument does, and the server's own check builds it again.
+-}
+mergeThenAll : String -> Task Never String
+mergeThenAll name =
+    find name
+        |> Task.andThen (\pid -> Client.cast pid (Dict.fromStringPairs [ { key = "e", value = 5 } ]))
+        |> Task.andThen (\_ -> askAll name)
+
+
+call : String -> Request -> Task Never String
+call name request =
+    find name
+        |> Task.andThen (\pid -> Client.callWithin 2000 pid request)
+        |> Task.map show
+        |> Task.onError
+            (\problem ->
+                Task.succeed
+                    (when problem is
+                        Client.NoServer ->
+                            "no server"
+
+                        Client.TimedOut ->
+                            "timed out"
+
+                        Client.Crashed reason ->
+                            "crashed: " ++ reason
+                    )
+            )
+
+
+find : String -> Task x Pid
+find name =
+    Process.whereis name
+        |> Task.andThen
+            (\found ->
+                when found is
+                    Just pid ->
+                        Task.succeed pid
+
+                    Nothing ->
+                        Debug.todo ("no process named " ++ name)
+            )
+
+
+show : Reply -> String
+show reply =
+    when reply is
+        Stored n ->
+            "stored " ++ String.fromInt n
+
+        TheDict dict ->
+            Dict.foldl (\k v acc -> acc ++ " " ++ k ++ "=" ++ String.fromInt v) "dict" dict
+
+        TheKeys keys ->
+            Set.foldl (\k acc -> acc ++ " " ++ k) "keys" keys

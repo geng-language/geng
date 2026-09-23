@@ -328,6 +328,17 @@ in `core`'s `Inbound` module, which is not default-imported, and a class the
 calling module cannot name is why the lowering builds that witness's type
 itself.
 
+*Amended 2026-09-22 (D428, `m2-interop.md` §EI25).* **There is a ninth,
+`Outbound`, and it is the eighth read backwards.** Its one method is
+`outbound : a -> Handle`, and what an instance does is hand a value to Erlang
+in the shape every `beam` package is promised, which for a `Dict` or a `Set`
+means an Erlang map. It is needed where `Inbound` is: at a row that takes
+anything at all, whose declared type says nothing about what crosses. Like
+`Inbound`, every type has one, nobody writes one, and the witness is built
+where it is used out of the conversion the backend generates. The two are one
+idea — a type that can cross the boundary — said once in each direction, and
+they are kept apart because a name that meant both would be true of neither.
+
 ### 1.1 Open classes — derived structurally
 
 Per D10 these are *derivation-only* in v1: the compiler derives every instance,

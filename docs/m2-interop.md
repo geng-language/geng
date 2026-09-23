@@ -2571,3 +2571,251 @@ D416 is closed. What is left of this half is in `open-items.md`: a `Dict` at a
 type variable goes out as the tree, and a `Dict` whose key type is still a
 variable where the backend emits it — a site the specializer gave up on — is
 refused rather than built.
+
+
+## EI24 · The grid port, written again — **2026-09-22**
+
+§EI21 took five items off `~/prj/beam-experiment/geng/FINDINGS.md` and built
+them: D414 (a callback module is a root without being named), D415 (a server
+stops, an `init` declines), D416 (call, cast, names, timers), D418
+(`erlang-libraries`) and D419–D425 (what a type variable on an `erlang` row
+is, and a checked reply). The port was then **written again** on top of them,
+which is the only way to find out whether what was built is what the program
+wanted. It is the same program: the same five end-to-end tests and the same
+supervision experiments pass, 468 lines added and 529 taken away.
+
+### EI24.1 · What the program stopped writing
+
+`Grid.Ext`, which was "everything the scheduler asks of Erlang", went from
+170 lines to 100, and `grid_ext.erl` from 180 to 132. What left it:
+
+- **The nine call and cast externs** and the Erlang that spawned a process to
+  make each call. In their place is `Grid.Call`, 161 lines of Geng over
+  `Beam.Client.callWithin` and `Beam.Client.cast`, with one function per
+  server so that the reply type is written down —
+  `callStore : Int -> StoreCall -> Task CallError StoreReply` is now an
+  ordinary Geng function whose `Inbound` constraint is what checks the reply.
+  A server is found by `Beam.Process.whereis`; it is still *registered* by its
+  Erlang child spec, since the supervision tree is Erlang, and
+  `Beam.Process.register` had no caller here.
+- **`stopSelf`**, and with it the `StopNow` message a job actor sent itself so
+  that a call's reply went out before its supervisor's `shutdown`. A callback
+  answers `Server.Stop` now. `Grid.JobActor`'s state is a `Job` rather than a
+  `Maybe Job`, and the `tracking` helper that made every callback a no-op
+  after the job ended is gone: an actor that is stopping does not run another
+  callback. That is the change that reads best.
+- **`sendAfter`**, now `Beam.Process.sendAfter` to `self`.
+- **The hand-set `ERL_LIBS`** around `geng make`, now
+  `erlang-libraries = ["_build/default/lib"]` in `geng.toml`.
+
+Nothing in the five fixes turned out to be shaped wrongly for the program
+that asked for them. Two things did turn up.
+
+### EI24.2 · D414 roots what the build compiled, and this program imports no server
+
+`geng/build` dropped the seven server modules from `geng make`'s command line,
+since D414 roots a module whose exports include an `init` answering
+`Beam.Server.Init`. The build succeeded and the tree died at start:
+
+    exception error: no match of right hand side value {error,nofile}
+      in function geng_server:init/1 (geng_server.erl:37)
+
+D414 roots such a module **among the modules the build compiled**, and the
+build compiles what the named roots reach. In this program nothing imports a
+server: what starts them is an Erlang child spec, which names them as atoms.
+With `geng make Grid.Main Grid.Http`, exactly one of the seven was rooted —
+`Grid.Scheduler`, which `Grid.Http` happens to import for two pure helpers —
+and the other six were not compiled at all, so `code:ensure_loaded` answered
+`{error, nofile}`.
+
+So D414 does nothing for the shape §EI21.1 quoted it against. *G2.3*'s
+`Grid.Scheduler` was rooted only because something imported it; had the port
+left `Grid.Store` off instead, the first port would have failed the same way
+this one did. The port names all nine modules again, as it did before.
+
+What could answer it, for Gilbert:
+
+1. **Root every callback module in the project's own source**, not only the
+   compiled ones — read the modules the package has, not the ones the roots
+   reached. That is what an author means by "this module is started by OTP",
+   and it costs compiling modules nothing imports, which is what naming them
+   on the command line costs today.
+2. **Leave D414 as it is and make the failure say so.** `geng_server:init/1`
+   could name the module and say that a `beam` build compiles only what its
+   roots reach, instead of a `badmatch` on `{error, nofile}`. The program
+   still has to name its modules; it just finds out sooner and in words.
+3. **Both**: (1), and (2) for a module that is genuinely absent.
+
+Both are built, in §EI25: a `beam` build compiles the whole project (D426),
+and a callback module that is still not there is named by the runtime rather
+than found as a `badmatch`.
+
+### EI24.3 · A `Dict` cannot be in a message between two Geng servers
+
+D425 makes a `Dict` that comes in an Erlang map, and the port's second finding
+is where that leaves Geng talking to itself. The fairshare tree is a
+`Dict String Int`, and the first port sent it as an `Array` of
+`{ path, weight }` because its author assumed a `Dict` could not cross at all
+(*G5.2*, which the probe then showed was wrong about compiling). With D425 the
+obvious simplification is to send the `Dict`. It crashes:
+
+    {geng_boundary,<<"Beam.Client.call's reply">>,
+                   {rBNode_gren_builtin,#{color => black,key => <<"default">>,...}},
+                   <<"Dict, which is a map">>}
+
+The term that crossed is the `Dict`'s own tree, and the check wants a map.
+Both halves are doing what they were built to do. `Inbound.outward` converts a
+`Dict` on its way out of an extern's argument, a root's result, a `Task`'s
+value, a callback's answer and a point-free root's function (§EI23.4) — but a
+`gen_server` reply is none of those: `geng_server` hands the reply straight to
+`gen_server:reply`, as a Geng value, and the caller's `Beam.Client.call`
+checks what arrives as an inbound value, which since D425 means a map. The
+same goes for a cast's message, and for `Beam.Process.send`.
+
+So the rule, unwritten until now, is that **no message between two Geng
+servers may contain a `Dict` or a `Set`**, which is narrower than anything
+either decision says on its own. Three ways out, for Gilbert:
+
+1. **The check takes either shape.** `geng_in:dict_in` accepts a map or a
+   tree the same type would have built. It is a few lines, and it gives up
+   D425's guarantee that what is inside a `Dict` was checked, since a tree is
+   believed as it stands — unless it is walked, which costs what a map costs.
+2. **The reply and the message go out converted.** `Beam.Client.cast`'s
+   message, a `Beam.Server` callback's reply and `Beam.Process.send`'s message
+   are `outward` sites like the rest, so a `Dict` leaves as a map and arrives
+   as one. Geng-to-Geng then pays a conversion both ways for a collection that
+   never left Geng, which §EI22.7 measured at 586 µs a thousand keys.
+3. **Say the rule and refuse it at compile time.** A `Beam.Client` call or
+   cast, or a server callback, whose type contains a `Dict` or a `Set` is
+   refused where it is written, naming the `Array` round trip as what to do
+   instead. Nothing is converted and nothing is believed; the program writes
+   what the port wrote by accident.
+
+Built as (2), in §EI25: a server's reply is an outward site (D427), and the
+message of a cast, a call's request and a `send` carry a witness that converts
+them (D428), so a `Dict` crosses as a map in every direction. The port keeps
+the `Array` of nodes, since nothing made it change, and `FINDINGS.md` 5.2
+records the crash that found this.
+
+### EI24.4 · The one thing that had to change in the glue
+
+D415's `ignore` reaches whoever asked for the child: `supervisor:start_child`
+answers `{ok, undefined}`. The port's Erlang matched `{ok, Pid} when
+is_pid(Pid)` and made everything else an error, so a job actor that declined
+to start would have crashed `job_manager`. `Grid.Ext.startJobActor` answers a
+`Maybe Pid` now, and `Nothing` is a job that needed no actor. Nothing in Geng
+says this; it is what OTP does with `ignore`, and a program that takes D415 up
+has to know it. It is in `FINDINGS.md` as 1.16 and is worth a line in
+`Beam.Server`'s documentation of `initOrStop`.
+
+
+## EI25 · The two the second port found, built — **2026-09-22**
+
+§EI24's two findings are D426, D427 and D428. Gilbert took both, and the
+`Dict` one in its whole form rather than the interim: one shape at the
+boundary, in every direction, rather than a compile-time refusal of the types
+that cross wrongly.
+
+### EI25.1 · D426: a `beam` build compiles the whole project
+
+D414 roots a callback module the build compiled, and §EI24.2 is that the build
+compiles what its named roots reach. On the `beam` target it now compiles every
+Geng module the project has, whether anything imports it or not
+(`Build.Reach`, `WholeProject`, which `Make.reachOf` asks for on `beam` and
+nowhere else). D414 then roots the callback modules out of that set, and a
+server started by an Erlang child specification needs no mention on the
+command line.
+
+`Sources` holds more than the project's Geng modules — the frontend puts every
+kernel and extern implementation file there too, keyed by the module it belongs
+to, because `Generate.extSources` reads them from it. The first draft crawled
+all of them and parsed `src/Ext/Terms.js` as Geng. `Build.gengModules` is the
+filter.
+
+**What it costs**, and why it is the `beam` target's alone: a module the
+program does not use is compiled, so its errors are the build's. On a target
+where nothing outside Geng can enter a module, that buys nothing. On the BEAM
+it buys the thing D414 was for.
+
+**The error that is left.** A child specification can still name a module that
+does not exist, and a dependency's callback module is not rooted, since a
+build roots its own package's. `geng_server:init/1` said
+`{badmatch,{error,nofile}}` from `code:ensure_loaded`; it now raises
+`{geng_no_callback_module, Module, Reason, …}` with a sentence saying a `beam`
+build compiles every module of the project, so the name is what to look at.
+
+### EI25.2 · D427: a server's reply crosses as Erlang's shapes
+
+D425 made an inbound `Dict` an Erlang map, and `Inbound.outward` converts one
+out of an extern's argument, a root's result, a `Task`'s value and a
+callback's answer. A `gen_server` reply was none of those: `geng_server` hands
+what the callback answered straight to `gen_server:reply`, so a `Dict` left as
+the tree Geng holds it as, and the caller's `Beam.Client.call` refused it,
+since a reply is checked as an inbound value. §EI24.3 is that crash.
+
+The backend now emits the walk for the reply type beside the root, as
+`f$reply/1`, when the reply holds a collection, and `geng_server` applies it
+when the module has one — which is no server the corpus had before this. The
+reply type is the `reply` of `Beam.Server.Call state reply`, which the backend
+knows by name as D414 knows `Beam.Server.Init`. The state is not converted and
+not checked: it never leaves Geng.
+
+### EI25.3 · D428: `Outbound`, the way out through a row that takes anything
+
+Converting the reply left the other half of §EI24.3: a cast's message, a
+call's request and a `Beam.Process.send`. Each is an extern argument, which
+D425 does convert — but only where the row's declared type says what the value
+is. These rows are generic (`cast : Pid -> request -> Task x {}`), so there is
+no type to convert from, and a `Dict` left as a tree. The first run of
+`corpus/interop/server-collections` is the crash, in the other direction:
+
+    {geng_boundary,<<"Store.handleCast, argument 1">>,
+                   {rBNode_gren_builtin,#{…}},<<"Dict, which is a map">>}
+
+**`Outbound` is `Inbound`'s mirror**, and is built the same way (D422,
+§EI23.3). `core`'s `Outbound` declares `class Outbound a where outbound : a ->
+Handle` with one row, `out`. The resolver supplies an instance at every type,
+as a reference to that row typed at the type, with the subterms it cannot walk
+itself as holes; the lowering builds the table (`{ outbound = Outbound.out h1
+… hn }`) and its type, since a module that calls a constrained function need
+not be able to name the class; the BEAM backend puts the conversion it
+generates for that type in the reference's place, which is the same `$out$N`
+walk D425 already made; and the `js` backend drops the holes and answers the
+value, because JavaScript converts nothing (D200).
+
+`Beam.Client.cast`, `call` and `callWithin`, and `Beam.Process.send` and
+`sendAfter`, now carry it. Their rows take a `Handle`, so an extern is still
+never constrained (D422): the Geng function around the row carries the
+constraint, applies `outbound`, and hands the row a value already in Erlang's
+shapes.
+
+**What is not built: a hole in an outward walk.** The inbound side calls a
+hole at a subterm whose type is still a variable; `Out` is a conversion or
+nothing, and has no way to. So a reference to `Outbound.out` whose type still
+holds a variable — a site the specializer gave up on, where the use is at a
+structure containing the enclosing definition's variable — is refused by name
+rather than converted without the hole, which would send a `Dict` as its tree.
+No corpus case reaches it, and the first program that does decides whether the
+walk grows holes. It is in `open-items.md`.
+
+### EI25.4 · What holds it
+
+`corpus/interop/server-collections`: a `Beam.Server` whose state is a
+`Dict String Int` and whose replies carry a `Dict` and a `Set`, started with an
+Erlang map. An Erlang caller reads the replies as maps and as `sets`' version 2
+shape (`sets:to_list` works on one), casts a map in, and a Geng caller asks the
+same questions through `Beam.Client.call`, whose check at the declared type
+builds the collections again — it answers at all only because the reply
+crossed as a map. `mergeThenAll` is D428's half: a Geng cast whose message is a
+`Dict`, which the server's own check builds.
+
+`corpus/accept/outbound-round-trip` holds the pair on **every** target: a
+value out through `outbound`, through an identity row, and back through
+`inbound` at the same type, for a `Dict` and a `Set` alone, in a constructor,
+in a record and in an `Array`. The seven targets print the same thing, which is
+what says the two directions are each other's inverse on the BEAM and both
+identities on JavaScript.
+
+`corpus/interop/otp-call`, `otp-server` and the rest hold what a reply and a
+message were before: a type with no collection in it is converted by neither
+half and emits no walk.

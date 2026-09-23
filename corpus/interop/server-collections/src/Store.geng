@@ -1,0 +1,70 @@
+module Store exposing
+    ( Reply(..)
+    , Request(..)
+    , State
+    , handleCall
+    , handleCast
+    , init
+    )
+
+{-| D427: a `Beam.Server` whose reply carries a `Dict` and a `Set`.
+
+Everything that crosses here is an Erlang map: the argument `init` is started
+with, the `Dict` a cast hands in, and the collections inside the reply, which
+is the half D425 left out until D427. The state is not checked and not
+converted, since it never leaves Geng.
+-}
+
+import Beam.Server as Server
+import Dict exposing (Dict)
+import Set exposing (Set)
+import Task
+
+
+type alias State =
+    Dict String Int
+
+
+type Request
+    = Put { key : String, value : Int }
+    | All
+    | Keys
+
+
+type Reply
+    = Stored Int
+    | TheDict (Dict String Int)
+    | TheKeys (Set String)
+
+
+init : Dict String Int -> Server.Init State
+init start =
+    Server.init (Task.succeed start)
+
+
+handleCall : Request -> Server.Call State Reply
+handleCall request =
+    Server.call
+        (\state ->
+            when request is
+                Put put ->
+                    let
+                        next =
+                            Dict.set put.key put.value state
+                    in
+                    Task.succeed { reply = Stored (Dict.count next), state = next }
+
+                All ->
+                    Task.succeed { reply = TheDict state, state = state }
+
+                Keys ->
+                    Task.succeed { reply = TheKeys (Set.fromArray (Dict.keys state)), state = state }
+        )
+
+
+{-| A cast whose message is a `Dict`, which arrives as a map from Erlang and
+from Geng alike.
+-}
+handleCast : Dict String Int -> Server.Cast State
+handleCast more =
+    Server.cast (\state -> Task.succeed (Dict.foldl (\k v acc -> Dict.set k v acc) state more))

@@ -5125,6 +5125,9 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       *Built 2026-09-22 (§EI21.4): `Generate.coreRoots`, and
       `corpus/interop/callback-roots`. Not covered: a module only a child
       specification names, and a dependency's callback module.*
+      *The second grid port found what "not covered" costs (§EI24.2): a build
+      compiles what its named roots reach, so a callback module nothing
+      imports is not compiled and so not rooted. Open below.*
 - [x] **D416: call, cast, names and `send_after` from Geng** (§EI21). In
       `geng/beam`, the call made in a helper process as D375 requires and
       failing with a reason. The reply's check waits on D417. Decided
@@ -5467,6 +5470,60 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       own. **Installed by a rename** out of a temp directory, because
       `run.py -j 3` and `gates.py` build concurrently and a half-written cache
       entry is worse than no cache.
+
+- [x] **D414 roots a callback module the build compiled, and a program whose
+      servers are started by Erlang imports none of them** (`m2-interop.md`
+      §EI24.2). The grid port, written again on D414, dropped its seven server
+      modules from `geng make`'s command line and died at start with
+      `{error, nofile}` out of `code:ensure_loaded` in `geng_server:init/1`:
+      a `beam` build compiles what its named roots reach, and nothing reaches
+      a module whose only caller is an Erlang child specification. One of the
+      seven was rooted, and only because `Grid.Http` imports it for two pure
+      helpers. The port names all nine modules again. **Three answers**, for
+      Gilbert: root every callback module in the project's own source rather
+      than only the compiled ones; or leave D414 and make
+      `geng_server:init/1` say which module is missing and why, instead of a
+      `badmatch`; or both.
+      *Gilbert took both, 2026-09-22. Built the same day as **D426**
+      (§EI25.1): `Build.Reach` — a `beam` build compiles every Geng module the
+      project has (`WholeProject`, asked for by `Make.reachOf` on `beam`
+      alone), and D414 roots the callback modules out of that set.
+      `Build.gengModules` keeps the crawl off the extern implementation files
+      `Sources` also holds. `geng_server:init/1` raises
+      `{geng_no_callback_module, …}` for a module that is still not there,
+      which is a child specification's misspelling or a dependency's callback
+      module.*
+- [x] **A `Dict` or a `Set` may not be in a message between two Geng
+      servers** (`m2-interop.md` §EI24.3). D425 makes an inbound `Dict` an
+      Erlang map, and `Inbound.outward` converts one out of an extern's
+      argument, a root's result, a `Task`'s value and a callback's answer —
+      but not out of a `gen_server` reply, a `Beam.Client.cast` message or a
+      `Beam.Process.send`, which leave as the `Dict`'s own tree and are then
+      checked as inbound values. The grid port's probe is the crash:
+      `{geng_boundary,<<"Beam.Client.call's reply">>,{rBNode_gren_builtin,...},
+      <<"Dict, which is a map">>}`. **Three answers**, for Gilbert: the check
+      takes either shape, which believes a tree it did not walk; or the reply
+      and the message are `outward` sites too, which pays §EI22.7's 586 µs a
+      thousand keys both ways for a collection that never left Geng; or the
+      compiler refuses such a type where it is written and names the `Array`
+      round trip.
+      *Gilbert took the second, 2026-09-22, in its whole form rather than the
+      interim refusal. Built the same day as **D427** (§EI25.2): a
+      `Beam.Server` callback's reply is an outward site, emitted as
+      `f$reply/1` beside the root and applied by `geng_server`; and **D428**
+      (§EI25.3): `Outbound`, `Inbound`'s mirror, which carries the conversion
+      at a row that takes anything at all, so a cast's message, a call's
+      request and a `send` cross as maps too. `corpus/interop/server-collections`
+      and `corpus/accept/outbound-round-trip`.*
+- [ ] **An outward walk has no holes** (`m2-interop.md` §EI25.3). The inbound
+      side calls a hole at a subterm whose type is still a variable; `Out` is
+      a conversion or nothing. So a reference to `Outbound.out` whose type
+      still holds a variable — a use at a structure containing the enclosing
+      definition's variable, where the specializer gave the site up — is
+      refused by name rather than converted without the hole, which would send
+      a `Dict` as the tree Geng holds it as. No corpus case reaches it. The
+      first program that does decides whether `Out` grows `Hole` and `CallH`
+      as `Norm` has them; the shape to copy is `Inbound.normalizerIn`.
 
 ### Pre-M3 gate — looked at again before M3 starts
 

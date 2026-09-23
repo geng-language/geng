@@ -34,7 +34,7 @@ init({Module, Argument}) ->
     %% Trapping exits is how the parent's exit reaches a running tree as a
     %% message rather than killing the process under it (D376).
     process_flag(trap_exit, true),
-    {module, Module} = code:ensure_loaded(Module),
+    loaded(Module),
     Parent = parent(),
     {init, Task} = root(Module, init, Argument),
     case geng_rt:run(Task, Parent) of
@@ -45,8 +45,19 @@ init({Module, Argument}) ->
 handle_call(Request, _From, #{module := Module, parent := Parent, state := State} = S) ->
     {call, F} = root(Module, handleCall, Request),
     case geng_rt:run(F(State), Parent) of
-        {ok, #{reply := Reply, next := {continue, State2}}} -> {reply, Reply, S#{state := State2}};
-        {ok, #{reply := Reply, next := stop}} -> {stop, normal, Reply, S}
+        {ok, #{reply := Reply, next := {continue, State2}}} -> {reply, out(Module, Reply), S#{state := State2}};
+        {ok, #{reply := Reply, next := stop}} -> {stop, normal, out(Module, Reply), S}
+    end.
+
+%% The reply leaves Geng, so a `Dict' or a `Set' in it goes out as an Erlang
+%% map, as one does everywhere else a value crosses (D425, D427). The backend
+%% emits the walk as `handleCall$reply'/1 beside the root when the reply's type
+%% holds a collection, and emits nothing when it does not, which is the reply
+%% of every server that does not carry one.
+out(Module, Reply) ->
+    case erlang:function_exported(Module, 'handleCall$reply', 1) of
+        true -> Module:'handleCall$reply'(Reply);
+        false -> Reply
     end.
 
 handle_cast(Request, S) ->
@@ -76,6 +87,28 @@ cast(Name, Given, #{module := Module, parent := Parent, state := State} = S) ->
                 {ok, stop} -> {stop, normal, S}
             end
     end.
+
+%% The callback module has to be in the build. A `beam' build compiles every
+%% module the project has (D426), so a module that is not here is one no source
+%% directory holds: a child specification naming a module that does not exist,
+%% or a dependency's callback module, which a build roots only for its own
+%% package. Saying so beats the `badmatch' on `{error, nofile}' this was.
+-spec loaded(module()) -> ok.
+loaded(Module) ->
+    case code:ensure_loaded(Module) of
+        {module, Module} ->
+            ok;
+        {error, Reason} ->
+            missing(Module, Reason)
+    end.
+
+-spec missing(module(), term()) -> no_return().
+missing(Module, Reason) ->
+    erlang:error(
+        {geng_no_callback_module, Module, Reason,
+            <<"no such module in this build: a beam build compiles every module "
+                "of the project, so check the name this child specification gives">>}
+    ).
 
 %% A root of one argument is `f/1` when its body is a lambda of one parameter,
 %% and otherwise only `f/0`, which answers a checked function (C3, §EI14).
