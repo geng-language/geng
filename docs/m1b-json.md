@@ -107,7 +107,7 @@ Two more rows are the same on both and are what JSON says: a leading U+FEFF is
 refused, and so is any whitespace but space, tab, CR and LF.
 
 **The two reports.** Neither `gren-lang/core` nor `elm/json` has an issue for
-either. Both wait for review:
+either. Both were filed 2026-09-24, as `core#159` and `core#160`:
 
 - `docs/upstream/core-json-field-matches-array-and-inherited-properties.md`,
   reproduced in `gren-bug-reports` `2026-09-15-json-field-on-arrays`. The
@@ -457,13 +457,13 @@ harness split the row in two.
   `[0][1][1]`. `elm/json` builds the path by consing and reverses it before
   joining; the Gren port kept the prepend and dropped the reverse. The code is
   Geng in `Json/Decode.gren`, not `Json.js`, and upstream `main` still has it.
-  **New; reported for review** in
+  **New; filed 2026-09-24 as `core#161`**,
   `docs/upstream/core-json-errortostring-path-reversed.md`
   (`gren-bug-reports` `2026-09-15-json-error-path-reversed`).
 - **`Encode.object` drops a member named `__proto__`**, and when its value is
   an object, makes it the prototype, where `field` then finds its fields.
   `JSON.parse` defines the property, so decoding keeps it, and a decode followed
-  by an encode loses it. **New; reported for review** in
+  by an encode loses it. **New; filed 2026-09-24 as `core#162`**,
   `docs/upstream/core-json-encode-object-drops-proto.md`
   (`2026-09-15-json-encode-object-proto`).
 - **The fork's `int` is worse than §O2's row said.** It is not only that a

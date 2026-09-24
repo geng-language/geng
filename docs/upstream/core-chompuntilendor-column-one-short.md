@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-13-chompuntilendor-column
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#157](https://github.com/gren-lang/core/issues/157).
 
 When `chompUntilEndOr` does not find its string it consumes the rest of the
 input, and `getPosition` afterwards should point just past the last character.

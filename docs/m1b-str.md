@@ -2133,11 +2133,13 @@ rows, and those rows cover three different things:
     the column by the chomped text's **unit** length, while `chompIf` and
     `chompWhile` move it by one per character. So the column after `😀` is
     `1:2` or `1:3` depending on which combinator consumed it.
-    `docs/upstream/core-parser-column-counts-code-units-in-token.md`.
+    `docs/upstream/core-parser-column-counts-code-units-in-token.md`, filed
+    2026-09-24 as `core#158`.
   - `chompUntilEndOr`, when it runs out of input and the text it ran over has a
     newline in it, reports a column **one short**. That is a `- 1` in the
     not-found branch of `findSubString`, and it has nothing to do with Unicode.
-    `docs/upstream/core-chompuntilendor-column-one-short.md`.
+    `docs/upstream/core-chompuntilendor-column-one-short.md`, filed 2026-09-24
+    as `core#157`.
 
   Neither was in the tracker. They are two reports because fixing either one
   leaves the other in place. The fork has both defects fixed without trying to:

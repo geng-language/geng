@@ -1729,10 +1729,11 @@ from a run.
       ran a `String.Parser` at all, and `accept/parser-codepoint-offsets` is
       the one that does now. On stock it shows the column after `😀` depending
       on which combinator consumed it, and `chompUntilEndOr` reporting a column
-      one short at the end of input after a newline. Both are new, and both are
-      __waiting for review__:
-      `docs/upstream/core-parser-column-counts-code-units-in-token.md` and
-      `docs/upstream/core-chompuntilendor-column-one-short.md`.*
+      one short at the end of input after a newline. Both are new, and both were
+      filed 2026-09-24:
+      `docs/upstream/core-parser-column-counts-code-units-in-token.md`
+      (`core#158`) and
+      `docs/upstream/core-chompuntilendor-column-one-short.md` (`core#157`).*
 
       *__What is left is `String.Regex`, and it has a caller__ (§T22.6):
       `compiler-common`'s `Parse/Variable.gren` asks `\p{Lu}` and `\p{Ll}`,

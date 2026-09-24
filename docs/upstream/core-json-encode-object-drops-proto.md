@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-15-json-encode-object-proto
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#162](https://github.com/gren-lang/core/issues/162).
 
 `"__proto__"` is an ordinary JSON key, and `Json.Decode` reads it as one. Decoding
 `{"__proto__":1,"a":2}` with `Decode.dict` and encoding the result with

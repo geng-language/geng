@@ -33,8 +33,8 @@ corpus entry changes colour on its own.
 | `core-char-fromcode-throws-out-of-range.md` | `gren-lang/core` | — | [core#149](https://github.com/gren-lang/core/issues/149) |
 | `core-string-matches-half-a-surrogate-pair.md` | `gren-lang/core` | `accept/string-index-surrogate-half` | [core#150](https://github.com/gren-lang/core/issues/150) |
 | `core-words-of-nothing-is-one-empty-word.md` | `gren-lang/core` | `accept/string-trim-whitespace` | [core#151](https://github.com/gren-lang/core/issues/151) |
-| `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
-| `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
+| `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | [core#157](https://github.com/gren-lang/core/issues/157) |
+| `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | [core#158](https://github.com/gren-lang/core/issues/158) |
 | `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38) |
 | `compiler-common-type-head-column-one.md` | `gren-lang/compiler-common` | — | **not filing** — intended upstream |
 | `compiler-common-lambda-as-argument.md` | `gren-lang/compiler-common` | — | [compiler-common#39](https://github.com/gren-lang/compiler-common/issues/39) |
@@ -42,10 +42,10 @@ corpus entry changes colour on its own.
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154) |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |
 | `core-port-bytes-carry-the-whole-buffer.md` | `gren-lang/core` | — | [core#153](https://github.com/gren-lang/core/issues/153) |
-| `core-json-field-matches-array-and-inherited-properties.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
-| `core-json-decode-int-accepts-infinity.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
-| `core-json-errortostring-path-reversed.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
-| `core-json-encode-object-drops-proto.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
+| `core-json-field-matches-array-and-inherited-properties.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#159](https://github.com/gren-lang/core/issues/159) |
+| `core-json-decode-int-accepts-infinity.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#160](https://github.com/gren-lang/core/issues/160) |
+| `core-json-errortostring-path-reversed.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#161](https://github.com/gren-lang/core/issues/161) |
+| `core-json-encode-object-drops-proto.md` | `gren-lang/core` | `accept/json-kernel-edges` | [core#162](https://github.com/gren-lang/core/issues/162) |
 | `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | [node#67](https://github.com/gren-lang/node/issues/67) |
 | `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | [node#69](https://github.com/gren-lang/node/issues/69) |
 | `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68) |

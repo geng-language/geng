@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-15-json-field-on-arrays
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#159](https://github.com/gren-lang/core/issues/159).
 
 A decoder that accepts either an object or an array with `oneOf` takes the
 object branch for an array when the field it asks for is `length`:

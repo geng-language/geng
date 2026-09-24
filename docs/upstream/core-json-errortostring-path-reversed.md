@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-15-json-error-path-reversed
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#161](https://github.com/gren-lang/core/issues/161).
 
 `errorToString` names where decoding failed as a path from the root, but any
 path of two or more steps comes out reversed: `at [ "user", "address", "city" ]`

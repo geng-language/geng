@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/core`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-15-json-int-infinity
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[core#160](https://github.com/gren-lang/core/issues/160).
 
 `1e400` is valid JSON, and `JSON.parse` reads it as `Infinity` because it is
 too large for a double. `Json.Decode.int` then accepts it, so the program holds

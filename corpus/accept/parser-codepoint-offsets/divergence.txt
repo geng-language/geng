@@ -16,17 +16,17 @@
 # second defect: those three move the column by the chomped text's *unit*
 # length, while `chompIf` and `chompWhile` move it by one per character, so the
 # column after `😀` depends on which combinator chomped it — `1:2` for
-# `chompIf`, `1:3` for `token`. Reported as
+# `chompIf`, `1:3` for `token`. Reported as gren-lang/core#158,
 # docs/upstream/core-parser-column-counts-code-units-in-token.md.
 #
 # The last group's middle row is the third, and it has nothing to do with
 # Unicode: when `chompUntilEndOr` runs out of input and the text it ran over has
 # a newline in it, the column is one short (`2:2` after `"a\nbc"`, where the
-# match case two rows below says `2:3`). Reported as
+# match case two rows below says `2:3`). Reported as gren-lang/core#157,
 # docs/upstream/core-chompuntilendor-column-one-short.md.
 #
-# resolved-by: never for the offset rows; the rest when core#138 and the two
-# reports are fixed. Done in the fork 2026-09-13 (§T22): the parser reads an
+# resolved-by: never for the offset rows; the rest when core#138, core#157 and
+# core#158 are fixed. Done in the fork 2026-09-13 (§T22): the parser reads an
 # `Array Char`, so every combinator counts the same thing.
 chompWhile an astral character = Ok ""
 chompIf the codepoint U+1F600 = Err
