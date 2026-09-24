@@ -3,7 +3,9 @@
 %% then five times, and the median is reported in microseconds; every
 %% language's answer is checked against Erlang's before its time counts.
 -module(driver).
--export([main/0]).
+-export([main/0, call/3, text/1]).
+%% call/3 and text/1 are profile.erl's too (m2-beam-toptier.md §TT13), so a
+%% profile runs exactly the code the benchmark times.
 
 -define(RUNS, 5).
 

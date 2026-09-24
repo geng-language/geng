@@ -5784,7 +5784,12 @@ work first, since the rest stands on an application that owns its processes.
       inliner and inline primitives; `fib` 7.16× → 1.45× Erlang, `map_sum`
       4.46× → 3.72×; `word_count` and `server_calls` unmoved. §TT12 measured join points
       as functions of their module, and local calls, and neither pays; the
-      next step is a sampling profile of `map_sum` and `word_count`.*
+      next step is §TT13: sample every workload, read the generated
+      code beside Gleam's and Elixir's, and bring any design decision that
+      is the cause to Gilbert (his direction, 2026-09-23). Geng should be at
+      least competitive with Gleam. The tools are ready
+      (`bench/languages/profile.sh`); `perf` needs
+      `kernel.perf_event_paranoid` at 1 or lower.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

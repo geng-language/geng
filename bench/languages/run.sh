@@ -16,7 +16,9 @@ export PATH="$TOOLS:$PATH"
 mkdir -p erlang/ebin elixir/ebin driver-ebin
 erlc -o erlang/ebin erlang/bench_erl.erl
 (cd elixir && elixirc -o ebin bench_ex.ex >/dev/null)
-erlc -o driver-ebin driver.erl
+erlc -o driver-ebin driver.erl profile.erl
+# BUILD_ONLY=1 stops here, for profile.sh (m2-beam-toptier.md §TT13).
+if [ -n "${BUILD_ONLY:-}" ]; then exit 0; fi
 ELIXIR_EBIN="$(elixir -e 'IO.write(:code.lib_dir(:elixir))')/ebin"
 erl -noshell -pa driver-ebin erlang/ebin elixir/ebin "$ELIXIR_EBIN" gleam/build/dev/erlang/*/ebin geng/lib.otp/ebin \
   -s driver main

@@ -785,3 +785,92 @@ fix is chosen. What is known without one: a `Dict` node is a record, which is
 an Erlang map inside a tuple, where Erlang's own `gb_trees` and Gleam's
 `dict` use a tuple or a hash map; and `word_count`'s keys are strings compared
 through `str_cmp`.
+
+---
+
+## TT13 · Why Gleam and Elixir are faster — the plan, written 2026-09-23
+
+Gilbert's direction, 2026-09-23: sample, analyse and read the generated code
+until it is known why Geng is several times slower than Gleam and Elixir on
+some workloads; Geng should at least be competitive with Gleam; and if the
+cause is one of Geng's own design decisions, the decision goes to him for
+review rather than being worked around. This section is the plan and the
+tools, made ready for that session; nothing below is a finding yet.
+
+Where the gap is, after D442 (§TT11.4; Gleam and Elixir from §TT10):
+
+| workload | Elixir | Gleam | Geng | Geng against Gleam |
+|---|---|---|---|---|
+| `fib 27` | 1.11× | 1.11× | 1.45× | 1.3× |
+| `map_sum 200000` | 0.63× | 1.38× | 3.72× | 2.7× |
+| `word_count` | 1.05× | 2.54× | 6.39× | 2.5× |
+| `server_calls 100000` | 1.02× | 1.34× | 4.63× | 3.5× |
+
+### TT13.1 · The tools
+
+- **`bench/languages/profile.sh LANG WORKLOAD [SECONDS] [sample|perf]`** runs
+  one language's one workload over and over (`profile.erl`, through the same
+  `driver:call/3` the benchmark times) and writes what it found to
+  `bench/languages/profiles/`.
+- **`sample`**, the default, samples the working process's stack every
+  millisecond from inside the VM and prints the functions most often on top
+  (self) and anywhere on the stack (inclusive). It needs no permission and
+  does not trace, so it does not overcharge a call, which is how `eprof`
+  misled §TT11.4 (§TT12). A BIF's time is charged to its caller: Gleam's
+  `maps:put` shows as its `fill`.
+- **`perf`** samples from outside with the JIT's symbol map (`erl +JPperf
+  true`, which OTP 28 accepts), and sees into BIFs and the emulator itself —
+  allocation, garbage collection, map operations. **It needs
+  `sudo sysctl kernel.perf_event_paranoid=1` first**: the machine is at 4,
+  and `perf record` is refused for a user (checked 2026-09-23).
+- **The generated code to read side by side**: Geng's in
+  `bench/languages/geng/lib.otp/src/`; Gleam's in
+  `bench/languages/gleam/build/dev/erlang/*/_gleam_artefacts/*.erl`, including
+  `gleam_stdlib`'s `gleam@dict.erl`; Elixir's `Map` is `maps` itself, and its
+  compiled Erlang can be read back from the `.beam`'s debug info
+  (`beam_lib:chunks(F, [debug_info])`).
+
+What the sampler already shows, as a check that it works: Gleam's `map_sum`
+spends 88% in `fill`, which is `maps:put`; Geng's spends 85% inside
+`Dict.setHelp$s0` and `Dict.balance`.
+
+### TT13.2 · The steps
+
+1. **Sample every workload** in Erlang, Gleam and Geng (Elixir where it
+   differs from Erlang), with `perf` as well once it is allowed, and keep the
+   tables.
+2. **Read the hot functions' generated Erlang side by side**: what each
+   allocates, what each compares and how, what each call goes through.
+3. **Name each cause only once it is measured on its own**: an Erlang
+   micro-benchmark that changes that one thing and nothing else, as §TT10.1
+   and §TT10.3 did for `fib`.
+4. **Write the findings here**, with the numbers, and for any cause that is a
+   design decision, the decision, what it buys, what it costs, and the
+   options, for Gilbert.
+
+### TT13.3 · Candidates, from reading the code — to be measured, not yet causes
+
+- **`Dict` is an ordered balanced tree compared through `Ord`**, where
+  Gleam's `dict` and Elixir's `Map` are Erlang maps: a hash-array-mapped trie,
+  unordered, updated by one BIF. A Geng insert is about 17 key comparisons, a
+  rebalance and a new path of nodes; theirs is one hash. Geng's `Dict` keeps
+  Gren's contract, iteration in key order and `Ord` keys, and that contract
+  is what a hash map does not give. That makes it the candidate most likely
+  to be a design decision.
+- **A record is an Erlang map, and a constructor holding a record is a tuple
+  around one** (`{rBNode_gren_builtin, #{color => …, key => …, …}}`), so every
+  tree node built allocates a five-key map, and every match reads keys out of
+  it. A Gleam custom type is a flat tuple. The record representation is a
+  backend decision (§BM17.3) and the interop boundary depends on it.
+- **D2's 32-bit wrap on every `Int` operation**: about 1.9× on arithmetic by
+  §TT10.1's measurement, and it is most of what is left of `fib`.
+- **`String` keys in `word_count`**: each comparison is `str_cmp`, and a tree
+  makes about 17 of them per insert, where a map hashes the binary once;
+  `String.split` against Gleam's `string.split` is the other half of that
+  workload.
+- **`server_calls`**: `Beam.Client.call` spawns a linked process to wait in,
+  per call (D375, so the scheduler is not blocked), and the server runs each
+  callback through `geng_rt:run`; Gleam's actor is a `process.call` on a
+  subject, one send and one selective receive.
+- Small: `modBy` in `map_sum`'s loop still calls `Basics.signsDisagree`
+  rather than inlining it.
