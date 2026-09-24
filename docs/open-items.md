@@ -5210,6 +5210,13 @@ without the Haskell binary (D1, C11). The commits are §BM17.8's six.
       stop being bindings whose children run side-effecting continuations and
       to become nodes the scheduler owns. Do it when a program's profile asks
       for it, not before.
+      *Asked for by `server_calls` (D448) and built 2026-09-24 for the case
+      that asks (`m2-beam-toptier.md` §TT19): a tree of one Geng process keeps
+      it in `one/4`'s arguments and goes into the dictionary only when a
+      second one appears or a kill, a parent's exit or a `sys` request
+      arrives. A client call's work 729 → 508 ns, its allocation 182 → 128
+      words. Trees of several processes are the scheduler as before; moving
+      those out is still waiting for a program that asks.*
 - [x] **`erlang` rows for `core`'s ten externs, and the Erlang extern shape**
       (§BM12 step 4, §BM17.8 commit 2). The evidence is D320's gate: a `beam`
       build of a `Console` program stops being refused.

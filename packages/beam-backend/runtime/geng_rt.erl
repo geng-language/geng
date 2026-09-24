@@ -129,6 +129,7 @@ extern(Label, Start) ->
 %%   {gp, Gid}     one Geng process
 %%   {scope, Sid}  one `concurrent` or `race`
 %%   geng_reqs     the `gen_server` requests waited on, by request id (D445)
+%%   geng_one      a tree of one's answer given in this process (§TT19)
 %%
 %% The process dictionary is per Erlang process by construction, which is
 %% exactly one scheduler, and `run/2` refuses a second in the same process.
@@ -187,11 +188,149 @@ refold({error, K}, T) -> {on_error, K, T}.
 run_tree(Task, Parent) ->
     put(geng_queue, []),
     try
-        Main = new_proc(Task, fun(R) -> put(geng_result, R) end),
-        put(geng_main, Main),
-        sched(Parent)
+        one(Task, [], Parent, none)
     after
         forget()
+    end.
+
+%% ---------------------------------------------------------------------------
+%% §BM19.1 · A tree of one Geng process (m2-beam-toptier.md §TT19)
+%%
+%% Most trees that wait have one Geng process at a time -- a server's callback,
+%% a worker's loop, a client making one call after another -- and for those the
+%% run queue, the process's map in the dictionary and the drain do nothing its
+%% own task and stack would not do as a loop's arguments. `one/4` is that loop:
+%% the task, the stack, the parent, and the token of the wait it last finished
+%% (D447's `done`). An answer given in this process goes to one slot,
+%% `geng_one`; one from elsewhere is `{geng_answer, one, Token, T}`.
+%%
+%% When a second Geng process appears -- a binding's start function made one:
+%% a spawn, a scope, a kill's cleanup -- or the receive meets what only the
+%% scheduler handles -- a kill, the parent's exit, a `sys` request -- the one
+%% process is written into the dictionary as `{gp, one}` and the tree goes on in
+%% `sched/1` exactly as it always did (`escalate/5`). `one` is the Gid the
+%% messages from elsewhere already name, so `deliver` finds it.
+%% ---------------------------------------------------------------------------
+
+one({succeed, V}, S, P, Done) -> one_unwind(ok, V, S, P, Done);
+one({source_answer, _, V}, S, P, Done) -> one_unwind(ok, [V], S, P, Done);
+one({fail, E}, S, P, Done) -> one_unwind(error, E, S, P, Done);
+one({and_then, K, T}, S, P, Done) -> one(T, [{ok, K} | S], P, Done);
+one({on_error, K, T}, S, P, Done) -> one(T, [{error, K} | S], P, Done);
+one({bracket, Rel, T}, S, P, Done) -> one(T, [{release, Rel} | S], P, Done);
+one({and_then_sys, K, T}, S, P, Done) -> one(T, [{sys, ok, K} | S], P, Done);
+one({on_error_sys, K, T}, S, P, Done) -> one(T, [{sys, error, K} | S], P, Done);
+one({binding, Start}, S, P, Done) ->
+    Token = make_ref(),
+    Self = self(),
+    Cancel = Start(fun(T) ->
+        case self() of
+            Self ->
+                case get({gp, one}) of
+                    undefined -> answered_here(Token, T);
+                    _ -> deliver(one, Token, T)
+                end;
+            _ ->
+                Self ! {geng_answer, one, Token, T}
+        end,
+        ok
+    end),
+    Cancels = case is_function(Cancel, 0) of true -> Cancel; false -> none end,
+    case get(geng_queue) of
+        [] ->
+            one_wait(Token, Cancels, S, P, Done);
+        _ ->
+            escalate(Token, Cancels, S, Done),
+            sched(P)
+    end.
+
+one_unwind(Kind, V, [{Kind, K} | Rest], P, Done) ->
+    one(K(V), Rest, P, Done);
+one_unwind(Kind, V, [{sys, Kind, K} | Rest], P, Done) ->
+    one(K(V), Rest, P, Done);
+one_unwind(Kind, V, [{release, Rel} | Rest], P, Done) ->
+    one({and_then, fun(_) -> outcome(Kind, V) end, Rel()}, Rest, P, Done);
+one_unwind(Kind, V, [_ | Rest], P, Done) ->
+    one_unwind(Kind, V, Rest, P, Done);
+one_unwind(ok, V, [], _, _) ->
+    {ok, V};
+one_unwind(error, E, [], _, _) ->
+    {error, E}.
+
+%% An answer given in this process, to the one process's wait: kept for
+%% `one_wait` to take, unless the wait has had one already, which for an
+%% extern is D447's report and for anything else is dropped.
+answered_here(Token, T) ->
+    case get(geng_one) of
+        {Token, _} -> twice(T);
+        {done, Token} -> twice(T);
+        _ -> put(geng_one, {Token, T})
+    end.
+
+twice({extern_answer, Label, _}) -> erlang:error({geng_extern_twice, Label});
+twice(_) -> ok.
+
+%% As `sched/1`'s receive, clause for clause, for a tree of one.
+one_wait(Token, Cancel, S, P, Done) ->
+    case get(geng_one) of
+        {Token, T} ->
+            put(geng_one, {done, Token}),
+            one(one_answer(T), S, P, Token);
+        _ ->
+            Owned = owned(),
+            Reqs = requests(),
+            receive
+                {geng_answer, one, Token, T} ->
+                    put(geng_one, {done, Token}),
+                    one(one_answer(T), S, P, Token);
+                {geng_answer, one, Done, T} ->
+                    twice(T),
+                    one_wait(Token, Cancel, S, P, Done);
+                {geng_answer, one, _, _} ->
+                    one_wait(Token, Cancel, S, P, Done);
+                {[alias | R], _} = Msg when is_map_key(R, Reqs) ->
+                    answered(R, Msg),
+                    one_wait(Token, Cancel, S, P, Done);
+                {'DOWN', R, process, _, _} = Msg when is_map_key(R, Reqs) ->
+                    answered(R, Msg),
+                    one_wait(Token, Cancel, S, P, Done);
+                {geng_kill, From, KRef} ->
+                    escalate(Token, Cancel, S, Done),
+                    killed(P, From, KRef, normal);
+                {'EXIT', P, Why} when P =/= undefined ->
+                    escalate(Token, Cancel, S, Done),
+                    killed(P, undefined, undefined, Why);
+                {'EXIT', _, normal} ->
+                    one_wait(Token, Cancel, S, P, Done);
+                {'EXIT', _, Reason} ->
+                    exit(Reason);
+                {system, From, Req} when Owned ->
+                    escalate(Token, Cancel, S, Done),
+                    sys:handle_system_msg(Req, From, P, ?MODULE, [], {sched, P});
+                _ when Owned ->
+                    one_wait(Token, Cancel, S, P, Done)
+            after next_deadline(Reqs) ->
+                expire(Reqs),
+                one_wait(Token, Cancel, S, P, Done)
+            end
+    end.
+
+%% What an answer steps: the task inside a wrapper that says who gave it.
+one_answer({extern_answer, _, T}) -> T;
+one_answer({remote_answer, Pid, T}) -> forget_child(Pid), T;
+one_answer(T) -> T.
+
+%% The one process, written into the dictionary as the scheduler keeps a Geng
+%% process, waiting on `Token`, with an answer already given in this process
+%% delivered to it; the tree's main process from here on.
+escalate(Token, Cancel, S, Done) ->
+    put({gp, one}, #{root => waiting, stack => S, wait => Token, cancel => Cancel,
+                     done => Done, killed => false,
+                     on_done => fun(R) -> put(geng_result, R) end}),
+    put(geng_main, one),
+    case erase(geng_one) of
+        {Token, T} -> deliver(one, Token, T);
+        _ -> ok
     end.
 
 %% The scheduler's state, all of it, out of the process dictionary. A tree
@@ -211,6 +350,7 @@ scheduler_key(geng_main) -> true;
 scheduler_key({gp, _}) -> true;
 scheduler_key({scope, _}) -> true;
 scheduler_key(geng_reqs) -> true;
+scheduler_key(geng_one) -> true;
 scheduler_key(_) -> false.
 
 %% D404 · A tree in a process the runtime started for it (`spawn_tree`) owns
@@ -277,13 +417,7 @@ more_answers() ->
 %% (D286), except an extern's second answer to the wait its process last
 %% finished, which is reported (D447, `extern/2`).
 deliver(Gid, Token, {remote_answer, Pid, T}) ->
-    %% A `Task.parallel` child has answered and is ending: the link that let
-    %% its crash or its parent's exit reach the other (D376) has done its work,
-    %% and its `'EXIT'`, `normal`, would otherwise be left in a mailbox that may
-    %% be a caller's (m2-beam-toptier.md §TT17). `unlink` and a flush take it
-    %% out whether it came before the answer or not.
-    erlang:unlink(Pid),
-    receive {'EXIT', Pid, _} -> ok after 0 -> ok end,
+    forget_child(Pid),
     deliver(Gid, Token, T);
 deliver(Gid, Token, {extern_answer, Label, T}) ->
     case get({gp, Gid}) of
@@ -296,6 +430,15 @@ deliver(Gid, Token, T) ->
         #{wait := Token} = P -> answer(Gid, P, Token, T);
         _ -> ok
     end.
+
+%% A `Task.parallel` child has answered and is ending: the link that let its
+%% crash or its parent's exit reach the other (D376) has done its work, and its
+%% `'EXIT'`, `normal`, would otherwise be left in a mailbox that may be a
+%% caller's (m2-beam-toptier.md §TT17). `unlink` and a flush take it out whether
+%% it came before the answer or not.
+forget_child(Pid) ->
+    erlang:unlink(Pid),
+    receive {'EXIT', Pid, _} -> ok after 0 -> ok end.
 
 answer(Gid, P, Token, T) ->
     put({gp, Gid}, P#{wait := none, cancel := none, root := T, done := Token}),
@@ -369,7 +512,7 @@ answered(R, Msg) ->
 next_deadline(Reqs) when map_size(Reqs) =:= 0 ->
     infinity;
 next_deadline(Reqs) ->
-    Soonest = maps:fold(fun(_, {D, _}, M) -> min(D, M) end, infinity, Reqs),
+    Soonest = lists:min([D || {D, _} <- maps:values(Reqs)]),
     max(0, Soonest - erlang:monotonic_time(millisecond)).
 
 %% Every request whose deadline has passed answers `timeout`, as

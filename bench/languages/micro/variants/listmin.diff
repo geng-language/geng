@@ -1,0 +1,11 @@
+--- a/geng_rt.erl	2026-09-24 13:48:06.111445493 -0500
++++ b/geng_rt.erl	2026-09-24 13:48:06.157444540 -0500
+@@ -369,7 +369,7 @@
+ next_deadline(Reqs) when map_size(Reqs) =:= 0 ->
+     infinity;
+ next_deadline(Reqs) ->
+-    Soonest = maps:fold(fun(_, {D, _}, M) -> min(D, M) end, infinity, Reqs),
++    Soonest = lists:min([D || {D, _} <- maps:values(Reqs)]),
+     max(0, Soonest - erlang:monotonic_time(millisecond)).
+ 
+ %% Every request whose deadline has passed answers `timeout`, as

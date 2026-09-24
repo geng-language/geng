@@ -1578,7 +1578,9 @@ Gilbert took §TT16.6's (b):
    `on_error_sys` nodes, whose frames (`{sys, Kind, K}`) keep the write-back
    and the read after.
 4. **The soonest deadline is a fold over `geng_reqs`**, not `lists:min` of a
-   list built on each turn of the receive.
+   list built on each turn of the receive. *Wrong, and undone in §TT19:
+   `maps:fold` goes through an iterator, seven calls for a map of one entry,
+   and was 27 ns a call slower.*
 
 And one thing the gate found. `geng_prim_rules`' bracket row read two
 `{'EXIT', Pid, normal}` messages in its mailbox, from the `Task.parallel`
@@ -1770,3 +1772,129 @@ after the supervisor's restart: 4,185 both times. A module-based server,
 which Erlang starts with `geng_server:start_link(Module, Argument)`, has no
 such option: that function takes no `gen_server` options, and would need a
 form that does for an Erlang supervisor to ask.
+
+---
+
+## TT19 · §BM19.1: one Geng process kept in the loop's arguments
+
+D448 sends the rest of `server_calls` to allocation, and §BM19.1 is the
+largest part of it: the scheduler's state is in the process dictionary. §BM13
+measured the alternative only as an `andThen` step (0.37 against 0.25 µs) and
+said a backend could pass the state as arguments. This section measures
+that for the case that matters here, and proposes how to build it.
+
+### TT19.1 · What a call does to the dictionary now
+
+Traced over 10,000 calls on the build at `0bee09a` (`call_count`), a client
+call makes 7 `put`s — the Geng process's map at the binding step twice and at
+`deliver`, the run queue at `enqueue` and `drain`, `geng_reqs` at the request
+and at the answer — and about fifteen `get`s, which the trace does not count
+because they are instructions. `perf` puts about 15% of the client loop's
+samples in the dictionary's hashing, stores and lookups, and 3% in map
+updates, and the samples include the Erlang row.
+
+It also shows one of §TT17's changes was wrong: the deadline "fold" is
+`maps:fold`, which goes through an iterator — seven calls for a map of one
+entry — where `lists:min` of `maps:values` was two. Put back, it is 27 ns a
+call (`micro/variants/listmin.diff`: 729 → 702 ns).
+
+### TT19.2 · The prototype
+
+Most trees that wait have one Geng process at a time: a server's callback, a
+worker's loop, a client making one call after another, `main` doing I/O in
+sequence. A second one appears only through `Process.spawn`, a scope
+(`concurrent`, `race`, `map2`, `parallel`) or a kill's cleanup. For a tree of
+one, the queue, the process's map and the drain do nothing that the process's
+own task and stack, as arguments of a loop, would not.
+
+`micro/variants/onefiber.diff` is that loop, for measuring only: `one/3`
+steps the task on a stack of its own, as `quick/2` does, and at a binding
+makes the token and the answer function; an answer given in this process goes
+to one slot, `geng_one`, and one from elsewhere is a message the loop's
+receive takes beside a request's reply. It refuses anything that would need a
+second Geng process.
+
+| client (`call_loops`, collection off) | ns per call | words |
+|---|---|---|
+| as built (`0bee09a`) | 729 | 182 |
+| `listmin` | 702 | 174 |
+| `onefiber` | 551 | 120 |
+| `onefiber listmin` | 500 | 118 |
+
+| `server_micro`, µs per call, two runs | Geng → Erlang | Geng → Geng |
+|---|---|---|
+| as built | 1.65, 1.66 | 1.95, 1.97 |
+| `onefiber listmin` | 1.22, 1.22 | 1.45, 1.47 |
+
+Erlang's own call is 0.84; Gleam's is about 1.1. The client allocates a third
+less, which is also D448's lever on collection.
+
+### TT19.3 · The design to build
+
+**A tree runs as one Geng process in `one/4`'s arguments until a second one
+exists, and then as today's scheduler.** The state is the task, the stack, the
+parent and the token of the last wait finished (D447's `done`).
+
+- **At a binding**: a fresh token, and an answer function that, in this
+  process, puts `{Token, T}` in the slot `geng_one` — or delivers to the
+  escalated process if there is one — and from elsewhere sends
+  `{geng_answer, one, Token, T}`. A second answer in this process finds the
+  slot already full, or `{done, Token}`, and is D447's report; one from
+  elsewhere carrying the last finished token is too, and any other stale
+  answer is dropped (D286).
+- **Waiting** is a receive that takes that answer, a request's reply or
+  `'DOWN'` (D445), a linked process's normal exit, and the deadline, as
+  `sched/1` does.
+- **Escalation**: when a binding's start function creates a Geng process
+  (`new_proc` finds the queue it enqueues on non-empty afterwards), or the
+  receive meets anything only the scheduler handles — a kill, the parent's
+  exit, a `sys` message — the one process is written into the dictionary as
+  `{gp, one}`, waiting on its token with its cancel and stack, an answer in
+  the slot is delivered to it, and the tree continues in `sched/1` with
+  `one` as its main. The Gid `one` is what a message from elsewhere already
+  names, so `deliver` finds it.
+- **Brackets** push their release frame on the loop's stack, and an unwind
+  through one runs the release before the outcome, as `unwind/5` does.
+- **What does not change**: the scheduler, scopes, `Task.parallel`, sources
+  and kills, which all run after escalation exactly as now; D403's queue
+  marker; `forget/0`, which erases the slot too.
+
+The rules that hold it are `geng_rt_rules`' as they stand — every row with a
+scope, a spawn or a kill escalates — and rows for what is new: a tree of one
+that waits never writes a `{gp, _}`; a second answer in and out of process is
+reported in one mode as in the scheduler; a kill, a parent's exit and a `sys`
+request while one waits are handled as the scheduler handles them; a spawn in
+the middle of one continues correctly.
+
+### TT19.4 · Built
+
+As §TT19.3 has it, in `packages/beam-backend/runtime/geng_rt.erl`: `run_tree/2`
+is `one/4`, and `escalate/4` writes the one process into the dictionary as
+`{gp, one}` when a binding's start function has made a second one, or when
+the receive meets a kill, the parent's exit or a `sys` request. The deadline
+is `lists:min` again.
+
+`geng_rt_rules` has three rows more (58): a tree of one that waits writes no
+`{gp, _}`, a spawn in the middle of a tree of one goes on in the scheduler
+(which then holds `{gp, one}`), and an extern answering twice inside a
+`concurrent` — so in the scheduler — still ends the tree. Every row that was
+there runs in one mode or escalates from it: the brackets, the kills, the
+trees `spawn_tree` starts and `kill_tree` and `sys` stop, and D447's four.
+
+Measured on the build:
+
+| | before (`0bee09a`) | built |
+|---|---|---|
+| client work, `call_loops`, ns per call | 729 | 508 |
+| client allocation, words per call | 182 | 128 |
+| Geng → Erlang, `MIN_HEAP=100000`, µs | 1.40–1.42 | 1.16 |
+| Geng → Geng, `MIN_HEAP=100000`, µs | 1.68–1.69 | 1.48 |
+| Geng → Erlang, default heap, µs | 1.65–1.78 | 1.44–1.55 |
+| Geng → Geng, default heap, µs | 1.95–2.00 | 1.72–1.84 |
+| `server_calls`, `run.sh`, × Erlang | 2.24–2.30 | 1.90 |
+
+With collection held off a Geng call to a Geng server is 1.48 µs, against
+Erlang's 0.83 and Gleam's about 1.1. With the default heap the client still
+settles at a heap that collects every few calls (§TT18.1), and where it
+settles is most of the spread; D448's answer is the words, 128 a call against
+Erlang's 8.

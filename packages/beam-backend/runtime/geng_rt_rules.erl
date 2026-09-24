@@ -593,6 +593,40 @@ extern_rows() ->
             run(then(Late, then(sleep(1), Third)))
         end),
 
+    %% §TT19: a tree of one Geng process keeps it in the loop's arguments, and
+    %% a second one moves the tree into the scheduler, where D447 and the rest
+    %% hold as they did.
+    row("a tree of one that waits writes no Geng process into the dictionary",
+        {ok, []},
+        fun() ->
+            Probe = geng_rt:binding(fun(A) ->
+                A(task_succeed([K || {{gp, _} = K, _} <- get()])),
+                none
+            end),
+            run(then(sleep(1), then(sleep(1), Probe)))
+        end),
+    row("a spawn in the middle of a tree of one goes on in the scheduler",
+        {ok, [spawned, true]},
+        fun() ->
+            Probe = geng_rt:binding(fun(A) ->
+                A(task_succeed(get({gp, one}) =/= undefined)),
+                none
+            end),
+            run(then(sleep(1),
+                     task_and_then(fun(_) ->
+                                       then(sleep(1),
+                                            map(fun(InScheduler) -> [spawned, InScheduler] end, Probe))
+                                   end,
+                                   geng_rt:task_spawn(sleep(1)))))
+        end),
+    row("an extern that answers twice in the scheduler ends the tree too",
+        {raised, {geng_extern_twice, <<"Rules.twice">>}},
+        fun() ->
+            raised(fun() ->
+                run(task_concurrent([twice(fun(S, F) -> S(1), F(2), none end), sleep(1)]))
+            end)
+        end),
+
     %% m2-beam-toptier.md §TT16.5: a task is stepped without a scheduler until
     %% its first wait, and D403 holds there as it does after.
     row("a task that never waits answers and leaves no scheduler state",
@@ -984,4 +1018,6 @@ scheduler_key(geng_result) -> true;
 scheduler_key(geng_main) -> true;
 scheduler_key({gp, _}) -> true;
 scheduler_key({scope, _}) -> true;
+scheduler_key(geng_reqs) -> true;
+scheduler_key(geng_one) -> true;
 scheduler_key(_) -> false.

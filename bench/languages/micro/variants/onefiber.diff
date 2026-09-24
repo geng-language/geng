@@ -1,0 +1,77 @@
+--- a/geng_rt.erl	2026-09-24 13:48:06.111445493 -0500
++++ b/geng_rt.erl	2026-09-24 13:48:06.122445265 -0500
+@@ -187,13 +187,71 @@
+ run_tree(Task, Parent) ->
+     put(geng_queue, []),
+     try
+-        Main = new_proc(Task, fun(R) -> put(geng_result, R) end),
+-        put(geng_main, Main),
+-        sched(Parent)
++        one(Task, [], Parent)
+     after
+         forget()
+     end.
+ 
++%% onefiber (m2-beam-toptier.md §TT19): a prototype, for measuring. A tree
++%% of one Geng process keeps it in these arguments -- its task and its stack --
++%% and not in the process dictionary; an answer given in this process goes to
++%% one slot, `geng_one`, and one from elsewhere is a message. It handles what
++%% the benchmark's client needs and refuses the rest.
++one({succeed, V}, S, P) -> one_unwind(ok, V, S, P);
++one({fail, E}, S, P) -> one_unwind(error, E, S, P);
++one({and_then, K, T}, S, P) -> one(T, [{ok, K} | S], P);
++one({on_error, K, T}, S, P) -> one(T, [{error, K} | S], P);
++one({binding, Start}, S, P) ->
++    Token = make_ref(),
++    Self = self(),
++    Cancel = Start(fun(T) ->
++        case self() of
++            Self -> put(geng_one, {Token, T});
++            _ -> Self ! {geng_answer, one, Token, T}
++        end,
++        ok
++    end),
++    case get(geng_queue) of
++        [] -> ok;
++        _ -> erlang:error(onefiber_prototype_needs_the_scheduler)
++    end,
++    one_wait(Token, Cancel, S, P);
++one(Other, _, _) ->
++    erlang:error({onefiber_prototype, Other}).
++
++one_unwind(Kind, V, [{Kind, K} | R], P) -> one(K(V), R, P);
++one_unwind(Kind, V, [{sys, Kind, K} | R], P) -> one(K(V), R, P);
++one_unwind(Kind, V, [_ | R], P) -> one_unwind(Kind, V, R, P);
++one_unwind(ok, V, [], _) -> {ok, V};
++one_unwind(error, E, [], _) -> {error, E}.
++
++one_wait(Token, Cancel, S, P) ->
++    case get(geng_one) of
++        {Token, T} ->
++            erase(geng_one),
++            one(one_answer(T), S, P);
++        _ ->
++            Reqs = requests(),
++            receive
++                {geng_answer, one, Token, T} ->
++                    one(one_answer(T), S, P);
++                {[alias | R], _} = Msg when is_map_key(R, Reqs) ->
++                    answered(R, Msg),
++                    one_wait(Token, Cancel, S, P);
++                {'DOWN', R, process, _, _} = Msg when is_map_key(R, Reqs) ->
++                    answered(R, Msg),
++                    one_wait(Token, Cancel, S, P);
++                {'EXIT', _, normal} ->
++                    one_wait(Token, Cancel, S, P)
++            after next_deadline(Reqs) ->
++                expire(Reqs),
++                one_wait(Token, Cancel, S, P)
++            end
++    end.
++
++one_answer({extern_answer, _, T}) -> T;
++one_answer(T) -> T.
++
+ %% The scheduler's state, all of it, out of the process dictionary. A tree
+ %% that answers has emptied most of it by then, and one that crashes has not:
+ %% a boundary crash (D401) or a `Debug.todo` leaves every process and scope it
