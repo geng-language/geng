@@ -333,6 +333,18 @@ scope_rows() ->
 %% `task_concurrent`'s place, and one more that says where the children ran.
 
 parallel_rows() ->
+    %% A child answers and then ends, linked to the tree's process, which may
+    %% be a caller's that traps exits; its `'EXIT'` is taken out with the
+    %% answer and not left there (m2-beam-toptier.md §TT17). 50 ms is for an
+    %% exit that would arrive late, and the claim is that none does.
+    row("parallel leaves no child's EXIT in a trapping caller's mailbox",
+        {{ok, [1, 2]}, []},
+        fun() ->
+            R = run(geng_rt:parallel([task_succeed(1), task_succeed(2)])),
+            timer:sleep(50),
+            {R, exits()}
+        end),
+
     L = logger(),
     Par = fun geng_rt:parallel/1,
 
@@ -523,6 +535,86 @@ process_rows() ->
                                  then(sleep(5), map(fun(_) -> killed end, geng_rt:task_kill(Gid)))
                              end,
                              geng_rt:task_spawn(Slow)))
+        end).
+
+%% ---- D447 · an extern answered twice, and D403 before the first wait --------
+
+%% An extern whose start function is `Start`, as the backend emits one.
+twice(Start) -> geng_rt:extern(<<"Rules.twice">>, Start).
+
+%% The `'EXIT'` messages waiting in this process's mailbox.
+exits() ->
+    receive {'EXIT', P, Why} -> [{P, Why} | exits()] after 0 -> [] end.
+
+%% What a run raised, without the stack trace.
+raised(F) ->
+    try F() catch error:R -> {raised, R} end.
+
+extern_rows() ->
+    row("an extern that answers once answers",
+        {ok, 1},
+        fun() -> run(twice(fun(S, _) -> S(1), none end)) end),
+
+    row("an extern that answers twice at once ends the tree with geng_extern_twice",
+        {raised, {geng_extern_twice, <<"Rules.twice">>}},
+        fun() -> raised(fun() -> run(twice(fun(S, F) -> S(1), F(2), none end)) end) end),
+
+    %% The second answer comes from another process, while the Geng process
+    %% that took the first is waiting again: the scheduler reports it.
+    row("a second answer from elsewhere, before the next wait ends, ends the tree",
+        {raised, {geng_extern_twice, <<"Rules.twice">>}},
+        fun() ->
+            raised(fun() ->
+                run(then(twice(fun(S, _) -> spawn(fun() -> S(1), S(2) end), none end),
+                         sleep(200)))
+            end)
+        end),
+
+    %% What D447 gives up: once the Geng process has finished its next wait, a
+    %% late second answer is dropped as any stale answer is (D286). The
+    %% extern's process answers the second time only when the third wait asks
+    %% it to, and that wait ends only once it has, so the order is the
+    %% messages' and not a clock's.
+    row("a second answer after the next wait ended is dropped",
+        {ok, done},
+        fun() ->
+            Self = self(),
+            Late = twice(fun(S, _) ->
+                Pid = spawn(fun() -> receive {go, Helper} -> S(2), Helper ! sent end end),
+                Self ! {late, Pid},
+                S(1),
+                none
+            end),
+            Third = geng_rt:binding(fun(A) ->
+                Pid = receive {late, P} -> P end,
+                spawn(fun() -> Pid ! {go, self()}, receive sent -> A(task_succeed(done)) end end),
+                none
+            end),
+            run(then(Late, then(sleep(1), Third)))
+        end),
+
+    %% m2-beam-toptier.md §TT16.5: a task is stepped without a scheduler until
+    %% its first wait, and D403 holds there as it does after.
+    row("a task that never waits answers and leaves no scheduler state",
+        {{ok, 3}, []},
+        fun() ->
+            R = run(task_and_then(fun(V) -> task_on_error(fun(_) -> task_succeed(0) end,
+                                                          task_succeed(V + 2)) end,
+                                  task_succeed(1))),
+            {R, [K || {K, _} <- get(), scheduler_key(K)]}
+        end),
+    row("a failure before the first wait is the run's",
+        {error, nope},
+        fun() -> run(task_and_then(fun(_) -> task_fail(nope) end, task_succeed(1))) end),
+    row("a run inside a task's first steps is refused (D403)",
+        {raised, {geng_rt, nested_run}},
+        fun() -> raised(fun() -> run(task_and_then(fun(_) -> run(task_succeed(1)) end,
+                                                    task_succeed(0))) end) end),
+    row("a task that waits after steps runs them in order",
+        {ok, [b, a]},
+        fun() ->
+            run(task_and_then(fun(Xs) -> map(fun(_) -> Xs end, sleep(1)) end,
+                              map(fun(X) -> [b, X] end, task_succeed(a))))
         end).
 
 %% ---- §E18.7 · `main`, and how a program ends ----------------------------------
@@ -878,6 +970,7 @@ main() ->
     scope_rows(),
     parallel_rows(),
     process_rows(),
+    extern_rows(),
     main_rows(),
     exit_rows(),
     otp_rows(),

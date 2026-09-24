@@ -5823,6 +5823,12 @@ work first, since the rest stands on an application that owns its processes.
       continuation that cannot kill. **Waiting on Gilbert: §TT16.6, D387's
       report of an extern answered twice (the `atomics` flag, 118 ns a
       call).** The rest is §TT16.5's build list, then §BM19.1.*
+      *Gilbert took (b) the same day, D447 (§TT17): the scheduler reports a
+      second answer by the token of the wait its process last finished.
+      Built with §TT16.5's runtime items (the fast path in `run/2`, direct
+      delivery, no write-back before a program's continuation, the deadline
+      fold): `server_calls` 2.9–3.0× → 1.96× Erlang (Gleam 1.31×). Next:
+      §TT14.7's emitted-code items, then §BM19.1 against what is left.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

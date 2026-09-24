@@ -1361,7 +1361,10 @@ read.
   (D222).
 - **`Succeed` and `Fail` may be called from any Erlang process**, once between
   them. The wrapper the backend emits is what refuses a second call, as
-  `_Extern_twice` does on JavaScript.
+  `_Extern_twice` does on JavaScript. *Amended by D447 (2026-09-24,
+  `m2-beam-toptier.md` §TT17): the scheduler refuses it, for a second call
+  made before the Geng process that took the first has finished its next
+  wait, and drops a later one unreported.*
 - **A Geng function argument crosses as a plain n-ary `fun`** (D194), so
   `Random.entropy`'s builder is a `fun/2` and not a curried pair. A Geng
   *value* is curried (C3); an argument the wrapper marshals is not.
@@ -1595,7 +1598,10 @@ which is the same three lines for every extern there will ever be and needs an
 `atomics` flag because D387 lets `Succeed` and `Fail` be called from any
 process. The scheduler would drop the second answer by itself — a wait carries
 a token — so that guard is not what makes a double completion *safe*; it is
-what makes it reported, as `_Extern_twice` reports it.
+what makes it reported, as `_Extern_twice` reports it. *D447 (2026-09-24,
+`m2-beam-toptier.md` §TT17) replaced the flag, 118 ns of every call, with the
+scheduler's own check: an extern's answer carries its label, and one for the
+wait its Geng process last finished ends the tree with `geng_extern_twice`.*
 
 **What the corpus says, which is the measurement this commit is for.**
 

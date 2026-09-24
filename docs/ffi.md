@@ -125,10 +125,14 @@ process (D375).
 
 *And by what the BEAM backend emits around one, 2026-09-20 (`m2-beam.md`
 §BM19.4).* The `Succeed` and `Fail` an implementation is handed are the
-wrapper's and not the scheduler's: `geng_rt:extern/2` holds D387's once-only
-guard, on an `atomics` flag because either may be called from any process, and
-a second completion raises `{geng_extern_twice, Label}` where JavaScript
-throws from `_Extern_twice`. What the implementation *returns* is the cancel
+wrapper's and not the scheduler's: each hands the scheduler its answer with
+the extern's label, and a second completion ends the tree with
+`{geng_extern_twice, Label}` where JavaScript throws from `_Extern_twice`.
+*D447 (2026-09-24, `m2-beam-toptier.md` §TT17)*: the scheduler, not a flag of
+the extern's, is what sees the second one, so it sees it only until the Geng
+process that took the first finishes its next wait; one that comes later is
+dropped as any stale answer is. The crash is the tree's, not that of the
+process that answered twice. What the implementation *returns* is the cancel
 when it is a `fun/0` and nothing to cancel otherwise, so a row need not write
 `none` to mean none. And D203 is the wrapper's too: an extern whose success
 type is the empty record succeeds with the empty record — `#{}` on the BEAM,

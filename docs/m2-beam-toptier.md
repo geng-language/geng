@@ -1542,3 +1542,85 @@ flag has to live where every process can see it.
 Recommended: **(b)**. The report exists to catch a bug in an extern, and that
 bug almost always answers twice at once, which (b) catches; the flag pays for
 every call to catch the rest.
+
+---
+
+## TT17 · Gilbert's answer, 2026-09-24, and §TT16.5 built
+
+Gilbert took §TT16.6's (b):
+
+- **D447**: **an extern's second `Succeed` or `Fail` is reported by the
+  scheduler, not by a flag of the extern's own.** `geng_rt:extern/2`'s
+  `Succeed` and `Fail` hand the scheduler `{extern_answer, Label, T}`; every
+  Geng process keeps `done`, the token of the wait it last finished, and
+  `deliver` given an extern's answer for that token ends the tree with
+  `{geng_extern_twice, Label}`. It sees a second answer given before the
+  Geng process finishes its next wait — an extern that answers twice in a
+  row, from its own process or another — and drops a later one as it drops
+  any stale answer (D286). The crash is the tree's. D387's text in
+  `m2-beam.md` and `ffi.md` F3 say so.
+
+§TT16.5's runtime items are built with it, in `packages/beam-backend/runtime/geng_rt.erl`:
+
+1. **`run/2` steps a task until its first wait without a scheduler**
+   (`quick/2`): `succeed`, `fail`, `and_then` and `on_error` on a stack of
+   its own, and anything else refolded into the task that is left and run as
+   before. The run queue is put before the first step and erased after, so
+   D403 refuses a nested run the same before the first wait as after, and a
+   crash in a step clears it as `forget/0` always did.
+2. **An answer given in the scheduler's process is delivered there** rather
+   than sent to itself, as JavaScript's callback enqueues. A start function
+   that answers before it returns, and `geng_client`'s answer from the
+   scheduler's receive, are the two that took the message before.
+3. **A program's continuation runs without the Geng process being written
+   back first.** Only a scope child's continuations can kill their own
+   process, and `child/6` now builds them as `and_then_sys` and
+   `on_error_sys` nodes, whose frames (`{sys, Kind, K}`) keep the write-back
+   and the read after.
+4. **The soonest deadline is a fold over `geng_reqs`**, not `lists:min` of a
+   list built on each turn of the receive.
+
+And one thing the gate found. `geng_prim_rules`' bracket row read two
+`{'EXIT', Pid, normal}` messages in its mailbox, from the `Task.parallel`
+children of a row before it. A child is linked to the tree's process (D376),
+answers, and then ends, so its exit comes after its answer; the scheduler's
+receive used to take it only because the scope's answer to its parent went
+through the mailbox too, and with (2) the tree has answered before the exit
+arrives. It was always a race, and what it left behind lands in a mailbox
+that may be a caller's that traps exits — a `gen_server`, or Erlang calling a
+library root. **A child's answer now carries its pid**
+(`{remote_answer, Pid, T}`), and `deliver` unlinks it and takes out its
+`'EXIT'` if it has already come, which `unlink`'s guarantee makes exact.
+`geng_rt_rules`' "parallel leaves no child's EXIT in a trapping caller's
+mailbox" fails without it.
+
+`geng_rt_rules` has nine rows more (55): the one above, D447's four — once answers, twice at
+once ends the tree, twice from elsewhere before the next wait ends it, twice
+after the next wait is dropped, the last ordered by messages and not by a
+clock — and four for `quick`: a task that never waits leaves no scheduler
+state, a failure before the first wait is the run's, a nested run in the
+first steps is refused, and steps before a wait keep their order.
+
+`geng_rt_rules`' cost row "andThen steps per microsecond" now times
+`quick/2`, since its chain of `succeed`s never waits: 4.08 steps a
+microsecond, where §BM13's scheduler did about 2.7. A row that times the
+scheduler's own step needs a wait in front of the chain, and comes with
+§BM19.1's work.
+
+§TT14.7's emitted-code items (`emitted` in §TT16.3) are not in this step;
+they are the emitter's and the inliner's, and are next.
+
+`bench/languages/run.sh`, times Erlang's:
+
+| workload | §TT15.5 | now | Gleam |
+|---|---|---|---|
+| `fib 27` | 1.52–1.53× | 1.47× | 1.09× |
+| `map_sum 200000` | 0.76–0.78× | 0.78× | 0.83× |
+| `word_count` | 2.85–3.04× | 2.99× | 4.97× |
+| `server_calls 100000` | 2.87–2.99× | **1.96×** | 1.31× |
+
+`micro/server_micro.erl`: Erlang to Erlang 0.82 µs a call, Erlang to a Geng
+server 1.12 (1.64 before), a Geng client to Erlang 1.49 (1.83), Geng to Geng
+1.77 (2.63). The patches in `micro/variants/` are against the build before
+this step, and four of them no longer apply; they stay as the record of what
+§TT16 measured.

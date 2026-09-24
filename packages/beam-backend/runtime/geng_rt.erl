@@ -97,26 +97,21 @@ binding(Start) -> {binding, Start}.
 %% after its arguments, and answers whatever the implementation answered: a
 %% cancel `fun/0`, or anything else, which means there is nothing to cancel.
 %%
-%% The once-only guard is here rather than in the code the backend emits
-%% because it is the same three lines for every extern there will ever be, and
-%% because a second completion may arrive on any process at any time -- D387
-%% says `Succeed` and `Fail` may be called from anywhere, once between them, so
-%% the flag has to be one the scheduler's process does not own. `atomics` is
-%% that flag, at one word per call. The scheduler would drop the second answer
-%% by itself (a wait carries a token, and `deliver` checks it), so this is not
-%% what makes a double completion safe; it is what makes it *reported*, as
-%% `_Extern_twice` reports it on JavaScript, instead of vanishing.
+%% D447 · A second `Succeed` or `Fail` is reported by the scheduler, not by a
+%% flag of the extern's own. The scheduler drops a second answer by itself (a
+%% wait carries a token, and `deliver` checks it); what the answer carries here
+%% is the extern's label, so that `deliver`, finding it is for the wait its Geng
+%% process last finished, ends the tree with `{geng_extern_twice, Label}`, as
+%% `_Extern_twice` reports it on JavaScript. That sees every second answer
+%% given before the Geng process finishes its next wait, which is an extern
+%% that answers twice in a row; one that comes later is dropped unreported.
+%% The flag it replaced, an `atomics` array per call because D387 lets either be
+%% called from any process, was 118 ns of a call's 1 µs (m2-beam-toptier.md
+%% §TT16.3).
 extern(Label, Start) ->
     {binding, fun(Answer) ->
-        Once = atomics:new(1, [{signed, false}]),
-        Settle = fun(T) ->
-            case atomics:exchange(Once, 1, 1) of
-                0 -> Answer(T);
-                _ -> erlang:error({geng_extern_twice, Label})
-            end
-        end,
-        Cancel = Start(fun(V) -> Settle({succeed, V}) end,
-                       fun(E) -> Settle({fail, E}) end),
+        Cancel = Start(fun(V) -> Answer({extern_answer, Label, {succeed, V}}) end,
+                       fun(E) -> Answer({extern_answer, Label, {fail, E}}) end),
         case is_function(Cancel, 0) of
             true -> Cancel;
             false -> none
@@ -159,6 +154,37 @@ run(Task, Parent) ->
         undefined -> ok;
         _ -> erlang:error({geng_rt, nested_run})
     end,
+    %% The queue is there from the first step, so D403's refusal is the same
+    %% whether a nested run comes before the tree's first wait or after it.
+    put(geng_queue, []),
+    try quick(Task, []) of
+        {done, Outcome} -> erase(geng_queue), Outcome;
+        {wait, Rest} -> run_tree(Rest, Parent)
+    catch
+        Class:Reason:Stack -> forget(), erlang:raise(Class, Reason, Stack)
+    end.
+
+%% A task's steps before its first wait need no scheduler: `succeed`, `fail`,
+%% `and_then` and `on_error` are stepped here on a stack of this function's
+%% own, and a task that never waits -- most of a `gen_server`'s callbacks --
+%% answers without one, which was half of a server's cost per call
+%% (m2-beam-toptier.md §TT16.2). At anything else the task that is left, the
+%% node with the stack folded back around it, runs as it always did. Nothing
+%% here receives, so an exit from `Parent` waits in the mailbox as it did.
+quick({succeed, V}, [{ok, K} | S]) -> quick(K(V), S);
+quick({succeed, _} = T, [{error, _} | S]) -> quick(T, S);
+quick({succeed, V}, []) -> {done, {ok, V}};
+quick({fail, E}, [{error, K} | S]) -> quick(K(E), S);
+quick({fail, _} = T, [{ok, _} | S]) -> quick(T, S);
+quick({fail, E}, []) -> {done, {error, E}};
+quick({and_then, K, T}, S) -> quick(T, [{ok, K} | S]);
+quick({on_error, K, T}, S) -> quick(T, [{error, K} | S]);
+quick(T, S) -> {wait, lists:foldl(fun refold/2, T, S)}.
+
+refold({ok, K}, T) -> {and_then, K, T};
+refold({error, K}, T) -> {on_error, K, T}.
+
+run_tree(Task, Parent) ->
     put(geng_queue, []),
     try
         Main = new_proc(Task, fun(R) -> put(geng_result, R) end),
@@ -248,15 +274,32 @@ more_answers() ->
 
 %% §E18.4 · An answer does anything only while the process's wait is still the
 %% token it was made for. A second answer, or one after a kill, is dropped
-%% (D286).
+%% (D286), except an extern's second answer to the wait its process last
+%% finished, which is reported (D447, `extern/2`).
+deliver(Gid, Token, {remote_answer, Pid, T}) ->
+    %% A `Task.parallel` child has answered and is ending: the link that let
+    %% its crash or its parent's exit reach the other (D376) has done its work,
+    %% and its `'EXIT'`, `normal`, would otherwise be left in a mailbox that may
+    %% be a caller's (m2-beam-toptier.md §TT17). `unlink` and a flush take it
+    %% out whether it came before the answer or not.
+    erlang:unlink(Pid),
+    receive {'EXIT', Pid, _} -> ok after 0 -> ok end,
+    deliver(Gid, Token, T);
+deliver(Gid, Token, {extern_answer, Label, T}) ->
+    case get({gp, Gid}) of
+        #{wait := Token} = P -> answer(Gid, P, Token, T);
+        #{done := Token} -> erlang:error({geng_extern_twice, Label});
+        _ -> ok
+    end;
 deliver(Gid, Token, T) ->
     case get({gp, Gid}) of
-        #{wait := Token} = P ->
-            put({gp, Gid}, P#{wait := none, cancel := none, root := T}),
-            enqueue(Gid);
-        _ ->
-            ok
+        #{wait := Token} = P -> answer(Gid, P, Token, T);
+        _ -> ok
     end.
+
+answer(Gid, P, Token, T) ->
+    put({gp, Gid}, P#{wait := none, cancel := none, root := T, done := Token}),
+    enqueue(Gid).
 
 enqueue(Gid) -> put(geng_queue, [Gid | get(geng_queue)]).
 
@@ -326,7 +369,7 @@ answered(R, Msg) ->
 next_deadline(Reqs) when map_size(Reqs) =:= 0 ->
     infinity;
 next_deadline(Reqs) ->
-    Soonest = lists:min([D || {D, _} <- maps:values(Reqs)]),
+    Soonest = maps:fold(fun(_, {D, _}, M) -> min(D, M) end, infinity, Reqs),
     max(0, Soonest - erlang:monotonic_time(millisecond)).
 
 %% Every request whose deadline has passed answers `timeout`, as
@@ -411,6 +454,7 @@ system_code_change(Misc, _Module, _Vsn, _Extra) -> {ok, Misc}.
 %%   stack   frames, innermost first: {ok, K}, {error, K} or {release, Rel}
 %%   wait    the identity of the wait in progress, or none
 %%   cancel  that wait's cancel function, or none
+%%   done    the identity of the wait it last finished, or none (D447)
 %% ---------------------------------------------------------------------------
 
 new_proc(Task) -> new_proc(Task, none).
@@ -418,7 +462,7 @@ new_proc(Task) -> new_proc(Task, none).
 new_proc(Task, OnDone) ->
     Gid = make_ref(),
     put({gp, Gid}, #{root => Task, stack => [], wait => none, cancel => none,
-                     killed => false, on_done => OnDone}),
+                     done => none, killed => false, on_done => OnDone}),
     enqueue(Gid),
     Gid.
 
@@ -441,13 +485,28 @@ step(Gid, P, {and_then, K, T}, Stack) ->
     step(Gid, P, T, [{ok, K} | Stack]);
 step(Gid, P, {on_error, K, T}, Stack) ->
     step(Gid, P, T, [{error, K} | Stack]);
+step(Gid, P, {and_then_sys, K, T}, Stack) ->
+    step(Gid, P, T, [{sys, ok, K} | Stack]);
+step(Gid, P, {on_error_sys, K, T}, Stack) ->
+    step(Gid, P, T, [{sys, error, K} | Stack]);
 step(Gid, P, {bracket, Rel, T}, Stack) ->
     step(Gid, P, T, [{release, Rel} | Stack]);
 step(Gid, P, {binding, Start}, Stack) ->
     Token = make_ref(),
     put({gp, Gid}, P#{root := waiting, stack := Stack, wait := Token, cancel := none}),
     Self = self(),
-    Cancel = Start(fun(T) -> Self ! {geng_answer, Gid, Token, T}, ok end),
+    %% An answer given in this process -- by a start function before it
+    %% returns, by an extern the scheduler's receive calls back, by another
+    %% Geng process's step -- is delivered here and not sent to it, as
+    %% JavaScript's callback enqueues the process (m2-beam-toptier.md §TT16.3).
+    %% `deliver` only enqueues, so the process still steps in the next batch.
+    Cancel = Start(fun(T) ->
+        case self() of
+            Self -> deliver(Gid, Token, T);
+            _ -> Self ! {geng_answer, Gid, Token, T}
+        end,
+        ok
+    end),
     %% A start function that answered before it returned has nothing to cancel.
     case get({gp, Gid}) of
         #{wait := Token} = P2 -> put({gp, Gid}, P2#{cancel := Cancel});
@@ -464,9 +523,14 @@ unwind(Gid, P, Kind, V, []) ->
         #{on_done := F} -> F({Kind, V})
     end;
 unwind(Gid, P, Kind, V, [{Kind, K} | Rest]) ->
-    %% The continuation may kill this very process — a scope's handler that
-    %% cancels its siblings and itself — so the state is written before it runs
-    %% and read again after (§E18.5, step 3).
+    %% A program's continuation is a function from a value to a task, and
+    %% cannot reach this process's state, so the state stays in hand.
+    step(Gid, P, K(V), Rest);
+unwind(Gid, P, Kind, V, [{sys, Kind, K} | Rest]) ->
+    %% One of the runtime's own may kill this very process -- a scope child's,
+    %% which settles the scope and kills its children, itself among them -- so
+    %% the state is written before it runs and read again after (§E18.5, step
+    %% 3). Only `child/6` pushes these (m2-beam-toptier.md §TT16.5).
     put({gp, Gid}, P#{root := running, stack := Rest}),
     Next = K(V),
     case get({gp, Gid}) of
@@ -592,9 +656,9 @@ scope(Tasks, Mode) ->
     end}.
 
 child(Sid, I, T, Mode, N, Answer) ->
-    {on_error,
+    {on_error_sys,
      fun(E) -> settle(Sid, {fail, E}, Answer), {succeed, #{}} end,
-     {and_then,
+     {and_then_sys,
       fun(V) ->
           case Mode of
               first ->
@@ -666,10 +730,11 @@ remote(T) ->
             process_flag(trap_exit, true),
             put(geng_owned, true),
             put(geng_root, Root),
-            Answer(case run(T, Owner) of
-                       {ok, V} -> {succeed, V};
-                       {error, E} -> {fail, E}
-                   end)
+            Answer({remote_answer, self(),
+                    case run(T, Owner) of
+                        {ok, V} -> {succeed, V};
+                        {error, E} -> {fail, E}
+                    end})
         end),
         %% The cancel is a kill that waits for the child's release handlers,
         %% which run over there.
