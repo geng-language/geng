@@ -39,6 +39,9 @@
 %% What an `erlang` extern's wrapper and `Task.parallel` are built out of.
 -export([binding/1, extern/2, parallel/1, call_blocking/1, source_handle/1, source_handle/2, emit/2]).
 
+%% D445 · a `gen_server` request this scheduler waits on itself.
+-export([request/4]).
+
 %% `main`, and how a program ends (§E18.7).
 -export([run_main/1, run_main/2, run_main/3, args/0, set_exit_code/1, setup_io/0]).
 
@@ -130,6 +133,7 @@ extern(Label, Start) ->
 %%   geng_result   the root's outcome, once it has one
 %%   {gp, Gid}     one Geng process
 %%   {scope, Sid}  one `concurrent` or `race`
+%%   geng_reqs     the `gen_server` requests waited on, by request id (D445)
 %%
 %% The process dictionary is per Erlang process by construction, which is
 %% exactly one scheduler, and `run/2` refuses a second in the same process.
@@ -171,6 +175,7 @@ run(Task, Parent) ->
 %% that caught the crash, an Erlang caller that tried again -- found them and
 %% was refused as a nested run (§EI14).
 forget() ->
+    [drop_request(R) || R <- maps:keys(requests())],
     [erase(K) || {K, _} <- get(), scheduler_key(K)],
     ok.
 
@@ -179,6 +184,7 @@ scheduler_key(geng_result) -> true;
 scheduler_key(geng_main) -> true;
 scheduler_key({gp, _}) -> true;
 scheduler_key({scope, _}) -> true;
+scheduler_key(geng_reqs) -> true;
 scheduler_key(_) -> false.
 
 %% D404 · A tree in a process the runtime started for it (`spawn_tree`) owns
@@ -199,10 +205,17 @@ sched(Parent) ->
     case get(geng_result) of
         undefined ->
             Owned = owned(),
+            Reqs = requests(),
             receive
                 {geng_answer, Gid, Token, T} ->
                     deliver(Gid, Token, T),
                     more_answers(),
+                    sched(Parent);
+                {[alias | R], _} = Msg when is_map_key(R, Reqs) ->
+                    answered(R, Msg),
+                    sched(Parent);
+                {'DOWN', R, process, _, _} = Msg when is_map_key(R, Reqs) ->
+                    answered(R, Msg),
                     sched(Parent);
                 {geng_kill, From, KRef} ->
                     killed(Parent, From, KRef, normal);
@@ -216,6 +229,9 @@ sched(Parent) ->
                     sys:handle_system_msg(Req, From, Parent, ?MODULE, [], {sched, Parent});
                 _ when Owned ->
                     sched(Parent)
+            after next_deadline(Reqs) ->
+                expire(Reqs),
+                sched(Parent)
             end;
         R ->
             R
@@ -251,6 +267,86 @@ drain() ->
     case get(geng_queue) of
         [] -> ok;
         Q -> put(geng_queue, []), [step(G) || G <- lists:reverse(Q)], drain()
+    end.
+
+%% ---------------------------------------------------------------------------
+%% D445 · A `gen_server` request, waited on by the scheduler itself
+%%
+%% `Beam.Client.call` used to make its `gen_server:call` in a process spawned
+%% for it, because the call blocks and D375 says an extern may not block the
+%% scheduler. That process was a third of a call's time (m2-beam-toptier.md
+%% §TT14.4). OTP's asynchronous half of a call needs none: the request goes
+%% out as `gen_server:send_request` sends it -- a monitor that is also the
+%% reply's alias, and `{'$gen_call', {self(), [alias | Ref]}, Request}` --
+%% and the reply comes back as a message this receive takes among its others.
+%% It is written out rather than called because `send_request`'s id is opaque
+%% to dialyzer, and this module uses it as the reference it is.
+%%
+%% The receive matches a reply by its request id only, with `is_map_key` as
+%% OTP's own `receive_response` does, so a scheduler inside a `gen_server`
+%% callback never takes a message that is the server's (D404). The reply's
+%% shapes, the request's and `{[alias | ReqId], Reply}`, are `gen`'s, the same
+%% in OTP 27 and 28, and `interop/otp-call` is what would see them change. The time limit is a deadline
+%% the receive's `after` keeps, not a timer, so nothing is left in a mailbox
+%% the scheduler does not own when a reply wins the race.
+%%
+%% `OnAnswer` is called in this process with `{reply, Reply}`,
+%% `{error, {Reason, Server}}` or `timeout`, once, unless the wait is
+%% cancelled first. What `request/4` answers is the cancel function.
+%% ---------------------------------------------------------------------------
+
+-dialyzer({no_improper_lists, [sched/1, request/4, drop_request/1]}).
+
+request(Server, Request, Milliseconds, OnAnswer) ->
+    R = erlang:monitor(process, Server, [{alias, demonitor}]),
+    _ = erlang:send(Server, {'$gen_call', {self(), [alias | R]}, Request}, [noconnect]),
+    Deadline = erlang:monotonic_time(millisecond) + Milliseconds,
+    put(geng_reqs, maps:put(R, {Deadline, OnAnswer}, requests())),
+    fun() -> drop_request(R), ok end.
+
+requests() ->
+    case get(geng_reqs) of
+        undefined -> #{};
+        Reqs -> Reqs
+    end.
+
+%% What `gen_server:check_response` answers for the two, read here because the
+%% receive has already matched them by their reference.
+answered(R, Msg) ->
+    {{_, OnAnswer}, Reqs} = maps:take(R, requests()),
+    put(geng_reqs, Reqs),
+    case Msg of
+        {'DOWN', R, process, Server, Reason} ->
+            OnAnswer({error, {Reason, Server}});
+        {_, Reply} ->
+            erlang:demonitor(R, [flush]),
+            OnAnswer({reply, Reply})
+    end.
+
+next_deadline(Reqs) when map_size(Reqs) =:= 0 ->
+    infinity;
+next_deadline(Reqs) ->
+    Soonest = lists:min([D || {D, _} <- maps:values(Reqs)]),
+    max(0, Soonest - erlang:monotonic_time(millisecond)).
+
+%% Every request whose deadline has passed answers `timeout`, as
+%% `gen_server:call` exits with one.
+expire(Reqs) ->
+    Now = erlang:monotonic_time(millisecond),
+    [begin drop_request(R), OnAnswer(timeout) end
+     || {R, {D, OnAnswer}} <- maps:to_list(Reqs), D =< Now],
+    ok.
+
+%% The monitor `send_request` made is also the reply's alias, and removing it
+%% deactivates the alias, so a reply the server sends later is dropped by the
+%% runtime; one already here is taken out of the mailbox.
+drop_request(R) ->
+    put(geng_reqs, maps:remove(R, requests())),
+    erlang:demonitor(R, [flush]),
+    receive
+        {[alias | R], _} -> ok
+    after 0 ->
+        ok
     end.
 
 %% The tree is cancelled: kill the root, run what the kill leaves, and only

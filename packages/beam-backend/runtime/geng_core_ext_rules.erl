@@ -177,7 +177,10 @@ time_rows() ->
                                end,
                        close => fun() -> ok end},
             {ok, H} = call(fun geng_core_time:every/5, [5.0, Handle, fun(Ms) -> Ms end]),
-            timer:sleep(100),
+            %% Waited for rather than slept on: a fixed 100 ms was too short for
+            %% three 5 ms ticks under the gates' load (2026-09-24).
+            Ref = erlang:monitor(process, H),
+            receive {'DOWN', Ref, process, H, _} -> ok after 5000 -> ok end,
             {counters:get(Counter, 1), is_process_alive(H)}
         end).
 

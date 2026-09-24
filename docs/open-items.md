@@ -5803,6 +5803,11 @@ work first, since the rest stands on an application that owns its processes.
       ordered) and Q3 (the scheduler waits on `send_request`'s reply).**
       §TT14.7's `String.split` primitive and one-descent `update` are not
       decisions and come after.*
+      *Gilbert took all three on 2026-09-24 (§TT15): D443 flat tuples, D444
+      `Dict` stays ordered, D445 the scheduler waits on the reply. D445,
+      D446 (`String.split`'s `erlang` row) and the one-descent `update` are
+      built: `word_count` 8.1× → 3.7–3.9× (ahead of Gleam), `server_calls`
+      4.7× → 3.0–3.3×. D443 is next.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

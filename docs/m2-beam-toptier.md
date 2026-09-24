@@ -1144,3 +1144,103 @@ things to measure, and neither is a decision.
   `core@Dict:count()`).
 - `Array.Builder`'s `array` under collection (§TT14.3), if a workload
   other than `split` shows it.
+
+---
+
+## TT15 · Gilbert's answers, 2026-09-24, and what they became
+
+Gilbert took §TT14.6's three recommendations as they stood ("yes to all"):
+
+- **D443** (Q1): **a constructor whose one argument is a closed record is one
+  flat tuple on the BEAM**, `{Tag, F1, …, Fn}`, the fields in the order Core
+  keeps them, which is alphabetical. The record is built as a map only where
+  a program takes it as a whole value.
+- **D444** (Q2): **`Dict` stays an ordered tree.** Its order, inherited from
+  Gren and Elm, is now a decision: `foldl` from lowest key to highest, `keys`
+  sorted, `first` and `last` the ends, the same on every backend (D331). A
+  hash map is not added beside it until a program asks for one.
+- **D445** (Q3): **a `gen_server` call from Geng is waited on by the scheduler
+  that runs the task**, with no process started for it. D375's rule is
+  unchanged: nothing an extern does blocks the scheduler.
+
+And §TT14.7's two, which were not decisions:
+
+- **D446**: `String.split` has an `erlang` row, `geng_core_string:split/2`,
+  over `binary:split` — a D222 extern with a Geng body, which every other
+  backend still compiles.
+- `Dict.update` walks the tree once (§TT15.2).
+
+### TT15.1 · `String.split` on the BEAM (D446)
+
+`core`'s `String.split` keeps its Geng body and gains an `erlang` row,
+`src/Ext/geng_core_string.erl`: `binary:split(String, Separator, [global])`
+turned into a tuple, and a character each for an empty separator, as the
+body's `foldl` over `fromChar` is (D209). A separator is a `String`, so it
+starts on a lead byte and cannot match inside a character, which is D160's
+rule on UTF-8 as `geng_prim`'s `str_find` already argues it. It is the first
+`erlang` row on a declaration with a body; the JavaScript link still compiles
+the body, so the link goldens of the cases that reach `split` grew by one
+binding, and the Geng linker, asked for `--language=js` as `beam.py` asks it,
+agrees.
+
+### TT15.2 · `Dict.update` in one descent
+
+`update` was `get` and then `set` or `remove`. It is now `updateHelp`, which
+runs `alter` at the key's node or where the key would go and rebuilds the path
+on the way back up, answering `Unchanged`, `Changed` or `Removed`; only
+`Removed` goes on to `remove`, a second descent, since a red-black removal
+reshapes the tree on the way down. `updateWithDefault` is `update` with an
+`alter` that always answers `Just`. It is `core`'s change, so JavaScript has it
+too. `core`'s suite has a test that runs it over 301 keys, inserting,
+replacing and removing, against `get` with `set` and `remove`; its count is
+806.
+
+### TT15.3 · A call waited on by the scheduler (D445)
+
+`geng_rt:request/4` sends a request as `gen_server:send_request` does — a
+monitor that is also the reply's alias, and `{'$gen_call', {self(), [alias |
+Ref]}, Request}` — and keeps `{Deadline, OnAnswer}` under the reference in
+`geng_reqs`, a new scheduler key. The scheduler's receive takes
+`{[alias | Ref], Reply}` and the monitor's `'DOWN'` only for a reference in
+that map, with `is_map_key`, as OTP's `receive_response` does, so a tree
+inside a `gen_server` callback never takes a message that is the server's
+(D404). The time limit is the receive's `after`, the soonest deadline, not a
+timer, so nothing is left behind in a mailbox the scheduler does not own when
+a reply wins. Cancelling drops the entry, demonitors (which deactivates the
+alias) and flushes a reply already delivered; `forget/0` does the same for a
+tree that crashed with a call outstanding.
+
+`geng_client:call/5` is now that and the mapping to `CallError` it had:
+`noproc` is `NoServer`, `noconnection` (what `gen_server:call` reports as
+`nodedown`) is `NoServer`, any other reason `Crashed`, and a deadline passed
+`TimedOut`. `Succeed` and `Fail` now run in the scheduler's own process, so a
+boundary crash in `Fail` ends the tree without the link the waiter needed.
+
+The request is written out rather than made with `send_request` because
+dialyzer holds `gen_server:request_id()` opaque and this module uses it as the
+monitor reference it is; the two shapes are `gen`'s, the same in OTP 27 and
+28, and `interop/otp-call` is what would see them change.
+
+### TT15.4 · Measured after D445, D446 and the one-descent update
+
+`bench/languages/run.sh`, two runs, times Erlang's, each run in a fresh
+process (§TT14.1):
+
+| workload | §TT14.1 | now | Gleam |
+|---|---|---|---|
+| `fib 27` | 1.48–1.53× | 1.49–1.54× | 1.11× |
+| `map_sum 200000` | 1.19–1.31× | 1.24–1.30× | 0.82–0.84× |
+| `word_count` | 7.99–8.25× | **3.67–3.92×** | 4.83–4.84× |
+| `server_calls 100000` | 4.66–4.71× | **2.99–3.31×** | 1.29–1.32× |
+
+`word_count` is ahead of Gleam now: the split is `binary:split`, and what is
+left is the counting, which D443 is next for. `server_calls` is 2.6 to 2.9 µs
+a call, down from 3.7, which is the waiter process's 1.2 µs that §TT14.4
+measured; the scheduler's 0.9 and the server's 0.7 are what is left against
+Gleam's 1.1. `map_sum` does not use what changed.
+
+A gate row moved with this checkpoint that none of it touched:
+`geng_core_ext_rules`' "Time.every's ticker ends when emit answers closed"
+slept a fixed 100 ms for three 5 ms ticks and saw two under the ten gates'
+load. It now waits for the ticker process to end, up to five seconds, which
+is what the row holds and what load cannot move.

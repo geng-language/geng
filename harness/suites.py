@@ -91,7 +91,10 @@ class Suite:
 # with "OK — N passed" or "FAILED — N passed, N failed, N errored"; toml-test
 # with a line per kind; `node --test` with "# pass N" and "# fail N".
 SUITES = [
-    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 805, "failed": 0})]),
+    # 806 since 2026-09-24: `Dict.update` in one descent brought a test that
+    # runs it over many keys against `get` with `set` and `remove`
+    # (m2-beam-toptier.md §TT15.2).
+    Suite("core", "vendor/gren-lang/core/tests", [Run("Main", {"passed": 806, "failed": 0})]),
     Suite(
         "test",
         "vendor/gren-lang/test/tests",

@@ -1,36 +1,32 @@
 %% `Beam.Client`'s externs (geng-lang m2-interop.md D416, §EI23.6): a call to
-%% a gen_server, made in a process of its own, and a cast.
+%% a gen_server, and a cast.
 %%
-%% D375 · An extern may not block the process running its task, and
-%% `gen_server:call` blocks, so the call is made in a process this spawns.
-%% `Succeed` and `Fail` may be called from any process (D387), and cancelling
-%% the task kills the waiting process.
+%% D445 · The call is a `gen_server:send_request`, and the scheduler running
+%% the task waits for its reply among its other messages (`geng_rt:request/4`),
+%% so the call blocks nothing, as D375 asks, without a process to wait in.
+%% This runs in the scheduler's process, since an extern's start function is
+%% called by the step that reaches it; `Succeed` and `Fail` are called there
+%% too, so a crash in either — F3 refusing what this hands `Fail`, say — ends
+%% the tree with that reason (D376). Cancelling the task drops the request, and
+%% a reply that comes after is dropped with it.
 %%
 %% D367 · A `CallError` is `noServer`, `timedOut` or `{crashed, Reason}`: a
 %% constructor's atom is its name with the first letter lowercased, and the
-%% reason is what Erlang prints, since no Geng type holds one.
-%%
-%% The waiting process is linked, so that a crash in it — F3 refusing what
-%% this hands `Fail`, say — ends the tree with that reason (D376) instead of
-%% being lost in a process nothing watches, which would leave the task
-%% waiting for an answer that can never come.
+%% reason is what Erlang prints, since no Geng type holds one. The reasons are
+%% the ones `gen_server:call` exits with: a server that is not there is
+%% `noproc`, one on a node that cannot be reached `noconnection`.
 
 -module(geng_client).
 -export([call/5, cast/4]).
 
 call(Milliseconds, {pid, Server}, Request, Succeed, Fail) ->
-    Waiting = erlang:spawn_link(fun() -> answer(Server, Request, Milliseconds, Succeed, Fail) end),
-    fun() -> erlang:exit(Waiting, kill), ok end.
-
-answer(Server, Request, Milliseconds, Succeed, Fail) ->
-    try gen_server:call(Server, Request, Milliseconds) of
-        Reply -> Succeed(Reply)
-    catch
-        exit:{timeout, _} -> Fail(timedOut);
-        exit:{noproc, _} -> Fail(noServer);
-        exit:{{nodedown, _}, _} -> Fail(noServer);
-        exit:{Reason, _} -> Fail({crashed, printed(Reason)})
-    end.
+    geng_rt:request(Server, Request, Milliseconds, fun
+        ({reply, Reply}) -> Succeed(Reply);
+        (timeout) -> Fail(timedOut);
+        ({error, {noproc, _}}) -> Fail(noServer);
+        ({error, {noconnection, _}}) -> Fail(noServer);
+        ({error, {Reason, _}}) -> Fail({crashed, printed(Reason)})
+    end).
 
 cast({pid, Server}, Request, Succeed, _Fail) ->
     gen_server:cast(Server, Request),

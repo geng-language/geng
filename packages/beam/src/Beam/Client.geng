@@ -23,9 +23,10 @@ take a `Handle`, so the type a `Dict` or a `Set` inside them would be
 converted from is the `Outbound` constraint's to supply, as the reply's is
 `Inbound`'s.
 
-**The call is made in a process of its own** (D375). `gen_server:call`
-blocks, and an extern may not stop the scheduler that runs the task, so the
-implementation spawns a process to wait in. Cancelling the task kills it.
+**The call blocks nothing** (D375, D445). It is sent with
+`gen_server:send_request`, and the scheduler running the task takes the reply
+from its mailbox when it comes, so other tasks run meanwhile, and no process is
+started for the call. Cancelling the task drops the request.
 
 @docs CallError, call, callWithin, cast
 

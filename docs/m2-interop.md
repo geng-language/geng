@@ -2575,7 +2575,9 @@ type its caller declared. A `Pid` is what names the server, which
 `Beam.Process.whereis` answers for a registered one, so §EI21.7's names and
 this fit together without a second kind of reference.
 
-**The call waits in a process of its own** (D375), which `geng_client.erl`
+*Replaced 2026-09-24 by D445 (`m2-beam-toptier.md` §TT15.3): the scheduler
+waits for the reply itself, and no process is started for a call. What
+follows is what was built first.* **The call waits in a process of its own** (D375), which `geng_client.erl`
 spawns, since `gen_server:call` blocks and an extern may not stop the
 scheduler. Cancelling the task kills it.
 

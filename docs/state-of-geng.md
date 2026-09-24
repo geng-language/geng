@@ -1367,8 +1367,9 @@ open:
   identity marshalling was answered by checking rather than by builders.
 - **Calling out is `Beam.Client`** (D416, D422): `call`, `callWithin` and
   `cast` over a `Pid`, with the reply checked at the type the caller declared,
-  and the call made in a process of its own because an extern may not block the
-  scheduler running its tree (D375).
+  and the reply waited on by the scheduler running the tree, among its other
+  messages, so the call blocks nothing (D375) and starts no process (D445,
+  `m2-beam-toptier.md` §TT15.3).
 - **Nothing crosses in Geng's own representation** (D425, D427, D428). A `Dict`
   or a `Set` is an Erlang map in both directions, at an extern's argument, a
   root's result, a `Task`'s value, a server's reply and a message — which is
