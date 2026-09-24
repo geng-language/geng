@@ -795,7 +795,9 @@ until it is known why Geng is several times slower than Gleam and Elixir on
 some workloads; Geng should at least be competitive with Gleam; and if the
 cause is one of Geng's own design decisions, the decision goes to him for
 review rather than being worked around. This section is the plan and the
-tools, made ready for that session; nothing below is a finding yet.
+tools, made ready for that session; nothing below is a finding yet. *Carried
+out the same day: §TT14. Its first finding is that the table below was
+inflated by the benchmark's own heap (§TT14.1).*
 
 Where the gap is, after D442 (§TT11.4; Gleam and Elixir from §TT10):
 
@@ -885,3 +887,260 @@ spends 88% in `fill`, which is `maps:put`; Geng's spends 85% inside
   subject, one send and one selective receive.
 - Small: `modBy` in `map_sum`'s loop still calls `Basics.signsDisagree`
   rather than inlining it.
+
+---
+
+## TT14 · Why Gleam and Elixir are faster — measured 2026-09-23
+
+§TT13's plan, carried out: every workload sampled in all four languages with
+`perf` (the kernel now allows it) and the in-VM sampler, the hot generated
+code read side by side, and each candidate cause taken apart in an Erlang
+micro-benchmark that changes one thing (`bench/languages/micro/`, run with
+`micro/run.sh NAME`). Three of the causes are design decisions, and they are
+in §TT14.6 for Gilbert; nothing here is built except the benchmark's own
+fix (§TT14.1).
+
+### TT14.1 · The benchmark was measuring its own heap
+
+**`driver.erl` timed every run in the one process that had built
+`word_count`'s text, and that decided how much of each Dict workload was
+garbage collection.** `micro/slowstate.erl` repeats it: `map_sum` timed in
+the `-run` process before and after the text is built there (the same
+figures from a process spawned by it):
+
+| | before the text | after | |
+|---|---|---|---|
+| Geng, emitted | 98,429 µs | 441,765 µs | 4.5× |
+| the same tree, node a flat tuple | 53,684 | 205,140 | 3.8× |
+| Erlang, `maps` | 81,192 | 112,071 | 1.4× |
+
+`perf` puts the difference in the collector (`full_sweep_heaps` 10.5%,
+`sweep_new_heap` 10.2% of all samples, against 2.5% and 3.9% in a clean
+process), and `micro/gctrace.erl` counts it: the tree's run makes **10 major
+collections before the text and 75 after**, Erlang's map 2 and 15. Building
+the text leaves the process with a young heap of 1.7 million words and no old
+heap, and from there each minor collection's survivors do not fit and become
+a major one, which copies the whole live tree. A persistent tree suffers
+most because an insert rebuilds a whole path (about 17 nodes) where a hash
+trie rebuilds about 4, so more of what survives a minor collection is
+garbage by the next.
+
+So `driver.erl` now runs each timed call in a process started for it. Three
+runs of `run.sh` after the change, times Erlang's:
+
+| workload | Elixir | Gleam | Geng | Geng against Gleam | §TT13's table |
+|---|---|---|---|---|---|
+| `fib 27` | 1.11–1.12× | 1.11× | 1.48–1.53× | 1.35× | 1.3× |
+| `map_sum 200000` | 0.97–1.08× | 0.78–0.85× | **1.19–1.31×** | 1.55× | 2.7× |
+| `word_count` | 1.07–1.09× | 4.76–4.92× | **7.99–8.25×** | 1.7× | 2.5× |
+| `server_calls 100000` | 1.00–1.06× | 1.26–1.32× | 4.66–4.71× | 3.6× | 3.5× |
+
+Elixir's 0.63× on `map_sum`, which §TT13 asked about, was this artefact too:
+in a clean process Elixir's `Map.put` loop is Erlang's. Erlang's own
+`word_count` fell from 90 ms to 39 ms. Every ratio in §TT10 and §TT11.4 was
+measured the old way; those sections are left as they were written.
+
+This is not only the benchmark's problem: a long-lived Geng process that
+holds a large `Dict` pays the same collections, and more than an Erlang map
+would. The representation changes in §TT14.6 reduce it, since a smaller node
+leaves less to copy.
+
+### TT14.2 · `map_sum`: the node, not the tree
+
+`micro/dict_micro.erl`, each run in a fresh process, 200,000 inserts and a
+fold, median of 9:
+
+| | µs | |
+|---|---|---|
+| Geng, emitted | 115,330 | |
+| the same algorithm by hand, node still a tuple around a map | 110,894 | one match per node, no join closures, no wrap: 4% |
+| the same, node one flat tuple `{node, C, K, V, L, R}` | **50,887** | **2.2×** |
+| `gb_trees` | 197,122 | |
+| `maps` | 86,733 | |
+
+**The red-black tree with a flat node is faster than an Erlang map on `Int`
+keys.** What makes Geng's slow is the node: `{rBNode_gren_builtin, #{color
+=> …, key => …, left => …, right => …, value => …}}`, a tuple around a
+five-key map, because a record is a map (§BM17.3) and Gren's constructors
+take at most one argument, so core's `Dict` puts its five fields in a
+record. `micro/alloc.erl` counts it:
+
+| | words allocated per insert | live words per key |
+|---|---|---|
+| Geng / map node | 217 | 17 |
+| flat tuple node | 138 | 7 |
+| `maps` | 69 | 3.8 |
+
+(`erts_debug:flat_size` counts the map's key tuple once per node, though it
+is a shared literal; on the heap a map node is about 11 words.) What §TT11.4
+and §TT12 looked at — the join closures in `balance`, the double match, the
+32-bit wrap, `signsDisagree` — is the 4% between the first two rows.
+
+### TT14.3 · `word_count`: the split, then the tree
+
+Geng's `word_count` is 317 ms: **143 ms in `String.split`** and 164 ms
+counting. Gleam's is 190 ms, and 151 ms of that is Gleam's own
+`string.split`. The two languages lose to Erlang in the same place, and
+Gleam only wins the other half.
+
+**The split** (`micro/split_micro.erl`):
+
+| | µs |
+|---|---|
+| core's `String.split`, emitted | 142,576 |
+| its loop, `binary:match` + `binary:part`, into `Array.Builder` | 139,131 |
+| the same loop into a list | 49,605 |
+| the same, pattern compiled once | 34,759 |
+| `Array.Builder`: 200,000 `tr_push` and `toArray`, alone | 24,265 |
+| `binary:split(Text, <<" ">>, [global])` | **6,504** |
+
+`binary:split` is 22 times faster, and it answers what `String.split` does,
+empty pieces kept (`"a  b "` gives four, `""` gives one empty piece, `"ab"`
+split on `"ab"` gives two), as JavaScript's `split` does. The builder is 24 ms alone and about
+90 ms inside the loop; the rest is collection again, a 200,000-leaf `array`
+rebuilt while sub-binaries accumulate. This is not a design decision:
+`String.split` on the BEAM can be a primitive over `binary:split` and
+`list_to_tuple`.
+
+**The counting**, 200,000 words already split, 5,000 distinct
+(`dict_micro.erl`):
+
+| | µs |
+|---|---|
+| Geng, `Dict.update` emitted | 163,848 |
+| by hand, map node | 149,695 |
+| flat tuple node | 111,828 |
+| flat tuple node, `update` in one descent | **71,692** |
+| the same, `=:=` asked before `<` | 70,864 |
+| `gb_trees` | 118,652 |
+| `maps:update_with` | **33,997** |
+
+Core's `Dict.update` is a `get` and then a `set` or `remove`: two descents,
+each comparing `String` keys the whole way. Written as one descent, which is
+a change to core and would help the JavaScript backend as well, it is 1.6×
+faster. After the node and the descent, what is left is the tree against a
+hash trie: **2.1× on `String` keys**, where §TT14.2 found the tree ahead on
+`Int` keys. Comparison order makes no difference.
+
+### TT14.4 · `server_calls`: a process per call
+
+`micro/server_micro.erl`, 100,000 calls, each run in a fresh process:
+
+| | µs per call |
+|---|---|
+| Erlang `gen_server:call` to an Erlang `gen_server` | 0.83 |
+| the same to Bench's Geng server | 1.55 |
+| a waiter process per call, as `geng_client` spawns, to Erlang | 2.07 |
+| `gen_server:send_request` and `receive_response`, to Erlang | **0.83** |
+| one `geng_rt:run` of `Task.succeed`, alone | 0.21 |
+| Bench's Geng client to an Erlang server | 2.96 |
+| Bench's Geng client to its Geng server (the benchmark) | 3.66–3.77 |
+
+Of Geng's 3.7 µs:
+
+- **about 1.2 µs is the waiter process** `Beam.Client.call` spawns per call,
+  since `gen_server:call` blocks and D375 says an extern may not block the
+  scheduler (`m2-interop.md`, "The call waits in a process of its own");
+- **about 0.9 µs is the client's scheduler**: building the `Task.andThen`
+  chain, the extern's `Succeed` sending `{geng_answer, …}` back, `deliver`
+  and `enqueue` through the process dictionary, the reply's `Inbound` check;
+- **about 0.7 µs is the server side**, of which one `geng_rt:run` per
+  callback is 0.21 and the rest is the callback's lookup
+  (`function_exported`), `Server.call`'s closures and `Task.map`, and the
+  reply's `out` lookup.
+
+OTP already has the asynchronous half of a call: `gen_server:send_request`
+sends from the caller and monitors the server, and the reply arrives as a
+message. It costs what a plain call costs. A scheduler that waited for that
+message itself, as it waits for `{geng_answer, …}` now, would need no waiter
+and would still never block.
+
+### TT14.5 · `fib`: the wrap
+
+`fib` has one cost left, D2's 32-bit wrap on each `+` and `-`
+(`((X + 16#80000000) band 16#FFFFFFFF) - 16#80000000`), which §TT10.3 put at
+most of the difference; `perf` has 92% of `fib`'s samples in `fib$geng`
+itself and nothing else of note. It is D2's and not new.
+
+### TT14.6 · What goes to Gilbert
+
+Three of the causes are decisions. Each is what the measurement says, what
+changing it buys and costs, and a recommendation; none is built.
+
+**Q1 · A constructor whose argument is a record is a tuple around a map
+(§BM17.3).** It is 2.2× on `map_sum` (§TT14.2) and 1.35× on `word_count`'s
+counting, and it makes a long-lived `Dict` cost more to collect (§TT14.1). It
+is not only `Dict`: because Gren's constructors take one argument, every
+custom type with several fields is written this way — in core, `Dict`'s
+node (and so `Set`'s) and `Json.Value`'s scanner results and work lists.
+
+- **(a) Emit such a constructor as one flat tuple**, `{Tag, F1, …, Fn}`
+  with the fields in their declared order, which is how Erlang writes a
+  record. A pattern `Ctor { a, b }` matches the tuple; the record is built
+  as a map only where the program takes it as a whole value (`Ctor r -> r`)
+  or builds a constructor from a record it did not write out. It is a
+  backend change with a Core-level question, whether the record is always
+  known where the constructor is built and taken apart; D367's shapes and
+  every `Inbound`/`Outbound` walk that meets such a constructor change with
+  it, and an Erlang author would see a tagged tuple as they would for an
+  Erlang record.
+- (b) Make every record a tuple. Extensible records need a field's place
+  known where only some of the fields are, which is a much larger change for
+  the same win.
+- (c) Keep it and take 2.2×.
+
+Recommended: **(a)**.
+
+**Q2 · `Dict` is an ordered tree** (inherited from Gren and Elm, never
+reviewed; §TT13.3 has what leans on it). With (a) and a one-descent `update`,
+the tree beats an Erlang map on `Int` keys (51 against 87 ms) and is 2.1×
+slower on 5,000 `String` keys (72 against 34 ms). Keeping the order keeps
+D331's same output on every backend for a program that folds a `Dict`, `Eq`
+and `Inspect` as they are, and D425's conversion; a hash map would give up
+all of that for the `String` case.
+
+- (a) Keep the ordered tree, with Q1(a) and a one-descent `update`.
+  Estimated from the parts, not measured whole: `map_sum` about 0.6×
+  Erlang's time and `word_count`'s counting 72 ms, both ahead of Gleam.
+- (b) Make `Dict` a hash map on the BEAM and on JavaScript, and change its
+  documented order.
+- (c) Add a second, unordered map type beside `Dict` for code that wants
+  hashing, with its own iteration order left unspecified.
+
+Recommended: **(a)**, with (c) revisited if a real program needs it.
+
+**Q3 · A waiter process per `Beam.Client.call`.** It is 1.2 of 3.7 µs per
+call (§TT14.4). The alternative keeps D375's rule, that an extern never
+blocks the scheduler: `callExtern` becomes a request sent with
+`gen_server:send_request`, and the scheduler's receive, which already
+matches `{geng_answer, …}`, also takes the reply it is waiting on and hands
+it to the task. A timeout becomes a timer message the scheduler owns, and a
+dead server the monitor's `'DOWN'`, which `send_request` already sets up.
+What it costs: the scheduler's mailbox holds replies addressed to it, so
+`geng_rt` learns a second kind of wait (an extern that waits for a message
+by reference rather than for a process to send it an answer), and a
+cancelled task must drop its reply with `gen_server:check_response` rather
+than kill a waiter.
+
+- (a) Build that wait into `geng_rt`, for `Beam.Client.call` and for any
+  later row that makes an OTP request (`gen_statem` calls, §TT4).
+- (b) Keep the waiter.
+
+Recommended: **(a)**. After it, `server_calls` would be about 2.5 µs a call
+against Gleam's 1.1; the scheduler's 0.9 and the server's 0.7 are the next
+things to measure, and neither is a decision.
+
+### TT14.7 · Not decisions, to build after Gilbert's answers
+
+- `String.split` as a BEAM primitive over `binary:split` (§TT14.3): 143 →
+  about 10 ms.
+- `Dict.update` in one descent, in core (§TT14.3), which helps the
+  JavaScript backend too.
+- Two small things the emitted code does that the micro-benchmarks did not
+  price: a witness table built and read in the same expression
+  (`maps:get(outbound, #{outbound => fun(V) -> V end})` in
+  `Beam.Client.callWithin`), and a function reached through its curried form
+  where its arity is known (`(core@Task:map())(F)`, `(core@Array:foldl())(…)`,
+  `core@Dict:count()`).
+- `Array.Builder`'s `array` under collection (§TT14.3), if a workload
+  other than `split` shows it.

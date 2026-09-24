@@ -9,6 +9,12 @@
 
 -define(RUNS, 5).
 
+%% Each run is timed in a process of its own, started for it. §TT13 found that
+%% timing them all in this process let one workload's heap decide another's
+%% collections: once word_count's text had been built here, the BEAM's heap
+%% sizing made a persistent tree's run do 75 major collections where it had
+%% done 10, and Geng's map_sum took 4.5 times as long, Erlang's 1.4.
+
 main() ->
     ok = logger:set_primary_config(level, error),
     Text = text(200000),
@@ -47,10 +53,14 @@ call(geng, server_calls, [N]) ->
     Final.
 
 time(F) ->
-    _ = F(),
-    Runs = [timer:tc(F) || _ <- lists:seq(1, ?RUNS)],
+    _ = fresh(F),
+    Runs = [fresh(fun() -> timer:tc(F) end) || _ <- lists:seq(1, ?RUNS)],
     {T, A} = lists:nth((?RUNS + 1) div 2, lists:keysort(1, Runs)),
     {T, A}.
+
+fresh(F) ->
+    {Pid, Ref} = spawn_monitor(fun() -> exit({done, F()}) end),
+    receive {'DOWN', Ref, process, Pid, {done, R}} -> R end.
 
 %% 200,000 words from a vocabulary of 5,000, joined by single spaces.
 text(N) ->

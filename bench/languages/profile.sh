@@ -27,7 +27,10 @@ case "$mode" in
     data="$out/$lang-$workload.perf.data"
     perf record -F 999 -g -o "$data" -- \
       erl +JPperf true -noshell "${paths[@]}" -run profile main "$lang" "$workload" "$seconds" loop
-    perf report -i "$data" --no-children --sort symbol --stdio 2>/dev/null \
-      | grep -v '^#' | grep -v '^$' | head -60 | tee "$out/$lang-$workload.perf.txt" ;;
+    # Flat self time by symbol, with the scheduler's idle wait (the dirty
+    # schedulers and the main scheduler parked) left out of the total.
+    perf report -i "$data" --no-children --sort symbol -g none --stdio \
+      --percent-limit 0.7 2>/dev/null \
+      | grep -v '^#' | grep -v '^$' | head -45 | tee "$out/$lang-$workload.perf.txt" ;;
   *) echo "mode is perf or sample" >&2; exit 2 ;;
 esac

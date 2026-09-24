@@ -5790,6 +5790,19 @@ work first, since the rest stands on an application that owns its processes.
       least competitive with Gleam. The tools are ready
       (`bench/languages/profile.sh`); `perf` needs
       `kernel.perf_event_paranoid` at 1 or lower.*
+      *§TT13 carried out 2026-09-23 as §TT14. The benchmark had timed every
+      run in one process whose heap made the Dict workloads mostly
+      collection; timed in fresh processes, `map_sum` is 1.2–1.3× Erlang
+      (1.55× Gleam), `word_count` 8.1× (1.7× Gleam), `server_calls` 4.7×
+      (3.6× Gleam). The causes, measured one at a time: a constructor's
+      record is a tuple around a map (2.2× on `map_sum`), `String.split`
+      (22× `binary:split`), `Dict.update`'s two descents (1.6×), the tree
+      against a hash map on `String` keys (2.1×), and a waiter process per
+      `Beam.Client.call` (1.2 of 3.7 µs). **Waiting on Gilbert: §TT14.6's
+      Q1 (flat tuples for a record-carrying constructor), Q2 (keep `Dict`
+      ordered) and Q3 (the scheduler waits on `send_request`'s reply).**
+      §TT14.7's `String.split` primitive and one-descent `update` are not
+      decisions and come after.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there
