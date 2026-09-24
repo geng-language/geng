@@ -46,12 +46,12 @@ corpus entry changes colour on its own.
 | `core-json-decode-int-accepts-infinity.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
 | `core-json-errortostring-path-reversed.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
 | `core-json-encode-object-drops-proto.md` | `gren-lang/core` | `accept/json-kernel-edges` | not yet filed |
-| `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | not yet filed |
-| `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | not yet filed |
-| `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | not yet filed |
-| `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | not yet filed |
-| `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | not yet filed |
-| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | not yet filed |
+| `node-childprocess-exitcode-not-an-int.md` | `gren-lang/node` | `accept/node-childprocess` | [node#67](https://github.com/gren-lang/node/issues/67) |
+| `node-childprocess-spawn-noshell-joins-arguments.md` | `gren-lang/node` | — | [node#69](https://github.com/gren-lang/node/issues/69) |
+| `node-childprocess-spawn-error-crashes.md` | `gren-lang/node` | — | [node#68](https://github.com/gren-lang/node/issues/68) |
+| `node-filehandle-metadata-annotation.md` | `gren-lang/node` | `accept/node-filehandle-metadata` | [node#70](https://github.com/gren-lang/node/issues/70) |
+| `node-maketempdirectory-failure-throws.md` | `gren-lang/node` | `accept/node-filesystem` | [node#72](https://github.com/gren-lang/node/issues/72) |
+| `node-httpclient-header-values-are-strings.md` | `gren-lang/node` | `accept/node-httpclient` | [node#71](https://github.com/gren-lang/node/issues/71) |
 | `core-split-empty-separator-cuts-characters.md` | `gren-lang/core` | `accept/string-kernel-edges` | not yet filed |
 | `core-get-host-endianness-always-le.md` | `gren-lang/core` | — | not yet filed |
 | `core-array-initialize-negative-count-crashes.md` | `gren-lang/core` | `accept/array-edges` (`m1b-arr-prim.md` §AR9 step 2) | not yet filed |

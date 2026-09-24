@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/node`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-14-maketempdirectory-failure
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[node#72](https://github.com/gren-lang/node/issues/72).
 
 `FileSystem.makeTempDirectory` is a `Task FileSystem.Error Path`, but when node
 cannot make the directory the program dies with `The "path" argument must be of

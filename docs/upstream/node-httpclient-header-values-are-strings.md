@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/node`
 **Found against:** `gren` 0.6.6, `gren-lang/core` 7.4.2, `gren-lang/node` 6.1.3, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-15-httpclient-header-values
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[node#71](https://github.com/gren-lang/node/issues/71).
 
 `HttpClient.Response`'s headers are a `Dict String (Array String)`, but
 `HttpClient.send` stores each header's value as a plain string. So for
