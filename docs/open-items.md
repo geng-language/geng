@@ -5812,6 +5812,17 @@ work first, since the rest stands on an application that owns its processes.
       2.9–3.0×, ahead of Gleam. Left against Gleam (§TT15.6): `fib` 1.35×
       (D2's wrap) and `server_calls` 2.2× (the Task machinery around a call,
       to measure part by part next).*
+      *Measured part by part 2026-09-24 (§TT16): the client adds about
+      860 ns and 210 words to a call and the server 400 ns and 130 words,
+      then collection on top. Six changes priced as patches to the build;
+      five together take a Geng-to-Geng call from 2.6 to about 1.6 µs
+      (1.9× Erlang): `geng_rt:run` stepping a task until its first wait
+      without a scheduler (0.5 µs off every server call), an in-process
+      answer delivered directly as JavaScript does, the emitted code of
+      §TT14.7, the deadline's bookkeeping, and no write-back before a
+      continuation that cannot kill. **Waiting on Gilbert: §TT16.6, D387's
+      report of an extern answered twice (the `atomics` flag, 118 ns a
+      call).** The rest is §TT16.5's build list, then §BM19.1.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there

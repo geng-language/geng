@@ -1,0 +1,29 @@
+--- a/geng_rt.erl	2026-09-24 07:57:18.616819551 -0500
++++ b/geng_rt.erl	2026-09-24 08:13:26.438123885 -0500
+@@ -159,6 +159,26 @@
+         undefined -> ok;
+         _ -> erlang:error({geng_rt, nested_run})
+     end,
++    case quick(Task, []) of
++        {done, Outcome} -> Outcome;
++        {wait, Rest} -> run_tree(Rest, Parent)
++    end.
++
++%% fastrun: the steps before a task's first binding need no scheduler, since
++%% nothing in them waits: succeed, fail, and_then and on_error, on a stack of
++%% this function's own. At a binding, or a bracket, the task that is left --
++%% the node and the stack folded back around it -- is run as before.
++quick({succeed, V}, [{ok, K} | S]) -> quick(K(V), S);
++quick({succeed, V}, [{error, _} | S]) -> quick({succeed, V}, S);
++quick({succeed, V}, []) -> {done, {ok, V}};
++quick({fail, E}, [{error, K} | S]) -> quick(K(E), S);
++quick({fail, E}, [{ok, _} | S]) -> quick({fail, E}, S);
++quick({fail, E}, []) -> {done, {error, E}};
++quick({and_then, K, T}, S) -> quick(T, [{ok, K} | S]);
++quick({on_error, K, T}, S) -> quick(T, [{error, K} | S]);
++quick(T, S) -> {wait, lists:foldl(fun({ok, K}, A) -> {and_then, K, A}; ({error, K}, A) -> {on_error, K, A} end, T, S)}.
++
++run_tree(Task, Parent) ->
+     put(geng_queue, []),
+     try
+         Main = new_proc(Task, fun(R) -> put(geng_result, R) end),

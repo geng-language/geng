@@ -1,0 +1,17 @@
+--- a/geng_rt.erl	2026-09-24 07:57:18.616819551 -0500
++++ b/geng_rt.erl	2026-09-24 07:57:29.480588844 -0500
+@@ -108,13 +108,7 @@
+ %% `_Extern_twice` reports it on JavaScript, instead of vanishing.
+ extern(Label, Start) ->
+     {binding, fun(Answer) ->
+-        Once = atomics:new(1, [{signed, false}]),
+-        Settle = fun(T) ->
+-            case atomics:exchange(Once, 1, 1) of
+-                0 -> Answer(T);
+-                _ -> erlang:error({geng_extern_twice, Label})
+-            end
+-        end,
++        Settle = Answer,
+         Cancel = Start(fun(V) -> Settle({succeed, V}) end,
+                        fun(E) -> Settle({fail, E}) end),
+         case is_function(Cancel, 0) of

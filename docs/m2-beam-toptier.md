@@ -1311,3 +1311,234 @@ server's 0.7 µs per call, §TT14.4). Neither of the two left is a decision
 already taken: the wrap is D2's, and the call's remaining cost is the Task
 machinery around a call on both sides, which is the next thing to measure
 part by part rather than a representation to change.
+
+---
+
+## TT16 · `server_calls`, part by part
+
+§TT15.6 left `server_calls` at 2.2× Gleam, the Task machinery on both sides of
+a call. This section takes that machinery apart. Nothing in it is built: it
+is the measurement, six changes priced by patching the build's runtime and
+emitted Erlang, and one decision for Gilbert (§TT16.6).
+
+### TT16.1 · How it was measured
+
+The benchmark's number is a latency across two processes on two cores, and
+it moves 5–10% between runs of the same build (`micro/server_micro.erl`'s
+"geng → erlang" row was 1.83 and 2.04 µs on one build). Most of the changes
+priced here are smaller than that. So each side of the call is also timed
+alone, in one process, by `micro/call_loops.erl`:
+
+- **the client**: `Bench.calls` under `micro/variants/selfreply.diff`, which
+  makes `geng_rt:request/4` send the caller the reply a server would have
+  sent, instead of the request; beside it the same thing done by hand in
+  Erlang — an alias monitor, the reply received, the monitor dropped, which
+  is what `gen_server:call` does in the caller;
+- **the server**: `geng_server:handle_call/3` called a million times on the
+  state its `init` answered, beside `server_parts`' Erlang `handle_call`.
+
+Those loops run on one scheduler (`+S 1`). They have a spread of their own,
+in two modes 15–20% apart (1,320 and 1,550–1,650 ns on the client), which is
+collection: the client allocates about 217 words a call and its heap stays at
+1,600–2,600 words, so how often it collects depends on how the heap sized
+itself in that run. `MIN_HEAP=100000` starts each run with a heap that does
+not collect, which takes the spread to 3% and prices the collection
+separately (§TT16.2). Unless a row says otherwise, the nanoseconds below are
+with it.
+
+`micro/variant.sh PATCH…` copies the build's `src/`, applies patches from
+`micro/variants/` in order, recompiles what changed and runs `server_micro`,
+or `MOD=call_loops`, with the patched modules first on the path.
+`micro/call_parts.erl` prices single operations, a million times each.
+
+### TT16.2 · What each side costs
+
+`call_loops`, a million calls, median of nine runs:
+
+| | Erlang | Geng | Geng, default heap |
+|---|---|---|---|
+| client, ns per call | 192–203 | 1,047–1,071 | 1,327–1,561 |
+| client, words allocated per call | 8 | 217 | 229 |
+| server, ns per call | 8 | 402–406 | 474–541 |
+| server, words allocated per call | 6 | 134–138 | 138 |
+
+So the client adds about 860 ns of work and 210 words to a call, and the
+collection those words cause another 280–500 ns; the server adds about 400 ns
+and 130 words, and 70–135 ns of collection.
+
+Traced with `call_count` over 10,000 calls, with §TT16.3's four client
+changes applied (they remove a receive and a closure or two, not a `put`),
+one client call makes 9
+`put`s on the process dictionary (a Geng process's map written back by the
+binding step twice, by `deliver`, and before each of the two continuations;
+the run queue twice; `geng_reqs` twice), five `step/4`s, three reads of
+`geng_reqs`, one `make_ref`, one `monitor` and `demonitor`, a `maps:put` and a
+`maps:take`, and one `monotonic_time`. The `get`s are instructions the trace
+does not see; reading the code, about fifteen. `perf` on the same loop puts
+21% of its samples in the process dictionary (`make_internal_hash` 9.8%,
+`put_2` 5.1%, `eq` 3.9%, the two hash lookups 2.5%) and 6% in map updates
+(`erts_gc_update_map_exact` and its helpers).
+
+`call_parts`, one operation, a million times (the loop, 9 ns, included):
+
+| operation | ns |
+|---|---|
+| `make_ref()` | 13 |
+| `atomics:new` and `exchange`, D387's once-only flag | 79 |
+| an alias monitor and `demonitor(R, [flush])` | 98 |
+| a message to self, received | 54 |
+| `receive … after 0` on an empty mailbox | 19 |
+| `monotonic_time(millisecond)` | 32 |
+| `function_exported/3` | 25 |
+| a process-dictionary `put`, `get` and `erase`, `{gp, Ref}` key | 61 |
+| one Geng process's map updated and put back | 31 |
+| building `callWithin`'s task, and the `andThen` around it | 57, 73 |
+| building the server's callback task | 40 |
+| `geng_rt:run({succeed, V})` | 304 |
+| `geng_rt:run` of the server's callback | 412 |
+
+The monitor is in Erlang's call too, since `gen_server:call` makes the same
+alias monitor; what Geng adds is everything else.
+
+`micro/server_parts.erl` builds the server up from an Erlang `gen_server`
+one of `geng_server`'s steps at a time, called from Erlang (two runs, µs per
+call): an Erlang counter 0.87–0.91; with `geng_server`'s map state and
+trapped exits 0.90–0.93; with a `geng_rt:run` of an already-built
+`{succeed, _}` per call 1.32–1.34; with Bench's callback built and run as
+`geng_server` does 1.51–1.56; with its two `function_exported`s 1.55–1.59;
+`geng_server` itself 1.62–1.74. Half the server's cost is the `run`, before
+any Geng code.
+
+### TT16.3 · Six changes, priced
+
+Each is a patch in `micro/variants/`. The first five are ones a build could
+keep; the sixth is not safe as written and prices what making it safe buys.
+
+- **`direct`**: an answer an extern gives in the scheduler's own process —
+  `geng_client`'s, which `answered/2` calls from the scheduler's receive — is
+  delivered there and then instead of being sent to the process as a
+  `geng_answer` message and received by a second turn of the loop. It is what
+  JavaScript does: `_TaskPrim_binding`'s callback enqueues the process
+  directly. An answer given inside a step still waits for the next batch,
+  since `deliver` only enqueues (§E18.3).
+- **`noonce`**: no `atomics` flag in `geng_rt:extern/2`. The scheduler
+  already drops a second answer (a wait carries a token); the flag is what
+  *reports* one (`m2-beam.md` D387, §BM19.2). This one is a decision
+  (§TT16.6).
+- **`nodeadline`**: `next_deadline/1` answers `infinity`, which prices the
+  bookkeeping for the call's time limit — `maps:values`, `lists:min` and a
+  `monotonic_time` on each turn of the receive. Not a change to keep as it
+  stands; the cheap part of it is (§TT16.5).
+- **`emitted`**: the emitted code as §TT14.7 said it should be written —
+  `Beam.Client.callWithin`'s witness tables read where they are built
+  (`maps:get(outbound, #{outbound => F})` is `F`), `Task.map` and
+  `Task.andThen` called at their arity rather than through `(core@Task:map())(F)`,
+  and `Task.map` building its `and_then` node itself.
+- **`fastrun`**: `geng_rt:run/2` steps a task on a stack of its own until
+  the first binding or bracket, and starts the scheduler only if it reaches
+  one, with what is left of the task. Every `geng_server` callback that does
+  not wait — a counter's, and most servers' — is then a function call. The
+  nested-run check (D403) still comes first, a crash is the same crash, and a
+  parent's exit is left in the mailbox as it was, since a task that never
+  waits never received it.
+- **`nowrite`**: `unwind/5` does not write the Geng process's map back before
+  running a continuation, nor read it again after. The write is there because
+  a continuation may kill its own process (§E18.5, step 3), but only the
+  runtime's own continuations can — a scope's, which settles the scope and
+  kills its children. The benchmark has no scope; a build would mark the
+  frames that may kill and write back only for those.
+
+The client alone, one change at a time and then added up (`call_loops`,
+collection off):
+
+| variant | ns per call | words |
+|---|---|---|
+| as built | 1,047–1,071 | 217 |
+| `direct` | 968 | 212 |
+| `noonce` | 942 | 208 |
+| `nodeadline` | 1,016 | 213 |
+| `emitted` | 1,033 | 217 |
+| `direct noonce` | 829 | 203 |
+| … `nodeadline` | 804 | 209 |
+| … `emitted` | 762 | 201 |
+| … `fastrun` | 783 | 187 |
+| … `nowrite` | 679–689 | 151–159 |
+
+The server alone, which only `fastrun` touches: 402 → 116–128 ns, 134 → 55
+words. With all six and the default heap, the client is 847 ns and the server
+152, from 1,327–1,561 and 474.
+
+In the benchmark's setting (`server_micro`, 100,000 calls, two runs each, µs
+per call):
+
+| variant | Erlang → Geng server | Geng → Erlang | Geng → Geng |
+|---|---|---|---|
+| as built | 1.64, 1.64 | 1.83, 2.04 | 2.65, 2.62 |
+| `fastrun` | 1.16, 1.17 | 1.86, 1.85 | 2.12, 2.13 |
+| `direct noonce nodeadline emitted` | 1.64, 1.63 | 1.51, 1.41 | 2.16, 2.14 |
+| all five | 1.14, 1.17 | 1.44, 1.33 | 1.57, 1.71 |
+
+Erlang's own call was 0.84–0.86 µs in every run. With the five, a Geng call
+to a Geng server is about 1.6 µs, 1.9× Erlang's, against Gleam's 1.3× and
+3.1× as built.
+
+### TT16.4 · What is left
+
+After all six, the client does 680 ns of work and allocates 151 words where
+Erlang's does 195 ns and 8 words, and the server 122 ns and 55 words where
+Erlang's does 8 and 6. The client's remainder is the Task design itself:
+about 27 words of closures and nodes for the task a call builds
+(`callWithin`, `Task.map`, the `andThen`, the extern's binding), a token and
+an answer closure per wait, the `Succeed`, `Fail` and `OnAnswer` closures, the
+request's entry in `geng_reqs`, and the Geng process's six-key map, still
+rewritten by the binding step and by `deliver`. That last is §BM19.1's open
+item, the scheduler's state in the process dictionary, which §BM13 measured
+at 0.37 against 0.25 µs a step and left "until a program's profile asks for
+it". This is the profile: before `nowrite`, the process dictionary had 21% of
+the client loop's samples (§TT16.2), and `nowrite` took 90 ns of it.
+The server's remainder is the callback's lookup (two `function_exported`s),
+its closures, and `fastrun`'s stack.
+
+### TT16.5 · Not decisions, to build
+
+In the order they pay:
+
+1. **`fastrun`**, as priced: 0.5 µs off every call to a Geng server, and off
+   every `geng_rt:run` from Erlang of a task that does not wait (a library
+   root's, D399).
+2. **`direct`**, as priced, which is JavaScript's behaviour.
+3. **`nowrite`, made safe**: the frames a scope pushes carry a tag of their
+   own, and only those write the process back before their continuation.
+4. **§TT14.7's emitted-code items** (`emitted`), which the Core inliner or the
+   emitter owns and which every Task-heavy program pays, not only calls.
+5. **The deadline's bookkeeping**: the soonest deadline kept beside
+   `geng_reqs` instead of found with `lists:min` on every turn; the
+   `monotonic_time` stays, since the receive's `after` is relative.
+
+Then §BM19.1, measured against what these leave.
+
+### TT16.6 · What goes to Gilbert
+
+**Q · D387's report of an extern answered twice.** `geng_rt:extern/2` gives
+every extern call an `atomics` flag so that a second `Succeed` or `Fail`
+raises `geng_extern_twice`, as `_Extern_twice` does on JavaScript. It costs
+118 ns of a call's work with collection off, and it is the largest single piece of the client's
+remainder that is not the Task design. It is a report, not a safety check:
+the scheduler drops a second answer by itself, since each wait carries a
+token (D286). JavaScript's is a closure's boolean, which the BEAM has no
+cheap equivalent of: `Succeed` may be called from any process (D387), so the
+flag has to live where every process can see it.
+
+- (a) Keep the flag, and its 118 ns.
+- (b) Report from the scheduler instead: a Geng process keeps the token of
+  the wait it last finished, and an answer carrying that token is a second
+  answer and ends the tree with `geng_extern_twice`. It sees every second
+  answer given before that Geng process finishes its next wait, which covers
+  an extern that calls `Succeed` twice in a row; it misses one that arrives
+  later, and the crash is the tree's, not the process that answered twice.
+  Not measured; it is one comparison in `deliver`.
+- (c) Drop the report on the BEAM, and say so in D387.
+
+Recommended: **(b)**. The report exists to catch a bug in an extern, and that
+bug almost always answers twice at once, which (b) catches; the flag pays for
+every call to catch the rest.

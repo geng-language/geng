@@ -1,0 +1,33 @@
+--- a/github_dcom@geng_hlanguage@beam@Beam@Client.erl	2026-09-24 07:57:18.616819551 -0500
++++ b/github_dcom@geng_hlanguage@beam@Beam@Client.erl	2026-09-24 07:57:44.259275004 -0500
+@@ -6,7 +6,7 @@
+ -file("github.com/geng-language/beam/Beam/Client.geng", 58).
+ -spec 'callWithin$s0'(integer(), any(), app@Bench:request()) -> any().
+ 'callWithin$s0'(Va0_milliseconds, Va1_server, Va2_request) ->
+-    begin Vl0_z24n0 = github_dcom@geng_hlanguage@beam@Beam@Client:callExtern(Va0_milliseconds, Va1_server, (maps:get(outbound, #{outbound => fun(V) -> V end}))(Va2_request)), begin Vlbl0_z24n1 = (core@Task:map())((maps:get(inbound, #{inbound => fun(W) -> fun(V) -> geng_in:int(W, V) end end}))(<<"Beam.Client.call's reply">>)), (Vlbl0_z24n1)(Vl0_z24n0) end end.
++    core@Task:map(fun(V) -> geng_in:int(<<"Beam.Client.call's reply">>, V) end, github_dcom@geng_hlanguage@beam@Beam@Client:callExtern(Va0_milliseconds, Va1_server, Va2_request)).
+ 
+ -file("github.com/geng-language/beam/Beam/Client.geng", 58).
+ -spec 'callWithin$s0'() -> fun((integer()) -> fun((any()) -> fun((app@Bench:request()) -> any()))).
+--- a/app@Bench.erl	2026-09-24 07:57:18.616819551 -0500
++++ b/app@Bench.erl	2026-09-24 07:57:44.259275004 -0500
+@@ -12,7 +12,7 @@
+         true ->
+             github_dcom@geng_hlanguage@beam@Beam@Client:'callWithin$s0'(5000, Va0_server, get);
+         false ->
+-            begin Vlbc1c1bl0_z24n0 = github_dcom@geng_hlanguage@beam@Beam@Client:'callWithin$s0'(5000, Va0_server, add), begin Vlbc1c1blbl0_z24n1 = (core@Task:andThen())(fun(Vlbc1c1blbl0x0f0_z240) -> app@Bench:'calls$geng'(Va0_server, (((((Va1_n) - (1)) + 16#80000000) band 16#FFFFFFFF) - 16#80000000)) end), (Vlbc1c1blbl0_z24n1)(Vlbc1c1bl0_z24n0) end end
++            begin Vlbc1c1bl0_z24n0 = github_dcom@geng_hlanguage@beam@Beam@Client:'callWithin$s0'(5000, Va0_server, add), core@Task:andThen(fun(Vlbc1c1blbl0x0f0_z240) -> app@Bench:'calls$geng'(Va0_server, (((((Va1_n) - (1)) + 16#80000000) band 16#FFFFFFFF) - 16#80000000)) end, Vlbc1c1bl0_z24n0) end
+     end end.
+ 
+ -file("app/Bench.geng", 90).
+--- a/core@Task.erl	2026-09-24 07:57:18.616819551 -0500
++++ b/core@Task.erl	2026-09-24 07:57:44.259275004 -0500
+@@ -26,7 +26,7 @@
+ -file("core/Task.geng", 124).
+ -spec map(fun((any()) -> any()), any()) -> any().
+ map(Va0_func, Va1_taskA) ->
+-    begin Vl0_z24n0 = (core@Task:andThen())(fun(Vl0x0f0_a) -> core@Task:succeed((Va0_func)(Vl0x0f0_a)) end), (Vl0_z24n0)(Va1_taskA) end.
++    {and_then, fun(Vl0x0f0_a) -> {succeed, (Va0_func)(Vl0x0f0_a)} end, Va1_taskA}.
+ 
+ -file("core/Task.geng", 124).
+ -spec map() -> fun((fun((any()) -> any())) -> fun((any()) -> any())).

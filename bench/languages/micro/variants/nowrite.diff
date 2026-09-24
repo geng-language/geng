@@ -1,0 +1,20 @@
+--- a/geng_rt.erl	2026-09-24 07:57:18.616819551 -0500
++++ b/geng_rt.erl	2026-09-24 08:15:10.857974345 -0500
+@@ -467,13 +467,10 @@
+     %% The continuation may kill this very process — a scope's handler that
+     %% cancels its siblings and itself — so the state is written before it runs
+     %% and read again after (§E18.5, step 3).
+-    put({gp, Gid}, P#{root := running, stack := Rest}),
+-    Next = K(V),
+-    case get({gp, Gid}) of
+-        #{killed := true} -> erase({gp, Gid});
+-        undefined -> ok;
+-        P2 -> step(Gid, P2, Next, Rest)
+-    end;
++    %% nowrite: what writing the process back before each continuation costs,
++    %% priced by not doing it. Only a scope's own continuations kill, and the
++    %% benchmark has no scope, so it is not safe in general.
++    step(Gid, P, K(V), Rest);
+ unwind(Gid, P, Kind, V, [{release, Rel} | Rest]) ->
+     %% A release handler is a `Task Never {}`, so the outcome cannot be
+     %% replaced by a second failure.

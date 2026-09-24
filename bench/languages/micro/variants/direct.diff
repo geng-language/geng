@@ -1,0 +1,19 @@
+--- a/geng_rt.erl	2026-09-24 07:57:18.616819551 -0500
++++ b/geng_rt.erl	2026-09-24 07:57:29.443589630 -0500
+@@ -447,7 +447,15 @@
+     Token = make_ref(),
+     put({gp, Gid}, P#{root := waiting, stack := Stack, wait := Token, cancel := none}),
+     Self = self(),
+-    Cancel = Start(fun(T) -> Self ! {geng_answer, Gid, Token, T}, ok end),
++    %% An answer given in this process, as an extern that answers from the
++    %% scheduler does, is delivered here and not sent to itself.
++    Cancel = Start(fun(T) ->
++        case self() of
++            Self -> deliver(Gid, Token, T);
++            _ -> Self ! {geng_answer, Gid, Token, T}
++        end,
++        ok
++    end),
+     %% A start function that answered before it returned has nothing to cancel.
+     case get({gp, Gid}) of
+         #{wait := Token} = P2 -> put({gp, Gid}, P2#{cancel := Cancel});

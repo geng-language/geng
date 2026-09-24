@@ -2,7 +2,10 @@
 # m2-beam-toptier.md §TT14: run one of the micro-benchmarks, against the build
 # run.sh made (BUILD_ONLY=1 ../run.sh first if there is none).
 #
-#   ./run.sh dict_micro | split_micro | server_micro | alloc | gctrace | slowstate [self|spawn]
+#   ./run.sh dict_micro | split_micro | server_micro | server_parts | call_parts
+#          | alloc | gctrace | slowstate [self|spawn]
+#
+# call_loops and the patched builds of §TT16 run through ./variant.sh.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 TOOLS="${TOOLS:-$HOME/prj/beam-experiment/.devbox/nix/profile/default/bin}"
