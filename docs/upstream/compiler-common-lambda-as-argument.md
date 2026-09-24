@@ -3,7 +3,8 @@
 **Repository:** `gren-lang/compiler-common`
 **Found against:** `gren` 0.6.6, `gren-lang/compiler-common` 3.0.0, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-19-lambda-argument
-**Filed:** not yet.
+**Filed:** 2026-09-24 as
+[compiler-common#39](https://github.com/gren-lang/compiler-common/issues/39).
 
 `apply 1 \b -> b + 1` is refused by `gren make`, but
 `Compiler.Parse.Module.parser` accepts it as a call of `apply` on `1` and the

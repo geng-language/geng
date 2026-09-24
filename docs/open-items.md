@@ -4812,7 +4812,8 @@ sweep itself is not a gate.
       or lambda is a whole expression or an operator's last operand, never a
       term, as in the Haskell grammar. The six baseline entries are gone, and
       a lambda accepted as an argument, the same rule, is reported upstream
-      (`docs/upstream/compiler-common-lambda-as-argument.md`, not yet filed).*
+      (`docs/upstream/compiler-common-lambda-as-argument.md`, filed 2026-09-24 as
+      `compiler-common#39`).*
 - [ ] **D366 may be the wrong direction for the lambda.** Gilbert suspects
       `compiler-common` took `f a \b -> b` on purpose, and that the
       relaxation will become Gren's grammar, with the Haskell parser the one
@@ -4820,7 +4821,17 @@ sweep itself is not a gate.
       now; revisit it when upstream says which it meant, and relax both
       parsers together (D86) if it is the relaxation. The applied block
       (`(when …) 2` from a token left of the branches) is a different matter
-      and stays refused either way. Registered 2026-09-19.
+      and stays refused either way. Registered 2026-09-19. Filed as
+      `compiler-common#39` on 2026-09-24, which is where upstream will say.
+- [ ] **D362 is the wrong direction for a declaration's head.** Reviewed
+      2026-09-24: `compiler-common` accepting a type or alias variable, `=`,
+      class variable or `where` in column 1 is an intended improvement over
+      the Haskell-based compiler, so
+      `docs/upstream/compiler-common-type-head-column-one.md` is not being
+      filed. D362 refuses those heads in the fork's second parser to match
+      the first; the decision to make is relaxing both parsers together (D86),
+      with the formatter's column-1 head then a layout choice rather than a
+      reparse that only passed by the bug. Not built. Registered 2026-09-24.
 
 ### M2 — the BEAM survey
 

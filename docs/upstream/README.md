@@ -36,8 +36,8 @@ corpus entry changes colour on its own.
 | `core-chompuntilendor-column-one-short.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `core-parser-column-counts-code-units-in-token.md` | `gren-lang/core` | `accept/parser-codepoint-offsets` | not yet filed |
 | `compiler-common-identifier-letters-narrower-than-gren-make.md` | `gren-lang/compiler-common` | `accept/identifier-letters` | [compiler-common#38](https://github.com/gren-lang/compiler-common/issues/38) |
-| `compiler-common-type-head-column-one.md` | `gren-lang/compiler-common` | — | not yet filed |
-| `compiler-common-lambda-as-argument.md` | `gren-lang/compiler-common` | — | not yet filed |
+| `compiler-common-type-head-column-one.md` | `gren-lang/compiler-common` | — | **not filing** — intended upstream |
+| `compiler-common-lambda-as-argument.md` | `gren-lang/compiler-common` | — | [compiler-common#39](https://github.com/gren-lang/compiler-common/issues/39) |
 | `core-bytes-decode-fail-crashes.md` | `gren-lang/core` | `accept/bytes-decode-fail` | [core#152](https://github.com/gren-lang/core/issues/152) |
 | `core-bytes-decode-bytes-reads-past-its-input.md` | `gren-lang/core` | `accept/bytes-decode-slice-bounds` | [core#154](https://github.com/gren-lang/core/issues/154) |
 | `core-bytes-tostring-drops-leading-feff.md` | `gren-lang/core` | `accept/bytes-tostring-bom` | [core#155](https://github.com/gren-lang/core/issues/155) |
@@ -420,3 +420,11 @@ through every gap of the formatter's probes for Geng's syntax
 bug. The fork's parser has D362's check and the fork's formatter no longer
 writes the head there. The runnable reproduction is
 `~/prj/gren-bug-reports/2026-09-19-type-head-column-one`.
+
+It was reviewed 2026-09-24 and **is not being filed**, for a different reason
+than `core-fromfloat-nan-does-not-round-trip.md`: `compiler-common` accepting
+a head that continues in column 1 is an intended improvement over the
+Haskell-based compiler, so it is where Gren's grammar is going and not a bug in
+the second parser. The half that is a bug is the Haskell parser's, and it is
+left to upstream. That turns D362 around, since D362 holds the fork's second
+parser to the first; `docs/open-items.md` registers it beside D366's lambda.

@@ -3,7 +3,11 @@
 **Repository:** `gren-lang/compiler-common`
 **Found against:** `gren` 0.6.6, `gren-lang/compiler-common` 3.0.0, `gren-lang/core` 7.4.2, node 22
 **Reproduction:** https://github.com/gilramir/gren-bug-reports/tree/main/2026-09-19-type-head-column-one
-**Filed:** not yet.
+**Status: not filed.** Reviewed 2026-09-24 and held back: the column-1 head
+is an intended improvement over the Haskell-based compiler, not a defect, for
+the reasons in `docs/upstream/README.md`. The report is kept because D362
+(`m1a-fmt.md` §F14) rests on it and now points the other way, registered in
+`docs/open-items.md`.
 
 A comment after a type's name ends the row, so its variable goes on the next
 one. Written there in column 1, `type Foo -- c` / `a` / `    = Foo a` is refused

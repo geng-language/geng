@@ -962,7 +962,9 @@ is the permissive direction, as `compiler-common#37` is, so it could not refuse
 a program `geng make` compiles. But it is the half of the column-1 bug that let
 the formatter's own reparse pass it. `compiler-common/tests`'
 `Indentation` holds seven heads, five refused and two accepted. Upstream's half
-is `docs/upstream/compiler-common-type-head-column-one.md`, not filed.
+is `docs/upstream/compiler-common-type-head-column-one.md`, not filed: it was
+reviewed 2026-09-24 and the column-1 head is an intended improvement upstream,
+which leaves D362 refusing what Gren means to accept (`open-items.md`).
 
 **What changed, and where** (the fork's `gren-format-lib` unless marked):
 
