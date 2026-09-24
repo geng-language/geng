@@ -5751,7 +5751,9 @@ work first, since the rest stands on an application that owns its processes.
       package now. *Decided as D441 (`m2-beam-toptier.md` §TT1.6), with
       `setLevel` added; step 1 built 2026-09-23 (§TT1.7, `packages/log`,
       `interop/log`, `accept/log-lines`); step 2, `Log.withFields` over a
-      per-fiber context in both schedulers, is next.*
+      per-fiber context in both schedulers, is next.* *The context decided
+      2026-09-24 as D449 (`m2-beam-toptier.md` §TT20): string baggage, in
+      `Task.Context`, inherited by spawned processes.*
 - [x] **Application configuration**: reading the application environment
       (`sys.config`, `application:get_env`) from Geng, checked at the type the
       program asks for (`Inbound`), so a misconfigured release fails at the
@@ -5760,7 +5762,9 @@ work first, since the rest stands on an application that owns its processes.
       `getEnv` and `getEnvOf`.*
 - [ ] **A state machine**: `gen_statem` with Geng callbacks, as `Beam.Server`
       is `gen_server`'s — typed states and events, timeouts, postponement.
-      `big-experiment` used one per job for admission.
+      `big-experiment` used one per job for admission. *Decided 2026-09-24
+      as D450 (§TT20): one `handle` over every state, `withEnter`, one reply
+      type, named timeouts by `String`.*
 - [ ] **State migration across an upgrade** (`code_change`): a server's
       state carried from v1's type to v2's rather than lost to a restart,
       which `restart_application` (D438) cannot do. The hard one: v1's state
@@ -5770,7 +5774,8 @@ work first, since the rest stands on an application that owns its processes.
 - [ ] **ETS**: a typed table — keys and values checked in and out as
       `Inbound`/`Outbound` do — with the access and ownership modes
       `big-experiment`'s hot data used (public, read-concurrent, owned by a
-      supervised process).
+      supervised process). *Decided 2026-09-24 as D451 (§TT20): every read
+      checked, named tables, ordered sets and `select` later.*
 - [ ] **A test framework that runs on the BEAM**: today the ported suites run
       on node only (`harness/suites.py`), so nothing tests a `beam` program in
       its own runtime; and process-aware testing (a server under test, a

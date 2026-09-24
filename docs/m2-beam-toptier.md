@@ -1898,3 +1898,26 @@ Erlang's 0.83 and Gleam's about 1.1. With the default heap the client still
 settles at a heap that collects every few calls (§TT18.1), and where it
 settles is most of the spread; D448's answer is the words, 128 a call against
 Erlang's 8.
+
+---
+
+## TT20 · Gilbert's answers to §TT2, §TT4 and §TT5, 2026-09-24
+
+Gilbert took every leaning as it stood:
+
+- **D449** (§TT2, a task's context): **string baggage** — a context is a
+  `Dict String String`, added to for a task and everything it starts, and
+  read back; in **a module of its own**, `Task.Context`, since most programs
+  never touch it; and **a spawned process inherits it**, as a scope's
+  children and a `Task.parallel` child do. `Log.withFields` is its first user.
+- **D450** (§TT4, `Beam.StateMachine`): **one `handle` over every state**
+  (`gen_statem`'s `handle_event_function`); **state-enter calls as an
+  optional `withEnter`**; **one reply type per machine**; **named timeouts by
+  `String`**, which are atoms and so fixed names.
+- **D451** (§TT5, `Beam.Table`): **every read checked** through `Inbound`,
+  measured, with a believed form only if the cost asks for one; **named
+  tables** for a reader that did not make the table; **ordered sets, match
+  specs and `select` later**, each when a program asks.
+
+The order of building is the order here: D449 first, since `Log.withFields`
+waits on it.
