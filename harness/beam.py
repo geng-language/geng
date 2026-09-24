@@ -196,8 +196,10 @@ def plt_path() -> Path:
 # what the emitter writes, and belongs in a commit that says so. 30 until
 # 2026-09-23, 10 since: D442's inliner folds the literal comparisons and the
 # cases of known constructors that most of them were (`m2-beam-toptier.md`
-# §TT11.3).
-DEAD_CLAUSES = 10
+# §TT11.3). 9 since 2026-09-24: §TT18's folds exposed one comparison of two
+# string literals and the case on it, and the inliner now computes that
+# comparison, which takes out both and one more like them.
+DEAD_CLAUSES = 9
 
 
 def tool(name: str) -> str:

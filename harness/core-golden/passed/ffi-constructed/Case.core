@@ -600,106 +600,91 @@ run =
 
 
             in
-              let
-                $n17 =
-                  app
-                    Task.andThen
-                    \$0 ->
-                      app
-                        write
-                        let
-                          $n8 =
-                            app
-                              Case.lookup
-                              "gone"
-                        in
-                          case
-                            $n8
-                          of
-                            (Case.File#0 _) ->
-                              case
-                                $n8
-                              of
-                                (Case.File#0 { name = $n9, size = $n10 }) ->
-                                  let
-                                    $n14 =
-                                      let
-                                        $n13 =
-                                          let
-                                            $n12 =
-                                              let
-                                                $n11 =
-                                                  app
-                                                    Inspect.$i$Inspect$Int64$inspect
-                                                    $n10
-                                              in
-                                                prim str_append
-                                                  $n11
-                                                  " bytes"
-                                          in
-                                            prim str_append
-                                              " of "
-                                              $n12
-                                      in
-                                        prim str_append
-                                          $n9
-                                          $n13
-                                  in
-                                    prim str_append
-                                      "a file named "
-                                      $n14
-
-                            (Case.Missing#1 _) ->
-                              case
-                                $n8
-                              of
-                                (Case.Missing#1 $n15) ->
-                                  prim str_append
-                                    "nothing named "
-                                    $n15
-
-
-              in
-                app
-                  $n17
-                  $n16
-        in
-          let
-            $n19 =
               app
                 Task.andThen
                 \$0 ->
                   app
-                    Case.nowWith
-                    Time.millisToPosix
-          in
-            app
-              $n19
-              $n18
-    in
-      let
-        $n23 =
+                    write
+                    let
+                      $n8 =
+                        app
+                          Case.lookup
+                          "gone"
+                    in
+                      case
+                        $n8
+                      of
+                        (Case.File#0 _) ->
+                          case
+                            $n8
+                          of
+                            (Case.File#0 { name = $n9, size = $n10 }) ->
+                              let
+                                $n14 =
+                                  let
+                                    $n13 =
+                                      let
+                                        $n12 =
+                                          let
+                                            $n11 =
+                                              app
+                                                Inspect.$i$Inspect$Int64$inspect
+                                                $n10
+                                          in
+                                            prim str_append
+                                              $n11
+                                              " bytes"
+                                      in
+                                        prim str_append
+                                          " of "
+                                          $n12
+                                  in
+                                    prim str_append
+                                      $n9
+                                      $n13
+                              in
+                                prim str_append
+                                  "a file named "
+                                  $n14
+
+                        (Case.Missing#1 _) ->
+                          case
+                            $n8
+                          of
+                            (Case.Missing#1 $n15) ->
+                              prim str_append
+                                "nothing named "
+                                $n15
+
+
+                $n16
+        in
           app
             Task.andThen
-            \posix ->
+            \$0 ->
               app
-                write
-                let
-                  $n21 =
-                    app
-                      Inspect.$i$Inspect$Int64$inspect
-                      case
-                        posix
-                      of
-                        (Time.Posix#0 $n20) ->
-                          $n20
+                Case.nowWith
+                Time.millisToPosix
+            $n18
+    in
+      app
+        Task.andThen
+        \posix ->
+          app
+            write
+            let
+              $n21 =
+                app
+                  Inspect.$i$Inspect$Int64$inspect
+                  case
+                    posix
+                  of
+                    (Time.Posix#0 $n20) ->
+                      $n20
 
-                in
-                  prim str_append
-                    "now: "
-                    $n21
-      in
-        app
-          $n23
-          $n22
+            in
+              prim str_append
+                "now: "
+                $n21
+        $n22
 

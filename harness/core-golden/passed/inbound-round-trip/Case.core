@@ -678,10 +678,7 @@ maybeOf$s0 =
         .inbound =
           app
             Inbound.check
-            access .inbound
-              record
-                .inbound =
-                  Inbound.check
+            Inbound.check
     "Case.maybeOf"
 
 maybeOf$s1 : (Extern.Handle -> Maybe.Maybe { x : Basics.Int, y : Basics.Int })
@@ -692,10 +689,7 @@ maybeOf$s1 =
         .inbound =
           app
             Inbound.check
-            access .inbound
-              record
-                .inbound =
-                  Inbound.check
+            Inbound.check
     "Case.maybeOf"
 
 pairOf : forall a. (Inbound.Inbound a) => (Extern.Handle -> { first : a, rest : Array.Array a })
@@ -724,10 +718,7 @@ pairOf$s0 =
                 .inbound =
                   app
                     Inbound.check
-                    access .inbound
-                      record
-                        .inbound =
-                          Inbound.check
+                    Inbound.check
     "Case.pairOf"
 
 pairOf$s1 : (Extern.Handle -> { first : String.String, rest : Array.Array String.String })
@@ -738,10 +729,7 @@ pairOf$s1 =
         .inbound =
           app
             Inbound.check
-            access .inbound
-              record
-                .inbound =
-                  Inbound.check
+            Inbound.check
     "Case.pairOf"
 
 pairOfMaybes : forall a. (Inbound.Inbound a) => (Extern.Handle -> { first : Maybe.Maybe a, rest : Array.Array (Maybe.Maybe a) })
@@ -765,10 +753,7 @@ results =
   let
     int =
       app
-        access .inbound
-          record
-            .inbound =
-              Inbound.check
+        Inbound.check
         "Case.int"
         app
           Case.out
@@ -824,10 +809,7 @@ results =
             let
               point =
                 app
-                  access .inbound
-                    record
-                      .inbound =
-                        Inbound.check
+                  Inbound.check
                   "Case.point"
                   app
                     Case.out
@@ -840,10 +822,7 @@ results =
               let
                 shapes =
                   app
-                    access .inbound
-                      record
-                        .inbound =
-                          Inbound.check
+                    Inbound.check
                     "Case.shapes"
                     app
                       Case.out
@@ -861,10 +840,7 @@ results =
                 let
                   text =
                     app
-                      access .inbound
-                        record
-                          .inbound =
-                            Inbound.check
+                      Inbound.check
                       "Case.text"
                       app
                         Case.out
@@ -912,85 +888,76 @@ results =
                         "Point"
                       .value =
                         app
-                          access .inspect
+                          Inspect.record
+                          array
                             record
-                              .inspect =
-                                \$el ->
-                                  app
-                                    Inspect.record
-                                    array
-                                      record
-                                        .name =
-                                          "x"
-                                        .value =
-                                          let
-                                            $n1 =
-                                              access .x
-                                                $el
-                                          in
-                                            let
-                                              $m1 =
-                                                prim i32_lt
-                                                  $n1
-                                                  0i32
-                                            in
-                                              case
-                                                $m1
-                                              of
-                                                Basics.True#0 ->
-                                                  let
-                                                    $n2 =
-                                                      app
-                                                        String.intDigits
-                                                        $n1
-                                                  in
-                                                    prim str_append
-                                                      "-"
-                                                      $n2
-                                                Basics.False#1 ->
-                                                  app
-                                                    String.intDigits
-                                                    prim i32_neg
-                                                      $n1
+                              .name =
+                                "x"
+                              .value =
+                                let
+                                  $n5 =
+                                    access .x
+                                      point
+                                in
+                                  let
+                                    $m1 =
+                                      prim i32_lt
+                                        $n5
+                                        0i32
+                                  in
+                                    case
+                                      $m1
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n6 =
+                                            app
+                                              String.intDigits
+                                              $n5
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n6
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            $n5
 
-                                      record
-                                        .name =
-                                          "y"
-                                        .value =
-                                          let
-                                            $n3 =
-                                              access .y
-                                                $el
-                                          in
-                                            let
-                                              $m2 =
-                                                prim i32_lt
-                                                  $n3
-                                                  0i32
-                                            in
-                                              case
-                                                $m2
-                                              of
-                                                Basics.True#0 ->
-                                                  let
-                                                    $n4 =
-                                                      app
-                                                        String.intDigits
-                                                        $n3
-                                                  in
-                                                    prim str_append
-                                                      "-"
-                                                      $n4
-                                                Basics.False#1 ->
-                                                  app
-                                                    String.intDigits
-                                                    prim i32_neg
-                                                      $n3
+                            record
+                              .name =
+                                "y"
+                              .value =
+                                let
+                                  $n7 =
+                                    access .y
+                                      point
+                                in
+                                  let
+                                    $m2 =
+                                      prim i32_lt
+                                        $n7
+                                        0i32
+                                  in
+                                    case
+                                      $m2
+                                    of
+                                      Basics.True#0 ->
+                                        let
+                                          $n8 =
+                                            app
+                                              String.intDigits
+                                              $n7
+                                        in
+                                          prim str_append
+                                            "-"
+                                            $n8
+                                      Basics.False#1 ->
+                                        app
+                                          String.intDigits
+                                          prim i32_neg
+                                            $n7
 
-                              .inspectAnnotation =
-                                \$el ->
-                                  Maybe.Nothing#1
-                          point
                     record
                       .name =
                         "Array Shape"
@@ -1017,63 +984,45 @@ results =
                         "pairOf at String"
                       .value =
                         app
-                          access .inspect
+                          Inspect.record
+                          array
                             record
-                              .inspect =
-                                \$el ->
-                                  app
-                                    Inspect.record
-                                    array
-                                      record
-                                        .name =
-                                          "first"
-                                        .value =
-                                          app
-                                            Inspect.$i$Inspect$String$inspect
-                                            access .first
-                                              $el
-                                      record
-                                        .name =
-                                          "rest"
-                                        .value =
-                                          app
-                                            Inspect.$i$Inspect$Array$inspect$s4
-                                            access .rest
-                                              $el
-                              .inspectAnnotation =
-                                \$el ->
-                                  Maybe.Nothing#1
-                          pair
+                              .name =
+                                "first"
+                              .value =
+                                app
+                                  Inspect.$i$Inspect$String$inspect
+                                  access .first
+                                    pair
+                            record
+                              .name =
+                                "rest"
+                              .value =
+                                app
+                                  Inspect.$i$Inspect$Array$inspect$s4
+                                  access .rest
+                                    pair
                     record
                       .name =
                         "pairOfMaybes at Int"
                       .value =
                         app
-                          access .inspect
+                          Inspect.record
+                          array
                             record
-                              .inspect =
-                                \$el ->
-                                  app
-                                    Inspect.record
-                                    array
-                                      record
-                                        .name =
-                                          "first"
-                                        .value =
-                                          app
-                                            Inspect.$i$Inspect$Maybe$inspect$s0
-                                            access .first
-                                              $el
-                                      record
-                                        .name =
-                                          "rest"
-                                        .value =
-                                          app
-                                            Inspect.$i$Inspect$Array$inspect$s3
-                                            access .rest
-                                              $el
-                              .inspectAnnotation =
-                                \$el ->
-                                  Maybe.Nothing#1
-                          maybes
+                              .name =
+                                "first"
+                              .value =
+                                app
+                                  Inspect.$i$Inspect$Maybe$inspect$s0
+                                  access .first
+                                    maybes
+                            record
+                              .name =
+                                "rest"
+                              .value =
+                                app
+                                  Inspect.$i$Inspect$Array$inspect$s3
+                                  access .rest
+                                    maybes
 

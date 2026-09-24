@@ -21,28 +21,18 @@ run =
                   Process.sleep
                   5000.0f64
             in
-              let
-                $n1 =
-                  app
-                    Task.onError
-                    Basics.never
-              in
-                app
-                  $n1
-                  $n0
-        in
-          let
-            $n3 =
               app
-                Task.andThen
-                \$0 ->
-                  app
-                    Task.fail
-                    "unreached: the block expired"
-          in
-            app
-              $n3
-              $n2
+                Task.onError
+                Basics.never
+                $n0
+        in
+          app
+            Task.andThen
+            \$0 ->
+              app
+                Task.fail
+                "unreached: the block expired"
+            $n2
     in
       let
         holding =
@@ -70,15 +60,10 @@ run =
                     write
                     text
               in
-                let
-                  $n5 =
-                    app
-                      Task.onError
-                      Basics.never
-                in
-                  app
-                    $n5
-                    $n4
+                app
+                  Task.onError
+                  Basics.never
+                  $n4
         in
           let
             caught =
@@ -87,41 +72,26 @@ run =
                   $n9 =
                     let
                       $n7 =
-                        let
-                          $n6 =
-                            app
-                              Task.map
-                              \$0 ->
-                                record
-                        in
-                          app
-                            $n6
-                            task
-                    in
-                      let
-                        $n8 =
-                          app
-                            Task.onError
-                            \error ->
-                              app
-                                say
-                                prim str_append
-                                  "caught: "
-                                  error
-                      in
                         app
-                          $n8
-                          $n7
-                in
-                  let
-                    $n10 =
+                          Task.map
+                          \$0 ->
+                            record
+                          task
+                    in
                       app
                         Task.onError
-                        Basics.never
-                  in
-                    app
-                      $n10
-                      $n9
+                        \error ->
+                          app
+                            say
+                            prim str_append
+                              "caught: "
+                              error
+                        $n7
+                in
+                  app
+                    Task.onError
+                    Basics.never
+                    $n9
           in
             let
               alone =
@@ -145,16 +115,11 @@ run =
                             "-- "
                             name
                     in
-                      let
-                        $n12 =
-                          app
-                            Task.andThen
-                            \$0 ->
-                              task
-                      in
-                        app
-                          $n12
-                          $n11
+                      app
+                        Task.andThen
+                        \$0 ->
+                          task
+                        $n11
               in
                 let
                   yield =
@@ -164,15 +129,10 @@ run =
                           Process.sleep
                           0.0f64
                     in
-                      let
-                        $n14 =
-                          app
-                            Task.onError
-                            Basics.never
-                      in
-                        app
-                          $n14
-                          $n13
+                      app
+                        Task.onError
+                        Basics.never
+                        $n13
                 in
                   let
                     deadlineWins =
@@ -184,18 +144,13 @@ run =
                             holding
                             "the work"
                           array
-                            let
-                              $n15 =
+                            app
+                              Task.andThen
+                              \$0 ->
                                 app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      Task.fail
-                                      "the deadline"
-                            in
-                              app
-                                $n15
-                                yield
+                                  Task.fail
+                                  "the deadline"
+                              yield
                   in
                     let
                       workWins =
@@ -205,35 +160,25 @@ run =
                             $n17 =
                               app
                                 Task.race
-                                let
-                                  $n16 =
-                                    app
-                                      Task.andThen
-                                      \$0 ->
-                                        app
-                                          say
-                                          "the work's answer"
-                                in
-                                  app
-                                    $n16
-                                    yield
-                                array
-                                  app
-                                    holding
-                                    "the loser"
-                          in
-                            let
-                              $n18 =
                                 app
                                   Task.andThen
                                   \$0 ->
                                     app
                                       say
-                                      "race answered"
-                            in
-                              app
-                                $n18
-                                $n17
+                                      "the work's answer"
+                                  yield
+                                array
+                                  app
+                                    holding
+                                    "the loser"
+                          in
+                            app
+                              Task.andThen
+                              \$0 ->
+                                app
+                                  say
+                                  "race answered"
+                              $n17
                     in
                       let
                         $n21 =
@@ -244,31 +189,21 @@ run =
                                 "the deadline wins"
                                 deadlineWins
                           in
-                            let
-                              $n20 =
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      section
-                                      "the work wins"
-                                      workWins
-                            in
-                              app
-                                $n20
-                                $n19
-                      in
-                        let
-                          $n22 =
                             app
                               Task.andThen
                               \$0 ->
                                 app
                                   section
-                                  "one task"
-                                  alone
-                        in
-                          app
-                            $n22
-                            $n21
+                                  "the work wins"
+                                  workWins
+                              $n19
+                      in
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              section
+                              "one task"
+                              alone
+                          $n21
 

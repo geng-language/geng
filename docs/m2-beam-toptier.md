@@ -1624,3 +1624,137 @@ server 1.12 (1.64 before), a Geng client to Erlang 1.49 (1.83), Geng to Geng
 1.77 (2.63). The patches in `micro/variants/` are against the build before
 this step, and four of them no longer apply; they stay as the record of what
 §TT16 measured.
+
+---
+
+## TT18 · §TT14.7's emitted code, as three folds in the Core inliner
+
+§TT14.7 listed two things the emitted Erlang did that no micro-benchmark had
+priced: a witness table built and read in one expression, and a function
+reached through its curried form where its arity was known. Both come out of
+Core, not the emitter, so they are fixed in `Core.Pass.Inline` (D442), where
+every backend gains them.
+
+**Where they came from.** `Task.map func taskA` is `taskA |> andThen (\a ->
+…)`, and `|>` is `Basics.apR`, `\x f -> f x`. Inlining `apR` binds its
+arguments where the call was, and the second, `andThen lam`, is not atomic,
+so the call became
+
+    let $n0 = andThen (\a -> …) in $n0 taskA
+
+which the BEAM emits as `(core@Task:andThen())(Fun)` and then applies:
+two closures and two calls for what is one call of `andThen/2`. Every
+`x |> f a` in a program does the same (`|> Dict.foldl f 0`, `|> Dict.count`,
+`|> Array.foldl …`). The witness is the other: `Beam.Client.callWithin`'s
+`Outbound` and `Inbound` witnesses, once specialization has chosen them, are
+records written out in place, and `.outbound` of one was emitted as
+`maps:get(outbound, #{outbound => fun(V) -> V end})`.
+
+**The three folds** (`node` in `Inline.hs`):
+
+1. `let v = g a… in v b…`, where `g` is a global, `v` appears nowhere else,
+   the two argument lists together are `g`'s arity, and every argument is a
+   value — atomic, a global, a lambda, or a global given fewer arguments
+   than it takes — is `g a… b…`. Values are evaluated already, so nothing
+   moves in evaluation order.
+2. A field of a record written out in place, whose other fields are values,
+   is that field.
+3. A lambda written out in place and applied to as many arguments as it has
+   parameters is its body, with the arguments bound as an inlined call's are
+   (`bindAll`: an atomic one substituted, any other bound by a `let` in
+   order).
+
+What `Bench` emits now: `Task.map` is `core@Task:andThen(fun(A) -> … end,
+TaskA)`; `Bench.calls` calls `core@Task:andThen/2`; `mapSum` calls
+`core@Dict:foldl/3`, and `wordCount`'s `Array.foldl` and `Dict.count` are
+inlined to their helpers; `callWithin` is the extern call and one
+`core@Task:map/2`, with `request` passed as it is. What is left there is the
+backend's rendering of `Inbound.check` at `Int` given its label,
+`(fun(W) -> fun(V) -> geng_in:int(W, V) end end)(Label)`, which is the
+emitter's and not Core's.
+
+**Measured**, the same runtime on both sides, the fork built without and with
+the change:
+
+| | without | with |
+|---|---|---|
+| client work, `call_loops`, ns per call | 754 | 760 |
+| client allocation, words per call | 188 | 176 |
+| server work, ns per call | 135 | 125 |
+| Geng → Erlang, `MIN_HEAP=100000`, µs | 1.46–1.47 | 1.40–1.42 |
+| Geng → Geng, `MIN_HEAP=100000`, µs | 1.72–1.75 | 1.68–1.69 |
+| Geng → Erlang, default heap, µs | 1.47–1.50 | 1.68–1.78 |
+| Geng → Geng, default heap, µs | 1.78–1.83 | 2.00 |
+
+With collection out of it the change is a little faster and allocates less.
+With the default heap it is slower, and the reason is not the code (§TT18.1).
+
+What moved in the gates: every Core golden but two, since `|>` is in nearly
+every program; in the 122 link goldens that changed, every count went down —
+122 binding counts, 24 field counts and one data count — and none went up
+(a saturated `x |> Array.map f` is now small enough to inline, which is where
+most of them go). And one dead branch `dialyzer` can now see:
+`interop/process-remote`'s `line` has `String.fromInt` inlined into the
+`Maybe.map` over `Array.findFirst`'s answer, whose `index` dialyzer knows is
+never negative, so the `index < 0` branch is recorded in the case's
+`dialyzer` list, as D442's dead clauses were. `prim-coverage`'s dead clauses
+went from 10 to 11 the same way, one being `<<_:40>> =:= <<_:24>>`, a
+comparison of two string literals; the inliner's `fold` now computes a
+string equality of two literals as it does an `Int` one, and the count is 9.
+And a `let` bound to a record written out is known to the fold as a
+constructor is, so `access` of it gives an atomic field; the record is
+forgotten behind a `let`, whose names its fields may use.
+
+### TT18.1 · A small heap, and where it settles
+
+Traced, the client's process in five identical runs of the new build ended
+with a heap of 1,598, 2,586, 1,598, 610 and 2,586 words, and took 13,345,
+8,006, 13,337, 19,196 and 8,006 minor collections for 100,000 calls; the old
+build ended at 2,586 words every time and took 8,600–9,400. The heap a
+process settles at depends on what is live at the collections it happens to
+make, and at 176–188 words a call a Geng client collects every few calls, so
+where it settles decides the time. The old build's allocation happened to
+land it at 2,586; the new one's lands it lower two runs in five. Neither is
+the code's speed.
+
+A floor takes the luck out (`server_micro`, `MIN_HEAP` for the client's
+process only, µs):
+
+| client's minimum heap, words | Geng → Erlang | Geng → Geng |
+|---|---|---|
+| 233, the default | 1.78 | 2.00 |
+| 1,598 | 1.48 | 1.79 |
+| 4,185 | 1.41 | 1.80 |
+| 10,946 | 1.37 | 1.64 |
+| 100,000 | 1.44 | 1.73 |
+
+Erlang's client allocates 8 words a call and never meets this. It is the
+same effect §TT14.1 found in the driver, one level down: a long-lived Geng
+process that runs many small tasks sits at a heap too small for what it
+allocates.
+
+**Q · What heap a Geng process starts with.** Not a decision yet; the
+options, for Gilbert:
+
+- (a) Leave the BEAM's default, and take the allocation down instead, which
+  is §BM19.1's work (the scheduler's state out of the process dictionary) and
+  the closures a call builds (§TT16.4). That is the cause, and it helps every
+  process.
+- (b) Start the processes the runtime owns — a `geng_server`, a
+  `geng_worker`, `main`'s, a `Task.parallel` child's — with a larger
+  `min_heap_size`, 4,185 words say (33 KB against 1.8 KB). It does nothing
+  for an Erlang process calling a library root, and a system with 100,000
+  Geng servers would hold 3 GB more.
+- (c) A per-server option, `Beam.Server`'s spec carrying `spawn_opt`, so a
+  hot server says so, as an Erlang author would.
+
+Recommended: **(a)**, with (c) as the knob an author can reach; not (b).
+
+Gilbert took the recommendation the same day:
+
+- **D448**: **a Geng process starts with the BEAM's default heap.** What a
+  call allocates is what gets taken down — §BM19.1's scheduler state and the
+  closures a call builds (§TT16.4) — and a server that is hot enough to want
+  a larger heap says so in its own specification, as an Erlang author would
+  with `spawn_opt`. The runtime does not give every process it starts a
+  larger heap.

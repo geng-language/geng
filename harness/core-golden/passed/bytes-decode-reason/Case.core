@@ -21,74 +21,69 @@ distance =
     $n3 =
       Bytes.Decode.unsignedInt8
   in
-    let
-      $n4 =
-        app
-          Bytes.Decode.andThen
-          \tag ->
-            case
-              tag
-            of
-              0i32 ->
-                app
-                  Bytes.Decode.map
-                  \$0 ->
-                    "yards"
-                  app
-                    Bytes.Decode.float32
-                    Bytes.BE#1
-              1i32 ->
-                app
-                  Bytes.Decode.map
-                  \$0 ->
-                    "meters"
-                  app
-                    Bytes.Decode.float32
-                    Bytes.BE#1
-              _ ->
-                app
-                  Bytes.Decode.failWith
+    app
+      Bytes.Decode.andThen
+      \tag ->
+        case
+          tag
+        of
+          0i32 ->
+            app
+              Bytes.Decode.map
+              \$0 ->
+                "yards"
+              app
+                Bytes.Decode.float32
+                Bytes.BE#1
+          1i32 ->
+            app
+              Bytes.Decode.map
+              \$0 ->
+                "meters"
+              app
+                Bytes.Decode.float32
+                Bytes.BE#1
+          _ ->
+            app
+              Bytes.Decode.failWith
+              let
+                $n2 =
                   let
-                    $n2 =
-                      let
-                        $n0 =
-                          prim u8_to_i32
-                            tag
-                      in
-                        let
-                          $m0 =
-                            prim i32_lt
-                              $n0
-                              0i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n1 =
-                                  app
-                                    String.intDigits
-                                    $n0
-                              in
-                                prim str_append
-                                  "-"
-                                  $n1
-                            Basics.False#1 ->
+                    $n0 =
+                      prim u8_to_i32
+                        tag
+                  in
+                    let
+                      $m0 =
+                        prim i32_lt
+                          $n0
+                          0i32
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          let
+                            $n1 =
                               app
                                 String.intDigits
-                                prim i32_neg
-                                  $n0
+                                $n0
+                          in
+                            prim str_append
+                              "-"
+                              $n1
+                        Basics.False#1 ->
+                          app
+                            String.intDigits
+                            prim i32_neg
+                              $n0
 
-                  in
-                    prim str_append
-                      "no distance has tag "
-                      $n2
+              in
+                prim str_append
+                  "no distance has tag "
+                  $n2
 
-    in
-      app
-        $n4
-        $n3
+      $n3
 
 inSlice : forall a. (Inspect.Inspect a) => (Bytes.Decode.Decoder a, Bytes.Bytes -> String.String)
 inSlice =
@@ -105,15 +100,10 @@ inSlice =
                   UInt8.toInt
                   Bytes.Decode.unsignedInt8
             in
-              let
-                $n1 =
-                  app
-                    Bytes.Decode.andThen
-                    Bytes.Decode.bytes
-              in
-                app
-                  $n1
-                  $n0
+              app
+                Bytes.Decode.andThen
+                Bytes.Decode.bytes
+                $n0
             bytes
       in
         case
@@ -202,15 +192,10 @@ inSlice$s0 =
                 UInt8.toInt
                 Bytes.Decode.unsignedInt8
           in
-            let
-              $n1 =
-                app
-                  Bytes.Decode.andThen
-                  Bytes.Decode.bytes
-            in
-              app
-                $n1
-                $n0
+            app
+              Bytes.Decode.andThen
+              Bytes.Decode.bytes
+              $n0
           bytes
     in
       case
@@ -246,15 +231,10 @@ inSlice$s1 =
                 UInt8.toInt
                 Bytes.Decode.unsignedInt8
           in
-            let
-              $n1 =
-                app
-                  Bytes.Decode.andThen
-                  Bytes.Decode.bytes
-            in
-              app
-                $n1
-                $n0
+            app
+              Bytes.Decode.andThen
+              Bytes.Decode.bytes
+              $n0
           bytes
     in
       case
@@ -351,72 +331,67 @@ untilZero =
           $n4 =
             Bytes.Decode.unsignedInt8
         in
-          let
-            $n5 =
-              app
-                Bytes.Decode.andThen
-                \b ->
+          app
+            Bytes.Decode.andThen
+            \b ->
+              let
+                $m1 =
                   let
-                    $m1 =
-                      let
-                        $n0 =
-                          prim u8_to_i32
-                            b
-                      in
-                        let
-                          $n1 =
-                            prim u8_to_i32
-                              0i32
-                        in
-                          prim i32_eq
-                            $n0
-                            $n1
+                    $n0 =
+                      prim u8_to_i32
+                        b
                   in
-                    case
-                      $m1
-                    of
-                      Basics.True#0 ->
-                        app
-                          Bytes.Decode.succeed
-                          Bytes.Decode.Done#1
-                            count
-                      Basics.False#1 ->
+                    let
+                      $n1 =
+                        prim u8_to_i32
+                          0i32
+                    in
+                      prim i32_eq
+                        $n0
+                        $n1
+              in
+                case
+                  $m1
+                of
+                  Basics.True#0 ->
+                    app
+                      Bytes.Decode.succeed
+                      Bytes.Decode.Done#1
+                        count
+                  Basics.False#1 ->
+                    let
+                      $m0 =
                         let
-                          $m0 =
-                            let
-                              $n2 =
-                                prim u8_to_i32
-                                  b
-                            in
-                              let
-                                $n3 =
-                                  prim u8_to_i32
-                                    255i32
-                              in
-                                prim i32_eq
-                                  $n2
-                                  $n3
+                          $n2 =
+                            prim u8_to_i32
+                              b
                         in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              app
-                                Bytes.Decode.failWith
-                                "0xFF before the zero"
-                            Basics.False#1 ->
-                              app
-                                Bytes.Decode.succeed
-                                Bytes.Decode.Loop#0
-                                  prim i32_add
-                                    count
-                                    1i32
+                          let
+                            $n3 =
+                              prim u8_to_i32
+                                255i32
+                          in
+                            prim i32_eq
+                              $n2
+                              $n3
+                    in
+                      case
+                        $m0
+                      of
+                        Basics.True#0 ->
+                          app
+                            Bytes.Decode.failWith
+                            "0xFF before the zero"
+                        Basics.False#1 ->
+                          app
+                            Bytes.Decode.succeed
+                            Bytes.Decode.Loop#0
+                              prim i32_add
+                                count
+                                1i32
 
 
-          in
-            app
-              $n5
-              $n4
+            $n4
   in
     Bytes.Decode.Decoder#0
       app
@@ -457,16 +432,11 @@ results =
                   Bytes.Decode.failWith
                   "nothing read"
             in
-              let
-                $n1 =
-                  app
-                    Bytes.Decode.map
-                    \$0 ->
-                      0i32
-              in
-                app
-                  $n1
-                  $n0
+              app
+                Bytes.Decode.map
+                \$0 ->
+                  0i32
+                $n0
             Bytes.empty
     record
       .name =
@@ -487,16 +457,11 @@ results =
                     Bytes.Decode.failWith
                     "after one byte"
               in
-                let
-                  $n3 =
-                    app
-                      Bytes.Decode.map
-                      \$0 ->
-                        0i32
-                in
-                  app
-                    $n3
-                    $n2
+                app
+                  Bytes.Decode.map
+                  \$0 ->
+                    0i32
+                  $n2
             app
               Case.input
               array
@@ -554,75 +519,60 @@ results =
                           Bytes.Decode.unsignedInt16
                           Bytes.BE#1
                     in
-                      let
-                        $n5 =
-                          app
-                            Bytes.Decode.andThen
-                            \$0 ->
-                              Bytes.Decode.unsignedInt8
-                      in
-                        app
-                          $n5
-                          $n4
-                in
-                  let
-                    $n10 =
                       app
                         Bytes.Decode.andThen
-                        \b ->
-                          app
-                            Bytes.Decode.failWith
+                        \$0 ->
+                          Bytes.Decode.unsignedInt8
+                        $n4
+                in
+                  app
+                    Bytes.Decode.andThen
+                    \b ->
+                      app
+                        Bytes.Decode.failWith
+                        let
+                          $n8 =
                             let
-                              $n8 =
-                                let
-                                  $n6 =
-                                    prim u8_to_i32
-                                      b
-                                in
-                                  let
-                                    $m0 =
-                                      prim i32_lt
-                                        $n6
-                                        0i32
-                                  in
-                                    case
-                                      $m0
-                                    of
-                                      Basics.True#0 ->
-                                        let
-                                          $n7 =
-                                            app
-                                              String.intDigits
-                                              $n6
-                                        in
-                                          prim str_append
-                                            "-"
-                                            $n7
-                                      Basics.False#1 ->
+                              $n6 =
+                                prim u8_to_i32
+                                  b
+                            in
+                              let
+                                $m0 =
+                                  prim i32_lt
+                                    $n6
+                                    0i32
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    let
+                                      $n7 =
                                         app
                                           String.intDigits
-                                          prim i32_neg
-                                            $n6
+                                          $n6
+                                    in
+                                      prim str_append
+                                        "-"
+                                        $n7
+                                  Basics.False#1 ->
+                                    app
+                                      String.intDigits
+                                      prim i32_neg
+                                        $n6
 
-                            in
-                              prim str_append
-                                "then "
-                                $n8
-                  in
-                    app
-                      $n10
-                      $n9
+                        in
+                          prim str_append
+                            "then "
+                            $n8
+                    $n9
             in
-              let
-                $n12 =
-                  app
-                    Bytes.Decode.map
-                    \$0 ->
-                      0i32
-              in
-                app
-                  $n12
-                  $n11
+              app
+                Bytes.Decode.map
+                \$0 ->
+                  0i32
+                $n11
             app
               Case.input
               array
@@ -744,16 +694,11 @@ results =
                 $n13 =
                   Bytes.Decode.fail
               in
-                let
-                  $n14 =
-                    app
-                      Bytes.Decode.map
-                      \$0 ->
-                        0i32
-                in
-                  app
-                    $n14
-                    $n13
+                app
+                  Bytes.Decode.map
+                  \$0 ->
+                    0i32
+                  $n13
             app
               Case.input
               array
@@ -773,15 +718,10 @@ results =
                   UInt8.toInt
                   Bytes.Decode.unsignedInt8
             in
-              let
-                $n16 =
-                  app
-                    Bytes.Decode.andThen
-                    Bytes.Decode.string
-              in
-                app
-                  $n16
-                  $n15
+              app
+                Bytes.Decode.andThen
+                Bytes.Decode.string
+                $n15
             app
               Case.input
               array
@@ -803,15 +743,10 @@ results =
                   UInt8.toInt
                   Bytes.Decode.unsignedInt8
             in
-              let
-                $n18 =
-                  app
-                    Bytes.Decode.andThen
-                    Bytes.Decode.string
-              in
-                app
-                  $n18
-                  $n17
+              app
+                Bytes.Decode.andThen
+                Bytes.Decode.string
+                $n17
             app
               Case.input
               array
@@ -858,16 +793,11 @@ results =
                     Bytes.Decode.failWith
                     "in the slice"
               in
-                let
-                  $n20 =
-                    app
-                      Bytes.Decode.map
-                      \$0 ->
-                        0i32
-                in
-                  app
-                    $n20
-                    $n19
+                app
+                  Bytes.Decode.map
+                  \$0 ->
+                    0i32
+                  $n19
         in
           let
             $n22 =
@@ -891,15 +821,10 @@ results =
                         UInt8.toInt
                         Bytes.Decode.unsignedInt8
                   in
-                    let
-                      $n24 =
-                        app
-                          Bytes.Decode.andThen
-                          Bytes.Decode.bytes
-                    in
-                      app
-                        $n24
-                        $n23
+                    app
+                      Bytes.Decode.andThen
+                      Bytes.Decode.bytes
+                      $n23
                   $n22
             in
               case
@@ -909,13 +834,13 @@ results =
                   case
                     $m1
                   of
-                    (Maybe.Just#0 $n25) ->
+                    (Maybe.Just#0 $n24) ->
                       app
                         Inspect.$i$Inspect$Result$inspect$s1
                         app
                           Bytes.Decode.decodeWithReason
                           $n21
-                          $n25
+                          $n24
 
                 Maybe.Nothing#1 ->
                   "the slice did not decode"
@@ -925,13 +850,13 @@ results =
         "a slice ends at its own end"
       .value =
         let
-          $n26 =
+          $n25 =
             app
               Bytes.Decode.unsignedInt32
               Bytes.BE#1
         in
           let
-            $n27 =
+            $n26 =
               app
                 Case.input
                 array
@@ -946,22 +871,17 @@ results =
                 app
                   Bytes.Decode.decode
                   let
-                    $n28 =
+                    $n27 =
                       app
                         Bytes.Decode.map
                         UInt8.toInt
                         Bytes.Decode.unsignedInt8
                   in
-                    let
-                      $n29 =
-                        app
-                          Bytes.Decode.andThen
-                          Bytes.Decode.bytes
-                    in
-                      app
-                        $n29
-                        $n28
-                  $n27
+                    app
+                      Bytes.Decode.andThen
+                      Bytes.Decode.bytes
+                      $n27
+                  $n26
             in
               case
                 $m2
@@ -970,13 +890,13 @@ results =
                   case
                     $m2
                   of
-                    (Maybe.Just#0 $n30) ->
+                    (Maybe.Just#0 $n28) ->
                       app
                         Inspect.$i$Inspect$Result$inspect$s4
                         app
                           Bytes.Decode.decodeWithReason
-                          $n26
-                          $n30
+                          $n25
+                          $n28
 
                 Maybe.Nothing#1 ->
                   "the slice did not decode"

@@ -37,8 +37,15 @@ main(Only) ->
     [row(Name, F) || {Kind, Name, F} <- Rows, Only =:= all orelse lists:member(Kind, Only)],
     erlang:halt(0).
 
+%% MIN_HEAP=Words starts each run's process with that heap, as call_loops'
+%% does, to take collection out of the comparison (m2-beam-toptier.md §TT18).
 fresh(F) ->
-    {Pid, Ref} = spawn_monitor(fun() -> exit({done, F()}) end),
+    Opts = case os:getenv("MIN_HEAP") of
+        false -> [];
+        "" -> [];
+        H -> [{min_heap_size, list_to_integer(H)}]
+    end,
+    {Pid, Ref} = spawn_opt(fun() -> exit({done, F()}) end, [monitor | Opts]),
     receive {'DOWN', Ref, process, Pid, {done, R}} -> R end.
 
 row(Name, F) ->

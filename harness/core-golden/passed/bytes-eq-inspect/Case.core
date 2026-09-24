@@ -11,7 +11,7 @@ module Case
   4 Bytes.Encode
   5 Bytes.Transient
   6 Inspect
-  7 String
+  7 Maybe
 
 fromInts : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 fromInts =
@@ -112,14 +112,22 @@ first =
         Case.buffer
   in
     let
-      $n1 =
-        app
-          Maybe.withDefault
-          Bytes.empty
+      $n2 =
+        Bytes.empty
     in
-      app
-        $n1
+      case
         $n0
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $n0
+          of
+            (Maybe.Just#0 $n3) ->
+              $n3
+
+        Maybe.Nothing#1 ->
+          $n2
+
 
 holder : { name : String.String, payload : Bytes.Bytes }
 holder =
@@ -152,14 +160,22 @@ second =
         Case.buffer
   in
     let
-      $n1 =
-        app
-          Maybe.withDefault
-          Bytes.empty
+      $n2 =
+        Bytes.empty
     in
-      app
-        $n1
+      case
         $n0
+      of
+        (Maybe.Just#0 _) ->
+          case
+            $n0
+          of
+            (Maybe.Just#0 $n3) ->
+              $n3
+
+        Maybe.Nothing#1 ->
+          $n2
+
 
 results : Array.Array { name : String.String, value : String.String }
 results =
@@ -307,7 +323,7 @@ results =
         "empty == a zero-length slice"
       .value =
         let
-          $n8 =
+          $n10 =
             app
               Bytes.$i$Eq$Bytes$eq
               Bytes.empty
@@ -321,17 +337,25 @@ results =
                     Case.buffer
               in
                 let
-                  $n7 =
-                    app
-                      Maybe.withDefault
-                      Case.buffer
+                  $n8 =
+                    Case.buffer
                 in
-                  app
-                    $n7
+                  case
                     $n6
+                  of
+                    (Maybe.Just#0 _) ->
+                      case
+                        $n6
+                      of
+                        (Maybe.Just#0 $n9) ->
+                          $n9
+
+                    Maybe.Nothing#1 ->
+                      $n8
+
         in
           case
-            $n8
+            $n10
           of
             Basics.True#0 ->
               "True"
@@ -343,7 +367,7 @@ results =
         "fromString == the same UTF-8"
       .value =
         let
-          $n9 =
+          $n11 =
             app
               Bytes.$i$Eq$Bytes$eq
               app
@@ -356,7 +380,7 @@ results =
                   169i32
         in
           case
-            $n9
+            $n11
           of
             Basics.True#0 ->
               "True"
@@ -368,13 +392,13 @@ results =
         "/= of a slice and a copy"
       .value =
         let
-          $n13 =
+          $n15 =
             let
-              $n10 =
+              $n12 =
                 Case.second
             in
               let
-                $n11 =
+                $n13 =
                   app
                     Case.fromInts
                     array
@@ -383,14 +407,14 @@ results =
                       30i32
               in
                 let
-                  $n12 =
+                  $n14 =
                     app
                       Bytes.$i$Eq$Bytes$eq
-                      $n10
-                      $n11
+                      $n12
+                      $n13
                 in
                   case
-                    $n12
+                    $n14
                   of
                     Basics.True#0 ->
                       Basics.False#1
@@ -399,7 +423,7 @@ results =
 
         in
           case
-            $n13
+            $n15
           of
             Basics.True#0 ->
               "True"
@@ -411,59 +435,37 @@ results =
         "records holding equal bytes"
       .value =
         let
-          $n16 =
-            app
-              access .eq
+          $n22 =
+            let
+              $n18 =
                 record
-                  .eq =
-                    \$el, $er ->
-                      let
-                        $m0 =
-                          let
-                            $n14 =
-                              access .name
-                                $el
-                          in
-                            let
-                              $n15 =
-                                access .name
-                                  $er
-                            in
-                              prim str_eq
-                                $n14
-                                $n15
-                      in
-                        case
-                          $m0
-                        of
-                          Basics.True#0 ->
-                            app
-                              Bytes.$i$Eq$Bytes$eq
-                              access .payload
-                                $el
-                              access .payload
-                                $er
-                          Basics.False#1 ->
-                            Basics.False#1
-
-              record
-                .name =
-                  "a"
-                .payload =
-                  Case.first
-              record
-                .name =
-                  "a"
-                .payload =
-                  app
-                    Case.fromInts
-                    array
-                      10i32
-                      20i32
-                      30i32
+                  .name =
+                    "a"
+                  .payload =
+                    Case.first
+            in
+              let
+                $n19 =
+                  record
+                    .name =
+                      "a"
+                    .payload =
+                      app
+                        Case.fromInts
+                        array
+                          10i32
+                          20i32
+                          30i32
+              in
+                app
+                  Bytes.$i$Eq$Bytes$eq
+                  access .payload
+                    $n18
+                  access .payload
+                    $n19
         in
           case
-            $n16
+            $n22
           of
             Basics.True#0 ->
               "True"
@@ -475,15 +477,15 @@ results =
         "arrays of bytes"
       .value =
         let
-          $n21 =
+          $n27 =
             let
-              $n17 =
+              $n23 =
                 array
                   Case.first
                   Bytes.empty
             in
               let
-                $n18 =
+                $n24 =
                   array
                     Case.second
                     app
@@ -491,36 +493,36 @@ results =
                       array
               in
                 let
-                  $m1 =
+                  $m0 =
                     let
-                      $n19 =
+                      $n25 =
                         prim arr_length
-                          $n17
+                          $n23
                     in
                       let
-                        $n20 =
+                        $n26 =
                           prim arr_length
-                            $n18
+                            $n24
                       in
                         prim i32_eq
-                          $n19
-                          $n20
+                          $n25
+                          $n26
                 in
                   case
-                    $m1
+                    $m0
                   of
                     Basics.True#0 ->
                       app
                         Array.eqFrom$s2
                         0i32
-                        $n17
-                        $n18
+                        $n23
+                        $n24
                     Basics.False#1 ->
                       Basics.False#1
 
         in
           case
-            $n21
+            $n27
           of
             Basics.True#0 ->
               "True"
@@ -553,32 +555,27 @@ results =
       .name =
         "inspect a record"
       .value =
-        app
-          access .inspect
-            record
-              .inspect =
-                \$el ->
+        let
+          $n28 =
+            Case.holder
+        in
+          app
+            Inspect.record
+            array
+              record
+                .name =
+                  "name"
+                .value =
                   app
-                    Inspect.record
-                    array
-                      record
-                        .name =
-                          "name"
-                        .value =
-                          app
-                            Inspect.$i$Inspect$String$inspect
-                            access .name
-                              $el
-                      record
-                        .name =
-                          "payload"
-                        .value =
-                          app
-                            Bytes.$i$Inspect$Bytes$inspect
-                            access .payload
-                              $el
-              .inspectAnnotation =
-                \$el ->
-                  Maybe.Nothing#1
-          Case.holder
+                    Inspect.$i$Inspect$String$inspect
+                    access .name
+                      $n28
+              record
+                .name =
+                  "payload"
+                .value =
+                  app
+                    Bytes.$i$Inspect$Bytes$inspect
+                    access .payload
+                      $n28
 

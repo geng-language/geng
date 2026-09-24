@@ -42,15 +42,10 @@ run =
                 write
                 text
           in
-            let
-              $n1 =
-                app
-                  Task.onError
-                  Basics.never
-            in
-              app
-                $n1
-                $n0
+            app
+              Task.onError
+              Basics.never
+              $n0
     in
       let
         caught =
@@ -59,41 +54,26 @@ run =
               $n5 =
                 let
                   $n3 =
-                    let
-                      $n2 =
-                        app
-                          Task.map
-                          \$0 ->
-                            record
-                    in
-                      app
-                        $n2
-                        task
-                in
-                  let
-                    $n4 =
-                      app
-                        Task.onError
-                        \error ->
-                          app
-                            say
-                            prim str_append
-                              "caught: "
-                              error
-                  in
                     app
-                      $n4
-                      $n3
-            in
-              let
-                $n6 =
+                      Task.map
+                      \$0 ->
+                        record
+                      task
+                in
                   app
                     Task.onError
-                    Basics.never
-              in
-                app
-                  $n6
-                  $n5
+                    \error ->
+                      app
+                        say
+                        prim str_append
+                          "caught: "
+                          error
+                    $n3
+            in
+              app
+                Task.onError
+                Basics.never
+                $n5
       in
         let
           section =
@@ -106,16 +86,11 @@ run =
                       "-- "
                       name
               in
-                let
-                  $n8 =
-                    app
-                      Task.andThen
-                      \$0 ->
-                        task
-                in
-                  app
-                    $n8
-                    $n7
+                app
+                  Task.andThen
+                  \$0 ->
+                    task
+                  $n7
         in
           let
             $n33 =
@@ -138,230 +113,161 @@ run =
                                           Case.double
                                           21i32
                                     in
-                                      let
-                                        $n11 =
+                                      app
+                                        Task.andThen
+                                        \n ->
                                           app
-                                            Task.andThen
-                                            \n ->
-                                              app
-                                                say
-                                                let
-                                                  $m0 =
-                                                    prim i32_lt
-                                                      n
-                                                      0i32
-                                                in
-                                                  case
-                                                    $m0
-                                                  of
-                                                    Basics.True#0 ->
-                                                      let
-                                                        $n9 =
-                                                          app
-                                                            String.intDigits
-                                                            n
-                                                      in
-                                                        prim str_append
-                                                          "-"
-                                                          $n9
-                                                    Basics.False#1 ->
+                                            say
+                                            let
+                                              $m0 =
+                                                prim i32_lt
+                                                  n
+                                                  0i32
+                                            in
+                                              case
+                                                $m0
+                                              of
+                                                Basics.True#0 ->
+                                                  let
+                                                    $n9 =
                                                       app
                                                         String.intDigits
-                                                        prim i32_neg
-                                                          n
+                                                        n
+                                                  in
+                                                    prim str_append
+                                                      "-"
+                                                      $n9
+                                                Basics.False#1 ->
+                                                  app
+                                                    String.intDigits
+                                                    prim i32_neg
+                                                      n
 
-                                      in
-                                        app
-                                          $n11
-                                          $n10
+                                        $n10
                               in
-                                let
-                                  $n17 =
-                                    app
-                                      Task.andThen
-                                      \$0 ->
-                                        app
-                                          section
-                                          "no arguments, performed twice"
-                                          let
-                                            $n14 =
-                                              Case.now
-                                          in
-                                            let
-                                              $n15 =
-                                                app
-                                                  Task.andThen
-                                                  \t ->
-                                                    let
-                                                      $n12 =
-                                                        Case.now
-                                                    in
-                                                      let
-                                                        $n13 =
-                                                          app
-                                                            Task.andThen
-                                                            \u ->
-                                                              app
-                                                                say
-                                                                app
-                                                                  Inspect.$i$Inspect$Array$inspect$s2
-                                                                  array
-                                                                    t
-                                                                    u
-                                                      in
-                                                        app
-                                                          $n13
-                                                          $n12
-                                            in
-                                              app
-                                                $n15
-                                                $n14
-                                in
-                                  app
-                                    $n17
-                                    $n16
-                          in
-                            let
-                              $n19 =
                                 app
                                   Task.andThen
                                   \$0 ->
                                     app
                                       section
-                                      "fails on a later turn"
-                                      app
-                                        caught
+                                      "no arguments, performed twice"
+                                      let
+                                        $n14 =
+                                          Case.now
+                                      in
                                         app
-                                          Case.failLater
-                                          "late"
-                            in
-                              app
-                                $n19
-                                $n18
-                      in
-                        let
-                          $n21 =
+                                          Task.andThen
+                                          \t ->
+                                            let
+                                              $n12 =
+                                                Case.now
+                                            in
+                                              app
+                                                Task.andThen
+                                                \u ->
+                                                  app
+                                                    say
+                                                    app
+                                                      Inspect.$i$Inspect$Array$inspect$s2
+                                                      array
+                                                        t
+                                                        u
+                                                $n12
+                                          $n14
+                                  $n16
+                          in
                             app
                               Task.andThen
                               \$0 ->
                                 app
                                   section
-                                  "cancelled by race"
+                                  "fails on a later turn"
                                   app
                                     caught
                                     app
-                                      Task.race
-                                      app
-                                        Case.block
-                                        "the loser"
-                                      array
-                                        app
-                                          Case.failLater
-                                          "the deadline"
-                        in
-                          app
-                            $n21
-                            $n20
-                  in
-                    let
-                      $n26 =
+                                      Case.failLater
+                                      "late"
+                              $n18
+                      in
                         app
                           Task.andThen
                           \$0 ->
-                            let
-                              $n23 =
-                                Case.cancelled
-                            in
-                              let
-                                $n24 =
-                                  app
-                                    Task.andThen
-                                    \names ->
-                                      app
-                                        say
-                                        let
-                                          $n22 =
-                                            app
-                                              Inspect.$i$Inspect$Array$inspect$s3
-                                              names
-                                        in
-                                          prim str_append
-                                            "cancelled: "
-                                            $n22
-                              in
+                            app
+                              section
+                              "cancelled by race"
+                              app
+                                caught
                                 app
-                                  $n24
-                                  $n23
-                    in
-                      app
-                        $n26
-                        $n25
-              in
-                let
-                  $n30 =
+                                  Task.race
+                                  app
+                                    Case.block
+                                    "the loser"
+                                  array
+                                    app
+                                      Case.failLater
+                                      "the deadline"
+                          $n20
+                  in
                     app
                       Task.andThen
                       \$0 ->
-                        app
-                          section
-                          "a {} result"
-                          let
-                            $n27 =
-                              Case.ignored
-                          in
-                            let
-                              $n28 =
-                                app
-                                  Task.andThen
-                                  \unit ->
-                                    app
-                                      say
-                                      app
-                                        access .inspect
-                                          record
-                                            .inspect =
-                                              \$el ->
-                                                app
-                                                  Inspect.record
-                                                  array
-                                            .inspectAnnotation =
-                                              \$el ->
-                                                Maybe.Nothing#1
-                                        unit
-                            in
+                        let
+                          $n23 =
+                            Case.cancelled
+                        in
+                          app
+                            Task.andThen
+                            \names ->
                               app
-                                $n28
-                                $n27
-                in
-                  app
-                    $n30
-                    $n29
-          in
-            let
-              $n34 =
+                                say
+                                let
+                                  $n22 =
+                                    app
+                                      Inspect.$i$Inspect$Array$inspect$s3
+                                      names
+                                in
+                                  prim str_append
+                                    "cancelled: "
+                                    $n22
+                            $n23
+                      $n25
+              in
                 app
                   Task.andThen
                   \$0 ->
                     app
                       section
-                      "a Promise adapted"
+                      "a {} result"
                       let
-                        $n31 =
-                          app
-                            Case.viaPromise
-                            "then"
+                        $n27 =
+                          Case.ignored
                       in
-                        let
-                          $n32 =
+                        app
+                          Task.andThen
+                          \unit ->
                             app
-                              Task.andThen
                               say
-                        in
-                          app
-                            $n32
-                            $n31
-            in
-              app
-                $n34
-                $n33
+                              app
+                                Inspect.record
+                                array
+                          $n27
+                  $n29
+          in
+            app
+              Task.andThen
+              \$0 ->
+                app
+                  section
+                  "a Promise adapted"
+                  let
+                    $n31 =
+                      app
+                        Case.viaPromise
+                        "then"
+                  in
+                    app
+                      Task.andThen
+                      say
+                      $n31
+              $n33
 

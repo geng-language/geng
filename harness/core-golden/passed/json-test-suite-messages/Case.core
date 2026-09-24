@@ -8,7 +8,8 @@ module Case
   1 Array
   2 Basics
   3 Char
-  4 String
+  4 Maybe
+  5 String
 
 extra : Array.Array { name : String.String, text : String.String }
 extra =
@@ -378,29 +379,40 @@ results =
 
       in
         let
-          $n5 =
-            app
-              Maybe.map
-              \m ->
-                record
-                  .name =
-                    access .name
-                      c
-                  .value =
-                    m
+          $n6 =
+            \m ->
+              record
+                .name =
+                  access .name
+                    c
+                .value =
+                  m
         in
-          app
-            $n5
+          case
             $n4
+          of
+            (Maybe.Just#0 _) ->
+              case
+                $n4
+              of
+                (Maybe.Just#0 $n7) ->
+                  Maybe.Just#0
+                    app
+                      $n6
+                      $n7
+
+            Maybe.Nothing#1 ->
+              Maybe.Nothing#1
+
     let
-      $n6 =
+      $n8 =
         Suite.cases
     in
       let
-        $n7 =
+        $n9 =
           Case.extra
       in
         prim arr_append
-          $n6
-          $n7
+          $n8
+          $n9
 

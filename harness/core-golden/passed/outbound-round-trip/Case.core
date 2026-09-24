@@ -321,108 +321,72 @@ roundTrip$s0 : (String.String, Array.Array (Dict.Dict String.String Basics.Int) 
 roundTrip$s0 =
   \place, value ->
     app
-      access .inbound
-        record
-          .inbound =
-            Inbound.check
+      Inbound.check
       place
       app
         Case.keep
         app
-          access .outbound
-            record
-              .outbound =
-                Outbound.out
+          Outbound.out
           value
 
 roundTrip$s1 : (String.String, Basics.Int -> Basics.Int)
 roundTrip$s1 =
   \place, value ->
     app
-      access .inbound
-        record
-          .inbound =
-            Inbound.check
+      Inbound.check
       place
       app
         Case.keep
         app
-          access .outbound
-            record
-              .outbound =
-                Outbound.out
+          Outbound.out
           value
 
 roundTrip$s2 : (String.String, Case.Holding -> Case.Holding)
 roundTrip$s2 =
   \place, value ->
     app
-      access .inbound
-        record
-          .inbound =
-            Inbound.check
+      Inbound.check
       place
       app
         Case.keep
         app
-          access .outbound
-            record
-              .outbound =
-                Outbound.out
+          Outbound.out
           value
 
 roundTrip$s3 : (String.String, Dict.Dict String.String Basics.Int -> Dict.Dict String.String Basics.Int)
 roundTrip$s3 =
   \place, value ->
     app
-      access .inbound
-        record
-          .inbound =
-            Inbound.check
+      Inbound.check
       place
       app
         Case.keep
         app
-          access .outbound
-            record
-              .outbound =
-                Outbound.out
+          Outbound.out
           value
 
 roundTrip$s4 : (String.String, Set.Set String.String -> Set.Set String.String)
 roundTrip$s4 =
   \place, value ->
     app
-      access .inbound
-        record
-          .inbound =
-            Inbound.check
+      Inbound.check
       place
       app
         Case.keep
         app
-          access .outbound
-            record
-              .outbound =
-                Outbound.out
+          Outbound.out
           value
 
 roundTrip$s5 : (String.String, { counts : Dict.Dict String.String Basics.Int, tag : String.String } -> { counts : Dict.Dict String.String Basics.Int, tag : String.String })
 roundTrip$s5 =
   \place, value ->
     app
-      access .inbound
-        record
-          .inbound =
-            Inbound.check
+      Inbound.check
       place
       app
         Case.keep
         app
-          access .outbound
-            record
-              .outbound =
-                Outbound.out
+          Outbound.out
           value
 
 results : Array.Array { name : String.String, value : String.String }
@@ -562,41 +526,36 @@ results =
           .name =
             "Dict in a record"
           .value =
-            app
-              access .inspect
-                record
-                  .inspect =
-                    \$el ->
-                      app
-                        Inspect.record
-                        array
-                          record
-                            .name =
-                              "counts"
-                            .value =
-                              app
-                                Dict.$i$Inspect$Dict$inspect$s1
-                                access .counts
-                                  $el
-                          record
-                            .name =
-                              "tag"
-                            .value =
-                              app
-                                Inspect.$i$Inspect$String$inspect
-                                access .tag
-                                  $el
-                  .inspectAnnotation =
-                    \$el ->
-                      Maybe.Nothing#1
+            let
+              $n5 =
+                app
+                  Case.roundTrip$s5
+                  "Case.record"
+                  record
+                    .counts =
+                      counts
+                    .tag =
+                      "r"
+            in
               app
-                Case.roundTrip$s5
-                "Case.record"
-                record
-                  .counts =
-                    counts
-                  .tag =
-                    "r"
+                Inspect.record
+                array
+                  record
+                    .name =
+                      "counts"
+                    .value =
+                      app
+                        Dict.$i$Inspect$Dict$inspect$s1
+                        access .counts
+                          $n5
+                  record
+                    .name =
+                      "tag"
+                    .value =
+                      app
+                        Inspect.$i$Inspect$String$inspect
+                        access .tag
+                          $n5
         record
           .name =
             "Array of Dicts"

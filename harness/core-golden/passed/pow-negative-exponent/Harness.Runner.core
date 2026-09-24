@@ -5,8 +5,10 @@ module Harness.Runner
 
 -- files
   0 Harness.Runner
-  1 Basics
-  2 String
+  1 Array
+  2 Array.Transient
+  3 Basics
+  4 String
 
 main task
 
@@ -14,64 +16,68 @@ main task
 main : Task.Internal.Task Basics.Never {  }
 main =
   let
-    $n8 =
+    $n11 =
       let
-        $n6 =
+        $n9 =
           let
             $n4 =
               Case.results
           in
             let
-              $n5 =
-                app
-                  Array.map
-                  \row ->
+              $n6 =
+                \row ->
+                  let
+                    $n2 =
+                      access .name
+                        row
+                  in
                     let
-                      $n2 =
-                        access .name
-                          row
-                    in
-                      let
-                        $n3 =
-                          let
-                            $n1 =
-                              let
-                                $n0 =
-                                  access .value
-                                    row
-                              in
-                                prim str_append
-                                  $n0
-                                  "
+                      $n3 =
+                        let
+                          $n1 =
+                            let
+                              $n0 =
+                                access .value
+                                  row
+                            in
+                              prim str_append
+                                $n0
+                                "
 "
-                          in
-                            prim str_append
-                              " = "
-                              $n1
-                      in
-                        prim str_append
-                          $n2
-                          $n3
+                        in
+                          prim str_append
+                            " = "
+                            $n1
+                    in
+                      prim str_append
+                        $n2
+                        $n3
             in
-              app
-                $n5
-                $n4
+              let
+                $n7 =
+                  prim arr_length
+                    $n4
+              in
+                let
+                  $n8 =
+                    app
+                      Array.mapHelp
+                      $n6
+                      $n4
+                      0i32
+                      $n7
+                      prim tr_new
+                        $n7
+                in
+                  prim tr_to_array
+                    $n8
       in
-        let
-          $n7 =
-            app
-              String.join
-              ""
-        in
-          app
-            $n7
-            $n6
+        app
+          String.join
+          ""
+          $n9
   in
-    let
-      $n9 =
-        Console.write
-    in
-      app
-        $n9
-        $n8
+    app
+      Console.write
+      $n11
 

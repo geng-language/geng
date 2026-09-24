@@ -31,60 +31,63 @@ shown : (Array.Array (Array.Array Basics.Int) -> String.String)
 shown =
   \arrays ->
     let
-      $n6 =
+      $n9 =
         let
-          $n5 =
-            app
-              Array.map
-              \each ->
-                let
-                  $n3 =
+          $n6 =
+            \each ->
+              let
+                $n3 =
+                  let
+                    $n0 =
+                      String.fromInt
+                  in
                     let
-                      $n0 =
-                        String.fromInt
+                      $n1 =
+                        prim arr_length
+                          each
                     in
                       let
-                        $n1 =
-                          prim arr_length
+                        $n2 =
+                          app
+                            Array.mapHelp
+                            $n0
                             each
-                      in
-                        let
-                          $n2 =
-                            app
-                              Array.mapHelp
-                              $n0
-                              each
-                              0i32
+                            0i32
+                            $n1
+                            prim tr_new
                               $n1
-                              prim tr_new
-                                $n1
-                        in
-                          prim tr_to_array
-                            $n2
-                in
-                  let
-                    $n4 =
-                      app
-                        String.join
-                        ","
-                  in
-                    app
-                      $n4
-                      $n3
+                      in
+                        prim tr_to_array
+                          $n2
+              in
+                app
+                  String.join
+                  ","
+                  $n3
         in
-          app
-            $n5
-            arrays
+          let
+            $n7 =
+              prim arr_length
+                arrays
+          in
+            let
+              $n8 =
+                app
+                  Array.mapHelp
+                  $n6
+                  arrays
+                  0i32
+                  $n7
+                  prim tr_new
+                    $n7
+            in
+              prim tr_to_array
+                $n8
     in
-      let
-        $n7 =
-          app
-            String.join
-            " | "
-      in
-        app
-          $n7
-          $n6
+      app
+        String.join
+        " | "
+        $n9
 
 results : Array.Array { name : String.String, value : String.String }
 results =

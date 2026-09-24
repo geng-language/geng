@@ -11,8 +11,10 @@ module Case
   4 FileSystem
   5 FileSystem.Path
   6 Inspect
-  7 Source
-  8 String
+  7 Maybe
+  8 Source
+  9 String
+  10 Task
 
 data Case.Event
   | 0 Case.Top FileSystem.WatchEvent
@@ -486,46 +488,36 @@ drain =
             Source.nextPrim
             source
     in
-      let
-        $n3 =
-          app
-            Task.andThen
-            \event ->
+      app
+        Task.andThen
+        \event ->
+          case
+            event
+          of
+            Maybe.Nothing#1 ->
+              app
+                Task.succeed
+                array
+            (Maybe.Just#0 _) ->
               case
                 event
               of
-                Maybe.Nothing#1 ->
-                  app
-                    Task.succeed
-                    array
-                (Maybe.Just#0 _) ->
-                  case
-                    event
-                  of
-                    (Maybe.Just#0 value) ->
-                      let
-                        $n0 =
-                          app
-                            Case.drain
-                            source
-                      in
-                        let
-                          $n1 =
-                            app
-                              Task.map
-                              app
-                                Array.pushFirst
-                                value
-                        in
-                          app
-                            $n1
-                            $n0
+                (Maybe.Just#0 value) ->
+                  let
+                    $n0 =
+                      app
+                        Case.drain
+                        source
+                  in
+                    app
+                      Task.map
+                      app
+                        Array.pushFirst
+                        value
+                      $n0
 
 
-      in
-        app
-          $n3
-          $n2
+        $n2
 
 eventName : (FileSystem.WatchEvent -> String.String)
 eventName =
@@ -552,26 +544,41 @@ eventName =
 
     in
       let
-        $n1 =
+        $n3 =
           let
-            $n0 =
-              app
-                Maybe.map
-                FileSystem.Path.filenameWithExtension
+            $n1 =
+              FileSystem.Path.filenameWithExtension
           in
-            app
-              $n0
+            case
               name
+            of
+              (Maybe.Just#0 _) ->
+                case
+                  name
+                of
+                  (Maybe.Just#0 $n2) ->
+                    Maybe.Just#0
+                      app
+                        $n1
+                        $n2
+
+              Maybe.Nothing#1 ->
+                Maybe.Nothing#1
+
       in
-        let
-          $n2 =
-            app
-              Maybe.withDefault
-              ""
-        in
-          app
-            $n2
-            $n1
+        case
+          $n3
+        of
+          (Maybe.Just#0 _) ->
+            case
+              $n3
+            of
+              (Maybe.Just#0 $n5) ->
+                $n5
+
+          Maybe.Nothing#1 ->
+            ""
+
 
 failure : (FileSystem.Error -> String.String)
 failure =
@@ -656,39 +663,29 @@ row =
   \name, task ->
     let
       $n2 =
-        let
-          $n0 =
-            app
-              Task.onError
-              \error ->
-                app
-                  Task.succeed
-                  app
-                    Case.failure
-                    error
-        in
-          app
-            $n0
-            task
-    in
-      let
-        $n3 =
-          app
-            Task.map
-            \value ->
-              let
-                $n1 =
-                  prim str_append
-                    ": "
-                    value
-              in
-                prim str_append
-                  name
-                  $n1
-      in
         app
-          $n3
-          $n2
+          Task.onError
+          \error ->
+            app
+              Task.succeed
+              app
+                Case.failure
+                error
+          task
+    in
+      app
+        Task.map
+        \value ->
+          let
+            $n1 =
+              prim str_append
+                ": "
+                value
+          in
+            prim str_append
+              name
+              $n1
+        $n2
 
 untilBoth : (Basics.Bool, Basics.Bool, Basics.Int, Source.Source Case.Event -> Task.Internal.Task x String.String)
 untilBoth =
@@ -737,7 +734,7 @@ untilBoth =
                   of
                     Basics.True#0 ->
                       let
-                        $n16 =
+                        $n18 =
                           app
                             Task.map
                             Array.first
@@ -745,164 +742,189 @@ untilBoth =
                               Source.nextPrim
                               events
                       in
-                        let
-                          $n34 =
-                            app
-                              Task.andThen
-                              \$n17 ->
+                        app
+                          Task.andThen
+                          \$n19 ->
+                            case
+                              $n19
+                            of
+                              (Maybe.Just#0 $m0) ->
                                 case
-                                  $n17
+                                  $m0
                                 of
-                                  (Maybe.Just#0 $m0) ->
+                                  (Case.Top#0 _) ->
                                     case
-                                      $m0
+                                      $n19
                                     of
-                                      (Case.Top#0 _) ->
-                                        case
-                                          $n17
-                                        of
-                                          (Maybe.Just#0 (Case.Top#0 $n18)) ->
-                                            app
-                                              Case.untilBoth
-                                              case
-                                                sawTop
-                                              of
-                                                Basics.True#0 ->
-                                                  Basics.True#0
-                                                Basics.False#1 ->
+                                      (Maybe.Just#0 (Case.Top#0 $n20)) ->
+                                        app
+                                          Case.untilBoth
+                                          case
+                                            sawTop
+                                          of
+                                            Basics.True#0 ->
+                                              Basics.True#0
+                                            Basics.False#1 ->
+                                              let
+                                                $n28 =
                                                   let
-                                                    $n25 =
-                                                      let
-                                                        $n21 =
+                                                    $n23 =
+                                                      case
+                                                        $n20
+                                                      of
+                                                        (FileSystem.Changed#0 _) ->
                                                           case
-                                                            $n18
+                                                            $n20
                                                           of
-                                                            (FileSystem.Changed#0 _) ->
-                                                              case
-                                                                $n18
-                                                              of
-                                                                (FileSystem.Changed#0 $n19) ->
-                                                                  $n19
+                                                            (FileSystem.Changed#0 $n21) ->
+                                                              $n21
 
-                                                            (FileSystem.Moved#1 _) ->
-                                                              case
-                                                                $n18
-                                                              of
-                                                                (FileSystem.Moved#1 $n20) ->
-                                                                  $n20
+                                                        (FileSystem.Moved#1 _) ->
+                                                          case
+                                                            $n20
+                                                          of
+                                                            (FileSystem.Moved#1 $n22) ->
+                                                              $n22
 
 
-                                                      in
-                                                        let
-                                                          $n23 =
-                                                            let
-                                                              $n22 =
-                                                                app
-                                                                  Maybe.map
-                                                                  FileSystem.Path.filenameWithExtension
-                                                            in
-                                                              app
-                                                                $n22
-                                                                $n21
-                                                        in
-                                                          let
-                                                            $n24 =
-                                                              app
-                                                                Maybe.withDefault
-                                                                ""
-                                                          in
-                                                            app
-                                                              $n24
-                                                              $n23
                                                   in
-                                                    prim str_eq
-                                                      $n25
-                                                      "top.txt"
+                                                    let
+                                                      $n26 =
+                                                        let
+                                                          $n24 =
+                                                            FileSystem.Path.filenameWithExtension
+                                                        in
+                                                          case
+                                                            $n23
+                                                          of
+                                                            (Maybe.Just#0 _) ->
+                                                              case
+                                                                $n23
+                                                              of
+                                                                (Maybe.Just#0 $n25) ->
+                                                                  Maybe.Just#0
+                                                                    app
+                                                                      $n24
+                                                                      $n25
 
-                                              sawDeep
-                                              prim i32_sub
-                                                remaining
-                                                1i32
-                                              events
+                                                            Maybe.Nothing#1 ->
+                                                              Maybe.Nothing#1
 
-                                      (Case.Deep#1 _) ->
-                                        case
-                                          $n17
-                                        of
-                                          (Maybe.Just#0 (Case.Deep#1 $n26)) ->
-                                            app
-                                              Case.untilBoth
-                                              sawTop
-                                              case
-                                                sawDeep
-                                              of
-                                                Basics.True#0 ->
-                                                  Basics.True#0
-                                                Basics.False#1 ->
-                                                  let
-                                                    $n33 =
-                                                      let
-                                                        $n29 =
+                                                    in
+                                                      case
+                                                        $n26
+                                                      of
+                                                        (Maybe.Just#0 _) ->
                                                           case
                                                             $n26
                                                           of
-                                                            (FileSystem.Changed#0 _) ->
-                                                              case
-                                                                $n26
-                                                              of
-                                                                (FileSystem.Changed#0 $n27) ->
-                                                                  $n27
+                                                            (Maybe.Just#0 $n27) ->
+                                                              $n27
 
-                                                            (FileSystem.Moved#1 _) ->
-                                                              case
-                                                                $n26
-                                                              of
-                                                                (FileSystem.Moved#1 $n28) ->
-                                                                  $n28
+                                                        Maybe.Nothing#1 ->
+                                                          ""
 
+                                              in
+                                                prim str_eq
+                                                  $n28
+                                                  "top.txt"
 
-                                                      in
-                                                        let
-                                                          $n31 =
-                                                            let
-                                                              $n30 =
-                                                                app
-                                                                  Maybe.map
-                                                                  FileSystem.Path.filenameWithExtension
-                                                            in
-                                                              app
-                                                                $n30
-                                                                $n29
-                                                        in
-                                                          let
-                                                            $n32 =
-                                                              app
-                                                                Maybe.withDefault
-                                                                ""
-                                                          in
-                                                            app
-                                                              $n32
+                                          sawDeep
+                                          prim i32_sub
+                                            remaining
+                                            1i32
+                                          events
+
+                                  (Case.Deep#1 _) ->
+                                    case
+                                      $n19
+                                    of
+                                      (Maybe.Just#0 (Case.Deep#1 $n29)) ->
+                                        app
+                                          Case.untilBoth
+                                          sawTop
+                                          case
+                                            sawDeep
+                                          of
+                                            Basics.True#0 ->
+                                              Basics.True#0
+                                            Basics.False#1 ->
+                                              let
+                                                $n37 =
+                                                  let
+                                                    $n32 =
+                                                      case
+                                                        $n29
+                                                      of
+                                                        (FileSystem.Changed#0 _) ->
+                                                          case
+                                                            $n29
+                                                          of
+                                                            (FileSystem.Changed#0 $n30) ->
+                                                              $n30
+
+                                                        (FileSystem.Moved#1 _) ->
+                                                          case
+                                                            $n29
+                                                          of
+                                                            (FileSystem.Moved#1 $n31) ->
                                                               $n31
+
+
                                                   in
-                                                    prim str_eq
-                                                      $n33
-                                                      "deep.txt"
+                                                    let
+                                                      $n35 =
+                                                        let
+                                                          $n33 =
+                                                            FileSystem.Path.filenameWithExtension
+                                                        in
+                                                          case
+                                                            $n32
+                                                          of
+                                                            (Maybe.Just#0 _) ->
+                                                              case
+                                                                $n32
+                                                              of
+                                                                (Maybe.Just#0 $n34) ->
+                                                                  Maybe.Just#0
+                                                                    app
+                                                                      $n33
+                                                                      $n34
 
-                                              prim i32_sub
-                                                remaining
-                                                1i32
-                                              events
+                                                            Maybe.Nothing#1 ->
+                                                              Maybe.Nothing#1
+
+                                                    in
+                                                      case
+                                                        $n35
+                                                      of
+                                                        (Maybe.Just#0 _) ->
+                                                          case
+                                                            $n35
+                                                          of
+                                                            (Maybe.Just#0 $n36) ->
+                                                              $n36
+
+                                                        Maybe.Nothing#1 ->
+                                                          ""
+
+                                              in
+                                                prim str_eq
+                                                  $n37
+                                                  "deep.txt"
+
+                                          prim i32_sub
+                                            remaining
+                                            1i32
+                                          events
 
 
-                                  Maybe.Nothing#1 ->
-                                    app
-                                      Task.succeed
-                                      "closed"
+                              Maybe.Nothing#1 ->
+                                app
+                                  Task.succeed
+                                  "closed"
 
-                        in
-                          app
-                            $n34
-                            $n16
+                          $n18
                     Basics.False#1 ->
                       app
                         Task.succeed
@@ -949,60 +971,55 @@ untilNamed =
                         Source.nextPrim
                         events
                 in
-                  let
-                    $n7 =
-                      app
-                        Task.andThen
-                        \$n4 ->
+                  app
+                    Task.andThen
+                    \$n4 ->
+                      case
+                        $n4
+                      of
+                        (Maybe.Just#0 _) ->
                           case
                             $n4
                           of
-                            (Maybe.Just#0 _) ->
-                              case
-                                $n4
-                              of
-                                (Maybe.Just#0 $n5) ->
+                            (Maybe.Just#0 $n5) ->
+                              let
+                                $m0 =
                                   let
-                                    $m0 =
-                                      let
-                                        $n6 =
-                                          app
-                                            nameOf
-                                            $n5
-                                      in
-                                        prim str_eq
-                                          $n6
-                                          wanted
+                                    $n6 =
+                                      app
+                                        nameOf
+                                        $n5
                                   in
-                                    case
-                                      $m0
-                                    of
-                                      Basics.True#0 ->
-                                        app
-                                          Task.succeed
-                                          prim str_append
-                                            "an event named "
-                                            wanted
-                                      Basics.False#1 ->
-                                        app
-                                          Case.untilNamed
-                                          wanted
-                                          nameOf
-                                          prim i32_sub
-                                            remaining
-                                            1i32
-                                          events
+                                    prim str_eq
+                                      $n6
+                                      wanted
+                              in
+                                case
+                                  $m0
+                                of
+                                  Basics.True#0 ->
+                                    app
+                                      Task.succeed
+                                      prim str_append
+                                        "an event named "
+                                        wanted
+                                  Basics.False#1 ->
+                                    app
+                                      Case.untilNamed
+                                      wanted
+                                      nameOf
+                                      prim i32_sub
+                                        remaining
+                                        1i32
+                                      events
 
 
-                            Maybe.Nothing#1 ->
-                              app
-                                Task.succeed
-                                "closed"
+                        Maybe.Nothing#1 ->
+                          app
+                            Task.succeed
+                            "closed"
 
-                  in
-                    app
-                      $n7
-                      $n3
+                    $n3
               Basics.False#1 ->
                 app
                   Task.succeed
@@ -1019,29 +1036,24 @@ withSource =
       $n0 =
         Source.new
     in
-      let
-        $n1 =
+      app
+        Task.andThen
+        \source ->
           app
-            Task.andThen
-            \source ->
-              app
-                Task.finally
-                app
-                  Source.close
-                  source
-                app
-                  use
-                  source
-      in
-        app
-          $n1
-          $n0
+            Task.finally
+            app
+              Source.close
+              source
+            app
+              use
+              source
+        $n0
 
 afterUnwatch : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 afterUnwatch =
   \fs, dir ->
     let
-      $n23 =
+      $n24 =
         app
           FileSystem.makeDirectory
           fs
@@ -1059,206 +1071,186 @@ afterUnwatch =
               dir
               $n0
     in
-      let
-        $n24 =
+      app
+        Task.andThen
+        \sub ->
           app
-            Task.andThen
-            \sub ->
-              app
-                Case.withSource
-                \events ->
+            Case.withSource
+            \events ->
+              let
+                $n22 =
                   let
-                    $n21 =
+                    $n11 =
                       let
-                        $n11 =
+                        $n9 =
                           let
-                            $n9 =
+                            $n7 =
                               let
-                                $n7 =
+                                $n5 =
                                   let
-                                    $n5 =
+                                    $n2 =
                                       let
-                                        $n2 =
-                                          let
-                                            $n1 =
-                                              Basics.identity
-                                          in
-                                            app
-                                              FileSystem.watchWith
-                                              Basics.False#1
-                                              events
-                                              $n1
-                                              sub
+                                        $n1 =
+                                          Basics.identity
                                       in
-                                        let
-                                          $n3 =
-                                            app
-                                              Task.andThen
-                                              FileSystem.unwatch
-                                        in
-                                          app
-                                            $n3
-                                            $n2
-                                  in
-                                    let
-                                      $n6 =
                                         app
-                                          Task.andThen
-                                          \$0 ->
-                                            app
-                                              FileSystem.writeFile
-                                              fs
-                                              app
-                                                Bytes.fromString
-                                                "x"
-                                              let
-                                                $n4 =
-                                                  app
-                                                    FileSystem.Path.fromPosixString
-                                                    "c.txt"
-                                              in
-                                                app
-                                                  FileSystem.Path.prepend
-                                                  sub
-                                                  $n4
-                                    in
-                                      app
-                                        $n6
-                                        $n5
-                              in
-                                let
-                                  $n8 =
+                                          FileSystem.watchWith
+                                          Basics.False#1
+                                          events
+                                          $n1
+                                          sub
+                                  in
                                     app
                                       Task.andThen
-                                      \$0 ->
-                                        app
-                                          Process.sleep
-                                          50.0f64
-                                in
-                                  app
-                                    $n8
-                                    $n7
-                          in
-                            let
-                              $n10 =
+                                      FileSystem.unwatch
+                                      $n2
+                              in
                                 app
                                   Task.andThen
                                   \$0 ->
                                     app
-                                      Source.close
-                                      events
-                            in
-                              app
-                                $n10
-                                $n9
-                      in
-                        let
-                          $n12 =
+                                      FileSystem.writeFile
+                                      fs
+                                      app
+                                        Bytes.fromString
+                                        "x"
+                                      let
+                                        $n4 =
+                                          app
+                                            FileSystem.Path.fromPosixString
+                                            "c.txt"
+                                      in
+                                        app
+                                          FileSystem.Path.prepend
+                                          sub
+                                          $n4
+                                  $n5
+                          in
                             app
                               Task.andThen
                               \$0 ->
                                 app
-                                  Case.drain
-                                  events
-                        in
-                          app
-                            $n12
-                            $n11
-                  in
-                    let
-                      $n22 =
+                                  Process.sleep
+                                  50.0f64
+                              $n7
+                      in
                         app
-                          Task.map
-                          \rest ->
-                            let
-                              $m1 =
-                                let
-                                  $n20 =
-                                    \e ->
-                                      let
-                                        $n19 =
-                                          let
-                                            $n15 =
-                                              case
-                                                e
-                                              of
-                                                (FileSystem.Changed#0 _) ->
-                                                  case
-                                                    e
-                                                  of
-                                                    (FileSystem.Changed#0 $n13) ->
-                                                      $n13
-
-                                                (FileSystem.Moved#1 _) ->
-                                                  case
-                                                    e
-                                                  of
-                                                    (FileSystem.Moved#1 $n14) ->
-                                                      $n14
-
-
-                                          in
-                                            let
-                                              $n17 =
-                                                let
-                                                  $n16 =
-                                                    app
-                                                      Maybe.map
-                                                      FileSystem.Path.filenameWithExtension
-                                                in
-                                                  app
-                                                    $n16
-                                                    $n15
-                                            in
-                                              let
-                                                $n18 =
-                                                  app
-                                                    Maybe.withDefault
-                                                    ""
-                                              in
-                                                app
-                                                  $n18
-                                                  $n17
-                                      in
-                                        prim str_eq
-                                          $n19
-                                          "c.txt"
-                                in
+                          Task.andThen
+                          \$0 ->
+                            app
+                              Source.close
+                              events
+                          $n9
+                  in
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          Case.drain
+                          events
+                      $n11
+              in
+                app
+                  Task.map
+                  \rest ->
+                    let
+                      $m1 =
+                        let
+                          $n21 =
+                            \e ->
+                              let
+                                $n20 =
                                   let
-                                    $m0 =
-                                      app
-                                        Array.findFirstHelp
-                                        $n20
-                                        rest
-                                        0i32
-                                        prim arr_length
-                                          rest
-                                  in
-                                    case
-                                      $m0
-                                    of
-                                      (Maybe.Just#0 _) ->
-                                        Basics.True#0
-                                      Maybe.Nothing#1 ->
-                                        Basics.False#1
+                                    $n15 =
+                                      case
+                                        e
+                                      of
+                                        (FileSystem.Changed#0 _) ->
+                                          case
+                                            e
+                                          of
+                                            (FileSystem.Changed#0 $n13) ->
+                                              $n13
 
-                            in
-                              case
-                                $m1
-                              of
-                                Basics.True#0 ->
-                                  "an event named c.txt"
-                                Basics.False#1 ->
-                                  "none"
+                                        (FileSystem.Moved#1 _) ->
+                                          case
+                                            e
+                                          of
+                                            (FileSystem.Moved#1 $n14) ->
+                                              $n14
+
+
+                                  in
+                                    let
+                                      $n18 =
+                                        let
+                                          $n16 =
+                                            FileSystem.Path.filenameWithExtension
+                                        in
+                                          case
+                                            $n15
+                                          of
+                                            (Maybe.Just#0 _) ->
+                                              case
+                                                $n15
+                                              of
+                                                (Maybe.Just#0 $n17) ->
+                                                  Maybe.Just#0
+                                                    app
+                                                      $n16
+                                                      $n17
+
+                                            Maybe.Nothing#1 ->
+                                              Maybe.Nothing#1
+
+                                    in
+                                      case
+                                        $n18
+                                      of
+                                        (Maybe.Just#0 _) ->
+                                          case
+                                            $n18
+                                          of
+                                            (Maybe.Just#0 $n19) ->
+                                              $n19
+
+                                        Maybe.Nothing#1 ->
+                                          ""
+
+                              in
+                                prim str_eq
+                                  $n20
+                                  "c.txt"
+                        in
+                          let
+                            $m0 =
+                              app
+                                Array.findFirstHelp
+                                $n21
+                                rest
+                                0i32
+                                prim arr_length
+                                  rest
+                          in
+                            case
+                              $m0
+                            of
+                              (Maybe.Just#0 _) ->
+                                Basics.True#0
+                              Maybe.Nothing#1 ->
+                                Basics.False#1
 
                     in
-                      app
-                        $n22
-                        $n21
-      in
-        app
-          $n24
-          $n23
+                      case
+                        $m1
+                      of
+                        Basics.True#0 ->
+                          "an event named c.txt"
+                        Basics.False#1 ->
+                          "none"
+
+                  $n22
+        $n24
 
 delivered : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 delivered =
@@ -1282,74 +1274,59 @@ delivered =
               dir
               $n0
     in
-      let
-        $n8 =
+      app
+        Task.andThen
+        \sub ->
           app
-            Task.andThen
-            \sub ->
-              app
-                Case.withSource
-                \events ->
+            Case.withSource
+            \events ->
+              let
+                $n5 =
                   let
-                    $n5 =
+                    $n3 =
                       let
-                        $n3 =
+                        $n1 =
+                          Basics.identity
+                      in
+                        app
+                          FileSystem.watchWith
+                          Basics.False#1
+                          events
+                          $n1
+                          sub
+                  in
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          FileSystem.writeFile
+                          fs
+                          app
+                            Bytes.fromString
+                            "x"
                           let
-                            $n1 =
-                              Basics.identity
+                            $n2 =
+                              app
+                                FileSystem.Path.fromPosixString
+                                "a.txt"
                           in
                             app
-                              FileSystem.watchWith
-                              Basics.False#1
-                              events
-                              $n1
+                              FileSystem.Path.prepend
                               sub
-                      in
-                        let
-                          $n4 =
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  FileSystem.writeFile
-                                  fs
-                                  app
-                                    Bytes.fromString
-                                    "x"
-                                  let
-                                    $n2 =
-                                      app
-                                        FileSystem.Path.fromPosixString
-                                        "a.txt"
-                                  in
-                                    app
-                                      FileSystem.Path.prepend
-                                      sub
-                                      $n2
-                        in
-                          app
-                            $n4
-                            $n3
-                  in
-                    let
-                      $n6 =
-                        app
-                          Task.andThen
-                          \$0 ->
-                            app
-                              Case.untilNamed
-                              "a.txt"
-                              Case.eventName
-                              50i32
-                              events
-                    in
-                      app
-                        $n6
-                        $n5
-      in
-        app
-          $n8
-          $n7
+                              $n2
+                      $n3
+              in
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Case.untilNamed
+                      "a.txt"
+                      Case.eventName
+                      50i32
+                      events
+                  $n5
+        $n7
 
 fanIn : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 fanIn =
@@ -1373,154 +1350,129 @@ fanIn =
               dir
               $n0
     in
-      let
-        $n18 =
+      app
+        Task.andThen
+        \$0 ->
           app
-            Task.andThen
-            \$0 ->
-              app
-                Case.withSource
-                \events ->
+            Case.withSource
+            \events ->
+              let
+                $n15 =
                   let
-                    $n15 =
+                    $n13 =
                       let
-                        $n13 =
+                        $n10 =
                           let
-                            $n10 =
+                            $n7 =
                               let
-                                $n7 =
-                                  let
-                                    $n2 =
-                                      \$0 ->
-                                        Case.Top#0
-                                          $0
-                                  in
-                                    let
-                                      $n3 =
-                                        let
-                                          $n1 =
-                                            app
-                                              FileSystem.Path.fromPosixString
-                                              "four"
-                                        in
-                                          app
-                                            FileSystem.Path.prepend
-                                            dir
-                                            $n1
-                                    in
-                                      app
-                                        FileSystem.watchWith
-                                        Basics.False#1
-                                        events
-                                        $n2
-                                        $n3
+                                $n2 =
+                                  \$0 ->
+                                    Case.Top#0
+                                      $0
                               in
                                 let
-                                  $n8 =
-                                    app
-                                      Task.andThen
-                                      \$0 ->
-                                        let
-                                          $n5 =
-                                            \$0 ->
-                                              Case.Deep#1
-                                                $0
-                                        in
-                                          let
-                                            $n6 =
-                                              let
-                                                $n4 =
-                                                  app
-                                                    FileSystem.Path.fromPosixString
-                                                    "four/inner"
-                                              in
-                                                app
-                                                  FileSystem.Path.prepend
-                                                  dir
-                                                  $n4
-                                          in
-                                            app
-                                              FileSystem.watchWith
-                                              Basics.False#1
-                                              events
-                                              $n5
-                                              $n6
+                                  $n3 =
+                                    let
+                                      $n1 =
+                                        app
+                                          FileSystem.Path.fromPosixString
+                                          "four"
+                                    in
+                                      app
+                                        FileSystem.Path.prepend
+                                        dir
+                                        $n1
                                 in
                                   app
-                                    $n8
-                                    $n7
+                                    FileSystem.watchWith
+                                    Basics.False#1
+                                    events
+                                    $n2
+                                    $n3
                           in
-                            let
-                              $n11 =
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      FileSystem.writeFile
-                                      fs
-                                      app
-                                        Bytes.fromString
-                                        "x"
+                            app
+                              Task.andThen
+                              \$0 ->
+                                let
+                                  $n5 =
+                                    \$0 ->
+                                      Case.Deep#1
+                                        $0
+                                in
+                                  let
+                                    $n6 =
                                       let
-                                        $n9 =
+                                        $n4 =
                                           app
                                             FileSystem.Path.fromPosixString
-                                            "four/top.txt"
+                                            "four/inner"
                                       in
                                         app
                                           FileSystem.Path.prepend
                                           dir
-                                          $n9
-                            in
-                              app
-                                $n11
-                                $n10
-                      in
-                        let
-                          $n14 =
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  FileSystem.writeFile
-                                  fs
-                                  app
-                                    Bytes.fromString
-                                    "x"
-                                  let
-                                    $n12 =
-                                      app
-                                        FileSystem.Path.fromPosixString
-                                        "four/inner/deep.txt"
+                                          $n4
                                   in
                                     app
-                                      FileSystem.Path.prepend
-                                      dir
-                                      $n12
-                        in
-                          app
-                            $n14
-                            $n13
-                  in
-                    let
-                      $n16 =
+                                      FileSystem.watchWith
+                                      Basics.False#1
+                                      events
+                                      $n5
+                                      $n6
+                              $n7
+                      in
                         app
                           Task.andThen
                           \$0 ->
                             app
-                              Case.untilBoth
-                              Basics.False#1
-                              Basics.False#1
-                              50i32
-                              events
-                    in
-                      app
-                        $n16
-                        $n15
-      in
-        app
-          $n18
-          $n17
+                              FileSystem.writeFile
+                              fs
+                              app
+                                Bytes.fromString
+                                "x"
+                              let
+                                $n9 =
+                                  app
+                                    FileSystem.Path.fromPosixString
+                                    "four/top.txt"
+                              in
+                                app
+                                  FileSystem.Path.prepend
+                                  dir
+                                  $n9
+                          $n10
+                  in
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          FileSystem.writeFile
+                          fs
+                          app
+                            Bytes.fromString
+                            "x"
+                          let
+                            $n12 =
+                              app
+                                FileSystem.Path.fromPosixString
+                                "four/inner/deep.txt"
+                          in
+                            app
+                              FileSystem.Path.prepend
+                              dir
+                              $n12
+                      $n13
+              in
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Case.untilBoth
+                      Basics.False#1
+                      Basics.False#1
+                      50i32
+                      events
+                  $n15
+        $n17
 
 missing : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 missing =
@@ -1554,16 +1506,11 @@ missing =
                   $n1
                   $n2
         in
-          let
-            $n4 =
-              app
-                Task.map
-                \$0 ->
-                  "watched"
-          in
-            app
-              $n4
-              $n3
+          app
+            Task.map
+            \$0 ->
+              "watched"
+            $n3
 
 recursive : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 recursive =
@@ -1587,87 +1534,72 @@ recursive =
               dir
               $n0
     in
-      let
-        $n10 =
+      app
+        Task.andThen
+        \$0 ->
           app
-            Task.andThen
-            \$0 ->
-              app
-                Case.withSource
-                \events ->
+            Case.withSource
+            \events ->
+              let
+                $n7 =
                   let
-                    $n7 =
+                    $n5 =
                       let
-                        $n5 =
-                          let
-                            $n2 =
-                              Basics.identity
-                          in
-                            let
-                              $n3 =
-                                let
-                                  $n1 =
-                                    app
-                                      FileSystem.Path.fromPosixString
-                                      "two"
-                                in
-                                  app
-                                    FileSystem.Path.prepend
-                                    dir
-                                    $n1
-                            in
-                              app
-                                FileSystem.watchWith
-                                Basics.True#0
-                                events
-                                $n2
-                                $n3
+                        $n2 =
+                          Basics.identity
                       in
                         let
-                          $n6 =
-                            app
-                              Task.andThen
-                              \$0 ->
+                          $n3 =
+                            let
+                              $n1 =
                                 app
-                                  FileSystem.writeFile
-                                  fs
-                                  app
-                                    Bytes.fromString
-                                    "x"
-                                  let
-                                    $n4 =
-                                      app
-                                        FileSystem.Path.fromPosixString
-                                        "two/deeper/b.txt"
-                                  in
-                                    app
-                                      FileSystem.Path.prepend
-                                      dir
-                                      $n4
+                                  FileSystem.Path.fromPosixString
+                                  "two"
+                            in
+                              app
+                                FileSystem.Path.prepend
+                                dir
+                                $n1
                         in
                           app
-                            $n6
-                            $n5
+                            FileSystem.watchWith
+                            Basics.True#0
+                            events
+                            $n2
+                            $n3
                   in
-                    let
-                      $n8 =
+                    app
+                      Task.andThen
+                      \$0 ->
                         app
-                          Task.andThen
-                          \$0 ->
+                          FileSystem.writeFile
+                          fs
+                          app
+                            Bytes.fromString
+                            "x"
+                          let
+                            $n4 =
+                              app
+                                FileSystem.Path.fromPosixString
+                                "two/deeper/b.txt"
+                          in
                             app
-                              Case.untilNamed
-                              "b.txt"
-                              Case.eventName
-                              50i32
-                              events
-                    in
-                      app
-                        $n8
-                        $n7
-      in
-        app
-          $n10
-          $n9
+                              FileSystem.Path.prepend
+                              dir
+                              $n4
+                      $n5
+              in
+                app
+                  Task.andThen
+                  \$0 ->
+                    app
+                      Case.untilNamed
+                      "b.txt"
+                      Case.eventName
+                      50i32
+                      events
+                  $n7
+        $n9
 
 unwatchTwice : (FileSystem.Permission, { directory : Array.Array String.String, extension : String.String, filename : String.String, root : String.String } -> Task.Internal.Task FileSystem.Error String.String)
 unwatchTwice =
@@ -1690,237 +1622,195 @@ unwatchTwice =
                     $n0
                     dir
             in
-              let
-                $n4 =
-                  app
-                    Task.andThen
-                    \watcher ->
-                      let
-                        $n1 =
-                          app
-                            FileSystem.unwatch
-                            watcher
-                      in
-                        let
-                          $n2 =
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  FileSystem.unwatch
-                                  watcher
-                        in
-                          app
-                            $n2
-                            $n1
-              in
-                app
-                  $n4
-                  $n3
-        in
-          let
-            $n6 =
               app
-                Task.map
-                \$0 ->
-                  "ok"
-          in
-            app
-              $n6
-              $n5
+                Task.andThen
+                \watcher ->
+                  let
+                    $n1 =
+                      app
+                        FileSystem.unwatch
+                        watcher
+                  in
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          FileSystem.unwatch
+                          watcher
+                      $n1
+                $n3
+        in
+          app
+            Task.map
+            \$0 ->
+              "ok"
+            $n5
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }), FileSystem.Permission -> Task.Internal.Task Basics.Never {  })
 run =
   \write, fs ->
     let
-      $n18 =
+      $n20 =
         let
-          $n15 =
+          $n17 =
             app
               FileSystem.makeTempDirectory
               fs
               "geng-watch"
         in
-          let
-            $n16 =
-              app
-                Task.andThen
-                \dir ->
+          app
+            Task.andThen
+            \dir ->
+              let
+                $n13 =
                   let
-                    $n13 =
+                    $n11 =
                       let
-                        $n11 =
+                        $n4 =
                           let
-                            $n4 =
+                            $n0 =
+                              array
+                                app
+                                  Case.row
+                                  "a write is delivered"
+                                  app
+                                    Case.delivered
+                                    fs
+                                    dir
+                                app
+                                  Case.row
+                                  "a recursive watch sees a subdirectory"
+                                  app
+                                    Case.recursive
+                                    fs
+                                    dir
+                                app
+                                  Case.row
+                                  "nothing is delivered after unwatch"
+                                  app
+                                    Case.afterUnwatch
+                                    fs
+                                    dir
+                                app
+                                  Case.row
+                                  "two watchers fan in to one reader"
+                                  app
+                                    Case.fanIn
+                                    fs
+                                    dir
+                                app
+                                  Case.row
+                                  "unwatch twice is not an error"
+                                  app
+                                    Case.unwatchTwice
+                                    fs
+                                    dir
+                                app
+                                  Case.row
+                                  "a missing path"
+                                  app
+                                    Case.missing
+                                    fs
+                                    dir
+                          in
+                            app
+                              Task.sequence
+                              $n0
+                      in
+                        app
+                          Task.andThen
+                          \lines ->
+                            app
+                              Task.sequence
                               let
-                                $n0 =
-                                  array
-                                    app
-                                      Case.row
-                                      "a write is delivered"
-                                      app
-                                        Case.delivered
-                                        fs
-                                        dir
-                                    app
-                                      Case.row
-                                      "a recursive watch sees a subdirectory"
-                                      app
-                                        Case.recursive
-                                        fs
-                                        dir
-                                    app
-                                      Case.row
-                                      "nothing is delivered after unwatch"
-                                      app
-                                        Case.afterUnwatch
-                                        fs
-                                        dir
-                                    app
-                                      Case.row
-                                      "two watchers fan in to one reader"
-                                      app
-                                        Case.fanIn
-                                        fs
-                                        dir
-                                    app
-                                      Case.row
-                                      "unwatch twice is not an error"
-                                      app
-                                        Case.unwatchTwice
-                                        fs
-                                        dir
-                                    app
-                                      Case.row
-                                      "a missing path"
-                                      app
-                                        Case.missing
-                                        fs
-                                        dir
+                                $n2 =
+                                  prim arr_length
+                                    lines
                               in
                                 let
-                                  $n1 =
-                                    Task.sequence
-                                in
-                                  app
-                                    $n1
-                                    $n0
-                          in
-                            let
-                              $n5 =
-                                app
-                                  Task.andThen
-                                  \lines ->
+                                  $n3 =
                                     app
-                                      Task.sequence
-                                      let
-                                        $n2 =
-                                          prim arr_length
-                                            lines
-                                      in
-                                        let
-                                          $n3 =
-                                            app
-                                              Array.mapHelp
-                                              write
-                                              lines
-                                              0i32
-                                              $n2
-                                              prim tr_new
-                                                $n2
-                                        in
-                                          prim tr_to_array
-                                            $n3
+                                      Array.mapHelp
+                                      write
+                                      lines
+                                      0i32
+                                      $n2
+                                      prim tr_new
+                                        $n2
+                                in
+                                  prim tr_to_array
+                                    $n3
+                          $n4
+                  in
+                    app
+                      Task.andThen
+                      \$0 ->
+                        let
+                          $n9 =
+                            let
+                              $n6 =
+                                app
+                                  FileSystem.remove
+                                  fs
+                                  record
+                                    .recursive =
+                                      Basics.True#0
+                                  dir
                             in
                               app
-                                $n5
-                                $n4
-                      in
-                        let
-                          $n12 =
-                            app
-                              Task.andThen
-                              \$0 ->
-                                let
-                                  $n9 =
-                                    let
-                                      $n6 =
-                                        app
-                                          FileSystem.remove
-                                          fs
-                                          record
-                                            .recursive =
-                                              Basics.True#0
-                                          dir
-                                    in
-                                      let
-                                        $n7 =
-                                          app
-                                            Task.map
-                                            \$0 ->
-                                              record
-                                      in
-                                        app
-                                          $n7
-                                          $n6
-                                in
-                                  let
-                                    $n10 =
-                                      app
-                                        Task.onError
-                                        \error ->
-                                          app
-                                            write
-                                            let
-                                              $n8 =
-                                                app
-                                                  Case.failure
-                                                  error
-                                            in
-                                              prim str_append
-                                                "clean up "
-                                                $n8
-                                  in
-                                    app
-                                      $n10
-                                      $n9
+                                Task.map
+                                \$0 ->
+                                  record
+                                $n6
                         in
                           app
-                            $n12
-                            $n11
-                  in
-                    let
-                      $n14 =
-                        app
-                          Task.mapError
-                          Basics.never
-                    in
-                      app
-                        $n14
-                        $n13
-          in
-            app
-              $n16
-              $n15
-    in
-      let
-        $n19 =
-          app
-            Task.onError
-            \error ->
-              app
-                write
+                            Task.onError
+                            \error ->
+                              app
+                                write
+                                let
+                                  $n8 =
+                                    app
+                                      Case.failure
+                                      error
+                                in
+                                  prim str_append
+                                    "clean up "
+                                    $n8
+                            $n9
+                      $n11
+              in
                 let
-                  $n17 =
-                    app
-                      Case.failure
-                      error
+                  $n15 =
+                    Basics.never
                 in
-                  prim str_append
-                    "setup "
-                    $n17
-      in
-        app
-          $n19
-          $n18
+                  let
+                    $n16 =
+                      app
+                        Task.onError
+                        app
+                          Basics.composeL
+                          Task.fail
+                          $n15
+                  in
+                    app
+                      $n16
+                      $n13
+            $n17
+    in
+      app
+        Task.onError
+        \error ->
+          app
+            write
+            let
+              $n19 =
+                app
+                  Case.failure
+                  error
+            in
+              prim str_append
+                "setup "
+                $n19
+        $n20
 

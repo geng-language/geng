@@ -6,10 +6,11 @@ module Case
 -- files
   0 Case
   1 Array
-  2 Basics
-  3 Char
-  4 Dict
-  5 String
+  2 Array.Transient
+  3 Basics
+  4 Char
+  5 Dict
+  6 String
 
 ascii : Char.Char
 ascii =
@@ -27,56 +28,64 @@ codes : (Array.Array Char.Char -> String.String)
 codes =
   \chars ->
     let
-      $n3 =
+      $n6 =
         let
-          $n2 =
-            app
-              Array.map
-              \c ->
+          $n3 =
+            \c ->
+              let
+                $n0 =
+                  prim char_to_i32
+                    c
+              in
                 let
-                  $n0 =
-                    prim char_to_i32
-                      c
+                  $m0 =
+                    prim i32_lt
+                      $n0
+                      0i32
                 in
-                  let
-                    $m0 =
-                      prim i32_lt
-                        $n0
-                        0i32
-                  in
-                    case
-                      $m0
-                    of
-                      Basics.True#0 ->
-                        let
-                          $n1 =
-                            app
-                              String.intDigits
-                              $n0
-                        in
-                          prim str_append
-                            "-"
-                            $n1
-                      Basics.False#1 ->
-                        app
-                          String.intDigits
-                          prim i32_neg
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n1 =
+                          app
+                            String.intDigits
                             $n0
+                      in
+                        prim str_append
+                          "-"
+                          $n1
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n0
 
         in
-          app
-            $n2
-            chars
+          let
+            $n4 =
+              prim arr_length
+                chars
+          in
+            let
+              $n5 =
+                app
+                  Array.mapHelp
+                  $n3
+                  chars
+                  0i32
+                  $n4
+                  prim tr_new
+                    $n4
+            in
+              prim tr_to_array
+                $n5
     in
-      let
-        $n4 =
-          app
-            String.join
-            ","
-      in
-        app
-          $n4
-          $n3
+      app
+        String.join
+        ","
+        $n6
 
 order : (Basics.Order -> String.String)
 order =

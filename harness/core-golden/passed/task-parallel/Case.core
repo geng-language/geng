@@ -9,8 +9,9 @@ module Case
   2 Array.Transient
   3 Basics
   4 Dict
-  5 Source
-  6 String
+  5 Maybe
+  6 Source
+  7 String
 
 run : ((String.String -> Task.Internal.Task Basics.Never {  }) -> Task.Internal.Task Basics.Never {  })
 run =
@@ -23,15 +24,10 @@ run =
               Process.sleep
               5000.0f64
         in
-          let
-            $n1 =
-              app
-                Task.onError
-                Basics.never
-          in
-            app
-              $n1
-              $n0
+          app
+            Task.onError
+            Basics.never
+            $n0
     in
       let
         fenced =
@@ -71,16 +67,11 @@ run =
                         Source.nextPrim
                         gate
                 in
-                  let
-                    $n3 =
-                      app
-                        Task.map
-                        \$0 ->
-                          record
-                  in
-                    app
-                      $n3
-                      $n2
+                  app
+                    Task.map
+                    \$0 ->
+                      record
+                    $n2
           in
             let
               say =
@@ -91,15 +82,10 @@ run =
                         write
                         text
                   in
-                    let
-                      $n5 =
-                        app
-                          Task.onError
-                          Basics.never
-                    in
-                      app
-                        $n5
-                        $n4
+                    app
+                      Task.onError
+                      Basics.never
+                      $n4
             in
               let
                 caught =
@@ -108,41 +94,26 @@ run =
                       $n9 =
                         let
                           $n7 =
-                            let
-                              $n6 =
-                                app
-                                  Task.map
-                                  \$0 ->
-                                    record
-                            in
-                              app
-                                $n6
-                                task
-                        in
-                          let
-                            $n8 =
-                              app
-                                Task.onError
-                                \error ->
-                                  app
-                                    say
-                                    prim str_append
-                                      "caught: "
-                                      error
-                          in
                             app
-                              $n8
-                              $n7
-                    in
-                      let
-                        $n10 =
+                              Task.map
+                              \$0 ->
+                                record
+                              task
+                        in
                           app
                             Task.onError
-                            Basics.never
-                      in
-                        app
-                          $n10
-                          $n9
+                            \error ->
+                              app
+                                say
+                                prim str_append
+                                  "caught: "
+                                  error
+                            $n7
+                    in
+                      app
+                        Task.onError
+                        Basics.never
+                        $n9
               in
                 let
                   cancelled =
@@ -166,18 +137,13 @@ run =
                                         write
                                         "released, first line"
                                   in
-                                    let
-                                      $n12 =
+                                    app
+                                      Task.andThen
+                                      \$0 ->
                                         app
-                                          Task.andThen
-                                          \$0 ->
-                                            app
-                                              write
-                                              "released, second line"
-                                    in
-                                      app
-                                        $n12
-                                        $n11
+                                          write
+                                          "released, second line"
+                                      $n11
                                 \$0 ->
                                   let
                                     $n13 =
@@ -185,34 +151,24 @@ run =
                                         Source.close
                                         gate
                                   in
-                                    let
-                                      $n14 =
-                                        app
-                                          Task.andThen
-                                          \$0 ->
-                                            blocked
-                                    in
-                                      app
-                                        $n14
-                                        $n13
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        blocked
+                                      $n13
                               let
                                 $n15 =
                                   app
                                     opened
                                     gate
                               in
-                                let
-                                  $n16 =
+                                app
+                                  Task.andThen
+                                  \$0 ->
                                     app
-                                      Task.andThen
-                                      \$0 ->
-                                        app
-                                          Task.fail
-                                          "the sibling's error"
-                                in
-                                  app
-                                    $n16
-                                    $n15
+                                      Task.fail
+                                      "the sibling's error"
+                                  $n15
                 in
                   let
                     copied =
@@ -341,131 +297,130 @@ run =
                                     key
                                     table
                               in
-                                let
-                                  $n29 =
-                                    app
-                                      Maybe.withDefault
-                                      -1i32
-                                in
-                                  app
-                                    $n29
-                                    $n28
+                                case
+                                  $n28
+                                of
+                                  (Maybe.Just#0 _) ->
+                                    case
+                                      $n28
+                                    of
+                                      (Maybe.Just#0 $n30) ->
+                                        $n30
+
+                                  Maybe.Nothing#1 ->
+                                    -1i32
+
                         in
                           let
                             work =
                               \n ->
                                 let
-                                  $n38 =
+                                  $n39 =
                                     app
                                       Task.succeed
                                       record
                                 in
-                                  let
-                                    $n39 =
-                                      app
-                                        Task.map
-                                        \$0 ->
-                                          record
-                                            .echo =
-                                              \x ->
-                                                prim i32_add
-                                                  x
-                                                  n
-                                            .found =
-                                              app
-                                                look
+                                  app
+                                    Task.map
+                                    \$0 ->
+                                      record
+                                        .echo =
+                                          \x ->
+                                            prim i32_add
+                                              x
+                                              n
+                                        .found =
+                                          app
+                                            look
+                                            let
+                                              $n32 =
                                                 let
-                                                  $n31 =
-                                                    let
-                                                      $m9 =
-                                                        prim i32_lt
-                                                          n
-                                                          0i32
-                                                    in
-                                                      case
-                                                        $m9
-                                                      of
-                                                        Basics.True#0 ->
-                                                          let
-                                                            $n30 =
-                                                              app
-                                                                String.intDigits
-                                                                n
-                                                          in
-                                                            prim str_append
-                                                              "-"
-                                                              $n30
-                                                        Basics.False#1 ->
+                                                  $m9 =
+                                                    prim i32_lt
+                                                      n
+                                                      0i32
+                                                in
+                                                  case
+                                                    $m9
+                                                  of
+                                                    Basics.True#0 ->
+                                                      let
+                                                        $n31 =
                                                           app
                                                             String.intDigits
-                                                            prim i32_neg
-                                                              n
-
-                                                in
-                                                  prim str_append
-                                                    "k"
-                                                    $n31
-                                            .total =
-                                              let
-                                                $n36 =
-                                                  Basics.$i$Num$Int$add
-                                              in
-                                                let
-                                                  $n37 =
-                                                    let
-                                                      $n32 =
-                                                        \k ->
-                                                          prim i32_mul
-                                                            k
                                                             n
+                                                      in
+                                                        prim str_append
+                                                          "-"
+                                                          $n31
+                                                    Basics.False#1 ->
+                                                      app
+                                                        String.intDigits
+                                                        prim i32_neg
+                                                          n
+
+                                            in
+                                              prim str_append
+                                                "k"
+                                                $n32
+                                        .total =
+                                          let
+                                            $n37 =
+                                              Basics.$i$Num$Int$add
+                                          in
+                                            let
+                                              $n38 =
+                                                let
+                                                  $n33 =
+                                                    \k ->
+                                                      prim i32_mul
+                                                        k
+                                                        n
+                                                in
+                                                  let
+                                                    $n34 =
+                                                      app
+                                                        Array.range
+                                                        1i32
+                                                        1000i32
+                                                  in
+                                                    let
+                                                      $n35 =
+                                                        prim arr_length
+                                                          $n34
                                                     in
                                                       let
-                                                        $n33 =
+                                                        $n36 =
                                                           app
-                                                            Array.range
-                                                            1i32
-                                                            1000i32
-                                                      in
-                                                        let
-                                                          $n34 =
-                                                            prim arr_length
-                                                              $n33
-                                                        in
-                                                          let
-                                                            $n35 =
-                                                              app
-                                                                Array.mapHelp
-                                                                $n32
-                                                                $n33
-                                                                0i32
-                                                                $n34
-                                                                prim tr_new
-                                                                  $n34
-                                                          in
-                                                            prim tr_to_array
+                                                            Array.mapHelp
+                                                            $n33
+                                                            $n34
+                                                            0i32
+                                                            $n35
+                                                            prim tr_new
                                                               $n35
-                                                in
-                                                  app
-                                                    Array.foldlHelp
-                                                    $n36
-                                                    0i32
-                                                    $n37
-                                                    0i32
-                                                    prim arr_length
-                                                      $n37
-                                  in
-                                    app
-                                      $n39
-                                      $n38
+                                                      in
+                                                        prim tr_to_array
+                                                          $n36
+                                            in
+                                              app
+                                                Array.foldlHelp
+                                                $n37
+                                                0i32
+                                                $n38
+                                                0i32
+                                                prim arr_length
+                                                  $n38
+                                    $n39
                           in
                             app
                               caught
                               let
-                                $n58 =
+                                $n59 =
                                   app
                                     Task.parallel
                                     let
-                                      $n40 =
+                                      $n41 =
                                         array
                                           1i32
                                           2i32
@@ -473,244 +428,234 @@ run =
                                           40i32
                                     in
                                       let
-                                        $n41 =
+                                        $n42 =
                                           prim arr_length
-                                            $n40
+                                            $n41
                                       in
                                         let
-                                          $n42 =
+                                          $n43 =
                                             app
                                               Array.mapHelp
                                               work
-                                              $n40
-                                              0i32
                                               $n41
+                                              0i32
+                                              $n42
                                               prim tr_new
-                                                $n41
+                                                $n42
                                         in
                                           prim tr_to_array
-                                            $n42
+                                            $n43
                               in
-                                let
-                                  $n59 =
+                                app
+                                  Task.andThen
+                                  \answers ->
                                     app
-                                      Task.andThen
-                                      \answers ->
-                                        app
-                                          say
-                                          app
-                                            String.join
-                                            "; "
-                                            let
-                                              $n55 =
-                                                \a ->
+                                      say
+                                      app
+                                        String.join
+                                        "; "
+                                        let
+                                          $n56 =
+                                            \a ->
+                                              let
+                                                $n54 =
                                                   let
-                                                    $n53 =
-                                                      let
-                                                        $n43 =
-                                                          access .total
-                                                            a
-                                                      in
-                                                        let
-                                                          $m10 =
-                                                            prim i32_lt
-                                                              $n43
-                                                              0i32
-                                                        in
-                                                          case
-                                                            $m10
-                                                          of
-                                                            Basics.True#0 ->
-                                                              let
-                                                                $n44 =
-                                                                  app
-                                                                    String.intDigits
-                                                                    $n43
-                                                              in
-                                                                prim str_append
-                                                                  "-"
-                                                                  $n44
-                                                            Basics.False#1 ->
-                                                              app
-                                                                String.intDigits
-                                                                prim i32_neg
-                                                                  $n43
-
+                                                    $n44 =
+                                                      access .total
+                                                        a
                                                   in
                                                     let
-                                                      $n54 =
-                                                        let
-                                                          $n52 =
-                                                            let
-                                                              $n50 =
-                                                                let
-                                                                  $n45 =
-                                                                    access .found
-                                                                      a
-                                                                in
-                                                                  let
-                                                                    $m11 =
-                                                                      prim i32_lt
-                                                                        $n45
-                                                                        0i32
-                                                                  in
-                                                                    case
-                                                                      $m11
-                                                                    of
-                                                                      Basics.True#0 ->
-                                                                        let
-                                                                          $n46 =
-                                                                            app
-                                                                              String.intDigits
-                                                                              $n45
-                                                                        in
-                                                                          prim str_append
-                                                                            "-"
-                                                                            $n46
-                                                                      Basics.False#1 ->
-                                                                        app
-                                                                          String.intDigits
-                                                                          prim i32_neg
-                                                                            $n45
-
-                                                            in
-                                                              let
-                                                                $n51 =
-                                                                  let
-                                                                    $n49 =
-                                                                      let
-                                                                        $n47 =
-                                                                          app
-                                                                            access .echo
-                                                                              a
-                                                                            100i32
-                                                                      in
-                                                                        let
-                                                                          $m12 =
-                                                                            prim i32_lt
-                                                                              $n47
-                                                                              0i32
-                                                                        in
-                                                                          case
-                                                                            $m12
-                                                                          of
-                                                                            Basics.True#0 ->
-                                                                              let
-                                                                                $n48 =
-                                                                                  app
-                                                                                    String.intDigits
-                                                                                    $n47
-                                                                              in
-                                                                                prim str_append
-                                                                                  "-"
-                                                                                  $n48
-                                                                            Basics.False#1 ->
-                                                                              app
-                                                                                String.intDigits
-                                                                                prim i32_neg
-                                                                                  $n47
-
-                                                                  in
-                                                                    prim str_append
-                                                                      " "
-                                                                      $n49
-                                                              in
-                                                                prim str_append
-                                                                  $n50
-                                                                  $n51
-                                                        in
-                                                          prim str_append
-                                                            " "
-                                                            $n52
+                                                      $m10 =
+                                                        prim i32_lt
+                                                          $n44
+                                                          0i32
                                                     in
-                                                      prim str_append
-                                                        $n53
-                                                        $n54
-                                            in
-                                              let
-                                                $n56 =
-                                                  prim arr_length
-                                                    answers
+                                                      case
+                                                        $m10
+                                                      of
+                                                        Basics.True#0 ->
+                                                          let
+                                                            $n45 =
+                                                              app
+                                                                String.intDigits
+                                                                $n44
+                                                          in
+                                                            prim str_append
+                                                              "-"
+                                                              $n45
+                                                        Basics.False#1 ->
+                                                          app
+                                                            String.intDigits
+                                                            prim i32_neg
+                                                              $n44
+
                                               in
                                                 let
-                                                  $n57 =
-                                                    app
-                                                      Array.mapHelp
-                                                      $n55
-                                                      answers
-                                                      0i32
-                                                      $n56
-                                                      prim tr_new
-                                                        $n56
+                                                  $n55 =
+                                                    let
+                                                      $n53 =
+                                                        let
+                                                          $n51 =
+                                                            let
+                                                              $n46 =
+                                                                access .found
+                                                                  a
+                                                            in
+                                                              let
+                                                                $m11 =
+                                                                  prim i32_lt
+                                                                    $n46
+                                                                    0i32
+                                                              in
+                                                                case
+                                                                  $m11
+                                                                of
+                                                                  Basics.True#0 ->
+                                                                    let
+                                                                      $n47 =
+                                                                        app
+                                                                          String.intDigits
+                                                                          $n46
+                                                                    in
+                                                                      prim str_append
+                                                                        "-"
+                                                                        $n47
+                                                                  Basics.False#1 ->
+                                                                    app
+                                                                      String.intDigits
+                                                                      prim i32_neg
+                                                                        $n46
+
+                                                        in
+                                                          let
+                                                            $n52 =
+                                                              let
+                                                                $n50 =
+                                                                  let
+                                                                    $n48 =
+                                                                      app
+                                                                        access .echo
+                                                                          a
+                                                                        100i32
+                                                                  in
+                                                                    let
+                                                                      $m12 =
+                                                                        prim i32_lt
+                                                                          $n48
+                                                                          0i32
+                                                                    in
+                                                                      case
+                                                                        $m12
+                                                                      of
+                                                                        Basics.True#0 ->
+                                                                          let
+                                                                            $n49 =
+                                                                              app
+                                                                                String.intDigits
+                                                                                $n48
+                                                                          in
+                                                                            prim str_append
+                                                                              "-"
+                                                                              $n49
+                                                                        Basics.False#1 ->
+                                                                          app
+                                                                            String.intDigits
+                                                                            prim i32_neg
+                                                                              $n48
+
+                                                              in
+                                                                prim str_append
+                                                                  " "
+                                                                  $n50
+                                                          in
+                                                            prim str_append
+                                                              $n51
+                                                              $n52
+                                                    in
+                                                      prim str_append
+                                                        " "
+                                                        $n53
                                                 in
-                                                  prim tr_to_array
+                                                  prim str_append
+                                                    $n54
+                                                    $n55
+                                        in
+                                          let
+                                            $n57 =
+                                              prim arr_length
+                                                answers
+                                          in
+                                            let
+                                              $n58 =
+                                                app
+                                                  Array.mapHelp
+                                                  $n56
+                                                  answers
+                                                  0i32
+                                                  $n57
+                                                  prim tr_new
                                                     $n57
-                                in
-                                  app
-                                    $n59
-                                    $n58
+                                            in
+                                              prim tr_to_array
+                                                $n58
+                                  $n59
                   in
                     let
                       empty =
                         let
-                          $n64 =
+                          $n65 =
                             app
                               Task.parallel
                               array
                         in
-                          let
-                            $n65 =
+                          app
+                            Task.andThen
+                            \results ->
                               app
-                                Task.andThen
-                                \results ->
-                                  app
-                                    say
+                                say
+                                let
+                                  $n64 =
                                     let
                                       $n63 =
                                         let
-                                          $n62 =
-                                            let
-                                              $n60 =
-                                                prim arr_length
-                                                  results
-                                            in
-                                              let
-                                                $m13 =
-                                                  prim i32_lt
-                                                    $n60
-                                                    0i32
-                                              in
-                                                case
-                                                  $m13
-                                                of
-                                                  Basics.True#0 ->
-                                                    let
-                                                      $n61 =
-                                                        app
-                                                          String.intDigits
-                                                          $n60
-                                                    in
-                                                      prim str_append
-                                                        "-"
-                                                        $n61
-                                                  Basics.False#1 ->
+                                          $n61 =
+                                            prim arr_length
+                                              results
+                                        in
+                                          let
+                                            $m13 =
+                                              prim i32_lt
+                                                $n61
+                                                0i32
+                                          in
+                                            case
+                                              $m13
+                                            of
+                                              Basics.True#0 ->
+                                                let
+                                                  $n62 =
                                                     app
                                                       String.intDigits
-                                                      prim i32_neg
-                                                        $n60
+                                                      $n61
+                                                in
+                                                  prim str_append
+                                                    "-"
+                                                    $n62
+                                              Basics.False#1 ->
+                                                app
+                                                  String.intDigits
+                                                  prim i32_neg
+                                                    $n61
 
-                                        in
-                                          prim str_append
-                                            $n62
-                                            " results"
                                     in
                                       prim str_append
-                                        "[] answers "
                                         $n63
-                          in
-                            app
-                              $n65
-                              $n64
+                                        " results"
+                                in
+                                  prim str_append
+                                    "[] answers "
+                                    $n64
+                            $n65
                     in
                       let
                         nested =
@@ -726,7 +671,7 @@ run =
                                       held
                                       "outer"
                                       let
-                                        $n68 =
+                                        $n69 =
                                           app
                                             Task.concurrent
                                             array
@@ -734,57 +679,42 @@ run =
                                                 held
                                                 "inner"
                                                 let
-                                                  $n66 =
+                                                  $n67 =
                                                     app
                                                       Source.close
                                                       gate
                                                 in
-                                                  let
-                                                    $n67 =
-                                                      app
-                                                        Task.andThen
-                                                        \$0 ->
-                                                          blocked
-                                                  in
-                                                    app
-                                                      $n67
-                                                      $n66
+                                                  app
+                                                    Task.andThen
+                                                    \$0 ->
+                                                      blocked
+                                                    $n67
                                       in
-                                        let
-                                          $n69 =
-                                            app
-                                              Task.map
-                                              \$0 ->
-                                                record
-                                        in
-                                          app
-                                            $n69
-                                            $n68
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            record
+                                          $n69
                                     let
-                                      $n70 =
+                                      $n71 =
                                         app
                                           opened
                                           gate
                                     in
-                                      let
-                                        $n71 =
+                                      app
+                                        Task.andThen
+                                        \$0 ->
                                           app
-                                            Task.andThen
-                                            \$0 ->
-                                              app
-                                                Task.fail
-                                                "from the top"
-                                      in
-                                        app
-                                          $n71
-                                          $n70
+                                            Task.fail
+                                            "from the top"
+                                        $n71
                       in
                         let
                           ordered =
                             app
                               caught
                               let
-                                $n76 =
+                                $n77 =
                                   app
                                     fenced
                                     \gate ->
@@ -792,56 +722,41 @@ run =
                                         Task.parallel
                                         array
                                           let
-                                            $n72 =
+                                            $n73 =
                                               app
                                                 opened
                                                 gate
                                           in
-                                            let
-                                              $n73 =
-                                                app
-                                                  Task.map
-                                                  \$0 ->
-                                                    "first"
-                                            in
-                                              app
-                                                $n73
-                                                $n72
+                                            app
+                                              Task.map
+                                              \$0 ->
+                                                "first"
+                                              $n73
                                           app
                                             Task.succeed
                                             "second"
                                           let
-                                            $n74 =
+                                            $n75 =
                                               app
                                                 Source.close
                                                 gate
                                           in
-                                            let
-                                              $n75 =
-                                                app
-                                                  Task.map
-                                                  \$0 ->
-                                                    "third"
-                                            in
-                                              app
-                                                $n75
-                                                $n74
+                                            app
+                                              Task.map
+                                              \$0 ->
+                                                "third"
+                                              $n75
                               in
-                                let
-                                  $n77 =
+                                app
+                                  Task.andThen
+                                  \names ->
                                     app
-                                      Task.andThen
-                                      \names ->
-                                        app
-                                          say
-                                          app
-                                            String.join
-                                            ", "
-                                            names
-                                in
-                                  app
-                                    $n77
-                                    $n76
+                                      say
+                                      app
+                                        String.join
+                                        ", "
+                                        names
+                                  $n77
                         in
                           let
                             raced =
@@ -853,7 +768,7 @@ run =
                                     app
                                       Task.race
                                       let
-                                        $n80 =
+                                        $n81 =
                                           app
                                             Task.parallel
                                             array
@@ -861,156 +776,111 @@ run =
                                                 held
                                                 "the raced child"
                                                 let
-                                                  $n78 =
+                                                  $n79 =
                                                     app
                                                       Source.close
                                                       gate
                                                 in
-                                                  let
-                                                    $n79 =
-                                                      app
-                                                        Task.andThen
-                                                        \$0 ->
-                                                          blocked
-                                                  in
-                                                    app
-                                                      $n79
-                                                      $n78
+                                                  app
+                                                    Task.andThen
+                                                    \$0 ->
+                                                      blocked
+                                                    $n79
                                       in
-                                        let
-                                          $n81 =
-                                            app
-                                              Task.map
-                                              \$0 ->
-                                                record
-                                        in
-                                          app
-                                            $n81
-                                            $n80
+                                        app
+                                          Task.map
+                                          \$0 ->
+                                            record
+                                          $n81
                                       array
                                         let
-                                          $n82 =
+                                          $n83 =
                                             app
                                               opened
                                               gate
                                         in
-                                          let
-                                            $n83 =
+                                          app
+                                            Task.andThen
+                                            \$0 ->
                                               app
-                                                Task.andThen
-                                                \$0 ->
-                                                  app
-                                                    Task.fail
-                                                    "the race's deadline"
-                                          in
-                                            app
-                                              $n83
-                                              $n82
+                                                Task.fail
+                                                "the race's deadline"
+                                            $n83
                           in
                             let
                               section =
                                 \name, task ->
                                   let
-                                    $n84 =
+                                    $n85 =
                                       app
                                         write
                                         prim str_append
                                           "-- "
                                           name
                                   in
-                                    let
-                                      $n85 =
-                                        app
-                                          Task.andThen
-                                          \$0 ->
-                                            task
-                                    in
-                                      app
-                                        $n85
-                                        $n84
+                                    app
+                                      Task.andThen
+                                      \$0 ->
+                                        task
+                                      $n85
                             in
                               let
-                                $n94 =
+                                $n95 =
                                   let
-                                    $n92 =
+                                    $n93 =
                                       let
-                                        $n90 =
+                                        $n91 =
                                           let
-                                            $n88 =
+                                            $n89 =
                                               let
-                                                $n86 =
+                                                $n87 =
                                                   app
                                                     section
                                                     "empty"
                                                     empty
                                               in
-                                                let
-                                                  $n87 =
-                                                    app
-                                                      Task.andThen
-                                                      \$0 ->
-                                                        app
-                                                          section
-                                                          "argument order"
-                                                          ordered
-                                                in
-                                                  app
-                                                    $n87
-                                                    $n86
-                                          in
-                                            let
-                                              $n89 =
                                                 app
                                                   Task.andThen
                                                   \$0 ->
                                                     app
                                                       section
-                                                      "captures and answers"
-                                                      copied
-                                            in
-                                              app
-                                                $n89
-                                                $n88
-                                      in
-                                        let
-                                          $n91 =
+                                                      "argument order"
+                                                      ordered
+                                                  $n87
+                                          in
                                             app
                                               Task.andThen
                                               \$0 ->
                                                 app
                                                   section
-                                                  "cancelled sibling"
-                                                  cancelled
-                                        in
-                                          app
-                                            $n91
-                                            $n90
-                                  in
-                                    let
-                                      $n93 =
+                                                  "captures and answers"
+                                                  copied
+                                              $n89
+                                      in
                                         app
                                           Task.andThen
                                           \$0 ->
                                             app
                                               section
-                                              "nested scope"
-                                              nested
-                                    in
-                                      app
-                                        $n93
-                                        $n92
-                              in
-                                let
-                                  $n95 =
+                                              "cancelled sibling"
+                                              cancelled
+                                          $n91
+                                  in
                                     app
                                       Task.andThen
                                       \$0 ->
                                         app
                                           section
-                                          "raced"
-                                          raced
-                                in
-                                  app
-                                    $n95
-                                    $n94
+                                          "nested scope"
+                                          nested
+                                      $n93
+                              in
+                                app
+                                  Task.andThen
+                                  \$0 ->
+                                    app
+                                      section
+                                      "raced"
+                                      raced
+                                  $n95
 

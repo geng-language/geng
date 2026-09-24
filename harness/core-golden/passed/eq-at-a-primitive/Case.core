@@ -222,29 +222,27 @@ results =
       .name =
         "String, same"
       .value =
-        let
-          $n16 =
-            prim str_eq
-              "ab"
-              "ab"
-        in
-          case
-            $n16
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
-
+        "True"
     record
       .name =
         "String, different"
       .value =
+        "False"
+    record
+      .name =
+        "String, computed"
+      .value =
         let
           $n17 =
-            prim str_eq
-              "ab"
-              "ac"
+            let
+              $n16 =
+                prim str_append
+                  "a"
+                  "b"
+            in
+              prim str_eq
+                $n16
+                "ab"
         in
           case
             $n17
@@ -256,37 +254,28 @@ results =
 
     record
       .name =
-        "String, computed"
+        "String, empty"
       .value =
-        let
-          $n19 =
-            let
-              $n18 =
-                prim str_append
-                  "a"
-                  "b"
-            in
-              prim str_eq
-                $n18
-                "ab"
-        in
-          case
-            $n19
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
-
+        "True"
     record
       .name =
-        "String, empty"
+        "Char, two literals"
       .value =
         let
           $n20 =
-            prim str_eq
-              ""
-              ""
+            let
+              $n18 =
+                prim char_to_i32
+                  char#97
+            in
+              let
+                $n19 =
+                  prim char_to_i32
+                    char#97
+              in
+                prim i32_eq
+                  $n18
+                  $n19
         in
           case
             $n20
@@ -298,7 +287,7 @@ results =
 
     record
       .name =
-        "Char, two literals"
+        "Char, different"
       .value =
         let
           $n23 =
@@ -310,7 +299,7 @@ results =
               let
                 $n22 =
                   prim char_to_i32
-                    char#97
+                    char#98
               in
                 prim i32_eq
                   $n21
@@ -326,60 +315,32 @@ results =
 
     record
       .name =
-        "Char, different"
-      .value =
-        let
-          $n26 =
-            let
-              $n24 =
-                prim char_to_i32
-                  char#97
-            in
-              let
-                $n25 =
-                  prim char_to_i32
-                    char#98
-              in
-                prim i32_eq
-                  $n24
-                  $n25
-        in
-          case
-            $n26
-          of
-            Basics.True#0 ->
-              "True"
-            Basics.False#1 ->
-              "False"
-
-    record
-      .name =
         "Char, computed and literal"
       .value =
         let
-          $n30 =
+          $n27 =
             let
-              $n27 =
+              $n24 =
                 app
                   Case.computed
                   "a"
             in
               let
-                $n28 =
+                $n25 =
                   prim char_to_i32
-                    $n27
+                    $n24
               in
                 let
-                  $n29 =
+                  $n26 =
                     prim char_to_i32
                       char#97
                 in
                   prim i32_eq
-                    $n28
-                    $n29
+                    $n25
+                    $n26
         in
           case
-            $n30
+            $n27
           of
             Basics.True#0 ->
               "True"
@@ -391,35 +352,35 @@ results =
         "Char, two computed"
       .value =
         let
-          $n35 =
+          $n32 =
             let
-              $n31 =
+              $n28 =
                 app
                   Case.computed
                   "a"
             in
               let
-                $n32 =
+                $n29 =
                   app
                     Case.computed
                     "a"
               in
                 let
-                  $n33 =
+                  $n30 =
                     prim char_to_i32
-                      $n31
+                      $n28
                 in
                   let
-                    $n34 =
+                    $n31 =
                       prim char_to_i32
-                        $n32
+                        $n29
                   in
                     prim i32_eq
-                      $n33
-                      $n34
+                      $n30
+                      $n31
         in
           case
-            $n35
+            $n32
           of
             Basics.True#0 ->
               "True"
@@ -431,35 +392,35 @@ results =
         "Char, computed, different"
       .value =
         let
-          $n40 =
+          $n37 =
             let
-              $n36 =
+              $n33 =
                 app
                   Case.computed
                   "a"
             in
               let
-                $n37 =
+                $n34 =
                   app
                     Case.computed
                     "b"
               in
                 let
-                  $n38 =
+                  $n35 =
                     prim char_to_i32
-                      $n36
+                      $n33
                 in
                   let
-                    $n39 =
+                    $n36 =
                       prim char_to_i32
-                        $n37
+                        $n34
                   in
                     prim i32_eq
-                      $n38
-                      $n39
+                      $n35
+                      $n36
         in
           case
-            $n40
+            $n37
           of
             Basics.True#0 ->
               "True"
@@ -471,35 +432,35 @@ results =
         "Char, astral"
       .value =
         let
-          $n45 =
+          $n42 =
             let
-              $n41 =
+              $n38 =
                 app
                   Case.computed
                   "😀"
             in
               let
-                $n42 =
+                $n39 =
                   app
                     Case.computed
                     "😀"
               in
                 let
-                  $n43 =
+                  $n40 =
                     prim char_to_i32
-                      $n41
+                      $n38
                 in
                   let
-                    $n44 =
+                    $n41 =
                       prim char_to_i32
-                        $n42
+                        $n39
                   in
                     prim i32_eq
-                      $n43
-                      $n44
+                      $n40
+                      $n41
         in
           case
-            $n45
+            $n42
           of
             Basics.True#0 ->
               "True"
@@ -511,15 +472,15 @@ results =
         "Int through a witness"
       .value =
         let
-          $n50 =
+          $n47 =
             let
-              $n46 =
+              $n43 =
                 array
                   1i32
                   2i32
             in
               let
-                $n47 =
+                $n44 =
                   array
                     1i32
                     2i32
@@ -527,18 +488,18 @@ results =
                 let
                   $m0 =
                     let
-                      $n48 =
+                      $n45 =
                         prim arr_length
-                          $n46
+                          $n43
                     in
                       let
-                        $n49 =
+                        $n46 =
                           prim arr_length
-                            $n47
+                            $n44
                       in
                         prim i32_eq
-                          $n48
-                          $n49
+                          $n45
+                          $n46
                 in
                   case
                     $m0
@@ -547,14 +508,14 @@ results =
                       app
                         Array.eqFrom$s3
                         0i32
-                        $n46
-                        $n47
+                        $n43
+                        $n44
                     Basics.False#1 ->
                       Basics.False#1
 
         in
           case
-            $n50
+            $n47
           of
             Basics.True#0 ->
               "True"
@@ -566,32 +527,32 @@ results =
         "Float through a witness"
       .value =
         let
-          $n55 =
+          $n52 =
             let
-              $n51 =
+              $n48 =
                 array
                   1.5f64
             in
               let
-                $n52 =
+                $n49 =
                   array
                     1.5f64
               in
                 let
                   $m1 =
                     let
-                      $n53 =
+                      $n50 =
                         prim arr_length
-                          $n51
+                          $n48
                     in
                       let
-                        $n54 =
+                        $n51 =
                           prim arr_length
-                            $n52
+                            $n49
                       in
                         prim i32_eq
-                          $n53
-                          $n54
+                          $n50
+                          $n51
                 in
                   case
                     $m1
@@ -600,14 +561,14 @@ results =
                       app
                         Array.eqFrom$s2
                         0i32
-                        $n51
-                        $n52
+                        $n48
+                        $n49
                     Basics.False#1 ->
                       Basics.False#1
 
         in
           case
-            $n55
+            $n52
           of
             Basics.True#0 ->
               "True"
@@ -619,15 +580,15 @@ results =
         "Bool through a witness"
       .value =
         let
-          $n60 =
+          $n57 =
             let
-              $n56 =
+              $n53 =
                 array
                   Basics.True#0
                   Basics.False#1
             in
               let
-                $n57 =
+                $n54 =
                   array
                     Basics.True#0
                     Basics.False#1
@@ -635,18 +596,18 @@ results =
                 let
                   $m2 =
                     let
-                      $n58 =
+                      $n55 =
                         prim arr_length
-                          $n56
+                          $n53
                     in
                       let
-                        $n59 =
+                        $n56 =
                           prim arr_length
-                            $n57
+                            $n54
                       in
                         prim i32_eq
-                          $n58
-                          $n59
+                          $n55
+                          $n56
                 in
                   case
                     $m2
@@ -655,14 +616,14 @@ results =
                       app
                         Array.eqFrom$s1
                         0i32
-                        $n56
-                        $n57
+                        $n53
+                        $n54
                     Basics.False#1 ->
                       Basics.False#1
 
         in
           case
-            $n60
+            $n57
           of
             Basics.True#0 ->
               "True"
@@ -674,32 +635,32 @@ results =
         "String through a witness"
       .value =
         let
-          $n65 =
+          $n62 =
             let
-              $n61 =
+              $n58 =
                 array
                   "ab"
             in
               let
-                $n62 =
+                $n59 =
                   array
                     "ab"
               in
                 let
                   $m3 =
                     let
-                      $n63 =
+                      $n60 =
                         prim arr_length
-                          $n61
+                          $n58
                     in
                       let
-                        $n64 =
+                        $n61 =
                           prim arr_length
-                            $n62
+                            $n59
                       in
                         prim i32_eq
-                          $n63
-                          $n64
+                          $n60
+                          $n61
                 in
                   case
                     $m3
@@ -708,14 +669,14 @@ results =
                       app
                         Array.eqFrom$s8
                         0i32
-                        $n61
-                        $n62
+                        $n58
+                        $n59
                     Basics.False#1 ->
                       Basics.False#1
 
         in
           case
-            $n65
+            $n62
           of
             Basics.True#0 ->
               "True"
@@ -727,15 +688,15 @@ results =
         "Char through a witness"
       .value =
         let
-          $n70 =
+          $n67 =
             let
-              $n66 =
+              $n63 =
                 array
                   char#97
                   char#98
             in
               let
-                $n67 =
+                $n64 =
                   array
                     char#97
                     app
@@ -745,18 +706,18 @@ results =
                 let
                   $m4 =
                     let
-                      $n68 =
+                      $n65 =
                         prim arr_length
-                          $n66
+                          $n63
                     in
                       let
-                        $n69 =
+                        $n66 =
                           prim arr_length
-                            $n67
+                            $n64
                       in
                         prim i32_eq
-                          $n68
-                          $n69
+                          $n65
+                          $n66
                 in
                   case
                     $m4
@@ -765,14 +726,14 @@ results =
                       app
                         Array.eqFrom$s4
                         0i32
-                        $n66
-                        $n67
+                        $n63
+                        $n64
                     Basics.False#1 ->
                       Basics.False#1
 
         in
           case
-            $n70
+            $n67
           of
             Basics.True#0 ->
               "True"
@@ -784,32 +745,32 @@ results =
         "Char through a witness, different"
       .value =
         let
-          $n75 =
+          $n72 =
             let
-              $n71 =
+              $n68 =
                 array
                   char#97
             in
               let
-                $n72 =
+                $n69 =
                   array
                     char#98
               in
                 let
                   $m5 =
                     let
-                      $n73 =
+                      $n70 =
                         prim arr_length
-                          $n71
+                          $n68
                     in
                       let
-                        $n74 =
+                        $n71 =
                           prim arr_length
-                            $n72
+                            $n69
                       in
                         prim i32_eq
-                          $n73
-                          $n74
+                          $n70
+                          $n71
                 in
                   case
                     $m5
@@ -818,14 +779,14 @@ results =
                       app
                         Array.eqFrom$s4
                         0i32
-                        $n71
-                        $n72
+                        $n68
+                        $n69
                     Basics.False#1 ->
                       Basics.False#1
 
         in
           case
-            $n75
+            $n72
           of
             Basics.True#0 ->
               "True"
@@ -837,47 +798,47 @@ results =
         "Char in a Maybe"
       .value =
         let
-          $n85 =
+          $n82 =
             let
-              $n76 =
+              $n73 =
                 Maybe.Just#0
                   char#97
             in
               let
-                $n77 =
+                $n74 =
                   Maybe.Just#0
                     app
                       Case.computed
                       "a"
               in
                 case
-                  $n77
+                  $n74
                 of
                   (Maybe.Just#0 _) ->
                     case
-                      $n77
+                      $n74
                     of
-                      (Maybe.Just#0 $n82) ->
+                      (Maybe.Just#0 $n79) ->
                         let
-                          $n83 =
+                          $n80 =
                             prim char_to_i32
                               char#97
                         in
                           let
-                            $n84 =
+                            $n81 =
                               prim char_to_i32
-                                $n82
+                                $n79
                           in
                             prim i32_eq
-                              $n83
-                              $n84
+                              $n80
+                              $n81
 
                   _ ->
                     Basics.False#1
 
         in
           case
-            $n85
+            $n82
           of
             Basics.True#0 ->
               "True"
@@ -889,46 +850,42 @@ results =
         "Char in a record"
       .value =
         let
-          $n90 =
-            app
-              access .eq
+          $n93 =
+            let
+              $n87 =
                 record
-                  .eq =
-                    \$el, $er ->
-                      let
-                        $n86 =
-                          access .c
-                            $el
-                      in
-                        let
-                          $n87 =
-                            access .c
-                              $er
-                        in
-                          let
-                            $n88 =
-                              prim char_to_i32
-                                $n86
-                          in
-                            let
-                              $n89 =
-                                prim char_to_i32
-                                  $n87
-                            in
-                              prim i32_eq
-                                $n88
-                                $n89
-              record
-                .c =
-                  char#97
-              record
-                .c =
-                  app
-                    Case.computed
-                    "a"
+                  .c =
+                    char#97
+            in
+              let
+                $n88 =
+                  record
+                    .c =
+                      app
+                        Case.computed
+                        "a"
+              in
+                let
+                  $n90 =
+                    access .c
+                      $n88
+                in
+                  let
+                    $n91 =
+                      prim char_to_i32
+                        char#97
+                  in
+                    let
+                      $n92 =
+                        prim char_to_i32
+                          $n90
+                    in
+                      prim i32_eq
+                        $n91
+                        $n92
         in
           case
-            $n90
+            $n93
           of
             Basics.True#0 ->
               "True"
@@ -940,31 +897,31 @@ results =
         "/= at a Char"
       .value =
         let
-          $n95 =
+          $n98 =
             let
-              $n91 =
+              $n94 =
                 app
                   Case.computed
                   "a"
             in
               let
-                $n94 =
+                $n97 =
                   let
-                    $n92 =
+                    $n95 =
                       prim char_to_i32
                         char#97
                   in
                     let
-                      $n93 =
+                      $n96 =
                         prim char_to_i32
-                          $n91
+                          $n94
                     in
                       prim i32_eq
-                        $n92
-                        $n93
+                        $n95
+                        $n96
               in
                 case
-                  $n94
+                  $n97
                 of
                   Basics.True#0 ->
                     Basics.False#1
@@ -973,7 +930,7 @@ results =
 
         in
           case
-            $n95
+            $n98
           of
             Basics.True#0 ->
               "True"

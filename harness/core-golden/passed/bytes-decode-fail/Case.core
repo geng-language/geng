@@ -19,37 +19,32 @@ distance =
     $n0 =
       Bytes.Decode.unsignedInt8
   in
-    let
-      $n1 =
-        app
-          Bytes.Decode.andThen
-          \tag ->
-            case
-              tag
-            of
-              0i32 ->
-                app
-                  Bytes.Decode.map
-                  \$0 ->
-                    "yards"
-                  app
-                    Bytes.Decode.float32
-                    Bytes.BE#1
-              1i32 ->
-                app
-                  Bytes.Decode.map
-                  \$0 ->
-                    "meters"
-                  app
-                    Bytes.Decode.float32
-                    Bytes.BE#1
-              _ ->
-                Bytes.Decode.fail
+    app
+      Bytes.Decode.andThen
+      \tag ->
+        case
+          tag
+        of
+          0i32 ->
+            app
+              Bytes.Decode.map
+              \$0 ->
+                "yards"
+              app
+                Bytes.Decode.float32
+                Bytes.BE#1
+          1i32 ->
+            app
+              Bytes.Decode.map
+              \$0 ->
+                "meters"
+              app
+                Bytes.Decode.float32
+                Bytes.BE#1
+          _ ->
+            Bytes.Decode.fail
 
-    in
-      app
-        $n1
-        $n0
+      $n0
 
 input : (Array.Array Basics.UInt8 -> Bytes.Bytes)
 input =
@@ -123,78 +118,73 @@ message =
     $n5 =
       Bytes.Decode.unsignedInt8
   in
-    let
-      $n6 =
-        app
-          Bytes.Decode.andThen
-          \b ->
+    app
+      Bytes.Decode.andThen
+      \b ->
+        let
+          $m1 =
             let
-              $m1 =
-                let
-                  $n0 =
-                    prim u8_to_i32
-                      b
-                in
-                  let
-                    $n1 =
-                      prim u8_to_i32
-                        8i32
-                  in
-                    prim i32_eq
-                      $n0
-                      $n1
+              $n0 =
+                prim u8_to_i32
+                  b
             in
-              case
-                $m1
-              of
-                Basics.True#0 ->
-                  app
-                    Bytes.Decode.map
-                    \n ->
+              let
+                $n1 =
+                  prim u8_to_i32
+                    8i32
+              in
+                prim i32_eq
+                  $n0
+                  $n1
+        in
+          case
+            $m1
+          of
+            Basics.True#0 ->
+              app
+                Bytes.Decode.map
+                \n ->
+                  let
+                    $n4 =
                       let
-                        $n4 =
-                          let
-                            $n2 =
-                              prim u8_to_i32
-                                n
-                          in
-                            let
-                              $m0 =
-                                prim i32_lt
-                                  $n2
-                                  0i32
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n3 =
-                                      app
-                                        String.intDigits
-                                        $n2
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n3
-                                Basics.False#1 ->
+                        $n2 =
+                          prim u8_to_i32
+                            n
+                      in
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n2
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n3 =
                                   app
                                     String.intDigits
-                                    prim i32_neg
-                                      $n2
+                                    $n2
+                              in
+                                prim str_append
+                                  "-"
+                                  $n3
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  $n2
 
-                      in
-                        prim str_append
-                          "message "
-                          $n4
-                    Bytes.Decode.unsignedInt8
-                Basics.False#1 ->
-                  Bytes.Decode.fail
+                  in
+                    prim str_append
+                      "message "
+                      $n4
+                Bytes.Decode.unsignedInt8
+            Basics.False#1 ->
+              Bytes.Decode.fail
 
-    in
-      app
-        $n6
-        $n5
+      $n5
 
 field : Bytes.Decode.Decoder String.String
 field =
@@ -207,87 +197,77 @@ field =
             UInt8.toInt
             Bytes.Decode.unsignedInt8
       in
-        let
-          $n1 =
-            app
-              Bytes.Decode.andThen
-              Bytes.Decode.bytes
-        in
-          app
-            $n1
-            $n0
-  in
-    let
-      $n7 =
         app
-          Bytes.Decode.map
-          \payload ->
-            let
-              $m1 =
-                app
-                  Bytes.Decode.decode
-                  Case.message
-                  payload
-            in
+          Bytes.Decode.andThen
+          Bytes.Decode.bytes
+          $n0
+  in
+    app
+      Bytes.Decode.map
+      \payload ->
+        let
+          $m1 =
+            app
+              Bytes.Decode.decode
+              Case.message
+              payload
+        in
+          case
+            $m1
+          of
+            (Maybe.Just#0 _) ->
               case
                 $m1
               of
-                (Maybe.Just#0 _) ->
-                  case
-                    $m1
-                  of
-                    (Maybe.Just#0 m) ->
-                      m
+                (Maybe.Just#0 m) ->
+                  m
 
-                Maybe.Nothing#1 ->
+            Maybe.Nothing#1 ->
+              let
+                $n5 =
                   let
-                    $n5 =
+                    $n4 =
                       let
-                        $n4 =
-                          let
-                            $n2 =
-                              app
-                                Bytes.length
-                                payload
-                          in
-                            let
-                              $m0 =
-                                prim i32_lt
-                                  $n2
-                                  0i32
-                            in
-                              case
-                                $m0
-                              of
-                                Basics.True#0 ->
-                                  let
-                                    $n3 =
-                                      app
-                                        String.intDigits
-                                        $n2
-                                  in
-                                    prim str_append
-                                      "-"
-                                      $n3
-                                Basics.False#1 ->
+                        $n2 =
+                          app
+                            Bytes.length
+                            payload
+                      in
+                        let
+                          $m0 =
+                            prim i32_lt
+                              $n2
+                              0i32
+                        in
+                          case
+                            $m0
+                          of
+                            Basics.True#0 ->
+                              let
+                                $n3 =
                                   app
                                     String.intDigits
-                                    prim i32_neg
-                                      $n2
+                                    $n2
+                              in
+                                prim str_append
+                                  "-"
+                                  $n3
+                            Basics.False#1 ->
+                              app
+                                String.intDigits
+                                prim i32_neg
+                                  $n2
 
-                      in
-                        prim str_append
-                          $n4
-                          " bytes"
                   in
                     prim str_append
-                      "text of "
-                      $n5
+                      $n4
+                      " bytes"
+              in
+                prim str_append
+                  "text of "
+                  $n5
 
-    in
-      app
-        $n7
-        $n6
+      $n6
 
 results : Array.Array { name : String.String, value : String.String }
 results =

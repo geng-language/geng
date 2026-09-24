@@ -329,6 +329,244 @@ $i$Ord$Pair =
     .compare =
       Helper.$i$Ord$Pair$compare
 
+boxed$s0 : (Helper.Pair -> String.String)
+boxed$s0 =
+  \x ->
+    let
+      $n0 =
+        record
+          .v =
+            x
+    in
+      app
+        Inspect.record
+        array
+          record
+            .name =
+              "v"
+            .value =
+              app
+                Helper.$i$Inspect$Pair$inspect
+                x
+
+boxed$s1 : (Char.Char -> String.String)
+boxed$s1 =
+  \x ->
+    let
+      $n0 =
+        record
+          .v =
+            x
+    in
+      app
+        Inspect.record
+        array
+          record
+            .name =
+              "v"
+            .value =
+              let
+                $n1 =
+                  x
+              in
+                let
+                  $n3 =
+                    let
+                      $n2 =
+                        app
+                          Inspect.escape
+                          char#39
+                          $n1
+                    in
+                      prim str_append
+                        $n2
+                        "'"
+                in
+                  prim str_append
+                    "'"
+                    $n3
+
+boxed$s2 : (Basics.Int -> String.String)
+boxed$s2 =
+  \x ->
+    let
+      $n0 =
+        record
+          .v =
+            x
+    in
+      app
+        Inspect.record
+        array
+          record
+            .name =
+              "v"
+            .value =
+              let
+                $n1 =
+                  x
+              in
+                let
+                  $m0 =
+                    prim i32_lt
+                      $n1
+                      0i32
+                in
+                  case
+                    $m0
+                  of
+                    Basics.True#0 ->
+                      let
+                        $n2 =
+                          app
+                            String.intDigits
+                            $n1
+                      in
+                        prim str_append
+                          "-"
+                          $n2
+                    Basics.False#1 ->
+                      app
+                        String.intDigits
+                        prim i32_neg
+                          $n1
+
+
+boxed$s3 : (String.String -> String.String)
+boxed$s3 =
+  \x ->
+    let
+      $n0 =
+        record
+          .v =
+            x
+    in
+      app
+        Inspect.record
+        array
+          record
+            .name =
+              "v"
+            .value =
+              app
+                Inspect.$i$Inspect$String$inspect
+                x
+
+boxedTwice$s0 : (Basics.Int -> String.String)
+boxedTwice$s0 =
+  \x ->
+    let
+      $n4 =
+        app
+          Helper.boxed$s2
+          x
+    in
+      let
+        $n5 =
+          let
+            $n3 =
+              let
+                $n0 =
+                  record
+                    .v =
+                      x
+              in
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "v"
+                      .value =
+                        let
+                          $n1 =
+                            x
+                        in
+                          let
+                            $m0 =
+                              prim i32_lt
+                                $n1
+                                0i32
+                          in
+                            case
+                              $m0
+                            of
+                              Basics.True#0 ->
+                                let
+                                  $n2 =
+                                    app
+                                      String.intDigits
+                                      $n1
+                                in
+                                  prim str_append
+                                    "-"
+                                    $n2
+                              Basics.False#1 ->
+                                app
+                                  String.intDigits
+                                  prim i32_neg
+                                    $n1
+
+          in
+            prim str_append
+              " "
+              $n3
+      in
+        prim str_append
+          $n4
+          $n5
+
+boxedTwice$s1 : (String.String -> String.String)
+boxedTwice$s1 =
+  \x ->
+    let
+      $n3 =
+        let
+          $n0 =
+            record
+              .v =
+                x
+        in
+          app
+            Inspect.record
+            array
+              record
+                .name =
+                  "v"
+                .value =
+                  app
+                    Inspect.$i$Inspect$String$inspect
+                    x
+    in
+      let
+        $n4 =
+          let
+            $n2 =
+              let
+                $n1 =
+                  record
+                    .v =
+                      x
+              in
+                app
+                  Inspect.record
+                  array
+                    record
+                      .name =
+                        "v"
+                      .value =
+                        app
+                          Inspect.$i$Inspect$String$inspect
+                          x
+          in
+            prim str_append
+              " "
+              $n2
+      in
+        prim str_append
+          $n3
+          $n4
+
 same : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
 same =
   \wit $w1 ->
@@ -342,117 +580,96 @@ same =
 same$s0 : ({ v : Basics.Int }, { v : Basics.Int } -> Basics.Bool)
 same$s0 =
   \x, y ->
-    app
-      access .eq
-        record
-          .eq =
-            \$el, $er ->
-              let
-                $n0 =
-                  access .v
-                    $el
-              in
-                let
-                  $n1 =
-                    access .v
-                      $er
-                in
-                  prim i32_eq
-                    $n0
-                    $n1
-      x
-      y
+    let
+      $n2 =
+        access .v
+          x
+    in
+      let
+        $n3 =
+          access .v
+            y
+      in
+        prim i32_eq
+          $n2
+          $n3
 
 same$s1 : ({ v : Helper.Pair }, { v : Helper.Pair } -> Basics.Bool)
 same$s1 =
   \x, y ->
-    app
-      access .eq
-        record
-          .eq =
-            \$el, $er ->
-              let
-                $n0 =
-                  access .v
-                    $el
-              in
+    let
+      $n8 =
+        access .v
+          x
+    in
+      let
+        $n9 =
+          access .v
+            y
+      in
+        case
+          $n8
+        of
+          (Helper.Pair#0 $n10) ->
+            case
+              $n9
+            of
+              (Helper.Pair#0 $n11) ->
                 let
-                  $n1 =
-                    access .v
-                      $er
+                  $m0 =
+                    let
+                      $n12 =
+                        access .x
+                          $n10
+                    in
+                      let
+                        $n13 =
+                          access .x
+                            $n11
+                      in
+                        prim i32_eq
+                          $n12
+                          $n13
                 in
                   case
-                    $n0
+                    $m0
                   of
-                    (Helper.Pair#0 $n2) ->
-                      case
-                        $n1
-                      of
-                        (Helper.Pair#0 $n3) ->
-                          let
-                            $m0 =
-                              let
-                                $n4 =
-                                  access .x
-                                    $n2
-                              in
-                                let
-                                  $n5 =
-                                    access .x
-                                      $n3
-                                in
-                                  prim i32_eq
-                                    $n4
-                                    $n5
-                          in
-                            case
-                              $m0
-                            of
-                              Basics.True#0 ->
-                                let
-                                  $n6 =
-                                    access .y
-                                      $n2
-                                in
-                                  let
-                                    $n7 =
-                                      access .y
-                                        $n3
-                                  in
-                                    prim i32_eq
-                                      $n6
-                                      $n7
-                              Basics.False#1 ->
-                                Basics.False#1
+                    Basics.True#0 ->
+                      let
+                        $n14 =
+                          access .y
+                            $n10
+                      in
+                        let
+                          $n15 =
+                            access .y
+                              $n11
+                        in
+                          prim i32_eq
+                            $n14
+                            $n15
+                    Basics.False#1 ->
+                      Basics.False#1
 
 
 
-      x
-      y
 
 same$s2 : ({ v : String.String }, { v : String.String } -> Basics.Bool)
 same$s2 =
   \x, y ->
-    app
-      access .eq
-        record
-          .eq =
-            \$el, $er ->
-              let
-                $n0 =
-                  access .v
-                    $el
-              in
-                let
-                  $n1 =
-                    access .v
-                      $er
-                in
-                  prim str_eq
-                    $n0
-                    $n1
-      x
-      y
+    let
+      $n2 =
+        access .v
+          x
+    in
+      let
+        $n3 =
+          access .v
+            y
+      in
+        prim str_eq
+          $n2
+          $n3
 
 sameBoxed : forall a. (Basics.Eq a) => (a, a -> Basics.Bool)
 sameBoxed =
@@ -481,14 +698,29 @@ sameBoxed =
 sameBoxed$s0 : (Basics.Int, Basics.Int -> Basics.Bool)
 sameBoxed$s0 =
   \x, y ->
-    app
-      Helper.same$s0
-      record
-        .v =
-          x
-      record
-        .v =
-          y
+    let
+      $n0 =
+        record
+          .v =
+            x
+    in
+      let
+        $n1 =
+          record
+            .v =
+              y
+      in
+        let
+          $n2 =
+            x
+        in
+          let
+            $n3 =
+              y
+          in
+            prim i32_eq
+              $n2
+              $n3
 
 sameBoxed$s1 : (Helper.Pair, Helper.Pair -> Basics.Bool)
 sameBoxed$s1 =
@@ -505,14 +737,29 @@ sameBoxed$s1 =
 sameBoxed$s2 : (String.String, String.String -> Basics.Bool)
 sameBoxed$s2 =
   \x, y ->
-    app
-      Helper.same$s2
-      record
-        .v =
-          x
-      record
-        .v =
-          y
+    let
+      $n0 =
+        record
+          .v =
+            x
+    in
+      let
+        $n1 =
+          record
+            .v =
+              y
+      in
+        let
+          $n2 =
+            x
+        in
+          let
+            $n3 =
+              y
+          in
+            prim str_eq
+              $n2
+              $n3
 
 shown : forall a. (Inspect.Inspect a) => (a -> String.String)
 shown =
@@ -605,232 +852,102 @@ shown$s0 : ({ v : Basics.Int } -> String.String)
 shown$s0 =
   \x ->
     app
-      access .inspect
+      Inspect.record
+      array
         record
-          .inspect =
-            \$el ->
-              app
-                Inspect.record
-                array
-                  record
-                    .name =
-                      "v"
-                    .value =
-                      let
-                        $n0 =
-                          access .v
-                            $el
-                      in
-                        let
-                          $m0 =
-                            prim i32_lt
-                              $n0
-                              0i32
-                        in
-                          case
-                            $m0
-                          of
-                            Basics.True#0 ->
-                              let
-                                $n1 =
-                                  app
-                                    String.intDigits
-                                    $n0
-                              in
-                                prim str_append
-                                  "-"
-                                  $n1
-                            Basics.False#1 ->
-                              app
-                                String.intDigits
-                                prim i32_neg
-                                  $n0
+          .name =
+            "v"
+          .value =
+            let
+              $n2 =
+                access .v
+                  x
+            in
+              let
+                $m0 =
+                  prim i32_lt
+                    $n2
+                    0i32
+              in
+                case
+                  $m0
+                of
+                  Basics.True#0 ->
+                    let
+                      $n3 =
+                        app
+                          String.intDigits
+                          $n2
+                    in
+                      prim str_append
+                        "-"
+                        $n3
+                  Basics.False#1 ->
+                    app
+                      String.intDigits
+                      prim i32_neg
+                        $n2
 
-          .inspectAnnotation =
-            \$el ->
-              Maybe.Nothing#1
-      x
-
-boxed$s2 : (Basics.Int -> String.String)
-boxed$s2 =
-  \x ->
-    app
-      Helper.shown$s0
-      record
-        .v =
-          x
-
-boxedTwice$s0 : (Basics.Int -> String.String)
-boxedTwice$s0 =
-  \x ->
-    let
-      $n1 =
-        app
-          Helper.shown$s0
-          record
-            .v =
-              x
-    in
-      let
-        $n2 =
-          let
-            $n0 =
-              app
-                Helper.shown$s0
-                record
-                  .v =
-                    x
-          in
-            prim str_append
-              " "
-              $n0
-      in
-        prim str_append
-          $n1
-          $n2
 
 shown$s1 : ({ v : Char.Char } -> String.String)
 shown$s1 =
   \x ->
     app
-      access .inspect
+      Inspect.record
+      array
         record
-          .inspect =
-            \$el ->
-              app
-                Inspect.record
-                array
-                  record
-                    .name =
-                      "v"
-                    .value =
-                      let
-                        $n0 =
-                          access .v
-                            $el
-                      in
-                        let
-                          $n2 =
-                            let
-                              $n1 =
-                                app
-                                  Inspect.escape
-                                  char#39
-                                  $n0
-                            in
-                              prim str_append
-                                $n1
-                                "'"
-                        in
-                          prim str_append
-                            "'"
-                            $n2
-          .inspectAnnotation =
-            \$el ->
-              Maybe.Nothing#1
-      x
-
-boxed$s1 : (Char.Char -> String.String)
-boxed$s1 =
-  \x ->
-    app
-      Helper.shown$s1
-      record
-        .v =
-          x
+          .name =
+            "v"
+          .value =
+            let
+              $n3 =
+                access .v
+                  x
+            in
+              let
+                $n5 =
+                  let
+                    $n4 =
+                      app
+                        Inspect.escape
+                        char#39
+                        $n3
+                  in
+                    prim str_append
+                      $n4
+                      "'"
+              in
+                prim str_append
+                  "'"
+                  $n5
 
 shown$s2 : ({ v : Helper.Pair } -> String.String)
 shown$s2 =
   \x ->
     app
-      access .inspect
+      Inspect.record
+      array
         record
-          .inspect =
-            \$el ->
-              app
-                Inspect.record
-                array
-                  record
-                    .name =
-                      "v"
-                    .value =
-                      app
-                        Helper.$i$Inspect$Pair$inspect
-                        access .v
-                          $el
-          .inspectAnnotation =
-            \$el ->
-              Maybe.Nothing#1
-      x
-
-boxed$s0 : (Helper.Pair -> String.String)
-boxed$s0 =
-  \x ->
-    app
-      Helper.shown$s2
-      record
-        .v =
-          x
+          .name =
+            "v"
+          .value =
+            app
+              Helper.$i$Inspect$Pair$inspect
+              access .v
+                x
 
 shown$s3 : ({ v : String.String } -> String.String)
 shown$s3 =
   \x ->
     app
-      access .inspect
+      Inspect.record
+      array
         record
-          .inspect =
-            \$el ->
-              app
-                Inspect.record
-                array
-                  record
-                    .name =
-                      "v"
-                    .value =
-                      app
-                        Inspect.$i$Inspect$String$inspect
-                        access .v
-                          $el
-          .inspectAnnotation =
-            \$el ->
-              Maybe.Nothing#1
-      x
-
-boxed$s3 : (String.String -> String.String)
-boxed$s3 =
-  \x ->
-    app
-      Helper.shown$s3
-      record
-        .v =
-          x
-
-boxedTwice$s1 : (String.String -> String.String)
-boxedTwice$s1 =
-  \x ->
-    let
-      $n1 =
-        app
-          Helper.shown$s3
-          record
-            .v =
-              x
-    in
-      let
-        $n2 =
-          let
-            $n0 =
-              app
-                Helper.shown$s3
-                record
-                  .v =
-                    x
-          in
-            prim str_append
-              " "
-              $n0
-      in
-        prim str_append
-          $n1
-          $n2
+          .name =
+            "v"
+          .value =
+            app
+              Inspect.$i$Inspect$String$inspect
+              access .v
+                x
 

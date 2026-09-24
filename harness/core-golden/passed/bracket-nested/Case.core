@@ -20,15 +20,10 @@ run =
                 write
                 text
           in
-            let
-              $n1 =
-                app
-                  Task.onError
-                  Basics.never
-            in
-              app
-                $n1
-                $n0
+            app
+              Task.onError
+              Basics.never
+              $n0
     in
       let
         caught =
@@ -37,41 +32,26 @@ run =
               $n5 =
                 let
                   $n3 =
-                    let
-                      $n2 =
-                        app
-                          Task.map
-                          \$0 ->
-                            record
-                    in
-                      app
-                        $n2
-                        task
-                in
-                  let
-                    $n4 =
-                      app
-                        Task.onError
-                        \error ->
-                          app
-                            say
-                            prim str_append
-                              "caught: "
-                              error
-                  in
                     app
-                      $n4
-                      $n3
-            in
-              let
-                $n6 =
+                      Task.map
+                      \$0 ->
+                        record
+                      task
+                in
                   app
                     Task.onError
-                    Basics.never
-              in
-                app
-                  $n6
-                  $n5
+                    \error ->
+                      app
+                        say
+                        prim str_append
+                          "caught: "
+                          error
+                    $n3
+            in
+              app
+                Task.onError
+                Basics.never
+                $n5
       in
         let
           nest =
@@ -164,20 +144,15 @@ run =
                           Task.fail
                           "from inside 2"
                   in
-                    let
-                      $n12 =
+                    app
+                      Task.onError
+                      \error ->
                         app
-                          Task.onError
-                          \error ->
-                            app
-                              say
-                              prim str_append
-                                "handled: "
-                                error
-                    in
-                      app
-                        $n12
-                        $n11
+                          say
+                          prim str_append
+                            "handled: "
+                            error
+                      $n11
           in
             let
               failsInside =
@@ -198,18 +173,13 @@ run =
                               say
                               "use 3"
                         in
-                          let
-                            $n14 =
+                          app
+                            Task.andThen
+                            \$0 ->
                               app
-                                Task.andThen
-                                \$0 ->
-                                  app
-                                    Task.fail
-                                    "from inside 3"
-                          in
-                            app
-                              $n14
-                              $n13
+                                Task.fail
+                                "from inside 3"
+                            $n13
             in
               let
                 section =
@@ -222,16 +192,11 @@ run =
                             "-- "
                             name
                     in
-                      let
-                        $n16 =
-                          app
-                            Task.andThen
-                            \$0 ->
-                              task
-                      in
-                        app
-                          $n16
-                          $n15
+                      app
+                        Task.andThen
+                        \$0 ->
+                          task
+                        $n15
               in
                 let
                   succeedsInside =
@@ -259,31 +224,21 @@ run =
                             "failure"
                             failsInside
                       in
-                        let
-                          $n18 =
-                            app
-                              Task.andThen
-                              \$0 ->
-                                app
-                                  section
-                                  "success"
-                                  succeedsInside
-                        in
-                          app
-                            $n18
-                            $n17
-                  in
-                    let
-                      $n20 =
                         app
                           Task.andThen
                           \$0 ->
                             app
                               section
-                              "caught between"
-                              caughtInTheMiddle
-                    in
-                      app
-                        $n20
-                        $n19
+                              "success"
+                              succeedsInside
+                          $n17
+                  in
+                    app
+                      Task.andThen
+                      \$0 ->
+                        app
+                          section
+                          "caught between"
+                          caughtInTheMiddle
+                      $n19
 

@@ -19,15 +19,10 @@ run =
               Process.sleep
               5000.0f64
         in
-          let
-            $n1 =
-              app
-                Task.onError
-                Basics.never
-          in
-            app
-              $n1
-              $n0
+          app
+            Task.onError
+            Basics.never
+            $n0
     in
       let
         held =
@@ -55,15 +50,10 @@ run =
                     write
                     text
               in
-                let
-                  $n3 =
-                    app
-                      Task.onError
-                      Basics.never
-                in
-                  app
-                    $n3
-                    $n2
+                app
+                  Task.onError
+                  Basics.never
+                  $n2
         in
           let
             caught =
@@ -72,41 +62,26 @@ run =
                   $n7 =
                     let
                       $n5 =
-                        let
-                          $n4 =
-                            app
-                              Task.map
-                              \$0 ->
-                                record
-                        in
-                          app
-                            $n4
-                            task
-                    in
-                      let
-                        $n6 =
-                          app
-                            Task.onError
-                            \error ->
-                              app
-                                say
-                                prim str_append
-                                  "caught: "
-                                  error
-                      in
                         app
-                          $n6
-                          $n5
-                in
-                  let
-                    $n8 =
+                          Task.map
+                          \$0 ->
+                            record
+                          task
+                    in
                       app
                         Task.onError
-                        Basics.never
-                  in
-                    app
-                      $n8
-                      $n7
+                        \error ->
+                          app
+                            say
+                            prim str_append
+                              "caught: "
+                              error
+                        $n5
+                in
+                  app
+                    Task.onError
+                    Basics.never
+                    $n7
           in
             let
               section =
@@ -119,16 +94,11 @@ run =
                           "-- "
                           name
                   in
-                    let
-                      $n10 =
-                        app
-                          Task.andThen
-                          \$0 ->
-                            task
-                    in
-                      app
-                        $n10
-                        $n9
+                    app
+                      Task.andThen
+                      \$0 ->
+                        task
+                      $n9
             in
               let
                 uncancelled =
@@ -146,18 +116,13 @@ run =
                                 say
                                 "used"
                     in
-                      let
-                        $n12 =
+                      app
+                        Task.andThen
+                        \$0 ->
                           app
-                            Task.andThen
-                            \$0 ->
-                              app
-                                say
-                                "concurrent answered"
-                      in
-                        app
-                          $n12
-                          $n11
+                            say
+                            "concurrent answered"
+                        $n11
               in
                 let
                   yield =
@@ -167,15 +132,10 @@ run =
                           Process.sleep
                           0.0f64
                     in
-                      let
-                        $n14 =
-                          app
-                            Task.onError
-                            Basics.never
-                      in
-                        app
-                          $n14
-                          $n13
+                      app
+                        Task.onError
+                        Basics.never
+                        $n13
                 in
                   let
                     cancelled =
@@ -196,32 +156,22 @@ run =
                                       write
                                       "released, first line"
                                 in
-                                  let
-                                    $n16 =
+                                  app
+                                    Task.andThen
+                                    \$0 ->
                                       app
-                                        Task.andThen
-                                        \$0 ->
-                                          app
-                                            write
-                                            "released, second line"
-                                  in
-                                    app
-                                      $n16
-                                      $n15
+                                        write
+                                        "released, second line"
+                                    $n15
                               \$0 ->
                                 blocked
-                            let
-                              $n17 =
+                            app
+                              Task.andThen
+                              \$0 ->
                                 app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      Task.fail
-                                      "the sibling's error"
-                            in
-                              app
-                                $n17
-                                yield
+                                  Task.fail
+                                  "the sibling's error"
+                              yield
                   in
                     let
                       nested =
@@ -243,28 +193,18 @@ run =
                                           "inner"
                                           blocked
                                 in
-                                  let
-                                    $n19 =
-                                      app
-                                        Task.map
-                                        \$0 ->
-                                          record
-                                  in
-                                    app
-                                      $n19
-                                      $n18
-                              let
-                                $n20 =
                                   app
-                                    Task.andThen
+                                    Task.map
                                     \$0 ->
-                                      app
-                                        Task.fail
-                                        "from the top"
-                              in
-                                app
-                                  $n20
-                                  yield
+                                      record
+                                    $n18
+                              app
+                                Task.andThen
+                                \$0 ->
+                                  app
+                                    Task.fail
+                                    "from the top"
+                                yield
                     in
                       let
                         $n23 =
@@ -275,31 +215,21 @@ run =
                                 "no cancellation"
                                 uncancelled
                           in
-                            let
-                              $n22 =
-                                app
-                                  Task.andThen
-                                  \$0 ->
-                                    app
-                                      section
-                                      "cancelled sibling"
-                                      cancelled
-                            in
-                              app
-                                $n22
-                                $n21
-                      in
-                        let
-                          $n24 =
                             app
                               Task.andThen
                               \$0 ->
                                 app
                                   section
-                                  "nested scope"
-                                  nested
-                        in
-                          app
-                            $n24
-                            $n23
+                                  "cancelled sibling"
+                                  cancelled
+                              $n21
+                      in
+                        app
+                          Task.andThen
+                          \$0 ->
+                            app
+                              section
+                              "nested scope"
+                              nested
+                          $n23
 

@@ -5,7 +5,8 @@ module Helper
   1 Array
   2 Basics
   3 Inspect
-  4 String
+  4 Maybe
+  5 String
 
 data Helper.Piece
   | 0 Helper.Spaces String.String
@@ -87,35 +88,83 @@ $i$Eq$Piece$eq =
                   (Helper.Break#1 $r0) ->
                     let
                       $m0 =
-                        app
-                          Maybe.$i$Eq$Maybe$eq$s2
-                          access .comment
-                            $l0
-                          access .comment
-                            $r0
+                        let
+                          $n0 =
+                            access .comment
+                              $l0
+                        in
+                          let
+                            $n1 =
+                              access .comment
+                                $r0
+                          in
+                            case
+                              $n0
+                            of
+                              (Maybe.Just#0 _) ->
+                                case
+                                  $n0
+                                of
+                                  (Maybe.Just#0 $n2) ->
+                                    case
+                                      $n1
+                                    of
+                                      (Maybe.Just#0 _) ->
+                                        case
+                                          $n1
+                                        of
+                                          (Maybe.Just#0 $n3) ->
+                                            let
+                                              $n4 =
+                                                access .text
+                                                  $n2
+                                            in
+                                              let
+                                                $n5 =
+                                                  access .text
+                                                    $n3
+                                              in
+                                                prim str_eq
+                                                  $n4
+                                                  $n5
+
+                                      _ ->
+                                        Basics.False#1
+
+
+                              Maybe.Nothing#1 ->
+                                case
+                                  $n1
+                                of
+                                  Maybe.Nothing#1 ->
+                                    Basics.True#0
+                                  _ ->
+                                    Basics.False#1
+
+
                     in
                       case
                         $m0
                       of
                         Basics.True#0 ->
                           let
-                            $n0 =
+                            $n6 =
                               access .newline
                                 $l0
                           in
                             let
-                              $n1 =
+                              $n7 =
                                 access .newline
                                   $r0
                             in
                               case
-                                $n0
+                                $n6
                               of
                                 Basics.True#0 ->
-                                  $n1
+                                  $n7
                                 Basics.False#1 ->
                                   case
-                                    $n1
+                                    $n7
                                   of
                                     Basics.True#0 ->
                                       Basics.False#1
@@ -204,10 +253,60 @@ $i$Eq$Row$eq =
                   $1
                 of
                   (Helper.Nested#1 $r0) ->
-                    app
-                      Maybe.$i$Eq$Maybe$eq$s1
+                    case
                       $l0
-                      $r0
+                    of
+                      (Maybe.Just#0 _) ->
+                        case
+                          $l0
+                        of
+                          (Maybe.Just#0 $n2) ->
+                            case
+                              $r0
+                            of
+                              (Maybe.Just#0 _) ->
+                                case
+                                  $r0
+                                of
+                                  (Maybe.Just#0 $n3) ->
+                                    let
+                                      $n4 =
+                                        access .outer
+                                          $n2
+                                    in
+                                      let
+                                        $n5 =
+                                          access .outer
+                                            $n3
+                                      in
+                                        let
+                                          $n6 =
+                                            access .inner
+                                              $n4
+                                        in
+                                          let
+                                            $n7 =
+                                              access .inner
+                                                $n5
+                                          in
+                                            prim i32_eq
+                                              $n6
+                                              $n7
+
+                              _ ->
+                                Basics.False#1
+
+
+                      Maybe.Nothing#1 ->
+                        case
+                          $r0
+                        of
+                          Maybe.Nothing#1 ->
+                            Basics.True#0
+                          _ ->
+                            Basics.False#1
+
+
 
               _ ->
                 Basics.False#1

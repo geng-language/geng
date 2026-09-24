@@ -5829,6 +5829,14 @@ work first, since the rest stands on an application that owns its processes.
       delivery, no write-back before a program's continuation, the deadline
       fold): `server_calls` 2.9–3.0× → 1.96× Erlang (Gleam 1.31×). Next:
       §TT14.7's emitted-code items, then §BM19.1 against what is left.*
+      *§TT14.7's items built the same day as three folds in the Core inliner
+      (§TT18): a `let`-bound partial application applied at once is the one
+      saturated call (every `x |> f a`), a field of a record written out is
+      that field, and a lambda applied at once is its body. Faster and
+      smaller with collection held off; with the default heap the client's
+      heap settles lower two runs in five (§TT18.1), which is D448's to
+      answer: take allocation down (§BM19.1), with a per-server heap option,
+      and no larger default.*
 - [x] **What the console shows**: process labels (`proc_lib:set_label`) so
       observer names Geng's processes, and a way to read a Geng term and a
       mangled module name (`app@Grid@Store`) in the Erlang shell, since there
